@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Markdown
 
@@ -37,6 +38,8 @@ private func extractTableText(source, cellSeparator: string)->String
 // and tables. Links contribute their labels, and images contribute their alternative text.
 // `cellSeparator` stands between the cells of a table row.
 func extractText(source: string, cellSeparator = " ")->String
+    where waits
+    where ends any HtmlDocument.nodes
 {
     var result: String
     var inline: InlineView

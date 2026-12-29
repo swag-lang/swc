@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Markdown
 
@@ -297,6 +298,8 @@ private func renderImage(alt, source: string)->String
 }
 
 private func appendHtmlInlineChildren(output: *String, document: *const HtmlDocument, node: u32, references: maybe [..] const Reference)
+    where ends output.buffer
+    where ends any HtmlDocument.nodes
 {
     for child in document.children(node)
     {
@@ -423,6 +426,7 @@ private func parseHtmlInline(text: string, start: u64, references: maybe [..] co
 }
 
 func renderInline(text: string, references: maybe [..] const Reference = null, parsedHtmlText = false)->String
+    where ends any HtmlDocument.nodes
 {
     var result: #returntype
     var index = 0_u64

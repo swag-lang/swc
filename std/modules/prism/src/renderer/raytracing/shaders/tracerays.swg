@@ -103,22 +103,26 @@ struct Tracer!{Mode: TraceMode}
 impl TraceScene
 {
     // Returns the light that goes through a diffuse sheet.
-    private mtd const sheetShare(sheet: *const TraceHit)->F32x3
+    private mtd const sheetShare!{HasMaps: bool}(sheet: *const TraceHit)->F32x3
     {
         let record    = .instance(sheet.instance)
         let primitive = .primitive(record.info.x)
-        let vertices  = .triangle(sheet.triangle).xyz
-        let w: F32x3  = [1 - sheet.weights.x - sheet.weights.y, sheet.weights.x, sheet.weights.y]
-        let uv        = .firstUv(vertices.x) * w.x + .firstUv(vertices.y) * w.y + .firstUv(vertices.z) * w.z
-        let at        = TraceCoordinates{vertices: vertices, extra: primitive.w, weights: w, uv: uv}
-        let flags     = .materialFlags(primitive.z)
-        let through   = .diffuseTransmission(primitive.z, flags, ref at)
         let material  = .material(primitive.z)
+        var through   = clamp(material.transmission, splat4(0), splat4(1))
         var metallic  = material.surface.x
-        let map       = material.textures.y
-        if map != 0
+        if HasMaps
         {
-            metallic *= .sampleMap(map, material.samplers.y, ref at, primitive.z, flags, MapMetallicRoughness).z
+            let vertices = .triangle(sheet.triangle).xyz
+            let w        = cast(F32x3, [1 - sheet.weights.x - sheet.weights.y, sheet.weights.x, sheet.weights.y])
+            let uv       = .firstUv(vertices.x) * w.x + .firstUv(vertices.y) * w.y + .firstUv(vertices.z) * w.z
+            let at       = TraceCoordinates{vertices: vertices, extra: primitive.w, weights: w, uv: uv}
+            let flags    = .materialFlags(primitive.z)
+            through      = .diffuseTransmission(primitive.z, flags, ref at)
+            let map      = material.textures.y
+            if map != 0
+            {
+                metallic *= .sampleMap(map, material.samplers.y, ref at, primitive.z, flags, MapMetallicRoughness).z
+            }
         }
 
         return through.xyz * (through.w * (1 - clamp(metallic, 0.0_f32, 1.0_f32)))
@@ -208,7 +212,7 @@ impl Tracer
             return false
         }
 
-        .sheetTint *= .scene.sheetShare(ref hit)
+        .sheetTint *= .scene.sheetShare!{(Mode & .CoverageFactors) == .None}(ref hit)
         return Swag.vecAll(.sheetTint <= 0)
     }
 

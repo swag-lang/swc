@@ -83,5 +83,7 @@ struct CameraMetering
         overrideRange: bool     // Whether this camera replaces the scene's exposure limits.
         minEv100:      f32      // Lower EV100 limit when the range is overridden.
         maxEv100:      f32      // Upper EV100 limit when the range is overridden.
+        fixed:         bool      // Uses minEv100 and compensation as manual exposure, scaled by the view's exposure.
+        rangeWeights:  Vector2   // Independent weights for authored limits when overrideRange is false.
     }
 }

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Markdown
 
@@ -93,6 +94,8 @@ private impl DocumentText
 // [[Gui.Markdown.View.revealText]] as the source offset of its block and its place inside that block.
 // It uses no window and can run on a worker.
 func readText(source: string, offset: *u64)->DocumentText
+    where waits
+    where ends any HtmlDocument.nodes
 {
     var result: #returntype
     let start = deref offset

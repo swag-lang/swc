@@ -773,7 +773,8 @@ impl MemoryChecker
             if entry != NoEntry
             {
                 // An object that moves takes along what it has on the heap, and not a view of its own fields.
-                if .addSelfStore(store, type, word, entry) and .isOnHeap(holder, source)
+                // A sealed interface is taken to show nothing that its holder owns, which no source can then change.
+                if .addSelfStore(store, type, word, entry) and .isOnHeap(holder, source) and not .types.isSealed(word.type)
                 {
                     .selfAccepted.set(selfKeyOf(store, holder, source), 1)
                 }

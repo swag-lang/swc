@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // Stores one logical rich-text line and its per-rune style references.
@@ -77,6 +78,8 @@ impl RichEditLine
     }
 
     mtd resetInternal()
+        where ends .styles
+        where ends .chars
     {
         .dirtyStyle      = true
         .wordWrap        = false
@@ -88,6 +91,7 @@ impl RichEditLine
 
     mtd insertRune(insIndex: u64, c: rune, txtStyle: u8)
         where ends .chars
+        where ends .styles
     {
         .dirtyStyle = true
         .chars.insertAt(insIndex, c)
@@ -96,6 +100,7 @@ impl RichEditLine
 
     mtd insertRunes(insIndex: u64, src: RichEditLine, srcIndex, srcCount: u64)
         where ends .chars
+        where ends .styles
     {
         .dirtyStyle = true
         .chars.insertAt(insIndex, src.chars.toSlice()[srcIndex until srcIndex + srcCount])
@@ -104,6 +109,7 @@ impl RichEditLine
 
     mtd insertRunes(insIndex: u64, runes: [..] const rune, styles: [..] const u8)
         where ends .chars
+        where ends .styles
     {
         .dirtyStyle = true
         .chars.insertAt(insIndex, runes)
@@ -111,6 +117,8 @@ impl RichEditLine
     }
 
     mtd removeRunes(srcIndex, count: u64)
+        where ends .styles
+        where ends .chars
     {
         if not count
         {
@@ -124,6 +132,7 @@ impl RichEditLine
 
     mtd setLength(l: u64)
         where ends .chars
+        where ends .styles
     {
         .chars.resize(l)
         .styles.resize(l)

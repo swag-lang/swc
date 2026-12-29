@@ -22,13 +22,14 @@ impl ScreenContactShadows
 
     mtd const isPrepared()->bool => .pipelines[0].isValid() or .pipelines[1].isValid()
 
-    // Creates the requested pipeline on first use.
-    mtd prepare(device: IDevice, refined: bool) fail
+    // Requests the pipeline and adopts it when ready on interactive devices.
+    mtd prepare(device: IDevice, refined: bool, adoption: maybe Gpu.IPipelineAdoption) fail
     {
         let handle = ref .pipelines[cast(u32, refined)]
         if not handle.isValid()
         {
-            deref handle = try device.createComputePipeline({shaders: ScreenContactShadows.shaders(refined), pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            let desc = ComputePipelineDesc{shaders: ScreenContactShadows.shaders(refined), pushConstantBytes: ScreenDispatch.PushConstantBytes}
+            deref handle = adoption ? adoption.adoptComputePipeline(desc) : try device.createComputePipeline(desc)
         }
     }
 
@@ -51,7 +52,9 @@ impl ScreenContactShadows
         where ends dispatches
         where ends graph
     {
-        let pipeline = .pipelines[cast(u32, settings.refineIntersections)]
+        // A ready fast trace remains usable while the refinement pipeline cooks.
+        let requested = .pipelines[cast(u32, settings.refineIntersections)]
+        let pipeline  = requested.isValid() ? requested : .pipelines[0]
         if not pipeline.isValid() or not settings.enabled or settings.strength <= 0 or settings.maxDistance <= 0
         {
             return {}

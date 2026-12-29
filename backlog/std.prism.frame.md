@@ -537,6 +537,21 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   each batch's maximum cull-to-entry interval was 4.09 to 4.25 ms across the three modes,
   with 0.16 to 0.18 ms from the preceding submission to the next entry. The 1 MiB peak
   transient heap held across the sweep.
+- Evidence: The native view-family replay matched 3,120 Lavapipe batches across both layouts
+  and both case orders with three workers and synchronization validation. At eight views and
+  fixed total pixels, all secondary culls finished before the preceding submission. Median
+  batch time through CPU submission was 8.26 ms for independent views, 9.38 ms for a producer
+  chain and 62.67 ms for a shared overlay. The corresponding ticket observation times were
+  84.87, 81.85 and 82.16 ms. The immediately preceding submit-to-entry interval remained near
+  20 to 28 microseconds in all three modes. Medians are taken across the two rounds.
+- Evidence: An instrumented eight-view replay isolates the `frame wait` scope with no overlay,
+  one shared no-op overlay and eight distinct copies of that overlay. Across 360 validated
+  Lavapipe batches, each mode drew the same instances and kept each view's projection and
+  ordered draw identities. The shared overlay took eight slots per batch and spent a median
+  57.04 ms in frame-slot waits within a 68.22 ms batch. In 117 of the 120 shared batches, six
+  views each waited at least 1 ms. The distinct overlays took one slot per batch, spent under
+  1 microsecond in frame-slot waits at p95 and submitted in a median 8.73 ms. Ticket observation
+  medians were 89.15 and 87.98 ms for shared and distinct overlays, respectively.
 - Evidence: A single culling range can run inside its parent job. Five paired 32,768-slot
   Release replays preserved the same ordered draws and cut a one-worker, one-view case
   from three jobs to one (culling p95 315 to 231 microseconds). With eight views and a
@@ -1173,6 +1188,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: Batch validation reports the consumer and producer positions for a self-read
   or forward dependency. A three-view cycle leaves all views skipped and issues no work.
   The same views can submit in producer order after the dependency is corrected.
+- Evidence: A Vulkan host graph rejects a three-view loop after all three destinations
+  change size. No native work is issued and all reports remain skipped. A retry in the
+  same graph samples the completed previous root from the first view and keeps the two
+  same-batch dependencies. The views receive consecutive render serials and increasing graphics tickets.
+  The retry completes under Vulkan synchronization validation.
 - Progress: Batch preflight verifies unique view and destination identities as it inserts them.
   A duplicate, self-read or forward read keeps its original diagnostic and issues zero work.
 - Evidence: A Release recording-device replay compared 630,784 preflight calls across

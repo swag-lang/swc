@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Pixel
@@ -21,6 +22,8 @@ impl Theme
     // box and its label, a slider, a tab — passes zero and gets
     // [[Gui.ThemeMetrics.focusRing_Radius]], which is the softest corner the ring ever takes.
     mtd drawFocusRing(painter: *Painter, rect: Math.Rectangle, corner = 0_f32)
+        where ends painter.commandBuffer
+        where ends painter.vertexBuffer
     {
         let color = .colors.focusRing
         if color.a == 0 or rect.isEmpty()
@@ -257,6 +260,7 @@ impl Theme
     // `accessKey` draws the label unchanged. Existing styled text keeps its source formatting.
     func drawIconText(painter: *Painter, position: Math.Rectangle, icon: Icon, name: *RichString, stringFormat: RichStringFormat, iconMargin = 4_f32, accessKey: rune = 0, showAccessKey = false)
         where ends painter
+        where waits
     {
         let count = name.count
         if count == 0 and not icon.isValid()

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -61,6 +62,7 @@ internal impl FrameTrace
 {
     // Reads the command line and arms the recorder.
     mtd setup()
+        where ends .path
     {
         let trace = findMarker("swag.frametrace")
         if not trace.found

@@ -285,7 +285,16 @@ taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
   --scenario family --workers 3 --rounds 4
 ```
 
-Each round discards 12 warm-up frames and records 100 samples for each case. Alternate
+Add `--native-family` to replay the same camera sets and workloads on headless Vulkan.
+Set `SWAG_PRISM_VALIDATION=1` and `VK_LAYER_VALIDATE_SYNC=1` to check synchronization with
+Khronos validation. The native replay collects 60 samples per case after the same warm-up.
+It waits on each view report after timing CPU submission, then checks the corresponding
+profiler samples. **Tickets observed** measures from batch start until the host has observed
+all those tickets, including CPU submission and the waits. **Parallel list translations**
+is the native encoder's count of lists translated in parallel. Native comparisons check the
+device's direct draw instance count within each view count and viewport layout.
+
+Each recording-device round discards 12 warm-up frames and records 100 samples for each case. Alternate
 rounds reverse the case order. The table gives the median of the runs' p50, p95 and p99
 in microseconds, the median list count and the maximum transient heap size reported by
 the recording device.

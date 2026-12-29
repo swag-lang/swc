@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Pixel
@@ -157,6 +158,7 @@ impl Theme
     // the current atlas scale, and shared by every icon of that size. Folder and file-kind
     // glyphs carry their theme color, honored by [[Gui.Icon.paint]] in every control.
     mtd icon(idx: ThemeIcons, size = 24_f32)->Icon
+        where waits
     {
         var result = .res.icons.icon(cast(s32, idx), size, .res.atlasScale)
         switch idx
@@ -200,6 +202,7 @@ impl Theme
     // hue (`fileKind_*`), including folders. A plain file takes the ink
     // its row gives it. Defined kind colors stay the same on hovered and selected rows.
     mtd fileGlyph(name: string, isDirectory: bool, size = 16_f32)->Icon
+        where waits
     {
         if isDirectory
         {

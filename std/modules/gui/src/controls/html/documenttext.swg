@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -49,6 +50,7 @@ impl HtmlDocumentText
     // No linked resource is opened, so text a style sheet hides is included. Memory use grows with
     // the source; callers choose its bound.
     func parse(source: string)->HtmlDocumentText
+        where ends any HtmlDocument.nodes
     {
         var document = HtmlDocument.create()
         var parser: HtmlParser

@@ -1028,8 +1028,12 @@ impl MemoryChecker
 
         // Constants stay, whatever the variable that also shows them.
         event.firstRegion = cast(u32, .ended.count)
-        .ended.add(.queue.toSlice())
-        event.regionCount = cast(u32, .queue.count)
+        for region in .queue.toSlice() where not .graph.regions[.graph.find(region)].isSealed
+        {
+            .ended.add(region)
+        }
+
+        event.regionCount = cast(u32, .ended.count) - event.firstRegion
         event.hasItems    = event.isList or not .releasedItems.isEmpty()
     }
 

@@ -744,9 +744,34 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   match the opening 15:00 key in the level sequence. The imported sky luminance and independent
   skylight intensity bring the sky closer to the reference. The reference also shows the stock
   Engine volumetric cloud layer and the pawn spawned and moved by the Play-in-Editor capture script.
-  The only unresolved mesh and material are the Engine cylinder and WorldGridMaterial. Three
-  other stock shapes use the local substitutes. Use the saved afternoon scene for the first
+  The Engine cylinder originally remained unresolved. The stock cylinder substitute brings
+  the map to 800,341 placed triangles and zero unresolved meshes, with WorldGridMaterial
+  still unavailable. Use the saved afternoon scene for the first
   comparison and track midnight separately because it advances the level sequence in Unreal.
+- Evidence: [BrickGI UE5.8](https://github.com/mink365/BrickGIProject/tree/4f3e2f74469b742e3111f2c60d91b3a3615d51ff)
+  provides `Content/Maps/L_OpenWorld_4K_BrickGI.umap` and the
+  [VistaOverview reference](https://github.com/mink365/BrickGIProject/blob/4f3e2f74469b742e3111f2c60d91b3a3615d51ff/specs/020-pack13-openworld-hism-ism-cpu-scheduling/assets/01_OpenWorld_VistaOverview.png).
+  Select `Cam_OW_01_VistaOverview` with `SWAGSCOPE_TEST_UNREAL_CAMERA`. Substituting the
+  unavailable stock cone and cylinder raises the imported instance count from 696 to 1,916
+  and the placed triangle count from 3,870,591 to 4,120,383. There are no unresolved mesh
+  references. Medium and 1280 by 720 High Vulkan captures settle ten visible streamed meshes.
+  The author uses the
+  MobileBrickGI plugin, and the published reference also has different distant placements.
+- Evidence: the CC BY 4.0 [AV Environment UE5.8](https://github.com/kate-vinci/AV_Environment-UE5/tree/78c58de6946c78cbb747193fdeac8bf9ecea3969)
+  provides `Content/Maps/Site.umap`, the [junction reference](https://github.com/kate-vinci/AV_Environment-UE5/blob/78c58de6946c78cbb747193fdeac8bf9ecea3969/media/env_F.jpg)
+  and the [track reference](https://github.com/kate-vinci/AV_Environment-UE5/blob/78c58de6946c78cbb747193fdeac8bf9ecea3969/media/env_T.jpg).
+  `Sensors_F_cam1_front` and `Sensors_T_cam1_front` import the saved manual bias of
+  +1.6 and +2.0 stops respectively, with physical exposure disabled. The sky dome material
+  is evaluated as a linear panorama and retains the authored SkyLight intensity separately.
+  The scene imports 30,870 instances. Interchange Phong instances preserve their stored
+  diffuse, specular and shininess values through the shared conversion shader when the
+  plugin material is absent. The 46 unresolved meshes are primarily external Megaplants.
+  The reference car is placed by the replay script.
+- Evidence: [Neon District](https://github.com/SeoHyeon-MA/neon-district-vertical-slice/tree/7f17ec797fbbe3c6c6c163f84ee0caa11a7b3c11)
+  imports 540 external actors, with 116 meshes absent from the source distribution. Its
+  published images show the blockout. [Mist Forest](https://github.com/ArisFrsy/UE5-MistForest/tree/5ae87db3b21811e1f4e81d6f6b2d9da9d705f9b9)
+  intentionally omits the landscape pack that owns the foliage and terrain materials.
+  These projects exercise missing-dependency reporting.
 - Next: use the import report and a 640-pixel Low capture to verify visible placements and
   texture assignments. Once the scene content matches, capture High at the same camera to
   compare light, shadows and material detail. Compare Sponza at fixed exposure. Inspect Castle's

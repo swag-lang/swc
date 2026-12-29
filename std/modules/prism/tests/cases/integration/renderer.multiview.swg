@@ -60,6 +60,95 @@ using Core.Math, Core
     Swag.require(device.stats().stateMismatches == 0)
 }
 
+// A host batch can retry a rejected feedback loop using a completed previous output.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let settings = cpuRenderSettings()
+    var previous, destination: [3] TargetHandle
+    defer for target in previous where target.isValid()
+    {
+        gpu.destroyTarget(target)
+    }
+    defer for target in destination where target.isValid()
+    {
+        gpu.destroyTarget(target)
+    }
+
+    for index in previous.count
+    {
+        previous[index]    = expect gpu.createTarget({width: 16, height: 16, sampled: true})
+        destination[index] = expect gpu.createTarget({width: 24, height: 16, sampled: true})
+    }
+
+    let initialMiddle: [1] ViewTexture = [{material: 0, target: previous[0]}]
+    let initialRoot:   [1] ViewTexture = [{material: 0, target: previous[1]}]
+    let currentMiddle: [1] ViewTexture = [{material: 0, target: destination[0]}]
+    let currentRoot:   [1] ViewTexture = [{material: 0, target: destination[1]}]
+    let currentLoop:   [1] ViewTexture = [{material: 0, target: destination[2]}]
+    let feedback:      [1] ViewTexture = [{material: 0, target: previous[2]}]
+    var views: [3] RenderView = [
+        {view: renderer.createView(), target: previous[0], camera: camera, settings: settings},
+        {view: renderer.createView(), target: previous[1], camera: camera, settings: settings, textures: initialMiddle},
+        {view: renderer.createView(), target: previous[2], camera: camera, settings: settings, textures: initialRoot}]
+    var reports: [3] ViewSubmission
+    expect renderer.renderViews(ref world, views, reports)
+    for report, index in reports
+    {
+        Swag.require(report.status == .Submitted and report.serial == index + 1)
+        expect report.waitForUses(gpu)
+    }
+
+    let before = device.graphicsTicket()
+    let draws  = device.stats().draws
+    for ref view, index in views
+    {
+        view.target = destination[index]
+    }
+    views[0].textures = currentLoop
+    views[1].textures = currentMiddle
+    views[2].textures = currentRoot
+    var graph: Threading.TaskGraph
+    discard expect renderer.scheduleViews(ref graph, ref world, views, reports)
+    requireError(try graph.run(), Errors.BadParameterError, message: "view 1 reads the output of view 3 before it is produced")
+    Swag.require(device.graphicsTicket() == before and device.stats().draws == draws)
+    for report in reports
+    {
+        Swag.require(report.status == .Skipped and report.serial == 0)
+        for ticket in report.tickets
+        {
+            Swag.require(not ticket.isValid())
+        }
+    }
+
+    graph.reset()
+    views[0].textures = feedback
+    discard expect renderer.scheduleViews(ref graph, ref world, views, reports)
+    expect graph.run()
+    let graphics = cast(u32, QueueKind.Graphics)
+    var last = before.value
+    for report, index in reports
+    {
+        Swag.require(report.status == .Submitted and report.serial == views.count + index + 1)
+        let ticket = report.tickets[graphics]
+        Swag.require(ticket.value > last)
+        last = ticket.value
+        expect report.waitForUses(gpu)
+        Swag.require(expect report.pollReady(gpu))
+    }
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // Draws and picks through a rolled, off-axis camera before and after a viewport resize.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

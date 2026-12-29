@@ -417,9 +417,9 @@ impl View
 
         .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime,
                    requestedAt: requestedAt}
-        let metering = .settings.autoExposure.enabled
+        let metering = .settings.autoExposure.enabled and not camera.metering.fixed
         if .sceneMetering.enabled or not .sceneVolumes.isEmpty() or
-           (metering and (camera.metering.overrideRange or camera.metering.compensation != 0))
+           (metering and (camera.metering.overrideRange or camera.metering.rangeWeights != Vector2.Zero or camera.metering.compensation != 0))
         {
             var meter = .sceneMetering
             if not meter.enabled
@@ -438,6 +438,12 @@ impl View
                 {
                     meter.minEv100 = camera.metering.minEv100
                     meter.maxEv100 = camera.metering.maxEv100
+                }
+                else if camera.metering.rangeWeights != Vector2.Zero
+                {
+                    meter.minEv100 = Math.lerp(meter.minEv100, camera.metering.minEv100, camera.metering.rangeWeights.x)
+                    meter.maxEv100 = Math.lerp(meter.maxEv100, camera.metering.maxEv100, camera.metering.rangeWeights.y)
+                    meter.maxEv100 = Math.max(meter.minEv100, meter.maxEv100)
                 }
 
                 .wanted.settings.autoExposure.minEv100     = meter.minEv100
@@ -465,6 +471,13 @@ impl View
             {
                 .wanted.settings.autoExposure.filmCurve = meter.filmCurve
             }
+        }
+
+        if camera.metering.fixed and not .settings.neutralLighting
+        {
+            let cameraExposure = Exposure.fromEv100(camera.metering.minEv100).compensated(camera.metering.compensation)
+            .wanted.settings.exposure.scale *= cameraExposure.scale
+            .wanted.settings.autoExposure.enabled = false
         }
 
         if .sceneFog.density > 0 and .settings.volumetricFog.density == 0

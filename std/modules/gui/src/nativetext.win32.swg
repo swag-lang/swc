@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Windows
 #global namespace NativeText
 
@@ -16,16 +17,24 @@ func encodeAnsi(text: string, codePage: u32 = 0)->Array!{u8}
     }
 
     let length = cast(s32, wide.count)
-    let count  = WideCharToMultiByte(codePage, 0, wide.buffer, length, null, 0, null, null)
+    var count: s32
+    #[Swag.Trusted("Without a destination, the system only reads the 'length' units that 'wide' has")]
+    {
+    count = WideCharToMultiByte(codePage, 0, wide.buffer, length, null, 0, null, null)
+    }
+
     if count <= 0
     {
         return result
     }
 
     result.resize(cast(u64, count))
+    #[Swag.Trusted("The system reads the 'length' units of 'wide' and writes at most 'count' bytes, which 'result' has")]
+    {
     if WideCharToMultiByte(codePage, 0, wide.buffer, length, result.buffer, count, null, null) != count
     {
         result.clear()
+    }
     }
 
     return result
@@ -42,14 +51,17 @@ func decodeUnicode(bytes: [..] const u8)->String
         return result
     }
 
+    #[Swag.Trusted("The even count of bytes is half as many units, in the same storage, which lasts for the call")]
+    {
     let wide  = Swag.makeSlice(cast([*] const u16, bytes.buffer), bytes.count / 2)
     let count = Utf16.lengthUntilZero(wide)
-    if count == wide.count
+    if count != wide.count
     {
-        return result
+        result = Utf8.fromUtf16(wide[until count])
+    }
     }
 
-    return Utf8.fromUtf16(wide[until count])
+    return result
 }
 
 // Decodes zero-terminated ANSI bytes in `codePage` into UTF-8, or returns an empty string when `bytes` holds no terminator.
@@ -67,7 +79,12 @@ func decodeAnsi(bytes: [..] const u8, codePage: u32 = 0)->String
         return result
     }
 
-    let count = MultiByteToWideChar(codePage, 0, bytes.buffer, cast(s32, length), null, 0)
+    var count: s32
+    #[Swag.Trusted("Without a destination, the system only reads 'length' bytes, which 'bytes' has")]
+    {
+    count = MultiByteToWideChar(codePage, 0, bytes.buffer, cast(s32, length), null, 0)
+    }
+
     if count <= 0
     {
         return result
@@ -75,7 +92,13 @@ func decodeAnsi(bytes: [..] const u8, codePage: u32 = 0)->String
 
     var wide: Array!{u16}
     wide.resize(cast(u64, count))
-    if MultiByteToWideChar(codePage, 0, bytes.buffer, cast(s32, length), wide.buffer, count) != count
+    var written: s32
+    #[Swag.Trusted("The system reads 'length' bytes of 'bytes' and writes at most 'count' units, which 'wide' has")]
+    {
+    written = MultiByteToWideChar(codePage, 0, bytes.buffer, cast(s32, length), wide.buffer, count)
+    }
+
+    if written != count
     {
         return result
     }

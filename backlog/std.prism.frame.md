@@ -36,7 +36,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   recording drops the unsubmitted virtual shadow-page capture and keeps already issued
   tickets. A view returns its state in the successful submission job, so late cancellation
   preserves its history and skips the next view. Batch completion restores incomplete views.
-  Scheduling rejects missing or foreign predecessor jobs before adding nodes to the host graph.
+  Scheduling rejects missing, expired or foreign predecessor jobs before adding nodes.
+  Reset invalidates old handles even after the host graph reuses their storage.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
@@ -227,6 +228,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   to 3.17 ms. These are medians of the eight 200-sample runs per mode.
 - Progress: Frames whose measured passes are too small to vary their recording part count
   keep learning pass costs without advancing the host allowance's tuning epoch.
+  The multiview test uses enough distinct draw items to train both tuners and verifies
+  that one view can advance without changing the other view or the stand-alone renderer.
 - Evidence: Cost-based cuts under a hard 512-item bound preserved order but raised recording
   p99 for the 256-item control with three available workers and competing jobs from 155 to
   322 µs. The 7,600-item p99 under the same load stayed near 1.88 ms. Keep equal spans for
@@ -240,9 +243,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.013 — Start GPU work when a complete independent prefix is ready
 
 - Tags: #optim #validate #robustness #concurrency #gpu #rendering #3d
-- Next: Compare using an existing cross-queue batch boundary with a single added graphics
-  submission. Measure which recorder occupies the submitting thread when the prefix misses
-  its window. Test record overflow, rejected submission and cancellation with a live prefix.
+- Next: Repeat caller-priority at a natural boundary on distinct physical graphics and compute
+  queues under real pass work. Check overflow and cancellation with a live prefix before
+  enabling an early path in the renderer.
+- Evidence: The [queue-boundary replay](../bench/render-benchmark/host/README.md#submitting-at-a-queue-boundary)
+  matches 3,840 Vulkan frames with Compute and Graphics aliased to one native queue. With a
+  20 ms tail and two existing submissions, concurrent early submission started the GPU before
+  the tail on 67 of 320 frames. The caller recorded the tail in all 253 missed windows.
+  Submitting the prefix first put the median GPU start at 0.13 ms versus 20.54 ms after a join,
+  with the final GPU timestamp at 20.68 versus 21.04 ms. The graphics split uses an extra batch.
+  A rejected-tail control waits for the accepted prefix and submits a fresh pair on the device.
 - Evidence: A borrowed Vulkan view alternating an immediate screen pass and a 20 ms recorder
   delay is reproducible with `integration.renderer.vulkan.earlyprefix`. In five paired
   warm Lavapipe runs, the delayed case prepared its first list 25 µs after compiling and

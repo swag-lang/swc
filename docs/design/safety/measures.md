@@ -636,4 +636,7 @@ after: `core` 3,957.9 / 3,958.0, the compiler 12,246.8 / 12,246.7, `gui` 18,612.
 **Enumerations read from a number need trust, and a cancellable wait ends no loan.** Two rules of the typed code and of a table of the runtime,
 with no walk added: not measured.
 
+**Groups that move, fields of the group's variable, lends through a value or in an object (design.safety.014 to 017).** Millions of instructions of
+`sema`, before / after: `core` 3,984.4 / 3,983.6, `gui` 18,628 / 18,632.
+
 **No condition on an `opEquals` that the compiler calls.** One test by condition of a function, with no walk: not measured.

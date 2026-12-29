@@ -1381,6 +1381,12 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
                 usage.alpha = usage.alpha or (baseColor and material.alphaMode != .Opaque)
                 let mask = baseColor and material.alphaMode == .Mask and maskAlpha[index] != .Spatial and not material.texture(.Opacity).isPresent()
                 usage.noteMask(mask ? alphaCutoffCode(material) : 0, animated: mask and maskAlpha[index] == .Animated)
+                if mask
+                {
+                    let sampler = scene.samplerOf(reference)
+                    usage.linearMask = usage.linearMask or (sampler.minFilter == .Linear and sampler.mipmapFilter != .None)
+                    usage.pointMipBlendMask = usage.pointMipBlendMask or (sampler.minFilter == .Nearest and sampler.mipmapFilter == .Linear)
+                }
             }
             else
             {

@@ -45,6 +45,10 @@ func coveredAlpha(pixels: [..] const u8, cutoff: u32)->u64
 
         let root = [Hash.Md5.compute(image.pixels.toSlice())]
         Swag.require(cook.recipe("", 0, 0).sourceKey(root, []) != plain.recipe("", 0, 0).sourceKey(root, []))
+
+        var pointBlend = cook
+        pointBlend.maskCutoffs.pointMipBlend = true
+        Swag.require(pointBlend.recipe("", 0, 0).sourceKey(root, []) != cook.recipe("", 0, 0).sourceKey(root, []))
     }
 }
 
@@ -134,6 +138,9 @@ func coveredAlpha(pixels: [..] const u8, cutoff: u32)->u64
 
     scene.materials[0].baseColor.w = 0.8
     scene.materials[0].alphaCutoff = 0.4
+    let pointSampler = cast(u32, scene.samplers.count)
+    scene.samplers.add({minFilter: .Nearest, magFilter: .Nearest, mipmapFilter: .Linear})
+    scene.textures[0].sampler = pointSampler
 
     var alternate = scene.materials[1]
     alternate.alphaCutoff = 0.5
@@ -160,9 +167,10 @@ func coveredAlpha(pixels: [..] const u8, cutoff: u32)->u64
     let gpu: IDevice = ref device
     var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
     expect renderer.upload(ref scene)
-    Swag.require(streamed(ref renderer, 0).cook.maskCutoffs.contains(128))
+    let point = streamed(ref renderer, 0).cook.maskCutoffs
+    Swag.require(point.contains(128) and point.pointMipBlend)
     let shared = streamed(ref renderer, 1).cook.maskCutoffs
-    Swag.require(shared.contains(128) and shared.contains(192))
+    Swag.require(shared.contains(128) and shared.contains(192) and not shared.pointMipBlend)
     let animated = streamed(ref renderer, 4).cook.maskCutoffs
     Swag.require(animated.contains(1) and animated.contains(255))
     for index in [2_u32, 3, 5, 6]

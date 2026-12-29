@@ -901,7 +901,14 @@ impl WorldHandoff
         return .receivePackets(target, frame)
     }
 
-    private mtd receivePackets(target: *RenderWorld, frame: maybe *WorldFrameSnapshot)->u64
+    // Takes the tick from the last applied packet without taking its view input lists.
+    internal mtd receiveWithTick(target: *RenderWorld, simulationTick: *SimulationTick)->u64
+    {
+        return .receivePackets(target, null, simulationTick)
+    }
+
+    private mtd receivePackets(target: *RenderWorld, frame: maybe *WorldFrameSnapshot,
+                               simulationTick: maybe *SimulationTick = null)->u64
     {
         let first = .consumed
         var result: u64
@@ -951,6 +958,11 @@ impl WorldHandoff
                 target.handoffOrigin = .origin
                 target.handoffNext   = .consumed
                 .waitingForSnapshot  = false
+                if simulationTick
+                {
+                    deref simulationTick = {value: packet.frame.simulationTick(), known: packet.frame.hasFrame()}
+                }
+
                 if frame
                 {
                     var previous = #move deref frame

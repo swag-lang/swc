@@ -149,7 +149,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     let instance = source.instanceOf(0)
     view.setScene(#move scene)
     view.attachWorld(ref handoff)
-    Swag.require(handoff.publishFrame(ref source, [], 1, originRevision: 41))
+    Swag.require(handoff.publishFrame(ref source, [], 0, originRevision: 41))
 
     let first = view.request(camera, 48, 36, {0, 0, 0, 1})
     Swag.require(expect view.drawBorrowedRequest(), view.frameFailure())
@@ -159,6 +159,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     Swag.require(not (expect view.drawBorrowedRequest()))
     let shown = view.takeBorrowedFrame()
     Swag.require(shown.lease.isValid() and shown.serial == first and shown.originRevision == 41)
+    Swag.require(shown.simulationTick.known and shown.simulationTick.value == 0)
     defer Swag.require(view.releaseBorrowedFrame(shown.lease))
     view.setPresentedFrame(shown.serial)
 
@@ -184,6 +185,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
 
     let next = view.takeBorrowedFrame()
     Swag.require(next.lease.isValid() and next.serial == latest and next.originRevision == 42)
+    Swag.require(next.simulationTick.known and next.simulationTick.value == 2)
     defer Swag.require(view.releaseBorrowedFrame(next.lease))
 
     let beforeCancel = device.graphicsTicket()
@@ -212,6 +214,10 @@ impl IRenderOverlay for UnrenderableHostOverlay
 
     let captured = view.request(camera, 32, 24, {0, 0, 0, 1}, picking: true)
     Swag.require(expect view.drawBorrowedRequest(), view.frameFailure())
+    let replayed = view.status()
+    Swag.require(replayed.completedFrame == captured and
+                 replayed.completedSimulationTick.known and
+                 replayed.completedSimulationTick.value == 2)
     let snapshot = view.takePickingFrame(captured)
     let sample = snapshot.sample(16, 12, captured, captured)
     Swag.require(sample.available and sample.originRevision == 42)
@@ -320,7 +326,7 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
     world.extract(ref scene)
     world.originRevision = 41
     var handoff: WorldHandoff
-    Swag.require(handoff.publish(ref world))
+    Swag.require(handoff.publishFrame(ref world, [], 0))
     let view = expect View.open(shaderFallbacks: false)
     defer View.close(view)
     view.setRenderSettings(cpuRenderSettings())
@@ -332,7 +338,9 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
         return view.status().completedFrame == shown
     })
 
-    Swag.require(view.frameFailure().isEmpty() and view.status().completedOriginRevision == 41)
+    let shownStatus = view.status()
+    Swag.require(shownStatus.failure.isEmpty() and shownStatus.completedOriginRevision == 41)
+    Swag.require(shownStatus.completedSimulationTick.known and shownStatus.completedSimulationTick.value == 0)
     var expired: [12] u64
     for ref serial in expired
     {
@@ -367,8 +375,11 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
                         => view.status().completedFrame == next)
     let status = view.status()
     Swag.require(status.failure.isEmpty() and status.replacedUnreadFrames == 1 and status.lastReplacedUnreadFrame == shown)
-    Swag.require(status.completedFrame == next and status.completedOriginRevision == 42)
+    Swag.require(status.completedFrame == next and status.completedOriginRevision == 42 and
+                 not status.completedSimulationTick.known)
     var taken, origin: u64
-    Swag.require(view.takeFrame(ref taken, ref origin).width == 32 and taken == next and origin == 42)
+    var tick = shownStatus.completedSimulationTick
+    Swag.require(view.takeFrame(ref taken, ref origin, ref tick).width == 32 and taken == next and origin == 42)
+    Swag.require(not tick.known)
     Swag.require(view.takeFrame(ref taken, ref origin).pixels.isEmpty() and not taken and not origin)
 }

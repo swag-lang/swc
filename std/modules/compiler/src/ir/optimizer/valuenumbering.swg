@@ -1911,6 +1911,23 @@ private impl ValueNumbering
                 return fact.a
             }
 
+            // The sign mask is zero or all ones. Negating its low bit restores it.
+            if inst.op == .Neg and fact.op == .And
+            {
+                let left = .constantOf(fact.a)
+                let mask = left.isKnown ? left : .constantOf(fact.b)
+                let sign = left.isKnown ? fact.b : fact.a
+                let shift = .facts[sign]
+                if mask.isKnown and mask.bits == 1 and shift.op == .ShrS
+                {
+                    let bits = .constantOf(shift.b)
+                    if bits.isKnown and bits.bits == cast(u64, sizeOf(inst.type)) * 8 - 1
+                    {
+                        return sign
+                    }
+                }
+            }
+
         case .IntToFloatU:
 
             // The machine converts signed numbers. An unsigned one of 64 bits rounds twice to become an `F32`.
@@ -2013,6 +2030,12 @@ private impl ValueNumbering
             {
                 let folded = foldBinary(inst.op, inst.type, left.bits, right.bits)
                 return folded.isKnown ? .numberOfConstant(result, folded.bits) : NoValue
+            }
+
+            // Neither zero nor one can carry a product into its upper word.
+            if inst.op == .MulHigh and (left.isKnown and left.bits <= 1 or right.isKnown and right.bits <= 1)
+            {
+                return .numberOfConstant(result, 0)
             }
 
             if isFloat(inst.type)

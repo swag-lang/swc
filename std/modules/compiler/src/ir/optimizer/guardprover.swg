@@ -442,6 +442,13 @@ impl GuardProver
 #[Swag.Inline]
 func isStop(function: *IrFunction, block: u32)->bool => function.terminatorOf(block).op == .Trap
 
+// Tells whether an index error is all that happens on this path.
+func isIndexStop(function: *IrFunction, block: u32)->bool
+{
+    let last = function.terminatorOf(block)
+    return function.blocks[block].count == 1 and last.op == .Trap and last.imm == cast(u8, IrTrap.Bounds)
+}
+
 // Tells whether `inst` depends on the sign of its first operand, which a division by a power of two looks for too.
 private func readsSign(inst: *const IrInst)->bool => inst.op == .DivS or inst.op == .RemS or inst.op == .ShrS
 
@@ -2976,8 +2983,12 @@ private impl GuardProver
                    : limit
 
         case .Truncate:
-            let least = .rangeOf(def.a, isSigned, true, moment, depth - 1)
-            let most  = .rangeOf(def.a, isSigned, false, moment, depth - 1)
+            // A checked product uses a wider multiply followed by truncation.
+            // Count the pair as one step so its table index remains in reach.
+            let source = .definitionOf(def.a)
+            let next   = source and source.op == .Mul ? depth : depth - 1
+            let least  = .rangeOf(def.a, isSigned, true, moment, next)
+            let most   = .rangeOf(def.a, isSigned, false, moment, next)
             let fits  = limitOf(def.type, isSigned, true).isAtMost(least) and most.isAtMost(limitOf(def.type, isSigned, false))
             return fits ? (isLeast ? least : most) : limit
 

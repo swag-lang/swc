@@ -437,3 +437,38 @@ private func isRewritten(op: IrOp, type: IrType, constant: u64, isFirst = false)
         }
     }
 }
+
+// Testing the sign bit alone does not need the mask. A second bit can change the answer.
+#test
+{
+    for type in Integers
+    {
+        let high = 1_u64 << (widthOf(type) * 8 - 1)
+        for mask in [high, high | 1]
+        {
+            for op in [IrOp.Eq, .Ne]
+            {
+                for bits in [0_u64, high]
+                {
+                    var module: IrModule
+                    var b        = IrWriter.start(ref module, "sign", .I8, [type])
+                    let constant = b.integer(type, mask)
+                    let part     = op == .Eq ? b.op(.And, type, 0, constant) : b.op(.And, type, constant, 0)
+                    b.ret(b.op(op, type, part, b.integer(type, bits)))
+                    optimizeModule(ref module, .Full)
+                    if mask == high
+                    {
+                        Swag.require(countOf(ref module, 0, .And) == 0)
+                    }
+
+                    for value in Samples
+                    {
+                        var run = IrInterpreter{module: ref module}
+                        let expected = ((value & mask) == bits) == (op == .Eq)
+                        Swag.require(run.run(0, [value]) == (expected ? 1_u64 : 0))
+                    }
+                }
+            }
+        }
+    }
+}

@@ -2638,6 +2638,26 @@ private impl ValueNumbering
         {
         case .Eq, .Ne:
 
+            // The high bit is set exactly when a signed comparison finds the value below zero.
+            if fact.op == .And and (bits == 0 or bits == lowest)
+            {
+                let first = .constantOf(fact.a)
+                let mask  = first.isKnown ? first : .constantOf(fact.b)
+                if mask.isKnown and mask.bits == lowest
+                {
+                    let source = .holderOf(first.isKnown ? fact.b : fact.a)
+                    if source != NoValue
+                    {
+                        let negative = (inst.op == .Ne) == (bits == 0)
+                        let zero     = .constant(type, 0)
+                        inst.op = negative ? .LtS : .LeS
+                        inst.a  = negative ? source : zero
+                        inst.b  = negative ? zero : source
+                        return NoValue
+                    }
+                }
+            }
+
             // Nothing the program declares is at address zero.
             if bits == 0 and
                (isObject(fact.op) or fact.op == .FuncAddress) and

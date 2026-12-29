@@ -285,3 +285,53 @@ private func runShape(module: *const IrModule, index: u64)->[Count * 2] u64
         }
     }
 }
+
+// A call can fill the result before the choice of returning it or clearing it. A read at the join needs its own slot.
+#test
+{
+    for readsAgain in [false, true]
+    {
+        var plain: IrModule
+        addKeepers(ref plain)
+        var b = IrWriter.start(ref plain, "choose", .Void, [.I64, .I64, .I64])
+        plain.functions[2].hasNewResult = true
+        let made   = b.op(.SlotAddress, .I64, b.slot(cast(u32, Size)))
+        let slot   = b.slot(cast(u32, Size))
+        let result = b.value(.I64)
+        let yes    = b.addBlock()
+        let no     = b.addBlock()
+        let done   = b.addBlock()
+        discard b.call(.Call, .Void, 3, [made, 1])
+        b.branch(b.op(.Eq, .I64, 2, b.integer(.I64, 0)), yes, no)
+        b.begin(yes)
+        b.emit({op: .SlotAddress, type: .I64, dst: result, a: slot})
+        b.emit({op: .MemCopy, dst: NoValue, a: result, b: made, imm: Size})
+        b.jump(done)
+        b.begin(no)
+        b.emit({op: .SlotAddress, type: .I64, dst: result, a: slot})
+        b.emit({op: .MemZero, dst: NoValue, a: result, imm: Size})
+        b.jump(done)
+        b.begin(done)
+        b.emit({op: .MemCopy, dst: NoValue, a: 0, b: result, imm: Size})
+        if readsAgain
+        {
+            b.store(.I64, 1, b.op(.Load, .I64, made))
+        }
+
+        b.emit({op: .Return, dst: NoValue})
+        b = IrWriter.start(ref plain, "make", .Void, [.I64, .I64])
+        plain.functions[3].isKept       = true
+        plain.functions[3].hasNewResult = true
+        b.emit({op: .MemCopy, dst: NoValue, a: 0, b: 1, imm: Size})
+        b.emit({op: .Return, dst: NoValue})
+        Swag.require(verifyModule(ref plain).isValid())
+        var module = plain
+        optimizeModule(ref module)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countOf(ref module, 2, .MemCopy) == (readsAgain ? 1 : 0), printModule(ref module).toString())
+        for index in [0_u64, 1]
+        {
+            Swag.require(runShape(ref module, index) == runShape(ref plain, index))
+        }
+    }
+}

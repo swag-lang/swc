@@ -39,6 +39,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Scheduling rejects missing, expired or foreign predecessor jobs before adding nodes.
   Reset invalidates old handles even after the host graph reuses their storage. A running or
   completed graph rejects new batches before changing its jobs or the preceding GPU reports.
+  Guarded Core operations check job ownership and build before adding edges, changing
+  job policies or waiting on a job.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
@@ -545,7 +547,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: `WorldHandoff.publishFrame` and `deliverFrame` carry the host's origin revision with
   the same packet as its world, views and simulation tick. The snapshot keeps its last applied
   revision when a full queue rejects a publication or a replacement mirror discards a delta.
-  The retry and full resend apply the newer revision with their paired inputs.
+  The retry and full resend apply the newer revision with their paired inputs. A relay that
+  publishes or delivers a new frame from an already synchronized world inherits that world's
+  revision when the producer omits it. Explicit zero still leaves the revision unspecified.
 - Progress: The applied origin revision follows a world through its render-slot relay, even
   when only the revision changes. A delayed `ViewPick` and an exported `PickingBuffer` sample
   report the origin of the rendered frame. Vulkan checks a held frame against its earlier

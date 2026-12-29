@@ -1106,7 +1106,10 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Progress: a scene owns Swag shader assets produced by any importer. Materials reference them
   by index. The raster pipeline links the source into the pass and cooks it through ShaderCache.
   The Unreal importer lowers connected vertex-color, constant, parameter, arithmetic and color
-  blend nodes to Swag, and reports the number of shader assets in the import report.
+  blend nodes to Swag, and reports the number of shader assets in the import report. Sponza's
+  Interchange materials share one shader asset with per-material Phong inputs. Following its
+  diffuse pins increased the scene from 19 to 27 images. The conversion remains approximate while the Interchange function is
+  unavailable and traced surfaces retain the fallback material.
 - Next: give shader assets independent texture and sampler bindings that participate in streaming,
   with coordinate sets and sample transforms selected by the shader. Extend Unreal translation
   to nested material functions, texture objects, masks, and overrides. Validate shader bindings

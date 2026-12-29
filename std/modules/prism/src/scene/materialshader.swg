@@ -11,7 +11,9 @@ A Swag shader supplied by an importer or an application and owned by a [[Prism.S
 The source is compiled with Prism's raster passes and shares their content-addressed shader cache.
 It defines `func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)`
 in the shader namespace supplied by Prism. Its inputs are `worldPosition` (scene units),
-`geometricNormal` (unit world vector), `texCoords` (four mesh UV sets) and `vertexColor` (linear RGBA).
+`geometricNormal` (unit world vector), `texCoords` (four mesh UV sets), `vertexColor` (linear RGBA) and
+`parameters` (the four values of [[Prism.Material.materialShaderParameters]]).
+Materials can share the source with different parameters.
 The function can read and replace `baseColor` (linear RGB), `metallic`, `roughness` and `occlusion`
 (each in [0, 1]) on the surface. The initial values come from the material and its textures.
 
@@ -24,10 +26,10 @@ var scene: Prism.Scene
 let shader = scene.addMaterialShader("Painted surface", """
     func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)
     {
-        surface.baseColor *= 0.25_f32 + input.vertexColor.x * 0.75_f32
+        surface.baseColor *= input.parameters.x * input.vertexColor.x
     }
     """)
-scene.materials.add({materialShader: shader})
+scene.materials.add({materialShader: shader, materialShaderParameters: {0.75, 0, 0, 0}})
 ```
 */
 struct MaterialShader

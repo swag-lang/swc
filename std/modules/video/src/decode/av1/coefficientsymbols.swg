@@ -1,6 +1,7 @@
 //! Format: AV1 default coefficient tables.
 //! Role: Holds the adaptive tables of transform coefficients with their values after a reset.
 //
+#global #[Swag.StrictSafety]
 #global namespace Av1
 #global internal
 

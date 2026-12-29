@@ -2,12 +2,14 @@
 //! Role: Collect progressive scan symbols and derive bounded canonical Huffman codes.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Core
 
 struct ProgressiveTokens
 {
-    values: Array!{u32}
+    values: Array!{u32}     // The words of the tape, then the ones that wait for a token.
+    used:   u64             // Number of tokens on the tape.
     counts: [256] u32
 }
 
@@ -18,18 +20,18 @@ impl ProgressiveTokens
         where ends .values
     {
         .counts[symbol] += 1
-        let token = (symbol << 16) | suffix
-        let index = .values.count
-        if index == .values.capacity
+        if .used == .values.count
         {
-            .values.add(token)
-            return
+            .values.resize(Math.max(.used * 2, 1024))
         }
 
-        // The tape owns plain words, so an already reserved slot can be filled directly.
-        .values.buffer![index] = token
-        .values.count = index + 1
+        .values[.used] = (symbol << 16) | suffix
+        .used += 1
     }
+
+    // Returns the tokens in the order of the scan.
+    mtd const tokens()->[..] const u32
+        where result from .values => .values.toSlice()[until .used]
 }
 
 struct ProgressiveHuffmanTable
@@ -40,10 +42,10 @@ struct ProgressiveHuffmanTable
     size:   u32
 }
 
-impl Encoder
+impl Writer
 {
     // Annex K shortens an overlong tree, then assigns canonical codes to the ordered symbols.
-    func buildProgressiveHuffman!{IsAc: bool}(table: *ProgressiveHuffmanTable, first: [*] const u32, second: maybe [*] const u32 = null)
+    func buildProgressiveHuffman!{IsAc: bool}(table: *ProgressiveHuffmanTable, first: [..] const u32, second: [..] const u32 = [])
     {
         const Dummy = 256
         var weights: [513] u32
@@ -51,7 +53,7 @@ impl Encoder
         var leaves = 1_u32
         for symbol in 256
         {
-            let count = first[symbol] + (second ? second[symbol] : 0)
+            let count = first[symbol] + (second.count ? second[symbol] : 0)
             weights[symbol] = count
             leaves += cast(u32, count != 0)
         }
@@ -180,10 +182,11 @@ impl Encoder
     {
         .writeByte(identifier)
         .writeBytes(table.counts)
-        .writeBytes(Swag.makeSlice(cast([*] const u8, table.values), table.size))
+        .writeBytes(table.values[until table.size])
     }
 
     mtd writeOptimizedHuffmanTables(lumaDc, lumaAc, chromaDc, chromaAc: *const ProgressiveHuffmanTable, grayscale: bool)
+        where ends .stream
     {
         var size = 2 + 34 + lumaDc.size + lumaAc.size
         if not grayscale
@@ -203,7 +206,8 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    mtd writeProgressiveToken(token: u32, codes: [*] const u64)
+    mtd writeProgressiveToken(token: u32, codes: [..] const u64)
+        where ends .stream
     {
         let code = codes[token >> 16]
         let bits = cast(u32, (code & 0xFFFF_FFFF)) | (token & 0xFFFF)

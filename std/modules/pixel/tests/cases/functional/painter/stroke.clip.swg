@@ -53,7 +53,7 @@ using Core
         painter.drawPath(ref paths, pen, clipSegments: index != 0)
         painter.popClippingRect()
         painter.end()
-        Swag.require(paths.paths[2].isFlatten == (index == 0))
+        Swag.require(paths.at(2).isFlatten == (index == 0))
         vertices[index] = painter.vertexBuffer.count
         expect render.draw(ref painter)
         render.end()

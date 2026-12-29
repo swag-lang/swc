@@ -169,3 +169,30 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
     face.destroy()
     Swag.require(faceAllocator.stats().countAlloc < loadedAllocations)
 }
+
+// A duplicate reads the same font, and what one of them loads or destroys leaves the other as it is.
+#test
+{
+    let bytes = loadFontBytes("arial-bold.ttf")
+    let face  = expect Face.load(bytes.toSlice())
+    defer face.destroy()
+    discard expect face.setPixelSize(0, 18)
+    discard expect face.loadChar('A', .Render)
+    let ink = countBitmapCoverage(ref face.glyph.bitmap)
+
+    let other = expect face.duplicate()
+    Swag.require(other.familyName == face.familyName)
+    Swag.require(other.glyphCount == face.glyphCount)
+    Swag.require(other.isBold())
+    Swag.require(other.size.metrics.yPpem == 0)
+
+    discard expect other.setPixelSize(0, 40)
+    discard expect other.loadChar('A', .Render)
+    Swag.require(countBitmapCoverage(ref other.glyph.bitmap) > ink)
+    other.destroy()
+
+    Swag.require(face.size.metrics.yPpem == 18)
+    Swag.require(countBitmapCoverage(ref face.glyph.bitmap) == ink)
+    discard expect face.loadChar('A', .Render)
+    Swag.require(countBitmapCoverage(ref face.glyph.bitmap) == ink)
+}

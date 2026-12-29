@@ -1,5 +1,6 @@
 #global internal
 #global namespace DeviceShaders
+#global #[Swag.StrictSafety]
 
 using Swag, Core.Math.Simd
 

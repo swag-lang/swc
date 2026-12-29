@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core.Math, Core
@@ -31,7 +32,7 @@ struct Polygon
 
 impl Polygon
 {
-    internal mtd appendClipperPath(path: *Clipper.ClipperPath)
+    internal mtd const appendClipperPath(path: *Clipper.ClipperPath)
         where ends path
     {
         var count = .points.count
@@ -57,8 +58,7 @@ impl Polygon
     mtd pointAt(i: u64)->*Vector2
     {
         Swag.assert(i < .points.count)
-        let points = .points.storage()
-        return points + i
+        return ref .points[i]
     }
 
     // Borrows the address of the point at zero-based index `i`, as read-only.
@@ -66,8 +66,7 @@ impl Polygon
     mtd const pointAt(i: u64)->*const Vector2
     {
         Swag.assert(i < .points.count)
-        let points = .points.storage()
-        return points + i
+        return ref .points[i]
     }
 
     // Reports whether `pt` lies inside the contour, by the even-odd rule.
@@ -107,7 +106,7 @@ impl Polygon
     mtd const offsetPointAt(i: u64, offset: f32)->Vector2
     {
         Swag.assert(.points.count)
-        let points = .points.storage()
+        let points = .points.toSlice()
         if Math.isZeroEpsilon(offset)
         {
             Swag.assert(i < .points.count)
@@ -176,7 +175,7 @@ impl Polygon
             return
         }
 
-        let points = .points.storage()
+        let points = .points.toSlice()
         var count  = .points.count
         if count > 1 and points[0].distanceSquaredTo(points[count - 1]) < 0.5 * 0.5
         {
@@ -203,7 +202,7 @@ impl Polygon
             normals.add(Vector2.normalizedOrZero(points[next] - points[i]).cross(1))
         }
 
-        let edgeNormals = normals.storage()
+        let edgeNormals = normals.toSlice()
         for i in .points.count
         {
             let pointIndex = i % count
@@ -783,7 +782,7 @@ impl Polygon
         // The ring is walked with rolling indices rather than by taking `i + 1` and `i + 2`
         // modulo the count: two integer divisions per point cost more than everything else
         // this loop does, and a contour is walked on every flatten of every widget.
-        let points          = .points.storage()
+        let points          = .points.toSlice()
         var signedTwiceArea = 0_f32
         var firstTurnSign   = 0_f32
         var convexTurnAngle = 0_f32
@@ -795,13 +794,13 @@ impl Polygon
         // two points at a time and folded once at the end. The perimeter and the signed area do
         // depend on that order — the sign of the area decides the winding direction — so they
         // stay in the sequential walk, added exactly as they were.
-        let coords    = cast([*] const f32, points)
-        var packedMin = Simd.load(coords)
+        let coords    = Slice.asBytes(points)
+        var packedMin = Slice.loadAt!{Simd.F32x4}(coords, 0)
         var packedMax = packedMin
         var pair      = 0_u64
         while pair + 2 <= count
         {
-            let packed = Simd.load(coords + pair * 2)
+            let packed = Slice.loadAt!{Simd.F32x4}(coords, pair * #sizeof(Vector2))
             packedMin = Math.min(packedMin, packed)
             packedMax = Math.max(packedMax, packed)
             pair      += 2

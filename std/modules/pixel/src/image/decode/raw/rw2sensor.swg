@@ -2,6 +2,7 @@
 //! Role: Reads a bounded sensor strip and returns the original photosites.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -83,8 +84,11 @@ private func unpackPanasonicSensor(bytes: [..] const u8, layout: *const Panasoni
     if options.decodePixels
     {
         let count = cast(u64, layout.width) * layout.height
-        result.samples.reserve(count)
-        result.samples.count = count
+        #[Swag.Trusted("each of the three decoders below writes every sample, or it fails and the result is dropped")]
+        {
+            result.samples.resizeUninitialized(count)
+        }
+
         let input = bytes[layout.data.offset until layout.data.offset + layout.data.length]
         switch layout.mode
         {
@@ -175,7 +179,7 @@ internal func hasPanasonicPreviewProfile(bytes: [..] const u8, directory: u32)->
 }
 
 #[Swag.Inline]
-private func readPanasonicPredictiveBlock!{Format: u32}(source: [*] const u8, offset: u64, output: [*] u16)
+private func readPanasonicPredictiveBlock!{Format: u32}(source: [..] const u8, offset: u64, output: [..] u16)
 {
     #static if Format == 4
     {
@@ -191,7 +195,7 @@ private func developPanasonicPredictiveReduced!{Format: u32, KeepRows: bool}(byt
 {
     let width  = (source.width + step - 1) / step
     let height = (source.height + step - 1) / step
-    let packed = bytes.buffer + source.data.offset
+    let packed = bytes[source.data.offset until source.data.offset + source.data.length]
     let stride = cast(u64, source.rawWidth / 14) * 16
     try options.checkImage(cast(s32, width), cast(s32, height), .RGB8)
     let count = cast(u64, width) * height * 4
@@ -201,8 +205,7 @@ private func developPanasonicPredictiveReduced!{Format: u32, KeepRows: bool}(byt
     }
 
     var mosaic: Array!{u16}
-    mosaic.reserve(count)
-    mosaic.count = count
+    mosaic.resize(count)
     for row in height
     {
         if Swag.isCancelled()
@@ -213,18 +216,19 @@ private func developPanasonicPredictiveReduced!{Format: u32, KeepRows: bool}(byt
         let first     = row * step
         let center    = first + Math.min(step, source.height - first) / 2
         let y         = source.cropY + center * 2
-        let top       = mosaic.storage() + cast(u64, row) * width * 4
-        let bottom    = top + width * 2
+        let rows      = mosaic.toSlice()[cast(u64, row) * width * 4 until cast(u64, row + 1) * width * 4]
+        let top       = rows[until width * 2]
+        let bottom    = rows[width * 2 until]
         let rowOffset = cast(u64, y) * stride
         #static if KeepRows
         {
-            let decodedTop    = retained.buffer + cast(u64, y) * source.rawWidth
-            let decodedBottom = decodedTop + source.rawWidth
+            let decodedTop    = retained[cast(u64, y) * source.rawWidth until cast(u64, y + 1) * source.rawWidth]
+            let decodedBottom = retained[cast(u64, y + 1) * source.rawWidth until cast(u64, y + 2) * source.rawWidth]
             for block in source.rawWidth / 14
             {
                 let offset = rowOffset + cast(u64, block) * 16
-                readPanasonicPredictiveBlock!{Format}(packed, offset, decodedTop + block * 14)
-                readPanasonicPredictiveBlock!{Format}(packed, offset + stride, decodedBottom + block * 14)
+                readPanasonicPredictiveBlock!{Format}(packed, offset, decodedTop[block * 14 until block * 14 + 14])
+                readPanasonicPredictiveBlock!{Format}(packed, offset + stride, decodedBottom[block * 14 until block * 14 + 14])
             }
 
             decodedRows[y]     = true
@@ -255,8 +259,8 @@ private func developPanasonicPredictiveReduced!{Format: u32, KeepRows: bool}(byt
                 if block != last
                 {
                     let offset = rowOffset + cast(u64, block) * 16
-                    readPanasonicPredictiveBlock!{Format}(packed, offset, topBlock.buffer)
-                    readPanasonicPredictiveBlock!{Format}(packed, offset + stride, bottomBlock.buffer)
+                    readPanasonicPredictiveBlock!{Format}(packed, offset, topBlock)
+                    readPanasonicPredictiveBlock!{Format}(packed, offset + stride, bottomBlock)
                     last = block
                 }
 
@@ -268,13 +272,12 @@ private func developPanasonicPredictiveReduced!{Format: u32, KeepRows: bool}(byt
         }
     }
 
-    let samples = mosaic.toSlice()
-    let words   = Swag.makeSlice(cast([*] const u8, samples.buffer), samples.count * 2)
-    let layout  = DngSensorPreview{width: width, height: height, rawWidth: width * 2, rawHeight: height * 2,
-                                   activeWidth: width * 2, activeHeight: height * 2, bits: 16, compression: 1,
-                                   data: {0, words.count}, channels: source.channels, black: source.black,
-                                   inverseRange: source.inverseRange, toSrgb: source.toSrgb, orientation: source.orientation,
-                                   littleEndian: source.littleEndian}
+    let words  = Slice.asBytes(mosaic.toSlice())
+    let layout = DngSensorPreview{width: width, height: height, rawWidth: width * 2, rawHeight: height * 2,
+                                  activeWidth: width * 2, activeHeight: height * 2, bits: 16, compression: 1,
+                                  data: {0, words.count}, channels: source.channels, black: source.black,
+                                  inverseRange: source.inverseRange, toSrgb: source.toSrgb, orientation: source.orientation,
+                                  littleEndian: source.littleEndian}
     return try decodeDngSensorPreview(words, ref layout, options)
 }
 
@@ -391,8 +394,11 @@ internal func developPanasonicPreview(bytes: [..] const u8, options: DecodeOptio
         {
             // Decode the sampled Bayer rows first and retain them for the full frame.
             let count = cast(u64, sensor.width) * sensor.height
-            mosaic.reserve(count)
-            mosaic.count = count
+            #[Swag.Trusted("the preview writes the rows that 'decodedRows' has, and the decoder below writes all the others")]
+            {
+                mosaic.resizeUninitialized(count)
+            }
+
             var decodedRows: Array!{bool}
             decodedRows.resize(sensor.height)
             let step  = longest / progress.side
@@ -417,8 +423,7 @@ internal func developPanasonicPreview(bytes: [..] const u8, options: DecodeOptio
         mosaic = #move sensorImage.samples
     }
 
-    let samples = mosaic.toSlice()
-    let words   = Swag.makeSlice(cast([*] const u8, samples.buffer), samples.count * 2)
+    let words = Slice.asBytes(mosaic.toSlice())
     layout.panasonicPacked = false
     layout.data = {0, words.count}
     var image = try decodeDngSensorPreview(words, ref layout, options, rasterSide)
@@ -444,8 +449,7 @@ private func developPanasonicC8Preview(bytes: [..] const u8, fields: *const DngS
         var sensorOptions = options
         sensorOptions.maxPixels = 0
         let mosaic = try loadPanasonicC8Sensor(bytes, fields, orientation, sensorOptions)
-        let values = mosaic.samples.toSlice()
-        let words  = Swag.makeSlice(cast([*] const u8, values.buffer), values.count * 2)
+        let words  = Slice.asBytes(mosaic.samples.toSlice())
         layout.data.length = words.count
         image = try decodeDngSensorPreview(words, ref layout, options, rasterSide, progress)
     }

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Errors, Pixel
@@ -10,7 +11,7 @@ private struct Nv12Rgb
 }
 
 #[Swag.Inline]
-private func nv12Rgb(pixel: [*] const u8, redIndex, blueIndex: u64)->Nv12Rgb
+private func nv12Rgb(pixel: [..] const u8, redIndex, blueIndex: u64)->Nv12Rgb
     =>
 {pixel[redIndex], pixel[1], pixel[blueIndex]}
 
@@ -26,7 +27,7 @@ private func nv12Chroma(value: s32)->u8
 }
 
 #[Swag.Inline]
-private func nv12BgraLuma(pixel: [*] const u8)->u8
+private func nv12BgraLuma(pixel: [..] const u8)->u8
     => cast #wrap(u8, 16 + (11_966 * cast(s32, pixel[2]) + 40_254 * cast(s32, pixel[1]) + 4_064 * cast(s32, pixel[0]) + 32_768) / 65_536)
 
 private const Nv12BlueBytes  = cast(Math.Simd.U8x16, [0_u8, 4, 8, 12, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128])
@@ -44,7 +45,7 @@ private func nv12BgraLuma4(packed: Math.Simd.U8x16)->Math.Simd.U8x16
 }
 
 #[Swag.Inline]
-private func nv12BgraChroma2(top, bottom: Math.Simd.U8x16, uv: [*] u8)
+private func nv12BgraChroma2(top, bottom: Math.Simd.U8x16, uv: [..] u8)
 {
     let ones: Math.Simd.S16x8 = Math.Simd.splat(1_s16)
     let red = Math.Simd.mulAddPairs(cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(Math.Simd.shuffle(top, Nv12RedBytes))) +
@@ -65,7 +66,7 @@ private func nv12BgraChroma2(top, bottom: Math.Simd.U8x16, uv: [*] u8)
 }
 
 #[Swag.Inline]
-private func nv12BgraChroma(top, bottom: [*] const u8, uv: [*] u8)
+private func nv12BgraChroma(top, bottom: [..] const u8, uv: [..] u8)
 {
     let red   = cast(s32, top[2]) + cast(s32, top[6]) + cast(s32, bottom[2]) + cast(s32, bottom[6])
     let green = cast(s32, top[1]) + cast(s32, top[5]) + cast(s32, bottom[1]) + cast(s32, bottom[5])
@@ -75,43 +76,47 @@ private func nv12BgraChroma(top, bottom: [*] const u8, uv: [*] u8)
 }
 
 // One pair of luma rows and its chroma row can be converted independently.
-private func convertBgraNv12Band(source: [*] const u8, topY, uvRow: [*] u8, width, height, rowStride, blockY: u64)
+private func convertBgraNv12Band(source: [..] const u8, lumaRows, uvRow: [..] u8, width, height, rowStride, blockY: u64)
 {
-    let topRow    = source + (height - 1 - blockY * 2) * rowStride
-    let bottomRow = topRow - rowStride
-    let bottomY   = topY + width
+    let luma        = Swag.splitAt(lumaRows, width)
+    let topY        = luma.before
+    let bottomY     = luma.after
+    let topStart    = (height - 1 - blockY * 2) * rowStride
+    let bottomStart = topStart - rowStride
+    let topRow      = source[topStart until topStart + width * 4]
+    let bottomRow   = source[bottomStart until bottomStart + width * 4]
     for group in width / 4
     {
-        let top          = topRow + group * 16
-        let bottom       = bottomRow + group * 16
         let x            = group * 4
-        let topPixels    = Math.Simd.load(top)
-        let bottomPixels = Math.Simd.load(bottom)
-        Math.Simd.storeLow4(topY + x, nv12BgraLuma4(topPixels))
-        Math.Simd.storeLow4(bottomY + x, nv12BgraLuma4(bottomPixels))
-        nv12BgraChroma2(topPixels, bottomPixels, uvRow + x)
+        let topPixels    = Slice.loadAt!{Math.Simd.U8x16}(topRow, group * 16)
+        let bottomPixels = Slice.loadAt!{Math.Simd.U8x16}(bottomRow, group * 16)
+        Slice.storeAt(topY, x, cast #bit(Math.Simd.U32x4, nv12BgraLuma4(topPixels))[0])
+        Slice.storeAt(bottomY, x, cast #bit(Math.Simd.U32x4, nv12BgraLuma4(bottomPixels))[0])
+        nv12BgraChroma2(topPixels, bottomPixels, uvRow[x until x + 4])
     }
 
     if width % 4
     {
-        let top    = topRow + (width - 2) * 4
-        let bottom = bottomRow + (width - 2) * 4
+        let top    = topRow[(width - 2) * 4 until]
+        let bottom = bottomRow[(width - 2) * 4 until]
         topY[width - 2]    = nv12BgraLuma(top)
-        topY[width - 1]    = nv12BgraLuma(top + 4)
+        topY[width - 1]    = nv12BgraLuma(top[4 until])
         bottomY[width - 2] = nv12BgraLuma(bottom)
-        bottomY[width - 1] = nv12BgraLuma(bottom + 4)
-        nv12BgraChroma(top, bottom, uvRow + width - 2)
+        bottomY[width - 1] = nv12BgraLuma(bottom[4 until])
+        nv12BgraChroma(top, bottom, uvRow[width - 2 until])
     }
 }
 
 // The screen readback path supplies BGRA8. Keep its channel positions constant in the hot loop.
-private func convertBgraToNv12(source: [*] const u8, luma, chroma: [..] u8, width, height, rowStride: u64)
+private func convertBgraToNv12(source: [..] const u8, luma, chroma: [..] u8, width, height, rowStride: u64)
+    where lends luma
+    where lends chroma
 {
     let lumaRows   = Swag.partsOf(luma, width * 2)
     let chromaRows = Swag.partsOf(chroma, width)
     parallel for |source, const lumaRows, const chromaRows, width, height, rowStride| blockY in lumaRows.count()
     {
-        convertBgraNv12Band(source, lumaRows[blockY].buffer, chromaRows[blockY].buffer, width, height, rowStride, blockY)
+        convertBgraNv12Band(source, lumaRows[blockY], chromaRows[blockY], width, height, rowStride, blockY)
     }
 }
 
@@ -134,6 +139,7 @@ struct Nv12Frame
 impl Nv12Frame
 {
     internal mtd copyPacked(width, height: s32, pixels: [..] const u8)
+        where ends .bytes
     {
         .width  = width
         .height = height
@@ -155,6 +161,7 @@ impl Nv12Frame
     // capacity when dimensions stay the same.
     mtd convertFrom(image: *const Image) fail
         where ends .bytes
+        where lends me
     {
         if image.width <= 0 or image.height <= 0 or image.width % 2 or image.height % 2
         {
@@ -191,12 +198,13 @@ impl Nv12Frame
         .width  = image.width
         .height = image.height
 
-        let source    = image.pixels.storage()
-        let target    = .bytes.storage()
+        let source    = image.pixels.toSlice()
+        let target    = .bytes.toSlice()
         let rowStride = cast(u64, image.rowStride)
         if format == .BGRA8
         {
-            convertBgraToNv12(source, .bytes.toSlice()[until lumaSize], .bytes.toSlice()[lumaSize until], width, height, rowStride)
+            let planes = Swag.splitAt(target, lumaSize)
+            convertBgraToNv12(source, planes.before, planes.after, width, height, rowStride)
             return
         }
 
@@ -205,15 +213,15 @@ impl Nv12Frame
         let blueIndex = 2 - redIndex
         for blockY in height / 2
         {
-            let topRow    = source + (height - 1 - blockY * 2) * rowStride
+            let topRow    = (height - 1 - blockY * 2) * rowStride
             let bottomRow = topRow - rowStride
             for blockX in width / 2
             {
                 let offset      = blockX * 2 * pixelSize
-                let topLeft     = nv12Rgb(topRow + offset, redIndex, blueIndex)
-                let topRight    = nv12Rgb(topRow + offset + pixelSize, redIndex, blueIndex)
-                let bottomLeft  = nv12Rgb(bottomRow + offset, redIndex, blueIndex)
-                let bottomRight = nv12Rgb(bottomRow + offset + pixelSize, redIndex, blueIndex)
+                let topLeft     = nv12Rgb(source[topRow + offset until], redIndex, blueIndex)
+                let topRight    = nv12Rgb(source[topRow + offset + pixelSize until], redIndex, blueIndex)
+                let bottomLeft  = nv12Rgb(source[bottomRow + offset until], redIndex, blueIndex)
+                let bottomRight = nv12Rgb(source[bottomRow + offset + pixelSize until], redIndex, blueIndex)
 
                 let y = blockY * 2 * width + blockX * 2
                 target[y]             = nv12Luma(topLeft)
@@ -262,16 +270,15 @@ impl Nv12Frame
         .width  = frame.width
         .height = frame.height
 
-        let luma  = frame.luma.storage()
-        let cb    = frame.chromaB.storage()
-        let cr    = frame.chromaR.storage()
-        let yOut  = .bytes.storage()
-        let uvOut = yOut + lumaSize
+        let luma   = frame.luma.toSlice()
+        let cb     = frame.chromaB.toSlice()
+        let cr     = frame.chromaR.toSlice()
+        let planes = Swag.splitAt(.bytes.toSlice(), lumaSize)
+        let uvOut  = planes.after
         for row in height
         {
-            Memory.copy(yOut + row * width,
-                        luma + row * cast(u64, frame.strideLuma),
-                        width)
+            let first = row * cast(u64, frame.strideLuma)
+            Slice.copy(planes.before[row * width until (row + 1) * width], luma[first until first + width])
         }
 
         for row in chromaRows

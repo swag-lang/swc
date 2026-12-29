@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Pixel
@@ -85,16 +86,16 @@ private func chromaDimension(lumaDimension: s32, halfResolution: bool)->s32
     return halfResolution ? lumaDimension / 2 + lumaDimension % 2 : lumaDimension
 }
 
-// Returns the samples of a plane, from `first` to the last sample shown. The rows are `stride` samples apart, and the last one needs no padding.
-internal func planeSamples(first: [*] const u8, stride: u64, width, height: s32)->[..] const u8
-    where result from first
+// Returns the samples of a plane, from the first of `samples` to the last one shown. The rows are `stride` samples apart, and the last one needs no padding.
+internal func planeSamples(samples: [..] const u8, stride: u64, width, height: s32)->[..] const u8
+    where result from samples
 {
     if width <= 0 or height <= 0
     {
         return []
     }
 
-    return Swag.makeSlice(first, cast(u64, height - 1) * stride + cast(u64, width))
+    return samples[until cast(u64, height - 1) * stride + cast(u64, width)]
 }
 
 impl PlanarFrame
@@ -195,6 +196,7 @@ impl PlanarFrame
 
     // Sizes this frame to weave two pictures like `field` into it.
     internal mtd prepareWeave(field: *const PlanarFrame)
+        where ends me
     {
         .resize(field.width, field.height * 2, field.chromaShift, field.fullHeightChroma)
         .studioRange = field.studioRange
@@ -206,20 +208,22 @@ impl PlanarFrame
     {
         for line in cast(u64, .height)
         {
-            Memory.copy(target.luma.storage() + (line * 2 + row) * target.strideLuma, .luma.storage() + line * .strideLuma, .strideLuma)
+            Slice.copy(target.luma.toSlice()[(line * 2 + row) * target.strideLuma until][until .strideLuma], .luma.toSlice()[line * .strideLuma until][until .strideLuma])
         }
 
         for line in cast(u64, .chromaHeight())
         {
             let from = line * .strideChroma
             let into = (line * 2 + row) * target.strideChroma
-            Memory.copy(target.chromaB.storage() + into, .chromaB.storage() + from, .strideChroma)
-            Memory.copy(target.chromaR.storage() + into, .chromaR.storage() + from, .strideChroma)
+            Slice.copy(target.chromaB.toSlice()[into until][until .strideChroma], .chromaB.toSlice()[from until][until .strideChroma])
+            Slice.copy(target.chromaR.toSlice()[into until][until .strideChroma], .chromaR.toSlice()[from until][until .strideChroma])
         }
     }
 
     // Replaces this picture with a copy of `view`, dropping the padding of its rows.
     internal mtd copyView(view: *const Pixel.YuvPlanarView)
+        where ends me
+        where me apart from view
     {
         .resize(view.width, view.height, view.chromaShift, view.fullHeightChroma)
         .matrix      = view.matrix

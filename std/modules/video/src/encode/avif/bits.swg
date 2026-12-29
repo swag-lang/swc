@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Avif
 #global internal
 
@@ -13,6 +14,7 @@ struct HeaderBits
 impl HeaderBits
 {
     mtd write(value, count: u32)
+        where ends .bytes
     {
         for index in count
         {
@@ -28,6 +30,7 @@ impl HeaderBits
     }
 
     mtd align()
+        where ends .bytes
     {
         if .used
         {

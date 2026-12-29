@@ -377,7 +377,7 @@ private func isAxisAlignedRectangle(path: *const LinePathList)->bool
     }
 
     // Four corners: the start and three lines, or four lines when the last returns to the start.
-    let contour = path.toSlice()[0]
+    let contour = path.at(0)
     var corners: [5] Vector2
     corners[0] = contour.startPoint
     var count = 1_u64
@@ -483,10 +483,9 @@ private func appendPathItem(parser: *PdfParser, page: *Page, path: *LinePathList
 
     if close
     {
-        let paths = path.toSlice()
-        if paths.count
+        if path.count()
         {
-            paths[paths.count - 1].close()
+            path.atMutable(path.count() - 1).close()
         }
     }
 
@@ -2178,8 +2177,9 @@ impl TextClip
             }
 
             placed.multiply(item.transform)
-            for contour in shape.outline.toSlice()
+            for index in shape.outline.count()
             {
+                let contour = shape.outline.at(index)
                 if contour.elements.count > SegmentLimit - .segments
                 {
                     return false
@@ -2238,8 +2238,9 @@ impl TextClip
         {
             var placed = Transform2{scale * condense, 0, 0, scale, position, item.fontSize}
             placed.multiply(item.transform)
-            for contour in outline.toSlice()
+            for index in outline.count()
             {
+                let contour = outline.at(index)
                 if contour.elements.count > SegmentLimit - .segments
                 {
                     return false

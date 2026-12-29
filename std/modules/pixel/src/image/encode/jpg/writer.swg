@@ -4,13 +4,15 @@
 //! Role: This file owns JPEG bitstream and marker emission.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
-impl Encoder
+impl Writer
 {
     #[Swag.Inline]
     mtd writeByte(b: u8)
+        where ends .stream
     {
         .outBuf[.outCount] = b
         .outCount += 1
@@ -22,34 +24,38 @@ impl Encoder
 
     #[Swag.Inline]
     mtd writeWord(w: u16)
+        where ends .stream
     {
         .writeByte(cast(u8, (w >> 8)))
         .writeByte(cast(u8, (w & 0xFF)))
     }
 
     mtd writeBytes(s: [..] const u8)
+        where ends .stream
     {
         // Everything the encoder emits goes through the staging buffer, so a bulk segment has to
         // hand over what is already staged before appending itself.
         .flushStaged()
-        .stream!.addBytes(s)
+        .stream.addBytes(s)
     }
 
     // Hands the staged bytes to the output buffer. Call it once the stream is complete.
     mtd flushStaged()
+        where ends .stream
     {
         if not .outCount
         {
             return
         }
 
-        .stream!.addBytes(Swag.makeSlice(cast([*] const u8, ref .outBuf[0]), cast(u64, .outCount)))
+        .stream.addBytes(.outBuf[until .outCount])
         .outCount = 0
     }
 
     // Split a code at the word boundary and carry its unwritten suffix into the next word.
     #[Swag.Inline]
     mtd writePackedCode!{Raw: bool = false}(code: u32)
+        where ends .stream
     {
         .appendEntropyBits!{Raw}(code >> PackedLengthShift, code & PackedBitsMask)
     }
@@ -64,6 +70,7 @@ impl Encoder
 
     #[Swag.Inline]
     mtd appendEntropyBits!{Raw: bool = false}(length: u32, bits: u32)
+        where ends .stream
     {
         let total = .bitCount + length
         if total < 64
@@ -108,7 +115,7 @@ impl Encoder
     #[Swag.Inline]
     private mtd stageEntropyWord(word: u64)
     {
-        deref cast([*] u64, ref .outBuf[.outCount]) = Math.nativeToBigEndian(word)
+        Slice.storeAt(.outBuf, .outCount, Math.nativeToBigEndian(word))
         .outCount += 8
         if .outCount == OutBufSize
         {
@@ -153,16 +160,16 @@ impl Encoder
     }
 
     // The accumulator carries a fixed alignment through every full raw word.
-    mtd appendRawEntropy(bytes: [*] const u8, count: u64)
+    mtd appendRawEntropy(bytes: [..] const u8)
+        where ends .stream
     {
-        let input     = cast([*] const u64, bytes)
-        let words     = count / 8
+        let words     = bytes.count / 8
         let alignment = .bitCount
         if alignment == 0
         {
             for index in words
             {
-                .joinEntropyWord(Math.bigEndianToNative(input[index]))
+                .joinEntropyWord(Math.bigEndianToNative(Slice.loadAt!{u64}(bytes, index * 8)))
             }
         }
         else
@@ -171,7 +178,7 @@ impl Encoder
             var pending   = .bitBuffer
             for index in words
             {
-                let word = Math.bigEndianToNative(input[index])
+                let word = Math.bigEndianToNative(Slice.loadAt!{u64}(bytes, index * 8))
                 .joinEntropyWord((pending << highShift) | (word >> alignment))
                 pending = word
             }
@@ -179,13 +186,14 @@ impl Encoder
             .bitBuffer = pending
         }
 
-        for offset in words * 8 until count
+        for byte in bytes[words * 8 to]
         {
-            .appendEntropyBits(8, bytes[offset])
+            .appendEntropyBits(8, byte)
         }
     }
 
     mtd flushEntropyBytes!{Raw: bool = false}()
+        where ends .stream
     {
         while .bitCount >= 8
         {
@@ -203,6 +211,7 @@ impl Encoder
     }
 
     mtd writeMetadata(image: *const Image) fail
+        where ends .stream
     {
         for ref md in image.metadata
         {
@@ -282,6 +291,7 @@ impl Encoder
     }
 
     mtd writeRecord(segment: u32, tag, value: [..] const u8)
+        where ends .stream
     {
         .writeWord(0xFFE0_u16 + cast(u16, segment))
         .writeWord(3 + cast(u16, tag.count) + cast(u16, value.count))
@@ -317,11 +327,12 @@ impl Encoder
 
     // The JFIF header comes first. A picture without density from another format needs none.
     mtd writeJfif(image: *const Image) fail
+        where ends .stream
     {
         var density: Metadata.Density
         for ref md in image.metadata where Metadata.isDensityRecord(md)
         {
-            density = Metadata.densityOf(Swag.makeSlice(md, 1))
+            density = Metadata.densityOf(Slice.ofValue(md))
         }
 
         for ref md in image.metadata where Metadata.isJfif(md)
@@ -345,6 +356,7 @@ impl Encoder
     }
 
     mtd writeDQTinfo()
+        where ends .stream
     {
         .writeWord(.dqtInfo.marker)
         .writeWord(.dqtInfo.length)
@@ -355,6 +367,7 @@ impl Encoder
     }
 
     mtd writeFrameHeader(image: *const Image, progressive, grayscale: bool, lumaSampling: u8)
+        where ends .stream
     {
         .writeWord(progressive ? 0xFFC2_u16 : SOF0info.marker)
         .writeWord(grayscale ? 11_u16 : SOF0info.length)
@@ -379,6 +392,7 @@ impl Encoder
     }
 
     mtd writeDHTinfo()
+        where ends .stream
     {
         .writeWord(.dhtInfo.marker)
         .writeWord(.dhtInfo.length)
@@ -397,6 +411,7 @@ impl Encoder
     }
 
     mtd writeSingleScanHeader(component, tables, first, last: u8)
+        where ends .stream
     {
         .writeWord(SOSinfo.marker)
         .writeWord(8)
@@ -409,6 +424,7 @@ impl Encoder
     }
 
     mtd writeProgressiveDcHeader(grayscale: bool)
+        where ends .stream
     {
         if grayscale
         {
@@ -431,6 +447,7 @@ impl Encoder
     }
 
     mtd writeSOSinfo()
+        where ends .stream
     {
         .writeWord(SOSinfo.marker)
         .writeWord(SOSinfo.length)

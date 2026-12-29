@@ -3,6 +3,7 @@
 //! Not supported: A hard output-size guarantee or lookahead.
 //! Role: This private helper estimates the next quantizer from observed picture sizes.
 //
+#global #[Swag.StrictSafety]
 #global namespace H264
 #global internal
 

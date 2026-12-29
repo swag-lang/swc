@@ -83,8 +83,9 @@ impl Document
         where ends .body
     {
         var data: ConcatBuffer
-        for path in paths.paths
+        for ref owner in paths.paths
         {
+            let path = owner.get()
             appendContour(ref data, path, quality)
         }
 

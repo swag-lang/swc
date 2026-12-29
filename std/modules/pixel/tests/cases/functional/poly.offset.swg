@@ -15,20 +15,20 @@ func addOffsetRect(list: *Pixel.LinePathList, serial: s32, x, y: f32)
     var paths: Pixel.LinePathList
     addOffsetRect(ref paths, 10, 0, 0)
     addOffsetRect(ref paths, 20, 100, 0)
-    Swag.require(paths.paths[0].serial == 10 and paths.paths[1].serial == 20)
+    Swag.require(paths.at(0).serial == 10 and paths.at(1).serial == 20)
 
     paths.flatten(.Normal)
     paths.offset(2)
     Swag.require(paths.paths.count == 2)
 
-    Swag.require(paths.paths[0].serial == 10)
-    Swag.require(paths.paths[1].serial == 20)
-    Swag.require(not paths.paths[0].polygon.points.isEmpty())
-    Swag.require(not paths.paths[1].polygon.points.isEmpty())
+    Swag.require(paths.at(0).serial == 10)
+    Swag.require(paths.at(1).serial == 20)
+    Swag.require(not paths.at(0).polygon.points.isEmpty())
+    Swag.require(not paths.at(1).polygon.points.isEmpty())
 
     paths.clean()
     Swag.require(paths.paths.count == 2)
-    Swag.require(paths.paths[0].serial == 10 and paths.paths[1].serial == 20)
+    Swag.require(paths.at(0).serial == 10 and paths.at(1).serial == 20)
 }
 
 // A zero offset returns an independent, closed path with the source contour's bounds and area.
@@ -43,7 +43,7 @@ func addOffsetRect(list: *Pixel.LinePathList, serial: s32, x, y: f32)
 
     let paths = source.offsetPaths(0, .Round)
     Swag.require(paths.paths.count == 1)
-    let path = paths.paths[0]
+    let path = paths.at(0)
     Swag.require(path.isClosed and path.isPolyOnly and path.isFlatten)
     Swag.require(path.polygon.points.count == source.points.count)
     Swag.require(path.polygon.area == source.area)

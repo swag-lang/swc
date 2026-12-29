@@ -3,6 +3,7 @@
 //! Not supported: This file does not parse a container nor decode a picture format.
 //! Role: This file owns the timeline of an indexed picture track that is known whole when a stream opens.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Core.Errors, Pixel
@@ -75,6 +76,8 @@ impl TimedPictures
     // Places the pictures of `video`, which is open, and describes them in `info`. A picture lasts
     // as long as the others do on average.
     mtd describe(clockRate: u64, declared: FrameRate, info: *StreamInfo) fail
+        where info.codecName keeps .video.dnxhd
+        where info.codecName keeps .video.vc1.decoder
     {
         let count = .video.frameCount()
         if not count

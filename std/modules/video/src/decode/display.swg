@@ -59,6 +59,9 @@ impl DisplayOutput
     // Converts the picture of `deep` to green, blue and red planes of sRGB.
     mtd show(target: *PlanarFrame) fail
         where ends .converter
+        where ends target
+        where lends target
+        where ends .converter
     {
         .describe(ref .deep)
 
@@ -74,6 +77,11 @@ impl DisplayOutput
     }
 
     mtd showImage(target: *Image) fail
+        where ends .converter
+        where ends target
+        where ends .planes
+        where lends target
+        where lends me
     {
         try .show(ref .planes)
         .planes.view().convertToRgb(target)

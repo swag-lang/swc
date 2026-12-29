@@ -147,6 +147,7 @@ impl Inflate
     private mtd readStoredStreamed(pump: *InflatePump, output: *Array!{u8}, size: u64) fail
         where .stream.stream keeps pump
         where ends output
+        where output apart from me, pump
     {
         if size > pump.outputEnd(.outputLimit) - output.count
         {

@@ -3,6 +3,7 @@
 //! Role: This file owns the file layout, the directory index and checked field access.
 //
 #global namespace Tiff
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -63,35 +64,6 @@ const TYPE_IFD       = 13
 const TYPE_LONG8     = 16
 const TYPE_IFD8      = 18
 
-func rd16(p: [*] const u8, le: bool)->u32
-    where never writes
-{
-    if le
-    {
-        return cast(u32, p[0]) | (cast(u32, p[1]) << 8)
-    }
-
-    return (cast(u32, p[0]) << 8) | cast(u32, p[1])
-}
-
-func rd32(p: [*] const u8, le: bool)->u32
-    where never writes
-{
-    if le
-    {
-        return cast(u32, p[0]) | (cast(u32, p[1]) << 8) | (cast(u32, p[2]) << 16) | (cast(u32, p[3]) << 24)
-    }
-
-    return (cast(u32, p[0]) << 24) | (cast(u32, p[1]) << 16) | (cast(u32, p[2]) << 8) | cast(u32, p[3])
-}
-
-func rd64(p: [*] const u8, le: bool)->u64
-{
-    let first  = cast(u64, rd32(p, le))
-    let second = cast(u64, rd32(p + 4, le))
-    return le ? first | (second << 32) : (first << 32) | second
-}
-
 // Integer types keep their size. Rational and floating-point fields have their own reader.
 private func integerSize(type: u32)->u32
 {
@@ -119,21 +91,26 @@ struct Entry
 {
     type:  u32
     count: u64
-    data:  [*] const u8     // address of the value/offset field
+    place: u64     // Where the value/offset field is in the file.
 }
 
 impl Entry
 {
     // Returns the field with its first value only.
-    mtd const first()->Entry
-        where result from .data =>
-    {.type, 1, .data}
+    mtd const first()->Entry => {.type, 1, .place}
+}
+
+// Entries of one directory, which follow each other in the file.
+struct EntryTable
+{
+    first: u64     // Where the first entry is in the file.
+    count: u64
 }
 
 // Validated integers of one field.
 struct Values
 {
-    data:         [*] const u8
+    bytes:        [..] const u8 = []
     count:        u64
     type:         u32
     littleEndian: bool
@@ -146,10 +123,10 @@ impl Values
     {
         switch .type
         {
-        case TYPE_BYTE:  return .data[index]
-        case TYPE_SHORT: return rd16(.data + index * 2, .littleEndian)
-        case TYPE_LONG8, TYPE_IFD8: return rd64(.data + index * 8, .littleEndian)
-        default:         return rd32(.data + index * 4, .littleEndian)
+        case TYPE_BYTE:  return .bytes[index]
+        case TYPE_SHORT: return rd16(.bytes, index * 2, .littleEndian)
+        case TYPE_LONG8, TYPE_IFD8: return rd64(.bytes, index * 8, .littleEndian)
+        default:         return rd32(.bytes, index * 4, .littleEndian)
         }
     }
 }
@@ -171,19 +148,18 @@ impl FileLayout
         }
 
         let littleEndian = order == 0x4949
-        let base         = bytes.buffer
-        switch rd16(base + 2, littleEndian)
+        switch rd16(bytes, 2, littleEndian)
         {
         case 42:
-            return {bytes, littleEndian, false, rd32(base + 4, littleEndian)}
+            return {bytes, littleEndian, false, rd32(bytes, 4, littleEndian)}
 
         case 43:
-            if bytes.count < 16 or rd16(base + 4, littleEndian) != 8 or rd16(base + 6, littleEndian)
+            if bytes.count < 16 or rd16(bytes, 4, littleEndian) != 8 or rd16(bytes, 6, littleEndian)
             {
                 fail InvalidFormatError{"BigTIFF header is invalid"}
             }
 
-            return {bytes, littleEndian, true, rd64(base + 8, littleEndian)}
+            return {bytes, littleEndian, true, rd64(bytes, 8, littleEndian)}
 
         default:
             fail InvalidFormatError{"not a tiff"}
@@ -198,7 +174,7 @@ impl FileLayout
             fail InvalidFormatError{"invalid source buffer"}
         }
 
-        return Swag.makeSlice(.bytes.buffer + offset, size)
+        return .bytes[offset until offset + size]
     }
 
     #[Swag.Inline]
@@ -208,59 +184,64 @@ impl FileLayout
     mtd const countSize()->u64 => .big ? 8_u64 : 2_u64
 
     #[Swag.Inline]
-    mtd const readOffset(p: [*] const u8)->u64 => .big ? rd64(p, .littleEndian) : rd32(p, .littleEndian)
+    mtd const readOffset(place: u64)->u64 => .big ? rd64(.bytes, place, .littleEndian) : rd32(.bytes, place, .littleEndian)
 
     // Returns the complete entry table of the directory at `offset`.
-    mtd const entries(offset: u64)->[..] const u8 fail
+    mtd const entries(offset: u64)->EntryTable fail
     {
-        let head  = try .view(offset, .countSize())
-        let count = .big ? rd64(head.buffer, .littleEndian) : cast(u64, rd16(head.buffer, .littleEndian))
+        discard try .view(offset, .countSize())
+        let count = .big ? rd64(.bytes, offset, .littleEndian) : cast(u64, rd16(.bytes, offset, .littleEndian))
         if count > .bytes.count / .entrySize()
         {
             fail InvalidFormatError{"invalid source buffer"}
         }
 
-        return try .view(offset + .countSize(), count * .entrySize())
+        let first = offset + .countSize()
+        discard try .view(first, count * .entrySize())
+        return {first, count}
     }
 
     // Returns the offset of the directory that follows the one at `offset`, or zero after the last.
     mtd const nextDirectory(offset: u64)->u64 fail
     {
         let table = try .entries(offset)
-        let link  = try .view(offset + .countSize() + table.count, .big ? 8 : 4)
-        return .readOffset(link.buffer)
+        let link  = table.first + table.count * .entrySize()
+        discard try .view(link, .big ? 8 : 4)
+        return .readOffset(link)
     }
 
-    mtd const readEntry(field: [*] const u8)->Entry
-        where result from field
+    // Returns the tag of the entry `index` of `table`.
+    #[Swag.Inline]
+    mtd const readTag(table: EntryTable, index: u64)->u32 => rd16(.bytes, table.first + index * .entrySize(), .littleEndian)
+
+    // Reads the entry at `place`, which comes from an entry table.
+    mtd const readEntry(place: u64)->Entry
     {
-        let type = rd16(field + 2, .littleEndian)
-        return {type, .readOffset(field + 4), field + (.big ? 12 : 8)}
+        let type = rd16(.bytes, place + 2, .littleEndian)
+        return {type, .readOffset(place + 4), place + (.big ? 12 : 8)}
     }
 
-    // Returns the bytes of a field with `size`-byte values, stored inline or at an offset.
-    mtd const fieldBytes(entry: Entry, size: u32)->[..] const u8 fail
-        where result from me or entry
+    // Returns where the bytes of a field with `size`-byte values are in the file: inline, or at an offset that is not checked yet.
+    mtd const fieldPlace(entry: Entry, size: u32)->u64 fail
     {
         if entry.count > .bytes.count / size
         {
             fail InvalidFormatError{"invalid source buffer"}
         }
 
-        let bytes = entry.count * size
-        if bytes <= (.big ? 8 : 4)
-        {
-            return Swag.makeSlice(entry.data, bytes)
-        }
+        return entry.count * size <= (.big ? 8 : 4) ? entry.place : .readOffset(entry.place)
+    }
 
-        return try .view(.readOffset(entry.data), bytes)
+    // Returns the bytes of a field with `size`-byte values, stored inline or at an offset.
+    mtd const fieldBytes(entry: Entry, size: u32)->[..] const u8 fail
+    {
+        return try .view(try .fieldPlace(entry, size), entry.count * size)
     }
 
     // Validates the complete field even if the caller needs only its first value.
-    mtd const readValues(field: [*] const u8)->Values fail
-        where result from me or field
+    mtd const readValues(place: u64)->Values fail
     {
-        let entry = .readEntry(field)
+        let entry = .readEntry(place)
         let size  = integerSize(entry.type)
         if not size
         {
@@ -268,75 +249,69 @@ impl FileLayout
         }
 
         let bytes = try .fieldBytes(entry, size)
-        return {bytes.buffer, entry.count, entry.type, .littleEndian}
+        return {bytes, entry.count, entry.type, .littleEndian}
     }
 }
 
-// The first occurrence of each known tag in one directory.
+// Where the first entry of each known tag of one directory is in the file. A place is zero, where no entry can be, when the tag is absent.
 struct Directory
 {
-    fields:     [TAG_REFERENCE_LEVELS - TAG_IMAGE_WIDTH + 1] maybe [*] const u8
-    iccProfile: maybe [*] const u8
-    xmp:        maybe [*] const u8
-    noData:     maybe [*] const u8     // GDAL text for the value of missing samples.
-    lerc:       maybe [*] const u8     // Version and outer compression of LERC blocks.
+    fields:     [TAG_REFERENCE_LEVELS - TAG_IMAGE_WIDTH + 1] u64
+    iccProfile: u64
+    xmp:        u64
+    noData:     u64      // GDAL text for the value of missing samples.
+    lerc:       u64      // Version and outer compression of LERC blocks.
     geographic: bool     // The page has a GeoTIFF scale or coordinate system.
 }
 
 impl Directory
 {
-    // Index the field addresses in one pass. Keep the first value of a
+    // Index the places of the fields in one pass. Keep the first value of a
     // duplicate tag, including in files with unordered directories.
     mtd init(layout: FileLayout, offset: u64) fail
-        where .fields keeps layout
-        where .iccProfile keeps layout
-        where .lerc keeps layout
-        where .noData keeps layout
-        where .xmp keeps layout
     {
         let table = try layout.entries(offset)
-        var field = table.buffer
-        for _ in table.count / layout.entrySize()
+        for index in table.count
         {
-            let tag = rd16(field, layout.littleEndian)
+            let tag   = layout.readTag(table, index)
+            let place = table.first + index * layout.entrySize()
             if tag >= TAG_IMAGE_WIDTH and tag <= TAG_REFERENCE_LEVELS
             {
-                let index = tag - TAG_IMAGE_WIDTH
-                if not .fields[index]
+                let known = tag - TAG_IMAGE_WIDTH
+                if not .fields[known]
                 {
-                    .fields[index] = field
+                    .fields[known] = place
                 }
             }
             else if tag == TAG_ICC_PROFILE and not .iccProfile
             {
-                .iccProfile = field
+                .iccProfile = place
             }
             else if tag == TAG_XMP and not .xmp
             {
-                .xmp = field
+                .xmp = place
             }
             else if tag == TAG_NO_DATA and not .noData
             {
-                .noData = field
+                .noData = place
             }
             else if tag == TAG_LERC_PARAMETERS and not .lerc
             {
-                .lerc = field
+                .lerc = place
             }
             else if tag == TAG_PIXEL_SCALE or tag == TAG_GEO_KEYS
             {
                 .geographic = true
             }
-
-            field += layout.entrySize()
         }
     }
 
-    mtd const find(tag: u32)->maybe [*] const u8 => .fields[tag - TAG_IMAGE_WIDTH]
+    // Returns the place of the entry of a tag, or zero when it is absent.
+    mtd const find(tag: u32)->u64 => .fields[tag - TAG_IMAGE_WIDTH]
 
     // Returns the text of an ASCII field without its terminator, or nothing when the tag is absent.
     mtd const readText(layout: FileLayout, tag: u32)->string fail
-        where result from me or layout
+        where result from layout
     {
         let field = .find(tag)
         if not field
@@ -406,8 +381,8 @@ impl Directory
             let data = try layout.fieldBytes(entry, 8)
             for ref value, index in result
             {
-                let numerator   = rd32(data.buffer + index * 8, le)
-                let denominator = rd32(data.buffer + index * 8 + 4, le)
+                let numerator   = rd32(data, index * 8, le)
+                let denominator = rd32(data, index * 8 + 4, le)
                 if not denominator
                 {
                     fail InvalidFormatError{"TIFF rational value has a zero denominator"}
@@ -420,7 +395,7 @@ impl Directory
             let data = try layout.fieldBytes(entry, 4)
             for ref value, index in result
             {
-                deref value = cast #bit(f32, rd32(data.buffer + index * 4, le))
+                deref value = cast #bit(f32, rd32(data, index * 4, le))
             }
 
         default:
@@ -434,7 +409,7 @@ impl Directory
 
     mtd const readIccProfile(layout: FileLayout, options: DecodeOptions)->ImageMetadata fail
     {
-        let entry = layout.readEntry(unwrap .iccProfile)
+        let entry = layout.readEntry(.iccProfile)
         if (entry.type != TYPE_UNDEFINED and entry.type != TYPE_BYTE) or not entry.count
         {
             fail InvalidFormatError{"TIFF ICC profile entry is invalid"}

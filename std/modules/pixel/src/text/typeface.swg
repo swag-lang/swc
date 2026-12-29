@@ -152,7 +152,7 @@ impl TypeFace
 
     func addOutlineToPathList(pathList: *LinePathList, commands: [..] const OutlineCommand)
         where ends pathList
-        where ends pathList.paths.elements
+        where ends pathList.paths
     {
         for cmd in commands
         {
@@ -163,15 +163,15 @@ impl TypeFace
                 path.start(cmd.point.x / 64.0, -cmd.point.y / 64.0)
 
             case .LineTo:
-                let path = pathList.paths[pathList.paths.count - 1]
+                let path = pathList.atMutable(pathList.paths.count - 1)
                 path.lineTo(cmd.point.x / 64.0, -cmd.point.y / 64.0)
 
             case .ConicTo:
-                let path = pathList.paths[pathList.paths.count - 1]
+                let path = pathList.atMutable(pathList.paths.count - 1)
                 path.bezierTo(cmd.conic.endPoint.x / 64.0, -cmd.conic.endPoint.y / 64.0, cmd.conic.control.x / 64.0, -cmd.conic.control.y / 64.0)
 
             case .CubicTo:
-                let path = pathList.paths[pathList.paths.count - 1]
+                let path = pathList.atMutable(pathList.paths.count - 1)
                 path.bezierTo(cmd.cubic.endPoint.x / 64.0, -cmd.cubic.endPoint.y / 64.0, cmd.cubic.control0.x / 64.0, -cmd.cubic.control0.y / 64.0, cmd.cubic.control1.x / 64.0, -cmd.cubic.control1.y / 64.0)
             }
         }
@@ -456,8 +456,9 @@ public impl TypeFace
         var result: #returntype
         let glyph = try .work.takeOutline(glyphIndex, size, .boldStrength(size, false) + embolden, .forceItalic)
         addOutlineToPathList(ref result.outline, glyph.commands.toSlice())
-        for path in result.outline.paths
+        for ref owner in result.outline.paths
         {
+            let path = owner.getMutable()
             path.assumeClosed()
         }
 
@@ -487,8 +488,8 @@ public impl TypeFace
             {
                 for i in prevIdx until result.paths.count
                 {
-                    result.paths[i].assumeClosed()
-                    result.paths[i].serial = serial
+                    result.atMutable(i).assumeClosed()
+                    result.atMutable(i).serial = serial
                 }
 
                 serial += 1
@@ -522,7 +523,6 @@ private func loadGlyphOutline(face: *Face, glyphIndex, size, strength: u32, isSl
 impl FaceWork
 {
     mtd opDrop()
-        where ends .face
         where locks TypeFace
     {
         Sync.scopedLock(ref .mutex)

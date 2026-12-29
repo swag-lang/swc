@@ -121,6 +121,8 @@ struct GraphResourceEntry
     producerTicket: SubmitTicket         // Host work that leaves this resource available to graphics.
     returnToProducer: bool               // Graphics gives ownership back to the producer's queue.
     texture:      TextureHandle          // Texture used this frame: the imported one, one of the pool, or an image of a history.
+    textureMip:   u64                    // One more than the imported mip, or zero for the whole texture.
+    previousImport: u32                  // One more than the previous import of a different mip of this texture.
     structure:    AccelerationStructureHandle     // Imported acceleration structure.
     imported:     bool                   // Whether the resource belongs to the caller and outlives the frame.
     transient:    bool                   // Whether the graph gives it a pooled resource for the frame.
@@ -542,6 +544,7 @@ struct RenderGraph
     badRead:       GraphResource            // First resource read before any write.
     badReader:     GraphPass                // Pass that declared the first invalid read.
     badImport:     u32                      // One more than the first import with conflicting declarations.
+    badMipImport:  bool                     // A whole texture and one of its mips were both imported.
     badProducer:   bool                     // Whether the first conflicting import disagrees on the producer.
     hostReturns:   Array!{GraphResource}    // Imports that must go back to their producer's queue.
     hostReturnPass: GraphPass               // The graphics pass that releases the returned imports.
@@ -621,7 +624,8 @@ impl RenderGraph
         .waits.clear()
         .badRead       = {}
         .badReader     = {}
-        .badImport     = 0
+        .badImport      = 0
+        .badMipImport   = false
         .badProducer    = false
         .hostReturnPass = {}
         .hostReturns.clear()
@@ -638,23 +642,30 @@ impl RenderGraph
         if id
         {
             let known = .imports[cast(u32, resource.kind)].findOrAdd(id)
-            if known.value
+            var previous = known.value
+            while previous
             {
+                let original = ref .resources[previous - 1]
+                if original.textureMip and resource.textureMip and original.textureMip != resource.textureMip
+                {
+                    previous = original.previousImport
+                    continue
+                }
+
                 if not .badImport
                 {
-                    let original = ref .resources[known.value - 1]
-                    let current  = original.producerTicket
-                    let incoming = resource.producerTicket
-                    let sameTicket = current == incoming
+                    let sameTicket = original.producerTicket == resource.producerTicket
                     if original.importState != resource.importState or original.imported != resource.imported or
+                       original.textureMip != resource.textureMip or
                        original.returnToProducer != resource.returnToProducer or not sameTicket
                     {
-                        .badImport   = known.value
-                        .badProducer = not sameTicket
+                        .badImport    = previous
+                        .badMipImport = original.textureMip != resource.textureMip
+                        .badProducer  = not sameTicket
                     }
                 }
 
-                return {known.value}
+                return {previous}
             }
 
             entry = known
@@ -669,6 +680,7 @@ impl RenderGraph
 
         if entry
         {
+            .resources.backPtr().previousImport = entry.value
             entry.value = result
         }
 
@@ -707,6 +719,18 @@ impl RenderGraph
         where ends .hostReturns
     {
         return .importResource(texture.id, {name: name, kind: .Texture, texture: texture, imported: true, written: true,
+                                           importState: state, producerTicket: ready.isValid() ? ready : SubmitTicket{}, returnToProducer})
+    }
+
+    // Imports every face or layer of one mip for copy passes. The host can hand off
+    // different mips independently, using matching one-mip barriers. An import of
+    // the whole texture cannot coexist with an import of one of its mips.
+    mtd importTextureMip(name: string, texture: TextureHandle, level: u32, state: ResourceState, ready: SubmitTicket = {}, returnToProducer = false)->GraphResource
+        where ends .resources
+        where ends .imports
+        where ends .hostReturns
+    {
+        return .importResource(texture.id, {name: name, kind: .Texture, texture: texture, textureMip: cast(u64, level) + 1, imported: true, written: true,
                                            importState: state, producerTicket: ready.isValid() ? ready : SubmitTicket{}, returnToProducer})
     }
 
@@ -952,6 +976,14 @@ impl RenderGraph
     // pooled one or the image of its history.
     mtd const texture(resource: GraphResource)->TextureHandle => .resources[resource.id - 1].texture
 
+    // Returns the first face or layer of a texture's imported mip.
+    mtd const textureMipView(resource: GraphResource)->TextureView
+    {
+        let entry = ref .resources[resource.id - 1]
+        Swag.assert(entry.textureMip, "a mip view needs a mip import")
+        return {texture: entry.texture, level: cast(u32, entry.textureMip - 1)}
+    }
+
     // Writes `value` into a record of `commands`, the list a pass records into during
     // [[RenderGraph.execute]], and returns the buffer table entry through which its shaders read
     // the record: a storage buffer that holds it at offset zero.
@@ -1068,6 +1100,11 @@ impl RenderGraph
         if .badImport
         {
             let resource = ref .resources[.badImport - 1]
+            if .badMipImport
+            {
+                fail Errors.BadParameterError{Errors.mkString(Format.toString("the render graph imports '%' both as a whole texture and by mip", resource.name))}
+            }
+
             if .badProducer
             {
                 fail Errors.BadParameterError{Errors.mkString(Format.toString("the render graph imports '%' with conflicting producer tickets", resource.name))}
@@ -1414,7 +1451,15 @@ private impl RenderGraph
         switch resource.kind
         {
         case .Buffer:  return Barrier.ofBuffer(resource.buffer, before, after)
-        case .Texture: return Barrier.ofTexture(resource.texture, before, after)
+        case .Texture:
+            var barrier = Barrier.ofTexture(resource.texture, before, after)
+            if resource.textureMip
+            {
+                barrier.level = cast(u32, resource.textureMip - 1)
+                barrier.levelCount = 1
+            }
+
+            return barrier
         case .AccelerationStructure: return Barrier.ofAccelerationStructure(resource.structure, before, after)
         case .Target:  return Barrier.ofTarget(resource.physical, aspect, before, after)
         }

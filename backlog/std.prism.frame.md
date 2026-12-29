@@ -73,8 +73,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   a Prism acceleration build, a compute reader and a host overwrite on the next frame.
   Repeat with depth and color on different schedules and independent mips.
 - Evidence: The graph takes the first consuming queue as the initial queue for resources
-  that have no declared producer. The overlay handoff covers whole allocations. Independent
-  image subresources need their own import and release contract.
+  that have no declared producer. Internal copy passes can import and return separate texture
+  mips with independent tickets. Overlay sampling still imports the whole texture, and an
+  import cannot overlap a whole texture and one of its mips in the same graph.
 - Progress: Within one execution, repeated imports of a physical handle share the same state and
   queue dependencies. Conflicting state or lifetime declarations fail before submission. A
   recording-device regression checks that a compute write reaches the graphics reader through
@@ -259,6 +260,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   p99 for the 256-item control with three available workers and competing jobs from 155 to
   322 µs. The 7,600-item p99 under the same load stayed near 1.88 ms. Keep equal spans for
   bounded passes.
+- Evidence: The CPU recording-cost update visits only density buckets reached by each list.
+  A whole pass contributes the same sample to every bucket. Across 96 paired Release updates
+  with the same list timings and commands, the learned costs matched exactly. The p95 fell from
+  18.1 to 10.8 µs for 192 whole passes, 26.3 to 12.9 µs for 432 mixed lists, and 475 to 123 µs
+  for 6,688 split lists. These timings cover cost learning after submission.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small
@@ -440,6 +446,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   reduced initial staging p95 from 44.93 to 0.06 microseconds and scratch space from
   256 KiB to 256 bytes. A native replay completes a retained pick after twelve unavailable
   requests without a new frame request.
+  Host polling and cancelling use the same serial search. With 8,192 requests, a paired
+  Release replay lowered the p95 of polling a pending serial from 18.1 to 0.08 µs and
+  cancelling the last serial from 13.4 to 0.08 µs. Ordered removal still keeps the queue
+  in request order. The fixture takes a later completion while an earlier request remains
+  pending and checks that a cancelled serial leaves the result untouched.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

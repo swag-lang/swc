@@ -464,3 +464,88 @@ impl IRenderPass for ClearRetryDisplay
         }
     }
 }
+
+struct WriteImportedMip
+{
+    source, destination: GraphResource
+}
+
+impl IRenderPass for WriteImportedMip
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        commands.copyBufferToTexture(graph.buffer(.source), 0, graph.textureMipView(.destination))
+    }
+}
+
+// The graph writes an independently owned mip while returning a different mip
+// to the host transfer queue. The host can overwrite its mip and pass it back.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let texture = expect gpu.createTexture({width: 2, height: 2, format: .Rgba8, levels: 2}, [])
+    defer gpu.destroyTexture(texture)
+    let red: [16] u8 = [255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255]
+    let green: [4] u8 = [0, 255, 0, 255]
+    let blue: [16] u8 = [0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255]
+    let initial = expect gpu.createBuffer({size: red.count, usage: .CopySource, memory: .Upload}, red)
+    let independent = expect gpu.createBuffer({size: green.count, usage: .CopySource, memory: .Upload}, green)
+    let replacement = expect gpu.createBuffer({size: blue.count, usage: .CopySource, memory: .Upload}, blue)
+    defer gpu.destroyBuffer(initial)
+    defer gpu.destroyBuffer(independent)
+    defer gpu.destroyBuffer(replacement)
+
+    var transition = Barrier.ofTexture(texture, .ShaderRead, .CopyDest)
+    transition.levelCount = 1
+    var toHost = transition
+    toHost.before = .CopyDest
+    toHost.toQueue = .Transfer
+    var toGraph = toHost
+    toGraph.fromQueue = .Transfer
+    toGraph.toQueue = .Graphics
+    var ownership: CommandList
+    ownership.barrier(transition)
+    ownership.barriers([toHost], separate: true)
+    let available = expect gpu.submit({lists: [ref ownership]})
+
+    var copy: CommandList
+    copy.barriers([toHost, Barrier.ofBuffer(initial, .AnyRead, .CopySource)])
+    copy.copyBufferToTexture(initial, 0, {texture, level: 0})
+    copy.barrier(toGraph)
+    let ready = expect gpu.submit({queue: .Transfer, lists: [ref copy], waits: [available]})
+
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.begin()
+    let colorSource = graph.importBuffer("green texel", independent)
+    let colorMip = graph.importTextureMip("independent mip", texture, 1, .ShaderRead)
+    discard graph.importTextureMip("return uploaded mip", texture, 0, .CopyDest, ready, returnToProducer: true)
+    let prefix = graph.addPass("write the independent mip", .Copy)
+    graph.use(prefix, colorSource, .CopySource)
+    graph.use(prefix, colorMip, .CopyDest)
+    var write = WriteImportedMip{colorSource, colorMip}
+    expect graph.execute(gpu, [ref write])
+    let returned = graph.tickets.back()
+    Swag.require(returned.queue == .Graphics)
+
+    var rewrite: CommandList
+    rewrite.barriers([toHost, Barrier.ofBuffer(replacement, .AnyRead, .CopySource)])
+    rewrite.copyBufferToTexture(replacement, 0, {texture, level: 0})
+    rewrite.barrier(toGraph)
+    let updated = expect gpu.submit({queue: .Transfer, lists: [ref rewrite], waits: [returned]})
+
+    graph.begin()
+    let rewritten = graph.importTextureMip("rewritten mip", texture, 0, .CopyDest, updated)
+    let acquire = graph.addPass("acquire the host overwrite", .Barriers)
+    graph.use(acquire, rewritten, .ImportState)
+    var onlyBarriers: GraphBarrierPass
+    expect graph.execute(gpu, [ref onlyBarriers])
+    expect gpu.wait(graph.tickets.back())
+    let high = expect gpu.readTextureTexels({texture, level: 0})
+    let low = expect gpu.readTextureTexels({texture, level: 1})
+    Swag.require(high.bytes.toSlice() == blue and low.bytes.toSlice() == green)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}

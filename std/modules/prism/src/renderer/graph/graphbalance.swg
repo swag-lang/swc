@@ -121,23 +121,35 @@ impl GraphPassCost
     // `items` items.
     func measure(samples: [..] GraphCostSample, items, begin, end: u32, commands: u64)
     {
-        if end <= begin
+        if end <= begin or not items
         {
             return
         }
 
         let perItem = cast(f64, commands) / (end - begin)
         let width   = cast(f64, items) / GraphBalance.Buckets
-        for bucket in GraphBalance.Buckets
+        if not begin and end == items
+        {
+            let measured = perItem * width
+            for ref sample in samples[0 until GraphBalance.Buckets]
+            {
+                sample.commands += measured
+                sample.items    += width
+            }
+
+            return
+        }
+
+        // In units of 1/Buckets of an item, each bucket is exactly `items` wide.
+        let first = cast(u64, begin) * GraphBalance.Buckets / items
+        let last  = (cast(u64, end) * GraphBalance.Buckets - 1) / items
+        for bucket in first until last + 1
         {
             let low     = Math.max(bucket * width, cast(f64, begin))
             let high    = Math.min((bucket + 1) * width, cast(f64, end))
             let overlap = high - low
-            if overlap > 0
-            {
-                samples[bucket].commands += perItem * overlap
-                samples[bucket].items    += overlap
-            }
+            samples[bucket].commands += perItem * overlap
+            samples[bucket].items    += overlap
         }
     }
 

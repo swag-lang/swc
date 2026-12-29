@@ -2,7 +2,7 @@
 
 using Core
 
-// Finds which function a call through a stack variable runs.
+// Finds which function a call through a constant or a stack variable runs.
 //
 // A closure given to a function that was copied in its caller leaves this, where `F` reads its captured
 // values at the address that it receives:
@@ -33,10 +33,11 @@ struct IndirectResolver
     }
 }
 
-// Names a place in a stack variable, or nothing when `slot` is `NoValue`.
+// Names a place in module data, a stack variable or neither.
 private struct SlotPlace
 {
     slot:   u32 = NoValue
+    isData: bool
     offset: s64
 }
 
@@ -78,7 +79,7 @@ impl IndirectResolver
     // `index` is the one of `function`, and `links` holds the calls of the module and the functions whose
     // address is taken. The code of those that reach `function` too is not read: another thread can be
     // changing it.
-    mtd run(module: *const IrModule, function: *IrFunction, index: u32, links: *const CallOrder, reads: *Array!{u32})->bool
+    mtd run(module: *const IrModule, function: *IrFunction, index: u32, links: *const CallOrder, reads: *Array!{u32}, constants: [..] const ConstantTarget = [])->bool
     {
         let code = function.code.toSlice()
 
@@ -90,15 +91,15 @@ impl IndirectResolver
             break
         }
 
-        if not isFound or function.slots.isEmpty()
+        if not isFound or function.slots.isEmpty() and constants.count == 0
         {
             return false
         }
 
-        .findTargets(function, code)
+        isFound = .findTargets(function, code, constants)
         if .targets.isEmpty()
         {
-            return false
+            return isFound
         }
 
         .steps = MaxSteps
@@ -109,7 +110,6 @@ impl IndirectResolver
         }
 
         .refuteTargets(module, index, links, reads)
-        isFound = false
         for target in .targets where target.function != NoValue
         {
             let load = ref code[target.at]
@@ -125,10 +125,11 @@ impl IndirectResolver
 
 private impl IndirectResolver
 {
-    // Finds the calls that run what a slot holds.
-    mtd findTargets(function: *const IrFunction, code: [..] const IrInst)
+    // Resolve constant targets at once and collect the ones that read a stack slot.
+    mtd findTargets(function: *const IrFunction, code: [..] IrInst, constants: [..] const ConstantTarget)->bool
     {
-        let count = function.values.count
+        var changed = false
+        let count   = function.values.count
         reset(ref .writes, count, 0)
         reset(ref .at, count, NoValue)
         reset(ref .targetOf, count, NoValue)
@@ -162,7 +163,21 @@ private impl IndirectResolver
                 .targetOf[inst.a] = cast(u32, .targets.count)
                 .targets.add(SlotTarget{place, .at[inst.a], NoValue})
             }
+            else if place.isData
+            {
+                let offset = cast #bit(u64, place.offset) + #wrap load.imm
+                let found  = Slice.findSorted(constants, offset)
+                if found != Swag.U64.Max
+                {
+                    load.op  = .FuncAddress
+                    load.a   = constants[found].index
+                    load.imm = 0
+                    changed  = true
+                }
+            }
         }
+
+        return changed
     }
 
     // Returns the place that `value` is the address of.
@@ -181,7 +196,10 @@ private impl IndirectResolver
             switch inst.op
             {
             case .SlotAddress:
-                return SlotPlace{inst.a, offset + #wrap cast #bit(s64, inst.imm)}
+                return SlotPlace{inst.a, false, offset + #wrap cast #bit(s64, inst.imm)}
+
+            case .GlobalAddress:
+                return SlotPlace{NoValue, true, offset + #wrap cast #bit(s64, inst.imm)}
 
             case .Copy:
                 at = inst.a

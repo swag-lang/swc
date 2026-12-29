@@ -100,30 +100,25 @@ internal impl OptimizationPlan
 {
     mtd start(module: *IrModule, names: *const ModuleNames, level: OptimizationLevel, code: maybe *KeptCode = null)
     {
-        // The propagation adds no call.
         Driver.forEachIndex(2, names.workers, func|me, module, names|(i: u64)
         {
-            (i == 0 ? ref me.calls : ref me.links).build(module, names, hasAddresses: i == 1)
+            if i == 0
+            {
+                me.calls.build(module, names)
+            }
+            else
+            {
+                me.addresses.read(module)
+            }
         })
 
-        .addresses.read(module)
         if level == .Full and not targetFor(module.arch).isDevice
         {
             var parameters: ParameterPropagator
             parameters.run(module, names, ref .calls, ref .addresses)
-            if parameters.changed.count
-            {
-                var linked: ModuleNames
-                linked.lists.add(names.lists.toSlice())
-                for index in parameters.changed
-                {
-                    linked.readAgain(module, index)
-                }
-
-                .links.build(module, ref linked, hasAddresses: true)
-            }
         }
 
+        .links.build(module, names, hasAddresses: true, addresses: ref .addresses)
         .copies.start(module, ref .calls)
         .kept.start(module)
         .signatures.start(module)
@@ -588,7 +583,7 @@ internal impl Optimizer
         const MaxRounds = 3
         for _ in MaxRounds
         {
-            if not .indirects.run(module, function, index, ref .plan!.links, ref .reads)
+            if not .indirects.run(module, function, index, ref .plan!.links, ref .reads, .plan.addresses.targetsOf(index))
             {
                 return
             }

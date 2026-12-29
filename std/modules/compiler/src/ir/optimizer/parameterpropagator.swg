@@ -8,8 +8,6 @@ using Core, Swag
 // their order is not. The callers come first: what one of them always receives is a constant for the functions it calls too.
 struct ParameterPropagator
 {
-    changed: Array!{u32}     // Functions that now name another function
-
     private
     {
         first: Array!{u32}     // First of the parameters of each function in `known`
@@ -46,9 +44,8 @@ private const Rewritten = NoValue - 1     // Definition of a value that has seve
 
 impl ParameterPropagator
 {
-    mtd run(module: *IrModule, names: *const ModuleNames, calls: *const CallOrder, addresses: maybe *const ConstantAddresses = null)
+    mtd run(module: *IrModule, names: *const ModuleNames, calls: *const CallOrder, addresses: maybe *ConstantAddresses = null)
     {
-        .changed.clear()
         .first.clear()
         .known.clear()
         .first.reserve(module.functions.count + 1)
@@ -85,9 +82,9 @@ impl ParameterPropagator
             }
         }
 
-        if addresses and addresses.items.count
+        if addresses and addresses.hasFunctions
         {
-            .resolveTargets(module, addresses)
+            .resolveTargets(names, addresses)
         }
 
         forEachGroup(module.functions.count, names.workers, func|me, module|(start, end: u64)
@@ -194,48 +191,36 @@ private impl ParameterPropagator
         deref argument = next
     }
 
-    // A closure passed by address can hold the address of a function. Name it before the optimizer
-    // schedules functions so it can finish that function before the one that calls it.
-    mtd resolveTargets(module: *IrModule, addresses: *const ConstantAddresses)
+    // Record what each caller can read from its constants, including those given as parameters,
+    // before inserting definitions invalidates the instruction pointers in the names.
+    mtd resolveTargets(names: *const ModuleNames, addresses: *ConstantAddresses)
     {
-        for ref function, index in module.functions
+        addresses.first.reserve(names.lists.count + 1)
+        for list, index in names.lists
         {
-            var changed = false
-            for i in function.paramCount
+            let first = addresses.targets.count
+            addresses.first.add(cast(u32, first))
+            for ref name in list.names where name.op == .GlobalAddress and name.inst.detail == 2
             {
-                let argument = .known[.first[index] + i]
+                addresses.addTarget(name.inst.imm)
+            }
+
+            for place in .first[index] until .first[index + 1]
+            {
+                let argument = .known[place]
                 if argument.state == .Same and argument.op == .GlobalAddress
                 {
-                    let links = addresses.within(argument.imm, 8)
-                    if links.count == 1 and links[0].isFunction and links[0].offset == argument.imm and links[0].parts == 0xFF
-                    {
-                        changed = nameTarget(function, i, cast(u32, links[0].target)) or changed
-                    }
+                    addresses.addTarget(argument.imm)
                 }
             }
 
-            if changed
+            if addresses.targets.count > first + 1
             {
-                .changed.add(cast(u32, index))
+                Slice.sort(addresses.targets.toSlice()[first until addresses.targets.count])
             }
         }
-    }
 
-    func nameTarget(function: *IrFunction, parameter, target: u32)->bool
-    {
-        for ref inst in function.code where writesValue(inst) and inst.dst == parameter
-        {
-            return false
-        }
-
-        var changed = false
-        for ref inst in function.code where inst.op == .Load and inst.type == .I64 and inst.a == parameter and inst.imm == 0
-        {
-            deref inst = IrInst{op: .FuncAddress, type: .I64, dst: inst.dst, a: target, b: NoValue, position: inst.position}
-            changed = true
-        }
-
-        return changed
+        addresses.first.add(cast(u32, addresses.targets.count))
     }
 
     // Writes in the parameters of a function what its callers always give.

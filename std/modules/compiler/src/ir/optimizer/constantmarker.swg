@@ -95,20 +95,60 @@ private func refuse(module: *const IrModule, isFixed: *Array!{bool}, offset: u64
 // The addresses that the constants of a module hold, in the order of their places.
 internal struct ConstantAddresses
 {
-    items: Array!{IrRelocation}
+    items:        Array!{IrRelocation}
+    hasFunctions: bool
+    first:        Array!{u32}     // First target of each function, then the end
+    targets:      Array!{ConstantTarget}
+}
+
+// A function that a caller can read at a constant address, for scheduling and code reuse.
+internal struct ConstantTarget
+{
+    offset: u64
+    index:  u32
+}
+
+internal impl ConstantTarget
+{
+    mtd const opCompare(other: ConstantTarget)->s32 => .offset <=> other.offset
+    mtd const opCompare(other: u64)->s32 => .offset <=> other
 }
 
 internal impl ConstantAddresses
 {
     mtd read(module: *const IrModule)
     {
+        .first.clear()
+        .targets.clear()
         .items.clear()
+        .hasFunctions = false
         for ref it in module.relocations where it.isKnown
         {
             .items.add(it)
+            .hasFunctions = .hasFunctions or it.isFunction
         }
 
         .items.sort(func(a, b) => a.offset <=> b.offset)
+    }
+
+    // A closure starts with the address of its function. Only a whole, immutable word names one.
+    mtd addTarget(offset: u64)
+    {
+        let links = .within(offset, 8)
+        if links.count == 1 and links[0].isFunction and links[0].offset == offset and links[0].parts == 0xFF
+        {
+            .targets.add({offset, cast(u32, links[0].target)})
+        }
+    }
+
+    mtd const targetsOf(index: u64)->[..] const ConstantTarget
+    {
+        if .first.isEmpty()
+        {
+            return []
+        }
+
+        return .targets.toSlice()[.first[index] until .first[index + 1]]
     }
 
     // Returns the addresses that have a byte among the `size` ones from `offset`.

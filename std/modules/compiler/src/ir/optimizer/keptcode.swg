@@ -995,6 +995,22 @@ private impl KeptCode
             hash = mixHash(hash, cast(u64, slot.size) | cast(u64, slot.align) << 32)
         }
 
+        // A closure read through a constant can become a call after inlining.
+        for target in .plan.addresses.targetsOf(index)
+        {
+            let place = .placeOf(target.offset)
+            if place == NoValue
+            {
+                isMovable = false
+                continue
+            }
+
+            names.add(place | 2_u32 << NameBits)
+            names.add(target.index)
+            hash = mixHash(hash, target.offset - .places[place].offset)
+            hash = mixHash(hash, links.cycleOf[target.index] == cycle ? 1 : 0)
+        }
+
         var now, before = hash
         var last        = 0_u64
         for ref inst in function.code

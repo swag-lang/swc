@@ -79,6 +79,7 @@ struct View
     ground:            Math.Rectangle        // Ground of the sheet, which runs past the window edges it covers.
     #[Swag.View]
     tab:               Math.Rectangle        // Opening button identified beside the body.
+    #[Swag.View]
     anchorButton:      maybe *IconButton     // Button the sheet is anchored to.
     anchorSurfaceRect: Math.Rectangle        // Bounds of that button, or the opening point, in surface coordinates.
     opensUp:           bool                  // Whether an anchored body stands above its button.
@@ -94,6 +95,7 @@ struct View
     slideHandle:    AnimationHandle
     #[Swag.View]
     heightHandle:   AnimationHandle
+    #[Swag.View]
     pendingTimer:   maybe *Timer       // Delay that lets a choice show its check before the sheet moves on.
     pendingClose:   bool               // Whether the pending delay closes the sheet rather than going back.
     deferredRun:    maybe func||()     // Action that closed the sheet, to run once it has left the screen.

@@ -8,7 +8,14 @@ using Core, Core.Math
     var device: RecordingDevice
     let gpu: IDevice = ref device
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
-    let scene = screenCube()
+    var scene = screenCube()
+    let primitive = scene.meshes[0].primitives[0]
+    // Distinct primitives give both views enough recording items to train the tuner.
+    for _ in 1 until 2 * GraphBalance.MinItems
+    {
+        scene.meshes[0].primitives.add(primitive)
+    }
+
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)

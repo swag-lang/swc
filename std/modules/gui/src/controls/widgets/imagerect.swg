@@ -86,7 +86,9 @@ impl ImageRect
 
             if .uploadedTexture.isValid()
             {
-                .app().renderer.removeTexture(ref .uploadedTexture)
+                var texture = .uploadedTexture
+                .uploadedTexture = {}
+                .app().renderer.removeTexture(ref texture)
             }
 
             .uploadedTexture = uploaded
@@ -95,7 +97,9 @@ impl ImageRect
         {
             if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(frame.pixels.buffer))
             {
-                .app().renderer.removeTexture(ref .uploadedTexture)
+                var texture = .uploadedTexture
+                .uploadedTexture = {}
+                .app().renderer.removeTexture(ref texture)
             }
         }
     }
@@ -125,7 +129,9 @@ impl ImageRect
     {
         if .uploadedTexture.isValid()
         {
-            .app().renderer.removeTexture(ref .uploadedTexture)
+            var texture = .uploadedTexture
+            .uploadedTexture = {}
+            .app().renderer.removeTexture(ref texture)
         }
 
         .movie.clear()
@@ -259,7 +265,9 @@ impl ImageRect
 
         if .uploadedTexture.isValid()
         {
-            .app().renderer.removeTexture(ref .uploadedTexture)
+            var texture = .uploadedTexture
+            .uploadedTexture = {}
+            .app().renderer.removeTexture(ref texture)
         }
 
         swap(ref .movie, ref movie)

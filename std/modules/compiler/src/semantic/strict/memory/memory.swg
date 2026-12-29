@@ -585,6 +585,7 @@ impl MemoryChecker
             .judgeArguments()
             .judgeCircles()
             .judgeCodes()
+            .judgeCreations()
             .judgeUps()
             .judgeDrops()
             .judgePrototype()

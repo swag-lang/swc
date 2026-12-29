@@ -50,7 +50,7 @@ impl PolygonCutter
             return
         }
 
-        if not .project(corners)
+        if not .project(corners, corners.count)
         {
             return
         }
@@ -73,12 +73,194 @@ impl PolygonCutter
 
         if count > 3
         {
+            .active.reserve(count)
+            .active.count = count
+            for ref corner, index in .active
+            {
+                deref corner = cast(u32, index)
+            }
+
             .clipEars()
             if .fallback == .None
             {
                 .findCrossing()
             }
         }
+    }
+
+    // Replaces `triangles` with those of a polygon with holes. `corners` lists the outer contour,
+    // then each hole, and `holes` gives the first corner of each hole. A hole may turn either way.
+    //
+    // Every hole is joined to the outer contour by a bridge before the ears are cut. Returns false,
+    // with no triangle, when a hole leaves the face, crosses it or another hole, has fewer than
+    // three corners or no area, or when the work limit is reached.
+    mtd cutWithHoles(corners: [..] const Vector3, holes: [..] const u32)->bool
+        where ends .active
+        where ends .offsets
+        where ends .points
+        where ends .triangles
+    {
+        .triangles.clear()
+        .fallback = .None
+        if holes.count == 0
+        {
+            .cut(corners)
+            return true
+        }
+
+        let outer = cast(u64, holes[0])
+        if outer < 3 or not .project(corners, outer)
+        {
+            return false
+        }
+
+        .active.reserve(corners.count)
+        .active.count = outer
+        for ref corner, index in .active
+        {
+            deref corner = cast(u32, index)
+        }
+
+        var tests = 0_u64
+        var merged: Array!{bool}
+        merged.resize(holes.count)
+        for _ in holes.count
+        {
+            // Bridging the holes from the right keeps each bridge clear of those still to come.
+            var next  = Swag.U64.Max
+            var start = 0_u64
+            var reach = -Swag.F32.Max
+            for first, hole in holes where not merged[hole]
+            {
+                let end = hole + 1 < holes.count ? cast(u64, holes[hole + 1]) : corners.count
+                if end < cast(u64, first) + 3
+                {
+                    return false
+                }
+
+                for index in first until cast(u32, end)
+                {
+                    if .points[index].x > reach
+                    {
+                        reach = .points[index].x
+                        start = index
+                        next  = hole
+                    }
+                }
+            }
+
+            if next == Swag.U64.Max or not .bridge(holes, next, start, ref tests)
+            {
+                return false
+            }
+
+            merged[next] = true
+        }
+
+        .clipEars()
+        return .fallback == .None
+    }
+
+    // Splices hole `hole`, from its corner `start`, into the contour held by `active`.
+    private mtd bridge(holes: [..] const u32, hole, start: u64, tests: *u64)->bool
+    {
+        let first = cast(u64, holes[hole])
+        let end   = hole + 1 < holes.count ? cast(u64, holes[hole + 1]) : .points.count
+        let count = end - first
+        var area  = 0_f64
+        for index in first until end
+        {
+            let a = .points[index]
+            let b = .points[index + 1 == end ? first : index + 1]
+            area += cast(f64, a.x) * b.y - cast(f64, b.x) * a.y
+        }
+
+        if area == 0
+        {
+            return false
+        }
+
+        // The hole runs against the outer contour, so that both keep the face on their left.
+        let step = area > 0 ? count - 1 : 1_u64
+        var loop: Array!{u32}
+        for index in count + 1
+        {
+            loop.add(cast(u32, first + (start - first + index * step) % count))
+        }
+
+        // The nearest corner of the contour that sees the start of the hole.
+        let from = .points[start]
+        var best = Swag.U64.Max
+        var near = Swag.F64.Max
+        let size = .active.count
+        for index in size
+        {
+            let target   = .points[.active[index]]
+            let dx       = cast(f64, target.x) - from.x
+            let dy       = cast(f64, target.y) - from.y
+            let distance = dx * dx + dy * dy
+            if distance >= near
+            {
+                continue
+            }
+
+            deref tests += .points.count
+            if deref tests > MaxEarTests
+            {
+                return false
+            }
+
+            if not opensToward(.points[.active[(index + size - 1) % size]], target, .points[.active[(index + 1) % size]], from) or
+               not opensToward(.points[loop[count - 1]], from, .points[loop[1]], target) or
+               .crossesContours(holes, from, target)
+            {
+                continue
+            }
+
+            best = index
+            near = distance
+        }
+
+        if best == Swag.U64.Max
+        {
+            return false
+        }
+
+        var joined: Array!{u32}
+        joined.reserve(size + count + 2)
+        joined.add(.active[0 until best + 1])
+        joined.add(loop.toSlice())
+        joined.add(.active[best until size])
+        .active = #move joined
+        return true
+    }
+
+    // Reports whether the segment from `a` to `b` touches the contour or a hole anywhere but at
+    // its own two ends.
+    private mtd const crossesContours(holes: [..] const u32, a, b: Vector2)->bool
+    {
+        let size = .active.count
+        for index in size
+        {
+            if touches(a, b, .points[.active[index]], .points[.active[(index + 1) % size]])
+            {
+                return true
+            }
+        }
+
+        for first, hole in holes
+        {
+            let end = hole + 1 < holes.count ? cast(u64, holes[hole + 1]) : .points.count
+            for index in cast(u64, first) until end
+            {
+                if touches(a, b, .points[index], .points[index + 1 == end ? cast(u64, first) : index + 1])
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     private mtd addTriangle(a, b, c: u32)
@@ -89,7 +271,7 @@ impl PolygonCutter
     }
 
     // Projects the corners so that the polygon turns counter-clockwise. Returns whether it has an area.
-    private mtd project(corners: [..] const Vector3)->bool
+    private mtd project(corners: [..] const Vector3, outline: u64)->bool
     {
         // Offsets keep the precision of a small polygon far from the origin, and their scale keeps
         // the products of a large one finite.
@@ -119,7 +301,7 @@ impl PolygonCutter
         }
 
         var normal: Vector3
-        for index in 1 until count - 1
+        for index in 1 until outline - 1
         {
             normal += .offsets[index].cross(.offsets[index + 1])
         }
@@ -181,16 +363,9 @@ impl PolygonCutter
         }
     }
 
+    // Cuts the ears of the contour that `active` lists.
     private mtd clipEars()
     {
-        let corners = .points.count
-        .active.reserve(corners)
-        .active.count = corners
-        for ref corner, index in .active
-        {
-            deref corner = cast(u32, index)
-        }
-
         var tests = 0_u64
         var slot  = 0_u64
         while .active.count > 3
@@ -392,6 +567,41 @@ impl PolygonIssue
         try .check(options, format, mesh)
         .note(scene, format, mesh)
     }
+}
+
+// Reports whether the direction from `corner` to `target` enters the side of a contour that lies
+// on the left of its two edges at `corner`.
+private func opensToward(previous, corner, next, target: Vector2)->bool
+{
+    let leaving  = turn(corner, next, target) > 0
+    let arriving = turn(previous, corner, target) > 0
+    return turn(previous, corner, next) > 0 ? leaving and arriving : leaving or arriving
+}
+
+// Reports whether the segments `a`-`b` and `c`-`d` meet anywhere but at a shared end.
+private func touches(a, b, c, d: Vector2)->bool
+{
+    let first  = turn(a, b, c)
+    let second = turn(a, b, d)
+    let third  = turn(c, d, a)
+    let fourth = turn(c, d, b)
+    if ((first > 0 and second < 0) or (first < 0 and second > 0)) and
+       ((third > 0 and fourth < 0) or (third < 0 and fourth > 0))
+    {
+        return true
+    }
+
+    // A corner of the other segment in the middle of this one blocks it too.
+    func within(p, q, point: Vector2)->bool
+        => point != p and
+           point != q and
+           (point.x - p.x) * (point.x - q.x) <= 0 and
+           (point.y - p.y) * (point.y - q.y) <= 0
+
+    return (first == 0 and within(a, b, c)) or
+           (second == 0 and within(a, b, d)) or
+           (third == 0 and within(c, d, a)) or
+           (fourth == 0 and within(c, d, b))
 }
 
 // Returns twice the signed area of a triangle, positive when it turns counter-clockwise. A sliver

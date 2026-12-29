@@ -20,6 +20,7 @@ struct OpenedScene
     missingMaterials:     u32
     approximateMaterials: u32
     skyIntensity:         f32 = -1
+    skyAppearance:         SkyAppearance
     colorGrade:           ColorGrade
     report:               ImportReport
 }
@@ -163,10 +164,15 @@ func load(fileName: string)->OpenedScene fail
 
     reader.result.colorGrade = try reader.lighting.readColorGrade(ref reader.mounts, ref reader.result.report, reader.mapsLoaded > 0)
     reader.result.report.finish(#move reader.materialLibrary.report)
-    reader.result.skyIntensity         = reader.lighting.skyIntensity
-    if reader.result.skyIntensity > 0
+    reader.result.skyIntensity  = reader.lighting.skyIntensity
+    if reader.result.skyIntensity > 0 or reader.lighting.atmosphere.present
     {
         try reader.lighting.addDaylight(ref reader.result.scene)
+    }
+    if reader.result.scene.environment.isValid() and reader.lighting.atmosphere.present and not reader.lighting.sky.present
+    {
+        reader.result.skyAppearance = reader.lighting.atmosphere
+        reader.result.skyIntensity = Math.max(0, reader.result.skyIntensity)
     }
 
     reader.result.files = #move reader.materialLibrary.files
@@ -501,6 +507,22 @@ private impl SceneReader
                     (kind == "BP_Sky_Sphere_C" and package.importPath(object.classIndex) == "/Engine/EngineSky/BP_Sky_Sphere")
             {
                 try .lighting.readSceneLighting(ref .result.scene, package, object, kind)
+            }
+            else if kind == "VolumetricCloudComponent"
+            {
+                var component: Component
+                try readComponent(package, object, ref component)
+                if component.visible
+                {
+                    var material = try package.objectReference(object, "Material")
+                    if not material
+                    {
+                        material = try package.objectReference(object, "MaterialLifetimePtr")
+                    }
+                    let source = package.importPath(material)
+                    let asset = source.isEmpty() ? package.name(object.nameIndex) : source.toString()
+                    .result.report.add(asset, .Lighting, .Approximate, "The preview does not render this Unreal volumetric cloud layer.")
+                }
             }
             else if kind == "LandscapeComponent" or
                     kind == "DecalComponent" or

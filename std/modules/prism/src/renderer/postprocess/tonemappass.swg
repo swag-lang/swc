@@ -91,7 +91,7 @@ impl ToneMapPass
         let curve = look.shadowPower
         .constants.toneAndGrain |= Shading.TonemapGradeBit
         .constants.shadowRange   = look.shadowRange
-        .constants.post.w        = look.saturation - 1
+        .constants.post.w        = cast #bit (f32, packPair(look.saturation, look.shadowSaturation))
         .constants.grade[0]      = packPair(gain.x, power.x)
         .constants.grade[1]      = packPair(gain.y, power.y)
         .constants.grade[2]      = packPair(gain.z, power.z)

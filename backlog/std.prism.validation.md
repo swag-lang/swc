@@ -739,7 +739,11 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   and Custom nodes now produce 38 shader assets and 37 reported approximations. The
   remaining reports include 35 materials using the saved material collection values.
   The 640-pixel Low Vulkan capture cooks the shaders with fallbacks disabled and
-  settles all 23 visible streamed images and 6 visible streamed meshes.
+  settles all 23 visible streamed images and 6 visible streamed meshes. Use Medium at the
+  same 640-pixel width for the shadow comparison. The authored sunlight and skylight already
+  match the opening 15:00 key in the level sequence. The imported sky luminance and independent
+  skylight intensity bring the sky closer to the reference. The reference also shows the stock
+  Engine volumetric cloud layer and the pawn spawned and moved by the Play-in-Editor capture script.
   The only unresolved mesh and material are the Engine cylinder and WorldGridMaterial. Three
   other stock shapes use the local substitutes. Use the saved afternoon scene for the first
   comparison and track midnight separately because it advances the level sequence in Unreal.

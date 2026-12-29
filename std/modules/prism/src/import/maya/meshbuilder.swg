@@ -2,10 +2,13 @@
 
 using Core, Core.Math, Core.Errors
 
+private const MaxUvSets = 4
+
 private struct Corner
 {
     edge:       u32
     start, end: u32
+    following:  u32     // Next corner of the same contour.
     reversed:   bool
     smooth:     bool
 }
@@ -13,6 +16,12 @@ private struct Corner
 private struct EdgeCorners
 {
     start, end: u32
+}
+
+private struct LockedNormal
+{
+    vertex: u32
+    normal: Vector3
 }
 
 private struct NormalLink
@@ -31,9 +40,10 @@ private struct FaceFragment
 // Builds triangles and joins face normals across the soft edges of each shape.
 struct MeshBuilder
 {
-    options: ImportOptions
-    meters:  f32
-    issue:   PolygonIssue     // First face of the last mesh built that was cut approximately.
+    options:   ImportOptions
+    meters:    f32
+    holesLeft: bool     // A hole of some face could not be cut out.
+    issue:     PolygonIssue     // First face of the last mesh built that was cut approximately.
 
     private
     {
@@ -41,6 +51,11 @@ struct MeshBuilder
         indices:     u64
         cutter:      PolygonCutter
         outline:     Array!{Vector3}
+        starts:      Array!{u32}             // First corner of each hole of the current face.
+        uvSets:      Array!{u32}             // File index of each UV set of the current shape.
+        locked:      Array!{LockedNormal}    // Normals the file fixes, over the computed ones.
+        faceCorner:  u64                     // Corners of the faces before the current one.
+        usesLocked:  bool
         corners:     Array!{Corner}
         links:       Array!{NormalLink}
         edgeCorners: HashTable!{u32, EdgeCorners}
@@ -60,11 +75,23 @@ impl MeshBuilder
         .edgeCorners.clear()
         .links.clear()
         .issue = {}
-        var primitive: Primitive
+        .locked.clear()
+        .faceCorner = 0
+        .usesLocked = not shape.normals.isEmpty() and shape.normalsNote() == ""
+        .uvSets.clear()
         if not shape.uv.isEmpty()
         {
-            primitive.texCoordSets.add({})
+            .uvSets.add(0)
         }
+
+        // Materials and shaders read four sets at most.
+        for ref set in shape.moreUv where .uvSets.count < MaxUvSets
+        {
+            .uvSets.add(set.index)
+        }
+
+        var primitive: Primitive
+        primitive.texCoordSets.resize(.uvSets.count)
 
         var fragments: Array!{FaceFragment}
         var origins:   Array!{u32}
@@ -104,6 +131,11 @@ impl MeshBuilder
         if not .edgeCorners.isEmpty()
         {
             .smoothNormals(ref primitive)
+        }
+
+        for locked in .locked
+        {
+            primitive.normals[locked.vertex] = locked.normal
         }
 
         .vertices += primitive.positions.count
@@ -175,14 +207,10 @@ impl MeshBuilder
                 target.colors.add(primitive.colors[first until end])
             }
 
-            if not primitive.texCoordSets.isEmpty()
+            target.texCoordSets.resize(primitive.texCoordSets.count)
+            for ref set, index in target.texCoordSets
             {
-                if target.texCoordSets.isEmpty()
-                {
-                    target.texCoordSets.add({})
-                }
-
-                target.texCoordSets[0].add(primitive.texCoordSets[0][first until end])
+                set.add(primitive.texCoordSets[index][first until end])
             }
 
             for index in primitive.indices[fragment.firstIndex until fragment.firstIndex + fragment.indexCount]
@@ -198,44 +226,21 @@ impl MeshBuilder
     {
         .outline.clear()
         .corners.clear()
-        let count = face.edges.count
-        for edgeIndex, index in face.edges
+        .starts.clear()
+        let count      = face.edges.count
+        let faceCorner = .faceCorner
+        .faceCorner += count
+        var begin = 0_u64
+        for hole in face.holes.count + 1
         {
-            let reversed = edgeIndex < 0
-            let id       = reversed ? cast(u32, -1_s64 - edgeIndex) : cast(u32, edgeIndex)
-            let edge     = shape.edges.tryFind(id)
-            if not edge
+            let end = hole < face.holes.count ? cast(u64, face.holes[hole]) : count
+            if hole != 0
             {
-                fail invalidError("Maya mesh '%' references missing edge %", name, id)
+                .starts.add(cast(u32, begin))
             }
 
-            let e     = edge.value
-            let start = reversed ? e.end : e.start
-            let end   = reversed ? e.start : e.end
-            if index != 0 and .corners[index - 1].end != start
-            {
-                fail invalidError("Maya mesh '%' has polygon edges that do not join", name)
-            }
-
-            let point = shape.positions.tryFind(start)
-            if not point
-            {
-                fail invalidError("Maya mesh '%' references missing vertex %", name, start)
-            }
-
-            let position = (point.value + shape.offsets.getOrDefault(start, {})) * .meters
-            if not position.isFinite()
-            {
-                fail invalidError("Maya mesh '%' has a vertex outside the finite position range", name)
-            }
-
-            .corners.add({id, start, end, reversed, e.smooth})
-            .outline.add(position)
-        }
-
-        if .corners[count - 1].end != .corners[0].start
-        {
-            fail invalidError("Maya mesh '%' has a polygon whose edges do not close", name)
+            try .addContour(shape, name, face.edges[begin until end])
+            begin = end
         }
 
         for uv in face.uv where uv != Missing and not shape.uv.contains(uv)
@@ -243,12 +248,40 @@ impl MeshBuilder
             fail invalidError("Maya mesh '%' references missing UV %", name, uv)
         }
 
+        for ref more in face.more
+        {
+            for ref points in shape.moreUv where points.index == more.set
+            {
+                for uv in more.ids where uv != Missing and not points.points.contains(uv)
+                {
+                    fail invalidError("Maya mesh '%' references missing UV %", name, uv)
+                }
+            }
+        }
+
         for color in face.color where color != Missing and not shape.colors.contains(color)
         {
             fail invalidError("Maya mesh '%' references missing vertex color %", name, color)
         }
 
-        .cutter.cut(.outline.toSlice())
+        var outer = count
+        if face.holes.isEmpty()
+        {
+            .cutter.cut(.outline.toSlice())
+        }
+        else
+        {
+            outer = face.holes[0]
+            if not .cutter.cutWithHoles(.outline.toSlice(), .starts.toSlice())
+            {
+                // The face keeps its outer contour.
+                .holesLeft = true
+                .outline.count = outer
+                .corners.count = outer
+                .cutter.cut(.outline.toSlice())
+            }
+        }
+
         if .cutter.triangles.isEmpty()
         {
             return
@@ -256,7 +289,7 @@ impl MeshBuilder
 
         let maxVertices = Math.min(.options.maxVertices, Swag.U32.Max)
         let maxIndices  = Math.min(.options.maxIndices, Swag.U32.Max)
-        if .vertices + primitive.positions.count + count > maxVertices
+        if .vertices + primitive.positions.count + .outline.count > maxVertices
         {
             fail limitError("Maya scene exceeds the limit of % output vertices", maxVertices)
         }
@@ -267,16 +300,27 @@ impl MeshBuilder
         }
 
         let first  = cast(u32, primitive.positions.count)
-        let normal = .faceNormal()
+        let normal = .faceNormal(outer)
         for position, index in .outline
         {
             primitive.positions.add(position)
             primitive.normals.add(normal)
             .links.add({parent: first + cast(u32, index)})
-            if not primitive.texCoordSets.isEmpty()
+            for ref coords, set in primitive.texCoordSets
             {
-                let uv = face.uv.isEmpty() ? Missing : face.uv[index]
-                primitive.texCoordSets[0].add(shape.uv.getOrDefault(uv, {}))
+                coords.add(.coordinate(shape, face, .uvSets[set], index))
+            }
+
+            if .usesLocked
+            {
+                if let found = shape.normals.tryFind(cast(u32, faceCorner + index))
+                {
+                    let length = found.value.length()
+                    if length > 0 and Math.isFinite(length)
+                    {
+                        .locked.add({first + cast(u32, index), found.value / length})
+                    }
+                }
             }
 
             if not shape.colors.isEmpty()
@@ -294,7 +338,7 @@ impl MeshBuilder
         for corner, index in .corners where corner.smooth
         {
             let a    = first + cast(u32, index)
-            let b    = first + cast(u32, (index + 1) % count)
+            let b    = first + corner.following
             let pair = corner.reversed ? EdgeCorners{b, a} : EdgeCorners{a, b}
             if let other = .edgeCorners.tryFind(corner.edge)
             {
@@ -308,11 +352,79 @@ impl MeshBuilder
         }
     }
 
-    private mtd const faceNormal()->Vector3
+    // Adds the corners of one closed contour of a face.
+    private mtd addContour(shape: *const Shape, name: string, edges: [..] const s32) fail
+    {
+        let begin = .corners.count
+        for edgeIndex, index in edges
+        {
+            let reversed = edgeIndex < 0
+            let id       = reversed ? cast(u32, -1_s64 - edgeIndex) : cast(u32, edgeIndex)
+            let edge     = shape.edges.tryFind(id)
+            if not edge
+            {
+                fail invalidError("Maya mesh '%' references missing edge %", name, id)
+            }
+
+            let e     = edge.value
+            let start = reversed ? e.end : e.start
+            let end   = reversed ? e.start : e.end
+            if index != 0 and .corners[.corners.count - 1].end != start
+            {
+                fail invalidError("Maya mesh '%' has polygon edges that do not join", name)
+            }
+
+            let point = shape.positions.tryFind(start)
+            if not point
+            {
+                fail invalidError("Maya mesh '%' references missing vertex %", name, start)
+            }
+
+            let position = (point.value + shape.offsets.getOrDefault(start, {})) * .meters
+            if not position.isFinite()
+            {
+                fail invalidError("Maya mesh '%' has a vertex outside the finite position range", name)
+            }
+
+            let following = cast(u32, index + 1 == edges.count ? begin : .corners.count + 1)
+            .corners.add({id, start, end, following, reversed, e.smooth})
+            .outline.add(position)
+        }
+
+        if .corners[.corners.count - 1].end != .corners[begin].start
+        {
+            fail invalidError("Maya mesh '%' has a polygon whose edges do not close", name)
+        }
+    }
+
+    // The texture coordinate of corner `corner` in the UV set of file index `set`.
+    private mtd const coordinate(shape: *const Shape, face: *const Face, set: u32, corner: u64)->Vector2
+    {
+        if set == 0
+        {
+            let id = face.uv.isEmpty() ? Missing : face.uv[corner]
+            return shape.uv.getOrDefault(id, {})
+        }
+
+        var id = Missing
+        for ref more in face.more where more.set == set
+        {
+            id = more.ids[corner]
+        }
+
+        for ref points in shape.moreUv where points.index == set
+        {
+            return points.points.getOrDefault(id, {})
+        }
+
+        return {}
+    }
+
+    private mtd const faceNormal(corners: u64)->Vector3
     {
         let origin = .outline[0]
         var x, y, z: f64
-        for index in 1 until .outline.count - 1
+        for index in 1 until corners - 1
         {
             let a  = .outline[index]
             let b  = .outline[index + 1]

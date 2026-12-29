@@ -218,6 +218,13 @@ private func readNode(form: BinaryChunk, wide: bool, document: *Document) fail
                 }
             }
 
+        case "MATR":
+            // Only transforms have a matrix attribute to read, their offset parent matrix.
+            if document.nodes[node].shape == Missing and document.nodes[node].view == Missing
+            {
+                try readAttribute(chunk, node, document)
+            }
+
         default:
             if isNumericAttribute(chunk.tag)
             {
@@ -250,6 +257,8 @@ private func readNode(form: BinaryChunk, wide: bool, document: *Document) fail
             shape.edges.clear()
             shape.faces.clear()
             shape.uv.clear()
+            shape.moreUv.clear()
+            shape.lockedBinary = false
             shape.faceCount = 0
             try readBinaryMesh(outMesh.count != 0 ? outMesh : cachedMesh, shape)
         }

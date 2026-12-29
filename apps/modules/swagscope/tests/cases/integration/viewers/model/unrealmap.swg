@@ -54,10 +54,15 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
     let capture = Env.variable("SWAGSCOPE_TEST_UNREAL_CAPTURE")
     let neutralToneCapture = Env.variable("SWAGSCOPE_TEST_UNREAL_CAPTURE_NEUTRAL_TONE")
     let captureQuality = Env.variable("SWAGSCOPE_TEST_UNREAL_CAPTURE_QUALITY")
-    let captureHigh = captureQuality == "high"
+    var requestedQuality = Prism.RenderQuality.Low
+    switch captureQuality.toString()
+    {
+    case "", "low": break
+    case "medium": requestedQuality = .Medium
+    case "high": requestedQuality = .High
+    default: Swag.require(false, "The Unreal capture quality must be low, medium or high.")
+    }
     let reportAll = Env.variable("SWAGSCOPE_TEST_UNREAL_REPORT_ALL") == "1"
-    Swag.require(captureQuality.isEmpty() or captureQuality == "low" or captureHigh,
-                 "The Unreal capture quality must be low or high.")
     if Env.variable("SWAGSCOPE_TEST_UNREAL_RENDER") == "1"
     {
         for path in [capture.toString(), neutralToneCapture.toString()] where path.count
@@ -164,8 +169,8 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
         Console.println("Capture eye ", camera.position(), " target ", camera.target,
                         " vertical FOV ", camera.verticalFov.toDegrees(), " aspect ", aspect)
         var settings: Prism.RenderSettings
-        let quality = not capture.isEmpty() and captureHigh ? Prism.RenderQuality.High : Prism.RenderQuality.Low
-        let captureWidth = captureHigh ? 1280_u32 : 640_u32
+        let quality = capture.isEmpty() ? Prism.RenderQuality.Low : requestedQuality
+        let captureWidth = quality == .High ? 1280_u32 : 640_u32
         settings.setQuality(quality)
         // Keep the imported light direction and panorama when comparing with Unreal.
         settings.solarSky.enabled = scene.lights.isEmpty() and not scene.environment.isValid()
@@ -179,6 +184,7 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
         if opened.skyIntensity >= 0
         {
             settings.environmentIntensity = opened.skyIntensity
+            opened.skyAppearance.apply(ref settings)
         }
 
         if scene.environment.isValid()
@@ -194,7 +200,7 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
             settings.colorLutIntensity = opened.colorGrade.intensity
         }
 
-        settings.autoExposure.filmCurve = opened.colorGrade.filmCurve
+        opened.colorGrade.apply(ref settings)
         Console.println("Imported film curve ", settings.autoExposure.filmCurve, " color LUT size ", lutSize)
         let meter = scene.metering
         if meter.enabled and meter.minEv100 == meter.maxEv100

@@ -9,6 +9,7 @@ internal struct VirtualTextureMount
     atlas:     Streaming.VirtualTextureAtlas
     stamp:     Cook.SourceStamp
     capacity:  u32
+    shareFinePages: bool
     first:     u32          // First page ID from the mount's first binding, used to share reads.
     materials: Array!{u32} // Materials that currently read this allocation.
     failed:    BitArray
@@ -22,7 +23,11 @@ impl Renderer
     // pins the coarse mip tail before replacing the binding. The budget counts the new atlas
     // and its page table in device bytes. Capacity limits the layers including the pinned tail.
     // Materials with the same file version and layer capacity may share that allocation and its
-    // resident pages. Replace or remove the binding on the renderer's thread between draws. Uploading another
+    // resident pages. Set `shareFinePages` to also share a fine-page cache with packs of the same
+    // format, stored extent and fine capacity. Each pack keeps its own mip tail. The cache
+    // replaces the least recently requested page. The binding charges its tail, table and
+    // the whole cache against `budget`.
+    // Replace or remove the binding on the renderer's thread between draws. Uploading another
     // scene releases these bindings.
     //
     // For material zero of an uploaded scene, bind the pack and request its first fine page.
@@ -31,7 +36,7 @@ impl Renderer
     // try renderer.bindVirtualBaseColor(0, "atlas.swagpack", capacity: 16, budget: 8 * 1024 * 1024)
     // discard try renderer.requestVirtualBaseColorPage(0, {0, 0, 0})
     // ```
-    mtd bindVirtualBaseColor(material: u32, path: string, capacity: u32, budget: u64) fail
+    mtd bindVirtualBaseColor(material: u32, path: string, capacity: u32, budget: u64, shareFinePages = false) fail
     {
         if material >= .materials.count or material == .defaultMaterial
         {
@@ -57,13 +62,14 @@ impl Renderer
         }
 
         let previous = .virtualTextureMounts.tryFind(material)
-        let shared = .findVirtualTextureAsset(file, stamp, capacity, budget, previous ? previous.value : null)
+        let shared = .findVirtualTextureAsset(file, stamp, capacity, budget, shareFinePages, previous ? previous.value : null)
         let mount = shared orelse Memory.new!{VirtualTextureMount}()
         defer #fail
         {
             if not shared
             {
                 Memory.delete(mount)
+                .virtualTextureCaches.trim(.device)
             }
         }
 
@@ -72,9 +78,10 @@ impl Renderer
             // A replacement may have published a new file under the same name.
             .packFiles.reopen(file)
             mount.source.open(index, file, .packFiles)
-            try mount.atlas.open(.device, ref mount.source, capacity, budget)
-            mount.stamp    = stamp
-            mount.capacity = capacity
+            try mount.atlas.open(.device, ref mount.source, capacity, budget, shareFinePages ? ref .virtualTextureCaches : null)
+            mount.stamp          = stamp
+            mount.capacity       = capacity
+            mount.shareFinePages = shareFinePages
         }
 
         let count = mount.atlas.feedbackPageCount()
@@ -145,15 +152,12 @@ impl Renderer
             .noteVirtualTextureUsers(atlas)
 
             let before = atlas.revision()
+            var eviction: Streaming.VirtualTextureEviction
             defer
             {
-                if atlas.revision() != before
-                {
-                    .markVirtualTextureContentsChanged(mount)
-                }
+                .markVirtualTexturePageUpdate(mount, before, eviction)
             }
-
-            return try atlas.makeResident(coord)
+            return try atlas.makeResident(coord, ref eviction)
         }
 
         return false
@@ -198,7 +202,24 @@ impl Renderer
         }
     }
 
-    internal mtd markVirtualTextureContentsChanged(mount: *const VirtualTextureMount)
+    internal mtd markVirtualTexturePageUpdate(mount: *const VirtualTextureMount, before: u64, eviction: Streaming.VirtualTextureEviction)
+    {
+        if mount.atlas.revision() != before
+        {
+            .markVirtualTextureContentsChanged(mount)
+        }
+
+        if let prior = eviction.atlas where prior != ref mount.atlas
+        {
+            for previous in .virtualTextureAssets where ref previous.atlas == prior
+            {
+                .markVirtualTextureContentsChanged(previous)
+                break
+            }
+        }
+    }
+
+    private mtd markVirtualTextureContentsChanged(mount: *const VirtualTextureMount)
     {
         for material in mount.materials
         {
@@ -215,11 +236,12 @@ impl Renderer
     }
 
     private mtd const findVirtualTextureAsset(path: string, stamp: Cook.SourceStamp, capacity: u32, budget: u64,
-                                             previous: maybe *VirtualTextureMount)->maybe *VirtualTextureMount
+                                             shareFinePages: bool, previous: maybe *VirtualTextureMount)->maybe *VirtualTextureMount
     {
         if stamp.identity
         {
-            for mount in .virtualTextureAssets where mount != previous and mount.capacity == capacity and mount.atlas.allocatedBytes() <= budget
+            for mount in .virtualTextureAssets where mount != previous and mount.capacity == capacity and
+                                                      mount.shareFinePages == shareFinePages and mount.atlas.allocatedBytes() <= budget
             {
                 if mount.source.path == path and sameVirtualTextureFile(mount.stamp, stamp)
                 {
@@ -231,11 +253,11 @@ impl Renderer
         return null
     }
 
-    private mtd const dropVirtualTexture(mount: *VirtualTextureMount)
+    private mtd dropVirtualTexture(mount: *VirtualTextureMount)
     {
         .noteVirtualTextureUsers(ref mount.atlas)
-
         Memory.delete(mount)
+        .virtualTextureCaches.trim(.device)
     }
 }
 

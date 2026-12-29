@@ -290,6 +290,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   With 512 concurrent lists writing 32 records each, recording p95 rose from 1.26 to
   1.75 ms and the median rose from 284 to 333 microseconds. The payloads and flushes matched.
   Keep the existing layout for now.
+- Evidence: The [record-layout replay](../bench/render-benchmark/host/README.md#sizing-cpu-graph-record-ranges)
+  measures CPU metadata, payloads, flushes and frame timings. For four writers across 16,384
+  lists, a compact range array with a list index used 65,632 bytes instead of 393,216 and
+  reduced isolated setup p95 from 9.74 to 1.49 microseconds. Across 512 concurrent writers the
+  full-graph recording p95 rose from 243.06 to 288.09 microseconds. Skipping ranges only when
+  there were no writers also raised the recording tail of the dense control.
 - Next: Measure recording CPU cost and peak descriptors under delayed retirement on coherent and
   noncoherent devices.
 - Done when: Validate capacity before recording or provide a bounded overflow path. Report

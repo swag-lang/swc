@@ -304,6 +304,51 @@ def normalize_time(row, start):
     return result
 
 
+def read_trace_events(path):
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8") as source:
+        return json.load(source)["traceEvents"]
+
+
+def timing_distribution(samples):
+    values = sorted(samples)
+    if not values:
+        return None
+    return {"median_us": median(values), "p95_us": values[ceil(0.95 * len(values)) - 1]}
+
+
+def gpu_summary(events):
+    """Sum measured GPU spans by frame and pass name before computing percentiles."""
+    frames = {}
+    for event in events:
+        if event.get("ph") == "X" and event.get("cat") == "frame":
+            args = event.get("args", {})
+            if "frame_index" in args:
+                frames[args["frame_index"]] = args
+
+    frame_passes = collections.defaultdict(collections.Counter)
+    for event in events:
+        if event.get("ph") != "X" or event.get("cat") != "gpu":
+            continue
+        index = event.get("args", {}).get("frame_index")
+        if index in frames and frames[index].get("gpu_timed", True) and "dur" in event:
+            frame_passes[index][event["name"]] += event["dur"]
+
+    pass_samples = collections.defaultdict(list)
+    for passes in frame_passes.values():
+        for name, duration in passes.items():
+            pass_samples[name].append(duration)
+
+    return {
+        "frames": len(frames),
+        "measured_frames": len(frame_passes),
+        "unmeasured_frames": len(frames) - len(frame_passes),
+        "calibrated_frames": sum(bool(frames[index].get("gpu_calibrated")) for index in frame_passes),
+        "passes": [{"name": name, "measured_frames": len(samples), **timing_distribution(samples)}
+                   for name, samples in sorted(pass_samples.items())],
+    }
+
+
 def slowest_frames(frame_events, capture, occupancy):
     frames = [event for event in frame_events if event.get("cat") == "frame"]
     result = []
@@ -331,7 +376,7 @@ def report(directory):
     if not 0 <= end - start <= 60_000_000_000:
         raise RuntimeError("Invalid Prism capture time range.")
     windows = (directory / "cpu.etl").is_file()
-    frame_events = json.loads((directory / "frames.json").read_text(encoding="utf-8"))["traceEvents"]
+    frame_events = read_trace_events(directory / "frames.json")
     occupancy = Occupancy(start, end)
     state_totals = collections.defaultdict(collections.Counter)
     wake_totals = collections.Counter()
@@ -422,6 +467,7 @@ def report(directory):
         "backend": "windows-etw" if windows else "linux-perfetto",
         "capture": metadata,
         "cpu": cpu,
+        "gpu": gpu_summary(frame_events),
         "quality": quality,
         "thread_count": len(tids),
         "threads": threads,
@@ -439,10 +485,7 @@ def report(directory):
 
 def prefix_replay_frames(path):
     """Read the CPU recording and calibrated GPU spans of the delayed screen-pass replay."""
-    opener = gzip.open if path.suffix == ".gz" else open
-    with opener(path, "rt", encoding="utf-8") as source:
-        events = json.load(source)["traceEvents"]
-
+    events = read_trace_events(path)
     frames = collections.defaultdict(list)
     for event in events:
         index = event.get("args", {}).get("frame_index")
@@ -480,7 +523,7 @@ def prefix_replay_frames(path):
 
         gpu = [event for event in frame if event.get("cat") == "gpu"]
         gpu_window = None
-        if stamp["args"].get("gpu_calibrated") and gpu:
+        if stamp["args"].get("gpu_timed", True) and stamp["args"].get("gpu_calibrated") and gpu:
             first_gpu = min(event["ts"] for event in gpu)
             deviation = stamp["args"].get("gpu_clock_deviation_ns", 0) / 1000
             gpu_window = first_gpu - compile_end, max(map(event_end, gpu)) - compile_end, first_gpu + deviation < tail_end
@@ -496,10 +539,10 @@ def event_end(event):
 
 
 def trial_timings(samples):
-    values = sorted(samples)
-    if not values:
+    result = timing_distribution(samples)
+    if result is None:
         return "—"
-    return f"{median(values):.1f} / {values[ceil(0.95 * len(values)) - 1]:.1f}"
+    return f"{result['median_us']:.1f} / {result['p95_us']:.1f}"
 
 
 def report_prefix_replay(path):
@@ -537,14 +580,18 @@ def main():
     existing.add_argument("directory", type=Path)
     prefix = commands.add_parser("prefix-replay", help="compare the delayed screen-pass replay")
     prefix.add_argument("timeline", type=Path)
+    gpu = commands.add_parser("gpu-summary", help="summarize the measured GPU passes in a Prism trace")
+    gpu.add_argument("timeline", type=Path)
     args = parser.parse_args()
     try:
         if args.action == "record":
             record(args.directory, args.pid)
         elif args.action == "report":
             report(args.directory)
-        else:
+        elif args.action == "prefix-replay":
             report_prefix_replay(args.timeline)
+        else:
+            print(json.dumps(gpu_summary(read_trace_events(args.timeline)), indent=2))
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         print(str(error), file=sys.stderr)
         return 1

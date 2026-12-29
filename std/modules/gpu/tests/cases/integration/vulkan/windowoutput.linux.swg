@@ -96,8 +96,21 @@ func drawWindowColor(output: *VulkanWindow, probe: WindowProbe, width, height: u
                                data: windowXcbSymbol!{xcb_get_image_data_fn}(library, "xcb_get_image_data"),
                                length: windowXcbSymbol!{xcb_get_image_data_length_fn}(library, "xcb_get_image_data_length")}
 
+    requireError(try VulkanDevice.adaptersForWindow(Env.XcbDrawable{}), Errors.BadParameterError)
+    let discovered = expect VulkanDevice.adaptersForWindow(drawable)
     let gpu = expect VulkanDevice.openForWindow(drawable, {validation: true, shaderFallbacks: false})
     defer VulkanDevice.close(gpu)
+    var compatible = false
+    for ref adapter in discovered
+    {
+        Swag.require(adapter.presentationChecked)
+        if adapter.id == gpu.adapterId()
+        {
+            compatible = adapter.presentationRequirement.isEmpty()
+        }
+    }
+
+    Swag.require(compatible, "discovery must accept the adapter used to open this window")
     var output: VulkanWindow
     expect output.open(gpu, drawable)
 

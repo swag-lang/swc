@@ -28,6 +28,7 @@ using Core
     for ref adapter in adapters
     {
         Swag.require(adapter.name.count != 0 and adapter.id != missing)
+        Swag.require(not adapter.presentationChecked and adapter.presentationRequirement.isEmpty())
         if adapter.headlessRequirement.isEmpty() and not adapter.id.isNull()
         {
             Swag.require(adapter.apiVersion >= VK_API_VERSION_1_3)

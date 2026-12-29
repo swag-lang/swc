@@ -7,7 +7,9 @@ struct ExposurePush
     tables: U32x4     // Histogram, state, 1 for instant metering, and the number of histogram stripes.
     range:  F32x4     // Lowest log2 luminance, width of the range, manual exposure scale, compensation.
     limits: F32x4     // Lowest and highest EV100, share of the change applied this frame, low percentile.
-    extra:  F32x4     // High percentile and inverse fixed-point sub-bin scale.
+    extra:  F32x2     // High percentile and inverse fixed-point sub-bin scale.
+    cut:    Sampled   // The existing one-texel camera cut flag, when available.
+    unused: u32
 }
 
 private const BinCount = 64_u32
@@ -15,7 +17,7 @@ private groupshared var Bins, Moments: [BinCount] u32
 
 // Returns the mean log2 luminance of the bins of a histogram between its two percentiles, and the EV100 that it asks for, or `before` and
 // `average` for a black frame.
-func meteredExposure(push: *const ExposurePush, bins, moments: [BinCount] u32, before, average: f32)->struct {ev, average: f32}
+func meteredExposure(push: *const ExposurePush, bins, moments: [BinCount] u32, before, average: f32, cut = false)->struct {ev, average: f32}
 {
     var total = 0.0_f32
     for i in 1_u32 until BinCount
@@ -47,7 +49,7 @@ func meteredExposure(push: *const ExposurePush, bins, moments: [BinCount] u32, b
     // average, log2(L * 100 / 12.5).
     let result = sumWeight > 0 ? sumLog / sumWeight : push.range.x
     let target = clamp(result - Swag.log2(push.range.z) + 3, push.limits.x, push.limits.y) - push.range.w
-    return {push.tables.z != 0 ? target : before + (target - before) * push.limits.z, result}
+    return {push.tables.z != 0 or cut ? target : before + (target - before) * push.limits.z, result}
 }
 
 // Turns the exposure histogram into the exposure of the frame, then clears the histogram for the next frame.
@@ -77,7 +79,8 @@ func resolveExposure(push: ExposurePush)
     // EV100, factor on exposed radiance, global log average.
     let state   = writableAt!{F32x4}(push.tables.y)
     let before  = state[0]
-    let metered = meteredExposure(ref push, Bins, Moments, before.x, before.z)
+    let cut     = push.cut.exists() and push.cut.fetch([0, 0]).x > 0.5
+    let metered = meteredExposure(ref push, Bins, Moments, before.x, before.z, cut)
     let scale   = 1 / (1.2 * Swag.exp2(metered.ev))
     state[0] = [metered.ev, scale / push.range.z, metered.average, 0]
 }

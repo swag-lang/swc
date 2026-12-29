@@ -698,6 +698,13 @@ impl View
         return index < .picks.count and .picks[index].request.serial == serial ? index : .picks.count
     }
 
+    internal mtd hasPendingPick(serial: u64)->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        let index = .findPick(serial)
+        return index < .picks.count and not .picks[index].ready
+    }
+
     // Copies pending requests in publication order, with the view mutex held.
     internal mtd const collectPendingPicks(after, through: u64, requests: [..] PickRequest)->u64
     {

@@ -497,6 +497,11 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Progress: `FrameStats.timedPassMs` returns no sample for a pass without a GPU measurement,
   including untimed transfer passes. A measured zero has its own value. Frame traces flag
   whether GPU timing is present separately from whether the clocks were calibrated.
+  Calibration checks clamp the uncertainty window to representable CPU times, including
+  a sample with a large enough deviation to cross either end of the clock range.
+- Progress: The [offline profile report](../tools/std/prism/profile/README.md#summarize-measured-gpu-passes)
+  counts measured and unmeasured frames. Per-pass GPU medians and p95 use recorded samples,
+  including measured zero, and sum repeated pass names within each frame.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.
@@ -1299,6 +1304,11 @@ window samples the scene texture directly. Headless callers can request CPU read
   replay passed nine tests before the timeout, which the previous driver reported as zero.
 - Progress: `tool.py batches -bc release --debug --module std/prism` builds the optimized
   batches with symbols and preserves each executable in the directory named by its batch log.
+- Evidence: A symbolized Linux Release replay used two batches in parallel and three runtime
+  workers per process with shader checks disabled. It completed in 1,089 seconds with 2,047
+  tests passing. The one failure was the graphics API boundary check on the explicit Vulkan
+  error type in mesh streaming. Process CPU was sampled every two seconds, with stack capture
+  armed after 15 seconds of inactivity. The replay produced no idle captures.
 - Next: when the idle wait happens again, capture its stacks from a symbolized Release batch.
 - Done when: the wait that nothing ends is named and corrected, with a test that shows it.
 

@@ -776,8 +776,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   The published project does not include that engine asset.
   Scope loads the selected unbound grading texture through the ordinary content mounts and
   converts a horizontal LUT strip to Prism’s display-referred color cube. The import report
-  names the LUT when its package or layout is unavailable. Bounded color grading requires
-  a separate comparison along a camera path.
+  names the LUT when its package or layout is unavailable. The map uses the engine’s default
+  film slope, toe and shoulder. Scope now carries those values and the supported unbound
+  overrides into Prism’s log film response. Compare the remaining AP1 gamut processing,
+  custom clips and bounded color grading against explicit Unreal controls.
 - Next: Capture one indirect interior and a backlit forest with direct light, sky, dynamic GI,
   contact and virtual shadows, reflections, atmosphere, volumetric fog and color grading isolated.
   Map project defaults, per-actor flags, volume overrides and lighting channels to Prism controls.

@@ -159,7 +159,7 @@ func load(fileName: string)->OpenedScene fail
         }
     }
 
-    reader.result.colorGrade = try reader.lighting.readColorGrade(ref reader.mounts, ref reader.result.report)
+    reader.result.colorGrade = try reader.lighting.readColorGrade(ref reader.mounts, ref reader.result.report, reader.mapsLoaded > 0)
     reader.result.report.finish(#move reader.materialLibrary.report)
     reader.result.skyIntensity         = reader.lighting.skyIntensity
     if reader.result.skyIntensity > 0

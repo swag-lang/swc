@@ -205,16 +205,29 @@ impl VulkanDevice
     }
 }
 
+private func validateVulkanWindow(window: HWND) fail
+{
+    if not window
+    {
+        fail Errors.BadParameterError{"Vulkan presentation needs a live Win32 window"}
+    }
+}
+
 public impl VulkanDevice
 {
+    // Reports which adapters support presenting to this window before opening a logical device.
+    // An empty `presentationRequirement` on a checked adapter means it meets the startup checks.
+    func adaptersForWindow(window: HWND, requiredQueues: VulkanQueueRequirements = .None,
+                          requiredCoreFeatures: VulkanCoreRequirements = .None)->Array!{VulkanAdapter} fail
+    {
+        try validateVulkanWindow(window)
+        return try inspectAdapters(requiredQueues, requiredCoreFeatures, cast(maybe *const void, window))
+    }
+
     // Opens the shared device for a Win32 composition window.
     func openForWindow(window: HWND, options: VulkanDeviceOptions = {}, services: maybe WindowDeviceServicesFactory = null)->*VulkanDevice fail
     {
-        if not window
-        {
-            fail Errors.BadParameterError{"Vulkan presentation needs a live Win32 window"}
-        }
-
+        try validateVulkanWindow(window)
         let stores = services ? try services(options) : WindowDeviceServices{}
         return try openWithPresentation(options,
                                         stores.shaders,

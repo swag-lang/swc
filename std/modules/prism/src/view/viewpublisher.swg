@@ -53,6 +53,12 @@ internal impl ViewPickCopy
 
     mtd publish(view: *View, device: IDevice)
     {
+        if .result.available and not view.hasPendingPick(.serial)
+        {
+            .readback.ticket = {}
+            return
+        }
+
         defer
         {
             .readback.ticket = {}

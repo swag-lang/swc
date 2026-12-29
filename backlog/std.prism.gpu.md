@@ -58,8 +58,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   Hosts can also require shader 64-bit integers, buffer or shared 64-bit atomics and indirect
   draw counts. Discovery and startup check the complete capability and report the same first
   unmet requirement. The default profile continues to enable these capabilities where available.
-- Next: Report presentation compatibility before opening. Compare available and enabled extension
-  features, and let the host supply optional feature preferences.
+- Progress: `VulkanDevice.adaptersForWindow` runs the startup presentation checks for a host
+  XCB or Win32 window before opening a logical device. The result carries both headless and
+  window requirements. The XCB fixture compares discovery with the adapter selected at startup.
+- Next: Compare available and enabled extension features, and let the host supply optional
+  feature preferences.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
   rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip
   control constrain admission.
@@ -143,9 +146,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   is held, and reuses it with a new identity after completion. A graph record batch now reports the
   descriptor shortage before allocating its buffer. A two-slot request with one free index keeps
   that index free and the peak at 16,382. The next one-slot request succeeds. A batch that would
-  exceed the free and retiring entries together makes no timeline query.
-- Next: Compare with quotas derived from declared graph, material and host needs. Extend batch
-  admission to material bindings and exercise a host reserve. Four simultaneous sets of 1,024
+  exceed the free and retiring entries together makes no timeline query. Scene uploads check
+  their eager color, data and sampler bindings before preparing geometry. A two-entry replacement
+  leaves the last free entry in each table available for an exact-fit scene.
+- Next: Compare with quotas derived from declared graph, material and host needs. Extend admission
+  to streamed material bindings and exercise a host reserve. Four simultaneous sets of 1,024
   parts at four descriptors per part need 16,384 usable entries in one table.
 - Done when: Test three to five tables with tiny and real limits and delayed readers. At
   capacity and one past it, admission either succeeds completely or returns a specific pressure

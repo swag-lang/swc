@@ -307,7 +307,7 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     }
 }
 
-// A cancellation raised after GPU acceptance keeps the submitted view's history and skips the next view.
+// After cancellation, reversing the next batch keeps the last submitted history of each view.
 #test
 {
     var graph:  TaskGraph
@@ -328,10 +328,22 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     camera.fit(scene.bounds())
     let overlays: [1] IRenderOverlay = [ref overlay]
     let settings = RenderSettings{samples: 1, screenSpace: {enabled: true, antiAliasing: {enabled: true}}}
-    let views:    [2] RenderView     = [
+    var views:    [2] RenderView     = [
         {view: renderer.createView(), camera: camera, target: target, settings: settings, overlays: overlays},
         {view: renderer.createView(), camera: camera, target: second, settings: settings}]
     var reports: [2] ViewSubmission
+    views[1].camera.yaw = Angle.fromDegrees(35)
+    expect renderer.renderViews(ref world, views, reports)
+    let prefix = unwrap renderer.stateOf(views[0].view)
+    let tail   = unwrap renderer.stateOf(views[1].view)
+    let prefixProjection = prefix.temporal.viewProjection.m[0, 0]
+    let tailProjection   = tail.temporal.viewProjection.m[0, 0]
+    let tailFrame = tail.temporal.frameIndex
+    Swag.require(prefix.temporal.finished and tail.temporal.finished and prefixProjection != tailProjection)
+
+    overlay.recordings = 0
+    views[0].camera.yaw = Angle.fromDegrees(15)
+    views[1].camera.yaw = Angle.fromDegrees(70)
     device.afterSubmit = func|ref graph, ref overlay|()
     {
         if overlay.recordings != 0
@@ -345,16 +357,24 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     device.afterSubmit = null
 
     Swag.require(overlay.recordings == 1)
-    Swag.require(expect reports[0].pollReady(gpu))
+    Swag.require(reports[0].serial == 3 and expect reports[0].pollReady(gpu))
     Swag.require(reports[1].status == .Skipped and reports[1].serial == 0)
     Swag.require(not renderer.enteredView.state and not renderer.viewBatch.owner.isValid())
-    let state = unwrap renderer.stateOf(views[0].view)
-    Swag.require(state.temporal.finished, "a submitted view keeps its history after host cancellation")
-    let frame = state.temporal.frameIndex
+    Swag.require(prefix.temporal.finished and prefix.temporal.previousViewProjection.m[0, 0] == prefixProjection)
+    Swag.require(tail.temporal.finished and tail.temporal.frameIndex == tailFrame and tail.temporal.viewProjection.m[0, 0] == tailProjection)
+    let acceptedFrame      = prefix.temporal.frameIndex
+    let acceptedProjection = prefix.temporal.viewProjection.m[0, 0]
+    Swag.require(acceptedProjection != prefixProjection and acceptedProjection != tailProjection)
 
+    views[1].camera.yaw = Angle.fromDegrees(55)
+    swap(ref views[0], ref views[1])
     expect renderer.renderViews(ref world, views, reports)
-    Swag.require(state.temporal.valid and state.temporal.frameIndex == frame + 1)
-    Swag.require(reports[1].status == .Submitted)
+    Swag.require(reports[0].status == .Submitted and reports[0].serial == 4)
+    Swag.require(reports[1].status == .Submitted and reports[1].serial == 5)
+    Swag.require(tail.temporal.valid and tail.temporal.frameIndex == tailFrame + 1 and tail.temporal.previousViewProjection.m[0, 0] == tailProjection)
+    Swag.require(tail.temporal.viewProjection.m[0, 0] != tailProjection)
+    Swag.require(prefix.temporal.valid and prefix.temporal.frameIndex == acceptedFrame + 1 and
+                 prefix.temporal.previousViewProjection.m[0, 0] == acceptedProjection)
 }
 
 // Device work waits for a running executor, even when the host builds its graph first.

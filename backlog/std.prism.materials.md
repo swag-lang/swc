@@ -1699,11 +1699,11 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.054 — Keep projected material channels consistent across render paths
 
 - Tags: #test #validate #gpu #rendering #image #3d
-- Next: Render independently transformed color, roughness-only and normal-only layers with
-  mirrored axes, strong slopes and staggered mip arrival. Compare forward, recorded normals,
-  visibility resolve and offscreen reflected and probe hits.
-- Evidence: sampleDecal receives local UVs and gradients. Ordinary material reads apply per-map
-  transforms. RecordedNormal reuses prior normal and roughness values.
+- Evidence: Projected color, metallic-roughness and normal maps use their individual texture
+  transforms for the sample and its mip footprint. Mirrored, offset and rotated maps are covered
+  independently. RecordedNormal reuses prior normal and roughness values.
+- Next: Compare strong slopes and staggered mip arrival in the recorded-normal path. Exercise
+  offscreen reflected and probe hits to establish the remaining differences from raster shading.
 - Done when: Verify channel isolation and exactly one application in raster shading. Measure
   angular normal error, linear color and temporal shimmer against supersampling. Document and test
   traced coverage and fallback per effect.

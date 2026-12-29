@@ -8,11 +8,13 @@ import csv
 import gzip
 import heapq
 import json
+from math import ceil
 import os
 from pathlib import Path
 import selectors
 import shutil
 import signal
+from statistics import median
 import subprocess
 import sys
 import threading
@@ -435,6 +437,96 @@ def report(directory):
     })
 
 
+def prefix_replay_frames(path):
+    """Read the CPU recording and calibrated GPU spans of the delayed screen-pass replay."""
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8") as source:
+        events = json.load(source)["traceEvents"]
+
+    frames = collections.defaultdict(list)
+    for event in events:
+        index = event.get("args", {}).get("frame_index")
+        if index is not None and event.get("ph") == "X":
+            frames[index].append(event)
+
+    tails = {"replay late overlay 0ms": 0, "replay late overlay 20ms": 20}
+    groups = collections.defaultdict(list)
+    for index, frame in sorted(frames.items()):
+        jobs = [event for event in frame if event.get("cat") == "cpu"]
+        tail = [job for job in jobs if job["name"] in tails]
+        if not tail:
+            continue
+        named = collections.defaultdict(list)
+        for job in jobs:
+            named[job["args"].get("job_name", job["name"])].append(job)
+        stamp = [event for event in frame if event.get("cat") == "frame"]
+        if len(tail) != 1 or len(stamp) != 1 or not named["compile graph"] or not named["submit"]:
+            raise ValueError(f"Frame {index} has incomplete replay timing")
+        tail, stamp = tail[0], stamp[0]
+        if stamp["args"].get("dropped_jobs", 0):
+            raise ValueError(f"Frame {index} dropped profiler jobs")
+
+        compile_end = max(event_end(job) for job in named["compile graph"])
+        submit = min(named["submit"], key=lambda job: job["ts"])
+        parts = [job for job in jobs if job["args"].get("parent") == tail["args"]["parent"]]
+        first_list = min(map(event_end, parts))
+        tail_end = event_end(tail)
+        occupying = collections.Counter()
+        for job in parts:
+            if job["tid"] == submit["tid"]:
+                overlap = min(event_end(job), tail_end) - max(job["ts"], first_list)
+                if overlap > 0:
+                    occupying[job["name"]] += overlap
+
+        gpu = [event for event in frame if event.get("cat") == "gpu"]
+        gpu_window = None
+        if stamp["args"].get("gpu_calibrated") and gpu:
+            first_gpu = min(event["ts"] for event in gpu)
+            deviation = stamp["args"].get("gpu_clock_deviation_ns", 0) / 1000
+            gpu_window = first_gpu - compile_end, max(map(event_end, gpu)) - compile_end, first_gpu + deviation < tail_end
+        groups[tails[tail["name"]]].append((first_list - compile_end, tail["tid"] == submit["tid"], occupying, gpu_window))
+
+    if not groups:
+        raise ValueError("The timeline has no delayed screen-pass replay frames")
+    return groups
+
+
+def event_end(event):
+    return event["ts"] + event["dur"]
+
+
+def trial_timings(samples):
+    values = sorted(samples)
+    if not values:
+        return "—"
+    return f"{median(values):.1f} / {values[ceil(0.95 * len(values)) - 1]:.1f}"
+
+
+def report_prefix_replay(path):
+    groups = prefix_replay_frames(path)
+    print("Median / p95 in microseconds")
+    print("| Tail delay (ms) | Frames | Calibrated | GPU before tail | Tail on submitter | Submitter recording | First list ready | First GPU work | Last GPU work |")
+    print("| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    for delay, frames in sorted(groups.items()):
+        gpu = [window for _, _, _, window in frames if window is not None]
+        tail_on_submitter = sum(same_thread for _, same_thread, _, _ in frames)
+        submitter = trial_timings(sum(occupying.values()) for _, _, occupying, _ in frames)
+        first = trial_timings(first for first, _, _, _ in frames)
+        gpu_start = trial_timings(start for start, _, _ in gpu)
+        gpu_end = trial_timings(end for _, end, _ in gpu)
+        early_gpu = sum(early for _, _, early in gpu)
+        print(f"| {delay} | {len(frames)} | {len(gpu)} | {early_gpu} | {tail_on_submitter} | "
+              f"{submitter} | {first} | {gpu_start} | {gpu_end} |")
+
+    for delay, frames in sorted(groups.items()):
+        by_pass = collections.Counter()
+        for _, _, occupying, _ in frames:
+            by_pass.update(occupying)
+        if by_pass:
+            labels = ", ".join(f"{name} ({duration:.1f} µs)" for name, duration in by_pass.most_common())
+            print(f"\nSubmitter recording at {delay} ms delay, total across these frames. {labels}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
@@ -443,12 +535,16 @@ def main():
     capture.add_argument("pid", type=int)
     existing = commands.add_parser("report")
     existing.add_argument("directory", type=Path)
+    prefix = commands.add_parser("prefix-replay", help="compare the delayed screen-pass replay")
+    prefix.add_argument("timeline", type=Path)
     args = parser.parse_args()
     try:
         if args.action == "record":
             record(args.directory, args.pid)
-        else:
+        elif args.action == "report":
             report(args.directory)
+        else:
+            report_prefix_replay(args.timeline)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         print(str(error), file=sys.stderr)
         return 1

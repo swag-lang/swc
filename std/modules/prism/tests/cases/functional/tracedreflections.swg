@@ -483,3 +483,105 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
         Swag.require(tracedPasses(ref renderer, "ray scene top") == 0)
     }
 }
+
+// A traced hit samples the view binding with its raster transform and display decoding.
+#test
+{
+    const Stage = #run testStage("viewHitColors", """
+        struct HitColorsPush
+        {
+            scene: TraceScene
+            tables, params: U32x4
+        }
+
+        #[Swag.Shader.Compute(1)]
+        func viewHitColors(push: HitColorsPush)
+        {
+            let at = TraceCoordinates{uv: [0.25, 0.5]}
+            let mask = push.scene.viewColorMask(0)
+            let output = writableAt!{F32x4}(push.tables.x)
+            output[0] = push.scene.hitColor(0, 0, ref at, .BaseColor, MapBaseColor, push.tables.y, push.tables.z, mask)
+            output[1] = push.scene.hitColor(0, 0, ref at, .Emissive, MapEmissive, push.tables.y, push.tables.z, mask)
+            output[2] = push.scene.hitColor(1, 0, ref at, .BaseColor, MapBaseColor, push.tables.y, push.tables.z, push.scene.viewColorMask(1))
+        }
+        """, files: [SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface])
+    const Base = cast(u32, Shading.SurfaceMap.BaseColor)
+    const Emission = cast(u32, Shading.SurfaceMap.Emissive)
+    const MapWords = cast(u32, #offsetof(Shading.MaterialConstants.maps) / 4)
+    var materials: [2] Shading.MaterialConstants
+    materials[0].emissive.w = cast(f32, (1_u32 << Base) | (1_u32 << Emission))
+    materials[0].mappings[Base * 2] = [1, 0, 0.5, 0]
+    materials[0].mappings[Base * 2 + 1] = [0, 1, 0, 0]
+    materials[0].mappings[Emission * 2] = [1, 0, 0, 0]
+    materials[0].mappings[Emission * 2 + 1] = [0, 1, 0, 0]
+    var frame: Shading.TraceFrame
+    frame.counts.w = Shading.FrameViewTextures
+    var trial: StageTrial
+    trial.add([frame])
+    trial.add(materials)
+    trial.addEmpty(3 * 16)
+    trial.addTexture(2, 1, .Rgba32Float, cast([2] Shading.F32x4, [[0, 0.5, 0, 1], [0.5, 0, 0, 1]]))
+    trial.addTexture(1, 1, .Rgba32Float, cast([1] Shading.F32x4, [[0, 0, 0.4, 1]]))
+    trial.links.add({0, #offsetof(Shading.TraceFrame.materialTable) / 4, 1})
+    for slot in [Base, Emission]
+    {
+        trial.links.add({1, MapWords + 2 * slot, 3})
+        trial.links.add({1, MapWords + 2 * slot + 1, 5})
+    }
+
+    trial.run!{TestTracePush}({compute: Stage, name: "test.viewHitColors"}, {}, func(push: *TestTracePush, tables: [..] const u32)
+    {
+        push.scene.world.w = tables[0]
+        push.tables = [tables[2], tables[4], tables[5], 0]
+    })
+    let colors = cast([*] const Shading.F32x4, trial.results[2].toSlice().buffer)
+    const LinearHalf = 0.21404114_f32
+    Swag.require(Swag.vecAll(Swag.abs(colors[0] - cast(Shading.F32x4, [LinearHalf, 0, 0, 1])) < 1e-5))
+    Swag.require(Swag.vecAll(Swag.abs(colors[1] - cast(Shading.F32x4, [0, LinearHalf, 0, 1])) < 1e-5))
+    Swag.require(Swag.vecAll(colors[2] == cast(Shading.F32x4, [0, 0, 0.4, 1])))
+}
+
+// Imported view textures are available to both the async probes and the graphics reflection trace.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.globalIllumination.enabled = true
+    renderer.settings.tracedReflections.enabled = true
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let feed = expect gpu.createTarget({width: 16, height: 16, sampled: true})
+    let output = expect gpu.createTarget({width: 24, height: 16})
+    defer gpu.destroyTarget(output)
+    defer gpu.destroyTarget(feed)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let binding: [1] ViewTexture = [{material: 0, target: feed}]
+    var request: [1] RenderView = [{view: renderer.createView(), camera: camera, target: output, settings: renderer.settings, textures: binding}]
+    expect renderer.renderViews(ref world, request)
+    Swag.require((renderer.rayScene.frame.counts.w & Shading.FrameViewTextures) != 0)
+    var probe, reflection: bool
+    for pass in renderer.graph.passes where pass.live
+    {
+        for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount]
+        where access.usage == .Sampled and renderer.graph.resources[access.resource].name == "view texture"
+        {
+            let probePass = pass.name == "probe trace" or pass.name == "probe trace (hardware)"
+            probe      = probe or probePass and pass.queue == .Compute
+            reflection = reflection or pass.name == "traced reflection trace" and pass.queue == .Graphics
+        }
+    }
+
+    Swag.require(probe and reflection, "both queues must declare the view texture before sampling it")
+    request[0].textures = []
+    expect renderer.renderViews(ref world, request)
+    Swag.require((renderer.rayScene.frame.counts.w & Shading.FrameViewTextures) == 0)
+    for resource in renderer.graph.resources
+    {
+        Swag.require(resource.name != "view texture")
+    }
+}

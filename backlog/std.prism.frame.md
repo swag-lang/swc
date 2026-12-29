@@ -306,6 +306,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with the join. The immediate case added 0.16 ms of CPU submission time in the median
   and changed from one submission to two, with similar GPU start. Use the existing join
   in production while testing when a split pays off.
+- Evidence: The [replay report](../tools/std/prism/profile/README.md#replay-a-delayed-screen-pass)
+  drains pending profiler results before capture stops. A three-worker lavapipe run retained
+  15 calibrated frames per delay. In the delayed group, the first list was ready after a
+  median of 25.6 µs and GPU work started after 21.02 ms, always after the tail completed.
+  The submitting thread recorded the delayed overlay on five of 15 frames.
 - Done when: Quantify idle time removed, extra submissions, CPU overhead and full GPU span.
   Preserve draw order, query pairing and resource lifetimes on one and multiple queues.
   Inject an error after the prefix and retire its resources without publishing incomplete
@@ -338,6 +343,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with the compact layout. Keep entity handles stable throughout the experiment.
 - Evidence: A 144-byte draw record padded to 192 bytes would grow by one third. Adjacent
   values written by different workers warrant a coherence measurement before adding space.
+- Evidence: A Release recording-device replay compared 8-byte recording times with
+  64-byte aligned entries for 32, 128 and 512 lists. Twelve paired runs used two pool
+  workers and the caller on three EPYC 7763 virtual CPUs. The recorded draw order matched.
+  At 512 lists padding added 28 KiB. Median paired changes in whole-graph process CPU
+  time were -7.2% with four uniform items per list and +15.4% with 16 uneven items
+  per list. The 32- and 128-list changes stayed within 2%. Keep recording times compact.
+  The host exposed no hardware CPU cycle event for a coherence comparison.
 - Done when: Report cycles per visible item, bandwidth, working set, available L1/L2/LLC,
   TLB and coherence counters, migrations and end-to-end frame cost. Separate cold and warm
   runs. Preserve draw identities and accept changes only with a measured benefit at a
@@ -361,7 +373,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   and draw variant. With 16,385 placements and eight independent recording-device views,
   two paired Release runs reduced host p50 from 15.0–15.9 ms to 7.8–8.8 ms. With alternating
   winding it fell from 24.6–25.7 ms to 11.8–12.7 ms. The same 1 MiB transient heap served each batch.
-  Overlapping view preparation is still open.
+- Evidence: The [host preparation trace](../bench/render-benchmark/host/README.md#view-preparation-trace)
+  records camera setup, culling, view entry and submission on one clock, using each view's
+  submission serial. In the 8,192-body recording replay with three workers, the second view
+  finished culling before the first submitted on 23 or 24 of 24 two-view ticks in each mode.
+  Median cull-to-entry time for the second view ranged from 0.58 to 0.80 ms. The interval
+  includes the serialized handoff to the second view's shared renderer work.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe
@@ -371,8 +388,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.017 — Return a game pick for the requested displayed frame asynchronously
 
 - Tags: #feature #test #gpu #rendering #api #3d
-- Next: Compare retained picks after an LOD or residency change and a replacement of a pending
-  frame request. Keep synchronous renderPicking available to tools.
+- Next: Compare retained picks after an LOD or residency change. Keep synchronous
+  renderPicking available to tools.
 - Evidence: Renderer.renderPicking waits for GPU readback. The latest requested frame can
   differ from the one the player clicked.
 - Progress: A shared auto-reset event could wake a blocking caller whose pick still depended on a
@@ -389,6 +406,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   The owned worker also waits for pick copies through its existing graphics notifier. Vulkan
   tests retire consecutive queued picks with no new frame request. Each view holds at most one
   pick readback while it waits on the GPU.
+  A headless host test retains the displayed pick and its instance while it accepts the last
+  of two newer requests. The replaced serial is unavailable, and a pick on the new frame
+  uses the new placement. Taking a ready result after a scene change consumes an unavailable
+  result, as does a pick completed after its scene was replaced.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

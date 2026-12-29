@@ -205,7 +205,6 @@ func exercise(host: *Testing.HeadlessHost, control: *Wnd, label: string, right =
                     }
 
                     // File and tab navigation retire the view, invalidating the remaining targets.
-                    let text = appStrings()
                     if control.isEnabled() and
                        hit == control and
                        control.id != "scope.pane.close" and
@@ -214,9 +213,6 @@ func exercise(host: *Testing.HeadlessHost, control: *Wnd, label: string, right =
                        control.id != "scope.nextFile" and
                        control.id != "scope.scene.tab.new" and
                        control.id != "scope.reading.contents" and
-                       control.toolTip != text.scene_FormTree and
-                       (control.toolTip != text.scene_FormFolder or window.isExploring()) and
-                       (control.toolTip != text.scene_FormFile or not window.isExploring()) and
                        (control.toolTip.count != 0 or control.id.count != 0)
                     {
                         let name = Format.toString("%|%|%", label, control.id, control.toolTip)

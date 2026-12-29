@@ -88,6 +88,15 @@ struct FogPoint
     depth:  f32
 }
 
+// An unshadowed local contribution at the point where a fog cell is lit.
+private struct FogLocalContribution
+{
+    color:    F32x3
+    toward:   F32x3
+    distance: f32
+    light:    u32
+}
+
 // The strongest visible direct contribution at a fog cell.
 struct DominantFogLight
 {
@@ -543,6 +552,40 @@ impl FogLightPush
         return lit < 0 ? 1.0_f32 : lit
     }
 
+    private mtd const localContribution(point: *const FogPoint, records, index: u32)->FogLocalContribution
+    {
+        let place    = bufferAt!{u32}(.lights)[index]
+        let light    = cast(*const LightRecord, ref .texels()[records + place * 6])
+        let toLight  = light.position.xyz - point.place
+        let distance = Swag.sqrt(Swag.vecDot(toLight, toLight))
+        let toward   = toLight / Swag.max(distance, 1e-6)
+        let arriving = light.fogIlluminance(toward, distance)
+        let color    = arriving.x + arriving.y + arriving.z > 0
+                       ? .scattered(arriving, point.place, toward, point.ray, distance)
+                       : splat3(0)
+        return {color, toward, distance, place}
+    }
+
+    // Reserve the final slot for the strongest remaining contribution at this cell. Rank
+    // before sampling shadows so the number of shadow reads still follows the light budget.
+    private mtd const strongestLocal(point: *const FogPoint, records, first, end: u32, best: FogLocalContribution)->FogLocalContribution
+    {
+        var result = best
+        var score  = Swag.vecDot(best.color, Luminance)
+        for i in first until end
+        {
+            let sample = .localContribution(point, records, i)
+            let weight = Swag.vecDot(sample.color, Luminance)
+            if weight > score
+            {
+                result = sample
+                score  = weight
+            }
+        }
+
+        return result
+    }
+
     // Returns the light of the light data that a point scatters toward the camera, by unit of extinction.
     mtd const sceneLight(view: *const ScreenView, point: *const FogPoint, jitter: f32, dominant: *DominantFogLight)->F32x3
     {
@@ -593,30 +636,37 @@ impl FogLightPush
         let index = tile.x + tile.y * counts.x + slice * counts.x * counts.y
         let texel = texels[places.z + index / 2]
         let range = (index & 1) == 0 ? texel.xy : texel.zw
-        // A cluster lists candidates for a whole tile and a depth slice. A candidate outside
-        // the cell's reach, cone or lit side must leave room for a source that lights the cell.
+
+        // A cluster lists candidates for a whole tile and slice, including some that do
+        // not reach this point. Only a light with a positive contribution consumes a slot.
+        let first     = places.w * 4 + range.x
+        let end       = first + range.y
+        let shadows   = .has(FogLightShadows) and .has(FogLocalShadows)
         var remaining = budget
-        for i in range.y
+        for i in first until end
         {
-            let place    = bufferAt!{u32}(.lights)[places.w * 4 + range.x + i]
-            let light    = cast(*const LightRecord, ref texels[places.x + place * 6])
-            let toLight  = light.position.xyz - point.place
-            let distance = Swag.sqrt(Swag.vecDot(toLight, toLight))
-            let toward   = toLight / Swag.max(distance, 1e-6)
-            var arriving = light.fogIlluminance(toward, distance)
-            if arriving.x + arriving.y + arriving.z <= 0
+            var sample = .localContribution(point, places.x, i)
+            if sample.color.x + sample.color.y + sample.color.z <= 0
             {
                 continue
             }
 
-            if .has(FogLightShadows) and .has(FogLocalShadows) and light.shadow != NoShadowView
+            if remaining == 1 and range.y > budget and i + 1 < end
             {
-                arriving *= .localLight(light, sampler, -toLight)
+                sample = .strongestLocal(point, places.x, i + 1, end, sample)
             }
 
-            let contribution = .scattered(arriving, point.place, toward, point.ray, distance)
-            dominant.consider(contribution * .albedo, toward, distance)
-            result += contribution
+            if shadows
+            {
+                let light = cast(*const LightRecord, ref texels[places.x + sample.light * 6])
+                if light.shadow != NoShadowView
+                {
+                    sample.color *= .localLight(light, sampler, point.place - light.position.xyz)
+                }
+            }
+
+            dominant.consider(sample.color * .albedo, sample.toward, sample.distance)
+            result    += sample.color
             remaining -= 1
             if remaining == 0
             {

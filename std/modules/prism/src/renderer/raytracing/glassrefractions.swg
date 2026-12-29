@@ -42,7 +42,7 @@ impl GlassRefractionPass
         return {shaders: {compute: SwagSources[hasTop ? 1 : 0], name: "glassrefraction.comp"}, pushConstantBytes: cast(u32, #sizeof(Shading.GlassRefractionPush))}
     }
 
-    mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32)
+    mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32, viewTextures: [..] const GraphResource = [])
         where ends graph
     {
         let spanX = .region.right - .region.left
@@ -52,6 +52,7 @@ impl GlassRefractionPass
         .constants.origin  = .region.left | (.region.top << 16)
         .constants.nearest = .nearest
         let pass = graph.addPass("glass refraction", .Compute)
+        readViewTextures(graph, pass, viewTextures)
         if top.isValid()
         {
             graph.read(pass, top)

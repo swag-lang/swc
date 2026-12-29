@@ -47,7 +47,7 @@ struct RenderView
         settings:   RenderSettings                     // Rendering settings for this draw.
         background: Vector4                            // Display color under uncovered pixels.
         overlays:   [..] const IRenderOverlay = []     // Overlays borrowed for this draw.
-        textures:    [..] const ViewTexture    = []     // Sampled targets bound to raster materials in this draw.
+        textures:    [..] const ViewTexture    = []     // Sampled targets bound to materials in this draw.
         waterBodies: [..] const WaterSurface   = []     // Water surfaces borrowed for this draw in declaration order.
         particles:   [..] const ParticleSprite = [] // Sprites borrowed for the draw, in render-world coordinates.
         gpuParticles: maybe *const GpuParticleSystem  // Borrowed from this renderer's device. Requires ordered alpha at one sample and sampled pane depth when glass is present.

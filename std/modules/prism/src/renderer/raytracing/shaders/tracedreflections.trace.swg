@@ -104,8 +104,8 @@ private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)
         }
     }
 
-    var reactive = false
-    if push.proxyEdits != 0
+    var reactive = s.liveColor
+    if not reactive and push.proxyEdits != 0
     {
         let publication = push.scene.proxyPublication(hit)
         reactive = publication.y > push.previousProxyHigh or

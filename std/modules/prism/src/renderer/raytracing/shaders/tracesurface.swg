@@ -20,6 +20,7 @@ struct TraceSurface
     geometric:    F32x3     // Of the triangle, on the same side.
     isFront:      bool      // The ray comes from the side of the normals of the vertices.
     isUnlit:      bool
+    liveColor:    bool     // A view attachment can change each frame.
     isRejected:   bool     // The back of a surface with one side.
     material:     u32
     baseColor:    F32x3
@@ -204,11 +205,13 @@ impl TraceScene
         const HasMaps = (Parts & .MaterialFactors) == .None
         let textures = HasMaps ? material.textures : cast(U32x4, [0, 0, 0, 0])
         let samplers = material.samplers
+        let viewMaps = HasMaps ? .viewColorMask(primitive.z) : 0
+        result.liveColor = viewMaps != 0
         let paint    = .vertexColor(triangle.xyz, primitive.w, w)
         var base     = material.base * ((flags & MaterialIgnoresVertexRgb) == 0 ? withAlpha(paint.xyz, 1) : splat4(1))
-        if textures.x != 0
+        if HasMaps
         {
-            base *= .sampleHitMap(textures.x, samplers.x, ref at, primitive.z, flags, MapBaseColor)
+            base *= .hitColor(primitive.z, flags, ref at, .BaseColor, MapBaseColor, textures.x, samplers.x, viewMaps)
         }
 
         if HasMaps and (Parts & .Transmission) != .None and (flags & MaterialDiffuseTransmission) != 0
@@ -292,15 +295,43 @@ impl TraceScene
                 emitted = splat3(0)
             }
 
-            if textures.w != 0
+            if HasMaps and Swag.vecAny(emitted != 0)
             {
-                emitted *= .sampleHitMap(textures.w, samplers.w, ref at, primitive.z, flags, MapEmissive).xyz
+                emitted *= .hitColor(primitive.z, flags, ref at, .Emissive, MapEmissive, textures.w, samplers.w, viewMaps).xyz
             }
 
             result.emission = emitted
         }
 
         return result
+    }
+
+    mtd const viewColorMask(index: u32)->u32
+    {
+        let frame = .frame()
+        if (frame.counts.w & FrameViewTextures) == 0
+        {
+            return 0
+        }
+
+        return cast(u32, bufferAt!{MaterialConstants}(frame.materialTable)[index].emissive.w)
+    }
+
+    // A view attachment is display-encoded. Read it with the current view's raster mapping
+    // and sampler, leaving the authored ray material table shared by all views.
+    mtd const hitColor(index, flags: u32, at: *const TraceCoordinates, slot: SurfaceMap, map, texture, sampler, viewMaps: u32)->F32x4
+    {
+        let raster = cast(u32, slot)
+        if (viewMaps & (1_u32 << raster)) != 0
+        {
+            let record  = ref bufferAt!{MaterialConstants}(.frame().materialTable)[index]
+            let binding = record.maps[raster]
+            let place   = .mappedPlace(at, record.mappings[raster * 2], record.mappings[raster * 2 + 1].xyz)
+            let color   = sampleHitPlace(binding.x, binding.y, place)
+            return withAlpha(decodeSrgb(color.xyz), color.w)
+        }
+
+        return texture != 0 ? .sampleHitMap(texture, sampler, at, index, flags, map) : splat4(1)
     }
 
     private mtd const readSpecular(index: u32, at: *const TraceCoordinates, surface: *TraceSurface)

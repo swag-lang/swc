@@ -3306,7 +3306,7 @@ impl MemoryChecker
                         break
                     }
 
-                    if need != .None and .canLeadToEnded(ref event, .shiftOf[args[at]], size, need, i)
+                    if need != .None and .canLeadToEnded(ref event, .shiftOf[args[at]], size, need, i) and not .leaveToCreator(ref event, args, args[at])
                     {
                         .canAssume = true
                         let name = .program.names.get(.program.params[info.firstParam + i].name)

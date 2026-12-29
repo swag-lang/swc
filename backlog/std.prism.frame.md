@@ -244,8 +244,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 
 - Tags: #optim #validate #robustness #concurrency #gpu #rendering #3d
 - Next: Repeat caller-priority at a natural boundary on distinct physical graphics and compute
-  queues under real pass work. Check overflow and cancellation with a live prefix before
-  enabling an early path in the renderer.
+  queues under real pass work. Replay the overflow and cancellation cases on native queues before
+  enabling early submission in the renderer.
+- Evidence: A recording-device control keeps the accepted queue prefix pending during tail
+  reservation overflow or explicit host cancellation. Only the prefix submits. A retry uses
+  a fresh record buffer without waiting and leaves the prefix data intact. The original buffer
+  becomes reusable after the prefix completes.
 - Evidence: The [queue-boundary replay](../bench/render-benchmark/host/README.md#submitting-at-a-queue-boundary)
   matches 3,840 Vulkan frames with Compute and Graphics aliased to one native queue. With a
   20 ms tail and two existing submissions, concurrent early submission started the GPU before

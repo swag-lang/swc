@@ -962,6 +962,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   decoders of `snappy`, `lz4` and `zstd` write at positions that are sums of the sizes before, which needs a splitter, and `deflate/parallel` needs clauses.
   `system/desktop.cursor.linux` and `system/environment.chooser.linux` need trusted blocks around their foreign calls, a level for their lock and types of
   functions that say `never locks`.
+- Decided: a source whose functions already make a strict caller answer for an address, by `Swag.NeedsTrust` or by a parameter without a type, is strict
+  with trusted bodies that say so: the three `*.address.swg` sources and `text/parsevalue.swg`.
+- Evidence (2026-12-29, each unmarked source of `core` marked alone): a source with no error can still fail in its instances, since only they judge a
+  generic. It is the case of `deque`, `list`, `orderedmap`, `priorityqueue`, `sharedlist`, `staticarray`, `memory/children`, `rand/rng` and `slice/treat`,
+  which the tests of `core` show. `thread/thread.linux` and the two `time/timer` sources only wait for a new step of the bootstrap.
+- Left to read, function by function: the calls of the system in `system/environment.window.{win32,linux}.swg`; the capacity arithmetic of
+  `serialization/tagbin/fast.{writer,reader}.swg`. `serialization/read/sequence.swg` needs `beginSequence` to say `NeedsTrust`, on its interface too.
+  The generic `parse` of `system/command{arguments,line}.parse.swg` writes through addresses, and needs clauses that reach its callers.
 - Decided: a source of `core` that the compiler imports can only use a new rule of the checker after a step or a release has it, since the compiler of the
   last step judges it too.
 - Waiting files of `pixel`: `icc.swg`, `sccimage.swg`, `metafile/{wmf,plus,decoder}`, `poly/clipper`, `text/typeface`,

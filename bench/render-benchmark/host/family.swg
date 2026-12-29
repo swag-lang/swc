@@ -6,6 +6,10 @@ using Core, Core.Math
 const FamilyBodies = 8192_u32
 const FamilyWarmup = 12_u32
 const FamilySamples = 100_u32
+const Independent = 0_u32
+const ProducerChain = 1_u32
+const SharedOverlay = 2_u32
+const ReversedIndependent = 3_u32
 
 struct FamilyOverlay {}
 
@@ -29,10 +33,16 @@ struct FamilyStages
     culled, entered, submitted: f64
 }
 
-func frameStages(renderer: *const Renderer, view: RenderViewHandle, serial: u64)->FamilyStages
+struct FamilyReference
 {
-    let stats = unwrap renderer.frameStats(view)
-    Swag.require(stats.submissionSerial == serial and not stats.droppedJobs)
+    draws: [8] Array!{DrawItem}
+    ready: bool
+}
+
+func frameStages(renderer: *const Renderer, view: *const RenderView, serial: u64)->FamilyStages
+{
+    let stats = unwrap renderer.frameStats(view.view)
+    Swag.require(stats.submissionSerial == serial and stats.frameRequest == view.frameRequest and not stats.droppedJobs)
     let origin = cast(f64, stats.startNs) / 1_000_000
     var result: FamilyStages
     for job in stats.jobs where not job.parent
@@ -49,8 +59,43 @@ func frameStages(renderer: *const Renderer, view: RenderViewHandle, serial: u64)
     return result
 }
 
+// Compares each camera with the same logical camera in the other submission order.
+func checkIndependentViews(renderer: *const Renderer, views: [..] const RenderView, reference: *FamilyReference)
+{
+    for ref view, index in views
+    {
+        let frame = ref renderer.cameraFrames[index]
+        let aspect = cast(f32, frame.outputWidth) / frame.outputHeight
+        let projection = view.camera.viewMatrix().multiplied(view.camera.projectionMatrix(aspect))
+        for column in 4
+        {
+            for row in 4
+            {
+                Swag.require(frame.outputProjection.m[column, row] == projection.m[column, row])
+            }
+        }
+
+        let state = unwrap renderer.stateOf(view.view)
+        let expected = ref reference.draws[view.frameRequest - 1]
+        Swag.require(state.drawItems.count >= FamilyBodies)
+        if not reference.ready
+        {
+            expected.add(state.drawItems.toSlice())
+            continue
+        }
+
+        Swag.require(expected.count == state.drawItems.count)
+        for ref draw, slot in state.drawItems
+        {
+            Swag.require(draw.id() == expected[slot].id())
+        }
+    }
+
+    reference.ready = true
+}
+
 func drawFamily(renderer: *Renderer, device: *RecordingDevice, world: *const RenderWorld, views: [..] const RenderView,
-                mode, sizeMode: u32) fail
+                mode, sizeMode: u32, reference: *FamilyReference) fail
 {
     let gpu: IDevice = device
     var indexedWork: u64
@@ -66,11 +111,11 @@ func drawFamily(renderer: *Renderer, device: *RecordingDevice, world: *const Ren
         var overlapped: u32
         var waitMs, enterGapMs: f64
         var previous: FamilyStages
-        for view, index in views
+        for ref view, index in views
         {
             let report = ref results[index]
-            Swag.require(report.status == .Submitted and try report.pollReady(gpu))
-            let stages = frameStages(renderer, view.view, report.serial)
+            Swag.require(report.status == .Submitted and report.serial == tick * views.count + index + 1 and try report.pollReady(gpu))
+            let stages = frameStages(renderer, view, report.serial)
             if index
             {
                 Swag.require(previous.submitted <= stages.entered)
@@ -101,9 +146,14 @@ func drawFamily(renderer: *Renderer, device: *RecordingDevice, world: *const Ren
                            overlapped, waitMs * 1000, enterGapMs * 1000, device.submissions.count, memory.heapBytes, indexed)
         }
     }
+
+    if views.count > 1 and (mode == Independent or mode == ReversedIndependent)
+    {
+        checkIndependentViews(renderer, views, reference)
+    }
 }
 
-func replayFamily(count, sizeMode, mode: u32) fail
+func replayFamily(count, sizeMode, mode: u32, reference: *FamilyReference) fail
 {
     var device: RecordingDevice
     device.featureSet.indirect = false
@@ -144,19 +194,27 @@ func replayFamily(count, sizeMode, mode: u32) fail
         let target = try gpu.createTarget({width: 128, height, sampled: true})
         var camera = OrbitCamera{distance: 32, halfHeight: 8, sceneRadius: 16}
         camera.orbit(Angle.fromDegrees(cast(f32, index) * 9), Angle.fromDegrees(cast(f32, index) * 2))
-        views[index] = {view: renderer.createView(), camera, target, settings}
-        if mode == 1 and index
+        views[index] = {view: renderer.createView(), camera, target, settings, frameRequest: index + 1}
+        if mode == ProducerChain and index
         {
             inputs[index] = {material: 0, target: views[index - 1].target}
             views[index].textures = inputs[index until index + 1]
         }
-        if mode == 2
+        if mode == SharedOverlay
         {
             views[index].overlays = overlays
         }
     }
 
-    try drawFamily(ref renderer, ref device, ref world, views[until count], mode, sizeMode)
+    if mode == ReversedIndependent
+    {
+        for index in count / 2
+        {
+            swap(ref views[index], ref views[count - index - 1])
+        }
+    }
+
+    try drawFamily(ref renderer, ref device, ref world, views[until count], mode, sizeMode, reference)
 }
 
 #test
@@ -170,11 +228,12 @@ func replayFamily(count, sizeMode, mode: u32) fail
         for countIndex in counts.count
         {
             let count = counts[reverse ? counts.count - 1 - countIndex : countIndex]
-            let modes = count == 1 ? 1_u32 : 3_u32
+            let modes = count == 1 ? 1_u32 : ReversedIndependent + 1
+            var reference: FamilyReference
             for index in modes
             {
                 let mode = reverse ? modes - 1 - index : index
-                expect replayFamily(count, sizeMode, mode)
+                expect replayFamily(count, sizeMode, mode, ref reference)
             }
         }
     }

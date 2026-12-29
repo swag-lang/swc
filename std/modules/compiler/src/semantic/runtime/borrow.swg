@@ -535,8 +535,8 @@ func guardWrites(body: *Body)
 // Longest chain of functions that give each other a parameter, for the calls that hold it.
 private const DeepestForward = 64_u32
 
-// Extra instructions inspected per caller when looking for private stack slots.
-private const PrivateBudget = 16384_u64
+// Extra instructions inspected per caller when comparing the locations of reads and writes.
+private const LocationBudget = 16384_u64
 
 // Tells what the functions of a program write, to know the values that a call holds for nothing.
 private struct BorrowReview
@@ -766,22 +766,112 @@ private impl BorrowReview
         return false
     }
 
-    // A caller can pass a private stack value to a function that writes elsewhere, even if it reads
-    // the value last. Check both ends of a direct call with no other work while the value is held.
-    mtd const isPrivate(code: *IrFunction, origins: *const AddressRoots, at: u64, place: u32, left: *u64)->bool
+    // Returns a value's only definition, or a Nop when it cannot be established within the budget.
+    mtd const definition(code: *const IrFunction, value: u32, left: *u64)->IrInst
+    {
+        if value < code.paramCount or code.code.count > deref left
+        {
+            return {}
+        }
+
+        deref left -= code.code.count
+        var result: IrInst
+        for ref inst in code.code where inst.dst == value and inst.op != .Branch
+        {
+            if result.op != .Nop
+            {
+                return {}
+            }
+
+            result = inst
+        }
+
+        return result
+    }
+
+    // A checked element can move within its array, but never into another variable. Include the
+    // whole access in the proof, even when it is a field or goes through a cast.
+    mtd const globalOf(target, value: u32, offset, size: u64, left: *u64)->u32
+    {
+        let module = ref .program.module
+        let code   = ref module.functions[target]
+        var base   = .definition(code, value, left)
+        var span   = 0_u64
+        if base.op == .Add and target < .program.marks.count
+        {
+            let room = .program.marksOf(target).roomOf(value, true)
+            if room == 0
+            {
+                return NoValue
+            }
+
+            span = room - 1
+            base = .definition(code, base.a, left)
+        }
+
+        if base.op != .GlobalAddress or size == 0
+        {
+            return NoValue
+        }
+
+        let index = findVariable(module, base.imm)
+        if index == NoValue
+        {
+            return NoValue
+        }
+
+        let variable = ref module.variables[index]
+        let bytes    = variable.size - 1 - (base.imm - variable.offset)
+        return offset <= bytes and span <= bytes - offset and size <= bytes - offset - span ? index : NoValue
+    }
+
+    // Only lend from constant data: a mutable global can have a writer on another thread. Check
+    // that every write targets a variable, even through casts. Placing data can merge constants.
+    mtd const apart(caller, target, base: u32, size: u64, left: *u64)->bool
+    {
+        let held = .globalOf(caller, base, 0, size, left)
+        if held == NoValue or not .program.module.variables[held].isConstant
+        {
+            return false
+        }
+
+        for ref inst in .program.module.functions[target].code
+        {
+            if isAtomic(inst.op) or isCall(inst.op) and (inst.op != .Call or inst.a != .guard)
+            {
+                return false
+            }
+
+            if writesMemory(inst.op)
+            {
+                let owner = .globalOf(target, inst.a, inst.op == .Store ? inst.imm : 0, sizeOfWrite(inst), left)
+                if owner == NoValue or .program.module.variables[owner].isConstant
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
+    // The function can write before its last read if it writes elsewhere. Check both ends of a direct
+    // call with no other work while the value is held, except for loading the two words of a pair.
+    mtd const isSeparate(code: *IrFunction, caller: u32, at, next: u64, place: u32, left: *u64)->bool
     {
         let open    = code.code[at]
-        let call    = code.code[at + 1]
+        let call    = code.code[next]
         let address = code.arguments[open.b + 1]
         let size    = code.arguments[open.b + 2]
+        let origins = ref .sources[caller]
         let slot    = origins.slotOf(address)
         let callee  = ref .program.module.functions[call.a]
-        let cost    = 2 * code.code.count + callee.code.count
-        if slot == NoValue or
-           at + 2 >= code.code.count or
-           code.code[at + 2].op != .Call or
-           code.code[at + 2].a != .leave or
-           code.arguments[code.code[at + 2].b] != code.arguments[open.b] or
+        let cost    = code.code.count + callee.code.count
+        if .program.machine.isDevice or
+           next + 1 >= code.code.count or
+           code.code[next + 1].op != .Call or
+           code.code[next + 1].a != .leave or
+           code.arguments[code.code[next + 1].b] != code.arguments[open.b] or
            callee.isReplaced or
            callee.code.isEmpty() or
            place >= callee.paramCount or
@@ -795,34 +885,26 @@ private impl BorrowReview
 
         deref left -= cost
 
-        // openBorrow copies the address into a fresh register. Require the whole stack slot, not
-        // a pointer computed from one, which can run past it.
-        var base = NoValue
-        var full = false
-        for ref inst in code.code where inst.dst != NoValue and inst.op != .Branch
+        // openBorrow copies the address into a fresh register.
+        let copy  = .definition(code, address, left)
+        let count = .definition(code, size, left)
+        if copy.op != .Copy or count.op != .Const
         {
-            if inst.dst == address
-            {
-                if inst.op != .Copy or base != NoValue
-                {
-                    return false
-                }
-
-                base = inst.a
-            }
-
-            if inst.dst == size
-            {
-                if inst.op != .Const or inst.imm != code.slots[slot].size
-                {
-                    return false
-                }
-
-                full = true
-            }
+            return false
         }
 
-        if base == NoValue or not full or base < code.paramCount
+        if slot == NoValue
+        {
+            return .apart(caller, call.a, copy.a, count.imm, left)
+        }
+
+        // Require the whole stack slot. A pointer computed from one can run past it.
+        let base = .definition(code, copy.a, left)
+        if next != at + 1 or
+           base.op != .SlotAddress or
+           base.a != slot or
+           base.imm != 0 or
+           count.imm != code.slots[slot].size
         {
             return false
         }
@@ -830,11 +912,6 @@ private impl BorrowReview
         // Only this argument gives the address to another function.
         for ref inst, i in code.code
         {
-            if inst.dst == base and (inst.op != .SlotAddress or inst.a != slot or inst.imm != 0)
-            {
-                return false
-            }
-
             switch inst.op
             {
             case .SlotAddress where inst.a == slot and origins.slotOf(inst.dst) != slot: return false
@@ -884,10 +961,11 @@ private impl BorrowReview
     }
 
     // Takes away what a function asks of the runtime for the values that nothing can write meanwhile.
-    mtd review(code: *IrFunction, roots: *const AddressRoots)
+    mtd review(code: *IrFunction, caller: u32)
     {
+        let roots = ref .sources[caller]
         var free: Array!{u32}
-        var left = PrivateBudget
+        var left  = LocationBudget
         for i in code.code.count where code.code[i].op == .Call and code.code[i].a == .enter
         {
             let opening = code.code[i]
@@ -939,7 +1017,8 @@ private impl BorrowReview
 
             let target = code.code[j].a
             let safe   = not .writes[target] or .readsEarly(target, place) and (not isPair or .readsEarly(target, place + 1))
-            if safe or not isPair and j == i + 1 and .isPrivate(code, roots, i, place, ref left)
+            let direct = j == i + 1 or j == i + 3 and code.code[i + 1].op == .Load and code.code[i + 2].op == .Load
+            if safe or direct and .isSeparate(code, caller, i, j, place, ref left)
             {
                 free.add(record)
                 code.code[i] = IrInst{op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: opening.position}
@@ -981,6 +1060,6 @@ func settleBorrows(program: *Program)
     judge.findWrites()
     for ref code, i in program.module.functions
     {
-        judge.review(code, ref judge.sources[i])
+        judge.review(code, cast(u32, i))
     }
 }

@@ -63,6 +63,18 @@ func requireCall(module: *const IrModule, name: string, expected: bool)
     }
 }
 
+func requireConflict(source: string)
+{
+    let parsed  = ParsedSources.from([source])
+    let program = expect compileProgram(parsed.sources.toSlice(), {lowering: {safety: {borrows: true}}})
+    Swag.require(program.errorCount == 0)
+    let directory = ElfDirectory.create()
+    let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+    Swag.require(process.exitCode() != 0)
+    let message = process.standardError()
+    Swag.require(Utf8.contains(cast([..] const u8, message), "conflicts with the 16 bytes borrowed"), message)
+}
+
 // The write is in a different function from the one that holds the value.
 #test
 {
@@ -81,14 +93,7 @@ func requireCall(module: *const IrModule, name: string, expected: bool)
         #main { Swag.print(read(item)) }
 
         """
-    let parsed  = ParsedSources.from([Source])
-    let program = expect compileProgram(parsed.sources.toSlice(), {lowering: {safety: {borrows: true}}})
-    Swag.require(program.errorCount == 0)
-    let directory = ElfDirectory.create()
-    let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
-    Swag.require(process.exitCode() != 0)
-    let message = process.standardError()
-    Swag.require(Utf8.contains(cast([..] const u8, message), "conflicts with the 16 bytes borrowed"), message)
+    requireConflict(Source)
 }
 
 // The second argument can only change the first when its address also left the caller.
@@ -145,4 +150,60 @@ func requireCall(module: *const IrModule, name: string, expected: bool)
             Swag.require(Utf8.contains(cast([..] const u8, message), "conflicts with the 16 bytes borrowed"), message)
         }
     }
+}
+
+// An element of a constant array and a write into a variable stay apart only within their bounds.
+#test
+{
+    const Source = """
+
+        struct Item { first, second: u64 }
+        const data: [2] Item = [{11, 12}, {21, 22}]
+        var output: [2] u64
+        #[Swag.NoInline]
+        func read(value: Item, index: u64)->u64
+        {
+            output[index] = value.first
+            return value.second
+        }
+        #main
+        {
+            for i in 2_u64 { Swag.print(read(data[i], i), output[i]) }
+        }
+
+        """
+    let parsed = ParsedSources.from([Source])
+    for checked in [true, false]
+    {
+        var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true, bounds: checked}})
+        Swag.require(lowered.errorCount == 0)
+        let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
+        requireCall(ref lowered.module, "read", not checked)
+        let directory = ElfDirectory.create()
+        let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+        Swag.require(process.exitCode() == 0 and process.standardOutput() == "12112221")
+    }
+}
+
+// Taking away the const qualifier does not make an overlapping write safe.
+#test
+{
+    const Source = """
+
+        struct Item { first, second: u64 }
+        const data: [2] Item = [{11, 12}, {21, 22}]
+        #[Swag.NoInline]
+        func read(value: Item, index: u64)->u64
+        {
+            let target = cast #unconst (*Item, ref data[index])
+            target.first = 19
+            return value.first
+        }
+        #main
+        {
+            for i in 2_u64 { Swag.print(read(data[i], i)) }
+        }
+
+        """
+    requireConflict(Source)
 }

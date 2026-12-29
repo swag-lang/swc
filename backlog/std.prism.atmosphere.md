@@ -57,7 +57,18 @@ lives in [post-processing](std.prism.postprocess.md).
   [Hillaire](https://github.com/sebh/UnrealEngineSkyAtmosphere). Track table dependencies
   independently of camera motion.
 - Evidence: At noon the Preetham zenith Y before RGB conversion rises from about 0.363 to 1.600
-  between Clear and Hazy. Both use the same white-sun RGB of about (6.82, 6.26, 5.34).
+  between Clear and Hazy. The previous direct beam was the same in both profiles.
+- Evidence: The direct solar source now uses the change in Preetham aerosol optical depth from
+  the terrestrial profile at 610, 550 and 460 nm. It keeps the existing optical air mass and
+  applies the preset without baking an additional texture. At 08:00 Hazy transmits about 57%
+  of terrestrial red light and 45% of blue. The Vulkan regression isolates the direct beam and
+  checks morning and noon. In matched 832 by 468 Prism captures the lit paving changes from
+  mean RGB (155, 135, 105) to (119, 99, 70) with Hazy. The dome capture remains the same, and
+  the complete terrestrial control matches pixel for pixel.
+- Cost: Four paired single-worker Lavapipe runs at 640 by 360 alternate Clear and Hazy
+  every frame, with 96 warmed frames per version. The median GPU frame time is 176.68 to
+  178.21 ms and median wall time in the render call is 212.06 to 211.46 ms. The differences
+  are smaller than the variation across run pairs.
 - Done when: The beam and diffuse dome respond to aerosol changes and altitude. Match a common
   physical reference within recorded tolerances for clear and hazy air. Tangent rays and zero
   density remain finite. A camera move alone does not rebuild global tables.

@@ -346,7 +346,7 @@ struct SolarSkySettings
     {
         enabled:    bool            = true             // Lights the scene with the sky. Replaces its first directional light, or adds one if needed.
         hour:       f32             = 12               // Local solar time in decimal hours, clamped to 6 through 18. Non-finite values use noon.
-        atmosphere: SolarAtmosphere = .Terrestrial     // Atmospheric scattering profile used to light the dome.
+        atmosphere: SolarAtmosphere = .Terrestrial     // Scattering profile of the dome and direct sun.
         sunColor:   Vector3         = {1, 1, 1}        // Linear tint applied to the procedural direct light and dome.
     }
 }

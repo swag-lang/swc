@@ -95,7 +95,7 @@ impl ImageRect
         }
         else
         {
-            if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(frame.pixels.buffer))
+            if not .app().renderer.updateTexture(.uploadedTexture, frame.pixels.toSlice())
             {
                 var texture = .uploadedTexture
                 .uploadedTexture = {}

@@ -272,7 +272,7 @@ private impl ImageView
         let renderer = .app().renderer
         if .uploadedTexture.pixelFormat == .image.pixelFormat
         {
-            if not renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
+            if not renderer.updateTexture(.uploadedTexture, .image.pixels.toSlice())
             {
                 var texture = .uploadedTexture
                 .uploadedTexture = {}
@@ -320,7 +320,7 @@ private impl ImageView
         }
         else
         {
-            if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(frame.pixels.buffer))
+            if not .app().renderer.updateTexture(.uploadedTexture, frame.pixels.toSlice())
             {
                 var texture = .uploadedTexture
                 .uploadedTexture = {}

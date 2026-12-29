@@ -720,9 +720,9 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   A dedicated Low view at eye `267 30 134`, target `331.61246 20 183.78866` and vertical
   FOV `49` isolates the imported Dome of the Rock. The aerial view at eye `221 99 105`,
   target `316 10 169` and vertical FOV `53` shows the incomplete ground and streets.
-  All three 640-pixel captures settle their 16 visible streamed images. The missing
-  dependencies include the Megascans Trampled Sandy Soil instance and the Middle Eastern
-  Town road meshes. The project also
+  All three 640-pixel captures settle their 16 visible streamed images. The largest sets
+  of missing mesh packages come from Middle Eastern Town (139), MOUT Arabian (67) and
+  The Bazaar (56). The Megascans Trampled Sandy Soil instance is also absent. The project
   supplies an independent specialized-material replay at `LevelPrototyping/Meshes/SM_Cube.uasset`.
   Render it with eye `2.25 1.65 2.75`, target `0.5 0.5 0.5` and vertical FOV `42`.
 - Next: use the import report and a 640-pixel Low capture to verify visible placements and

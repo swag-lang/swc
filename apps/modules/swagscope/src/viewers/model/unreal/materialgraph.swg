@@ -66,7 +66,9 @@ impl MaterialColorGraph
     mtd emitProjected(center, x, y: string, components: u32)->MaterialGraphValue
     {
         let value = .emit(center, .Projected, components)
-        .code += Format.toString("    let x%: F32x4 = %\n    let y%: F32x4 = %\n", value.id, x, value.id, y)
+        // These taps are only used when the graph eventually samples a texture at this coordinate.
+        .code += Format.toString("    let x%: F32x4 = %\n    let y%: F32x4 = %\n    discard x%\n    discard y%\n",
+                                 value.id, x, value.id, y, value.id, value.id)
         return value
     }
 
@@ -519,13 +521,13 @@ impl MaterialColorGraph
 
     mtd texCoord(index: u32, scaleU = 1_f32, scaleV = 1_f32)->MaterialGraphValue
     {
-        let scale = Format.toString("[cast #bit(f32, %_u32), cast #bit(f32, %_u32)]",
-                                    cast #bit (u32, scaleU), cast #bit (u32, scaleV))
-        let center = Format.toString("[input.texCoords[%].x * %.x, input.texCoords[%].y * %.y, 0, 0]", index, scale, index, scale)
-        let x = Format.toString("v% + [input.texCoordDx[%].x * %.x, input.texCoordDx[%].y * %.y, 0, 0]",
-                                .count + 1, index, scale, index, scale)
-        let y = Format.toString("v% + [input.texCoordDy[%].x * %.x, input.texCoordDy[%].y * %.y, 0, 0]",
-                                .count + 1, index, scale, index, scale)
+        let uScale = Format.toString("cast #bit(f32, %_u32)", cast #bit (u32, scaleU))
+        let vScale = Format.toString("cast #bit(f32, %_u32)", cast #bit (u32, scaleV))
+        let center = Format.toString("[input.texCoords[%].x * %, input.texCoords[%].y * %, 0, 0]", index, uScale, index, vScale)
+        let x = Format.toString("v% + [input.texCoordDx[%].x * %, input.texCoordDx[%].y * %, 0, 0]",
+                                .count + 1, index, uScale, index, vScale)
+        let y = Format.toString("v% + [input.texCoordDy[%].x * %, input.texCoordDy[%].y * %, 0, 0]",
+                                .count + 1, index, uScale, index, vScale)
         return .emitProjected(center, x, y, 2)
     }
 

@@ -174,6 +174,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   hits. In a Release chain of 1,024 main passes, queue and liveness p95 rose from 19.58
   to 70.04 µs and the cache held 149 KiB. Changed queues, output dependencies and
   declared pass sequences missed as expected.
+- Evidence: Caching only the ordered pass names also trades stable-frame CPU time for work on
+  misses. In nine paired Release replays, 128 distinct stable names reduced list-layout p95
+  from 7.10 to 3.78 µs with 6 KiB retained. Alternating the last name raised p95 from 7.20 to
+  8.32 µs. At 1,024 distinct stable names, p95 fell from 154.90 to 42.65 µs with 48 KiB
+  retained. A one-probe assignment using the previous declaration index saved no memory
+  and raised alternating repeated-name p95 from 75.18 to 89.19 µs. All 32,400 samples per
+  comparison kept the same pass keys and list counts.
 - Progress: Lifetime analysis adds each transient at its first live use and subtracts it after
   its last live pass. Peak accounting follows the declared bindings and release lists, including
   lifetimes that span otherwise independent passes. It uses no extra allocation.
@@ -441,6 +448,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   from its last submitted draw. The presenter observes every submission serial once its
   ticket completes on the next host slice. The main view presents 29, 57 and 113 frames;
   the minimap presents 10 in each run.
+- Evidence: The [extended host scheduling replay](../bench/render-benchmark/host/README.md#occupied-host-workers)
+  held 0, 2 or 3 of four pool workers and matched 36,000 sampled ticks across five modes.
+  Every view submission serial arrived once, and simulation and indexed draw totals matched.
+  It reports CPU p50/p95/p99 after 120 warm-up ticks and 600 measured ticks per mode.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from
@@ -608,6 +619,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   50.23 ms at one million placements. The million-placement p95 fell from 217.63 to 101.51 ms.
   The 10k median was 1.27 to 1.30 ms and the single-cell 100k median was 4.93 to 4.85 ms.
   An idle frame join and history restart were timed separately from the placement work.
+- Evidence: Three paired Release runs with three workers tested skipping initialization of the
+  ordered journal scratch. All 72 sampled shifts per layout preserved transforms, normal
+  matrices, culling bounds and journal order. At one million placements across 100 cells,
+  p50 rose from 46.17 to 48.92 ms and p95 rose from 54.55 to 60.64 ms. At 100k across 100
+  cells, p50 rose from 4.88 to 5.58 ms and p95 fell from 8.98 to 8.06 ms. Keep the initialized
+  scratch.
 - Done when: Compare against an identical camera path without rebasing. Report p50/p95/p99 and
   worst shift, bytes, shader indirections and preparation work. Preserve handles, in-flight
   readers and resident pages. Confirm a static caster remains static after shifting.

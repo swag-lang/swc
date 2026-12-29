@@ -5,6 +5,10 @@ using Core, Core.Math, Core.Threading
 const BodyCount       = 8192
 const PartitionCount  = 8
 const BackgroundCount = 12
+const ShortWarmup     = 32
+const ShortSamples    = 144
+const LongWarmup      = 120
+const LongSamples     = 600
 
 enum ReplayMode
 {
@@ -54,7 +58,7 @@ func traceViewStages(renderer: *const Renderer, mode: ReplayMode, tick: u32, vie
     }
 }
 
-func replay(mode: ReplayMode) fail
+func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
 {
     var device:   RecordingDevice
     let gpu:      IDevice = ref device
@@ -96,9 +100,10 @@ func replay(mode: ReplayMode) fail
     var routes:   [BackgroundCount] f32
     let mutableBodies = bodies.toSlice()
     let traceViews    = Env.variable("PRISM_HOST_TRACE_VIEWS") == "1"
+    var serial        = 0_u64
     Console.printf("host mode % pool workers %\n", cast(u32, mode), Swag.workerCount())
 
-    for tick in 176
+    for tick in warmup + sampleCount
     {
         device.batches.clear()
         device.submissions.clear()
@@ -226,10 +231,11 @@ func replay(mode: ReplayMode) fail
 
         for report in tickReports
         {
-            Swag.require(report.status == .Submitted and try report.pollReady(gpu))
+            serial += 1
+            Swag.require(report.serial == serial and report.status == .Submitted and try report.pollReady(gpu))
         }
 
-        if tick >= 32
+        if tick >= warmup
         {
             if traceViews and tickViews.count > 1
             {
@@ -255,11 +261,63 @@ func replay(mode: ReplayMode) fail
 #test
 {
     Console.printf("host clock %\n", Time.monotonicFrequency())
+    let occupancy = Env.variable("PRISM_HOST_WORKER_OCCUPANCY")
+    let available = Swag.workerCount()
+    var held: u32
+    switch occupancy.toString()
+    {
+    case "50": held = available / 2
+    case "90": held = available * 9 / 10
+    }
+
+    var workers:  Array!{*Swag.Work}
+    var occupied: Swag.AtomicValue!{u32}
+    var release:  Sync.Event
+    release.init(manual: true)
+    var ready = Sync.Event.create()
+    defer
+    {
+        release.signal()
+        for work in workers
+        {
+            work.wait()
+            Memory.delete(work)
+        }
+    }
+
+    for _ in held
+    {
+        let work = Memory.new!{Swag.Work}()
+        workers.add(work)
+        work.submit(func|ref occupied, ref ready, ref release, held|()
+        {
+            if occupied.add(1) + 1 == held
+            {
+                ready.signal()
+            }
+
+            release.wait()
+        })
+    }
+
+    if held
+    {
+        ready.wait()
+    }
+
+    let extended = not occupancy.isEmpty()
+    if extended
+    {
+        Console.printf("host occupancy % %\n", available, occupied.load())
+    }
+
+    let warmup  = extended ? LongWarmup : ShortWarmup
+    let samples = extended ? LongSamples : ShortSamples
     let modes: [5] ReplayMode = [.Standalone, .SharedOneWorker, .SharedTwoWorkers, .SharedDefault, .SharedBackground]
     let reverse = Env.variable("PRISM_HOST_REPLAY_REVERSE") == "1"
     for index in modes.count
     {
         let mode = modes[reverse ? modes.count - index - 1 : index]
-        expect replay(mode)
+        expect replay(mode, warmup, samples)
     }
 }

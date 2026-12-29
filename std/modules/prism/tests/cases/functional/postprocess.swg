@@ -86,6 +86,20 @@ using Core, Core.Math
     Swag.require(post.chainTexels == post.bloomOffset + 33 * 27)
 }
 
+// Shorter views move weight inward without adding a level or dispatch.
+#test
+{
+    const Bloom = BloomSettings{intensity: 0.025, levels: 6}
+    var post: PostProcess
+    post.prepare(960, 540, Bloom)
+    let texels = post.chainTexels
+    Swag.require(post.bloomSpread == -1 and post.levels.count == Bloom.levels)
+    post.prepare(960, 540, Bloom, allowSpread: false)
+    Swag.require(post.bloomSpread == 0 and post.chainTexels == texels)
+    post.prepare(1920, 1080, Bloom)
+    Swag.require(post.bloomSpread == 0 and post.levels.count == Bloom.levels)
+}
+
 // Odd 8K output keeps the full half-size source. Only its final level needs a separate binding.
 #test
 {

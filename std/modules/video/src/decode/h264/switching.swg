@@ -119,7 +119,7 @@ private func replace4x4(destination: [*] u8, stride: u64, coefficients: [*] s16)
         Memory.clear(destination + row * stride, 4)
     }
 
-    addIdct4x4(destination, stride, coefficients)
+    addIdct4x4(destination[0 until blockSpan(stride, 4, 4)], stride, coefficients[0 until 16])
 }
 
 impl Slice
@@ -168,7 +168,7 @@ impl Slice
             dc[index]     = blocks[index, 0]
         }
 
-        hadamard2x2!{s32}(dc.buffer)
+        hadamard2x2!{s32}(dc)
         let hasDc = not mb.skipped and mb.cbpChroma != 0
         for index in 4_u64
         {
@@ -176,7 +176,7 @@ impl Slice
             dc[index] = scale.quantize(dc[index], level, 0, 1)
         }
 
-        hadamard2x2!{s32}(dc.buffer)
+        hadamard2x2!{s32}(dc)
         let counts = plane == 0 ? mb.nzCb.buffer : mb.nzCr.buffer
         for index in 4_u64
         {

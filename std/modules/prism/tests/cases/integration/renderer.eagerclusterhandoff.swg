@@ -63,8 +63,8 @@ using Core, Core.Math
     Swag.require(device.stats().validationMessages == 0)
 }
 
-// Compare the cutout the importer decodes up front with the same mesh cooked
-// from file ranges. Exercise its visible cut, shadows and picking around a
+// Compare a cutout cooked from decoded geometry with the same cutout cooked
+// from file ranges into raw pages. Exercise its visible cut, shadows and picking around a
 // switch to a solid material and back to the cutout.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -102,7 +102,7 @@ using Core, Core.Math
     {
         let scene = deferred ? ref ranges : ref eager
         var renderer = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 8, brdfTableSamples: 4,
-                                                   cook: {directory: directory, racyWindow: 0, textures: false}})
+                                                   cook: {directory: directory, racyWindow: 0, textures: false, rawMeshPages: deferred}})
         renderer.settings.toneMapper       = .Clamp
         renderer.settings.solarSky.enabled = false
         renderer.settings.shadows.enabled  = true
@@ -118,6 +118,13 @@ using Core, Core.Math
 
         let stats = renderer.meshStreamingStats()
         Swag.require(stats.shadowTriangles > 0)
+        let mesh = ref (unwrap renderer.meshStreaming).meshes[0]
+        Swag.require(not mesh.clusters.isEmpty())
+        for ref cluster in mesh.clusters.clusters
+        {
+            Swag.require(cluster.uploadReady == deferred)
+        }
+
         let image = expect Prism.readTarget(gpu, target)
         if not deferred
         {

@@ -52,6 +52,11 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
     }
 
     let capture = Env.variable("SWAGSCOPE_TEST_UNREAL_CAPTURE")
+    let captureQuality = Env.variable("SWAGSCOPE_TEST_UNREAL_CAPTURE_QUALITY")
+    let captureHigh = captureQuality == "high"
+    let reportAll = Env.variable("SWAGSCOPE_TEST_UNREAL_REPORT_ALL") == "1"
+    Swag.require(captureQuality.isEmpty() or captureQuality == "low" or captureHigh,
+                 "The Unreal capture quality must be low or high.")
     if Env.variable("SWAGSCOPE_TEST_UNREAL_RENDER") == "1" and not capture.isEmpty()
     {
         Swag.require(Env.isInsideSandbox(capture) or Env.isInsideCorpus(capture),
@@ -64,11 +69,12 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
     Console.println("Unreal levels ", report.levels, " external actors ", report.externalActors,
                     " nodes ", scene.nodes.count, " meshes ", scene.meshes.count, " instances ", report.instances,
                     " triangles ", scene.triangleCount(), " missing ", opened.missing,
-                    " substitutions ", opened.substituteMeshes, " images ", scene.images.count,
-                    " streamed images ", report.streamedImages, " streamed bytes ", report.streamedImageBytes,
+                    " substitutions ", opened.substituteMeshes, " materials ", scene.materials.count,
+                    " missing materials ", opened.missingMaterials, " approximated materials ", opened.approximateMaterials,
+                    " images ", scene.images.count, " streamed images ", report.streamedImages, " streamed bytes ", report.streamedImageBytes,
                     " streamed vertices ", report.streamedVertices, " material shaders ", report.materialShaders,
                     " issues ", report.issues.count)
-    for issue in report.issues where issue.outcome != .Approximate
+    for issue in report.issues where reportAll or issue.outcome != .Approximate
     {
         Console.println(issue.asset, " ", issue.detail)
     }
@@ -136,7 +142,9 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
         Console.println("Capture eye ", camera.position(), " target ", camera.target,
                         " vertical FOV ", camera.verticalFov.toDegrees(), " aspect ", aspect)
         var settings: Prism.RenderSettings
-        settings.setQuality(capture.isEmpty() ? .Low : .High)
+        let quality = not capture.isEmpty() and captureHigh ? Prism.RenderQuality.High : Prism.RenderQuality.Low
+        let captureWidth = captureHigh ? 1280_u32 : 640_u32
+        settings.setQuality(quality)
         if not capture.isEmpty()
         {
             settings.resolution.dynamic = false
@@ -183,12 +191,12 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
             {
                 if not capture.isEmpty() and width == 320
                 {
-                    width = 1280
+                    width = captureWidth
                     stable = 0
                     continue
                 }
 
-                Console.println("Frame ", index + 1, " streamed meshes ", memory.meshVisible,
+                Console.println("Frame ", index + 1, " quality ", quality, " streamed meshes ", memory.meshVisible,
                                 " images ", memory.imageVisible, " mesh bytes ", memory.meshResident,
                                 " image bytes ", memory.imageResident, " coarse images ", memory.imageCoarse)
                 Swag.require(view.frameFailure().isEmpty())

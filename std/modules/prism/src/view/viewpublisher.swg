@@ -698,10 +698,12 @@ internal func renderViewRequest(renderer: *Renderer,
         frameRequest: request.serial}
     if request.picking
     {
-        pending.picking = try renderer.renderPickingPrepared(world, prepare, frame, prepareScene, viewDemandOnly: true)
+        pending.picking = try renderer.renderPickingPrepared(world, prepare, frame, prepareScene, viewDemandOnly: true,
+                                                             preparedTick: ref pending.request.simulationTick)
     }
     else
     {
-        try renderer.renderPrepared(world, prepare, frame, onComplete: completed, prepareScene: prepareScene, viewDemandOnly: true)
+        try renderer.renderPrepared(world, prepare, frame, onComplete: completed, prepareScene: prepareScene, viewDemandOnly: true,
+                                    preparedTick: ref pending.request.simulationTick)
     }
 }

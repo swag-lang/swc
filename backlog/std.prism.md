@@ -517,6 +517,8 @@ window samples the scene texture directly. Headless callers can request CPU read
   track. A request serial joins each notification to its measured frame and submission ticket
   when available. The capture counts presentation events and records when its storage limit is
   reached. The timestamp is the host notification time.
+  A view's delayed sample keeps the tick of the applied world packet through frame handover.
+  The native trace matches request and tick for presented and discarded frames, including tick zero.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.

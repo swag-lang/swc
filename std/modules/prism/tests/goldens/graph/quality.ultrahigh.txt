@@ -309,7 +309,7 @@ passes
   pass 43 "traced reflection trace" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, reflection screen misses:StorageRead, reflection screen misses:IndirectArgument, top level:AccelerationRead, probe irradiance:Sampled, probe distances:Sampled, probe data:StorageRead, traced reflection rays:StorageRead, traced reflection light:StorageRead, traced reflection rays:StorageWrite, traced reflection light:StorageWrite
     dispatches 0 (groups 0), indirect dispatches 1
-    push constants 1, bytes 96, sizes 96
+    push constants 1, bytes 128, sizes 128
     P39: 1 dispatches
   pass 44 "traced reflection resolve" Compute, queue Graphics
     uses signal guide:Sampled, traced reflection rays:Sampled, traced reflection light:Sampled, traced reflection resolve:StorageWrite, traced reflection hit distance:StorageWrite
@@ -362,7 +362,7 @@ passes
     push constants 10, bytes 480, sizes 48
     P49: 10 dispatches
   pass 53 "exposure" Compute, queue Graphics
-    uses post source:Sampled, exposure histogram:StorageWrite, exposure:StorageWrite
+    uses post source:Sampled, camera cut:Sampled, exposure histogram:StorageWrite, exposure:StorageWrite
     dispatches 2 (groups 10), indirect dispatches 0
     push constants 2, bytes 112, sizes 48,64
     P50: 1 dispatches

@@ -29,6 +29,7 @@ public func encodeNamed(data: *const void, type: typeinfo, schema: Guid128, subs
 //
 // The caller owns any decoded interface objects. A failed read can mutate the destination.
 // `substitute` can restore the values that an encoding callback replaced.
+#[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
 public func decodeNamed(bytes: [..] const u8, data: *void, type: typeinfo, schema: Guid128, substitute: maybe NamedValueDecoder = null) fail
     where ends data
 {

@@ -48,6 +48,7 @@ struct ImportReport
     streamedImages:     u64
     streamedImageBytes: u64
     materialShaders:    u64
+    missingTextures:    u64
     issues:             Array!{ImportIssue}
     unreportedCount:    u64
 }

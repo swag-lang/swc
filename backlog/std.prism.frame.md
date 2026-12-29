@@ -22,6 +22,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   simulation samples in double precision. The fixed-step replay renders some simulation ticks
   twice at 120 Hz, skips draws in the slower views, and derives each duration from its previous
   submitted sample. Backward, nonfinite and overflowing durations are rejected.
+  Batch rejection identifies the offending display or simulation clock and the view position
+  before accepting a draw. The same views can be submitted after correcting the duration.
 - Done when: At 30, 60 and 120 Hz, matched simulation samples agree within documented
   tolerances. Pause and slow motion preserve the chosen UI and streaming behavior. No effect
   advances twice for a second camera. Previous transforms follow each view's last valid frame.
@@ -244,7 +246,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   2.00 ms. Without competing jobs the median stayed near 0.53 ms and p99 rose from 2.80
   to 3.17 ms. These are medians of the eight 200-sample runs per mode.
 - Progress: Frames whose measured passes are too small to vary their recording part count
-  keep learning pass costs without advancing the host allowance's tuning epoch.
+  keep learning pass costs without advancing the host allowance's tuning epoch. A hard
+  item limit that fixes the number of lists has the same behavior. The regression mixes
+  both cases with adjustable passes and checks exact list sizes and draw order.
   The multiview test uses enough distinct draw items to train both tuners and verifies
   that one view can advance without changing the other view or the stand-alone renderer.
 - Evidence: Cost-based cuts under a hard 512-item bound preserved order but raised recording

@@ -134,33 +134,32 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
     let layer = landscapeObjectKey(ref package, 2)
     const Texture = "/MissingTerrainPlugin/Textures/T_Grass"
 
-    var surface: SurfaceSource
-    surface.values[cast(u32, SurfaceInput.BaseColor)] = {texture: String.from(Texture), present: true}
+    var grass, rock: SurfaceSource
+    grass.values[cast(u32, SurfaceInput.BaseColor)] = {texture: String.from(Texture), factor: {0.25, 0.5, 0.125, 1}, present: true}
+    rock.values[cast(u32, SurfaceInput.BaseColor)] = {factor: {0.5, 0.5, 0.5, 1}, present: true}
     var layers: HashTable!{String, SurfaceSource}
-    layers["grass"] = #move surface
+    layers["grass"] = #move grass
+    layers["rock"]  = #move rock
     library.landscapes[source] = #move layers
     library.layerNames[layer] = String.from("grass")
+    library.layerNames[landscapeObjectKey(ref package, 3)] = String.from("rock")
 
-    // Repeated palettes and distinct palettes sharing a texture must keep the original cause.
-    for palette in [[2_s32, 0], [2, 0], [2, 3]]
-    {
-        var reason: String
-        catch
-        {
-            discard try library.landscapeMaterial(ref scene, ref mounts, ref package, 1, palette)
-        } as error
-        {
-            reason = String.from(Errors.message(error))
-        }
+    // Keep the other paint layers and report the unavailable texture once.
+    let first  = expect library.landscapeMaterial(ref scene, ref mounts, ref package, 1, [2_s32, 0])
+    let repeat = expect library.landscapeMaterial(ref scene, ref mounts, ref package, 1, [2_s32, 0])
+    let blend  = expect library.landscapeMaterial(ref scene, ref mounts, ref package, 1, [2_s32, 3])
+    Swag.require(first == repeat and scene.materials.count == 3)
+    Swag.require(scene.materials[first].baseColor == Vector4{0.25, 0.5, 0.125, 1})
+    Swag.require(not scene.materials[first].texture(.BaseColor).isPresent())
+    Swag.require(scene.materials[blend].terrain.layers[0] == first)
+    Swag.require(scene.materials[scene.materials[blend].terrain.layers[1]].baseColor == Vector4{0.5, 0.5, 0.5, 1})
 
-        Swag.require(Utf8.contains(reason, "Layer 'grass' of landscape material 'Terrain.umap#1'"))
-        Swag.require(Utf8.contains(reason, Texture))
-        Swag.require(Utf8.contains(reason, "Unreal content mount /MissingTerrainPlugin is unavailable"))
-    }
-
-    Swag.require(scene.materials.isEmpty())
-    Swag.require(library.report.issues.count == 1)
-    Swag.require(library.report.issues[0].resource == .Texture)
+    Swag.require(library.missingMaterials.isEmpty() and library.missingTextures.count == 1)
+    Swag.require(library.report.issues.count == 2 and library.report.issues[0].resource == .Texture)
+    let issue = ref library.report.issues[1]
+    Swag.require(issue.outcome == .Approximate and issue.asset == "Terrain.umap#1/layer/grass")
+    Swag.require(Utf8.contains(issue.detail.toString(), Texture))
+    Swag.require(Utf8.contains(issue.detail.toString(), "Unreal content mount /MissingTerrainPlugin is unavailable"))
 }
 
 #test
@@ -498,4 +497,13 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     let base = ref material.values[cast(u32, SurfaceInput.BaseColor)]
     Swag.require(base.present and base.factor == Vector4{0, 0, 1, 1})
     Swag.require(material.approximate)
+}
+
+// A height gradient has a top-origin tangent normal and keeps its wrapping at texture borders.
+#test
+{
+    var height = Pixel.Image.create(3, 1, .RGBA8, [0_u8, 0, 0, 255, 128, 0, 0, 255, 255, 0, 0, 255])
+    let normal = expect normalFromHeight(ref height, false)
+    Swag.require(normal.pixels[0] > 128 and normal.pixels[4] < 128 and normal.pixels[8] > 128)
+    Swag.require(normal.pixels[5] == 128 and normal.pixels[6] > 200 and normal.pixels[7] == 255)
 }

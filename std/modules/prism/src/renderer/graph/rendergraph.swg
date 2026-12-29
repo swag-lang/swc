@@ -1717,12 +1717,16 @@ private impl RenderGraph
             if balancing and cost.known
             {
                 total += cost.predict(Math.max(passEntry.items, 1))
-                .balanced = .balanced or (passEntry.split and passEntry.items >= 2 * GraphBalance.MinItems)
+                if not .balanced and passEntry.split
+                {
+                    let minimum = GraphBalance.minimumParts(passEntry.items, passEntry.maxItems)
+                    .balanced = minimum < GraphBalance.maximumAdaptiveParts(passEntry.items)
+                }
             }
         }
 
-        // A measured pass with too few items always keeps one adaptive part. Leave its
-        // tuner idle so that small views do not consume observations of a larger frame.
+        // A small pass or a hard item limit can fix the list count. Keep learning costs
+        // without assigning a tuning observation when every measured pass has a fixed count.
         let target = .balanced ? .balance.partTicks(total, workers) : Math.max(total, 1)
         var result = 0_u32
         .recordParts.clear()
@@ -1755,7 +1759,7 @@ private impl RenderGraph
             // predicted very little work in part of the range.
             if passEntry.maxItems and passEntry.items
             {
-                let minimum = 1 + (passEntry.items - 1) / passEntry.maxItems
+                let minimum = GraphBalance.minimumParts(passEntry.items, passEntry.maxItems)
                 passEntry.listCount = Math.max(passEntry.listCount, minimum)
             }
 

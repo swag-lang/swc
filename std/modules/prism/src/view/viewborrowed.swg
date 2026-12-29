@@ -109,7 +109,7 @@ public impl View
         {
             if Gpu.isDeviceLoss(error)
             {
-                .failBorrowedDevice(Errors.message(error), failedRequest)
+                .failDevice(Errors.message(error), failedRequest)
             }
 
             fail error

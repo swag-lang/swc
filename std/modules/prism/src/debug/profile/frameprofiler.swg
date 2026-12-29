@@ -425,9 +425,10 @@ internal impl FrameProfiler
     //
     // `tickets` identify this frame's submitted work. `submissionSerial` and `simulationTick`
     // associate the delayed timings with the view submission and its inputs. `frameRequest`
-    // identifies the request of an owning or borrowing [[Prism.View]].
+    // identifies the request of an owning or borrowing [[Prism.View]]. `originRevision` is the
+    // coordinate-origin revision of the world the frame drew.
     mtd endFrame(device: IDevice, tickets: [..] const SubmitTicket, submissionSerial = 0_u64,
-                 simulationTick: SimulationTick = {}, frameRequest = 0_u64)
+                 simulationTick: SimulationTick = {}, frameRequest = 0_u64, originRevision = 0_u64)
     {
         if not .enabled
         {
@@ -452,6 +453,7 @@ internal impl FrameProfiler
         stats.submissionSerial = submissionSerial
         stats.simulationTick   = simulationTick
         stats.frameRequest     = frameRequest
+        stats.originRevision   = originRevision
         Swag.init(ref stats.tickets, 1)
         for ticket in tickets where ticket.isValid()
         {

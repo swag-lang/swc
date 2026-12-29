@@ -553,6 +553,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: A view submission reports the origin revision of its accepted world, after
   host predecessors run. An accepted failure retains the revision; a skipped draw has none.
   Hosts can retain this metadata with the output tickets across later world publications.
+  Delayed frame timings and trace events keep the same origin. A native host replay advances
+  the world's revision before collecting the earlier view's timings and matches them to
+  the accepted submission.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

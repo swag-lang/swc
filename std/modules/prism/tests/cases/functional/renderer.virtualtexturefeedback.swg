@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Core.Math
 
 const VirtualFeedbackStage = #run testStage("collectVirtualFeedback", """
     struct FeedbackTestPush
@@ -202,4 +202,90 @@ func exerciseFeedbackViews(gpu: IDevice)
     let device = openTestDevice()
     defer closeTestDevice(device)
     exerciseFeedbackViews(device)
+}
+
+func exerciseMaskedShadowFeedback(gpu: IDevice, virtual = false)
+{
+    if not gpu.features().fragmentStores
+    {
+        return
+    }
+
+    var scene = texturedSquare({})
+    scene.textures[0].image = NoImage
+    scene.materials[0].alphaMode = .Mask
+    scene.materials[0].unlit = false
+    scene.materials[0].doubleSided = true
+    for ref uv in scene.meshes[0].primitives[0].texCoordSets[0]
+    {
+        deref uv = {0.25, 0.5}
+    }
+
+    var image = Pixel.Image.create(256, 8, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(255, 96, 20))
+    var files = documentFiles()
+    let path = files.write("virtual-shadow-pages.swagpack", [])
+    expect Cook.VirtualTexture.cook(path.toString(), ref image, {usage: .Color})
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.shadows.enabled = true
+    renderer.settings.shadows.atlasSize = 512
+    renderer.settings.shadows.cascadeSize = 256
+    renderer.settings.shadows.cascadeCount = 1
+    renderer.settings.shadows.virtual.enabled = virtual
+    renderer.settings.shadows.virtual.poolSize = 1024
+    if virtual and not VirtualShadowMaps.supports(renderer.settings.shadows, 1, gpu.features())
+    {
+        return
+    }
+
+    expect renderer.upload(ref scene)
+    expect renderer.bindVirtualBaseColor(0, path.toString(), capacity: 9, budget: 4 * 1024 * 1024)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let sun = Matrix4x4.createLookAt({0, 0, 3}, {0, 0, 0}, {0, 1, 0}).inverted()
+    discard world.addLight({kind: .Directional, intensity: 2}, sun)
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    discard expect gpu.readTargetTexels(target)
+    let feedback = expect renderer.takeVirtualBaseColorFeedback()
+    var cameraSamples, shadowSamples: u64
+    for request in feedback.requests
+    {
+        Swag.require(request.material == 0 and request.page.mip == 0 and request.page.x == 0)
+        if request.offscreen
+        {
+            shadowSamples += request.samples
+        }
+        else
+        {
+            cameraSamples += request.samples
+        }
+    }
+
+    Swag.require(cameraSamples > 0 and shadowSamples > 0,
+        Format.toString("virtual shadow mode %, camera samples %, shadow samples %", virtual, cameraSamples, shadowSamples))
+    Console.printf("Virtual texture feedback with virtual shadows %: % camera, % shadow samples\n",
+                   virtual, cameraSamples, shadowSamples)
+}
+
+// Masked shadow casters use their own partition even when the camera also needs the same page.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    exerciseMaskedShadowFeedback(device)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    exerciseMaskedShadowFeedback(device)
+    exerciseMaskedShadowFeedback(device, virtual: true)
 }

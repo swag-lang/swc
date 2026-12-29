@@ -462,9 +462,9 @@ internal impl Renderer
     // Keep an optional effect on its existing fallback while its shader cooks.
     mtd optionalCompute(desc: ComputePipelineDesc)->PipelineHandle fail
     {
-        if let device = .deferredPipelines
+        if let adoption = .pipelineAdoption
         {
-            return device.adoptCompute(desc)
+            return adoption.adoptComputePipeline(desc)
         }
 
         return try .device.createComputePipeline(desc)

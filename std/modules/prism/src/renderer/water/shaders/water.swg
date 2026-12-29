@@ -167,6 +167,11 @@ func placeWaterlineMask(push: WaterPush)->WaterVertex
     return vertex
 }
 
+private func oceanMeshCell(baseCell: f32, p: F32x2)->f32
+{
+    return Swag.max(baseCell, Swag.max(Swag.abs(p.x), Swag.abs(p.y)) / 8)
+}
+
 private func waterGridVertex(push: WaterPush)->WaterVertex
 {
     let cells       = cast(S32x2, push.gridCells)
@@ -193,8 +198,7 @@ private func waterGridVertex(push: WaterPush)->WaterVertex
         spacing = 2 * Swag.vecReduceMax(body.bounds.xy / cast(F32x2, push.gridCells))
     }
 
-    let radius = Swag.max(Swag.abs(p.x), Swag.abs(p.y))
-    let pixel  = body.origin.w > 0 ? Swag.max(body.origin.w, radius / 8) : spacing
+    let pixel = body.origin.w > 0 ? oceanMeshCell(body.origin.w, p) : spacing
     return waterVertexAt(body, push, p, pixel)
 }
 
@@ -210,6 +214,8 @@ func shallowWaterSlope(height: Sampled, sampler: SamplerSlot, uv, texel, scale: 
     let north = height.sample(sampler, uv - z).x
     return clamp(cast(F32x2, [east - west, south - north]) * scale / texel, splat2(-2), splat2(2))
 }
+
+private func waterBandMeshWeight(relativeCell: f32)->f32 => 1 - smoothstep(0.055, 0.13, relativeCell)
 
 private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x2, pixel: f32)->WaterVertex
 {
@@ -237,7 +243,7 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
         {
             let patch   = band == 0 ? body.cascadeLengths.x : (band == 1 ? body.cascadeLengths.y : body.cascadeLengths.z)
             let spacing = patch / 64
-            let weight  = (1 - shoreWeight) * (1 - smoothstep(0.055, 0.13, pixel / patch))
+            let weight  = (1 - shoreWeight) * waterBandMeshWeight(pixel / patch)
             if weight <= 0
             {
                 continue
@@ -659,6 +665,39 @@ private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush, o
     return incoming
 }
 
+// Coarse ocean rings can still cover many pixels through a long lens. Recover
+// the slope of the resolved swell that the mesh has already faded.
+private func distantSwellSlope(body: *const WaterConstants, push: *const WaterPush, p: F32x2, footprint, simulated: f32)->F32x2
+{
+    if body.origin.w <= 0 or push.displacement[0] == 0 or simulated >= 1
+    {
+        return splat2(0)
+    }
+
+    let patch  = body.cascadeLengths.x
+    let mesh   = waterBandMeshWeight(oceanMeshCell(body.origin.w, p) / patch)
+    let screen = 1 - smoothstep(0.014, 0.036, footprint / patch)
+    let extra  = (screen - mesh) * (1 - simulated)
+    if extra <= 0
+    {
+        return splat2(0)
+    }
+
+    let openWater = body.shore.w > 0 ? smoothstep(0.7, 4.0, body.shoreDepth(p)) : 1.0_f32
+    if openWater <= 0
+    {
+        return splat2(0)
+    }
+
+    const Texel = 1.0_f32 / 64
+    let uv    = p / patch + body.cascadeOrigins[0].xy
+    let swell = Sampled{push.displacement[0]}
+    let here  = swell.sample(push.repeatSampler, uv).y
+    let east  = swell.sample(push.repeatSampler, uv + cast(F32x2, [Texel, 0])).y
+    let south = swell.sample(push.repeatSampler, uv + cast(F32x2, [0, Texel])).y
+    return cast(F32x2, [east - here, south - here]) * (openWater * extra / (patch * Texel))
+}
+
 #[Swag.Shader.Fragment]
 func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 {
@@ -727,8 +766,9 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 
     let above  = Swag.Shader.isFrontFacing()
     let face   = above ? vertex.normal : -vertex.normal
-    let bump   = cast(F32x3, [ripples.x, 0, ripples.y]) * ((above ? 1.0_f32 : -1.0_f32) * detail * body.wind.w)
-    let facing = normalize(face + bump)
+    let swell  = distantSwellSlope(body, ref push, p, footprint, simulated)
+    let bump   = ripples * (detail * body.wind.w) - swell
+    let facing = normalize(face + cast(F32x3, [bump.x, 0, bump.y]) * (above ? 1.0_f32 : -1.0_f32))
     let n      = normalize(mix(face, facing, smoothstep(0.0, 0.12, Swag.vecDot(facing, v))))
 
     let nv              = clamp(Swag.vecDot(n, v), 0.0_f32, 1.0_f32)

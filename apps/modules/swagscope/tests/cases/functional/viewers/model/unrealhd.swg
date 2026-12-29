@@ -101,3 +101,35 @@ using Core, Core.Math, Viewers.Model.Unreal
     Swag.require(full.width == 8192 and full.height == 8192)
     Swag.require(full.pixels[full.pixels.count - 4] == 217)
 }
+
+// A UE5 compressed buffer with one independent Kraken block and a short
+// stored tail. No platform-specific decoder should be needed.
+#test
+{
+    var package: Package
+    package.data.resize(80)
+    let bytes = package.data.toSlice()
+    bytes[0] = 0xB7
+    bytes[1] = 0x75
+    bytes[2] = 0x63
+    bytes[3] = 0x62
+    bytes[8] = 3
+    bytes[11] = 3
+    bytes[15] = 2
+    bytes[23] = 10
+    bytes[31] = 80
+    bytes[67] = 6
+    bytes[71] = 2
+    let block = [0x8C_u8, 6, 7, 255, 255, 42, 17, 18]
+    for value, index in block
+    {
+        bytes[72 + index] = value
+    }
+
+    var descriptor: [56] u8
+    descriptor[40] = 10
+    var reader = Archive{bytes: descriptor}
+    let decoded = expect readEditorPayload(ref package, ref reader)
+    let expected = [42_u8, 42, 42, 42, 42, 42, 42, 42, 17, 18]
+    Swag.require(Slice.equals(decoded.toSlice(), expected))
+}

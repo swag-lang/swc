@@ -283,9 +283,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 
 - Tags: #optim #validate #memory #concurrency #3d
 - Next: Compare random and cell-ordered placement access at identical visibility and dirty
-  counts. Profile RenderWorld bounds, DrawTable refresh, sorted draw lookup and adjacent
-  GraphRecords counts and per-list timings. Compare local accumulation and selective padding
-  with the compact layout. Keep entity handles stable throughout the experiment.
+  counts. Profile RenderWorld bounds, DrawTable refresh and sorted draw lookup while keeping
+  entity handles stable.
 - Evidence: A 144-byte draw record padded to 192 bytes would grow by one third. Adjacent
   values written by different workers warrant a coherence measurement before adding space.
 - Evidence: A Release recording-device replay compared 8-byte recording times with
@@ -295,6 +294,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   time were -7.2% with four uniform items per list and +15.4% with 16 uneven items
   per list. The 32- and 128-list changes stayed within 2%. Keep recording times compact.
   The host exposed no hardware CPU cycle event for a coherence comparison.
+- Evidence: Six paired Release replays compared compact, aligned and local GraphRecords
+  cursors. At 512 lists with 32 records each, recording p95 was 450, 295 and 281 µs. Alignment
+  added 20 KiB of CPU metadata. With one record per list, the whole-frame p95 regressed in
+  some layouts with each alternative. Keep the compact cursors that most passes use.
 - Done when: Report cycles per visible item, bandwidth, working set, available L1/L2/LLC,
   TLB and coherence counters, migrations and end-to-end frame cost. Separate cold and warm
   runs. Preserve draw identities and accept changes only with a measured benefit at a

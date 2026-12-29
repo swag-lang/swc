@@ -244,6 +244,56 @@ func buildBounds(b: *IrBuilder, seed: u64)
     }
 }
 
+// A quotient times the same divisor fits unless the signed division wrapped.
+// A guard on a different pair or a product with another factor cannot justify it.
+#test
+{
+    enum Rounding
+    {
+        Signed
+        Unsigned
+        WrongGuard
+        WrongFactor
+        Narrow
+        Wrapped
+    }
+
+    for kind in Rounding
+    {
+        var module: IrModule
+        var b    = IrWriter.start(ref module, "round", .I32, [.I32, .I32, .I32])
+        let pass = b.addBlock()
+        let stop = b.addBlock()
+        if kind != .Unsigned and kind != .Wrapped
+        {
+            let divide = b.addBlock()
+            let skip   = b.addBlock()
+            let first  = b.op(.Eq, .I32, 0, b.integer(.I32, -2147483648))
+            let second = b.op(.Eq, .I32, kind == .WrongGuard ? 2 : 1, b.integer(.I32, -1))
+            b.branch(b.op(.And, .I8, first, second), skip, divide)
+            b.begin(skip)
+            b.ret(0)
+            b.begin(divide)
+        }
+
+        let extend   = kind == .Unsigned ? IrOp.ExtendU : IrOp.ExtendS
+        let quotient = b.op(kind == .Unsigned ? .DivU : .DivS, .I32, 0, 1)
+        let factor   = b.op(extend, .I64, kind == .WrongFactor ? 2 : 1)
+        let product  = b.op(.Mul, .I64, factor, b.op(extend, .I64, quotient))
+        let low      = b.op(.Truncate, kind == .Narrow ? .I16 : .I32, product)
+        b.branch(b.op(.Ne, .I64, product, b.op(extend, .I64, low)), stop, pass)
+        b.begin(pass)
+        b.ret(kind == .Narrow ? b.op(extend, .I32, low) : low)
+        b.begin(stop)
+        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow)})
+        Swag.require(verifyModule(ref module).isValid())
+        optimizeModule(ref module, .Full)
+        Swag.require(verifyModule(ref module).isValid())
+        let fits = kind == .Signed or kind == .Unsigned
+        Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("%", kind).toString())
+    }
+}
+
 // A weighted sum of bytes divided by the total remains a byte. Use the same input
 // for the two weights, without a subtraction that wraps or division by a smaller value.
 #test

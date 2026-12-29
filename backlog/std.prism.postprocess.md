@@ -748,6 +748,8 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   colors as a control. On a 960 × 540 translucent leaf, mean absolute RGB error against the same
   scene with an opaque mesh backdrop of the same color falls from 45.29 to 0.02 codes (126,465 leaf
   pixels). The transparent clear-color capture matches before and after.
+  The CPU 4× MSAA gallery golden also records linear composition. It changes 183 RGB
+  pixels and preserves alpha throughout. Display-space composition reproduces the old golden.
   In 24 timed frames per version at 1080p on lavapipe, median output time was 12.10 to 12.16 ms on
   the leaf and 16.12 to 16.87 ms with an additional fullscreen translucent pane. Whole frames
   took 44.97 to 44.09 ms and 75.05 to 75.59 ms, respectively.

@@ -81,6 +81,7 @@ struct Read
     profileAsset:        String
     profileType:         ProfileAssetType = .Unspecified
     borrowedDestination: bool     // The loader reads into memory supplied by its caller.
+    verifyBorrowedChunks: bool     // Keep the chunk checks for a borrowed destination in a local pack.
     checkInPlace:        bool     // Contiguous raw chunks are already in the destination and only need hash checks.
     transientFile:       bool     // Keep a file handle only for this read, so eviction can recover its disk space.
     stampFile:           bool     // Read the current file and report the version of its handle.

@@ -704,15 +704,17 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: the first and the third function use no stack, and `bench/codegen-benchmark` shows the gain of the second one.
 - Related: std.compiler.012, std.compiler.074
 
-### std.compiler.080 — Vectorize the sums of wider products
+### std.compiler.080 — Lower the entry cost of short dot products
 
 - Tags: #optim #simd #compiler
-- Evidence: `s += d * d`, where `s` is a `u64` and `d` a `u32` extended to 64 bits, runs one element at a time. So does
-  the sum in a `u64` of products of `u16`. The sums of `u32` and of `value % 1000` in a `u64`, and the least of a list of
-  `s64`, use vectors of 32 bytes.
-- Next: multiply the even and the odd lanes to 64 bits, as the remainder already does.
-- Done when: the loops of `tests/native/optimizer/widened_sums.swg` use vectors, with the same sums for every
-  length, and short lists are not slower.
+- Evidence: a dot product of two slices of `u32` or `u16` into a `u64` tests the length twice, first
+  for zero and then for 32, before entering the scalar loop on a short input. The scalar body is unchanged,
+  but on lengths 6 to 13 the extra branch can cost about 4 percent. Starting the vector loop at 8 or 16
+  costs much more: the horizontal sum then costs more than the multiplications saved.
+- Next: use a known upper bound at an inlined call to omit the vector path when a full step cannot pay,
+  and compare the entry layout of the two loops when the length is unknown.
+- Done when: short lists cost no more than a scalar loop, with the same sums at every length in
+  `tests/native/optimizer/widened_sums.swg` and no loss on long lists.
 - Related: std.compiler.012
 
 ### std.compiler.081 — Divide the lanes of a vector together

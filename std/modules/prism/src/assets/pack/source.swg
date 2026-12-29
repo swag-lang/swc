@@ -9,7 +9,7 @@ using Swag, Core, Prism.Streaming
 // The resource of a read is the name of a resource of the pack, its range counts bytes of that
 // resource once decompressed, and its codec is `None`. Each batch becomes one batch of reads of
 // the inner source, one read per range of consecutive chunks, into page-aligned staging memory.
-// Pack sources share up to 8 MiB of free staging blocks. Standard packs align chunks to [[Prism.Streaming.Pack.Alignment]]
+// Reads in a batch that need the same stored span share its staging read. Pack sources share up to 8 MiB of free staging blocks. Standard packs align chunks to [[Prism.Streaming.Pack.Alignment]]
 // for sources that can read them past the page cache (see [[Prism.Streaming.FileSourceOptions.direct]]).
 // Compact local packs store consecutive chunks for buffered reads. Whole uncompressed chunks that are contiguous in
 // the file can be read straight into caller-owned memory and checked there. Otherwise, the stored
@@ -75,6 +75,7 @@ struct SourceRead
 {
     stored:      Read
     outer:       maybe *Read
+    shared:      Array!{*Read}            // All recipients, including outer, when a span is shared.
     completions: maybe *CompletionQueue
     firstChunk:  u32
     lastChunk:   u32
@@ -242,6 +243,7 @@ impl ISource for Source
         let index = .packIndex()
         var failed: Array!{*Read}
         var batch:  Array!{*Read}
+        var staged: HashTable!{u64, *SourceRead}
         for read in reads
         {
             if .leasing and not .packLease.slot
@@ -270,16 +272,34 @@ impl ISource for Source
             let first = index.chunkAt(entry, read.offset)
             let last  = index.chunkAt(entry, read.offset + read.size - 1)
 
+            let inPlace = .readsInPlace(read, first, last)
+            let key     = (cast(u64, first) << 32) | last
+            if let existing = staged.tryFind(key) where not inPlace
+            {
+                let job = existing.value
+                if job.shared.isEmpty()
+                {
+                    job.shared.add(unwrap job.outer)
+                }
+
+                job.shared.add(read)
+                continue
+            }
+
             let span = storedSpan(index, first, last)
             let job  = Memory.new!{SourceRead}()
             job.outer       = read
             job.completions = completions
             job.firstChunk  = first
             job.lastChunk   = last
-            job.inPlace     = .readsInPlace(read, first, last)
-            if not job.inPlace
+            job.inPlace     = inPlace
+            if not inPlace
             {
                 job.block = takeSourceStaging(span.size)
+                if reads.count > 1
+                {
+                    staged.add(key, job)
+                }
             }
 
             with job.stored
@@ -378,19 +398,23 @@ private impl Source
         .queue.take(ref stored)
         for read in stored
         {
-            let job   = cast(*SourceRead, unwrap read.owner)
-            let outer = unwrap job.outer
-            if read.failed
+            let job = cast(*SourceRead, unwrap read.owner)
+            let individual: [1] *Read = [unwrap job.outer]
+            let shared = #move job.shared
+            let outer: [..] const (*Read) = shared.isEmpty() ? individual[0 to] : shared.toSlice()
+            for recipient in outer
             {
-                outer.setFailed(read.error)
-            }
-            else if not (job.inPlace and .localCook and outer.borrowedDestination)
-            {
-                .describeChunks(job)
+                if read.failed
+                {
+                    recipient.setFailed(read.error)
+                }
+                else if not (job.inPlace and .localCook and recipient.borrowedDestination)
+                {
+                    .describeChunks(job, recipient)
+                }
             }
 
-            let outers: [1] *Read = [outer]
-            let completions       = unwrap job.completions
+            let completions = unwrap job.completions
             if not job.inPlace
             {
                 giveSourceStaging(job.block)
@@ -398,15 +422,14 @@ private impl Source
 
             Memory.delete(job)
             discard .inFlight.sub(1)
-            completions.push(outers)
+            completions.push(outer)
         }
     }
 
     // Gives a read the chunks of its job and the part of each it covers. When the inner read
     // did not land in place, the result must keep the bytes past the staging block's lifetime.
-    mtd describeChunks(job: *SourceRead)
+    mtd describeChunks(job: *const SourceRead, outer: *Read)
     {
-        let outer = unwrap job.outer
         let index = .packIndex()
         let span  = index.chunks[job.firstChunk].fileOffset
         let first = outer.offset

@@ -970,21 +970,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   mips change and blended materials preserve their intended opacity.
 - Related: std.prism.streaming.001, std.prism.materials.003
 
-### std.prism.streaming.026 — Reuse physical chunks across nearby world-pack reads
-
-- Tags: #optim #archive #3d #streaming
-- Evidence: a pack source submits one physical read per logical
-  range, even when distinct ranges cover the same compressed
-  chunk. Each result then copies, verifies and decompresses that
-  chunk again. Sixteen disjoint 1 KiB requests in one 64 KiB chunk
-  can repeat the physical read and decompression sixteen times.
-- Next: compare batch coalescing and a bounded decoded-chunk
-  cache by mounted source and chunk. Exercise separate request
-  cancellations and compare delivered bytes and check failures.
-- Done when: overlapping chunk work decreases without changing
-  any request's bytes, cancellation or error result.
-- Related: std.assets.002
-
 ### std.prism.streaming.061 — Reuse verified source reads on cold cook misses
 
 - Tags: #optim #3d #streaming

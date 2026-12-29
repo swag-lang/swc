@@ -211,13 +211,14 @@ impl MaterialBinding
 }
 
 // Returns `prim` then its ancestors up to the root, instances in the place of their prototypes.
+// That holds for an instance that shares the geometry of its prototype too.
 func ancestorsOf(builder: *const SceneBuilder, prim: u32)->Array!{u32}
 {
     var result: #returntype
     var current = prim
     while current != NoPrim
     {
-        for built, index in builder.primStack where built == current
+        for built, index in builder.primStack where built == current or builder.stage.prims[built].prototype == current
         {
             for step in index + 1
             {
@@ -232,6 +233,17 @@ func ancestorsOf(builder: *const SceneBuilder, prim: u32)->Array!{u32}
     }
 
     return result
+}
+
+// Reports whether a property of the prim binds a material by a collection.
+func bindsCollection(properties: [..] const Property)->bool
+{
+    for ref property in properties where Utf8.startsWith(property.name, CollectionPrefix)
+    {
+        return true
+    }
+
+    return false
 }
 
 // Splits `/World/Paint.outputs:surface` into the path of the prim and the name of the property.

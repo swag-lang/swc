@@ -558,6 +558,77 @@ impl SceneReader
             }
         }
 
+        // A collection tells two places apart by their paths alone.
+        if .bindsByCollection(prim)
+        {
+            result += .boundByPath(prim)
+        }
+
+        return result
+    }
+
+    // Reports whether a material collection binding can reach the gprim `prim` where it is placed.
+    private mtd const bindsByCollection(prim: u32)->bool
+    {
+        func binds(builder: *const SceneBuilder, prim: u32)->bool
+        {
+            if bindsCollection(builder.stage.prims[prim].properties.toSlice())
+            {
+                return true
+            }
+
+            for ref variant in builder.variants
+            {
+                if let changed = variant.bindings.tryFind(prim) where bindsCollection(changed.value.toSlice())
+                {
+                    return true
+                }
+            }
+
+            return false
+        }
+
+        for ancestor in .builder.primStack where binds(.builder, ancestor)
+        {
+            return true
+        }
+
+        if binds(.builder, prim)
+        {
+            return true
+        }
+
+        for child in .builder.childrenOf(prim) where binds(.builder, child)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Writes the materials that the gprim `prim` and its subsets bind where they are placed, in every look.
+    private mtd const boundByPath(prim: u32)->String
+    {
+        let builder = .builder
+        var result: #returntype
+
+        func add(result: *String, builder: *const SceneBuilder, prim: u32)
+        {
+            var binding = MaterialBinding.create(builder, prim)
+            deref result += Format.toString(" %:%", prim, binding.find())
+            for variant in cast(u32, builder.variants.count)
+            {
+                binding.variant = variant
+                deref result += Format.toString(",%", binding.find())
+            }
+        }
+
+        add(ref result, builder, prim)
+        for child in builder.childrenOf(prim) where builder.stage.prims[child].typeName == "GeomSubset"
+        {
+            add(ref result, builder, child)
+        }
+
         return result
     }
 

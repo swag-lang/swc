@@ -235,6 +235,92 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     Swag.require(far > 235 and edge > far * 0.9, "a disconnected foreground edge casts a dark halo")
 }
 
+// Reduced-rate phases see different neighbors along a thin contact. A sparse phase must
+// not bring the filtered visibility all the way back to its noisy estimate.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{})
+    let ground: [1] ScreenTestBox = [{{-8, -0.13, -7}, {8, 0, 7}}]
+    addBoxes(ref scene, ground, 0)
+    var exhibits: Array!{ScreenTestBox}
+    for i in 6
+    {
+        let x      = -1.60 + cast(f32, i) * 0.64
+        let height = 0.26 + cast(f32, i % 3) * 0.18
+        exhibits.add({{x - 0.22, 0.11, -1.62}, {x + 0.22, height, -0.72}})
+        exhibits.add({{x - 0.20, 0, -1.50}, {x - 0.12, 0.12, -0.83}})
+        exhibits.add({{x + 0.12, 0, -1.50}, {x + 0.20, 0.12, -0.83}})
+    }
+
+    addBoxes(ref scene, exhibits.toSlice(), 0)
+    let plinth: [3] ScreenTestBox = [{{-2.27, 0, -3.2}, {2.28, 0.18, -2.25}},
+                                     {{-1.6, 0.18, -3.00}, {-0.9, 0.52, -2.55}},
+                                     {{0.68, 0.18, -3.00}, {1.38, 0.63, -2.55}}]
+    addBoxes(ref scene, plinth, 0)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 640, height: 360})
+    defer gpu.destroyTarget(target)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, preparePipelines: false, pacing: .Fixed})
+    renderer.settings = {toneMapper: .Clamp, samples: 1, shadows: {enabled: false}, solarSky: {enabled: false},
+                         resolution: {maxPixels: 0, maxScale: 1}, visibilityBuffer: false, softwareRaster: false, gpuCulling: false}
+    renderer.settings.tracedReflections.enabled           = false
+    renderer.settings.globalIllumination.enabled           = false
+    renderer.settings.screenSpace.enabled                 = true
+    renderer.settings.screenSpace.occlusion               = {radius: 0.69, slices: 2, steps: 6}
+    renderer.settings.screenSpace.diffuse.enabled          = false
+    renderer.settings.screenSpace.reflections.enabled      = false
+    renderer.settings.screenSpace.antiAliasing.enabled     = false
+    renderer.settings.screenSpace.debugView                = .AmbientOcclusion
+    expect renderer.upload(ref scene)
+
+    let lens   = Prism.Camera{verticalFov: Angle.fromDegrees(38), nearPlane: 0.1, farPlane: 30}
+    let camera = Prism.RenderCamera{view: Matrix4x4.createLookAt({0.63, 1.16, 5.2}, {0.05, 0.04, -1.32}, Vector3.UnitY),
+                                    projection: lens.projectionMatrix(16.0_f32 / 9)}
+    let view   = renderer.createView()
+    let timing = Prism.RenderViewTiming{displaySeconds: 1.0_f32 / 60, simulationSeconds: 1.0_f32 / 60}
+    let request = Prism.RenderView{view: view, explicitCamera: ref camera, settings: renderer.settings, target: target, timing: ref timing}
+    for _ in 40
+    {
+        expect renderer.renderViews(ref world, [request])
+    }
+
+    var previous = expect Prism.readTarget(gpu, target)
+    var jumps: u32
+    for _ in 19
+    {
+        expect renderer.renderViews(ref world, [request])
+        let image = expect Prism.readTarget(gpu, target)
+        for y in 143_s32 until 213
+        {
+            for x in 133_s32 until 506
+            {
+                let red = cast(s32, image.pixelColor(x, y).r)
+                let old = cast(s32, previous.pixelColor(x, y).r)
+                jumps += Math.abs(red - old) > 40 ? 1 : 0
+            }
+        }
+
+        previous = #move image
+    }
+
+    Console.printf("thin contact occlusion: % large jumps\n", jumps)
+    Swag.check(jumps <= 6, "thin contacts flash between reduced-rate sampling phases")
+    Swag.check(previous.pixelColor(320, 187).r < 155, "the occlusion lost the contact under the stand")
+    Swag.check(previous.pixelColor(320, 283).r >= 250, "the open floor darkened")
+}
+
 // Resizing across the half-rate threshold keeps the occlusion grid bounded and the contact visible.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

@@ -3,6 +3,7 @@
 //! Not supported: Static sprites, sprite brightness, scalability, reduced resolution, new prediction, complexity estimation, and arbitrary object shapes.
 //! Role: This file owns coefficient decoding, the escape forms, and the limits they are stated against.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mpeg4
 #global internal
 
@@ -112,7 +113,10 @@ func coefficientCodeIndex(window: u32)->u32
 }
 
 #[Swag.Inline]
-func coefficientPrefixes(inter: bool)->*const CoefficientPrefixes => inter ? ref InterPrefixes : ref IntraPrefixes
+func coefficientPrefixes(inter: bool)->*const CoefficientPrefixes
+    where result from InterPrefixes
+    where result from IntraPrefixes
+        => inter ? ref InterPrefixes : ref IntraPrefixes
 
 // The table path consumes the complete event, so it needs no fallible call or separate sign read.
 #[Swag.Inline]
@@ -163,7 +167,7 @@ func readCoefficientPrefix(reader: *BitReader, prefixes: *const CoefficientPrefi
 // A level is stored as `level * step`, moved `bias` further from zero: the H.263 inverse
 // quantiser of clause 7.4.4.2 when the caller passes its step and bias, and the level itself for a
 // step of one and no bias.
-func readCoefficients!{Level}(reader: *BitReader, inter: bool, scan: [*] const u8, first: u64, levels: [*] Level, step, bias: s32) fail
+func readCoefficients!{Level}(reader: *BitReader, inter: bool, scan: [..] const u8, first: u64, levels: [..] Level, step, bias: s32) fail
 {
     let prefixes = coefficientPrefixes(inter)
     let bitEnd   = reader.bitEnd
@@ -411,7 +415,7 @@ private func readEscape(reader: *BitReader, inter: bool, result: *Coefficient)->
 
 // Reads the events of one block from the reversible codes of a partitioned plane, clause 7.4.1.4,
 // into the same places and scales as `readCoefficients`.
-func readReversibleCoefficients(reader: *BitReader, inter: bool, scan: [*] const u8, first: u64, levels: [*] s16, step, bias: s32) fail
+func readReversibleCoefficients(reader: *BitReader, inter: bool, scan: [..] const u8, first: u64, levels: [..] s16, step, bias: s32) fail
 {
     let events: [..] const ReversibleEvent = inter ? ReversibleInter : ReversibleIntra
     let tree:   [..] const s16 = inter ? ReversibleInterTree : ReversibleIntraTree

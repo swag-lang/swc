@@ -8,6 +8,9 @@ using Core, Core.Math, Core.Errors
 private const MaxInstancedNodes     = 1024_u64 * 1024
 private const MaxInstancedNameBytes = 32_u64 * 1024 * 1024
 
+// Several parent links of one parent lead to children with the same name.
+const AmbiguousChild = Missing - 1
+
 struct DagParentLink
 {
     parent, child:   u32
@@ -23,23 +26,32 @@ struct DagInstances
     private
     {
         parents:    HashSet!{u64}
+        linked:     HashTable!{u32, HashTable!{string, u32}}     // Linked children by parent, then name.
         unresolved: bool
     }
 }
 
 impl DagInstances
 {
-    mtd add(parent, child: u32, inheritMaterial: bool)
+    mtd add(parent, child: u32, name: string, inheritMaterial: bool)
     {
         let edge = Math.make64(parent, child)
         if not .parents.contains(edge)
         {
             discard .parents.add(edge)
             .links.add({parent, child, inheritMaterial})
+            let named = ref .linked.findOrAdd(parent).value
+            let shared = named.contains(name)
+            named.findOrAdd(name).value = shared ? AmbiguousChild : child
         }
     }
 
-    mtd const hasLink(parent, child: u32)->bool => .parents.contains(Math.make64(parent, child))
+    // The child called `name` that a parent link puts below `parent`.
+    mtd const linkedChild(parent: u32, name: string)->u32
+    {
+        let named = .linked.tryFind(parent)
+        return named ? named.value.getOrDefault(name, Missing) : Missing
+    }
 
     mtd const at(source, instance: u32)->u32
     {
@@ -118,7 +130,7 @@ impl Document
             }
             else if parent != .nodes[child].parent
             {
-                .dag.add(parent, child, not noConnections)
+                .dag.add(parent, child, .nodes[child].name, not noConnections)
             }
         }
     }

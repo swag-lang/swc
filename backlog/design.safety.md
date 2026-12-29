@@ -1152,3 +1152,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: nothing until a source needs it.
 - Done when: that program is accepted, and the same without the clause of the function is refused.
 - Related: design.safety.004
+
+### design.safety.021 — A call through a function value can keep an argument, and nothing says it
+
+- Problem: a hole. A closure can store its parameter in what it captured. Its creation is accepted, and a function that only calls a value of a
+  function type has no clause to say that its argument stays. A strict program then keeps a view of a local after the local ends.
+- Evidence: `tests/strict/open/memory.value_keeps_argument.swg`, with a pointer and with a closure, both accepted without an error. A direct call of
+  the same literal is refused. The refusal `the closure of 'receive' can run after the call` of a function that is not private is what stops the
+  closure case when the caller is outside: removing it for the calls through a value would widen the hole, and it was not removed.
+- Next: decide what a function value can do with its arguments, and refuse at its creation a closure that keeps one in what it captured. A
+  function without captures that keeps one is already refused with `strict_err_missing_clause`.
+- Done when: the two functions of that program are refused.
+- Related: design.safety.004, design.safety.008

@@ -561,7 +561,7 @@ func isJoined(offsets: [4] u64, isWritten: bool, isSwap: bool)->bool
 // Two sums can scale a shared product, unless another use needs the whole product.
 #test
 {
-    for factor in [6_u64, 12, 24, 20, 72]
+    for factor in [6_u64, 12, 16, 24, 20, 72]
     {
         for isRead in [false, true]
         {

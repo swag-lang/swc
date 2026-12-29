@@ -75,7 +75,14 @@ impl ProductScaler
         .visit(body, true)
         for ref inst in body.insts where isProduct(body, inst) and .uses[inst.dst] != 0
         {
-            inst.imm >>= Math.trailingZeros(inst.imm)
+            if inst.op == .Shl
+            {
+                inst.imm -= scaleOf(inst)
+            }
+            else
+            {
+                inst.imm >>= scaleOf(inst)
+            }
         }
     }
 }
@@ -83,16 +90,25 @@ impl ProductScaler
 // Tells whether `inst` is the only definition of a product that an address can scale.
 private func isProduct(body: *const Body, inst: *const Inst)->bool
 {
-    var shift: u32
-    return inst.op == .Mul and
+    return (inst.op == .Mul or inst.op == .Shl) and
            inst.type == .I64 and
            inst.form == .None and
            inst.flags == .ImmB and
            inst.dst != NoValue and
            body.values[inst.dst].defs == 1 and
-           splitFactor(inst.imm, ref shift) != 0 and
-           shift != 0 and
-           shift <= 3
+           scaleOf(inst) != 0
+}
+
+// A shift by four leaves a doubling, which can read and write different registers in one instruction.
+private func scaleOf(inst: *const Inst)->u32
+{
+    if inst.op == .Shl
+    {
+        return inst.imm == 4 ? 3 : 0
+    }
+
+    var shift: u32
+    return splitFactor(inst.imm, ref shift) != 0 and shift <= 3 ? shift : 0
 }
 
 private impl ProductScaler
@@ -121,7 +137,7 @@ private impl ProductScaler
                 {
                     inst.a    = second ? inst.a : inst.b
                     inst.b    = value
-                    inst.imm  = Math.trailingZeros(body.definition(value).imm)
+                    inst.imm  = scaleOf(body.definition(value))
                     inst.form = .Scaled
                 }
                 else
@@ -158,7 +174,14 @@ private impl ProductScaler
         }
 
         // A product that is both terms keeps its factor: this counts one of its uses.
-        let shift = Math.trailingZeros(body.definition(address.index).imm)
+        let product = body.definition(address.index)
+        if product.op == .Shl and address.kind != .Value
+        {
+            // Without a base register, scaling can lengthen the address and its dependency chain.
+            return
+        }
+
+        let shift = scaleOf(product)
         if address.scale + shift > 3
         {
             return

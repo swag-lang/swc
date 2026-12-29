@@ -615,6 +615,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   cancelling at the first new submission, it retries in reverse order. The earlier view uses
   the projection accepted during cancellation. The skipped view uses its last submitted
   projection, and both views advance exactly one frame on retry.
+  The Vulkan version also retries both cameras in reverse order. Each camera keeps its
+  corresponding projection, request metadata and submission report. The accepted prefix
+  ticket remains usable, and each retried view's profiler sample carries its own render serial
+  and queue tickets.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe

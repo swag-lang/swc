@@ -37,6 +37,7 @@ struct ColorGrade
     filmCurve: Vector3
 }
 
+private const DefaultDirectionalIntensity = 10_f32
 private const DefaultFilmCurve = [0.88_f32, 0.55, 0.26]
 
 private struct FilmCurveOverride
@@ -71,6 +72,7 @@ struct LightingReader
     gradeAsset:       String
     filmOverrides:   Array!{FilmCurveOverride}
     sky:              SkyGradient
+    hasSkyAtmosphere: bool
     atmosphereSuns:   [2] u32 = [Prism.NoLight, Prism.NoLight]
     bakedLights:      HashTable!{Guid128, u32}
 }
@@ -154,6 +156,20 @@ impl LightingReader
             {
                 .skyIntensity = Math.max(.skyIntensity, intensity)
             }
+        }
+        else if kind == "SkyAtmosphereComponent"
+        {
+            var visible = true
+            var property = Property{}
+            while try package.readProperty(ref reader, ref property)
+            {
+                if package.name(property.nameIndex) == "bVisible"
+                {
+                    visible = property.truth
+                }
+            }
+
+            .hasSkyAtmosphere = .hasSkyAtmosphere or visible
         }
         else if kind == "ExponentialHeightFogComponent"
         {
@@ -323,7 +339,8 @@ impl LightingReader
 
     mtd addDaylight(scene: *Prism.Scene) fail
     {
-        let toward = .daylightDirection(scene)
+        var lightIndex: u32
+        let toward = .daylightDirection(scene, ref lightIndex)
         if toward.y > 0
         {
             scene.environment = try Prism.Environment.daylightImage(toward)
@@ -331,10 +348,25 @@ impl LightingReader
             {
                 applySkyGradient(ref scene.environment, .sky)
             }
+            else if .hasSkyAtmosphere
+            {
+                // Atmospheric radiance follows the incident light. The procedural
+                // panorama uses the default directional light as its reference.
+                let sun = ref scene.lights[lightIndex]
+                let scale = sun.color * (sun.intensity / DefaultDirectionalIntensity)
+                let image = ref scene.environment
+                let pixels = Swag.makeSlice(cast([*] Vector3, image.pixels.storage()), cast(u64, image.width) * cast(u64, image.height))
+                for ref pixel in pixels
+                {
+                    pixel.x *= scale.x
+                    pixel.y *= scale.y
+                    pixel.z *= scale.z
+                }
+            }
         }
     }
 
-    mtd const daylightDirection(scene: *const Prism.Scene)->Vector3
+    mtd const daylightDirection(scene: *const Prism.Scene, lightIndex: maybe *u32 = null)->Vector3
     {
         let transforms = scene.worldTransforms()
         var authored   = false
@@ -344,6 +376,10 @@ impl LightingReader
             let toward = transforms[index].transformDirection({0, 0, 1})
             if toward.y > 0
             {
+                if lightIndex
+                {
+                    deref lightIndex = scene.nodes[index].light
+                }
                 return toward
             }
         }
@@ -355,6 +391,10 @@ impl LightingReader
                 let toward = transforms[index].transformDirection({0, 0, 1})
                 if toward.y > 0
                 {
+                    if lightIndex
+                    {
+                        deref lightIndex = node.light
+                    }
                     return toward
                 }
             }
@@ -403,7 +443,7 @@ private func defaultLight(kind: LightComponentKind)->LightSource
     {
     case .Directional:
         result.light.kind            = .Directional
-        result.light.intensity       = 10
+        result.light.intensity       = DefaultDirectionalIntensity
         result.light.range           = 0
         result.light.angularDiameter = Angle.fromDegrees(0.5357)
 

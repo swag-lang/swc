@@ -330,6 +330,7 @@ internal impl ViewPublisher
         view.frameSerial      = record.request.serial
         view.completedTiming  = record.request.requestedAt ? {record.request.requestedAt, Time.monotonicTicks()} : {}
         view.completedOriginRevision = record.request.originRevision
+        view.completedSimulationTick = record.request.simulationTick
         view.framePending     = not view.frame.pixels.isEmpty()
         view.failure          = #move record.failure
         view.drawnMeshRegions = record.drawnMeshRegions
@@ -668,7 +669,7 @@ internal func renderViewRequest(renderer: *Renderer,
     let prepare = func|worlds, world, view, renderer, mirrored, slot, work, pending, serial = request.serial|(_: Threading.TaskJob) fail
     {
         work.extract(worlds, renderer.profiler())
-        worlds.prepare(view, renderer, mirrored, slot)
+        worlds.prepare(view, renderer, mirrored, slot, simulationTick: ref pending.request.simulationTick)
         worlds.slots[slot].serial = serial
         pending.request.originRevision = world.originRevision
     }

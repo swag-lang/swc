@@ -531,6 +531,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   newer serial. The exchange counts an older offer published late and records the highest
   superseded serial. The native presenter takes the third of three completed offers and
   accounts for both earlier offers separately from requests replaced before rendering.
+- Progress: An image taken from an owned or borrowed view carries the simulation tick of the
+  world packet it rendered, including a known tick zero. The completed status reports that
+  request's tick as well. A view can draw the same tick again, and a world-only hand-off clears
+  the tick. The native replay checks that a held frame keeps its tick across publication.
 - Evidence: The [view retirement replay](../bench/render-benchmark/host/README.md#reconciling-view-requests-at-presentation)
   reconciles all 3,750 sampled request serials across steady and burst inputs at 30, 60 and
   120 Hz. Each burst run replaces 50 pending requests and skips 50 completed copies. At

@@ -89,6 +89,10 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   destroy. Route streaming, GUI and host calls through the same ordering mechanism.
 - Evidence: Private Vulkan locks cannot serialize independent external queue calls. Sharing an
   IDevice does not imply support for adopting arbitrary native handles.
+- Progress: A headless host uses one executor for transfer and compute submissions, two Prism
+  views and the host's final graphics submission. Three rounds check monotone tickets and
+  wait for completion without another view. Lavapipe exposes one native queue for the
+  three roles, and the replay passes with no validation diagnostics.
 - Done when: Run upload, compute, two views and HUD concurrently on distinct queues and on
   aliased queues. Trace one owner per transition, monotone signals and final states returned to
   the host. Reject incompatible native imports. Stop with work outstanding without destroying

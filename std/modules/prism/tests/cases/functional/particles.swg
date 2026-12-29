@@ -153,6 +153,32 @@ using Core, Core.Math, Core.Errors
     Swag.require(historic)
 }
 
+// A turn keeps the preceding head with its original age and appearance. An update at the
+// same position and tiny movements around a resting head leave the sample history alone.
+#test
+{
+    var trail = expect ParticleTrail.create({capacity: 3, lifetime: 1, spacing: 1, tailWidthScale: 1})
+    let corner = ParticleTrailPoint{position: {0.5, 0, 0}, radius: 0.1, color: {0.25, 0.5, 1, 0.8}}
+    let head   = ParticleTrailPoint{position: {0.55, 0.125, 0}}
+    expect trail.advance(0, ParticleTrailPoint{})
+    expect trail.advance(0.25, corner)
+    expect trail.advance(0.25, head)
+    let turned = trail.strip().points
+    Swag.require(turned.count == 3 and turned[1].position == corner.position and turned[2].position == head.position)
+    Swag.require(turned[1].radius == corner.radius and turned[1].color.w == corner.color.w * 0.75)
+
+    expect trail.advance(0.125, head)
+    Swag.require(trail.strip().points.count == 3)
+    expect trail.advance(0.625)
+    Swag.require(trail.strip().points.count == 1 and trail.strip().points[0].position == head.position)
+
+    trail.clear()
+    expect trail.advance(0, ParticleTrailPoint{})
+    expect trail.advance(0.125, ParticleTrailPoint{position: {0.0625, 0, 0}})
+    expect trail.advance(0.125, ParticleTrailPoint{position: {0.046875, 0.015625, 0}})
+    Swag.require(trail.strip().points.count == 2)
+}
+
 // A pending head follows motion below the spacing threshold without consuming another sample.
 #test
 {

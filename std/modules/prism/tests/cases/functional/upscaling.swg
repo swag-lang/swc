@@ -105,6 +105,104 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     Swag.require(Math.isEqualEpsilon(control.scale, 0.75, 1e-5))
 }
 
+// A scale change can save scene pixels while the output-sized passes keep their cost.
+#test
+{
+    let settings = dynamicSettings(16.6)
+    var control: DynamicResolution
+    for _ in DynamicResolution.SettleFrames + 2
+    {
+        Swag.require(not control.updateMeasured(24, 12, settings))
+    }
+
+    Swag.require(control.updateMeasured(24, 12, settings))
+    Swag.require(Math.isEqualEpsilon(control.scale, 0.6, 1e-5))
+
+    for _ in DynamicResolution.SettleFrames
+    {
+        Swag.require(not control.updateMeasured(24, 12, settings))
+    }
+
+    for _ in DynamicResolution.RaiseFrames
+    {
+        Swag.require(not control.updateMeasured(16.32, 12, settings))
+    }
+
+    control.reset(0.6, settings)
+    for _ in DynamicResolution.SettleFrames + DynamicResolution.RaiseFrames - 1
+    {
+        Swag.require(not control.updateMeasured(14, 10, settings))
+    }
+
+    Swag.require(control.updateMeasured(14, 10, settings))
+    Swag.require(Math.isEqualEpsilon(control.scale, 0.65, 1e-5))
+
+    control.reset(1, settings)
+    for _ in DynamicResolution.SettleFrames + 6
+    {
+        Swag.require(not control.updateMeasured(24, 24, settings))
+    }
+
+    Swag.require(control.scale == 1)
+}
+
+// GPU timings arrive three frames after their scale was chosen.
+#test
+{
+    const Delay = 3
+    for target in [16.6_f32, 33.3_f32]
+    {
+        let settings = dynamicSettings(target)
+        let fixed = 12 * target / 16.6
+        let scene = fixed
+        var control: [2] DynamicResolution
+        var delayed: [2] [Delay] f32 = [[2 * fixed, 2 * fixed, 2 * fixed],
+                                        [2 * fixed, 2 * fixed, 2 * fixed]]
+        var missed: [2] u32
+        var changes: [2] u32
+        for frame in 96
+        {
+            for mode in 2
+            {
+                let scale     = control[mode].scale
+                let elapsed   = fixed + scene * scale * scale
+                let slot      = frame % Delay
+                let measured  = delayed[mode][slot]
+                delayed[mode][slot] = elapsed
+                missed[mode]  += cast(u32, elapsed > target)
+                changes[mode] += cast(u32, control[mode].updateMeasured(measured, mode == 0 ? 0 : fixed, settings))
+            }
+        }
+
+        Console.printf("Dynamic resolution target % ms: deadlines missed % with whole-frame scaling and % with output cost\n",
+                       target, missed[0], missed[1])
+        Swag.require(missed[1] < missed[0] and changes[1] == 1)
+        Swag.require(Math.isEqualEpsilon(control[1].scale, 0.6, 1e-5))
+    }
+}
+
+// The scale estimate includes output work measured along the graphics queue.
+#test
+{
+    var profiler: FrameProfiler
+    profiler.published = true
+    profiler.latest.frameIndex = 42
+    profiler.latest.gpuMs = 24
+    profiler.latest.gpuTimed = true
+    profiler.latest.passes.add([PassTiming{name: "forward", gpuMs: 8},
+                                PassTiming{name: "temporal upscale", gpuMs: 6},
+                                PassTiming{name: "sharpen", gpuMs: 2},
+                                PassTiming{name: "output", gpuMs: 4},
+                                PassTiming{name: "temporal upscale", queue: .Compute, gpuMs: 4}])
+
+    let measured = FrameMeasure.of(ref profiler)
+    Swag.require(measured.valid and measured.frameIndex == 42 and measured.frameMs == 24 and measured.outputMs == 12)
+
+    profiler.latest.gpuTimed = false
+    let untimed = FrameMeasure.of(ref profiler)
+    Swag.require(not untimed.valid and untimed.outputMs == 0)
+}
+
 // A small margin allows a return to native after a longer confirmation.
 #test
 {

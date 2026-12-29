@@ -2,6 +2,7 @@
 import csv
 import io
 import json
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -127,6 +128,28 @@ class MotionTest(unittest.TestCase):
                 rows = list(csv.DictReader(file))
             self.assertEqual([row["load_frames"] for row in rows], ["12", "9"])
             self.assertEqual((output / "regressions.txt").read_text(), "")
+
+    def test_keep_going_tracks_unavailable_and_failed_paths(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            driver, output = root / "driver", root / "out"
+            driver.touch()
+            views = [motion.View(name, root / f"{name}.glb") for name in ("missing", "timeout", "ready")]
+            for view in views[1:]:
+                view.file.touch()
+            args = ["motion.py", "--driver", str(driver), "--output", str(output), "--motion", "Turn", "--keep-going"]
+            captures = [subprocess.TimeoutExpired([str(driver)], timeout=1), dict(error=1.0)]
+            with patch.object(motion, "views", return_value=views), patch("sys.argv", args), \
+                 patch.object(motion, "capture", side_effect=captures) as capture, redirect_stdout(io.StringIO()):
+                self.assertEqual(motion.main(), 1)
+            self.assertEqual(capture.call_count, 2)
+            with (output / "coverage.csv").open() as file:
+                rows = list(csv.DictReader(file))
+            self.assertEqual([row["status"] for row in rows], ["unavailable", "capture_failed", "complete"])
+            self.assertIn("Missing file", rows[0]["reason"])
+            self.assertIn("timed out", rows[1]["reason"])
+            with (output / "metrics.csv").open() as file:
+                self.assertEqual([row["scene"] for row in csv.DictReader(file)], ["ready"])
 
     def test_moving_edge_and_signed_variation(self):
         def image(path):

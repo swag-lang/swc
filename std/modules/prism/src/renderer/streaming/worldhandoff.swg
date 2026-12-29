@@ -587,8 +587,9 @@ impl WorldHandoff
     // published while the world is stationary. Returns false when both packets
     // are occupied, without retaining the supplied inputs.
     //
-    // After committing a coordinate origin change, supply its `originRevision` with the
-    // world and views expressed in that origin. Zero leaves the revision unspecified.
+    // This carries the origin revision already applied to `source`, or zero when it has none.
+    // After a coordinate origin change, pass the new revision explicitly with the world and
+    // views expressed in that origin.
     //
     // The producer may reuse its view, camera, clock and list storage after this
     // returns. Keep overlay objects and GPU particle systems in their published
@@ -596,10 +597,16 @@ impl WorldHandoff
     // Keep device resources available and their input data stable until the
     // frame is discarded or its issued [[Prism.ViewSubmission]] tickets complete.
     // Include resources named by water and wetness inputs and sampled targets.
-    mtd publishFrame(source: *const RenderWorld, views: [..] const RenderView, tick: u64, originRevision = 0_u64)->bool
-    {
-        return .publishPacket(source, views, tick, originRevision, captureViews: true)
-    }
+    mtd publishFrame(source: *const RenderWorld, views: [..] const RenderView, tick: u64)->bool
+        => .publishFrame(source, views, tick, source.originRevision)
+
+    // Publishes one world and its view inputs at `tick` with an explicit origin revision.
+    //
+    // Express the world and views in the supplied origin. Pass zero to leave the revision
+    // unspecified. The producer thread, return value and input lifetimes follow
+    // [[Prism.WorldHandoff.publishFrame]].
+    mtd publishFrame(source: *const RenderWorld, views: [..] const RenderView, tick: u64, originRevision: u64)->bool
+        => .publishPacket(source, views, tick, originRevision, captureViews: true)
 
     private mtd publishPacket(source: *const RenderWorld, views: [..] const RenderView, tick, originRevision: u64, captureViews: bool)->bool
     {
@@ -715,9 +722,17 @@ impl WorldHandoff
     // The reader must continue calling [[Prism.WorldHandoff.receiveFrame]] on another thread.
     // Keep `source`, `views` and their inputs unchanged until this call returns. After publication,
     // the borrowed objects and device resources follow the lifetime in [[Prism.WorldHandoff.publishFrame]].
-    // `originRevision` follows [[Prism.WorldHandoff.publishFrame]]. The result confirms receipt
-    // by the reader. The reader can render and present the frame later.
-    mtd deliverFrame(source: *const RenderWorld, views: [..] const RenderView, tick: u64, originRevision = 0_u64)->WorldDelivery
+    // The frame carries the origin revision already applied to `source`. The result confirms
+    // receipt by the reader. The reader can render and present the frame later.
+    mtd deliverFrame(source: *const RenderWorld, views: [..] const RenderView, tick: u64)->WorldDelivery
+        => .deliverFrame(source, views, tick, source.originRevision)
+
+    // Publishes a world and its view inputs at `tick` with an explicit origin revision and waits for receipt.
+    //
+    // Express the world and views in the supplied origin. Pass zero to leave the revision
+    // unspecified. The producer and reader threads and the input lifetimes follow
+    // [[Prism.WorldHandoff.deliverFrame]].
+    mtd deliverFrame(source: *const RenderWorld, views: [..] const RenderView, tick: u64, originRevision: u64)->WorldDelivery
         => .deliverPacket(source, views, tick, originRevision, captureViews: true)
 
     private mtd deliverPacket(source: *const RenderWorld, views: [..] const RenderView, tick, originRevision: u64, captureViews: bool)->WorldDelivery

@@ -29,5 +29,25 @@ using Core
     let plain  = TracedReflections.traceStage(true, .Plain)
     Swag.require(panes.text == widest)
     Swag.require(cutout.text != widest and plain.text != widest and cutout.text != plain.text)
+    let factors = TracedReflections.traceStage(true, .Plain, factors: true)
+    Swag.require(factors.text != plain.text)
+    Swag.require(TracedReflections.traceStage(true, .Plain, virtualBaseColor: true, factors: true).text ==
+                 TracedReflections.traceStage(true, .Plain, virtualBaseColor: true).text)
     Swag.require(cutout.text[Utf8.indexOf(cutout.text, "\n") until] == widest[Utf8.indexOf(widest, "\n") until])
+}
+
+// A general ray-query trace stands in for constant materials before falling back to software.
+#test
+{
+    var reflections = TracedReflections{materials: .Plain, materialFactors: true}
+    deref reflections.factorTraces.slot(.Plain, false) = {1}
+    Swag.require(reflections.traceFor(true) == {1})
+    deref reflections.traces.slot(.Plain, true) = {2}
+    Swag.require(reflections.traceFor(true) == {2} and reflections.traceFor(false) == {1})
+    deref reflections.factorTraces.slot(.Plain, true) = {3}
+    Swag.require(reflections.traceFor(true) == {3})
+    reflections.materialFactors = false
+    Swag.require(reflections.traceFor(true) == {2})
+    reflections.virtualBaseColor = true
+    Swag.require(not reflections.traceFor(true).isValid())
 }

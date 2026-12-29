@@ -942,6 +942,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Open decisions of the owner, from `audio`: a release method in the public interfaces `ICodec` and `IPacketCodec` (the readers and writers of `video` need the same), and
   a handle or a shared owner for `Voice` and `Bus`. Eleven files of `audio` wait for them.
 - Files whose code is ready, and that only wait for the checker or for a release:
+  - `core/src/thread/thread.linux.swg` and `core/src/time/timer.{linux,win32}.swg`: the entry of a thread can wait since the checker of this source tree,
+    which the compiler of the last step does not have. They are accepted with `#global #[Swag.StrictSafety]` alone, to add with the next release.
   - `core/src/text/{dtoa,format}.swg`: the released step parses `apart from` without judging it, so that sources which the compiler reaches wait for the next one.
   - `core/src/compress/{gzip,zlib}/codec.swg`: another module that decompresses in a loop is told that its input shows storage of the codec.
   - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view. `serialization/write/xml.swg`: it is lost by a value that
@@ -951,6 +953,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`snappy`, `lz4/frame`, `zstd`, `deflate/parallel`), an entry given to the system that waits or takes a lock (`thread/thread.linux`, `time/timer.*`,
   `system/desktop.cursor.linux`, `system/environment.chooser.linux`), the swap of two owners (`priorityqueue`, `orderedmap`, `algorithms/generic`, `rng`, `slice/treat`,
   `slice/sort`), and a view field beside an owner field of the same object (`serialization/bytesource`, `serialization/read/json.index`).
+- Read again on 2026-12-29, the threads refusals of `core` are of three sorts, and none is a defect of the source. (1) Limit of the checker:
+  `decompressStream` of `compress/deflate/stream.swg` holds its two closures in a local struct whose address goes to its methods, and a closure is not followed
+  into a struct. `compress/zip/payload.swg` only waits for it. (2) Missing notation, for the owner: `Commands.Binding` calls a closure of type `Invoke` and
+  gives it `receive`, and no type of function can say that its closures only run what they receive during the call. (3) Missing annotation: the parallel
+  decoders of `snappy`, `lz4` and `zstd` write at positions that are sums of the sizes before, which needs a splitter, and `deflate/parallel` needs clauses.
+  `system/desktop.cursor.linux` and `system/environment.chooser.linux` need trusted blocks around their foreign calls, a level for their lock and types of
+  functions that say `never locks`.
+- Decided: a source of `core` that the compiler imports can only use a new rule of the checker after a step or a release has it, since the compiler of the
+  last step judges it too.
 - Waiting files of `pixel`: `icc.swg`, `sccimage.swg`, `metafile/{wmf,plus,decoder}`, `poly/clipper`, `text/typeface`,
   `encode/png/animation`, `encode/jpg/{progressive,sequentialsegments}` and `jbig2/huffmantext` meet refusals that the owner of the checker has. `image/decode/tiff/tiff.swg` waits
   for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The tessellator, the painter and the CPU and GPU devices belong to other sessions.
@@ -990,15 +1001,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   signature tells that a function calls through an interface, or no implementation of such a method can do so, directly or not. Nothing in the repository uses
   `never recurses` today: the owner can choose which.
 - Done when: the program above is refused.
-- Related: design.safety.007
-
-### design.safety.018 — A closed enum over a text or an aggregate can still hold zero
-
-- Tags: #safety #language #soundness
-- Problem: an enum over numbers that has no member worth zero takes its first member as default value. An enum whose values are texts or aggregates still
-  holds zero by default, which none of its members can be: a `maybe string` enum without a null member is one.
-- Next: give them the same default, which is a constant of the module data and not a number.
-- Done when: a variable, a field and an array element of such an enum hold its first member.
 - Related: design.safety.007
 
 ### design.safety.019 — Two right programs that the threads checker refuses

@@ -193,15 +193,19 @@ private func requireSheets(trial: *StageTrial)
     }
 }
 
-// Both traversal paths must keep the same light and ray distances through factor-only coverage.
+// Both traversals keep the same light and ray distances through factor-only coverage, including rays
+// that see or reflect the studio environment.
 #test
 {
     compareProbeFactors(false)
     compareProbeFactors(true)
     compareProbeFactors(true, deferred: true)
+    compareProbeFactors(false, studio: true)
+    compareProbeFactors(true, studio: true)
+    compareProbeFactors(true, deferred: true, studio: true)
 }
 
-private func compareProbeFactors(hasTop: bool, deferred = false)
+private func compareProbeFactors(hasTop: bool, deferred = false, studio = false)
 {
     let device = TracedTrial.open(hasTop)
     defer CpuDevice.close(device)
@@ -210,10 +214,15 @@ private func compareProbeFactors(hasTop: bool, deferred = false)
     renderer.settings = cpuRenderSettings()
     renderer.settings.globalIllumination.enabled = true
     renderer.settings.tracedReflections.enabled  = hasTop
-    renderer.settings.environmentIntensity       = 0
+    renderer.settings.environmentIntensity       = studio ? 1 : 0
 
     var scene = screenCube()
     scene.materials.add({baseColor: {0.5, 0.6, 0.9, 0.65}, metallic: 0, alphaMode: .Blend, doubleSided: true})
+    if studio
+    {
+        scene.materials[0].metallic  = 0.6
+        scene.materials[0].roughness = 0.1
+    }
     scene.meshes[0].primitives[0].material = 0
     scene.nodes[0].scale = {2, 0.25, 2}
     expect renderer.upload(ref scene)
@@ -238,9 +247,17 @@ private func compareProbeFactors(hasTop: bool, deferred = false)
     Swag.require(not GlobalIllumination.factorTrace(rays))
     rays.retexture(material, Tex, 0)
     Swag.require(GlobalIllumination.factorTrace(rays))
+    let environment = rays.frame.environment.x
+    let flags       = rays.frame.counts.w
+    Swag.require(environment == (studio ? 1 : 0) and (flags & Shading.FramePanorama) == 0)
     rays.frame.environment.x = 13
+    Swag.require(GlobalIllumination.factorTrace(rays))
+    rays.frame.counts.w |= Shading.FramePanorama
     Swag.require(not GlobalIllumination.factorTrace(rays))
     rays.frame.environment.x = 0
+    Swag.require(GlobalIllumination.factorTrace(rays))
+    rays.frame.environment.x = environment
+    rays.frame.counts.w      = flags
     rays.frame.counts.x = 1
     Swag.require(not GlobalIllumination.factorTrace(rays))
     rays.frame.counts.x = 0

@@ -135,6 +135,7 @@ enum OverlayDeclarationFault
 {
     None
     LateAccess
+    StalePass
     MissingBuffer
     MissingTexture
 }
@@ -144,6 +145,7 @@ struct OverlayDeclarationOrder
     buffer:     BufferHandle
     fault:      OverlayDeclarationFault
     recordings: u32
+    previous:   OverlayPass
 }
 
 impl IRenderOverlay for OverlayDeclarationOrder
@@ -164,7 +166,12 @@ impl IRenderOverlay for OverlayDeclarationOrder
             discard graph.addOutputDraw("later declaration", me)
         }
 
-        graph.use(pass, .fault == .MissingBuffer ? OverlayBuffer{} : input, .StorageRead)
+        graph.use(.fault == .StalePass ? .previous : pass,
+                  .fault == .MissingBuffer ? OverlayBuffer{} : input, .StorageRead)
+        if .fault == .None
+        {
+            .previous = pass
+        }
     }
 
     mtd impl release(_: IDevice) {}
@@ -203,6 +210,13 @@ impl IOverlayRecorder for OverlayDeclarationOrder
     requireError(try renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays),
                  Errors.BadParameterError,
                  message: "render overlay pass 'read overlay input' must declare accesses immediately after adding the pass")
+    Swag.require(device.batches.count == before and overlay.recordings == recorded)
+
+    // A prior frame used the same screen pass slot.
+    overlay.fault = .StalePass
+    requireError(try renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays),
+                 Errors.BadParameterError,
+                 message: "render overlay access uses a pass from another declaration")
     Swag.require(device.batches.count == before and overlay.recordings == recorded)
 
     overlay.fault = .MissingBuffer

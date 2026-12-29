@@ -541,6 +541,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 - Progress: The Vulkan fixture also withholds the resolve once capture is ready. Both
   standalone and G-buffer capture keep rendering through the forward pass with identical
   pixels, no blocking shader compile and no pipeline wait, with CPU or GPU culling.
+- Progress: Interactive frames request contact-shadow pipelines through background adoption.
+  While the first variant is pending they keep the existing image. A ready fast trace remains
+  active while the refined variant cooks. A paused-lane Vulkan replay reproduces the old
+  synchronous creation and verifies both transitions with identical fallback pixels and no
+  blocking stage compile or pipeline wait.
 - Next: Add a host request for a zone or view with explicit ready, safe fallback, pending,
   unsupported and failed outcomes. Allow explicit loading waits. Trace takePrepared, first
   native format creation and lockedVariant during an interactive replay.

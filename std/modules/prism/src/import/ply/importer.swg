@@ -56,6 +56,9 @@ private struct Builder
 
     grid: RangeGrid
 
+    faces: u64              // Faces added.
+    issue: PolygonIssue     // The first of them cut approximately.
+
     // The face being read, kept to reuse the buffers.
     cutter:    PolygonCutter
     corners:   Array!{u32}
@@ -600,6 +603,8 @@ private impl Builder
     // when the face gives one to each.
     mtd addFace(shared: Corner) fail
     {
+        let face = .faces
+        .faces += 1
         let count = .corners.count
         if count < 3
         {
@@ -633,6 +638,7 @@ private impl Builder
             }
 
             .cutter.cut(.outline.toSlice())
+            .issue.add(face, .cutter.fallback)
             triangleCount = .cutter.triangles.count / 3
             if not triangleCount
             {
@@ -937,6 +943,7 @@ private impl Builder
     {
         var scene: #returntype
         var mesh:  Mesh
+        try .issue.report(ref scene, .options, "PLY", "")
         if .missingCount
         {
             .dropMissing()

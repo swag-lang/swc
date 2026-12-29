@@ -77,12 +77,13 @@ internal struct StreamPlacementMove
     offset:     Vector3
 }
 
+private const StreamPlacementBlockSize = 512_u64
+
 private struct StreamPlacementBlock
 {
-    cell:       u64
-    first:      u64
-    changeBase: u64
-    changed:    u32
+    cell:    u64
+    first:   u64
+    changed: [StreamPlacementBlockSize / 64] u64
 }
 
 internal const StreamGridParallelMin = 32_768_u64
@@ -1104,7 +1105,7 @@ internal impl RenderWorld
 
         if cells.count > 1 and count >= StreamGridParallelMin
         {
-            return .moveLargeStreamGrid(cells, count)
+            return .moveLargeStreamGrid(cells)
         }
 
         var changed = false
@@ -1116,72 +1117,92 @@ internal impl RenderWorld
         return changed
     }
 
-    // Cells own disjoint slots. Use one worker range across the grid, then append each block's
-    // changed slots to the journal in cell and placement order.
-    private mtd moveLargeStreamGrid(cells: [..] const StreamPlacementMove, count: u64)->bool
+    // Cells own disjoint slots. Workers mark the changed rows of each block, then the renderer
+    // appends their handles to the journal in cell and placement order.
+    private mtd moveLargeStreamGrid(cells: [..] const StreamPlacementMove)->bool
     {
-        const Block = 512_u64
+        const Block = StreamPlacementBlockSize
         var blocks: Array!{StreamPlacementBlock}
-        var base = 0_u64
         for cell, index in cells
         {
             for block in (cell.handles.count + Block - 1) / Block
             {
-                let first = block * Block
-                blocks.add({cell: index, first, changeBase: base + first})
+                blocks.add({cell: index, first: block * Block})
             }
-
-            base += cell.handles.count
         }
 
-        var changed: Array!{u32}
-        changed.resize(count)
-        let slots = changed.toSlice()
-        let rows  = {world: me, cells, slots, blocks: blocks.toSlice()}
+        let rows  = {world: me, cells, blocks: blocks.toSlice()}
         let input = ref rows
         parallel for |input| index in blocks.count
         {
             let block = ref input.blocks[index]
             let cell  = ref input.cells[block.cell]
-            let end   = Math.min(block.first + Block, cell.handles.count)
-            var moved = 0_u32
-            for row in block.first until end
+            let end   = Math.min(Block, cell.handles.count - block.first)
+            var changed: [Block / 64] u64
+            for row in end
             {
-                let instance = cell.handles[row]
-                if input.world.contains(instance) and input.world.moveIfChanged(instance.slot, cell.placements[row].translated(cell.offset), journal: false)
+                let instance = cell.handles[block.first + row]
+                if input.world.contains(instance) and input.world.moveIfChanged(instance.slot, cell.placements[block.first + row].translated(cell.offset), journal: false)
                 {
-                    input.slots[block.changeBase + moved] = instance.slot
-                    moved += 1
+                    changed[row / 64] |= 1_u64 << (row % 64)
                 }
             }
 
-            block.changed = moved
+            block.changed = changed
         }
 
         if .changeRing.isEmpty()
         {
-            for block in blocks where block.changed
+            for ref block in blocks
             {
-                return true
+                for word in block.changed where word
+                {
+                    return true
+                }
             }
 
             return false
         }
 
-        let mask  = .changeRing.count - 1
-        let first = .changeEnd
+        let ring   = .changeRing.toSlice()
+        let mask   = ring.count - 1
+        let first  = .changeEnd
         var serial = first
-        for block in blocks where block.changed
+        for ref block in blocks
         {
-            let start = serial & mask
-            let tail = Math.min(block.changed, .changeRing.count - start)
-            Memory.copy(ref .changeRing[start], ref slots[block.changeBase], tail * #sizeof(u32))
-            if tail < block.changed
+            let handles = cells[block.cell].handles
+            for word, index in block.changed where word
             {
-                Memory.copy(ref .changeRing[0], ref slots[block.changeBase + tail], (block.changed - tail) * #sizeof(u32))
-            }
+                let base = block.first + index * 64
 
-            serial += block.changed
+                // A full word names 64 consecutive rows. Split the write at the ring end.
+                if word == Swag.U64.Max
+                {
+                    let start = serial & mask
+                    let tail  = Math.min(64, ring.count - start)
+                    for row in tail
+                    {
+                        ring[start + row] = handles[base + row].slot
+                    }
+
+                    for row in 64 - tail
+                    {
+                        ring[row] = handles[base + tail + row].slot
+                    }
+
+                    serial += 64
+                    continue
+                }
+
+                var bits = word
+                while bits
+                {
+                    let row = base + cast(u64, Swag.trailingZeros(bits))
+                    ring[serial & mask] = handles[row].slot
+                    serial += 1
+                    bits   &= bits - 1
+                }
+            }
         }
 
         if serial == first

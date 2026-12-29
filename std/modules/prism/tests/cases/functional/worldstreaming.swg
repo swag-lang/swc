@@ -659,7 +659,8 @@ func checkGridRebaseJournal(cellCount, placementsPerCell: u32)
     let replacement = world.add(0, fixed)
     Swag.require(replacement.slot == removed.slot and replacement.generation != removed.generation)
 
-    let beforeWrap = world.changeRing.count - 11
+    // The first word has missing rows. The next full word crosses the end of the ring.
+    let beforeWrap = world.changeRing.count - 65
     for _ in world.changeEnd until beforeWrap
     {
         world.logChange(replacement.slot)

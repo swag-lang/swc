@@ -391,13 +391,14 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.032 — Expose triangulation fallbacks that can change a surface
 
 - Tags: #test #conformance #robustness #3d
-- Next: Expose the source mesh and face of a fallback from FBX, USD and Blender imports.
-  Compare coverage and per-corner seams for bridged and self-intersecting contours.
-- Evidence: OBJ can report or reject a fallback with `ImportOptions.onPolygonFallback`.
-  An approximate fan can fill the exterior of a concave polygon.
-- Done when: Compare signed area, winding, per-corner seams and coverage against a trusted
-  tessellation for simple polygons. Diagnose ambiguous geometry and allow strict cooks to reject
-  lossy recovery.
+- Next: Diagnose zero-area contours, crossings through a vertex or along collinear edges and
+  wrong-winding bridged holes, and add a Blender fixture with a crossing face. Decide whether
+  `onPolygonFallback`, still OBJ only, gains the mesh and serves every importer (a signature break).
+- Done when: Signed area, winding, per-corner seams and coverage are compared with a trusted
+  tessellation for simple polygons, and every ambiguous contour is diagnosed.
+- Evidence: The cutter diagnoses crossing and folded contours, and `rejectPolygonFallback` rejects
+  them. The cases above still pass silently, and OBJ skips a face whose normal sums to zero before
+  cutting it.
 - Related: std.prism.import.001, std.prism.import.004
 
 ### std.prism.import.033 — Preserve game references when reimporting a scene

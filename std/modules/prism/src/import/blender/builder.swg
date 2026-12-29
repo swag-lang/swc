@@ -684,7 +684,13 @@ impl Builder
         let remaining    = maxVertices - .usedVertices
         var assigned, shapeVertices: Array!{u32}
         let shapeSources = (shapes.targetCount or skin.rig != Swag.U32.Max) ? ref shapeVertices : null
-        var primitive    = try source.build(.document, remaining, .options.maxIndices - .usedIndices, slots.count, ref assigned, shapeSources)
+        var issue: PolygonIssue
+        var primitive = try source.build(.document, remaining, .options.maxIndices - .usedIndices, slots.count, ref assigned, shapeSources, ref issue)
+        if issue.reason != .None
+        {
+            try issue.report(ref .scene, .options, "Blender", try .document.idName(record))
+        }
+
         if primitive.indices.isEmpty()
         {
             skin.rig = Swag.U32.Max

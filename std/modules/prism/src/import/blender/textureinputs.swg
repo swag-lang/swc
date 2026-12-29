@@ -318,7 +318,7 @@ impl MaterialStore
         return cast(u32, scene.textures.count - 1)
     }
 
-    private mtd const isDataImage(address: u64)->bool fail
+    mtd const isDataImage(address: u64)->bool fail
     {
         let record = try .document.record(try .document.requireBlock(address), "Image")
         let field  = .document.schema.find(record.structure, "colorspace_settings")

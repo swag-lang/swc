@@ -50,7 +50,8 @@ impl ShapeKeys
             fail invalidError("Blender mesh shape key has an invalid element size")
         }
 
-        let count  = try document.count(key, "totkey", "totkey")
+        // Two bytes before 2.80.
+        let count  = try document.numberIf(key, "totkey")
         let refKey = try document.pointerIf(key, "refkey")
         var next   = try document.first(key, "block")
         if not count or count > document.blocks.count or not refKey

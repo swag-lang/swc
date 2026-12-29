@@ -52,7 +52,7 @@ impl ShaderGraph
         }
     }
 
-    mtd const surface(tree: Record)->ShaderLink fail
+    mtd const surface(tree: Record, output = "ShaderNodeOutputMaterial")->ShaderLink fail
     {
         var address = try .document.first(tree, "nodes")
         var fallback: ShaderLink
@@ -60,7 +60,7 @@ impl ShaderGraph
         while address
         {
             let node = try .record(address, "bNode")
-            if try .nodeType(node) == "ShaderNodeOutputMaterial"
+            if try .nodeType(node) == output
             {
                 let surface = try .link(try .input(node, "Surface"))
                 if (try .document.numberIf(node, "flag")) & (1 << 6)

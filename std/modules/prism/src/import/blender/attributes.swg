@@ -41,8 +41,9 @@ enum AttributeDomain
 // A named UV map of the mesh. The render map comes first in [[Document.uvSets]].
 struct UvSet
 {
-    name: String
-    data: AttributeData
+    name:    String
+    data:    AttributeData
+    corners: Array!{u64}     // Offset of each corner for a legacy face layer, empty when `data` gives them.
 }
 
 // Normals that the file authors for its corners. `values` is `offset == 0` when there are none.
@@ -425,7 +426,7 @@ impl Document
                     deref preferred = name
                 }
 
-                result.add({name, {values.offset, stride}})
+                result.add({name: name, data: {values.offset, stride}})
             }
         }
     }

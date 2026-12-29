@@ -89,8 +89,8 @@ impl Builder
             if let field = .document.schema.find(record.structure, "unit")
             {
                 let settings = try .document.embedded(record, deref field)
-                let system   = try .document.fieldOffset(settings, try .document.field(settings, "system"), 1)
-                if .document.reader.number(system, 1)
+                // A byte since 2.7, two before.
+                if try .document.numberIf(settings, "system")
                 {
                     let scale = try .document.fieldOffset(settings, try .document.field(settings, "scale_length"), 4)
                     unit = .document.reader.floatAt(scale)
@@ -103,8 +103,13 @@ impl Builder
 
             try .views.sceneAspect(record)
             try .animation.setTime(record)
-            let collection = try .document.pointer(record, try .document.field(record, "master_collection"))
-            if collection
+            try readWorld(.document, record, ref .materialStore, ref .scene)
+            let collection = try .document.pointerIf(record, "master_collection")
+            if not .document.schema.find(record.structure, "master_collection")
+            {
+                try .selectBases(ref placement, record)
+            }
+            else if collection
             {
                 var visible: HashTable!{u64, bool}
                 let hasLayer = try .readViewportObjects(record, savedLayer, ref visible)
@@ -113,7 +118,7 @@ impl Builder
         }
         else
         {
-            for block in .document.blocks where block.code == #run blockCode("OB")
+            for block in .document.blocks where .document.isMainBlock(block) and block.code == #run blockCode("OB")
             {
                 try .selectObject(ref placement, block.address)
             }
@@ -123,6 +128,7 @@ impl Builder
         let up = Quaternion.fromAxisAngle(Vector3.UnitX, -Math.ConstF32.Pi / 2)
         placement.adjustment = Matrix4x4.createTRS({}, up, {unit, unit, unit})
         try .addPlacement(ref placement)
+        try .scaleAreaLights()
 
         if not .pendingSkins.isEmpty()
         {
@@ -143,6 +149,34 @@ impl Builder
            .rigs.isEmpty()
         {
             fail UnsupportedFormatError{"Blender scene contains no supported meshes, cameras, lights or animation"}
+        }
+    }
+
+    // Area lights take the size their objects' world scale gives them, which a light of the
+    // scene keeps in its own dimensions.
+    private mtd scaleAreaLights() fail
+    {
+        if .scene.lights.isEmpty()
+        {
+            return
+        }
+
+        let worlds = .scene.worldTransforms()
+        for ref node, index in .scene.nodes where node.light != NoLight
+        {
+            let kind = .scene.lights[node.light].kind
+            if kind != .Rect and kind != .Disk
+            {
+                continue
+            }
+
+            let world  = ref worlds[index]
+            let width  = Vector3{world.m[0, 0], world.m[0, 1], world.m[0, 2]}.length() / .views.unit
+            let height = Vector3{world.m[1, 0], world.m[1, 1], world.m[1, 2]}.length() / .views.unit
+            if Math.isFinite(width) and Math.isFinite(height)
+            {
+                node.light = try .views.scaledLight(node.light, width, height, ref .scene)
+            }
         }
     }
 
@@ -233,6 +267,35 @@ impl Builder
         }
 
         return true
+    }
+
+    // Before 2.80 a scene lists its objects itself, each on layers of which the scene shows some.
+    private mtd selectBases(placement: *Placement, sceneRecord: Record) fail
+    {
+        let shown   = try .document.numberIf(sceneRecord, "lay", Swag.U32.Max)
+        var address = try .document.first(sceneRecord, "base")
+        var seen: HashTable!{u64, bool}
+        while address
+        {
+            if seen.contains(address)
+            {
+                fail invalidError("Blender scene contains a cycle in its object bases")
+            }
+
+            seen.add(address, true)
+            let base   = try .document.record(try .document.requireBlock(address, sceneRecord.owner), "Base")
+            let object = try .document.pointerIf(base, "object")
+            if object and try .document.numberIf(base, "lay", shown) & shown
+            {
+                try .selectObject(placement, object)
+            }
+
+            address = try .document.pointerIf(base, "next")
+            if seen.count % 256 == 0
+            {
+                try checkImportCancellation("Blender")
+            }
+        }
     }
 
     private mtd selectCollection(placement: *Placement, address, owner: u64, visible: maybe *const HashTable!{u64, bool} = null) fail

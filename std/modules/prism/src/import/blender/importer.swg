@@ -43,10 +43,14 @@ private func decode(bytes: [..] const u8, sourceBytes: u64, baseDirectory: maybe
 {
     var document = Document{reader: {bytes: bytes}}
     try document.read()
+    var notices: Scene
+    var loadedBytes = sourceBytes
+    try document.linkLibraries(baseDirectory, options, ref loadedBytes, ref notices)
     var builder = Builder{document: ref document, options: options, views: {document: ref document},
+                          scene: #move notices,
                           animation: {document: ref document, options: options},
                           materialStore: {document: ref document, directory: baseDirectory,
-                                          externalImages: {options: options, loadedBytes: sourceBytes}}}
+                                          externalImages: {options: options, loadedBytes: loadedBytes}}}
     try builder.build()
     return #move builder.scene
 }

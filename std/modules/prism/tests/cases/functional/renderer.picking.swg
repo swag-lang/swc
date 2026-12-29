@@ -165,27 +165,45 @@ private func waitForViewPick(thread: *const Threading.Thread)
     Swag.require(not first.result.available and first.result.frameRequest == view.frameSerial)
 }
 
-// A caller already blocked on a pick is released as soon as the borrowed device is lost.
+// Device loss retires blocking and asynchronous picks against the frames they selected.
 #test
 {
     var view: View
     view.wake.init()
     view.ready.init()
-    view.serial      = 1
-    view.frameSerial = 1
-    var pick = WaitingPick{view: ref view, frame: 1}
+    view.serial      = 4
+    view.frameSerial = 4
+    let pendingFrame = view.request({}, 20, 12, {})
+    let explicitPick = view.requestPick(4, 5, 1)
+    let implicitPick = view.requestPick(4, 5)
+    var pick = WaitingPick{view: ref view, frame: 2}
     var caller: Threading.Thread
     expect caller.init(ref waitForViewPick, ref pick)
     expect caller.start()
     Threading.waitUntil("the blocking pick is queued", func|ref view|()->bool
     {
         Sync.scopedLock(ref view.mutex)
-        return view.picks.count == 1
+        return view.picks.count == 3
     })
 
     view.failDevice(String.from("device lost"))
     Swag.require(expect caller.waitFor(5_s))
-    Swag.require(not pick.result.available and view.picks.isEmpty())
+    Swag.check(not pick.result.available and pick.result.frameRequest == 2)
+    Swag.check(view.status().completedFrame == pendingFrame)
+
+    // A copy already in flight cannot replace the terminal reply with a hit.
+    view.publishPick(explicitPick, {frameRequest: 1, width: 20, height: 12, available: true, inBounds: true, hit: true, originRevision: 41})
+    var result: ViewPick
+    Swag.check(view.takePick(explicitPick, ref result) and result.frameRequest == 1 and not result.available and not result.originRevision)
+    Swag.check(not view.takePick(explicitPick, ref result))
+
+    view.setScene(Scene{})
+    Swag.check(view.takePick(implicitPick, ref result) and result.frameRequest == 4 and not result.available)
+    let laterPick = view.requestPick(4, 5, 3)
+    Swag.check(view.takePick(laterPick, ref result) and result.frameRequest == 3 and not result.available)
+    let latestPick = view.requestPick(4, 5)
+    Swag.check(view.takePick(latestPick, ref result) and result.frameRequest == pendingFrame and not result.available)
+    Swag.check(view.picks.isEmpty())
 }
 
 // A cached snapshot, a late frame, and a queued pick can all outlive a scene replacement.

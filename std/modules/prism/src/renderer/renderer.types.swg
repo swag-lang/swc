@@ -438,7 +438,7 @@ internal struct FrameSlot
     features:    DeviceFeatures
     bounds:      Bounds
     culled:      Array!{DrawItem}         // The camera draws culling keeps, until the frame's preparation takes them.
-    completed:   maybe func||(string)     // Told once the frame is submitted, with why it failed.
+    completed:   maybe func||(maybe any)  // Receives the typed frame error, or null on success.
     pending:     bool                     // Whether the graph started and was not joined since.
     streamingIdle: Swag.AtomicFlag        // Raised at a frame boundary where no streaming work owns the bindings.
     meshBudgetSample: u64                // Budget when the frame began drawing.

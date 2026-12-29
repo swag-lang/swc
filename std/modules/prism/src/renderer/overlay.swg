@@ -122,11 +122,20 @@ enum OverlayBufferUsage
     UniformRead          // Read as constants.
 }
 
+private enum OverlayAccessFault
+{
+    None
+    PassOrder
+    UndeclaredBuffer
+    UndeclaredTexture
+}
+
 // The part of a frame's render graph where overlays declare their passes.
 //
 // The graph lives for one call to [[Prism.IRenderOverlay.declare]] of each overlay. Accesses of a
-// pass are declared right after the pass, before the next pass of any stage. Declaring an
-// access out of order fails the frame before it records the overlay's commands.
+// pass are declared right after the pass, before the next pass of any stage. Accesses must
+// name a buffer or texture declared in this graph. An invalid access fails the frame before
+// it records the overlay's commands.
 #[Swag.NoCopy]
 struct OverlayGraph
 {
@@ -137,12 +146,13 @@ struct OverlayGraph
     screen:           *OverlayLatePasses     // Draws into the display, after the output pass.
     lastPass:         OverlayPass
     invalidAccess:    OverlayPass
-    hasInvalidAccess: bool
+    accessFault:      OverlayAccessFault
 }
 
 impl OverlayGraph
 {
     // Declares the caller's `buffer`, which enters and leaves the frame readable by every stage.
+    //
     // Repeated declarations of the same handle refer to one shared resource in the graph.
     mtd importBuffer(name: string, buffer: BufferHandle)->OverlayBuffer
         where ends any RenderGraph.resources
@@ -264,8 +274,9 @@ impl OverlayGraph
         .useResource(pass, buffer.id, graphUsage)
     }
 
-    // Declares that `pass`, the last pass declared, samples `texture`. Bind the caller's
-    // sampled descriptor when recording the pass.
+    // Declares that `pass`, the last pass declared, samples `texture`.
+    //
+    // Bind the caller's sampled descriptor when recording the pass.
     mtd sample(pass: OverlayPass, texture: OverlayTexture)
     {
         .useResource(pass, texture.id, .Sampled)
@@ -284,12 +295,15 @@ impl OverlayGraph
            pass.output != .lastPass.output or
            pass.screen != .lastPass.screen
         {
-            if not .hasInvalidAccess
-            {
-                .invalidAccess    = pass
-                .hasInvalidAccess = true
-            }
+            .rejectAccess(pass, .PassOrder)
+            return
+        }
 
+        let kind = usage == .Sampled ? GraphResourceKind.Texture : GraphResourceKind.Buffer
+        if not resource.isValid() or resource.id > .graph.resources.count or
+           .graph.resources[resource.id - 1].kind != kind
+        {
+            .rejectAccess(pass, kind == .Texture ? OverlayAccessFault.UndeclaredTexture : .UndeclaredBuffer)
             return
         }
 
@@ -309,9 +323,18 @@ impl OverlayGraph
         }
     }
 
+    private mtd rejectAccess(pass: OverlayPass, fault: OverlayAccessFault)
+    {
+        if .accessFault == .None
+        {
+            .invalidAccess = pass
+            .accessFault   = fault
+        }
+    }
+
     internal mtd const validate() fail
     {
-        if .hasInvalidAccess
+        if .accessFault != .None
         {
             let pass = .invalidAccess
             var name = "<undeclared>"
@@ -328,7 +351,10 @@ impl OverlayGraph
                 name = .graph.passes[pass.id.id - 1].name
             }
 
-            fail Errors.BadParameterError{Errors.mkString(Format.toString("render overlay pass '%' must declare accesses immediately after adding the pass", name))}
+            const Messages = ["", "must declare accesses immediately after adding the pass",
+                              "uses an undeclared buffer", "uses an undeclared texture"]
+            let message = Format.toString("render overlay pass '%' %", name, Messages[cast(u32, .accessFault)])
+            fail Errors.BadParameterError{Errors.mkString(message)}
         }
     }
 }

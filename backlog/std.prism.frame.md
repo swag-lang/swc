@@ -753,6 +753,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   local double-precision reference and repeat 1000 round trips.
 - Evidence: StreamCell.offset subtracts integer coordinates first. Absolute f32 input at 1000 km
   already loses a 1 cm movement before conversion.
+- Evidence: A CPU fixture moves a placement and its host camera together across
+  adjacent 128 m cells, from positions near zero through both signs of 1, 100 and
+  1,000 km and at the signed grid limits. It repeats 1,000 round trips per position,
+  preserving the instance handle and restoring the original transform exactly.
+  Relative to a double-precision perspective reference, the maximum axis errors
+  at 1 m were 0.00128 pixels in HD and 0.00255 in UHD. At 10 m they were
+  0.000060 and 0.000119 pixels.
 - Done when: Report projected error at 1 m and 10 m depth in HD and UHD, testing 0.1 pixel as a
   provisional near-field target. Verify negative floor division, IDs, contacts, motion and zero
   false culling rejects. Derive a shift threshold with hysteresis per camera family.

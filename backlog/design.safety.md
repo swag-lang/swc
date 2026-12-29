@@ -137,6 +137,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   errors that say that a field still shows ended storage, mostly fields such as `.cursor.native`, `.wnd.itf`, `.wnd.id` and `.renderer`. A rule
   that a handle or an interface of an object never shows what the object owns, proven at each store and assumed at the entry of a function, is a
   decision of the language.
+  The owner decided this rule on 2026-12-29. Only interfaces are concerned, since a pointer, a handle or a slice field is already taken so, and
+  reading through it is checked where it is read. Taking an interface so, without a proof at each store, is wrong: a caller does not catch two
+  functions that give a painter an object that shows its list, and then a function that ends the list and calls through the interface
+  (`tests/strict/memory/memory.interface_after_end.swg`). With every source strict it removes 51 of 10,908 errors of `gui`. Not done. Next: what a
+  store into an interface has to prove, which no clause says today.
 - Decided: a part of a larger object is not released, nor given to an owner, also through an interface (`memory.released_part.swg`). An object that a
   `maybe IText` marked `Swag.Owns` receives new from `Memory.new` is still refused, as before: this right program needs a trusted block.
 - Evidence: a typed object made from the bytes of an owner ends with these bytes (`memory.made_of_bytes.swg`). No right place of `std` and `apps` is

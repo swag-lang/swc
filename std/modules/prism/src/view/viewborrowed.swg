@@ -361,7 +361,7 @@ internal impl BorrowedView
                 slot.shaderRead = false
             }
 
-            try renderViewRequest(ref .renderer, ref .worlds, mirrored, view, slot.target, request, .scene.waterSurfaces.toSlice(), .drawn.toSlice(), ref frame.picking, null, ref work, .backend, ref .output)
+            try renderViewRequest(ref .renderer, ref .worlds, mirrored, view, slot.target, .scene.waterSurfaces.toSlice(), .drawn.toSlice(), frame, null, ref work, .backend, ref .output)
             .sceneNeedsUpload = false
             if work.shown
             {
@@ -369,7 +369,7 @@ internal impl BorrowedView
             }
 
             frame.worldHandoffs = .worlds.received
-            let originRevision = .worlds.slots[.worlds.slot].world.originRevision
+            let originRevision = frame.request.originRevision
             let ready = try transition(gpu, slot.target, .ColorTarget, .ShaderRead)
             slot.shaderRead = true
             .lastWrite      = ready.value

@@ -617,7 +617,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   the accepted submission.
 - Progress: `BorrowedViewFrame` also carries the origin revision of its rendered world.
   The host fixture publishes a newer revision before taking the previous frame, then matches
-  both frames to their own pick results.
+  both frames to their own pick results. `ViewStatus` carries the origin revision of its
+  completed serial, and `View.takeFrame` can return the revision and serial of the same image.
+  The owned fixture publishes a revision-only change and checks the replacement image and
+  the earlier pick against their respective revisions.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

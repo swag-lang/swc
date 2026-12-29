@@ -42,7 +42,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     Swag.require(expect view.drawBorrowedRequest(), view.frameFailure())
     let submitted = device.graphicsTicket()
     let completed = view.status()
-    Swag.require(completed.completedFrame == wanted and completed.failure.isEmpty())
+    Swag.require(completed.completedFrame == wanted and completed.failure.isEmpty() and not completed.completedOriginRevision)
     Swag.require(completed.completedTiming.requestedAt >= postedAt and
                  completed.completedTiming.publishedAt >= completed.completedTiming.requestedAt)
     Swag.require(completed.resolution.outputWidth == 32 and completed.resolution.outputHeight == 24)
@@ -298,17 +298,23 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
     var scene = screenCube()
     var camera: OrbitCamera
     camera.fit(scene.bounds())
+    var world: RenderWorld
+    world.extract(ref scene)
+    world.originRevision = 41
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref world))
     let view = expect View.open(shaderFallbacks: false)
     defer View.close(view)
     view.setRenderSettings(cpuRenderSettings())
     view.setScene(#move scene)
+    view.attachWorld(ref handoff)
     let shown = view.request(camera, 32, 24, {0, 0, 0, 1})
     Threading.waitUntil("the owned view publishes its frame", func|view, shown|()->bool
     {
         return view.status().completedFrame == shown
     })
 
-    Swag.require(view.frameFailure().isEmpty())
+    Swag.require(view.frameFailure().isEmpty() and view.status().completedOriginRevision == 41)
     var expired: [12] u64
     for ref serial in expired
     {
@@ -333,14 +339,18 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
         return view.takePick(retained, ref hit)
     })
 
-    Swag.require(hit.available and hit.hit and hit.frameRequest == shown)
+    Swag.require(hit.available and hit.hit and hit.frameRequest == shown and hit.originRevision == 41)
     Swag.require(view.status().completedFrame == shown and not view.status().replacedUnreadFrames)
 
+    world.originRevision = 42
+    Swag.require(handoff.publish(ref world))
     let next = view.request(camera, 32, 24, {0, 0, 0, 1})
     Threading.waitUntil("the owned view replaces the unread image", func|view, next|()->bool
                         => view.status().completedFrame == next)
     let status = view.status()
     Swag.require(status.failure.isEmpty() and status.replacedUnreadFrames == 1 and status.lastReplacedUnreadFrame == shown)
-    var taken: u64
-    Swag.require(view.takeFrame(ref taken).width == 32 and taken == next)
+    Swag.require(status.completedFrame == next and status.completedOriginRevision == 42)
+    var taken, origin: u64
+    Swag.require(view.takeFrame(ref taken, ref origin).width == 32 and taken == next and origin == 42)
+    Swag.require(view.takeFrame(ref taken, ref origin).pixels.isEmpty() and not taken and not origin)
 }

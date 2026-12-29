@@ -182,37 +182,37 @@ func defaultOf(body: *Body, type: TypeId)->u32
     return result
 }
 
-// Gives the default value of an enumeration that has no member worth zero, which is its first one. Such an enumeration holds only
-// the values of its members, so zero is not one. Flags and open enumerations can have any number, and zero is one of theirs.
-func firstDefault(body: *Body, type: TypeId, bits: *u64)->bool
+// Returns the default value of an enumeration that has no member worth zero, which is its first one, or `Nothing` when zero is its
+// default. Such an enumeration holds only the values of its members, so zero is not one. Flags and open enumerations can hold other
+// values, and zero is one of theirs.
+func firstDefault(body: *Body, type: TypeId)->Operand
 {
     let program = body.program
     if body.typeOf(type).kind != .Enum
     {
-        return false
+        return Operand.nothing()
     }
 
     completeType(program, type)
     let layout = program.types.enumOf(type)
-    let base   = program.types.kindOf(layout.underlying)
-    if layout.isFlags or
-       layout.isOpen or
-       layout.memberCount == 0 or
-       not TypeTable.isNumeric(program.types.storageKind(layout.underlying)) and base != .Rune
+    if layout.isFlags or layout.isOpen or layout.memberCount == 0
     {
-        return false
+        return Operand.nothing()
     }
 
+    let isAggregate = body.isAggregate(type)
+    let size        = program.types.sizeOf(type)
     for i in layout.firstMember until layout.firstMember + layout.memberCount
     {
-        if program.types.members[i].bits == 0
+        // A text in the data has an address, also when it is empty. An aggregate is read byte by byte.
+        let member = ref program.types.members[i]
+        if member.isData ? isAggregate and program.isZeroData(member.bits, size) : member.bits == 0
         {
-            return false
+            return Operand.nothing()
         }
     }
 
-    deref bits = program.types.members[layout.firstMember].bits
-    return true
+    return memberValue(type, ref program.types.members[layout.firstMember])
 }
 
 // Writes the default value of a type in zeroed module data.
@@ -227,10 +227,10 @@ func writeDefault(body: *Body, type: TypeId, offset: u64, token: TokenId)
         return
     }
 
-    var bits: u64
-    if firstDefault(body, type, ref bits)
+    let first = firstDefault(body, type)
+    if first.kind != .Nothing
     {
-        program.writeData(offset, record.size, bits)
+        body.storeData(offset, first)
         return
     }
 

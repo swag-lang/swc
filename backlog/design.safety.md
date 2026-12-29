@@ -992,15 +992,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: the program above is refused.
 - Related: design.safety.007
 
-### design.safety.018 — A closed enum over a text or an aggregate can still hold zero
-
-- Tags: #safety #language #soundness
-- Problem: an enum over numbers that has no member worth zero takes its first member as default value. An enum whose values are texts or aggregates still
-  holds zero by default, which none of its members can be: a `maybe string` enum without a null member is one.
-- Next: give them the same default, which is a constant of the module data and not a number.
-- Done when: a variable, a field and an array element of such an enum hold its first member.
-- Related: design.safety.007
-
 ### design.safety.019 — Two right programs that the threads checker refuses
 
 - Tags: #safety #threads #false-refusal

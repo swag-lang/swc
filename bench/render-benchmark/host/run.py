@@ -14,11 +14,14 @@ MODES = ('standalone', 'shared-1', 'shared-2', 'shared-auto', 'shared-background
 TIMINGS = ('animation delay', 'physics delay', 'simulation', 'render tail', 'whole tick')
 HANDOFF_MODES = ('Keep mirror', 'Replace mirror')
 HANDOFF_TIMINGS = ('Receipt', 'Render submission', 'Presentation')
+FAMILY_MODES = ('Independent', 'Producer chain', 'Shared overlay')
+FAMILY_SHAPES = tuple((size, count, mode) for size in range(2) for count in (1, 2, 4, 8)
+                      for mode in range(1 if count == 1 else len(FAMILY_MODES)))
 
 
 def build(compiler, output, scenario):
     module = REPO / 'std/modules/prism'
-    if scenario == 'handoff':
+    if scenario in ('handoff', 'family'):
         command = [str(compiler), 'build', '--artifact-kind', 'test']
     else:
         command = [str(compiler), 'test', '--engine', 'native', '--artifact-kind', 'executable']
@@ -95,17 +98,76 @@ def handoff_samples(log):
     return frequency, by_mode
 
 
+def family_samples(log):
+    groups = {shape: {} for shape in FAMILY_SHAPES}
+    frequency = 0
+    workers = 0
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if line.startswith('family clock '):
+            _, _, clock, _, count = line.split()
+            frequency, workers = int(clock), int(count)
+        elif line.startswith('family '):
+            count, size, mode, tick, elapsed, overlap, cull_wait, submit_gap, lists, heap, indexed = line.split()[1:]
+            shape = int(size), int(count), int(mode)
+            group = groups[shape]
+            sample = int(tick)
+            if sample in group or not 0 <= int(overlap) < int(count):
+                raise ValueError(f'{log}: invalid view family sample at tick {tick}')
+            group[sample] = (int(elapsed), int(overlap), float(cull_wait), float(submit_gap),
+                             int(lists), int(heap), int(indexed))
+
+    expected = set(range(100))
+    if frequency <= 0 or any(samples.keys() != expected for samples in groups.values()):
+        raise ValueError(f'{log}: missing clock frequency or view family samples')
+    for (size, count, mode), samples in groups.items():
+        independent = groups[size, count, 0]
+        if any(sample[6] != independent[tick][6] for tick, sample in samples.items()):
+            raise ValueError(f'{log}: {FAMILY_MODES[mode]} changed indexed work for {count} views')
+    return frequency, groups, workers
+
+
+def duration_summary(runs, percentiles):
+    ordered = [sorted(run) for run in runs]
+    values = [median([median(run) if percentile == 0.5 else run[math.ceil(percentile * len(run)) - 1]
+                      for run in ordered]) for percentile in percentiles]
+    return ' / '.join(f'{value:.1f}' for value in values)
+
+
+def report_family(replays):
+    counts = {workers for _, _, workers in replays}
+    if len(counts) != 1:
+        raise ValueError('worker count changed across replay rounds')
+    print(f'{counts.pop()} runtime workers, {len(replays)} rounds. Median of run p50 / p95 / p99 in microseconds.')
+    print('| Layout | Viewport | Views | Mode | Batch | Cull to entry | Submit to next entry | Early culls | Lists | Peak heap KiB |')
+    print('| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |')
+    for shape in FAMILY_SHAPES:
+        size, count, mode = shape
+        layout = 'Fixed per view' if size else 'Fixed total'
+        height = 128 if size else 128 // count
+        runs = [list(groups[shape].values()) for _, groups, _ in replays]
+        totals = [[row[0] * 1_000_000 / frequency for row in groups[shape].values()]
+                  for frequency, groups, _ in replays]
+        batch = duration_summary(totals, (0.5, 0.95, 0.99))
+        waits, gaps, early = '—', '—', '—'
+        if count > 1:
+            waits = duration_summary([[row[2] for row in run] for run in runs], (0.5, 0.95, 0.99))
+            gaps = duration_summary([[row[3] for row in run] for run in runs], (0.5, 0.95, 0.99))
+            samples = sum(len(run) for run in runs)
+            early = f'{100 * sum(row[1] for run in runs for row in run) / (samples * (count - 1)):.1f}%'
+        lists = median([median([row[4] for row in run]) for run in runs])
+        heap = max(row[5] for run in runs for row in run) // 1024
+        print(f'| {layout} | 128 × {height} | {count} | {FAMILY_MODES[mode]} | {batch} | {waits} | {gaps} | {early} | {lists:g} | {heap} |')
+
+
 def report(replays, modes=MODES, metrics=TIMINGS):
     print('| Mode | ' + ' | '.join(metrics) + ' |')
     print('| ' + ' | '.join(['---'] + ['---:'] * len(metrics)) + ' |')
     for mode, label in enumerate(modes):
         columns = []
         for metric in range(len(metrics)):
-            timings = [sorted(row[metric] * 1_000_000 / frequency for row in replay[mode].values())
+            timings = [[row[metric] * 1_000_000 / frequency for row in replay[mode].values()]
                        for frequency, replay in replays]
-            p50 = median([median(values) for values in timings])
-            p99 = median([values[math.ceil(0.99 * len(values)) - 1] for values in timings])
-            columns.append(f'{p50:.1f} / {p99:.1f}')
+            columns.append(duration_summary(timings, (0.5, 0.99)))
         print(f'| {label} | ' + ' | '.join(columns) + ' |')
 
 
@@ -113,7 +175,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff'), default='scheduling')
+    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
     parser.add_argument('--trace-views', action='store_true', help='record view stages in scheduling replay logs')
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')
@@ -141,6 +203,8 @@ def main():
         run_replay(artifact, log, args.workers, reverse=round_index % 2, trace_views=args.trace_views)
         if args.scenario == 'handoff':
             replays.append(handoff_samples(log))
+        elif args.scenario == 'family':
+            replays.append(family_samples(log))
         else:
             replay, workers = samples(log)
             replays.append(replay)
@@ -149,6 +213,10 @@ def main():
     if args.scenario == 'handoff':
         print(f'{len(replays)} rounds. Median of run p50 / p99 in microseconds.')
         report(replays, HANDOFF_MODES, HANDOFF_TIMINGS)
+        return
+
+    if args.scenario == 'family':
+        report_family(replays)
         return
 
     if len(counts) != 1:

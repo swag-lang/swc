@@ -9,9 +9,6 @@ private const NoTarget   = 8_u32      // Every sector is as likely.
 private const RowLanes   = 32_u32     // Of each of the three packets.
 private const FirstCount = 8_u32      // Rays of a receiver in a packet.
 
-// The cells keep the light of several frames.
-private const GatherParts = SurfaceParts.Transmission | SurfaceParts.SharedEmission
-
 // A ray of a receiver, with the light that it brings.
 private struct GatherRay
 {
@@ -59,12 +56,15 @@ private func fresnelOf(f0: F32x3, cosine: f32)->F32x3 => f0 + (1 - f0) * grazing
 
 impl Gatherer
 {
+    private const FactorOnly = (Mode & .CoverageFactors) != .None
+    private const GatherParts = SurfaceParts.Transmission | .SharedEmission | (FactorOnly ? .MaterialFactors : .None)
+
     private func of(push: *const GatherPush)->Gatherer!{Mode}
     {
         let scene    = push.traceScene()
         let field    = push.field()
-        let isLit    = scene.hasLitEmitters()
-        let isSparse = (scene.frame().counts.w & FrameSparseEmitters) != 0 and not isLit
+        let isLit    = not FactorOnly and scene.hasLitEmitters()
+        let isSparse = not FactorOnly and (scene.frame().counts.w & FrameSparseEmitters) != 0 and not isLit
         return {tracer: {scene: scene}, push: push, field: field, intensity: field.constants().params.z, hasEmitters: isLit or isSparse, isSparse: isSparse}
     }
 

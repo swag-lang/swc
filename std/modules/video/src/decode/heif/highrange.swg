@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: PQ and HLG pictures of HEIF and AVIF items.
 //! Supported: HEVC and AV1 samples of 8 to 12 bits, single or in a grid, and the pictures of the other codecs.
 //! Role: Finds the transfer function of an item and converts its samples to linear light.
@@ -58,6 +59,7 @@ impl Container
 {
     // Reads the color signal of a resolved image from its properties, or from its first coded picture.
     mtd const colorSignal(image: *const ResolvedImage)->ColorSignal fail
+        where waits
     {
         let layout = image.outputLayout()
         if layout.hasColor
@@ -157,9 +159,9 @@ impl DeepPlanes
         let top    = cast(s32, frame.cropTop * frame.subHeightC) + sourceTop
         for row in height
         {
-            Memory.copy(.luma.storage() + cast(u64, y + row) * cast(u64, .width) + cast(u64, x),
-                        frame.lumaAtMutable(left, top + row),
-                        cast(u64, width) * #sizeof(u16))
+            let target = cast(u64, y + row) * cast(u64, .width) + cast(u64, x)
+            let source = cast(u64, top + row + cast(s32, Hevc.FramePadding)) * frame.strideLuma + cast(u64, left + cast(s32, Hevc.FramePadding))
+            Slice.copy(.luma.toSlice()[target until target + cast(u64, width)], frame.luma.toSlice()[source until source + cast(u64, width)])
         }
 
         if not .chromaWidth
@@ -167,12 +169,14 @@ impl DeepPlanes
             return
         }
 
-        let columns = cast(u64, (width + .subWidthC - 1) / .subWidthC) * #sizeof(u16)
+        let columns = cast(u64, (width + .subWidthC - 1) / .subWidthC)
         for row in (height + .subHeightC - 1) / .subHeightC
         {
             let target = cast(u64, y / .subHeightC + row) * cast(u64, .chromaWidth) + cast(u64, x / .subWidthC)
-            Memory.copy(.chromaB.storage() + target, frame.chromaAtMutable(0, left / .subWidthC, top / .subHeightC + row), columns)
-            Memory.copy(.chromaR.storage() + target, frame.chromaAtMutable(1, left / .subWidthC, top / .subHeightC + row), columns)
+            let source = cast(u64, top / .subHeightC + row + cast(s32, Hevc.FramePadding)) * frame.strideChroma +
+                         cast(u64, left / .subWidthC + cast(s32, Hevc.FramePadding))
+            Slice.copy(.chromaB.toSlice()[target until target + columns], frame.chromaB.toSlice()[source until source + columns])
+            Slice.copy(.chromaR.toSlice()[target until target + columns], frame.chromaR.toSlice()[source until source + columns])
         }
     }
 
@@ -197,6 +201,8 @@ impl DeepPlanes
 
     // Converts the planes to linear light in `image`, whose format holds one or three colors.
     mtd const convert(image: *Image, format: PixelFormat, color: *const HdrColor, matrix: YuvMatrix, identity, studioRange: bool)
+        where ends image
+        where lends image
     {
         deref image = Image.create(.width, .height, format)
         image.setColorEncoding(.Linear)
@@ -223,7 +229,7 @@ impl DeepPlanes
         let first   = samples[until width]
         let second  = samples[width until 2 * width]
         let third   = samples[2 * width to]
-        let source  = .luma.storage() + cast(u64, y) * width
+        let source  = .luma.toSlice()[cast(u64, y) * width until]
         for x in width
         {
             first[x] = (cast(f32, source[x]) - black) * lumaScale

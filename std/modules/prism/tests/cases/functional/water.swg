@@ -588,6 +588,7 @@ func waterWetnessFrames()->[4] Pixel.Image
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     checkWaterOpticalPaths(device)
+    checkWaterPerspectiveExtinction(device)
 }
 
 #test

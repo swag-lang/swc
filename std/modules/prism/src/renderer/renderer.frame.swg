@@ -577,7 +577,7 @@ internal impl Renderer
 
         let hosted = .viewBatch.owner.isValid()
         let serial = hosted ? .acceptedViewSerial : 0
-        .frameProfiler.endFrame(.device, .graph.submissions(), serial, simulationTick, frameRequest)
+        .frameProfiler.endFrame(.device, .graph.submissions(), serial, simulationTick, frameRequest, world.originRevision)
         .previousPoseUpload = poseUpload
         if keepsTemporal
         {

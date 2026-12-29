@@ -25,6 +25,7 @@ struct MeshCluster
     demandIndex:    u32     // Position in this batch's demand.
     captureSerial:  u32     // Capture that counted this page's resources.
     captureIndex:   u32     // Position in the capture's entries.
+    uploadReady:    bool    // The resource stores the final 16-bit-index page in one raw chunk.
     request:        Streaming.Request
     place:          ClusterPagePlace     // Where its geometry lies in the page pool, while resident.
 }
@@ -39,7 +40,15 @@ impl MeshCluster
     mtd const readPriority()->f32 => MeshStreaming.CoarsePriority + Math.log2(Math.max(.priority, 1))
 
     // Returns the bytes its page takes in the pool: those it holds there, or at most those it will.
-    mtd const poolBytes()->u64 => .resident or .uploadSequence ? .place.bytes : .bytes + ClusterPage.widenedBytes(.indexCount)
+    mtd const poolBytes()->u64
+    {
+        if .resident or .uploadSequence
+        {
+            return .place.bytes
+        }
+
+        return .bytes + (.uploadReady ? 0 : ClusterPage.widenedBytes(.indexCount))
+    }
 }
 
 // A group of the hierarchy: the clusters it merged are its children.
@@ -248,7 +257,8 @@ impl MeshClusterDag
                cluster.group != same.group or
                cluster.indexCount != same.indexCount or
                cluster.resource != same.resource or
-               cluster.bytes != same.bytes
+               cluster.bytes != same.bytes or
+               cluster.uploadReady != same.uploadReady
             {
                 return false
             }
@@ -488,7 +498,7 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
     let groupBytes   = cast(u64, head.groups) * #sizeof(CookedClusterGroup)
     let clusterBytes = cast(u64, head.clusters) * #sizeof(CookedCluster)
     if head.version != MeshPageCook.LayoutVersion or
-       head.reserved != 0 or
+       head.flags & ~MeshPageCook.UploadReadyPages != 0 or
        head.groups == 0 or
        head.clusters == 0 or
        descriptor.count != #sizeof(CookedClusterHead) + groupBytes + clusterBytes
@@ -496,6 +506,7 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
         return {}
     }
 
+    let uploadReady = (head.flags & MeshPageCook.UploadReadyPages) != 0
     let groups   = Swag.makeSlice(cast([*] const CookedClusterGroup, descriptor.buffer + #sizeof(CookedClusterHead)), head.groups)
     let clusters = Swag.makeSlice(cast([*] const CookedCluster, descriptor.buffer + #sizeof(CookedClusterHead) + groupBytes), head.clusters)
 
@@ -547,6 +558,15 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
                 return {}
             }
 
+            if uploadReady
+            {
+                let chunks = pack.resourceChunks(resource)
+                if chunks.count != 1 or pack.chunk(chunks.first).codec != .None or cluster.bytes % 4
+                {
+                    return {}
+                }
+            }
+
             // What the cluster stands for lies within its parent, and is not coarser than it.
             var center = cluster.bounds.center()
             var radius = cluster.bounds.radius()
@@ -578,10 +598,12 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
                 return {}
             }
 
-            result.clusters.add({bounds: cluster.bounds, cone: cluster.cone, source: cluster.source, group: cast(u32, number), indexCount: cluster.indexCount, resource: resource, bytes: cluster.bytes})
+            let page = MeshCluster{bounds: cluster.bounds, cone: cluster.cone, source: cluster.source, group: cast(u32, number),
+                                   indexCount: cluster.indexCount, resource: resource, bytes: cluster.bytes, uploadReady: uploadReady}
+            result.clusters.add(page)
             group.bounds.add(cluster.bounds)
             group.bytes     += cluster.bytes
-            group.poolBytes += cluster.bytes + ClusterPage.widenedBytes(cluster.indexCount)
+            group.poolBytes += page.poolBytes()
         }
 
         result.groups.add(group)
@@ -1289,7 +1311,8 @@ private impl Renderer
         let primitive   = .primitives[mesh.primitive]
         let extraSets   = (page.layout >> ClusterPage.ExtraSetShift) & 3
         let extraStride = ClusterPage.extraFloats(page.layout) * cast(u32, #sizeof(f32))
-        let valid       = (page.counts >> 16) * 3 == cluster.indexCount and
+        let valid       = (not cluster.uploadReady or (page.layout & ClusterPage.WideIndices) != 0) and
+                          (page.counts >> 16) * 3 == cluster.indexCount and
                           extraSets == ShaderKey{primitive.key}.extraTexCoords() and
                           extraStride == primitive.extraStride and
                           ((page.layout & ClusterPage.Colors) != 0) == ((primitive.key & ShaderKey.VertexColorBit) != 0) and

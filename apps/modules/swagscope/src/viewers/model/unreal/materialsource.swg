@@ -1778,6 +1778,17 @@ private func readOperand(package: *const Package, bytes: [..] const u8, defaultV
 private func readFunctionSignal(package: *const Package, functionRef: s32, bytes: [..] const u8, output: u32, parameters: *MaterialParameters, depth: u32, steps: *u32)->SurfaceValue fail
 {
     let path = package.importPath(functionRef)
+    if path == "/Interchange/Functions/MF_PhongToMetalRoughness" and output == 0 and bytes.count
+    {
+        // Base color can retain the connected diffuse input when the Interchange function is missing.
+        // The Phong conversion still has to evaluate the other inputs for a faithful result.
+        var inputs: [1] [..] const u8 = [[]]
+        try readFunctionInputs(package, bytes, inputs, ["DiffuseColor"])
+        var diffuse = try readSignal(package, inputs[0], parameters, depth, steps)
+        diffuse.approximate = true
+        return #move diffuse
+    }
+
     if not Utf8.startsWith(path, "/Engine/Functions/") or not bytes.count
     {
         return {}
@@ -1852,18 +1863,38 @@ private func readFunctionSignal(package: *const Package, functionRef: s32, bytes
     return #move base
 }
 
-private func readFunctionInputs(package: *const Package, bytes: [..] const u8, inputs: [..] [..] const u8) fail
+private func readFunctionInputs(package: *const Package, bytes: [..] const u8, inputs: [..] [..] const u8,
+                                names: [..] const string = []) fail
 {
     var reader = Archive{bytes: bytes}
     let count  = try package.beginStructArray(ref reader, 64)
     for i in count
     {
-        var property = Property{}
+        var property: Property
         while try package.readProperty(ref reader, ref property)
         {
-            if i < inputs.count and package.name(property.nameIndex) == "Input"
+            if package.name(property.nameIndex) != "Input"
             {
-                inputs[i] = property.data
+                continue
+            }
+
+            if not names.count
+            {
+                if i < inputs.count
+                {
+                    inputs[i] = property.data
+                }
+            }
+            else if property.data.count >= 16
+            {
+                // A saved FExpressionInput has the expression and output index before the pin name.
+                var pin = Archive{bytes: property.data, offset: 8}
+                let name = try package.readNumberedName(ref pin)
+                for wanted, index in names where name == wanted
+                {
+                    inputs[index] = property.data
+                    break
+                }
             }
         }
     }

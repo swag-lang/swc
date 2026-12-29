@@ -46,7 +46,12 @@ using Core, Core.Math, Core.Threading
     executor.start()
     defer executor.close()
     let animation = graph.add(func|ref world, ref scene|(_) { world.extract(ref scene) })
-    let physics = graph.add(func|ref world, offset|(_) { world.setTransform(world.instanceOf(0), Matrix4x4.createTranslation(offset)) })
+    const AcceptedOrigin = 41_u64
+    let physics = graph.add(func|ref world, offset|(_)
+    {
+        world.setTransform(world.instanceOf(0), Matrix4x4.createTranslation(offset))
+        world.originRevision = AcceptedOrigin
+    })
     graph.precede(animation, physics)
     let hosted: [2] RenderView = [
         {view: renderer.createView(), target: actual, camera: camera, settings: settings,
@@ -65,6 +70,7 @@ using Core, Core.Math, Core.Threading
     expect graph.run()
     Swag.require(consumed)
 
+    world.originRevision = AcceptedOrigin + 1
     for ref report, index in reports
     {
         expect report.waitForUses(gpu)
@@ -75,6 +81,7 @@ using Core, Core.Math, Core.Threading
         Swag.require(profile.submissionSerial == report.serial and profile.simulationTick.known)
         Swag.require(report.simulationTick.known and report.simulationTick.value == hosted[index].simulationTick.value)
         Swag.require(profile.simulationTick.value == report.simulationTick.value)
+        Swag.require(report.originRevision == AcceptedOrigin and profile.originRevision == AcceptedOrigin)
         for ticket, queue in profile.tickets
         {
             Swag.require(ticket == report.tickets[queue])

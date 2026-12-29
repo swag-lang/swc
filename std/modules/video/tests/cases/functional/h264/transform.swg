@@ -28,8 +28,8 @@ func assertIdct4x4Case(seed: u64)
         actual[index]   = value
     }
 
-    H264.addIdct4x4Scalar(expected.buffer + 4, Stride, block.buffer)
-    H264.addIdct4x4(actual.buffer + 4, Stride, block.buffer)
+    H264.addIdct4x4Scalar(expected[4 until expected.count], Stride, block)
+    H264.addIdct4x4(actual[4 until actual.count], Stride, block)
     Swag.require(Memory.compare(expected.buffer, actual.buffer, actual.count) == 0)
 
     // The flat DC add on the same samples, over the whole range of the rounded value.
@@ -39,8 +39,8 @@ func assertIdct4x4Case(seed: u64)
         dc *= 4096
     }
 
-    H264.addDc4x4Scalar(expected.buffer + 4, Stride, dc)
-    H264.addDc4x4(actual.buffer + 4, Stride, dc)
+    H264.addDc4x4Scalar(expected[4 until expected.count], Stride, dc)
+    H264.addDc4x4(actual[4 until actual.count], Stride, dc)
     Swag.require(Memory.compare(expected.buffer, actual.buffer, actual.count) == 0)
 }
 
@@ -70,11 +70,11 @@ func assertDc8x8QuadCase(seed: u64)
 
     dcs[seed % 4] = 0
 
-    H264.addDc4x4Scalar(expected.buffer + 4, Stride, dcs[0])
-    H264.addDc4x4Scalar(expected.buffer + 8, Stride, dcs[1])
-    H264.addDc4x4Scalar(expected.buffer + 4 + 4 * Stride, Stride, dcs[2])
-    H264.addDc4x4Scalar(expected.buffer + 8 + 4 * Stride, Stride, dcs[3])
-    H264.addDc8x8Quad(actual.buffer + 4, Stride, dcs[0], dcs[1], dcs[2], dcs[3])
+    H264.addDc4x4Scalar(expected[4 until expected.count], Stride, dcs[0])
+    H264.addDc4x4Scalar(expected[8 until expected.count], Stride, dcs[1])
+    H264.addDc4x4Scalar(expected[4 + 4 * Stride until expected.count], Stride, dcs[2])
+    H264.addDc4x4Scalar(expected[8 + 4 * Stride until expected.count], Stride, dcs[3])
+    H264.addDc8x8Quad(actual[4 until actual.count], Stride, dcs[0], dcs[1], dcs[2], dcs[3])
     Swag.require(Memory.compare(expected.buffer, actual.buffer, actual.count) == 0)
 }
 
@@ -105,8 +105,8 @@ func assertIdct8x8Case(seed: u64)
         actual[index]   = value
     }
 
-    H264.addIdct8x8Scalar(expected.buffer + 4, Stride, block.buffer)
-    H264.addIdct8x8(actual.buffer + 4, Stride, block.buffer)
+    H264.addIdct8x8Scalar(expected[4 until expected.count], Stride, block)
+    H264.addIdct8x8(actual[4 until actual.count], Stride, block)
     Swag.require(Memory.compare(expected.buffer, actual.buffer, actual.count) == 0)
 }
 
@@ -123,8 +123,8 @@ func assertHadamard4x4Case(seed: u64)
         actual[index]   = value
     }
 
-    H264.hadamard4x4Scalar(expected.buffer)
-    H264.hadamard4x4(actual.buffer)
+    H264.hadamard4x4Scalar(expected)
+    H264.hadamard4x4(actual)
     Swag.require(Memory.compare(expected.buffer, actual.buffer, #sizeof(actual)) == 0)
 }
 
@@ -140,7 +140,7 @@ func assertHadamard4x4Case(seed: u64)
 
     var expected: [16] s16 = [Swag.S16.Min, Swag.S16.Max, Swag.S16.Min, Swag.S16.Max, Swag.S16.Max, Swag.S16.Min, Swag.S16.Max, Swag.S16.Min, Swag.S16.Min, Swag.S16.Min, Swag.S16.Max, Swag.S16.Max, Swag.S16.Max, Swag.S16.Max, Swag.S16.Min, Swag.S16.Min]
     var actual = expected
-    H264.hadamard4x4Scalar(expected.buffer)
-    H264.hadamard4x4(actual.buffer)
+    H264.hadamard4x4Scalar(expected)
+    H264.hadamard4x4(actual)
     Swag.require(Memory.compare(expected.buffer, actual.buffer, #sizeof(actual)) == 0)
 }

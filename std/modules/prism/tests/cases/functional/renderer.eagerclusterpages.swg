@@ -4,7 +4,7 @@ using Core, Core.Math
 
 // Only the dense static opaque mesh enters the existing page-cook path. All
 // originals draw immediately, and a warm upload opens the same hierarchy.
-#test
+func checkEagerClusterCook(rawPages: bool)
 {
     let dense = clusterPageShape(16)
     Swag.require(dense.indices.count / 3 >= MeshPageCook.MinTriangles)
@@ -85,7 +85,7 @@ using Core, Core.Math
             discard expect File.writeAllBytes(damagedPath, damagedPack.toSlice()[until Streaming.Pack.Alignment])
         }
 
-        let options = CookOptions{directory: directory, racyWindow: 0, environments: false,
+        let options = CookOptions{directory: directory, racyWindow: 0, environments: false, rawMeshPages: rawPages,
                                   cookMemoryBudget: pass % 2 ? Cook.DefaultMemoryBudget : 4 * 1024 * 1024}
         var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: options, brdfTableSize: 8, brdfTableSamples: 4})
         renderer.settings.shadows.enabled = false
@@ -119,6 +119,12 @@ using Core, Core.Math
         let pack = expect File.readAllBytes(path)
         let index = expect Streaming.Pack.Index.parse(pack.toSlice())
         Swag.require(index.find(MeshPageCook.Resource) != Streaming.Pack.NoResource)
+        let clusters = readMeshClusters(ref index, cast(u32, dense.indices.count))
+        Swag.require(not clusters.isEmpty())
+        for ref cluster in clusters.clusters
+        {
+            Swag.require(cluster.uploadReady == rawPages)
+        }
         if pass == 2
         {
             Swag.require(cache.stats().localHits > 0 and cache.stats().published == 0)
@@ -131,6 +137,12 @@ using Core, Core.Math
             Swag.require(cache.stats().published == 1)
         }
     }
+}
+
+#test
+{
+    checkEagerClusterCook(false)
+    checkEagerClusterCook(true)
 }
 
 // A replacement can reserve a cold eager cook before a later allocation fails.

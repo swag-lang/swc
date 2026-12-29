@@ -2946,16 +2946,15 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.146 — Cache probe hits before filtering the ray through glass
 
 - Tags: #bug #gpu #rendering #3d
-- Evidence: `probetrace.comp` applies thin-glass transmission
-  to the returned RGB. `probecache.comp` then stores that same
-  RGB in the cell at the surface hit. An unobstructed ray can
-  reuse the tint from another ray's path even if both hit the
-  same diffuse patch. The reflection producer already caches
-  before applying the path's glass transmission.
-- Next: observe one white diffuse patch through a red pane
-  and along a clear path. Track the values written at the hit
-  and keep the path filter in the probe observation without
-  including it in the reusable value.
+- Evidence: the probe cache used to store the ray's tinted RGB at the surface hit, letting
+  a clear ray reuse the color of another ray's path. With two probes observing one white
+  patch, the shared cell's green-to-red ratio rose from 0.562 to 0.9997 across 128 software
+  rays. The deferred trace in the CPU shader device produced the same sums. The filtered
+  ray kept transmission of 1, 0.125 and 0.25 across its channels.
+- Progress: the cache pass observes local hit radiance first and applies the first-leg
+  pane transmission to the result used by the probe blend. Deferred lighting contributes
+  before either step. The extra ray storage costs 16 bytes per ray with the optional cache;
+  the trace writes it only for scenes that can cross panes.
 - Done when: the clear ray keeps the patch's local color and
   the ray through glass applies its path's tint once.
 - Related: std.prism.gi.099

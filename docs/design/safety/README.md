@@ -612,6 +612,10 @@ They never race. The orders weaker than the default one stay available, since a 
 never a broken one: what is published through them has to be one of the cases of the table. A structure without locks
 that publishes plain storage is trusted code, in a type with a small surface.
 
+A lock, an atomic and the other types that every task uses at the same time are made once, and then used by their operations. An assignment over
+one, also over a value that holds it, and `Swag.init` on a value that exists need a trusted block: they write around the operations, which another
+task can be running. No analysis of who has the storage is made, so the rule is the same for a local variable.
+
 ## Deadlocks
 
 ### One rule for everything that waits

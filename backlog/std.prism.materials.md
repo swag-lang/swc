@@ -1058,6 +1058,18 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   checks the bed at mid-path and the shadow at the source. It has no FFT displacement
   input. Half-resolution projection plus capture took 13.4 ms above and 11.3 ms below
   water on lavapipe at 800 × 450 with four samples. Hardware cost remains open.
+- Evidence: The half-resolution projection tests the refracted segment against visible opaque
+  depth and requires a blocker within its world-space footprint. It skips samples on the
+  receiver plane and uses up to four depth reads per evaluated beam, in both single-sample and
+  MSAA views. The submerged beam regression checks the projected field with one and four samples.
+  In an 832 by 468 Prism pool replay, mean absolute RGB error against the same view with caustics
+  disabled falls from 5.11 to 0.89 display codes in the beam's shadow. Two unobstructed floor
+  regions match the previous render pixel for pixel.
+- Cost: Six paired single-worker Lavapipe replays at 832 by 468 time 144 warmed frames per
+  version and sample count. With 1x MSAA, the caustic pass median goes from 7.21 to 10.11 ms and
+  the full-frame median from 103.31 to 105.40 ms. With 4x MSAA, the medians are 8.74 to 11.65 ms
+  and 225.52 to 222.31 ms respectively. The full-frame variation across pairs exceeds these
+  changes. The test reuses the opaque depth texture and the existing caustic pass.
 - Done when: measure integrated direct light and depth-edge leakage against a reference
   above and below water. Calm flat water produces no focusing, blockers suppress the
   affected light, emission stays unchanged and turbidity reduces contrast. Report GPU

@@ -232,6 +232,7 @@ internal struct StreamedImage
     preparingFrom:  u32
     preparingDrop:  bool
     preparingFrame: u64
+    baseUploadRetryFrame: u64  // Next attempt for a missing base that could not allocate.
     transfer:       ImageTransfer
     wholeWidth:     u32     // Size of an image read whole, once resident.
     wholeHeight:    u32
@@ -324,6 +325,9 @@ internal impl ImageStreaming
     // Times the levels of a file are read again after a failed read, and frames before the first of them, doubled each time.
     const ReadRetries     = 3_u32
     const ReadRetryFrames = 32_u64
+
+    // Leave intervening plans for other images after a base cannot allocate.
+    const BaseUploadRetryFrames = 4_u64
 
     func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, vulkanBc7 = false, device: maybe *VulkanDevice = null, scheduler: maybe *StreamingScheduler = null, decodeBudget = Cook.DefaultMemoryBudget)->*ImageStreaming
         where result from nothing
@@ -502,6 +506,7 @@ internal impl ImageStreaming
         where ends .loader
         where ends any ImagePlanner.cancelled
     {
+        image.baseUploadRetryFrame = 0
         .cancelPreparation(image)
         if image.lookupRead.isValid() and image.looking
         {
@@ -1708,6 +1713,7 @@ internal impl Renderer
             return
         }
 
+        image.baseUploadRetryFrame = 0
         defer streaming.recordImageStatus(before, image)
         for part in parts where part.mapped
         {

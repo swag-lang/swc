@@ -1702,6 +1702,7 @@ func checkMappedAdmission(device: *VulkanDevice, largeCount, passes: u32)
     let gpu: IDevice = device
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.setImageUploadBudget(TailUpload)
+    renderer.setImageMemoryBudget(TailUpload)
     expect renderer.upload(ref scene)
     let images  = unwrap renderer.imageStreaming
     let planner = unwrap images.planner
@@ -1728,10 +1729,25 @@ func checkMappedAdmission(device: *VulkanDevice, largeCount, passes: u32)
         return small.resident == small.tailFirst and device.stats().budgetDenials > denied
     })
 
-    Swag.require(large.stage == .Whole)
-    Console.printf("refused Vulkan whole image: % tail bytes resident under a % byte cap\n", TailUpload, Budget)
+    Swag.require(large.stage == .Whole and large.baseUploadRetryFrame != 0)
     Swag.require(renderer.imageStreamingStats().resident == TailUpload)
     requireLevels(gpu, ref renderer, 1, 1, 0)
+
+    let firstPlan = images.frame
+    let before = device.stats().budgetDenials
+    let read = images.loader.stats().bytesRead
+    Threading.waitUntil("streaming services 24 plans while the heap is full", func|renderer = ref renderer, images, planner, large, firstPlan|()->bool
+    {
+        Swag.require(expect renderer.serviceStreaming())
+        planner.work.wait()
+        large.preparation?.waitForPreparation()
+        return images.frame >= firstPlan + 24
+    })
+    let denied = device.stats().budgetDenials - before
+    Console.printf("refused Vulkan whole image: % denials in % plans, % tail bytes resident under a % byte cap\n",
+                   denied, images.frame - firstPlan, TailUpload, Budget)
+    Swag.require(denied > 0 and denied <= 6 and images.loader.stats().bytesRead == read)
+    Swag.require(large.stage == .Whole and small.resident == small.tailFirst)
 
     gpu.destroyBuffer(filler)
     filler = {}

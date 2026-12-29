@@ -1,0 +1,629 @@
+#global internal
+#global namespace Viewers.Model.Unreal
+
+using Core, Core.Math
+
+// A graph value either has geometric gradients, is uniform, or depends on
+// fragment data for which this translator cannot supply sample gradients.
+private enum MaterialGraphVariation
+{
+    Uniform
+    Object
+    Projected
+    Fragment
+}
+
+private struct MaterialGraphValue
+{
+    id:        u32
+    components: u32 = 4
+    variation: MaterialGraphVariation
+}
+
+private struct MaterialGraphScope
+{
+    package: *const Package
+    output:  HashTable!{u64, MaterialGraphValue}
+    parent:  maybe *MaterialGraphScope
+    call:    ObjectExport
+}
+
+private struct MaterialColorGraph
+{
+    mounts:     *ProjectMounts
+    parameters: *MaterialParameters
+    code:       String
+    textures:   Array!{MaterialShaderTexture}
+    blockedNode: String
+    count:      u32
+    visits:     u32
+    specialized: bool
+}
+
+private func materialGraphExpression(pattern: string, inputs: [..] const MaterialGraphValue, component: string)->String
+{
+    var result = String.from(pattern)
+    for input, index in inputs
+    {
+        let variable = input.variation == .Projected ? component : "v"
+        var name = String.from(variable)
+        name += Format.toString("%", input.id)
+        result.replace(Format.toString("@%", index), name)
+    }
+
+    return #move result
+}
+
+impl MaterialColorGraph
+{
+    mtd emit(expression: string, variation = MaterialGraphVariation.Uniform, components = 4_u32)->MaterialGraphValue
+    {
+        .count += 1
+        .code += Format.toString("    let v%: F32x4 = %\n", .count, expression)
+        return {id: .count, variation: variation, components: components}
+    }
+
+    mtd emitProjected(center, x, y: string, components: u32)->MaterialGraphValue
+    {
+        let value = .emit(center, .Projected, components)
+        .code += Format.toString("    let x%: F32x4 = %\n    let y%: F32x4 = %\n", value.id, x, value.id, y)
+        return value
+    }
+
+    mtd apply(pattern: string, inputs: [..] const MaterialGraphValue, components = 0_u32,
+              level = MaterialGraphVariation.Uniform)->MaterialGraphValue
+    {
+        var variation = level
+        var width = components
+        for input in inputs
+        {
+            if not input.id
+            {
+                return {}
+            }
+
+            if not components
+            {
+                width = Math.max(width, input.components)
+            }
+
+            if cast(u32, input.variation) > cast(u32, variation)
+            {
+                variation = input.variation
+            }
+        }
+
+        let center = materialGraphExpression(pattern, inputs, "v")
+        if variation == .Projected
+        {
+            let x = materialGraphExpression(pattern, inputs, "x")
+            let y = materialGraphExpression(pattern, inputs, "y")
+            return .emitProjected(center, x, y, width)
+        }
+
+        return .emit(center, variation, width)
+    }
+
+    mtd constant(value: Vector4, components = 1_u32)->MaterialGraphValue
+    {
+        let text = Format.toString("[cast #bit (f32, %_u32), cast #bit (f32, %_u32), cast #bit (f32, %_u32), cast #bit (f32, %_u32)]",
+                                   cast #bit (u32, value.x), cast #bit (u32, value.y), cast #bit (u32, value.z), cast #bit (u32, value.w))
+        return .emit(text, components: components)
+    }
+
+    mtd operand(frame: *MaterialGraphScope, object: ObjectExport, field, fallback: string,
+                defaultValue: f32, depth: u32)->MaterialGraphValue fail
+    {
+        let source = try landscapeExpressionProperty(frame.package, object, field)
+        if source.count >= 4 and Math.readLittleEndian!{s32}(source, 0)
+        {
+            return try .lower(frame, source, depth + 1)
+        }
+
+        let raw = try landscapeExpressionProperty(frame.package, object, fallback)
+        var reader = Archive{bytes: raw}
+        let value = raw.count == 4 ? try finiteFloat(ref reader) : defaultValue
+        return .constant({value, value, value, value})
+    }
+
+    mtd lower(frame: *MaterialGraphScope, input: [..] const u8, depth: u32)->MaterialGraphValue fail
+    {
+        if depth >= 64 or .visits >= 512 or input.count < 8
+        {
+            return {}
+        }
+
+        let expression = landscapeExpression(frame.package, input)
+        let output = Math.readLittleEndian!{u32}(input, 4)
+        if not expression
+        {
+            return {}
+        }
+
+        let key = (cast(u64, expression) << 32) | output
+        if let prior = frame.output.tryFind(key)
+        {
+            return prior.value
+        }
+
+        .visits += 1
+        try checkCancellation()
+        let object = frame.package.exports[expression - 1]
+        let value = try .lowerExpression(frame, object, input, output, depth)
+        if not value.id and .blockedNode.isEmpty()
+        {
+            .blockedNode = String.from(frame.package.className(object))
+        }
+
+        discard frame.output.add(key, value)
+        return value
+    }
+
+    mtd lowerExpression(frame: *MaterialGraphScope, object: ObjectExport, input: [..] const u8,
+                        output, depth: u32)->MaterialGraphValue fail
+    {
+        let package = frame.package
+        let kind = package.className(object)
+        switch kind
+        {
+        case "MaterialExpressionMaterialFunctionCall":
+            return try .lowerCall(frame, object, output, depth)
+
+        case "MaterialExpressionFunctionInput":
+            if frame.parent
+            {
+                let call = LandscapeCall{package: frame.parent.package, object: frame.call}
+                let id = try landscapeExpressionProperty(package, object, "Id")
+                let source = try landscapeCallInput(ref call, id)
+                if landscapeExpression(call.package, source)
+                {
+                    return try .lower(frame.parent, source, depth + 1)
+                }
+                if try materialGraphBool(package, object, "bUsePreviewValueAsDefault")
+                {
+                    return try .lower(frame, try landscapeExpressionProperty(package, object, "Preview"), depth + 1)
+                }
+            }
+            return {}
+
+        case "MaterialExpressionReroute", "MaterialExpressionNamedRerouteDeclaration", "MaterialExpressionNamedRerouteUsage":
+            return try .lower(frame, try landscapeRerouteInput(package, object, kind), depth + 1)
+
+        case "MaterialExpressionStaticSwitchParameter":
+            return try .lower(frame, try landscapeSwitchInput(package, object, .parameters), depth + 1)
+
+        case "MaterialExpressionVertexColor":
+            if output > 5
+            {
+                return {}
+            }
+
+            .specialized = true
+            let code = output >= 1 and output <= 4 ?
+                       Format.toString("splat4(input.vertexColor[%])", output - 1) : String.from("input.vertexColor")
+            return .emit(code, .Fragment, output >= 1 and output <= 4 ? 1 : 4)
+
+        default: break
+        }
+
+        if Utf8.startsWith(kind, "MaterialExpressionTextureSample")
+        {
+            return try .lowerTexture(frame, object, output, depth)
+        }
+        if output != 0
+        {
+            return {}
+        }
+
+        switch kind
+        {
+        case "MaterialExpressionConstant", "MaterialExpressionConstant2Vector", "MaterialExpressionConstant3Vector",
+             "MaterialExpressionConstant4Vector", "MaterialExpressionScalarParameter", "MaterialExpressionVectorParameter":
+            var steps: u32
+            let value = try readSignal(package, input, .parameters, 0, ref steps)
+            if value.present and not value.approximate
+            {
+                let components = kind == "MaterialExpressionConstant" or kind == "MaterialExpressionScalarParameter" ? 1 :
+                                 kind == "MaterialExpressionConstant2Vector" ? 2 : kind == "MaterialExpressionConstant3Vector" ? 3 : 4
+                return .constant(value.factor, components)
+            }
+
+        case "MaterialExpressionStaticBool":
+            let value = try materialGraphBool(package, object, "Value")
+            return .constant(value ? Vector4{1, 1, 1, 1} : Vector4{})
+
+        case "MaterialExpressionStaticSwitch":
+            let source = try landscapeExpressionProperty(package, object, "Value")
+            let switchInput = try .staticValue(frame, source, depth + 1)
+            if switchInput >= 0
+            {
+                return try .lower(frame, try landscapeExpressionProperty(package, object, switchInput ? "A" : "B"), depth + 1)
+            }
+
+        case "MaterialExpressionWorldPosition":
+            let mode = try materialGraphName(package, object, "WorldPositionShaderOffset")
+            if not mode.isEmpty() and mode != "WPT_Default"
+            {
+                return {}
+            }
+
+            .specialized = true
+            return .emitProjected("withAlpha(input.worldPosition.xzy * 100, 0)",
+                                  "withAlpha((input.worldPosition + input.worldPositionDx).xzy * 100, 0)",
+                                  "withAlpha((input.worldPosition + input.worldPositionDy).xzy * 100, 0)", 3)
+
+        case "MaterialExpressionActorPositionWS":
+            .specialized = true
+            return .emit("withAlpha(input.objectOrigin.xzy * 100, 0)", .Object, 3)
+
+        case "MaterialExpressionVertexNormalWS", "MaterialExpressionPreSkinnedNormal":
+            .specialized = true
+            let normal = kind == "MaterialExpressionVertexNormalWS" ? "input.geometricNormal" : "input.objectNormal"
+            return .emit(Format.toString("withAlpha(%.xzy, 0)", normal), .Fragment, 3)
+
+        case "MaterialExpressionVertexInterpolator":
+            let binding = try landscapeExpressionProperty(package, object, "Input")
+            let index = landscapeExpression(package, binding)
+            if index
+            {
+                let source = package.className(package.exports[index - 1])
+                if source == "MaterialExpressionVertexNormalWS" or source == "MaterialExpressionPreSkinnedNormal"
+                {
+                    return try .lower(frame, binding, depth + 1)
+                }
+            }
+
+        case "MaterialExpressionTransform":
+            let from = try materialGraphName(package, object, "TransformSourceType")
+            let target = try materialGraphName(package, object, "TransformType")
+            if from == "TRANSFORMSOURCE_Local" and (target.isEmpty() or target == "TRANSFORM_World")
+            {
+                let value = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
+                return .apply("withAlpha((input.objectAxisX * @0.x + input.objectAxisY * @0.z + input.objectAxisZ * @0.y).xzy, 0)",
+                              [value], 3, .Object)
+            }
+
+        case "MaterialExpressionNormalize":
+            let value = try .lower(frame, try landscapeExpressionProperty(package, object, "VectorInput"), depth + 1)
+            if value.components == 3
+            {
+                return .apply("withAlpha(@0.xyz / Swag.max(Swag.sqrt(Swag.vecDot(@0.xyz, @0.xyz)), 1e-10), 0)", [value], 3)
+            }
+
+        case "MaterialExpressionDotProduct":
+            let left  = try .operand(frame, object, "A", "", 0, depth)
+            let right = try .operand(frame, object, "B", "", 0, depth)
+            let width = Math.max(left.components, right.components)
+            if width == 1
+            {
+                return .apply("splat4(@0.x * @1.x)", [left, right], 1)
+            }
+
+            let channels = width == 2 ? "xy" : width == 3 ? "xyz" : "xyzw"
+            return .apply(Format.toString("splat4(Swag.vecDot(@0.%, @1.%))", channels, channels), [left, right], 1)
+
+        case "MaterialExpressionTextureCoordinate":
+            let field = try landscapeExpressionProperty(package, object, "CoordinateIndex")
+            let index = field.count == 4 ? Math.readLittleEndian!{u32}(field, 0) : 0
+            if index < 4 and not ((try materialGraphBool(package, object, "UnMirrorU")) or
+                                  (try materialGraphBool(package, object, "UnMirrorV")))
+            {
+                let scaleU = try materialGraphFloat(package, object, "UTiling", 1)
+                let scaleV = try materialGraphFloat(package, object, "VTiling", 1)
+                return .texCoord(index, scaleU, scaleV)
+            }
+
+        case "MaterialExpressionComponentMask":
+            let operand = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
+            var channels: Array!{u32}
+            for channel, index in ["R", "G", "B", "A"] where try materialGraphBool(package, object, channel)
+            {
+                channels.add(cast(u32, index))
+            }
+            if channels.count == 1
+            {
+                return .apply(Format.toString("splat4(@0[%])", channels[0]), [operand], 1)
+            }
+            if channels.count >= 2
+            {
+                var fields: [4] String
+                for index in 4
+                {
+                    fields[index] = index < channels.count ? Format.toString("@0[%]", channels[index]) : String.from("0.0_f32")
+                }
+                return .apply(Format.toString("[%, %, %, %]", fields[0], fields[1], fields[2], fields[3]), [operand], cast(u32, channels.count))
+            }
+
+        case "MaterialExpressionSaturate", "MaterialExpressionAbs":
+            let operand = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
+            let pattern = kind == "MaterialExpressionSaturate" ? "clamp(@0, splat4(0), splat4(1))" : "Swag.abs(@0)"
+            return .apply(pattern, [operand])
+
+        case "MaterialExpressionIf":
+            let left = try .operand(frame, object, "A", "ConstA", 0, depth)
+            let right = try .operand(frame, object, "B", "ConstB", 0, depth)
+            let greater = try .lower(frame, try landscapeExpressionProperty(package, object, "AGreaterThanB"), depth + 1)
+            let less = try .lower(frame, try landscapeExpressionProperty(package, object, "ALessThanB"), depth + 1)
+            let equalInput = try landscapeExpressionProperty(package, object, "AEqualsB")
+            if landscapeExpression(package, equalInput)
+            {
+                let equal = try .lower(frame, equalInput, depth + 1)
+                let threshold = try materialGraphFloat(package, object, "EqualsThreshold", 1e-5)
+                let eps = .constant({threshold, threshold, threshold, threshold})
+                return .apply("(Swag.abs(@0.x - @1.x) <= @5.x ? @4 : (@0.x > @1.x ? @2 : @3))",
+                              [left, right, greater, less, equal, eps])
+            }
+
+            return .apply("(@0.x >= @1.x ? @2 : @3)", [left, right, greater, less])
+
+        case "MaterialExpressionLinearInterpolate", "MaterialExpressionMultiply", "MaterialExpressionAdd",
+             "MaterialExpressionSubtract", "MaterialExpressionDivide":
+            let multiply = kind == "MaterialExpressionMultiply"
+            let divide = kind == "MaterialExpressionDivide"
+            let left  = try .operand(frame, object, "A", "ConstA", 0, depth)
+            let right = try .operand(frame, object, "B", "ConstB", multiply or divide ? 1 : 0, depth)
+            if kind == "MaterialExpressionLinearInterpolate"
+            {
+                let weight = try .operand(frame, object, "Alpha", "ConstAlpha", 0.5, depth)
+                return .apply("(@0 + (@1 - @0) * @2)", [left, right, weight])
+            }
+
+            if divide
+            {
+                return .apply("(@0 / Swag.vecSelect(@1 < 0, Swag.min(@1, splat4(-1e-5)), Swag.max(@1, splat4(1e-5))))",
+                              [left, right])
+            }
+
+            let op = multiply ? "*" : kind == "MaterialExpressionAdd" ? "+" : "-"
+            return .apply(Format.toString("(@0 % @1)", op), [left, right])
+
+        default: break
+        }
+
+        return {}
+    }
+
+    mtd const staticValue(frame: *MaterialGraphScope, input: [..] const u8, depth: u32)->s32 fail
+    {
+        let package = frame.package
+        let expression = landscapeExpression(package, input)
+        if not expression or depth >= 64
+        {
+            return -1
+        }
+        let object = package.exports[expression - 1]
+        switch package.className(object)
+        {
+        case "MaterialExpressionStaticBool": return (try materialGraphBool(package, object, "Value")) ? 1 : 0
+        case "MaterialExpressionFunctionInput":
+            if frame.parent
+            {
+                let call = LandscapeCall{package: frame.parent.package, object: frame.call}
+                let source = try landscapeCallInput(ref call, try landscapeExpressionProperty(package, object, "Id"))
+                if landscapeExpression(call.package, source)
+                {
+                    return try .staticValue(frame.parent, source, depth + 1)
+                }
+                if try materialGraphBool(package, object, "bUsePreviewValueAsDefault")
+                {
+                    return try .staticValue(frame, try landscapeExpressionProperty(package, object, "Preview"), depth + 1)
+                }
+            }
+
+        default: break
+        }
+
+        return -1
+    }
+
+    mtd lowerCall(frame: *MaterialGraphScope, object: ObjectExport, output, depth: u32)->MaterialGraphValue fail
+    {
+        let package = frame.package
+        let path = package.importPath(try package.objectReference(object, "MaterialFunction"))
+        if not isContentReference(path)
+        {
+            return {}
+        }
+
+        if Utf8.startsWith(path, "/Engine/")
+        {
+            var inputs: [3] [..] const u8 = [[], [], []]
+            let raw = try landscapeExpressionProperty(package, object, "FunctionInputs")
+            if not raw.count
+            {
+                return {}
+            }
+            try readFunctionInputs(package, raw, inputs)
+            if path == "/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat3Components" and output < 3
+            {
+                let base = try .lower(frame, inputs[0], depth + 1)
+                return .apply(Format.toString("splat4(@0[%])", output), [base], 1)
+            }
+            if path == "/Engine/Functions/Engine_MaterialFunctions02/Utility/MakeFloat3" and not output
+            {
+                let x = try .lower(frame, inputs[0], depth + 1)
+                let y = try .lower(frame, inputs[1], depth + 1)
+                let z = try .lower(frame, inputs[2], depth + 1)
+                return .apply("[@0.x, @1.x, @2.x, 0.0_f32]", [x, y, z], 3)
+            }
+            if path == "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast" and not output
+            {
+                let base = try .lower(frame, inputs[0], depth + 1)
+                let contrast = try .lower(frame, inputs[1], depth + 1)
+                return .apply("clamp(@0 * (splat4(1) + @1 * 2) - @1, splat4(0), splat4(1))", [base, contrast])
+            }
+            return {}
+        }
+
+        let function = try loadMountedAsset(.mounts, path)
+        let outputId = try landscapeFunctionOutputId(package, object, output)
+        if outputId.count != 16
+        {
+            return {}
+        }
+
+        var nested = MaterialGraphScope{package: ref function, call: object, parent: frame}
+        for item in function.exports where function.className(item) == "MaterialExpressionFunctionOutput"
+        {
+            let id = try landscapeExpressionProperty(ref function, item, "Id")
+            if Slice.equals(id, outputId)
+            {
+                return try .lower(ref nested, try landscapeExpressionProperty(ref function, item, "A"), depth + 1)
+            }
+        }
+
+        return {}
+    }
+
+    mtd texCoord(index: u32, scaleU = 1_f32, scaleV = 1_f32)->MaterialGraphValue
+    {
+        let scale = Format.toString("[cast #bit(f32, %_u32), cast #bit(f32, %_u32)]",
+                                    cast #bit (u32, scaleU), cast #bit (u32, scaleV))
+        let center = Format.toString("[input.texCoords[%].x * %.x, input.texCoords[%].y * %.y, 0, 0]", index, scale, index, scale)
+        let x = Format.toString("v% + [input.texCoordDx[%].x * %.x, input.texCoordDx[%].y * %.y, 0, 0]",
+                                .count + 1, index, scale, index, scale)
+        let y = Format.toString("v% + [input.texCoordDy[%].x * %.x, input.texCoordDy[%].y * %.y, 0, 0]",
+                                .count + 1, index, scale, index, scale)
+        return .emitProjected(center, x, y, 2)
+    }
+
+    mtd lowerTexture(frame: *MaterialGraphScope, object: ObjectExport, output, depth: u32)->MaterialGraphValue fail
+    {
+        let package = frame.package
+        let mipMode = try materialGraphName(package, object, "MipValueMode")
+        let samplerSource = try materialGraphName(package, object, "SamplerSource")
+        if output > 5 or (not mipMode.isEmpty() and mipMode != "TMVM_None") or
+           (not samplerSource.isEmpty() and samplerSource != "SSM_FromTextureAsset" and samplerSource != "SSM_Wrap_WorldGroupSettings")
+        {
+            return {}
+        }
+
+        let sampler = try materialGraphName(package, object, "SamplerType")
+        let color = sampler.isEmpty() or sampler == "SAMPLERTYPE_Color"
+        if not color and sampler != "SAMPLERTYPE_Masks" and sampler != "SAMPLERTYPE_LinearColor"
+        {
+            return {}
+        }
+
+        let name = String.toLower(try materialGraphName(package, object, "ParameterName"), .Unicode)
+        var path = package.importPath(try package.objectReference(object, "Texture"))
+        if let override = findParameter(.parameters.samples.toSlice(), name)
+        {
+            path = override.value.texture
+        }
+        if not isContentReference(path) or landscapeExpression(package, try landscapeExpressionProperty(package, object, "TextureObject"))
+        {
+            return {}
+        }
+
+        let coords = try landscapeExpressionProperty(package, object, "Coordinates")
+        let connected = landscapeExpression(package, coords) != 0
+        let uv = connected ? try .lower(frame, coords, depth + 1) : .texCoord(0)
+        if not uv.id or uv.variation == .Fragment
+        {
+            return {}
+        }
+
+        let map = .textureMap(path, color)
+        if not map.count
+        {
+            return {}
+        }
+
+        .specialized = .specialized or connected
+        let dx = uv.variation == .Projected ? Format.toString("x%.xy - v%.xy", uv.id, uv.id) : String.from("splat2(0)")
+        let dy = uv.variation == .Projected ? Format.toString("y%.xy - v%.xy", uv.id, uv.id) : String.from("splat2(0)")
+        let text = Format.toString("sampleMaterialTexture(input, .%, v%.xy, %, %)", map, uv.id, dx, dy)
+        if output >= 1 and output <= 4
+        {
+            return .emit(Format.toString("splat4(%[%])", text, output - 1), .Fragment, 1)
+        }
+        if output == 0
+        {
+            return .emit(Format.toString("withAlpha(%.xyz, 0)", text), .Fragment, 3)
+        }
+
+        return .emit(text, .Fragment)
+    }
+
+    mtd textureMap(path: string, color: bool)->string
+    {
+        var used = 0_u32
+        for ref binding in .textures
+        {
+            let slot = cast(u32, binding.slot)
+            used |= 1_u32 << slot
+            if binding.value.texture == path and (binding.slot != .ShaderData0) == color
+            {
+                return materialGraphMapName(binding.slot)
+            }
+        }
+
+        for slot in [Prism.TextureSlot.ShaderColor0, .ShaderColor1, .ShaderData0]
+            where (slot != .ShaderData0) == color and not (used & (1_u32 << cast(u32, slot)))
+        {
+            .textures.add({value: {texture: String.from(path), present: true}, slot: slot})
+            return materialGraphMapName(slot)
+        }
+
+        return ""
+    }
+}
+
+private func materialGraphMapName(slot: Prism.TextureSlot)->string
+{
+    switch slot
+    {
+    case .ShaderColor0: return "ShaderColor0"
+    case .ShaderColor1: return "ShaderColor1"
+    case .ShaderData0:  return "ShaderData0"
+    default: return ""
+    }
+}
+
+private func materialGraphName(package: *const Package, object: ObjectExport, field: string)->String fail
+{
+    var value = Archive{bytes: try landscapeExpressionProperty(package, object, field)}
+    return value.bytes.count == 8 ? try package.readNumberedName(ref value) : String{}
+}
+
+private func materialGraphFloat(package: *const Package, object: ObjectExport, field: string, fallback: f32)->f32 fail
+{
+    var value = Archive{bytes: try landscapeExpressionProperty(package, object, field)}
+    return value.bytes.count == 4 ? try finiteFloat(ref value) : fallback
+}
+
+private func materialGraphBool(package: *const Package, object: ObjectExport, field: string)->bool fail
+{
+    var reader = try package.objectData(object)
+    try package.beginObjectProperties(ref reader)
+    var property: Property
+    while try package.readProperty(ref reader, ref property)
+    {
+        if package.name(property.nameIndex) == field
+        {
+            return property.truth
+        }
+    }
+
+    return false
+}
+
+// Translates a connected Unreal color graph into the raster shader asset's Swag function.
+func translateBaseColor(mounts: *ProjectMounts, package: *const Package, input: [..] const u8,
+                                parameters: *MaterialParameters)->MaterialShaderSource fail
+{
+    var frame = MaterialGraphScope{package: package}
+    var graph = MaterialColorGraph{mounts: mounts, parameters: parameters}
+    let color = try graph.lower(ref frame, input, 0)
+    if not color.id or not graph.specialized or color.variation == .Uniform
+    {
+        return {blockedNode: #move graph.blockedNode}
+    }
+
+    var source = String.from("func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)\n{\n")
+    source += graph.code
+    source += Format.toString("    surface.baseColor = v%.xyz\n}\n", color.id)
+    return {source: #move source, textures: #move graph.textures}
+}
+

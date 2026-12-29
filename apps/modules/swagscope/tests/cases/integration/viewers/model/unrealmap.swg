@@ -82,6 +82,14 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
                     " streamed images ", report.streamedImages, " streamed bytes ", report.streamedImageBytes,
                     " streamed vertices ", report.streamedVertices, " material shaders ", report.materialShaders,
                     " issues ", report.issues.count)
+    if reportAll
+    {
+        for ref shader in scene.materialShaders
+        {
+            Console.println("Material shader ", shader.name)
+        }
+    }
+
     for issue in report.issues where reportAll or issue.outcome != .Approximate
     {
         Console.println(issue.asset, " ", issue.detail)

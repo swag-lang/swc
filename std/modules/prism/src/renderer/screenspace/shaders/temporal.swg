@@ -134,7 +134,8 @@ func hitAgreement(center, other: f32)->f32
 private func nearestCell(position: F32x2)->S32x2 => cast(S32x2, Swag.floor(position + 0.5))
 
 // The state of a history: its length, in samples a clipping may cut, then for a visibility whether it left the box of the frame,
-// for a light its noise. The gather adds its signed change and its recent motion.
+// for a light its noise. Reflections store a signed change in [-1, 1], or a recent reactive weight above that range.
+// The gather adds its signed change and its recent motion.
 private alias HistoryState = F32x4
 
 // The history of a surface.
@@ -788,6 +789,10 @@ private func blendGather(push: *const TemporalPush, current, history: F32x4, sta
     return {mix(history, current, alpha), [length, rectified.noise, mix(state.z, evidence, 0.20), motionTrace]}
 }
 
+// A reactive reflection uses its history to follow the changing source. Keep that evidence in the second channel
+// until it fades, then resume tracking the signed discrepancy that adapts an ordinary reflection's history.
+private func reflectionState(reactive, signal: f32)->f32 => reactive > 0.04 ? 1 + 2 * reactive : signal
+
 // Blends the light of the reflections with its history.
 private func blendReflections(push: *const TemporalPush, current, history: F32x4, state: HistoryState, around: *const Neighborhood, rectified: *const RectifiedHistory, lobe: ReflectionLobe, speed: f32)->TemporalResult
 {
@@ -805,13 +810,24 @@ private func blendReflections(push: *const TemporalPush, current, history: F32x4
     let spread = Swag.max(around.deviation.x, 0.1 * Swag.abs(around.mean.x))
     let signal = clamp(delta / Swag.max(spread * history.w * current.w, 1e-5), -1, 1)
     let rate   = mix(0.16_f32, 0.25, smoothstep(0.5, 2, lobe.parallax))
-    let change = smoothstep(0.35, 0.75, Swag.abs(state.y)) * lobe.broadness
+    let previousReactive = Swag.max(state.y - 1, 0) * 0.5
+    let previousSignal   = state.y > 1 ? 0.0_f32 : state.y
+    let change = smoothstep(0.35, 0.75, Swag.abs(previousSignal)) * lobe.broadness
     length = mix(length, Swag.min(length, 4), change)
 
-    // A stationary receiver can reflect a display that changes every frame. Shorten only the history supported by those hits.
-    let reactive = smoothstep(0, 0.5, around.reactive)
+    // A display's luminance marks its reflection. When it turns black, the marker vanishes too. Let the recent marker
+    // release this history when the current samples agree that the lobe is darker.
+    var reactive = smoothstep(0, 0.5, around.reactive)
+    if previousReactive > 0.04 and lobe.broadness > 0 and delta < 0
+    {
+        let loss    = (-delta - 2 * around.deviation.x * history.w * current.w) / Swag.max(history.x * current.w, 1e-4)
+        let release = lobe.broadness * smoothstep(0.04, 0.35, previousReactive) * smoothstep(0.35, 0.85, loss)
+        reactive = Swag.max(reactive, release)
+    }
+
     length      = mix(length, 1, reactive)
     motionBlend = Swag.max(motionBlend, reactive)
+    let recent  = Swag.max(around.reactive, previousReactive * 0.75)
 
     // A pixel of parallax can move a mirror image completely, but scarcely changes a broad lobe. Use the same projected width as the
     // clipping and travel tests instead of restarting the moving blend at one pixel on every advancing frame.
@@ -819,7 +835,7 @@ private func blendReflections(push: *const TemporalPush, current, history: F32x4
     let confidence = mix(around.confidence, 1, lobe.broadness)
     let steady     = mix(1 / MaxHistoryLength, push.blend, moving)
     let alpha      = clamp(Swag.max(frameWeight(steady, length, confidence), motionBlend), 0, 1)
-    return {mix(history, current, alpha), [length, mix(state.y, signal, rate), 0, 0]}
+    return {mix(history, current, alpha), [length, reflectionState(recent, mix(previousSignal, signal, rate)), 0, 0]}
 }
 
 // Blends an occlusion or a diffuse light with its history.
@@ -977,7 +993,8 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
         }
     }
 
-    var result = TemporalResult{current, [length, 0, 0, 0]}
+    let initialSignal = Signal == .Reflections ? reflectionState(around.reactive, 0) : 0.0_f32
+    var result = TemporalResult{current, [length, initialSignal, 0, 0]}
     if isValid and Swag.vecAll(previous >= 0) and Swag.vecAll(previous < 1)
     {
         var history = surfaceHistory(push, ref view, previous, Swag.exp2(motion.z))

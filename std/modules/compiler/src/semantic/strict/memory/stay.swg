@@ -208,7 +208,7 @@ impl MemoryChecker
             return
         }
 
-        // Any other code that can write in a variable fills it too: all but the zeroes that empty it.
+        // Any other code that can write in a variable fills it too: all but the constants that give it its default value again.
         for ref inst, i in code.code
         {
             into[i] |= .filledBy(inst)
@@ -290,15 +290,15 @@ impl MemoryChecker
     }
 
     // Returns the bit of each variable that an instruction can give a value to.
-    private mtd const filledBy(inst: IrInst)->u64
+    private mtd filledBy(inst: IrInst)->u64
     {
         switch inst.op
         {
         case .Store, .AtomicStore:
-            return .constants[inst.b] == 0 ? 0_u64 : .heldBit(inst.a)
+            return .constants[inst.b] != AnyOffset or .isConstant(inst.b) ? 0_u64 : .heldBit(inst.a)
 
         case .MemCopy:
-            return .heldBit(inst.a)
+            return .isConstant(inst.b) ? 0_u64 : .heldBit(inst.a)
 
         case .Call, .CallHost, .CallIndirect:
             // A release fills nothing, and the guards of the runtime that follow the accesses write nothing of the program.
@@ -339,6 +339,9 @@ impl MemoryChecker
         return program.functions[callee].hook & .Drop or name == "opDrop" or
                .signatures.of(callee).isRuntime and Utf8.startsWith(name, "__guard")
     }
+
+    // Returns whether an address is that of a constant, which owns nothing.
+    private mtd isConstant(address: IrValue)->bool => .isAddress(address) and .graph.isFixed(.graph.find(.regionOf[address]))
 
     private mtd const heldBit(address: IrValue)->u64
     {

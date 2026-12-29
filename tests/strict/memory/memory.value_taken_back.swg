@@ -213,3 +213,16 @@ func sorted(values: [..] Thing)
 {
     insertion!{Thing}(values, func(x, y: Thing)->s32 => cast(s32, x.text.length) - cast(s32, y.text.length))
 }
+
+// Right: a variable that is emptied receives the default values of its fields, which own nothing.
+struct Weighted
+{
+    name:   String
+    weight: u16  = 400
+    fixed:  bool = true
+}
+
+func weighted(values: [..] Weighted)
+{
+    insertion!{Weighted}(values, func(x, y: Weighted)->s32 => cast(s32, x.weight) - cast(s32, y.weight))
+}

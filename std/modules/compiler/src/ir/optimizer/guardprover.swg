@@ -36,6 +36,7 @@ struct GuardProver
         ranges:      Array!{KnownRange}     // Ends found for the test being looked at
         entries:     u32                    // Table entries left to read for this test
         steps:       u32                    // What can still be tried for this test
+        findsScale:  bool                   // Comparing an index with its divisor
         findsSum:    bool                   // Looking at the contribution of one turn to a sum
         findsSign:   bool                   // The question is already about a sign
         isDerived:   bool                   // The question is already about what is made of the value that another one is about
@@ -897,6 +898,80 @@ private impl GuardProver
         }
     }
 
+    // For an exact unsigned product, x <= x*x and x <= x*k for k > 0.
+    mtd addProductOrder(value, block, from: u32)
+    {
+        let product = .definitionOf(value)
+        if not product or product.op != .Mul or product.a == NoValue
+        {
+            return
+        }
+
+        let factor = .constantOf(product.b)
+        if product.a != product.b and (not factor.isKnown or factor.bits == 0)
+        {
+            return
+        }
+
+        if from == NoValue
+        {
+            .addFact(product.a, .AtMostU, value, 0, block, from)
+            return
+        }
+
+        // Loop rotation can carry a value and its product through two merges.
+        // On this edge the check gives their order. The other edge must
+        // supply two constants in the same order.
+        let paths = .graph!.predecessorsOf(block)
+        if paths.count != 2 or not .definitions!.hasVariables
+        {
+            return
+        }
+
+        let side  = paths[0] == from ? 0_u32 : 1_u32
+        var lower = NoValue
+        var upper = NoValue
+        var merge = .placer.head[block]
+        const MaxMerges = 8
+        for _ in MaxMerges
+        {
+            if merge == NoValue
+            {
+                break
+            }
+
+            let name = .mergeNames[merge]
+            merge = .placer.merges[merge].next
+            if .names[name].type != product.type
+            {
+                continue
+            }
+
+            let input = .beforeCopy(.inputs[.names[name].input + side])
+            if input == product.a
+            {
+                lower = name
+            }
+
+            if input == value
+            {
+                upper = name
+            }
+        }
+
+        if lower == NoValue or upper == NoValue
+        {
+            return
+        }
+
+        let first = .constantOf(.beforeCopy(.inputs[.names[lower].input + (1 - side)]))
+        let limit = .constantOf(.beforeCopy(.inputs[.names[upper].input + (1 - side)]))
+        if first.isKnown and limit.isKnown and first.bits <= limit.bits
+        {
+            .addFact(lower, .AtMostU, upper, 0, block, NoValue)
+        }
+    }
+
     mtd addDerived(name, from: u32)
     {
         if name != NoValue and not .constantOf(name).isKnown
@@ -961,6 +1036,11 @@ private impl GuardProver
             {
                 // The order of the operands follows from it.
                 .addFact(result.name, result.isSigned ? .ExactS : .ExactU, NoValue, 0, block, from)
+                if not result.isSigned
+                {
+                    .addProductOrder(result.name, block, from)
+                }
+
                 return
             }
 
@@ -2054,7 +2134,23 @@ private impl GuardProver
         let def   = .definitionOf(value)
         if not def
         {
-            return .names[value].input != NoValue and .proveMerge(question, depth)
+            if .names[value].input == NoValue
+            {
+                return false
+            }
+
+            if .proveMerge(question, depth)
+            {
+                return true
+            }
+
+            if question.base != NoValue or .assumed.count != 0
+            {
+                return false
+            }
+
+            let end = .sumBound(value, question.isSigned, question.isLeast)
+            return question.isLeast ? question.offset.isAtMost(end) : end.isAtMost(question.offset)
         }
 
         let isSigned = question.isSigned
@@ -2795,6 +2891,39 @@ private impl GuardProver
         return nearest(best, .rangeOfResult(def, value, isSigned, isLeast, moment, depth), isLeast)
     }
 
+    // Truncating an unsigned product can only lower it. For i < n and k > 0,
+    // floor(i * k / n) stays below k, even when i * k wraps.
+    mtd scaledBound(def: *const IrInst, moment: Moment)->u64
+    {
+        let product = .definitionOf(def.a)
+        if not product or
+           product.op != .Mul and
+           product.op != .Shl or
+           .loop != NoValue or
+           def.b == NoValue or
+           .findsScale or
+           .active.count != 0
+        {
+            return 0
+        }
+
+        var scale = .constantOf(product.b)
+        if not scale.isKnown or scale.bits == 0 or product.op == .Shl and scale.bits >= sizeOf(product.type) * 8
+        {
+            return 0
+        }
+
+        if product.op == .Shl
+        {
+            scale.bits = 1_u64 << cast(u32, scale.bits)
+        }
+
+        .findsScale = true
+        defer .findsScale = false
+        let below = Question{product.a, def.b, false, false, false, Wide.of(-1)}
+        return .prove(below, moment, MaxDepth) ? scale.bits : 0
+    }
+
     mtd rangeOfResult(def: *const IrInst, value: u32, isSigned, isLeast: bool, moment: Moment, depth: u32)->Wide
     {
         let limit = limitOf(def.type, isSigned, isLeast)
@@ -2929,6 +3058,15 @@ private impl GuardProver
             return Wide{free == 64 ? 0_u64 : Swag.U64.Max >> free, 0}
 
         case .ShrU, .DivU:
+
+            if def.op == .DivU and not bits.isKnown and (not isLeast or isSigned)
+            {
+                let scale = .scaledBound(def, moment)
+                if scale > 0 and (not isSigned or scale - 1 <= maskOf(def.type) >> 1)
+                {
+                    return isLeast ? Wide{} : Wide{scale - 1, 0}
+                }
+            }
 
             // A lower bound on the divisor gives an upper bound on the quotient.
             if def.op == .DivU and not bits.isKnown and not isLeast
@@ -3162,9 +3300,9 @@ private impl GuardProver
         return def and def.op == .Copy ? def.a : value
     }
 
-    // A counter starting at zero and going up by one cannot continue after
+    // A nonnegative counter going up by one cannot continue after
     // reaching the largest possible limit, even if the limit changes.
-    mtd backEdges(header, latch, back: u32)->u64
+    mtd backEdges(header, latch, back: u32, divisor: *u32)->u64
     {
         let block = .function!.blocks[latch]
         let jump  = .code[block.first + block.count - 1]
@@ -3174,7 +3312,7 @@ private impl GuardProver
         }
 
         let test = .definitionOf(jump.dst)
-        if not test or test.op != .LtS and test.op != .LtU
+        if not test or test.b == NoValue or test.op != .LtS and test.op != .LtU
         {
             return Swag.U64.Max
         }
@@ -3197,27 +3335,83 @@ private impl GuardProver
             return Swag.U64.Max
         }
 
+        // The first step must not wrap, even when the first turn was unconditional.
         let initial = .constantOf(.beforeCopy(.inputs[index.input + (1 - back)]))
-        if not initial.isKnown or initial.bits != 0
+        if not initial.isKnown or initial.bits >= limitOf(step.type, test.op == .LtS, false).low
         {
             return Swag.U64.Max
         }
 
+        let home = .names[test.b].block
+        if home != header and .graph!.dominates(home, header)
+        {
+            deref divisor = test.b
+        }
+
         let edge  = Moment{latch, header}
         let limit = .rangeOf(test.b, test.op == .LtS, false, edge, MaxRange)
-        if limit.isNegative() or limit.isZero()
+        if limit.isNegative() or limit.low <= initial.bits
         {
             return 0
         }
 
         // A successful bound check on the counter can also cap completed
         // turns. The current turn can be the first to fail that check.
-        let count = limit.low - 1
+        let count = limit.low - 1 - initial.bits
         let last  = .rangeOfInput(step.a, false, false, false, edge, MaxRange)
         return last.high == 0 and last.low < count ? last.low + 1 : count
     }
 
-    // A sum at a loop header consists of its initial value and one addition per
+    // A branch can leave the accumulator alone. All paths that change
+    // it must carry the same update.
+    mtd updateOnBackEdge(value, input, latch: u32)->u32
+    {
+        if input == NoValue
+        {
+            return NoValue
+        }
+
+        let name = .names[input]
+        if name.input == NoValue
+        {
+            return input
+        }
+
+        let header = .names[value].block
+        if name.block == header or
+           not .graph!.dominates(header, name.block) or
+           not .graph!.dominates(name.block, latch)
+        {
+            return NoValue
+        }
+
+        var update = NoValue
+        for i in .graph!.predecessorsOf(name.block).count
+        {
+            if .steps == 0
+            {
+                return NoValue
+            }
+
+            .steps -= 1
+            let part = .beforeCopy(.inputs[name.input + i])
+            if part == value
+            {
+                continue
+            }
+
+            if part == NoValue or update != NoValue and update != part
+            {
+                return NoValue
+            }
+
+            update = part
+        }
+
+        return update
+    }
+
+    // A sum at a loop header consists of its initial value and at most one addition per
     // completed turn. Check both ends of a signed sum: wrapping below its
     // smallest value would also invalidate the upper bound.
     mtd sumBound(value: u32, isSigned, isLeast: bool)->Wide
@@ -3238,7 +3432,9 @@ private impl GuardProver
             return limit
         }
 
-        let sum = .definitionOf(.beforeCopy(.inputs[name.input + back]))
+        let input  = .beforeCopy(.inputs[name.input + back])
+        let update = .updateOnBackEdge(value, input, latch)
+        let sum    = .definitionOf(update)
         if not sum or sum.op != .Add or sum.a != value and sum.b != value
         {
             return limit
@@ -3247,22 +3443,41 @@ private impl GuardProver
         .findsSum = true
         defer .findsSum = false
         let initial = .constantOf(.beforeCopy(.inputs[name.input + (1 - back)]))
-        let count   = .backEdges(name.block, latch, back)
+        var divisor = NoValue
+        let count   = .backEdges(name.block, latch, back, ref divisor)
         if not initial.isKnown or count == Swag.U64.Max
         {
             return limit
         }
 
+        // An optional update need not dominate the latch. Read its operands
+        // where the addition is made, before the paths merge.
+        let moment = update == input ? Moment{latch, name.block} : Moment{.names[update].block}
         let part   = sum.a == value ? sum.b : sum.a
         let start  = numberOf(initial.bits, name.type, isSigned)
+
+        // Each of at most n - 1 completed turns adds floor(k / n).
+        // The divisor must be the same throughout the loop.
+        let step  = .definitionOf(part)
+        let scale = divisor != NoValue and step and step.op == .DivU and step.b == divisor ? .constantOf(step.a) : Folded{}
+
         var answer = limit
         for lower in [false, true] where isSigned or not lower
         {
             // Only a turn that takes this edge contributes. Never assume that the
             // accumulator grows, even when its range points in one direction.
-            let each      = .rangeOf(part, isSigned, lower, {latch, name.block}, MaxRange)
+            let each      = .rangeOf(part, isSigned, lower, moment, MaxRange)
             let magnitude = lower ? each.negated() : each
-            let product   = Math.mulU64(count, magnitude.isNegative() ? 0 : magnitude.low)
+            var product   = Math.mulU64(count, magnitude.isNegative() ? 0 : magnitude.low)
+            if not lower and
+               scale.isKnown and
+               scale.bits > 0 and
+               (product.hi != 0 or product.lo >= scale.bits)
+            {
+                product.hi = 0
+                product.lo = scale.bits - 1
+            }
+
             if product.hi != 0 or magnitude.high > 0
             {
                 return limit

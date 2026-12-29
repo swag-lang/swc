@@ -103,24 +103,28 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
             for i in source.count
             {
                 source[i] = cast(u8, ((i * 0x9E37) >> 8) & 0xFF) | 1
-                target[i] = 0xEE
             }
 
-            let from  = cast(u64, ref source[8])
-            let into  = cast(u64, ref target[8])
-            let index = cast(u32, k) * 2
-            Swag.require(variant.call(index, into, from, 0, 0) == into + from)
-            for i in target.count
+            // The final piece can be narrower than the first, including at an unaligned destination.
+            for start in [8_u64, 3]
             {
-                let isInside = i >= 8 and i < 8 + size
-                Swag.require(target[i] == (isInside ? source[i] : 0xEE))
-            }
+                Memory.set(ref target[0], 0xEE, target.count)
+                let from  = cast(u64, ref source[8])
+                let into  = cast(u64, ref target[start])
+                let index = cast(u32, k) * 2
+                Swag.require(variant.call(index, into, from, 0, 0) == into + from)
+                for i in target.count
+                {
+                    let isInside = i >= start and i < start + size
+                    Swag.require(target[i] == (isInside ? source[i - start + 8] : 0xEE))
+                }
 
-            Swag.require(variant.call(index + 1, into, from, 0, 0) == into + from)
-            for i in target.count
-            {
-                let isInside = i >= 8 and i < 8 + size
-                Swag.require(target[i] == (isInside ? 0 : 0xEE))
+                Swag.require(variant.call(index + 1, into, from, 0, 0) == into + from)
+                for i in target.count
+                {
+                    let isInside = i >= start and i < start + size
+                    Swag.require(target[i] == (isInside ? 0 : 0xEE))
+                }
             }
         }
     }

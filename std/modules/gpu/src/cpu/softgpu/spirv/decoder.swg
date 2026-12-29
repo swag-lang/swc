@@ -129,7 +129,11 @@ impl Decoder
 
     // Returns the type record of a type index.
     #[Swag.Inline]
-    mtd const typeOf(index: u32)->*const TypeInfo => ref .mod.types[index]
+    mtd const typeOf(index: u32)->*const TypeInfo
+        where result from .mod.types
+    {
+        return ref .mod.types[index]
+    }
 
     // Returns the number of words of the value of a type id.
     mtd const wordsOfType(typeId: u32)->u32 => .mod.types[.ids[typeId].type].words

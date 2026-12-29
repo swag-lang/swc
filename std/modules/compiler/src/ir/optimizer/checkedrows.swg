@@ -153,6 +153,70 @@ private impl CheckedRows
         return .lanes[value]
     }
 
+    // The row has already checked these unsigned comparisons on every lane.
+    mtd covers(function: *IrFunction, greater, lesser: u32, known: [..] const u32)->bool
+    {
+        if greater == lesser
+        {
+            return true
+        }
+
+        for at in known where function.code[at].a == greater and function.code[at].b == lesser
+        {
+            return true
+        }
+
+        let part = function.code[.defs!.at[lesser]]
+        let base = part.op == .ShrU ? part.a : lesser
+        if greater == base
+        {
+            return true
+        }
+
+        let scale = function.code[.defs.at[greater]]
+        if scale.op == .Mul and scale.a == base
+        {
+            let factor = .constant(function, scale.b)
+            if factor > 0 and factor <= Swag.U32.Max
+            {
+                for at in known where function.code[at].b == base and .constant(function, function.code[at].a) <= Swag.U32.Max / factor
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Flipping bits can lower a sum by at most the mask. A checked x + y
+    // therefore stays at least y after XOR with a mask no greater than x.
+    mtd staysAbove(function: *IrFunction, value, floor: u32, known: [..] const u32)->bool
+    {
+        let bits = function.code[.defs!.at[value]]
+        if bits.op != .Xor
+        {
+            return false
+        }
+
+        let sum = function.code[.defs.at[bits.a]]
+        if sum.op != .Add or sum.b != floor and sum.a != floor
+        {
+            return false
+        }
+
+        for at in known
+        {
+            let test = function.code[at]
+            if test.a == sum.dst and (test.b == sum.a or test.b == sum.b)
+            {
+                return .covers(function, sum.b == floor ? sum.a : sum.b, bits.b, known)
+            }
+        }
+
+        return false
+    }
+
     mtd build(function: *IrFunction, graph: *FlowGraph, places: [..] const KeptPlace, header, latch: u32)->bool
     {
         .code.clear()
@@ -163,6 +227,8 @@ private impl CheckedRows
         var block        = header
         var offset       = NoValue
         var displacement = NoValue
+        var known: [8] u32
+        var used         = 0_u32
         for _ in 8
         {
             let range = function.blocks[block]
@@ -277,6 +343,15 @@ private impl CheckedRows
             {
                 return false
             }
+
+            if .staysAbove(function, test.a, test.b, known[until used])
+            {
+                block = branch.b
+                continue
+            }
+
+            known[used] = last
+            used        += 1
 
             // The trap edge tests a < b. Each safe lane has min(a, b) == b.
             let least = .packed(.MinU, a, b)

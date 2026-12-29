@@ -1,4 +1,5 @@
 #global namespace SoftGpu
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Gpu.SoftGpu.Image
 
@@ -93,7 +94,7 @@ private struct HalfCase
     {
         let other = Others[half % Others.count]
         let halves: [4] u16 = [cast(u16, half), cast(u16, other), 0x3C00, cast(u16, half)]
-        let value = halvesToFloats(Math.readLittleEndian!{u64}(cast([*] const u8, ref halves[0])))
+        let value = halvesToFloats(Slice.loadAt!{u64}(halves))
         Swag.require(cast #bit (u32, value.x) == cast #bit (u32, halfToFloat(half)))
         Swag.require(cast #bit (u32, value.y) == cast #bit (u32, halfToFloat(other)))
         Swag.require(value.z == 1)

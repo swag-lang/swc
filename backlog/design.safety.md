@@ -1133,7 +1133,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   that is missing.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
-- `gpu` (2026-12-29) waits on: provider registration of a function that says `waits` (`parallel{fill,extreme}`), a waiting `requireFreeDescriptors` interface (`vulkan/descriptortables`), a view field beside an owner (`cpu/textures`, `pipelinestore`, `ShaderSources` from a linked pair), raw texel and interpreter memory (`texel`, `cpu/softgpu`), and Vulkan structure fills.
+- `gpu` (2026-12-29) waits on: provider registration of a function that says `waits` (`parallel{fill,extreme}`), a waiting `requireFreeDescriptors` interface (`vulkan/descriptortables`), a view field beside an owner (`cpu/textures`, `pipelinestore`, `ShaderSources` from a linked pair), raw texel and interpreter memory (`texel`, `cpu/softgpu`), and Vulkan structure fills. Test helpers and tests also wait on: a function with a clause given as a provider or a builder (`ray`, `parallelfill.gpu`), a `func||` release closure that captures a `*CpuDevice` (placement tests), a waiting closure given to `submitTransferWork`, and counters that driver callbacks write (`streampools`, `descriptorreservation`, `rayqueries`).
 
 ### design.safety.013 — `never recurses` is not checked through an interface
 

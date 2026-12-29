@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -45,10 +46,10 @@ func paintId()->F32x4 => [cast(f32, Swag.Shader.primitiveIndex() + 1) / 255, 0, 
     let attributes: [1] VertexAttribute = [VertexAttribute{0, .Float2, 0, 0}]
     let pipeline = expect gpu.createPipeline({shaders: {Swag.shaderOf(placeId), Swag.shaderOf(paintId), name: "test.fragmentIds"},
                                               attributes: attributes, cullMode: .None, depthTest: false})
-    let bytes           = Swag.makeSlice(cast([*] const u8, vertices.storage()), vertices.count * 4)
+    let bytes           = Slice.asBytes(vertices.toSlice())
     let buffer          = expect gpu.createBuffer({size: bytes.count, usage: .Vertex}, bytes)
     let words: [12] u32 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-    let indices         = expect gpu.createBuffer({size: 48, usage: .Index}, Swag.makeSlice(cast([*] const u8, words.buffer), 48))
+    let indices         = expect gpu.createBuffer({size: 48, usage: .Index}, Slice.asBytes(words))
     let target          = expect gpu.createTarget({width: 64, height: 64})
     for threads in [false, true]
     {

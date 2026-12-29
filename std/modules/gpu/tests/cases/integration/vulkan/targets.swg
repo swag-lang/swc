@@ -1,9 +1,10 @@
 #global private
 #global namespace Vulkan
+#global #[Swag.StrictSafety]
 
 using Core
 
-var queryImageFormats: maybe PFN_vkGetPhysicalDeviceImageFormatProperties2
+tls var queryImageFormats: maybe PFN_vkGetPhysicalDeviceImageFormatProperties2
 
 impl InstanceTable
 {

@@ -205,6 +205,51 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(smaller, .Overflow, 2, 12)
 }
 
+// Scaling a valid index keeps it below the scale, whether each position is
+// computed directly or built by adding one truncated step per turn.
+#test
+{
+    requireStops("func run(i, n: u32)->u8 { if n == 0 or i >= n { return 0 }\n    return cast(u8, i * #wrap 256 / n) }", 0)
+    requireStops("func run(i, n: u32)->u8 { if n == 0 or i >= n { return 0 }\n    return cast(u8, i * #wrap 255 / n) }", 0)
+    requireStops("func run(n: u32)->u8 { if n == 0 { return 0 }\n    let step = 65536 / n\n    var p = 0_u32\n    var t = 0_u8\n    for _ in n { t ^= cast(u8, p >> 8)\n    p += #wrap step }\n    return t }", 0)
+    let equal = "func run(i, n: u32)->u8 { if i > n { return 0 }\n    return cast(u8, i * #wrap 256 / n) }\n#main { Swag.print(run(4, 4)) }"
+    expectTrap(equal, .Overflow, 2, 12)
+    let other = "func run(n, w: u32)->u8 { if w == 0 { return 0 }\n    let step = 65536 / w\n    var p = 0_u32\n    var t = 0_u8\n    for _ in n { t ^= cast(u8, p >> 8)\n    p += #wrap step }\n    return t }\n#main { Swag.print(run(3, 2)) }"
+    expectTrap(other, .Overflow, 5, 23)
+    let changing = "func run(n: u32)->u8 { var w = n\n    var i = 0_u32\n    var p = 0_u32\n    var t = 0_u8\n    while i < w { t ^= cast(u8, p >> 8)\n    if w < 4 { w += 1 }\n    p += #wrap 65536 / w\n    i += 1 }\n    return t }\n#main { Swag.print(run(1)) }"
+    expectTrap(changing, .Overflow, 5, 24)
+}
+
+// An optional increment still contributes at most once per turn.
+#test
+{
+    requireStops("func run(a: [257] u8)->u8 { var t = 0_u8\n    for i in 2 until 257 { if a[i] != 0 { t += 1 } }\n    return t }", 0)
+    requireStops("func run(n: u32)->u64 { var t = 0_u64\n    for i in n { if i & 1 != 0 { t += 1 } }\n    return t }", 0)
+    requireStops("func run(a: [257] u8)->u16 { var t = 0_u16\n    for i in 257 { if a[i] > 4 { t += a[i] } }\n    return t }", 0)
+    let extra = "func run(k: u32)->u8 { var t = 0_u8\n    for i in 2 until 258 { if i >= k { t += 1 } }\n    return t }\n#main { Swag.print(run(1)) }"
+    expectTrap(extra, .Overflow, 2, 42)
+    let twice = "func run(k: u32)->u8 { var t = 0_u8\n    for i in 2 until 257 { if i >= k { t += 2 } else { t += 1 } }\n    return t }\n#main { Swag.print(run(1)) }"
+    expectTrap(twice, .Overflow, 2, 42)
+    let wide = "func run(k: u8)->u16 { var t = 0_u16\n    for i in 258 { if (i & 127) != k { t += k } }\n    return t }\n#main { Swag.print(run(255)) }"
+    expectTrap(wide, .Overflow, 2, 42)
+}
+
+// An unsigned factor never exceeds its checked square. After loop rotation
+// the comparison can use the square carried over from the previous turn.
+#test
+{
+    requireStops("func run(i: u64)->u8 { if i * i < 256 { return cast(u8, i) }\n    return 0 }", 1)
+    requireStops("func run(n: u16)->u64 { var d = 2_u64\n    while d * d <= n { d += 1 }\n    return d }", 0)
+    let wrapped = "func run(i: u64)->u8 { if i * #wrap i < 256 { return cast(u8, i) }\n    return 0 }\n#main { Swag.print(run(1_u64 << 32)) }"
+    expectTrap(wrapped, .Overflow, 1, 54)
+    let zero = "func run(i, k: u64)->u8 { if i * k < 256 { return cast(u8, i) }\n    return 0 }\n#main { Swag.print(run(256, 0)) }"
+    expectTrap(zero, .Overflow, 1, 51)
+    let seed = "func run(n: u8)->u8 { var d = 300_u64\n    var s = 4_u64\n    var t = 0_u8\n    while s <= n { t ^= cast(u8, d)\n    d += 1\n    s = d * d }\n    return t }\n#main { Swag.print(run(4)) }"
+    expectTrap(seed, .Overflow, 4, 25)
+    let unchecked = "func run(v: u64)->u8 { var d = 2_u64\n    var s = 4_u64\n    var t = 0_u8\n    while s < 256 { t ^= cast(u8, d)\n    d = v\n    s = d * #wrap d }\n    return t }\n#main { Swag.print(run(1_u64 << 32)) }"
+    expectTrap(unchecked, .Overflow, 4, 26)
+}
+
 // Two equal counts share their proof, and one that is at least as large does too.
 #test
 {

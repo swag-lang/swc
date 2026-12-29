@@ -1,4 +1,5 @@
 #global namespace SoftGpu.SoftGpuTests
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Gpu.SoftGpu.Image
 
@@ -26,7 +27,7 @@ func requireOutput(quad: *const Gpu.SoftGpu.Spirv.FragmentQuad, location: u32, e
 }
 
 // Runs a fragment fixture whose four lanes read the same input, so that no derivative matters.
-func runWhere(name: string, binds: *TestBindings, at: [4] f32, loc: Swag.SourceCodeLocation = #callerlocation)->Gpu.SoftGpu.Spirv.FragmentQuad
+private func runWhere(name: string, binds: *TestBindings, at: [4] f32, loc: Swag.SourceCodeLocation = #callerlocation)->Gpu.SoftGpu.Spirv.FragmentQuad
 {
     var words: [4] [8] u32
     for l in 4

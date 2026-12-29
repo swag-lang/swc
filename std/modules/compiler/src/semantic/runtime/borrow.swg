@@ -553,6 +553,7 @@ private struct BorrowReview
     depth:   u32                       // Number of functions being looked at
     enter:   u32                       // The function that tells the runtime that a call holds a value
     guard:   u32                       // The one that asks whether a write is free
+    range:   u32                       // The one that checks an explicit memory range
     leave:   u32                       // The one that gives a value back
 }
 
@@ -898,9 +899,9 @@ private impl BorrowReview
                not .program.keptParams.contains((cast(u64, target) << 32) | param)
     }
 
-    // A parameter showing the slot can read it or write directly into another field. The
-    // address must never be published, including through a copy or a call.
-    mtd const keepsField(target, param: u32, offset, bytes, first, end: u64, left: *u64)->bool
+    // A parameter showing the slot can read it or write directly into another field.
+    // Forwarding is limited to four levels and shares the instruction budget of the caller.
+    mtd const keepsField(target, param: u32, offset, bytes, first, end: u64, left: *u64, depth = 0_u32)->bool
     {
         let code = ref .program.module.functions[target]
         let from = ref .sources[target]
@@ -913,7 +914,7 @@ private impl BorrowReview
         }
 
         deref left -= code.code.count
-        for ref inst in code.code
+        for ref inst, at in code.code
         {
             if inst.dst == param and inst.op != .Branch
             {
@@ -926,6 +927,31 @@ private impl BorrowReview
                 continue
 
             case .Call where inst.a == .guard:
+                continue
+
+            // The input addresses of a memory vector operation are only read.
+            case .Vector where from.paramOf(inst.a) != param:
+                continue
+
+            // Forward a whole private slot only to readers. Members may be at
+            // different offsets in the next call, so any write there must fail.
+            case .Call where first == 0 and end == bytes:
+                for k in cast(u32, inst.imm) where from.paramOf(code.arguments[inst.b + k]) == param
+                {
+                    if inst.a == .enter
+                    {
+                        // A nested borrow records the address only for the duration of this call.
+                        if not .shortBorrow(code, at, k)
+                        {
+                            return false
+                        }
+                    }
+                    else if depth >= 4 or not .keepsField(inst.a, k, 0, bytes, 0, bytes, left, depth + 1)
+                    {
+                        return false
+                    }
+                }
+
                 continue
 
             case .MemCopy where from.paramOf(inst.a) != param:
@@ -965,6 +991,40 @@ private impl BorrowReview
         return true
     }
 
+    // A caller can pass a private slot for the result of a constructor when
+    // the constructor only writes into it and never exports its address.
+    mtd const fillsResult(target: u32, left: *u64)->bool
+    {
+        let code = ref .program.module.functions[target]
+        let from = ref .sources[target]
+        if not .knowsParam(target, 0) or from.paramOf(0) != 0 or code.code.count > deref left
+        {
+            return false
+        }
+
+        deref left -= code.code.count
+        for ref inst in code.code
+        {
+            switch inst.op
+            {
+            case .MemCopy, .MemZero, .Load: continue
+            case .Store where from.paramOf(inst.b) != 0:        continue
+            case .Copy, .Add where from.paramOf(inst.dst) == 0: continue
+            default: break
+            }
+
+            visitReads(code, inst)
+            {
+                if from.paramOf(deref operand) == 0
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
     // Setting up a later argument may start another borrow. The only other calls accepted
     // around the one under review are the ones that give those values back.
     mtd const holdsAcross(code: *const IrFunction, at, next: u64)->bool
@@ -981,6 +1041,39 @@ private impl BorrowReview
         }
 
         let record = code.arguments[code.code[at].b]
+
+        // A failing call tests the error slot before it drops the records on either edge.
+        if next + 4 < code.code.count
+        {
+            let load   = code.code[next + 1]
+            let zero   = code.code[next + 2]
+            let test   = code.code[next + 3]
+            let branch = code.code[next + 4]
+            if load.dst != record and
+               zero.dst != record and
+               test.dst != record and
+               load.op == .Load and
+               zero.op == .Const and
+               zero.imm == 0 and
+               test.op == .Ne and
+               test.a == load.dst and
+               test.b == zero.dst and
+               branch.op == .Branch and
+               branch.dst == test.dst
+            {
+                for block in [branch.a, branch.b]
+                {
+                    let drop = code.code[code.blocks[block].first]
+                    if drop.op != .Call or drop.a != .leave or code.arguments[drop.b] != record
+                    {
+                        return false
+                    }
+                }
+
+                return true
+            }
+        }
+
         for i in next + 1 until code.code.count
         {
             let inst = code.code[i]
@@ -998,7 +1091,16 @@ private impl BorrowReview
         return false
     }
 
-    // With a call under review, only that call may pass the slot on. Once the unnecessary
+    // A record local to the next call cannot publish the address to another caller.
+    mtd const shortBorrow(code: *const IrFunction, at: u64, argument: u32)->bool
+    {
+        return argument == 1 and
+               at + 1 < code.code.count and
+               code.code[at + 1].op == .Call and
+               .holdsAcross(code, at, at + 1)
+    }
+
+    // A verified result writer can initialize the slot before the call. Once the unnecessary
     // borrows are gone, also recognize slots that pass only to readers and never leave the frame.
     mtd const keepsSlot(code: *IrFunction, origins: *const AddressRoots, slot: u32, left: *u64, at: u64 = Swag.U64.Max, next: u64 = Swag.U64.Max)->bool
     {
@@ -1010,15 +1112,37 @@ private impl BorrowReview
             case .SlotAddress where inst.a == slot and origins.slotOf(inst.dst) != slot:
                 return false
 
-            case .Call where i == next or inst.a == .guard or i >= at and i < next and inst.a == .enter:
+            case .Call where i == next or inst.a == .guard or inst.a == .range or i >= at and i < next and inst.a == .enter:
                 continue
 
-            case .Call where next == Swag.U64.Max:
+            case .Call where inst.imm != 0 and
+                             .program.module.functions[inst.a].hasNewResult and
+                             origins.slotOf(code.arguments[inst.b]) == slot:
+                for k in 1 until cast(u32, inst.imm) where origins.slotOf(code.arguments[inst.b + k]) == slot
+                {
+                    return false
+                }
+
+                if not .fillsResult(inst.a, left)
+                {
+                    return false
+                }
+
+                continue
+
+            // Other calls may share this slot for reading. A live record still
+            // prevents freeSlots from dropping the guards on the caller's writes.
+            case .Call:
                 for k in cast(u32, inst.imm) where origins.slotOf(code.arguments[inst.b + k]) == slot
                 {
-                    if inst.a == .enter or
-                       inst.a == .leave or
-                       not .keepsField(inst.a, k, 0, bytes, 0, bytes, left)
+                    if inst.a == .enter
+                    {
+                        if next == Swag.U64.Max or not .shortBorrow(code, i, k)
+                        {
+                            return false
+                        }
+                    }
+                    else if inst.a == .leave or not .keepsField(inst.a, k, 0, bytes, 0, bytes, left)
                     {
                         return false
                     }
@@ -1056,7 +1180,7 @@ private impl BorrowReview
     {
         var left = LocationBudget
         var privateSlots: Array!{bool}
-        for ref inst in code.code where inst.op == .Call and inst.a == .guard
+        for ref inst in code.code where inst.op == .Call and (inst.a == .guard or inst.a == .range)
         {
             if left < code.code.count
             {
@@ -1172,12 +1296,19 @@ private impl BorrowReview
     // Takes away what a function asks of the runtime for the values that nothing can write meanwhile.
     mtd review(code: *IrFunction, caller: u32)
     {
-        let roots = ref .sources[caller]
+        let roots    = ref .sources[caller]
         var free: Array!{u32}
-        var left  = LocationBudget
-        for i in code.code.count where code.code[i].op == .Call and code.code[i].a == .enter
+        var left     = LocationBudget
+        var hasRange = false
+        for i in code.code.count where code.code[i].op == .Call
         {
             let opening = code.code[i]
+            if opening.a != .enter
+            {
+                hasRange = hasRange or opening.a == .range
+                continue
+            }
+
             let address = code.arguments[opening.b + 1]
             let record  = roots.slotOf(code.arguments[opening.b])
             if .isQuiet(code, roots, i + 1, record)
@@ -1241,7 +1372,7 @@ private impl BorrowReview
             }
         }
 
-        if not free.isEmpty() and not .program.machine.isDevice
+        if (hasRange or not free.isEmpty()) and not .program.machine.isDevice
         {
             .freeSlots(code, roots)
         }
@@ -1259,6 +1390,7 @@ func settleBorrows(program: *Program)
     var judge = BorrowReview{program: program}
     judge.enter = borrowFunction(program, "__openBorrow")
     judge.guard = borrowFunction(program, "__guardWrite")
+    judge.range = writeGuards(program)[1]
     judge.leave = hookTarget(program, libraryType(program, "__BorrowRecord"), .Drop)
     for index in program.later.items where program.function(index).bodyState == .Waiting
     {

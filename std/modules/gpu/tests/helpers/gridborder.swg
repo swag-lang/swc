@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -11,6 +12,7 @@ func runBorderShader(shader: *const Swag.Shader.Code, result: [..] u32, input: [
 }
 
 internal func verifyGridBorderDevice(device: IDevice)
+    where BorderDevice keeps device
 {
     BorderDevice = device
     defer BorderDevice = null

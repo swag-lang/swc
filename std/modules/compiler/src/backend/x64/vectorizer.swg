@@ -153,6 +153,7 @@ struct Vectorizer
         stride:    u32     // Fields that the addresses suggest, or zero
         way:       s8      // 1 when the addresses grow, -1 when they go down, zero before the first access
         hasStore:  bool
+        isWordDot: bool     // A total sums word products in 64 bits
         isPatient: bool     // A condition can apply to what a total merged
         laneSize:  u8       // Size of the lanes that fill one register
         mostCount: u64      // The vector loop is right up to this number of iterations
@@ -441,6 +442,7 @@ private impl Vectorizer
         .stride      = 0
         .way         = 0
         .hasStore    = false
+        .isWordDot   = false
         .needsScalar = false
         .isPatient   = false
         .mostCount   = Swag.U64.Max
@@ -664,6 +666,11 @@ private impl Vectorizer
             return Math.max(a, b)
 
         case .Widen:
+            if op.b != NoValue
+            {
+                return most
+            }
+
             return a <= greatestSigned(.body().vectorOps[op.a].type) or not op.isSigned ? a : most
 
         case .MulHigh:
@@ -2173,7 +2180,7 @@ private impl Vectorizer
     mtd canHalve()->bool
     {
         // Larger lanes leave few iterations to the scalar loop.
-        if .fields > 1 or .laneSize != 0
+        if .fields > 1 or (.laneSize != 0 and not .usesWordStep())
         {
             return false
         }
@@ -2226,10 +2233,18 @@ private impl Vectorizer
         return true
     }
 
+    // One register of words already gives sixteen products and takes several accumulators.
+    // Finish with a half step to leave at most seven products to the scalar loop.
+    mtd usesWordStep()->bool => .isWordDot and .laneSize == 1 and .fields == 1 and not .hasStore
+
     // Returns the number of copies to try first.
     mtd mostCopies()->u32
     {
         const Common = 32_u32
+        if .usesWordStep()
+        {
+            return 1
+        }
 
         // Lanes of several sizes come with more elements at once, which a short loop does not have.
         let lanes = VectorBytes >> .laneSize
@@ -2547,7 +2562,7 @@ private impl Vectorizer
         // A last step works on one copy, or on half of the only one.
         let hasRest = copies == 2 ? .fields == 1 : copies == 1 and .canHalve()
         let rest    = hasRest and not isDot ? width / 2 : width
-        let minimum = isDot ? Math.max(rest, MinProductCount) : rest
+        let minimum = isDot or (.usesWordStep() and count.kind != .Constant) ? Math.max(rest, MinProductCount) : rest
         let few     = .searches.isEmpty() ? minimum : Math.max(minimum, rest * SearchSteps)
         let least   = constant(.I64, few - (.needsScalar ? 0 : 1))
         let turns   = .mostTurns(count)
@@ -2624,7 +2639,7 @@ private impl Vectorizer
             return false
         }
 
-        .writeSteps(copies, clobbers, width, rounds, all, canRepeat ? count : all, rest)
+        .writeSteps(copies, clobbers, width, rounds, all, canRepeat ? count : all, rest, few)
         if not canRepeat
         {
             .writeEnd(count, all)
@@ -2693,7 +2708,7 @@ private impl Vectorizer
     // Writes the loop over the `rounds` first iterations, and the last step up to iteration `all`.
     //
     // When `count` is another number, writes the end too, with one more step for the last iterations.
-    mtd writeSteps(copies, clobbers, width: u32, rounds, all, count: Known, rest: u32)
+    mtd writeSteps(copies, clobbers, width: u32, rounds, all, count: Known, rest, minimum: u32)
     {
         // A single step needs no counter.
         let isOnce  = rounds.kind == .Constant and rounds.bits == width
@@ -2813,7 +2828,7 @@ private impl Vectorizer
         let isTested  = hasRest and not isKnown
         let arguments = .body().arguments.count - step
         var isTrue: bool
-        if isTested
+        if isTested and minimum < width
         {
             discard .compare(.Eq, .I64, rounds, constant(.I64, 0), ref isTrue)
             .branch((loop + 2) | IsNew, loop)

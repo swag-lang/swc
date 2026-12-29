@@ -1,4 +1,5 @@
 #global namespace SoftGpu
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Gpu.SoftGpu.Image
 
@@ -15,7 +16,7 @@ private struct NoiseLcg
 private impl NoiseLcg
 {
     // The next value in [0, 1) with 24 bits: exact in `f32`.
-    #[Swag.Safety(.All, false)]
+    #[Swag.Safety(.Overflow, false)]
     mtd next()->f32
     {
         .state = .state * 1664525 + 1013904223
@@ -33,7 +34,7 @@ private struct Fnv
 
 private impl Fnv
 {
-    #[Swag.Safety(.All, false)]
+    #[Swag.Safety(.Overflow, false)]
     mtd add(bits: u32)
     {
         for byte in 4

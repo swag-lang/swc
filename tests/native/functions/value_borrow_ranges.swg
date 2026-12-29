@@ -177,3 +177,36 @@ func removeInner(value: Small, target: *Small)->u8
     let short = Swag.catchPanic(func|held, before|() { discard copy(deref held, before + 3) })
     Swag.require(wide.raised and short.raised and held.bytes[0] == 17)
 }
+
+// Fixed copies and clears stay inside the local array, including its last field.
+#test
+{
+    var source: Small
+    source.bytes[0]  = 37
+    source.bytes[95] = 43
+    var rows: [2] Small
+    Swag.memcpy(ref rows[1], ref source, #sizeof(Small))
+    Swag.memset(ref rows[0], 0, #sizeof(Small))
+    Swag.require(rows[1].bytes[0] == 37 and rows[1].bytes[95] == 43)
+}
+
+#[Swag.Inline]
+func clearArgument(target: *Small)->u8
+{
+    Swag.memset(target, 0, #sizeof(Small))
+    return 1
+}
+
+#[Swag.NoInline]
+func readArgument(value: Small, extra: u8)->u8 => value.bytes[0] + extra
+
+// Even a fixed, in-bounds clear must not overwrite an earlier argument.
+#test
+{
+    let caught = Swag.catchPanic(func() {
+        var local: Small
+        local.bytes[0] = 47
+        discard readArgument(local, clearArgument(ref local))
+    })
+    Swag.require(caught.raised)
+}

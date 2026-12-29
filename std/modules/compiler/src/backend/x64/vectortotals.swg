@@ -201,7 +201,7 @@ private impl Vectorizer
         for
         {
             let op = ref .body().vectorOps[at]
-            if op.shape != .Widen or sizeLog2(.body().vectorOps[op.a].type) < least
+            if op.shape != .Widen or op.b != NoValue or sizeLog2(.body().vectorOps[op.a].type) < least
             {
                 return at
             }
@@ -248,7 +248,7 @@ private impl Vectorizer
             root = .rootOf(root, 0, ref isSigned)
         }
 
-        let pairs = .pairsOf(root, addend.type)
+        let pairs = .pairsOf(root, addend.type, isSigned)
         if pairs != NoValue
         {
             .addTo(addend.total, addend.type, pairs, isMinus)
@@ -309,7 +309,7 @@ private impl Vectorizer
 
     // Returns pairs of products of words or distances between bytes or words added together,
     // or `NoValue` when `index` computes something else.
-    mtd pairsOf(index: u32, type: IrType)->u32
+    mtd pairsOf(index: u32, type: IrType, signedSum: bool)->u32
     {
         let op      = .body().vectorOps[index]
         let product = vectorCodeOf(.Mul, .I32)
@@ -324,6 +324,11 @@ private impl Vectorizer
                 {
                     return .widen(.pairOp(PairSumWords, .I32, delta, delta), type, false)
                 }
+            }
+
+            if type == .I64 and not .hasOneSize()
+            {
+                return .widePairs(op, signedSum)
             }
 
             if type != .I32 or op.type != .I32
@@ -385,6 +390,57 @@ private impl Vectorizer
         }
 
         return NoValue
+    }
+
+    // Computes products of words for a total of 64 bits, pairing them when they fit.
+    mtd widePairs(op: VectorOp, signedSum: bool)->u32
+    {
+        var signedA, signedB: bool
+        let a = .rootOf(op.a, 1, ref signedA)
+        let b = .rootOf(op.b, 1, ref signedB)
+        let x = .body().vectorOps[a]
+        let y = .body().vectorOps[b]
+        if x.type != .I16 or y.type != .I16
+        {
+            return NoValue
+        }
+
+        if (not signedA and x.max > greatestSigned(.I16)) or (not signedB and y.max > greatestSigned(.I16))
+        {
+            // Unsigned words multiply exactly in 32 bits. Interleave the low and high
+            // halves of each product before extending to the width of the total.
+            if signedA or signedB
+            {
+                return NoValue
+            }
+
+            .isWordDot = true
+            let low     = .binaryOp(.Mul, .I16, a, b)
+            let high    = .addOp(VectorOp{shape: .Binary, type: .I16, code: VectorCode{.P66, .Op0F, 0xE4}, a: a, b: b})
+            let product = .addOp(VectorOp{shape: .Widen, type: .I32, a: low, b: high})
+            return .widen(product, .I64, op.type == .I32 and signedSum)
+        }
+
+        // Extending a negative product without its sign changes the sum.
+        let nonnegative = a == b or (not signedA and not signedB)
+        if op.type == .I32 and not signedSum and not nonnegative
+        {
+            return NoValue
+        }
+
+        .isWordDot = true
+        let pair = .pairOp(PairSumWords, .I32, a, b)
+
+        // Squares never need a sign, and a byte or a nonnegative operand excludes -32768.
+        if nonnegative or not signedA or not signedB or x.shape == .Widen or y.shape == .Widen
+        {
+            return .widen(pair, .I64, not nonnegative)
+        }
+
+        // Two signed products add up to -2147418112..2147483648. Shift the interval
+        // down one in 32 bits before extending it and restore the unit in 64 bits.
+        let biased = .binaryOp(.Sub, .I32, pair, .constantOp(.I32, 1))
+        return .binaryOp(.Add, .I64, .widen(biased, .I64, true), .constantOp(.I64, 1))
     }
 
     // Returns 16-bit lanes with the values, read with a sign, of the 32-bit lanes of `index`, or

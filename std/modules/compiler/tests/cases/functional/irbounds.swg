@@ -284,6 +284,9 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Seed
         OldIndex
         StartsBelow
+        StartsAtMax
+        Offset
+        Earlier
         Narrow
         Unknown
         Capped
@@ -304,7 +307,17 @@ func buildBounds(b: *IrBuilder, seed: u64)
             let done  = b.addBlock()
             let turns = (isSigned ? 256_s64 : 257) + (kind == .Extra ? 1 : 0)
             let seed  = kind == .Seed ? (isSigned ? -1_s64 : 1) : 0
-            b.copy(index, b.integer(.I64, kind == .StartsBelow ? -1 : 0))
+            var first = 0_s64
+            switch kind
+            {
+            case .StartsBelow: first = -1
+            case .StartsAtMax: first = Swag.S64.Max
+            case .Offset:      first = 3
+            case .Earlier:     first = 2
+            default:           break
+            }
+
+            b.copy(index, b.integer(.I64, first))
             b.copy(sum, b.integer(.I16, seed))
             b.jump(loop)
             b.begin(loop)
@@ -326,6 +339,9 @@ func buildBounds(b: *IrBuilder, seed: u64)
             var limit = b.integer(.I64, turns)
             switch kind
             {
+            case .Offset, .Earlier:
+                limit = b.integer(.I64, turns + 3)
+
             case .Narrow:
                 limit = b.op(.And, .I64, 1, b.integer(.I64, 255))
 
@@ -362,7 +378,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
             discard prover.run(code, ref graph)
             discard cfg.run(code)
             Swag.require(verifyModule(ref module).isValid())
-            let fits = kind == .Fits or kind == .Narrow or kind == .Capped
+            let fits = kind == .Fits or kind == .Offset or kind == .Narrow or kind == .Capped
             Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("% %", kind, isSigned).toString())
         }
     }

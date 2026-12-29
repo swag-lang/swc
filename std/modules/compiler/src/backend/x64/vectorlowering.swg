@@ -319,6 +319,12 @@ private impl VectorLowering
             switch op.shape
             {
             case .Widen:
+                // An explicit high half needs the two unpack instructions.
+                if op.b != NoValue and not .isInterleaved
+                {
+                    return false
+                }
+
                 .moved[i - .first] = .absorbed[i - .first] ? op.a : .widen(op)
                 continue
 
@@ -460,7 +466,7 @@ private impl VectorLowering
         let from = deref .op(op.a)
         wide.level         = from.level + 1
         wide.isInterleaved = .isInterleaved
-        if not .isInterleaved
+        if not .isInterleaved or op.b != NoValue
         {
             return .add(wide)
         }

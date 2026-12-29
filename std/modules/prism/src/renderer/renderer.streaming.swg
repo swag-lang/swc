@@ -928,19 +928,33 @@ internal impl Renderer
     // device step with it before building the next graph.
     mtd advanceStreaming(profiler: *FrameProfiler, viewDemandOnly: bool, onlyPending = false)->bool fail
     {
-        .cookCache?.maintainLocalPressure()
+        if let cache = .cookCache
+        {
+            let pressure = .profileCapture?.beginWork("Maintain local cook cache") orelse ProfileWork{}
+            defer pressure.finish()
+            cache.maintainLocalPressure()
+        }
+
         if let executor = .deviceThread
         {
             var publishing: Swag.Work
             let renderer = me
-            publishing.submit(func|renderer, profiler, viewDemandOnly, onlyPending|()
+            var queued   = .profileCapture?.beginWork("Queue streaming step") orelse ProfileWork{}
+            publishing.submit(func|renderer, profiler, viewDemandOnly, onlyPending, queued = ref queued|()
             {
+                queued.finish()
                 var failure: Swag.Error
                 catch { renderer.streamPending = try renderer.stepStreaming(profiler, viewDemandOnly, onlyPending) } into failure
                 renderer.streamFailure = #move failure
             },
                               executor: executor)
-            publishing.wait()
+            scope
+            {
+                let waiting = .profileCapture?.beginWork("Wait for streaming step") orelse ProfileWork{}
+                defer waiting.finish()
+                publishing.wait()
+            }
+
             let failure = #move .streamFailure
             try failure.raise()
             return .streamPending
@@ -951,6 +965,9 @@ internal impl Renderer
 
     mtd stepStreaming(profiler: *FrameProfiler, viewDemandOnly, onlyPending: bool)->bool fail
     {
+        let name = onlyPending ? "Service pending streaming" : "Advance frame streaming"
+        let step = .profileCapture?.beginWork(name) orelse ProfileWork{}
+        defer step.finish()
         if .device is VulkanDevice as vulkan
         {
             try vulkan.checkStreamTransfers()
@@ -986,6 +1003,8 @@ internal impl Renderer
 
     mtd publishStreaming(profiler: *FrameProfiler, viewDemandOnly: bool) fail
     {
+        let work = .profileCapture?.beginWork("Publish streamed assets") orelse ProfileWork{}
+        defer work.finish()
         let streaming = profiler.beginJob("streaming")
         defer profiler.endJob(streaming)
         if let device = .deferredPipelines where supportsInstanceCulling(device.features())

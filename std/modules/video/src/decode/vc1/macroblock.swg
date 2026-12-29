@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: VC-1 (SMPTE ST 421) decoder component.
 //! Supported: The macroblocks of intra pictures of every coding mode, and of predicted and bidirectional progressive pictures.
 //! Not supported: The predicted macroblocks of fields and of interlaced frames, which have their own files.
@@ -464,7 +465,7 @@ impl SliceDecoder
     // Returns the vector that the next reference picture has at the same place, section 8.4.5.4.
     private mtd const colocatedVector()->Vector
     {
-        let grid  = .next.vectors.storage()
+        let grid  = .next.vectors.toSlice()
         let at    = cast(u64, .row * 2) * .vectorStride + cast(u64, .column * 2)
         var moved: [4] Vector
         var count = 0_u64

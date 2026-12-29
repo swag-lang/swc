@@ -108,6 +108,7 @@ struct View
     firstPresentation: Swag.AtomicFlag                // The presenter has drawn a frame from this device.
     handoffMutex:      Swag.Mutex                     // Guards `handoff`; the worker holds it while it receives.
     handoff:           maybe *WorldHandoff            // Where frames take their world from; null to extract it from the scene.
+    adapterId:         Guid128                        // Set once before the view starts its thread.
     mutex:             Swag.Mutex                     // Guards every field below.
 
     startupFailed:    bool                // Terminal failure before the view could process requests.
@@ -185,9 +186,9 @@ impl View
     //
     // See [[Prism.View.start]] for the options and for starting without waiting. Fails and
     // releases the view if its thread cannot start or its renderer cannot open.
-    func open(shaderFallbacks: bool = true)->*View fail
+    func open(shaderFallbacks: bool = true, adapterId: Guid128 = {})->*View fail
     {
-        let result = try start(shaderFallbacks)
+        let result = try start(shaderFallbacks, adapterId)
         defer #fail close(result)
         result.ready.wait()
         let failure = result.frameFailure()
@@ -206,14 +207,19 @@ impl View
     // views on software Vulkan also use raster lighting to keep requests responsive. Turn
     // `shaderFallbacks` off to wait for exact material shaders and use all requested lighting.
     //
+    // Supply an exact Vulkan UUID from [[Gpu.VulkanDevice.adapters]] in `adapterId`. With a zero
+    // UUID, the device uses the default selection. An unavailable or incompatible UUID fails
+    // startup.
+    //
     // The returned view accepts scenes and frame requests immediately. Poll
     // [[Prism.View.frameFailure]] for problems opening the renderer or rendering the frame.
     // Fails if the view's thread cannot start. Release the returned view with [[Prism.View.close]].
-    func start(shaderFallbacks: bool = true)->*View fail
+    func start(shaderFallbacks: bool = true, adapterId: Guid128 = {})->*View fail
     {
         let result = Memory.new!{View}()
         defer #fail Memory.delete(result)
         result.fallbacks = shaderFallbacks
+        result.adapterId = adapterId
         result.wake.init()
         result.ready.init()
         try result.thread.init(ref worker, result)
@@ -1054,9 +1060,10 @@ internal impl View
             })
         }
 
-        let device = catch openObservedDevice({shaderFallbacks: view.fallbacks},
-                                              func|activity|() { reportViewActivity(activity, .Shaders) },
-                                              ref view.snapshot) as error
+        let options = DeviceOptions{shaderFallbacks: view.fallbacks, adapterId: view.adapterId}
+        let device  = catch openObservedDevice(options,
+                                               func|activity|() { reportViewActivity(activity, .Shaders) },
+                                               ref view.snapshot) as error
         {
             view.failStartup(Format.toString("cannot open a graphics device: %", Errors.message(error)))
             return

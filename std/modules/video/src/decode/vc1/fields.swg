@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: VC-1 (SMPTE ST 421) decoder component.
 //! Supported: The macroblocks of predicted and bidirectional field pictures.
 //! Not supported: The macroblocks of intra fields, which those of every intra picture are like.
@@ -16,8 +17,8 @@ impl SliceDecoder
         // Table 108: the modes with an odd number carry a vector.
         const ModeIntraCoded = 1_s32
         const FirstFour      = 6_s32
-        let tables = .header.mode == .Mixed ? ref .tables.mixedMode : ref .tables.singleMode
-        let mode   = (deref tables)[.header.modeTable].read(ref .bits)
+        let table = .header.mode == .Mixed ? ref .tables.mixedMode[.header.modeTable] : ref .tables.singleMode[.header.modeTable]
+        let mode  = table.read(ref .bits)
         if mode < 0
         {
             fail InvalidFormatError{"VC-1 macroblock has an invalid mode"}
@@ -177,7 +178,7 @@ impl SliceDecoder
     private mtd const directFieldVectors()->[2] Vector
     {
         let parity = .header.isBottom ? 1_u64 : 0_u64
-        let grid   = .next.vectors.storage() + .next.vectorBase(.header.isBottom)
+        let grid   = .next.vectors.toSlice()[.next.vectorBase(.header.isBottom) to]
         let at     = cast(u64, .row * 2) * .vectorStride + cast(u64, .column * 2)
         let blocks = [grid[at], grid[at + 1], grid[at + .vectorStride], grid[at + .vectorStride + 1]]
         var result: #returntype

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Format-neutral frame threading.
 //! Supported: Decoding a bounded number of pictures at once, each on the thread that owns its decoder state.
 //! Not supported: Codec state, sample selection and display order, which belong to each stream.
@@ -109,6 +110,7 @@ impl FrameLanes
 
     // Stops the lane threads. A picture still waiting for its lane is skipped.
     mtd shutdown()
+        where waits
     {
         for lane in .count
         {
@@ -125,6 +127,7 @@ impl FrameLanes
 
     // Waits for every queued picture, in decode order.
     mtd wait()
+        where waits
     {
         for index in .queued
         {
@@ -170,6 +173,7 @@ impl FrameLanes
     // Waits for the oldest queued picture and frees its lane. The frame is null when the access
     // unit held no picture; the error of a failed decode goes to the caller.
     mtd takeOldest()->RankedPicture!{F} fail
+        where waits
     {
         let oldest = .popOldest()
         return {try .tasks[oldest.lane].take(), oldest.rank}
@@ -177,6 +181,7 @@ impl FrameLanes
 
     // Drops the oldest queued picture and frees its lane. The frame, if any, is left to release.
     mtd dropOldest()->struct { lane: u32, frame: maybe *F }
+        where waits
     {
         let lane = .popOldest().lane
         var frame: maybe *F

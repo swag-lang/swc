@@ -210,8 +210,9 @@ func nullableStringCaseRank(state: NullableStringCase)->s32
 
 #test
 {
-    var unnamedNumber: NonZeroState
-    var insideRange:   SignedState
+    // Numbers that no member is worth, which only reading bits as an enum makes.
+    var unnamedNumber = cast #bit(NonZeroState, 0_s32)
+    var insideRange   = cast #bit(SignedState, 0_s32)
     var unnamedText:   TextState
     var namedEmpty:    TextWithEmpty
 

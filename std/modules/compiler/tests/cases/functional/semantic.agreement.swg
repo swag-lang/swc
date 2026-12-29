@@ -5154,7 +5154,7 @@
              case .A, .B: return true }
              return false }
             #main { Swag.print(f(.A), f(.B))
-             var z: N
+             var z = cast #bit(N, 0_u8)
              Swag.print(f(z)) }
             """
     expectOutput(source, "truetruefalse")

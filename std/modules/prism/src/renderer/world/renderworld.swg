@@ -352,7 +352,8 @@ struct RenderWorld
     // Range reservations survive dropped tail slots so a returning instance can reuse them.
     deformFirst:    Array!{u32}     // First element of the slot's range.
     deformationSerials: HashTable!{u32, u64}  // Change-log position after each live palette's last edit.
-    deformCapacity: Array!{u32}     // Elements the range holds.
+    deformCapacity:    Array!{u32}     // Elements the range holds.
+    spareDeformation:  HashTable!{u32, Array!{u32}}     // Displaced palette offsets by exact range size.
 
     // Deformation of live slots, as ranges of `deformation` (renderworld.deform.swg).
     jointCounts:  Array!{u32}         // Joint matrices of the slot, zero when not skinned.
@@ -926,6 +927,7 @@ impl RenderWorld
         .deformationSerials.clear()
         .deformFirst.clear()
         .deformCapacity.clear()
+        .spareDeformation.clear()
         .jointCounts.clear()
         .jointSkins.clear()
         .weightCounts.clear()

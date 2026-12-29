@@ -66,7 +66,8 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
                     " triangles ", scene.triangleCount(), " missing ", opened.missing,
                     " substitutions ", opened.substituteMeshes, " images ", scene.images.count,
                     " streamed images ", report.streamedImages, " streamed bytes ", report.streamedImageBytes,
-                    " streamed vertices ", report.streamedVertices, " issues ", report.issues.count)
+                    " streamed vertices ", report.streamedVertices, " material shaders ", report.materialShaders,
+                    " issues ", report.issues.count)
     for issue in report.issues where issue.outcome != .Approximate
     {
         Console.println(issue.asset, " ", issue.detail)

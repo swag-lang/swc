@@ -1103,13 +1103,21 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   [Action Roguelike TestLevel](https://github.com/TomLooman/ActionRoguelike/blob/42a9f05f678373fddc86346b1470e3147d14ace9/Content/ActionRoguelike/Maps/TestLevel.umap)
   produces two approximated materials. Trace the graph inputs that were replaced before extending
   the procedural subset and keep any unresolved material reference explicit.
-- Next: let a material carry a shader fragment that overrides the inputs of the material
-  functions (base color, normal, roughness, emission, opacity, deformation), compiled as a
-  permutation through the cook cache (std.prism.021), reloaded when its source changes, and
-  evaluated in the forward, shadow, prepass and traced material passes alike.
+- Progress: a scene owns Swag shader assets produced by any importer. Materials reference them
+  by index. The raster pipeline links the source into the pass and cooks it through ShaderCache.
+  The Unreal importer lowers connected vertex-color, constant, parameter, arithmetic and color
+  blend nodes to Swag, and reports the number of shader assets in the import report.
+- Next: give shader assets independent texture and sampler bindings that participate in streaming,
+  with coordinate sets and sample transforms selected by the shader. Extend Unreal translation
+  to nested material functions, texture objects, masks, and overrides. Validate shader bindings
+  in a streamed catalog and keep shader code available in a packaged scene.
+- Next: extend the shader interface to normals, emission, opacity and deformation. Share
+  evaluation with traced materials and coverage passes, and include shader source changes in
+  live reload without blocking a frame.
 - Next: define an importable subset for texture and constant inputs, vertex color masks,
-  world-aligned projections, height blends and time-driven UVs. Start with a two-layer wall
-  from Treatment Station and test its behavior at a trim edge and across placements. Use the
+  world-aligned projections, height blends and time-driven UVs. Translate Castle's nested slope
+  blend and triplanar projection into Swag. Use a two-layer wall from Treatment Station to test
+  the resulting graph at a trim edge and across placements. Use the
   same inputs for forward, deferred, shadow and traced shading.
 - Next: preserve independent roughness and metallic reads when their UV sets or texture
   transforms differ. The Unreal importer packs both into one texture reference and flags
@@ -1256,8 +1264,8 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.019 — Stabilize water reflection and refraction across the waterline
 
 - Tags: #feature #gpu #rendering #3d
-- Next: move a thin post out of frame in grazing, submerge and resurface in waterline
-  and waterline-split, then add a bridge behind the camera and foreground glass.
+- Next: submerge and resurface in waterline and waterline-split, then add a bridge behind the
+  camera and foreground glass. Replay leaving the view at grazing incidence on moving waves.
   Compare hierarchical depth tracing and reprojection using surface velocity with
   disocclusion rejection. Use a planar reflection for a calm lake and a traced
   reference for steep waves. Check the near-plane crossing mask with MSAA off and on.
@@ -1270,6 +1278,15 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   optics probe compares distinct markings on the two paths at 1× and 4× MSAA.
   At 960 by 540 on lavapipe, 64 moving frames per variant measured median water
   surface time of 21.08 to 20.87 ms and median frame time of 34.42 to 33.83 ms.
+- Evidence: The reflection fades over a pixel-space margin based on the viewport's short side
+  and surface roughness. In fifteen 832 by 468 views of painted posts leaving a flat pool's
+  capture, mean RGB error in the reflected posts falls from 31.89 to 12.72 display levels
+  against the center crop of a wider render with the same lens and camera. Six captures with
+  reflection distance zero match byte for byte.
+- Cost: Six paired single-worker Lavapipe runs, placed on alternating cores and timed over
+  108 warmed frames per version, give water surface median 66.29 to 66.67 ms and p95 109.45
+  to 113.57 ms. Individual medians range from 53.20 to 94.78 ms across the pairs. The march and
+  refinement keep their existing sample bounds.
 - Done when: bound temporal radiance error, reflected feature drift and invalid history
   at screen exits, depth edges and lens crossings against the reference. Verify continuous
   extinction of submerged foreground objects and record cost with reflections disabled.

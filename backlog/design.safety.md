@@ -937,8 +937,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: a function that forwards an address and a count of its caller to the system is not trusted: a strict caller would pass any count without
   a word. `win32/src/{kernel32,shell32,user32}.swg`, `win32/src/apis/gdi32.swg` and `linux/src/linux.io_uring.swg` stay out of the strict files until a
   mark makes a strict caller write a trusted block. `Array.emplaceSlice` and `resizeUninitialized`, whose values nobody wrote, need the same mark.
-- Problem: the strict call of a foreign function without `callconv:` is accepted outside of trusted code, as in
-  `#[Swag.Foreign("libc.so.6")] func rawWrite(fd: s32, data: *const void, count: u64)->s64`. With `callconv: Swag.CallConv.C`, it is refused.
 - Next: the memory functions of `core/src/memory` (`alloc`, `free`, `new`, `delete`) say `never writes` and what they end, since each container calls them
   from its `opDrop`.
 - Open decisions of the owner, from `audio`: a release method in the public interfaces `ICodec` and `IPacketCodec` (the readers and writers of `video` need the same), and
@@ -994,17 +992,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: the program above is refused.
 - Related: design.safety.007
 
-### design.safety.018 — A closed enum can hold a number that none of its values has
+### design.safety.018 — A closed enum over a text or an aggregate can still hold zero
 
-- Tags: #safety #values #language
-- Problem: An enum without a value 0 can still be 0: a variable, a field or an item of an `Array` that receives no value is zero. A strict source needs
-  trust to forge a value with `cast #bit`, and none to obtain this one.
-- Evidence: with `enum C { R = 1, G = 2 }`, `var c: C`, a field `c: C` of a default struct and `Array!{C}.resize` all give 0, in a strict source. No
-  memory error follows from it: the bounds tests stay, and an exhaustive `switch` keeps its test for the value that no case has.
-- Next: the owner chooses. Either a strict source refuses the default value of such a type, or the default of an enum is its first value, or a closed
-  enum does not promise that it holds one of its values, and then `cast #bit` needs no trust either.
-- Done when: the reference says what a closed enum can hold, and the checker agrees.
-- Related: design.safety.005
+- Tags: #safety #language #soundness
+- Problem: an enum over numbers that has no member worth zero takes its first member as default value. An enum whose values are texts or aggregates still
+  holds zero by default, which none of its members can be: a `maybe string` enum without a null member is one.
+- Next: give them the same default, which is a constant of the module data and not a number.
+- Done when: a variable, a field and an array element of such an enum hold its first member.
+- Related: design.safety.007
 
 ### design.safety.019 — Two right programs that the threads checker refuses
 

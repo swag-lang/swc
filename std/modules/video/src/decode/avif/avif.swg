@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: AVIF still images and image sequences.
 //! Supported: AV1 stills of the three profiles, tile grids, overlays, alpha, and the item properties of HEIF.
 //! Supported: PQ and HLG pictures, as linear light.
@@ -80,6 +81,7 @@ internal impl IImageDecoder for Decoder
 internal impl IImageSetDecoder for Decoder
 {
     mtd impl open(bytes: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where .bytes keeps bytes
     {
         let container = try openFile(bytes)
         .bytes = bytes

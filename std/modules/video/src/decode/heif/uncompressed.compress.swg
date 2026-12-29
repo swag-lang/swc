@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: HEIF generic compression for uncompressed image items.
 //! Supported: Deflate and zlib streams for whole images, tiles, or rows.
 //
@@ -125,6 +126,9 @@ impl Container
 }
 
 func expandUncompressedPayload(result: *Array!{u8}, input: [..] const u8, origin: u64, compression: *const UncompressedCompression, units, unitSize: u64) fail
+    where ends result.buffer
+    where ends result
+    where result apart from compression, input
 {
     let index        = ref compression.index
     let indexedUnits = index.count ? cast(u64, index.count) : 1_u64

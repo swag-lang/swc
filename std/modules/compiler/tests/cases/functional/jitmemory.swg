@@ -191,6 +191,39 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
     }
 }
 
+// A dynamic comparison can take one address in the count register and the size in a string register.
+// The fourth parameter occupies RCX on System V, and the first one does on Windows.
+#test
+{
+    const Orders: [6] [3] u32 = [[0, 1, 2], [1, 0, 2], [3, 1, 0], [1, 3, 0], [0, 3, 1], [3, 0, 1]]
+    var b: IrBuilder
+    for order in Orders
+    {
+        discard b.begin("equal", .I64, [IrType.I64, IrType.I64, IrType.I64, IrType.I64])
+        let same = b.emit(.MemEqual, .I8, .I8, order[0], order[1], order[2])
+        b.ret(.I64, b.emit(.ExtendU, .I64, .I64, same))
+    }
+
+    var first, second: [65] u8
+    second[64] = 1
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        for order, k in Orders
+        {
+            var given: [4] u64
+            given[order[0]] = cast(u64, ref first[0])
+            given[order[1]] = cast(u64, ref second[0])
+            for size in [0_u64, 64, 65]
+            {
+                given[order[2]] = size
+                let result = variant.call(cast(u32, k), given[0], given[1], given[2], given[3])
+                Swag.require(result == (size == 65 ? 0_u64 : 1))
+            }
+        }
+    }
+}
+
 // Aligns the stack slots, in a function that calls nothing and in one that calls.
 #test
 {

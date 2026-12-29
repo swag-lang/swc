@@ -375,3 +375,21 @@ private func countTables(module: *const IrModule)->u64
         }
     }
 }
+
+// Short ladders of wide contiguous ranges keep direct branches. Dense cases still get a table.
+#test
+{
+    for width in [1_u32, 4, 8]
+    {
+        var ranges: [5] CaseRange
+        for ref range, i in ranges
+        {
+            deref range = {i * width, width}
+        }
+
+        var module: IrModule
+        addSwitch(ref module, .I64, .Ranges, ranges)
+        optimizeModule(ref module)
+        Swag.require(countTables(ref module) == (width == 1 ? 1 : 0), Format.toString("case width %", width).toString())
+    }
+}

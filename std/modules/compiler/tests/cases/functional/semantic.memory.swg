@@ -59,9 +59,9 @@ using Core
             #main
             {
                 var bad = 0
-                for size in 40_u64
+                for size in 162_u64
                 {
-                    var a, b: [48] u8
+                    var a, b: [164] u8
                     for i in a.count { a[i] = 0x80
                         b[i] = 0x80 }
                     if Swag.memcmp(ref a[1], ref b[1], size) != 0 { bad += 1 }
@@ -108,7 +108,7 @@ using Core
         if equality or function.name == "less" or function.name == "shifted"
         {
             checked += 1
-            Swag.require(countOf(ref program.module, cast(u32, i), .MemEqual) == 1)
+            Swag.require(countOf(ref program.module, cast(u32, i), .MemEqual) == (equality ? 1 : 0))
             Swag.require(countOf(ref program.module, cast(u32, i), .Call) == (equality ? 0 : 1))
         }
     }

@@ -504,3 +504,75 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
         }
     }
 }
+
+// For x <= 10 and y <= 3 the highest common bit can be supplied by
+// either side. Eleven is attainable even though neither side reaches it.
+#test
+{
+    for op in [IrOp.Or, IrOp.Xor]
+    {
+        for bound in [11_s64, 12]
+        {
+            var source: IrModule
+            var b      = IrWriter.start(ref source, "bits", .I64, [.I64, .I64, .I64, .I64])
+            let done   = b.addBlock()
+            let bad    = b.addBlock()
+            let left   = b.op(.RemU, .I64, 0, b.integer(.I64, 11))
+            let right  = b.op(.RemU, .I64, 1, b.integer(.I64, 4))
+            let result = b.op(op, .I64, left, right)
+            b.branch(b.op(.LeU, .I64, b.integer(.I64, bound), result), bad, done)
+            b.begin(bad)
+            b.trap(.Bounds)
+            b.begin(done)
+            b.ret(result)
+            Swag.require(verifyModule(ref source).isValid())
+            var module   = source
+            let function = ref module.functions[0]
+            var optimizer: Optimizer
+            optimizer.graph.build(function)
+            Swag.require(optimizer.guards.run(function, ref optimizer.graph) == (bound == 12))
+            requireSame(622, ref source, ref module)
+        }
+    }
+}
+
+// A remainder below seven followed by one byte fits below 7 * 256.
+// An initial high word of seven violates that bound on the first turn.
+#test
+{
+    for initial in [0_s64, 7]
+    {
+        var source: IrModule
+        var b     = IrWriter.start(ref source, "remainder", .I64, [.I64, .I64, .I64, .I64])
+        let loop  = b.addBlock()
+        let next  = b.addBlock()
+        let done  = b.addBlock()
+        let bad   = b.addBlock()
+        let high  = b.value(.I64)
+        let count = b.value(.I64)
+        let low   = b.op(.ExtendU, .I64, b.op(.Truncate, .I8, 0))
+        b.copy(high, b.integer(.I64, initial * 256))
+        b.copy(count, b.integer(.I64, 0))
+        b.jump(loop)
+        b.begin(loop)
+        let word = b.op(.Or, .I64, high, low)
+        b.branch(b.op(.LeU, .I64, b.integer(.I64, 7 * 256), word), bad, next)
+        b.begin(next)
+        let rest = b.op(.RemU, .I64, word, b.integer(.I64, 7))
+        b.copy(high, b.op(.Shl, .I64, rest, b.integer(.I64, 8)))
+        b.copy(count, b.op(.Add, .I64, count, b.integer(.I64, 1)))
+        b.branch(b.op(.LtU, .I64, count, b.integer(.I64, 3)), loop, done)
+        b.begin(done)
+        b.ret(word)
+        b.begin(bad)
+        b.trap(.Overflow)
+        Swag.require(verifyModule(ref source).isValid())
+        var module   = source
+        let function = ref module.functions[0]
+        var optimizer: Optimizer
+        optimizer.graph.build(function)
+        discard optimizer.guards.run(function, ref optimizer.graph)
+        Swag.require(countOf(ref module, 0, .Branch) == (initial ? 2 : 1))
+        requireSame(2412, ref source, ref module)
+    }
+}

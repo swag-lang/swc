@@ -708,6 +708,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   completed serial, and `View.takeFrame` can return the revision and serial of the same image.
   The owned fixture publishes a revision-only change and checks the replacement image and
   the earlier pick against their respective revisions.
+- Evidence: Two views on one Vulkan device consume independent hand-offs from one source.
+  The main view reaches tick three while the slow view's full queue rejects it. A draw of
+  the slow view reports tick two and its matching origin. Retrying reaches tick three
+  while the presenter still holds the frame tagged with tick zero.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

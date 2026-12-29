@@ -621,3 +621,6 @@ takes 7 s, with 12,359 errors. Same command and unit as above on the sources as 
 not tell its elements apart. Same command and unit as above, before / after: `core` 3,960.3 / 3,957.8, the compiler 12,248.0 / 12,246.7, `gui` 18,611 /
 18,595, `swagvault` 10,550 / 10,549. With every source strict, the errors go from 1,524 to 1,524 in `core`, 9,642 to 9,621 in the compiler, 1,926 to 1,774
 in `swagvault` and 12,370 to 10,915 in `gui`.
+
+**A read through a field that received a view.** What a call reads through such a field was not checked. Same command and unit as above, before /
+after: `core` 3,957.9 / 3,958.0, the compiler 12,246.8 / 12,246.7, `gui` 18,612.8 / 18,613.0, `swagvault` 10,555.0 / 10,556.7.

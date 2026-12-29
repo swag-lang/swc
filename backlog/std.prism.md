@@ -917,6 +917,9 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Progress: `ViewStatus.deviceLost` exposes terminal device loss to the host independently of an
   ordinary frame failure. An owned pick wait can report the loss while no frame copy is active.
   The last completed frame keeps its timestamps when the pick finds the loss.
+  The status also keeps the first loss observation's host time and originating frame serial
+  as later requests are retired. Polling can report a loss before any frame starts, leaving
+  the originating serial zero.
 - Next: retest the Sponza camera now that rejected visibility fragments exit before shading.
   Use `VK_AMD_buffer_marker` or `VK_NV_device_diagnostic_checkpoints` where available to report
   the last completed pass on `VK_ERROR_DEVICE_LOST`. Recreate the device and re-upload the scene

@@ -77,6 +77,10 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Progress: Fixed pipeline warmup uses optional `Gpu.IPipelinePreparation`. A Vulkan
   device and a forwarding implementation queue the same number of startup jobs. Omitting the
   service or disabling warmup keeps synchronous creation.
+- Progress: `Gpu.IPipelineAdoption` lets a forwarding device adopt ready graphics and compute
+  pipelines for optional post-processing. A frame draws while both pipelines are queued with
+  paused Vulkan lanes, then adopts them after the lanes resume. With the service absent or
+  disabled, creation remains synchronous. The three paths produce the same output once ready.
 - Next: Extend the forwarding replay to deferred material work, streaming, screen space,
   visibility, particles and traced scenes. Move the remaining portable choices behind focused
   capabilities and verify the fallbacks when each is absent.

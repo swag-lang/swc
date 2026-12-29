@@ -133,10 +133,10 @@ impl PostProcess
                 pushConstantBytes: cast(u32, #sizeof(Shading.PostSourcePush))}
     }
 
-    private func requestCompute(device: IDevice, deferred: maybe *VulkanDevice, shaders: ShaderSources, pushBytes: u32)->PipelineHandle fail
+    private func requestCompute(device: IDevice, adoption: maybe Gpu.IPipelineAdoption, shaders: ShaderSources, pushBytes: u32)->PipelineHandle fail
     {
         let desc = ComputePipelineDesc{shaders: shaders, pushConstantBytes: pushBytes}
-        return deferred ? deferred.adoptCompute(desc) : try device.createComputePipeline(desc)
+        return adoption ? adoption.adoptComputePipeline(desc) : try device.createComputePipeline(desc)
     }
 
     private mtd createMeteringBuffers(device: IDevice) fail
@@ -160,7 +160,7 @@ impl PostProcess
 
     // Requests only the pipelines used by this view. The graph can draw with the
     // stages already available while a deferred pipeline cooks.
-    mtd prepareFrame(device: IDevice, width, height: u32, settings: RenderSettings, deferred: maybe *VulkanDevice = null) fail
+    mtd prepareFrame(device: IDevice, width, height: u32, settings: RenderSettings, adoption: maybe Gpu.IPipelineAdoption = null) fail
     {
         let limits = device.features()
         .prepare(width, height, settings.bloom, limits: ref limits)
@@ -176,7 +176,7 @@ impl PostProcess
         {
             if not .sceneHistogramPipeline.isValid()
             {
-                .sceneHistogramPipeline = try requestCompute(device, deferred, SceneHistogramShaders, cast(u32, #sizeof(Shading.HistogramPush)))
+                .sceneHistogramPipeline = try requestCompute(device, adoption, SceneHistogramShaders, cast(u32, #sizeof(Shading.HistogramPush)))
             }
 
             // Keep the shared source while the direct pipeline compiles.
@@ -189,7 +189,7 @@ impl PostProcess
             if odd and not .oddSourcePipeline.isValid()
             {
                 let desc = sourceDesc(odd: true)
-                .oddSourcePipeline = deferred ? deferred.adoptGraphics(desc) : try device.createPipeline(desc)
+                .oddSourcePipeline = adoption ? adoption.adoptGraphicsPipeline(desc) : try device.createPipeline(desc)
             }
 
             .frameSource = odd ? .oddSourcePipeline : {}
@@ -197,7 +197,7 @@ impl PostProcess
             {
                 if not .sourcePipeline.isValid()
                 {
-                    .sourcePipeline = deferred ? deferred.adoptGraphics(sourceDesc()) : try device.createPipeline(sourceDesc())
+                    .sourcePipeline = adoption ? adoption.adoptGraphicsPipeline(sourceDesc()) : try device.createPipeline(sourceDesc())
                 }
 
                 .frameSource = .sourcePipeline
@@ -206,12 +206,12 @@ impl PostProcess
 
         if bloom and not .bloomPipeline.isValid()
         {
-            .bloomPipeline = try requestCompute(device, deferred, BloomShaders, cast(u32, #sizeof(Shading.BloomPush)))
+            .bloomPipeline = try requestCompute(device, adoption, BloomShaders, cast(u32, #sizeof(Shading.BloomPush)))
         }
 
         if .bloomSpread > 0 and not .spreadPipeline.isValid()
         {
-            .spreadPipeline = try requestCompute(device, deferred, BloomSpreadShaders, cast(u32, #sizeof(Shading.BloomPush)))
+            .spreadPipeline = try requestCompute(device, adoption, BloomSpreadShaders, cast(u32, #sizeof(Shading.BloomPush)))
             if not .spreadPipeline.isValid()
             {
                 // Keep the regular bloom while the weighted stage is cooking.
@@ -223,17 +223,17 @@ impl PostProcess
         {
             if not .directMeter and not .histogramPipeline.isValid()
             {
-                .histogramPipeline = try requestCompute(device, deferred, HistogramShaders, cast(u32, #sizeof(Shading.HistogramPush)))
+                .histogramPipeline = try requestCompute(device, adoption, HistogramShaders, cast(u32, #sizeof(Shading.HistogramPush)))
             }
 
             if not .resolvePipeline.isValid()
             {
-                .resolvePipeline = try requestCompute(device, deferred, ResolveShaders, cast(u32, #sizeof(Shading.ExposurePush)))
+                .resolvePipeline = try requestCompute(device, adoption, ResolveShaders, cast(u32, #sizeof(Shading.ExposurePush)))
             }
 
             if settings.autoExposure.localStrength > 0 and not .localPipeline.isValid()
             {
-                .localPipeline = try requestCompute(device, deferred, LocalShaders, cast(u32, #sizeof(Shading.LocalExposurePush)))
+                .localPipeline = try requestCompute(device, adoption, LocalShaders, cast(u32, #sizeof(Shading.LocalExposurePush)))
             }
         }
 

@@ -83,6 +83,20 @@ impl Renderer
         }
 
         let uses = imageUsage(scene)
+        // The active scene keeps its material bindings during preparation of their replacements.
+        if .device is Gpu.IDescriptorAdmission as admission
+        {
+            try admission.requireFreeDescriptors(.Sampler, scene.samplers.count)
+            var textures = 0_u64
+            for use, index in uses where scene.images[index].width > 0
+            {
+                textures += use.color ? 1 : 0
+                textures += use.data ? 1 : 0
+            }
+
+            try admission.requireFreeDescriptors(.Texture, textures)
+        }
+
         let features = .device.features()
         var animated = findAnimatedMaterials(scene)
         var geometry = try .prepareSceneGeometry(scene, animated.toSlice(), uses.toSlice())

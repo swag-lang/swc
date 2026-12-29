@@ -146,9 +146,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   is held, and reuses it with a new identity after completion. A graph record batch now reports the
   descriptor shortage before allocating its buffer. A two-slot request with one free index keeps
   that index free and the peak at 16,382. The next one-slot request succeeds. A batch that would
-  exceed the free and retiring entries together makes no timeline query.
-- Next: Compare with quotas derived from declared graph, material and host needs. Extend batch
-  admission to material bindings and exercise a host reserve. Four simultaneous sets of 1,024
+  exceed the free and retiring entries together makes no timeline query. Scene uploads check
+  their eager color, data and sampler bindings before preparing geometry. A two-entry replacement
+  leaves the last free entry in each table available for an exact-fit scene.
+- Next: Compare with quotas derived from declared graph, material and host needs. Extend admission
+  to streamed material bindings and exercise a host reserve. Four simultaneous sets of 1,024
   parts at four descriptors per part need 16,384 usable entries in one table.
 - Done when: Test three to five tables with tiny and real limits and delayed readers. At
   capacity and one past it, admission either succeeds completely or returns a specific pressure

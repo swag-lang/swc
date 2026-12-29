@@ -28,15 +28,18 @@ class PrismTimelineTests(unittest.TestCase):
         capture = {"pid": 42, "logical_cpus": 2, "start_ns": start, "end_ns": start + 3_000_000,
                    "frame_origin_ns": start - 500_001, "frames": 2}
         frames = [
-            {"ph": "X", "cat": "frame", "name": "frame 1", "pid": 1, "tid": 0, "ts": 0, "dur": 2000},
-            {"ph": "X", "cat": "frame", "name": "frame 2", "pid": 1, "tid": 0, "ts": 2000, "dur": 1000},
+            {"ph": "X", "cat": "frame", "name": "frame 1", "pid": 1, "tid": 0, "ts": 0, "dur": 2000,
+             "args": {"frame_index": 1, "gpu_timed": True}},
+            {"ph": "X", "cat": "frame", "name": "frame 2", "pid": 1, "tid": 0, "ts": 2000, "dur": 1000,
+             "args": {"frame_index": 2, "gpu_timed": False}},
             {"ph": "X", "cat": "cpu", "name": "record", "pid": 1, "tid": 99, "ts": 500.002, "dur": 300},
             {"ph": "X", "cat": "cpu", "name": "Lighting group", "pid": 1, "tid": 98, "ts": 500, "dur": 400,
              "args": {"frame_index": 1, "job": 1, "parent": 0}},
             {"ph": "X", "cat": "cpu", "name": "Upload lights", "pid": 1, "tid": 97, "ts": 600, "dur": 100,
              "args": {"frame_index": 1, "job": 2, "parent": 1, "display_name": "Upload light data"}},
             {"ph": "M", "name": "thread_name", "pid": 2, "tid": 1, "args": {"name": "graphics queue"}},
-            {"ph": "X", "cat": "gpu", "name": "Opaque", "pid": 2, "tid": 1, "ts": 1500, "dur": 1000},
+            {"ph": "X", "cat": "gpu", "name": "Opaque", "pid": 2, "tid": 1, "ts": 1500, "dur": 1000,
+             "args": {"frame_index": 1}},
         ]
         load = {"request": 14, "complete_ns": start + 1_000_000,
                 "images": [1, 0, 0, 0, 64], "meshes": [0, 1, 0, 0, 128]}
@@ -73,6 +76,10 @@ class PrismTimelineTests(unittest.TestCase):
 
                 report = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
                 self.assertEqual(report["files"]["timeline"], "timeline.json.gz")
+                self.assertEqual(report["gpu"], {
+                    "frames": 2, "measured_frames": 1, "unmeasured_frames": 1, "calibrated_frames": 0,
+                    "passes": [{"name": "Opaque", "measured_frames": 1, "median_us": 1000, "p95_us": 1000}],
+                })
                 self.assertEqual(report["cpu"]["cpu_ns"], {"prism": 1_000_000, "other": 0, "idle": 2_000_000})
                 self.assertEqual(report["cpu"]["longest_zero_prism_with_idle_cpu"],
                                  [{"start_ns": 1_000_000, "duration_ns": 2_000_000}])
@@ -104,6 +111,25 @@ class PrismTimelineTests(unittest.TestCase):
                 thread_names = [event["args"]["name"] for event in events
                                 if event["name"] == "thread_name" and event["tid"] == 99]
                 self.assertEqual(thread_names, ["Render worker"])
+
+    def test_gpu_summary_keeps_measured_zero_and_sums_repeated_passes(self):
+        def frame(index, **args):
+            return {"ph": "X", "cat": "frame", "args": {"frame_index": index, **args}}
+
+        def gpu(index, name, duration):
+            return {"ph": "X", "cat": "gpu", "name": name, "dur": duration, "args": {"frame_index": index}}
+
+        events = [frame(0, gpu_timed=True), frame(1, gpu_timed=False), frame(2), frame(3),
+                  frame(4, gpu_timed=True, gpu_calibrated=True),
+                  gpu(0, "draw", 0), gpu(1, "draw", 100), gpu(2, "draw", 4), gpu(2, "draw", 6),
+                  gpu(4, "overlay", 0), gpu(5, "draw", 100)]
+        self.assertEqual(prism_profile.gpu_summary(events), {
+            "frames": 5, "measured_frames": 3, "unmeasured_frames": 2, "calibrated_frames": 1,
+            "passes": [
+                {"name": "draw", "measured_frames": 2, "median_us": 5, "p95_us": 10},
+                {"name": "overlay", "measured_frames": 1, "median_us": 0, "p95_us": 0},
+            ],
+        })
 
     def test_preserves_previous_timeline_if_trace_cannot_be_read(self):
         with tempfile.TemporaryDirectory() as temporary:

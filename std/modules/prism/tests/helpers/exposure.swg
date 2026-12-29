@@ -16,5 +16,5 @@ func meteringPush(settings: AutoExposure, scale: f32)->Shading.ExposurePush
     return {tables: [0, 0, 1, PostProcess.HistogramStripes],
             range: [PostProcess.MinLog2, PostProcess.RangeLog2, scale, settings.compensation],
             limits: [settings.minEv100, settings.maxEv100, 1, settings.lowPercentile],
-            extra: [settings.highPercentile, 0, 0, 0]}
+            extra: [settings.highPercentile, 0]}
 }

@@ -52,15 +52,22 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
     }
 
     let capture = Env.variable("SWAGSCOPE_TEST_UNREAL_CAPTURE")
+    let neutralToneCapture = Env.variable("SWAGSCOPE_TEST_UNREAL_CAPTURE_NEUTRAL_TONE")
     let captureQuality = Env.variable("SWAGSCOPE_TEST_UNREAL_CAPTURE_QUALITY")
     let captureHigh = captureQuality == "high"
     let reportAll = Env.variable("SWAGSCOPE_TEST_UNREAL_REPORT_ALL") == "1"
     Swag.require(captureQuality.isEmpty() or captureQuality == "low" or captureHigh,
                  "The Unreal capture quality must be low or high.")
-    if Env.variable("SWAGSCOPE_TEST_UNREAL_RENDER") == "1" and not capture.isEmpty()
+    if Env.variable("SWAGSCOPE_TEST_UNREAL_RENDER") == "1"
     {
-        Swag.require(Env.isInsideSandbox(capture) or Env.isInsideCorpus(capture),
-                     "The Unreal capture path must be writable inside the test sandbox.")
+        for path in [capture.toString(), neutralToneCapture.toString()] where path.count
+        {
+            Swag.require(Env.isInsideSandbox(path) or Env.isInsideCorpus(path),
+                         "The Unreal capture path must be writable inside the test sandbox.")
+        }
+
+        Swag.require(neutralToneCapture.isEmpty() or (not capture.isEmpty() and neutralToneCapture != capture),
+                     "The neutral tone control needs a separate path beside a primary capture.")
     }
 
     var opened = expect Viewers.Model.Unreal.load(path)
@@ -172,12 +179,15 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
             view.setEnvironment(#move scene.environment)
         }
 
-        if opened.colorGrade.lut.size != 0
+        let lutSize = opened.colorGrade.lut.size
+        if lutSize != 0
         {
             view.setColorLut(#move opened.colorGrade.lut)
             settings.colorLutIntensity = opened.colorGrade.intensity
         }
 
+        settings.autoExposure.filmCurve = opened.colorGrade.filmCurve
+        Console.println("Imported film curve ", settings.autoExposure.filmCurve, " color LUT size ", lutSize)
         let meter = scene.metering
         if meter.enabled and meter.minEv100 == meter.maxEv100
         {
@@ -223,6 +233,16 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
                 if not capture.isEmpty()
                 {
                     expect frame.save(capture)
+                }
+
+                if not neutralToneCapture.isEmpty()
+                {
+                    settings.autoExposure.filmCurve = {}
+                    view.setRenderSettings(settings)
+                    let control = expect view.render(camera, width, height, {0, 0, 0, 1})
+                    let error = view.frameFailure()
+                    Swag.require(error.isEmpty(), error)
+                    expect control.save(neutralToneCapture)
                 }
 
                 return

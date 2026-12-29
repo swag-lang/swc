@@ -20,7 +20,8 @@ struct ViewCompletionTiming
 // Reports the render worker's progress and its latest error.
 //
 // `deviceLost` identifies a terminal graphics-device failure. Subsequent requests complete
-// with this error. Create a new view on a working device to resume drawing.
+// with this error. The first loss keeps its frame and observation time while later requests
+// retire. Create a new view on a working device to resume drawing.
 // `presentedAt` uses [[Core.Time.monotonicTicks]] from the host notification. A presenter can
 // notify the view while painting, before the hardware displays that frame.
 struct ViewStatus
@@ -37,6 +38,8 @@ struct ViewStatus
         completedTiming:  ViewCompletionTiming    // Host timestamps for the same completed request.
         completedOriginRevision: u64         // Coordinate origin of that request's world, or zero when unspecified.
         deviceLost:       bool               // Whether this view has observed terminal device loss.
+        deviceLossFrame:  u64                // Request serial that reported the loss, or zero when no frame reported it.
+        deviceLossObservedAt: u64            // Host monotonic ticks when the view recorded the first loss, or zero before loss.
         replacedRequests: u64                // Requests replaced by newer requests before rendering started.
         lastReplacedFrame: u64               // Serial of the latest replaced request, or zero before a replacement.
         skippedReadbacks:  u64               // Frame readbacks skipped when a newer copy completed in the same poll.

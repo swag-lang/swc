@@ -156,6 +156,8 @@ struct View
     lastReplacedUnreadFrame: u64
     framePending:     bool
     deviceFailed:     Swag.AtomicFlag       // Terminal loss observed by the view or its device executor.
+    deviceLossFrame:  u64
+    deviceLossObservedAt: u64
     drawnMeshRegions: u32
     resolution:       ViewResolution          // Sizes of the completed frame.
     worldHandoffs:    u64                     // Hand-offs applied up to the completed frame.
@@ -698,6 +700,13 @@ impl View
         return index < .picks.count and .picks[index].request.serial == serial ? index : .picks.count
     }
 
+    internal mtd hasPendingPick(serial: u64)->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        let index = .findPick(serial)
+        return index < .picks.count and not .picks[index].ready
+    }
+
     // Copies pending requests in publication order, with the view mutex held.
     internal mtd const collectPendingPicks(after, through: u64, requests: [..] PickRequest)->u64
     {
@@ -858,7 +867,8 @@ impl View
         return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
                 resolution: .resolution, completedTiming: .completedTiming, completedOriginRevision: .completedOriginRevision,
-                deviceLost: .deviceFailed.isRaised(),
+                deviceLost: .deviceFailed.isRaised(), deviceLossFrame: .deviceLossFrame,
+                deviceLossObservedAt: .deviceLossObservedAt,
                 replacedRequests: .replacedRequests, lastReplacedFrame: .lastReplacedFrame,
                 skippedReadbacks: .skippedReadbacks, lastSkippedReadbackFrame: .lastSkippedReadbackFrame,
                 replacedUnreadFrames: .replacedUnreadFrames, lastReplacedUnreadFrame: .lastReplacedUnreadFrame,
@@ -1074,6 +1084,8 @@ internal impl View
             }
         }
 
+        .deviceLossFrame      = failedRequest
+        .deviceLossObservedAt = Time.monotonicTicks()
         discard .deviceFailed.raise()
         .requested        = false
         .framePending     = false

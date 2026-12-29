@@ -3199,10 +3199,15 @@ private impl GuardProver
                 return {}
             }
 
-            // Every bit up to the highest one of both can be set.
-            let bit  = .rangeOf(def.a, isSigned, false, moment, depth - 1).low | .rangeOf(def.b, isSigned, false, moment, depth - 1).low
-            let free = cast(u32, Swag.leadingZeros(bit))
-            return Wide{free == 64 ? 0_u64 : Swag.U64.Max >> free, 0}
+            // Above the highest bit shared by the bounds, each set bit
+            // must come from its only possible operand to match the maximum.
+            // At the first shared one, either operand can leave it clear and
+            // supply every lower bit. This applies to both OR and XOR.
+            let left  = .rangeOf(def.a, isSigned, false, moment, depth - 1).low
+            let right = .rangeOf(def.b, isSigned, false, moment, depth - 1).low
+            let free  = cast(u32, Swag.leadingZeros(left & right))
+            let low   = free == 64 ? 0_u64 : Swag.U64.Max >> free
+            return Wide{left | right | low, 0}
 
         case .ShrU, .DivU:
 
@@ -3927,7 +3932,7 @@ private impl GuardProver
         return isProven ? end : limit
     }
 
-    // Returns the range of a value on the way to a merge, from its facts and from constants only.
+    // Returns the range of a value on the way to a merge, from its facts, constants and unsigned high words.
     //
     // With `isGuess`, it returns instead the number before the one that the value is not, which has to be proven.
     mtd rangeOfInput(value: u32, isSigned, isLeast, isGuess: bool, moment: Moment, depth: u32)->Wide
@@ -3967,6 +3972,14 @@ private impl GuardProver
         }
 
         let def = .definitionOf(value)
+
+        // A remainder can feed the high word on the next turn. Evaluate
+        // it at the incoming edge, before the next low word is combined.
+        if def and not isSigned and not isLeast and (def.op == .RemU or def.op == .Shl)
+        {
+            best = nearest(best, .rangeOf(value, false, false, moment, depth), false)
+        }
+
         return def and def.op == .Copy and def.a != NoValue
                ? nearest(best, .rangeOfInput(def.a, isSigned, isLeast, isGuess, moment, depth), isLeast)
                : best

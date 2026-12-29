@@ -390,6 +390,30 @@ impl AppearanceButton
         }
     }
 
+    // Adds direct theme choices under a heading, followed by a submenu for the registered languages.
+    //
+    // The choices use the same commands as the application menu. The menu's owner must belong
+    // to the same surface as this appearance button.
+    mtd addMenuChoices(menu: *MenuCtrl)
+    {
+        let texts = strings()
+        menu.addLabel(texts.appearance_Theme)
+        menu.addItems([AppearanceDarkCommand, AppearanceLightCommand, AppearanceSystemCommand])
+        if .offersDocumentTheme
+        {
+            menu.addItem(AppearanceDocumentCommand)
+        }
+
+        let choices = MenuCtrl.createPopup(menu, owner: me)
+        choices.addItem(AppearanceSystemLanguageCommand)
+        for ref language in languages()
+        {
+            choices.addItem(appearanceLanguageCommandId(language.tag))
+        }
+
+        menu.addPopup(texts.appearance_Language, choices, .theme().icon(.MatchCase, .themeMetrics().menuPopup_IconSize))
+    }
+
     // Offers the theme, language and About box as rows of `lens` and registers menu choices.
     //
     // The lens shows themes and languages as exclusive segments; a query naming a group lists

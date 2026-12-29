@@ -347,8 +347,9 @@ func scopedAlignmentWave(path: string, delay: u32)
     let content = unwrap reader.currentView
     Swag.require(workspace.tabs.label(0) == "Alpha.txt")
 
-    host.activateOptionRowWhenShown(appStrings().scene_ExplorerFile)
+    host.clickPopupMenuItemWhenShown(SceneCommands.ExplorerFile)
     host.clickWnd(workspace.mediaTransport)
+    host.pumpPostedEvents()
     Swag.require(host.autoHandled and workspace.scenes.count == 1 and workspace.scene() == scene)
     Swag.require(scene.layout == .SideBySide and scene.views.count == 2)
     Swag.require(scene.views[scene.viewInCell(1)].document == reader and reader.currentView == content)

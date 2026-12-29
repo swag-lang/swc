@@ -369,7 +369,7 @@ impl ViewerWindow
                 icon      = .sceneLayoutGlyph(layout)
                 name      = sceneLayoutTitle(layout)
                 hidden    = not workspace.canSetLayout()
-                disabled  = scene and not scene.supportsLayout(layout)
+                disabled  = (scene and not scene.supportsLayout(layout)) or (workspace.focusOnGrid and layout == .Single)
                 checkable = true
                 checked   = (scene?.visibleLayout() orelse SceneLayout.Single) == layout
                 break

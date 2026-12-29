@@ -966,8 +966,9 @@ internal impl Graph
 // known without cooking: the readers of the file, then every asset above them.
 struct ReverseIndex
 {
-    readers: HashTable!{String, Array!{String}}     // Assets that read each source file.
-    parents: HashTable!{String, Array!{String}}     // Assets that depend on each asset.
+    names:   Array!{String}                     // Asset names, held once for both kinds of edge.
+    readers: HashTable!{String, Array!{u64}}     // Asset IDs that read each source file.
+    parents: HashTable!{String, Array!{u64}}     // Asset IDs that depend on each asset.
 }
 
 impl ReverseIndex
@@ -976,16 +977,34 @@ impl ReverseIndex
     func build(manifests: [..] const Manifest)->ReverseIndex
     {
         var result: #returntype
-        for manifest in manifests
+        var assetIds:          HashTable!{string, u64}
+        var readerMembership: HashTable!{string, HashSet!{u64}}
+        var parentMembership: HashTable!{string, HashSet!{u64}}
+        for ref manifest in manifests
         {
-            for input in manifest.inputs
+            if manifest.inputs.isEmpty() and manifest.dependencies.isEmpty()
             {
-                addUnique(result.readers.findOrAdd(input.path), manifest.asset)
+                continue
             }
 
-            for dependency in manifest.dependencies
+            let entry = assetIds.findOrAdd(manifest.asset.toString())
+            if not entry.value
             {
-                addUnique(result.parents.findOrAdd(dependency.name), manifest.asset)
+                result.names.add(manifest.asset)
+                entry.value = result.names.count
+            }
+
+            let asset = entry.value - 1
+            for ref input in manifest.inputs
+            {
+                let readers = result.readers.findOrAdd(input.path)
+                addUnique(ref readers.value, input.path, asset, ref readerMembership)
+            }
+
+            for ref dependency in manifest.dependencies
+            {
+                let parents = result.parents.findOrAdd(dependency.name)
+                addUnique(ref parents.value, dependency.name, asset, ref parentMembership)
             }
         }
 
@@ -994,63 +1013,108 @@ impl ReverseIndex
 
     // Returns the assets whose key changes when the file `path` changes.
     //
-    // They are the assets that read it, then every asset that depends on them, each once.
+    // Each asset is returned once in depth-first order, following the first appearance of the
+    // file readers and dependency edges in the input manifests.
     mtd const affectedBy(path: string)->Array!{String}
     {
-        var result: #returntype
         if let found = .readers.tryFind(path)
         {
-            for asset in found.value
-            {
-                .collect(deref asset, ref result)
-            }
+            return .collect(found.value.toSlice())
         }
 
-        return result
+        return {}
     }
 
     // Returns the assets whose key changes when asset `name` changes, itself excluded.
+    // The order follows [[Prism.Cook.ReverseIndex.affectedBy]].
     mtd const ancestorsOf(name: string)->Array!{String}
     {
-        var result: #returntype
         if let found = .parents.tryFind(name)
         {
-            for asset in found.value
-            {
-                .collect(deref asset, ref result)
-            }
+            return .collect(found.value.toSlice(), name)
         }
 
-        return result
+        return {}
     }
 }
 
 private impl ReverseIndex
 {
-    func addUnique(names: *HashTableEntry!{String, Array!{String}}, name: string)
+    // Keep insertion order in the adjacency arrays. A bounded scan handles the usual short
+    // list of readers or parents; large lists get a temporary set while building.
+    func addUnique(assets: *Array!{u64}, key: string, asset: u64, membership: *HashTable!{string, HashSet!{u64}})
     {
-        for other in names.value where deref other == name
+        const ScanLimit = 8_u64
+        if assets.count < ScanLimit
         {
-            return
-        }
-
-        names.value.add(name)
-    }
-
-    mtd const collect(name: string, result: *Array!{String})
-    {
-        for other in deref result where deref other == name
-        {
-            return
-        }
-
-        result.add(name)
-        if let found = .parents.tryFind(name)
-        {
-            for asset in found.value
+            for other in deref assets where other == asset
             {
-                .collect(deref asset, result)
+                return
             }
         }
+        else
+        {
+            let set = ref membership.findOrAdd(key).value
+            if not set.count
+            {
+                for other in deref assets
+                {
+                    set.add(other)
+                }
+            }
+
+            let before = set.count
+            set.add(asset)
+            if set.count == before
+            {
+                return
+            }
+        }
+
+        assets.add(asset)
+    }
+
+    // The worklist holds the rest of each active adjacency list, so traversing one child
+    // before its siblings preserves the recursive preorder without consuming the call stack.
+    mtd const collect(roots: [..] const u64, excluded: maybe string = null)->Array!{String}
+    {
+        var result: #returntype
+        var visited: HashSet!{u64}
+        var pending: Array!{[..] const u64}
+        pending.add(roots)
+        while not pending.isEmpty()
+        {
+            let next = pending.backPtr()
+            let siblings = deref next
+            let asset = siblings[0]
+            if siblings.count == 1
+            {
+                pending.removeBack()
+            }
+            else
+            {
+                deref next = siblings[1 until siblings.count]
+            }
+            let before = visited.count
+            visited.add(asset)
+            if visited.count == before
+            {
+                continue
+            }
+
+            let name = ref .names[asset]
+            if excluded and deref name == excluded
+            {
+                continue
+            }
+
+            result.add(deref name)
+            if let found = .parents.tryFind(deref name)
+            {
+                pending.add(found.value.toSlice())
+            }
+        }
+
+        return result
     }
 }

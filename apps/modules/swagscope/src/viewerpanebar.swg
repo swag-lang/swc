@@ -12,9 +12,6 @@ func setMenuArguments!{T}(item: *PopupMenuItem, values: T)
 // The room the picture over a column of the add pane menu takes.
 const PaneArtSize = Math.Vector2{47, 26}
 
-// The row of the window menu that opens the appearance sheet.
-const WindowAppearanceItem = "scope.window.appearance"
-
 // Draws the two panes of a split over a column of the add pane menu, the new one marked with a
 // cross on its side.
 func paintAddPaneArt(menu: *Wnd, painter: *Painter, rect: Math.Rectangle, left: bool)
@@ -511,20 +508,26 @@ impl ViewerWindow
         painter.fillRoundRect({4, top, 3, 16}, 1.5, 1.5, wnd.themeColors().arc)
     }
 
-    // Offers what applies to the window: the files read lately, full screen and the appearance.
+    // Builds the window-wide menu with recent files beside the appearance and window commands.
+    mtd createWindowMenu()->*MenuCtrl
+    {
+        let menu = MenuCtrl.createPopup(.windowMenuCaptionButton, owner: me)
+        if .recentViewerKey().count
+        {
+            .addViewerRecentItems(menu)
+            menu.addColumnBreak()
+        }
+
+        .appearanceButton.addMenuChoices(menu)
+        menu.addSeparator()
+        menu.addItems([ViewerCommands.FullScreen, ViewerCommands.GeneralOptions, ViewerCommands.About])
+        return menu
+    }
+
     mtd showWindowMenu()
     {
-        let menu = MenuCtrl.createPopup(me, owner: me)
-        menu.addItem(ViewerCommands.ViewerRecent)
-        menu.addItem(ViewerCommands.FullScreen)
-        menu.addItem(Gui.strings().appearance_ToolTip, WindowAppearanceItem, .theme().icon(.Appearance, .themeMetrics().menuPopup_IconSize))
-
-        // The other rows are commands the menu posts itself; the appearance opens its own sheet.
-        let button = .windowMenuCaptionButton
-        if (menu.doModal(button.button, autoDestroy: true) orelse "") == WindowAppearanceItem
-        {
-            .appearanceButton.showOptions(button.button)
-        }
+        .historyWindow().recentPopupOwner?.hideViewerRecent(restoreFocus: true)
+        discard .createWindowMenu().doModal(.windowMenuCaptionButton.button, autoDestroy: true)
     }
 
     // Offers what else applies to the pane.
@@ -615,10 +618,10 @@ impl ViewerWindow
 
     // Builds the menu that adds a pane: a column for each side, under a picture of where the new
     // pane will stand, holding the three forms.
-    mtd createAddPaneMenu()->*MenuCtrl
+    mtd createAddPaneMenu(parent: maybe *Wnd = null)->*MenuCtrl
     {
         let text  = appStrings()
-        let menu  = MenuCtrl.createPopup(me, owner: me)
+        let menu  = MenuCtrl.createPopup(parent orelse me, owner: me)
         let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
         let size  = .themeMetrics().menuPopup_IconSize
         for side, sideIndex in [PaneSide.Left, .Right]

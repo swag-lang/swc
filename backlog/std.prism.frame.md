@@ -18,6 +18,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Scheduled batches initialize reports after their predecessors, including when a predecessor
   cancels the batch. A host graph checks that reusing a slice preserves the first batch's
   report until it is consumed and leaves the cancelled batch with no serial or GPU tickets.
+  A rejected schedule preserves the tickets the host still needs from the preceding batch.
 - Done when: A host submits and observes a frame without a Prism-owned window or calls into
   renderer internals. Every accepted serial has one terminal outcome even when no later frame
   arrives. Retain the standalone and synchronous paths with matching output.

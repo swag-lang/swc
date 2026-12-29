@@ -366,3 +366,89 @@ func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: C
     Swag.require(recovered.result.state == .Done and recovered.result.cooked and recovered.result.key != original)
     Swag.require(recovered.result.key == expect cache.keyOf(recipe))
 }
+
+
+// An index built from multiple manifests keeps first-seen order and returns each affected
+// asset once, even if stale manifests contain the same edge or close a cycle.
+#test
+{
+    var manifests: [7] Cook.Manifest
+    manifests[0].asset = "root"
+    manifests[0].inputs.add({path: "source"})
+    manifests[0].inputs.add({path: "source"})
+    manifests[1].asset = "left"
+    manifests[1].dependencies.add({name: "root"})
+    manifests[2].asset = "right"
+    manifests[2].dependencies.add({name: "root"})
+    manifests[3].asset = "sink"
+    manifests[3].dependencies.add({name: "left"})
+    manifests[3].dependencies.add({name: "right", discovered: true})
+    manifests[4].asset = "another"
+    manifests[4].inputs.add({path: "source"})
+    manifests[5].asset = "root"
+    manifests[5].dependencies.add({name: "sink"})
+    manifests[6].asset = "left"
+    manifests[6].dependencies.add({name: "root", discovered: true})
+
+    let original = Cook.ReverseIndex.build(manifests)
+    let affected = original.affectedBy("source")
+    let ordered: [5] string = ["root", "left", "sink", "right", "another"]
+    Swag.require(affected.count == ordered.count)
+    for name, index in ordered
+    {
+        Swag.require(affected[index] == name)
+    }
+
+    let ancestors = original.ancestorsOf("root")
+    Swag.require(ancestors.count == 3)
+    for index in 3
+    {
+        Swag.require(ancestors[index] == ordered[index + 1])
+    }
+
+    // Rebuilding after renaming an input and removing both versions of an edge
+    // drops that edge without changing the order of the surviving readers.
+    manifests[0].inputs.clear()
+    manifests[0].inputs.add({path: "renamed"})
+    manifests[1].dependencies.clear()
+    manifests[6].dependencies.clear()
+    let updated = Cook.ReverseIndex.build(manifests)
+    let renamed = updated.affectedBy("renamed")
+    Swag.require(renamed.count == 3 and renamed[0] == "root" and renamed[1] == "right" and renamed[2] == "sink")
+    let old = updated.affectedBy("source")
+    Swag.require(old.count == 1 and old[0] == "another")
+    Swag.require(original.affectedBy("source").count == ordered.count)
+}
+
+// Traverse a long chain and enough direct readers to take the hashed membership path for one
+// source. Duplicate readers are returned once in the same order.
+#test
+{
+    const Roots = 32_u32
+    const Depth = 24_000_u32
+    var manifests: Array!{Cook.Manifest}
+    manifests.reserve(Depth)
+    for index in Depth
+    {
+        var item = Cook.Manifest{asset: Format.toString("node-%", index)}
+        if index < Roots
+        {
+            item.inputs.add({path: "shared"})
+            item.inputs.add({path: "shared"})
+        }
+        else
+        {
+            item.dependencies.add({name: Format.toString("node-%", index - 1)})
+        }
+
+        manifests.add(#move item)
+    }
+
+    let reverse = Cook.ReverseIndex.build(manifests.toSlice())
+    let affected = reverse.affectedBy("shared")
+    Swag.require(affected.count == Depth)
+    for ref name, index in affected
+    {
+        Swag.require(deref name == manifests[index].asset)
+    }
+}

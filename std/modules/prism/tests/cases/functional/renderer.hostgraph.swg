@@ -206,6 +206,33 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     {
         Swag.require(not ticket.isValid())
     }
+
+    // Rejected scheduling adds no jobs and must leave the preceding batch's tickets readable.
+    graph.reset()
+    device.holdQueues = true
+    expect renderer.renderViews(ref world, views, reports)
+    let previous = reports[0]
+    let ready    = expect previous.pollReady(gpu)
+    Swag.require(not ready and previous.status == .Submitted)
+
+    let empty = views[until 0]
+    requireError(try renderer.scheduleViews(ref graph, ref world, empty, reports), Errors.BadParameterError)
+    Swag.require(graph.count() == 0)
+    Swag.require(reports[0].status == .Submitted and reports[0].serial == previous.serial)
+    for ticket, index in previous.tickets
+    {
+        Swag.require(reports[0].tickets[index] == ticket)
+    }
+
+    expect reports[0].waitForUses(gpu)
+    Swag.require(expect reports[0].pollReady(gpu))
+
+    requireError(try renderer.renderViews(ref world, empty, reports), Errors.BadParameterError)
+    Swag.require(reports[0].status == .Skipped and reports[0].serial == 0)
+    for ticket in reports[0].tickets
+    {
+        Swag.require(not ticket.isValid())
+    }
 }
 
 // A cancellation raised after GPU acceptance keeps the submitted view's history and skips the next view.

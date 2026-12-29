@@ -67,6 +67,19 @@ using Core, Gui
     Swag.require(window.viewerRecent.isEmpty())
     Swag.require(not Utf8.contains(saveViewerState(window), "sensitive-title.txt"))
     Swag.require(pane.paths.isEmpty() and not pane.filter.isLocallyVisible())
+
+    let menu = window.createWindowMenu()
+    defer menu.destroy()
+    var privateNote: bool
+    for item in menu.items where item
+    {
+        privateNote = privateNote or item.name.text == appStrings().ui_RecentViewerPrivate
+        Swag.require(item.id != ViewerCommands.OpenViewerRecent and
+                     item.id != ViewerCommands.KeepViewerRecent and
+                     not Utf8.contains(item.name.text, "sensitive-title"))
+    }
+
+    Swag.require(privateNote)
 }
 
 #test
@@ -96,9 +109,7 @@ using Core, Gui
     let button = window.windowMenuCaptionButton
     Swag.require(button.isLocallyVisible())
 
-    host.clickPopupMenuItemWhenShown(ViewerCommands.ViewerRecent)
-    host.clickWnd(button)
-    host.pumpPostedEvents()
+    Swag.require(window.runCommand(ViewerCommands.ViewerRecent))
     let pane   = unwrap window.recentPanel
     let frame  = pane.panel.surfaceRect()
     let anchor = button.surfaceRect()
@@ -128,6 +139,61 @@ using Core, Gui
     host.click(row)
     Swag.require(window.recentPanel == null and window.fileRequest == request + 1)
     completeQueuedViewerFile(ref host, window)
+}
+
+// The caption can open the window menu over an empty history and still apply a theme.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("png/title.png"), false)
+    defer host.shutdown()
+    let button = window.windowMenuCaptionButton
+    window.viewerRecent.clear()
+    Swag.require(window.runCommand(ViewerCommands.ViewerRecent))
+    Swag.require(window.recentPanel and window.recentPanel.paths.isEmpty())
+
+    var inspected: bool
+    host.app.sigFrame += func|host = ref host, window, inspected = ref inspected|(_)
+    {
+        let menu = host.capturedPopupMenu()
+        if deref inspected or not menu
+        {
+            return
+        }
+
+        deref inspected = true
+        Swag.require(not window.recentPanel)
+        var empty: bool
+        for item in menu.items where item
+        {
+            empty = empty or item.name.text == appStrings().ui_RecentViewerEmpty
+            Swag.require(item.id != ViewerCommands.ClearViewerRecent)
+        }
+
+        Swag.require(empty and host.clickPopupMenuItem("gui.appearance.theme.light"))
+    }
+
+    host.clickWnd(button)
+    host.app.sigFrame.clear()
+    host.pumpPostedEvents()
+    Swag.require(inspected and window.appearanceButton.appearanceTheme == .Light)
+
+    defer discard catch host.app.setLanguage(ReferenceLanguage)
+    host.openPopupSubMenuWhenShown(Gui.strings().appearance_Language)
+    host.thenClickPopupMenuItem("gui.appearance.language.fr")
+    host.clickWnd(button)
+    host.pumpPostedEvents()
+    Swag.require(host.autoHandled and window.appearanceButton.language == "fr")
+
+    let other = expect Path.absolute(scopeTestFixturePath("png/sample.png"))
+    window.rememberViewerRecent(other, window.recentViewerKey())
+    let request = window.fileRequest
+    host.clickPopupMenuItemWhenShown(ViewerCommands.OpenViewerRecent)
+    host.clickWnd(button)
+    host.pumpPostedEvents()
+    Swag.require(host.autoHandled and not window.recentPanel and window.fileRequest == request + 1)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(Path.equals(window.currentFile, other))
 }
 
 // View As offers the choices for a document opened without going through a folder.

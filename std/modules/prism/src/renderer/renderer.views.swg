@@ -90,7 +90,12 @@ impl Renderer
             return
         }
 
-        discard try .scheduleViews(ref .frameJobs, world, views, submissions)
+        scope
+        {
+            defer #fail clearViewSubmissions(submissions)
+            discard try .scheduleViews(ref .frameJobs, world, views, submissions)
+        }
+
         defer .frameJobs.reset()
         .finishFrames()
         try .frameJobs.run()
@@ -115,7 +120,9 @@ impl Renderer
     // complete, including on cancellation. Read the reports after the completion job
     // and before the next batch that uses the same storage. Cancellation skips untouched
     // views and releases CPU ownership. Issued tickets remain in the reports, and
-    // submitted views keep their frame histories.
+    // submitted views keep their frame histories. Supply no reports or one per view.
+    // A report count mismatch raises [[Core.Errors.BadParameterError]] before the graph
+    // borrows the slice, so the host can still use any earlier tickets stored there.
     //
     // For a prepared scene and view batch, schedule world extraction before
     // rendering and inspection of the reports after it.
@@ -144,7 +151,6 @@ impl Renderer
     {
         if submissions.count and submissions.count != views.count
         {
-            clearViewSubmissions(submissions)
             fail Errors.BadParameterError{"a view submission report needs one entry per requested view"}
         }
 

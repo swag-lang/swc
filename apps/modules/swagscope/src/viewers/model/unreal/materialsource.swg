@@ -65,6 +65,7 @@ private struct Parameter
 {
     name:  String
     value: SurfaceValue
+    normalSample: bool
 }
 
 private struct MaterialParameters
@@ -538,6 +539,7 @@ private func addDefaultSamples(package: *const Package, parameters: *MaterialPar
     for object in package.exports where Utf8.startsWith(package.className(object), "MaterialExpressionTextureSample")
     {
         var entry: Parameter
+        var coordinates: [..] const u8 = []
         var reader = try package.objectData(object)
         try package.beginObjectProperties(ref reader)
         var property = Property{}
@@ -548,13 +550,27 @@ private func addDefaultSamples(package: *const Package, parameters: *MaterialPar
             {
             case "Texture":       entry.value.texture = package.importPath(try value.number!{s32}())
             case "ParameterName": entry.name = String.toLower(try package.readNumberedName(ref value), .Unicode)
-            default:              break
+            case "Coordinates":   coordinates = property.data
+            case "SamplerType":
+                if property.data.count >= 8
+                {
+                    let sampler = try package.readNumberedName(ref value)
+                    entry.normalSample = sampler == "SAMPLERTYPE_Normal" or sampler == "SAMPLERTYPE_VirtualNormal"
+                }
+
+            default: break
             }
         }
 
         if not entry.value.texture.isEmpty() and (entry.name.isEmpty() or not findParameter(parameters.samples.toSlice(), entry.name))
         {
             entry.value.present = true
+            if coordinates.count >= 4 and Math.readLittleEndian!{s32}(coordinates, 0) != 0
+            {
+                var steps: u32
+                entry.value.approximate = not (try readTextureCoordinates(package, coordinates, parameters, ref entry.value, 0, ref steps))
+            }
+
             parameters.samples.add(#move entry)
         }
     }
@@ -1839,7 +1855,9 @@ private func fallbackSurface(parameters: *const MaterialParameters)->SurfaceSour
         var best = 0_u32
         for ref parameter in parameters.samples
         {
-            let weight = samplePriority(cast(u32, slot), normalized(parameter.name), parameter.value.texture)
+            let weight = parameter.normalSample ?
+                         (slot == cast(u32, SurfaceInput.Normal) ? 90_u32 : 0_u32) :
+                         samplePriority(cast(u32, slot), normalized(parameter.name), parameter.value.texture)
             if weight > best
             {
                 best = weight
@@ -1918,7 +1936,10 @@ private func samplePriority(slot: u32, name, path: string)->u32
            name == "basecolor" or
            name == "basecolortexture" or
            name == "albedo" or
-           name == "diffuse"
+           name == "diffuse" or
+           name == "diffusecolor" or
+           name == "diffusetexture" or
+           name == "diffusecolortexture"
         {
             return 100
         }
@@ -1932,6 +1953,8 @@ private func samplePriority(slot: u32, name, path: string)->u32
            (Utf8.endsWith(texture, "_bc") or
             Utf8.endsWith(texture, "_b") or
             Utf8.endsWith(texture, "_d") or
+            Utf8.endsWith(texture, "_diff") or
+            Utf8.endsWith(texture, "_diffuse") or
             Utf8.endsWith(texture, "_albedo"))
         {
             return 30

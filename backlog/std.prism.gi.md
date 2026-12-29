@@ -3176,6 +3176,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   `uplink-gold wall has a local stripe of` 1.057, 1.072 and 1.095 levels in three runs, for a bound of 1. One of them also read
   `duo-amber corner changes by 4.04 levels in the turn`. The release was published with this failure, at the owner's word; the
   test is unchanged.
+- Evidence: the Lavapipe 26.1.6 High Turn captured the same camera poses 22 and 23 with the archived
+  GLB. The local stripe peaks were 1.968 and 1.119 on `c1935dbe4e`, and 0.600 and 0.254 on
+  revision `ccf11d4382`. The archived replay captured both poses before timing out
+  during the settled views, so its load count is unavailable. The RTX 4050 check is still open.
 - Next: find the change that took the stripe past the bound, starting from the gather sampling of `bc3763a152` and `3c8504a532`.
 - Done when: the test passes on this GPU in ten runs, with the same bounds.
 - Related: std.prism.gi.150
@@ -3225,6 +3229,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   renderer/shaders/lighting.swg.
 - Evidence: Gather coverage, fallback visibility and material occlusion enter through different
   branches of the diffuse composition.
+- Evidence: with the overcast `sky-aperture` rig, one cascade, 256 × 144 and 64 frames, enabling
+  GTAO lowers the probe-lit indirect ratio to Mitsuba from 0.8853 to 0.8829. At floor samples
+  within 0.16 m of the walls the mean display luminance drops from 42.37 to 41.29 levels.
+  Adding contact shadows gives the same sky-only capture pixel for pixel.
 - Done when: Measure energy before and after each visibility term against traced controls. No
   contact shadow darkens the sky-only case and the same obstruction is counted once along a
   given path. Check silhouettes and screen exits for both opaque and blended surfaces.

@@ -333,8 +333,7 @@ func exerciseVirtualMaterial(gpu: IDevice, delivery = VirtualTextureDelivery.Man
     exerciseVirtualMaterial(device, .Corrupted)
 }
 
-// A second queue may still read a layer after the first queue completes.
-#test
+func exerciseHeldVirtualTextureLayer(shareFinePages: bool)
 {
     var device: RecordingDevice
     device.holdQueues = true
@@ -343,31 +342,46 @@ func exerciseVirtualMaterial(gpu: IDevice, delivery = VirtualTextureDelivery.Man
     Memory.clear(image.pixels.storage(), image.byteCount)
     var files = documentFiles()
     let path = files.write("virtual-held-layer.swagpack", [])
-    expect Cook.VirtualTexture.cook(path.toString(), ref image)
+    expect Cook.VirtualTexture.cook(path.toString(), ref image, {usage: .Color})
     var file = Streaming.FileSource.create({threads: 1})
     var source: Streaming.Pack.Source
     source.open(expect Streaming.Pack.Index.load(path.toString()), path.toString(), ref file)
-    var atlas: Streaming.VirtualTextureAtlas
-    expect atlas.open(gpu, ref source, 9, budget: 4 * 1024 * 1024)
+    var caches: Streaming.VirtualTextureCaches
+    defer caches.trim(gpu)
+    var atlas, other: Streaming.VirtualTextureAtlas
+    expect atlas.open(gpu, ref source, 9, budget: 4 * 1024 * 1024, caches: shareFinePages ? ref caches : null)
+    let replacement = shareFinePages ? ref other : ref atlas
+    if shareFinePages
+    {
+        expect other.open(gpu, ref source, 9, budget: 4 * 1024 * 1024, caches: ref caches)
+        Swag.require(atlas.sharesFinePages(ref other))
+    }
+
     Swag.require(expect atlas.makeResident({0, 0, 0}))
     let revision = atlas.revision()
     let graphics = expect gpu.submit({queue: .Graphics, lists: []})
     let compute = expect gpu.submit({queue: .Compute, lists: []})
     atlas.noteUse(graphics)
     atlas.noteUse(compute)
-    Swag.require(not (expect atlas.makeResident({0, 1, 0})))
+    Swag.require(not (expect replacement.makeResident({0, 1, 0})))
     Swag.require(atlas.revision() == revision and device.waited == 0)
     expect gpu.wait(graphics)
-    Swag.require(not (expect atlas.makeResident({0, 1, 0})))
+    Swag.require(not (expect replacement.makeResident({0, 1, 0})))
     Swag.require(atlas.revision() == revision and device.waited == 1)
     expect gpu.wait(compute)
-    Swag.require(expect atlas.makeResident({0, 1, 0}))
-    Swag.require(atlas.revision() == revision + 2 and device.waited == 2)
+    Swag.require(expect replacement.makeResident({0, 1, 0}))
+    Swag.require(not atlas.isResident({0, 0, 0}) and replacement.isResident({0, 1, 0}))
+    Swag.require(atlas.revision() == revision + (shareFinePages ? 1 : 2) and device.waited == 2)
 }
 
-// A replacement can queue behind a GPU reader without giving the older draw the new page.
-#[Swag.TestTag("integration.renderer.vulkan")]
+// Both a dedicated atlas and a pool must retire their readers on all queues.
 #test
+{
+    exerciseHeldVirtualTextureLayer(false)
+    exerciseHeldVirtualTextureLayer(true)
+}
+
+func exerciseOrderedVirtualTextureLayer(shareFinePages: bool)
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
@@ -388,12 +402,21 @@ func exerciseVirtualMaterial(gpu: IDevice, delivery = VirtualTextureDelivery.Man
 
     var files = documentFiles()
     let path = files.write("virtual-in-flight-layer.swagpack", [])
-    expect Cook.VirtualTexture.cook(path.toString(), ref image)
+    expect Cook.VirtualTexture.cook(path.toString(), ref image, {usage: .Color})
     var file = Streaming.FileSource.create({threads: 1})
     var source: Streaming.Pack.Source
     source.open(expect Streaming.Pack.Index.load(path.toString()), path.toString(), ref file)
-    var atlas: Streaming.VirtualTextureAtlas
-    expect atlas.open(gpu, ref source, 9, budget: 4 * 1024 * 1024)
+    var caches: Streaming.VirtualTextureCaches
+    defer caches.trim(gpu)
+    var atlas, other: Streaming.VirtualTextureAtlas
+    expect atlas.open(gpu, ref source, 9, budget: 4 * 1024 * 1024, caches: shareFinePages ? ref caches : null)
+    let replacement = shareFinePages ? ref other : ref atlas
+    if shareFinePages
+    {
+        expect other.open(gpu, ref source, 9, budget: 4 * 1024 * 1024, caches: ref caches)
+        Swag.require(atlas.sharesFinePages(ref other))
+    }
+
     Swag.require(expect atlas.makeResident({0, 0, 0}))
     var right = expect Cook.VirtualTexture.readPage(ref source, {0, 1, 0})
 
@@ -414,14 +437,15 @@ func exerciseVirtualMaterial(gpu: IDevice, delivery = VirtualTextureDelivery.Man
         ids[i] = expect gpu.createBufferDescriptor(deref output, 0, 0)
     }
 
+    var atlases = struct {prior, replacement: *Streaming.VirtualTextureAtlas}{ref atlas, replacement}
     var replace: struct {published, stayedInFlight: bool, later: SubmitTicket}
-    expect Gpu.Diagnostics.withGatedGraphicsQueue(device, func|gpu, pipeline, ref atlas, ref right, ref outputs, ref ids, ref replace|()
+    expect Gpu.Diagnostics.withGatedGraphicsQueue(device, func|gpu, pipeline, ref atlases, ref right, ref outputs, ref ids, ref replace|()
     {
         let gate = expect gpu.submit({lists: []})
-        let prior = submitAtlasSample(gpu, pipeline, ref atlas, outputs[0], ids[0], .Compute, [gate])
-        replace.published = expect atlas.publishPage(right.coord, right.bytes.toSlice())
+        let prior = submitAtlasSample(gpu, pipeline, atlases.prior, outputs[0], ids[0], .Compute, [gate])
+        replace.published = expect atlases.replacement.publishPage(right.coord, right.bytes.toSlice())
         replace.stayedInFlight = not gpu.isComplete(prior)
-        replace.later = submitAtlasSample(gpu, pipeline, ref atlas, outputs[1], ids[1], .Compute)
+        replace.later = submitAtlasSample(gpu, pipeline, atlases.replacement, outputs[1], ids[1], .Compute)
     })
     Swag.require(replace.published and replace.stayedInFlight)
     expect gpu.wait(replace.later)
@@ -430,6 +454,14 @@ func exerciseVirtualMaterial(gpu: IDevice, delivery = VirtualTextureDelivery.Man
     Swag.require(before[0] > 0.95 and before[5] < 0.75)
     Swag.require(after[0] < 0.75 and after[5] > 0.95)
     Swag.require(device.stats().stateMismatches == 0)
+}
+
+// Vulkan can queue a replacement behind an older reader, including one from another atlas.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    exerciseOrderedVirtualTextureLayer(false)
+    exerciseOrderedVirtualTextureLayer(true)
 }
 
 func exerciseSharedVirtualTexture(gpu: IDevice)
@@ -524,4 +556,93 @@ func exerciseSharedVirtualTexture(gpu: IDevice)
     let device = openTestDevice()
     defer closeTestDevice(device)
     exerciseSharedVirtualTexture(device)
+}
+
+// Distinct packs share one fine layer, with independent tails and page tables.
+func exerciseSharedFinePages(gpu: IDevice)
+{
+    let pipeline = expect gpu.createComputePipeline({shaders: {compute: SampleVirtualTextureStage, name: "test.sharedFinePages"},
+                                                     pushConstantBytes: #sizeof(VirtualTextureTestPush)})
+    defer gpu.destroyPipeline(pipeline)
+    var scene = texturedSquares(2, {})
+    for ref texture in scene.textures
+    {
+        texture.image = NoImage
+    }
+
+    var image = Pixel.Image.create(1024, 512, .RGBA8)
+    var files = documentFiles()
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    expect renderer.upload(ref scene)
+    for material in 2_u32
+    {
+        image.fill(Pixel.Color.fromRgb(0, 0, 0))
+        for y in 512_u64
+        {
+            for x in [255_u64, 256]
+            {
+                image.pixels[(y * 1024 + x) * 4 + material] = 255
+            }
+        }
+
+        let name = Format.toString("shared-fine-%.swagpack", material)
+        let path = files.write(name.toString(), [])
+        expect Cook.VirtualTexture.cook(path.toString(), ref image, {usage: .Color})
+        expect renderer.bindVirtualBaseColor(material, path.toString(), capacity: 9, budget: 4 * 1024 * 1024, shareFinePages: true)
+    }
+
+    let left = (unwrap renderer.virtualTextureMounts.tryFind(0)).value
+    let right = (unwrap renderer.virtualTextureMounts.tryFind(1)).value
+    Swag.require(left != right and left.atlas.sharesFinePages(ref right.atlas))
+    let separate = left.atlas.allocatedBytes() + right.atlas.allocatedBytes()
+    let shared = left.atlas.allocatedBytes() + right.atlas.ownedBytes()
+    Swag.require(shared < separate)
+    Console.printf("Two distinct virtual packs: % shared bytes versus % with separately allocated fine layers\n", shared, separate)
+
+    let loader = Memory.new!{Streaming.Loader}()
+    deref loader = Streaming.Loader.create({manual: true})
+    renderer.virtualTextureLoader = loader
+    const Page = Cook.VirtualTexture.Coord{0, 2, 2}
+    var demands: [2] VirtualBaseColorDemand = [{0, Page, 100, false}, {1, Page, 1, true}]
+    let epoch = renderer.viewState.virtualTextureFeedback.epoch
+    var delivery: VirtualBaseColorStreaming
+    expect renderer.requestVirtualTextureLoads(loader, {}, epoch, demands, ref delivery)
+    Swag.require(delivery.requested == 2)
+    for load in renderer.virtualTextureLoads
+    {
+        loader.waitFor(load.request)
+    }
+
+    expect renderer.publishVirtualTextureLoads(loader, ref delivery)
+    Swag.require(delivery.published == 1 and left.atlas.isResident(Page) and not right.atlas.isResident(Page))
+    // The sample at u = .25 uses x = 2 and the sample at v = .5 uses y = 2.
+    let fine = sampleAtlas(gpu, pipeline, ref left.atlas)
+    Swag.require(fine[0] > 0.4 and fine[1] < 0.01)
+    let publication = renderer.materialTable[0].imagePublication.x
+    renderer.noteVirtualTextureUsers(ref right.atlas)
+    delivery = {}
+    expect renderer.publishVirtualTextureLoads(loader, ref delivery)
+    Swag.require(delivery.published == 1 and not left.atlas.isResident(Page) and right.atlas.isResident(Page))
+    Swag.require(renderer.materialTable[0].imagePublication.x > publication)
+    let fallback = sampleAtlas(gpu, pipeline, ref left.atlas)
+    let replacement = sampleAtlas(gpu, pipeline, ref right.atlas)
+    Swag.require(fallback[0] < fine[0] - 0.2 and fallback[1] < 0.01)
+    Swag.require(replacement[0] < 0.01 and replacement[1] > 0.4)
+    renderer.unbindVirtualBaseColor(0)
+    Swag.require(right.atlas.isResident(Page))
+}
+
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    exerciseSharedFinePages(device)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    exerciseSharedFinePages(device)
 }

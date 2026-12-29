@@ -32,6 +32,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     camera.fit(scene.bounds())
     view.setScene(#move scene)
     let replaced = view.request(camera, 24, 16, {0, 0, 0, 1})
+    let postedAt = Time.monotonicTicks()
     let wanted   = view.request(camera, 32, 24, {0, 0, 0, 1})
     let pending  = view.status()
     Swag.require(wanted == replaced + 1 and pending.requestedFrame == wanted and pending.completedFrame == 0)
@@ -41,6 +42,8 @@ impl IRenderOverlay for UnrenderableHostOverlay
     let submitted = device.graphicsTicket()
     let completed = view.status()
     Swag.require(completed.completedFrame == wanted and completed.failure.isEmpty())
+    Swag.require(completed.completedTiming.requestedAt >= postedAt and
+                 completed.completedTiming.publishedAt >= completed.completedTiming.requestedAt)
     Swag.require(completed.resolution.outputWidth == 32 and completed.resolution.outputHeight == 24)
     Swag.require(submitted.value > previous.value)
 
@@ -63,6 +66,8 @@ impl IRenderOverlay for UnrenderableHostOverlay
     let terminal = view.status()
     Swag.require(terminal.requestedFrame == failed and terminal.completedFrame == failed)
     Swag.require(terminal.failure.contains("host overlay rejected the frame"))
+    Swag.require(terminal.completedTiming.requestedAt >= completed.completedTiming.publishedAt and
+                 terminal.completedTiming.publishedAt >= terminal.completedTiming.requestedAt)
     copiedSerial = Swag.U64.Max
     Swag.require(view.takeFrame(ref copiedSerial).pixels.isEmpty() and copiedSerial == 0)
     Swag.require(not view.takeBorrowedFrame().lease.isValid())
@@ -231,4 +236,50 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
 
     Swag.require(gpu.isComplete(lastUse))
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+// An owned view drains unavailable picks ahead of a valid pick without a new frame request.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var scene = screenCube()
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let view = expect View.open(shaderFallbacks: false)
+    defer View.close(view)
+    view.setRenderSettings(cpuRenderSettings())
+    view.setScene(#move scene)
+    let shown = view.request(camera, 32, 24, {0, 0, 0, 1})
+    Threading.waitUntil("the owned view publishes its frame", func|view, shown|()->bool
+    {
+        return view.status().completedFrame == shown
+    })
+
+    Swag.require(view.frameFailure().isEmpty())
+    var expired: [12] u64
+    for ref serial in expired
+    {
+        deref serial = view.requestPick(16, 12, shown + 1)
+    }
+
+    let retained = view.requestPick(16, 12, shown)
+    for serial in expired
+    {
+        var result: ViewPick
+        Threading.waitUntil("the unavailable pick retires", func|view, serial, ref result|()->bool
+        {
+            return view.takePick(serial, ref result)
+        })
+
+        Swag.require(not result.available)
+    }
+
+    var hit: ViewPick
+    Threading.waitUntil("the retained pick retires after the unavailable requests", func|view, retained, ref hit|()->bool
+    {
+        return view.takePick(retained, ref hit)
+    })
+
+    Swag.require(hit.available and hit.hit and hit.frameRequest == shown)
+    Swag.require(view.status().completedFrame == shown)
 }

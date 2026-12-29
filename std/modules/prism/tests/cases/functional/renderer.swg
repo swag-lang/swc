@@ -1750,29 +1750,38 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     view.ready.init()
     view.wake.init()
 
+    var requested: [3] u64
     for index in 2
     {
+        requested[index] = Time.monotonicTicks()
         published.reserveReadback()
-        published.current.request.serial = index + 1
+        published.current.request.serial      = index + 1
+        published.current.request.requestedAt = requested[index]
         published.startReadback(ref view, gpu, target)
     }
 
     Swag.require(not published.hasReadbackRoom())
     view.requested = true
     published.publishReady(ref view, gpu, ref profiler)
-    Swag.require(view.status().completedFrame == 0 and not published.hasReadbackRoom() and device.waited == 0)
+    let pending = view.status()
+    Swag.require(pending.completedFrame == 0 and pending.completedTiming.publishedAt == 0)
+    Swag.require(not published.hasReadbackRoom() and device.waited == 0)
 
     device.queueDone[0] = device.targetCopies[0].ticket.value
     published.publishReady(ref view, gpu, ref profiler)
     var serial: u64
     let first = view.takeFrame(ref serial)
     Swag.require(serial == 1 and first.pixels[0] == cast(u8, device.targetCopies[0].ticket.value))
+    let firstTiming = view.status().completedTiming
+    Swag.require(firstTiming.requestedAt == requested[0] and firstTiming.publishedAt >= requested[0])
     view.setPresentedFrame(serial)
     Swag.require(published.hasReadbackRoom())
     Swag.require(expect view.wake.waitFor(0_ms))
 
+    requested[2] = Time.monotonicTicks()
     published.reserveReadback()
-    published.current.request.serial = 3
+    published.current.request.serial      = 3
+    published.current.request.requestedAt = requested[2]
     published.startReadback(ref view, gpu, target)
     published.publishReady(ref view, gpu, ref profiler)
     Swag.require(view.status().completedFrame == 1 and view.takeFrame().width == 0)
@@ -1782,6 +1791,8 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     let newest = view.takeFrame(ref serial)
     Swag.require(serial == 3 and newest.pixels[0] == cast(u8, device.targetCopies[2].ticket.value))
     Swag.require(published.recent[published.latest].request.serial == 3)
+    let newestTiming = view.status().completedTiming
+    Swag.require(newestTiming.requestedAt == requested[2] and newestTiming.publishedAt >= firstTiming.publishedAt)
     Swag.require(published.reserved == 0 and device.waited == 0)
     var keptPose = false
     for frame in published.recent
@@ -1797,7 +1808,10 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     published.forgetReadbacks()
     device.queueDone[0] = device.targetCopies[3].ticket.value
     published.publishReady(ref view, gpu, ref profiler)
-    Swag.require(view.status().completedFrame == 3 and view.takeFrame().width == 0 and published.reserved == 0)
+    let afterDiscard = view.status()
+    Swag.require(afterDiscard.completedFrame == 3 and view.takeFrame().width == 0 and published.reserved == 0)
+    Swag.require(afterDiscard.completedTiming.requestedAt == newestTiming.requestedAt and
+                 afterDiscard.completedTiming.publishedAt == newestTiming.publishedAt)
 }
 
 // A failed wait of the notifier fails the pending copies with its error and frees their slots.

@@ -77,6 +77,38 @@ using Core, Core.Math
     Swag.check(renderer.settings.samples == 4 and renderer.settings.balanceLists, "a failed pick changed the active settings")
 }
 
+// A refill keeps the original request limit even when the owner cancels and queues more picks.
+#test
+{
+    var view: View
+    view.frameSerial = 1
+    view.wake.init()
+    for _ in 12
+    {
+        discard view.requestPick(2, 3, 1)
+    }
+
+    view.publishPick(1, {frameRequest: 1})
+    let through = view.pickSerial
+    var requests: [8] PickRequest
+    scope
+    {
+        Sync.scopedLock(ref view.mutex)
+        let count = view.collectPendingPicks(0, through, requests)
+        Swag.require(count == 8 and requests[0].serial == 2 and requests[7].serial == 9)
+    }
+
+    view.cancelPick(10)
+    let later = view.requestPick(2, 3, 1)
+    Swag.require(later > through)
+    scope
+    {
+        Sync.scopedLock(ref view.mutex)
+        let count = view.collectPendingPicks(9, through, requests)
+        Swag.require(count == 2 and requests[0].serial == 11 and requests[1].serial == 12)
+    }
+}
+
 private struct WaitingPick
 {
     view:   *View

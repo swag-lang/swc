@@ -647,3 +647,11 @@ the compiler 12,250.0 / 12,249.9, `gui` 18,629.4 / 18,627.7, `swagvault` 10,557.
 **A lock or an atomic that a task has is not moved.** Millions of instructions of `sema`, before / after: `core` 3,983.8 / 3,986.6, `gui` 18,633 / 18,642.
 
 **The copy of a value that holds a lock needs trust.** No source of the workspaces copies one; `sema` is not measured again, the test runs only on a copy of an aggregate.
+
+**A wait on a condition ends what was read under its lock, also without a time limit.** One entry in a list at the wait; no walk is added.
+
+**The first field of a global that is a lock has the level of the field.** It had the one of the variable. No walk is added.
+
+**Trusted blocks around a lost test.** The attributes of the program are read once, and not once for each `Swag.Safety` of a strict source. Same command and unit as
+above, before / after: `core` 3,973.6 / 3,963.5, `swagvault` 10,567 / 10,528, `gui` 18,591 / 18,532. With every source strict, the errors of `core`, the compiler,
+`swagvault` and `gui` are the same.

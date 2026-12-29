@@ -15,20 +15,8 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tool import (SOURCE_SUITES, WORKSPACES, COMPILER_SUITES, Stage, tagged_modules,
-                  module_names, module_stage, source_stages, workspace_stages, VULKAN_TAG, vulkan_environment)
-
-
-def probe_capabilities():
-    """Name the optional host capabilities that tests may require; tags 'needs.<name>' skip without them."""
-    import socket
-    available = {}
-    try:
-        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as probe:
-            probe.bind(('::1', 0))
-        available['ipv6'] = True
-    except OSError:
-        available['ipv6'] = False
-    return available
+                  module_names, module_stage, source_stages, workspace_stages, VULKAN_TAG, vulkan_environment,
+                  probe_capabilities)
 
 
 SUITES = ('all', 'compiler', *COMPILER_SUITES, *WORKSPACES, 'dynamic-library')

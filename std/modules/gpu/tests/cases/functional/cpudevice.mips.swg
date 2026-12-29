@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core, Core.Math
 
@@ -38,7 +39,7 @@ func referenceDownsample(format: TextureFormat, source: [..] const u8, sourceWid
                 }
 
                 let texel = Gpu.CpuTexel.encode(format, sum)
-                Memory.copy(dest.buffer + ((cast(u64, z) * destHeight + y) * destWidth + x) * size, texel.buffer, size)
+                Slice.copy(dest[((cast(u64, z) * destHeight + y) * destWidth + x) * size until ((cast(u64, z) * destHeight + y) * destWidth + x + 1) * size], texel[until size])
             }
         }
     }
@@ -71,7 +72,7 @@ func fillTexels(format: TextureFormat, bytes: [..] u8, state: *u32)
         else
         {
             let texel = Gpu.CpuTexel.encode(format, values)
-            Memory.copy(bytes.buffer + at, texel.buffer, size)
+            Slice.copy(bytes[at until at + size], texel[until size])
         }
 
         at += size
@@ -100,7 +101,7 @@ func fillTexels(format: TextureFormat, bytes: [..] u8, state: *u32)
             produced.resize(expected.count)
             referenceDownsample(format, source.toSlice(), width, height, depth, expected.toSlice(), smallWidth, smallHeight, smallDepth)
             Gpu.CpuTexel.downsample(format, source.toSlice(), width, height, depth, produced.toSlice(), smallWidth, smallHeight, smallDepth)
-            Swag.require(Memory.compare(expected.storage(), produced.storage(), expected.count) == 0, Format.toString("the mip filter differs for % % by % by %", format, width, height, depth))
+            Swag.require(Slice.equals(expected.toSlice(), produced.toSlice()), Format.toString("the mip filter differs for % % by % by %", format, width, height, depth))
         }
     }
 }

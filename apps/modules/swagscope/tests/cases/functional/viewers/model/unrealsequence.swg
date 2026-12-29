@@ -3,7 +3,7 @@
 using Core, Viewers.Model.Unreal
 
 // A float channel uses a padded tangent-weight mode before the key's interpolation byte.
-func sequenceCurve(interpolation: u8, end: s32 = 200, channelRate: s32 = 60000)->Array!{u8}
+func sequenceCurve(interpolation: u8, end: s32 = 200, channelRate: s32 = 60000, weighted = false)->Array!{u8}
 {
     var bytes: Array!{u8}
     var curve = ByteStream.openWrite(ref bytes)
@@ -15,14 +15,14 @@ func sequenceCurve(interpolation: u8, end: s32 = 200, channelRate: s32 = 60000)-
     curve.writeLittleEndian(end)
     curve.writeLittleEndian(28_u32)
     curve.writeLittleEndian(2_u32)
-    for value in [2_f32, 6_f32]
+    for value, index in [2_f32, 6_f32]
     {
         curve.writeLittleEndian(value)
-        for _ in 4
-        {
-            curve.writeLittleEndian(0_f32)
-        }
-        curve.writeLittleEndian(0_u32)     // Tangent weight mode and padding.
+        curve.writeLittleEndian(0_f32)     // Arrive slope in units per tick.
+        curve.writeLittleEndian(index == 0 ? 0.02_f32 : 0_f32)
+        curve.writeLittleEndian(0_f32)     // Arrive weight.
+        curve.writeLittleEndian(0_f32)     // Leave weight.
+        curve.writeLittleEndian(weighted ? 2_u32 : 0_u32)     // Tangent weight mode and padding.
         curve.writeLittleEndian(interpolation)
         curve.writeLittleEndian(0_u8)      // Tangent mode.
         curve.writeLittleEndian(0_u16)
@@ -51,7 +51,7 @@ func sequenceCurve(interpolation: u8, end: s32 = 200, channelRate: s32 = 60000)-
 {
     for variant in 4
     {
-        let bytes = sequenceCurve(variant == 0 ? 2 : 0, variant == 1 ? -100 : 200, variant == 3 ? 0 : 60000)
+        let bytes = sequenceCurve(variant == 0 ? 2 : 0, variant == 1 ? -100 : 200, variant == 3 ? 0 : 60000, weighted: variant == 0)
         let raw = bytes.toSlice()
         var reader = Archive{bytes: variant == 2 ? raw[until raw.count - 2] : raw}
         var rejected = false
@@ -100,4 +100,30 @@ func sequenceCurve(interpolation: u8, end: s32 = 200, channelRate: s32 = 60000)-
         let expected = unrealRotation({pitch, 270 * time, 15})
         Swag.require(Math.abs(pose.nodePose(0).rotation.dot(expected)) > 0.999999)
     }
+}
+
+#test
+{
+    let bytes = sequenceCurve(2)
+    var reader = Archive{bytes: bytes.toSlice()}
+    var sampler = expect readSequenceFloatCurve(ref reader, {-100, 300}, 0.01)
+    Swag.require(sampler.interpolation == .CubicSpline)
+
+    var scene: Prism.Scene
+    scene.lights.add({kind: .Directional})
+    var clip: Prism.Animation
+    clip.samplers.add(#move sampler)
+    clip.channels.add({target: 0, path: .LightIntensity, sampler: 0})
+    scene.animations.add(#move clip)
+    let rig = Prism.AnimationRig.create(ref scene)
+    var pose = Prism.AnimationInstance.create(ref rig)
+
+    // The source outgoing derivative is 0.02 per tick. The first interval is 300 ticks,
+    // so the outgoing tangent adds 0.75 to the midpoint of the two values.
+    pose.players.add({clip: 0, time: 1.5, looping: false})
+    pose.evaluateNodes()
+    Swag.require(Math.abs(pose.light(0).intensity - 4.75) < 0.0001)
+    pose.players[0].time = 3.5
+    pose.evaluateNodes()
+    Swag.require(pose.light(0).intensity == 6)
 }

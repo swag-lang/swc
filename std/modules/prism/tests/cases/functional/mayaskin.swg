@@ -280,3 +280,64 @@ impl BinarySkinFixture
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }
+
+// The mesh transform is instanced next to itself and the instance moved: the two paths draw the
+// same deformed object-space points, each under its own transform.
+const InstancedBoundQuad = #raw """
+createNode transform -n "copy";
+    setAttr ".t" -type "double3" 500 0 0;
+parent -shape -noConnections -relative -addObject "|model|outputShape" "copy";
+createNode animCurveTL -n "bend";
+    setAttr -s 2 ".ktv[0:1]" 1 100 25 200;
+connectAttr "bend.o" "tip.ty";
+"""
+
+#test
+{
+    for upAxis in ["", "upAxis -ax z;\n"]
+    {
+        var source = String.from(BoundQuad)
+        source.replace("createNode transform -n \"model\";", Format.toString("%createNode transform -n \"model\";", upAxis).toString())
+        source += InstancedBoundQuad
+
+        var scene = expect Scene.decode(source, "instanced.ma")
+        var paths: Array!{u32}
+        for ref node, index in scene.nodes where node.mesh != NoMesh
+        {
+            paths.add(cast(u32, index))
+        }
+
+        Swag.require(paths.count == 2 and scene.ignoredExtensions.isEmpty())
+        let first  = paths[0]
+        let second = paths[1]
+        Swag.require(scene.nodes[first].skin != NoSkin and scene.nodes[second].skin != NoSkin)
+        Swag.require(scene.nodes[first].skin != scene.nodes[second].skin)
+        Swag.require(scene.nodes[first].mesh == scene.nodes[second].mesh)
+
+        let part = ref scene.meshes[scene.nodes[first].mesh].primitives[0]
+        let clip = ref scene.animations[0]
+        var reached: [2] f32
+        for pose in 2
+        {
+            for channel in clip.channels where channel.path == .Translation
+            {
+                let values = ref clip.samplers[channel.sampler].values
+                let key    = pose == 0 ? 0_u64 : values.count - 3
+                let node   = ref scene.nodes[channel.target]
+                node.translation = {values[key], values[key + 1], values[key + 2]}
+            }
+
+            for vertex in cast(u32, part.positions.count)
+            {
+                let expected = boundPosition(ref scene, first, part, vertex) + Vector3{4, 0, 0}
+                Swag.require(boundPosition(ref scene, second, part, vertex).isEqualEpsilon(expected, 1e-5))
+            }
+
+            let moved = boundPosition(ref scene, second, part, 2)
+            reached[pose] = moved.y + moved.z
+        }
+
+        // The joint of the second influence moved between the two poses.
+        Swag.require(Math.abs(reached[1] - reached[0]) > 0.5)
+    }
+}

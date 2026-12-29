@@ -809,16 +809,20 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   actor/component locators retain numbered object identities. The sun also follows its authored
   rotation, verified against the Unreal direction at five source times including both ends of its
   revolution. The SkyLight track drives the native scene environment, reaching 1.65 in the
-  afternoon and 0.50 at midnight. The panorama still depicts the saved daytime sky. Sakura's
-  scalar `NightGlow` and vector `KeyDirection` collection curves drive 99 parameters of imported
-  Swag shaders. The renderer publishes shader-only value changes to its material records, verified
-  by a native pixel test. The eight-value shader record fits all animated collection values in
-  the Sakura fixture. Three map material approximations remain.
+  afternoon and 0.50 at midnight. Marked directional lights now drive the visible Prism
+  atmosphere without recooking the ambient panorama. At the same capture pose, the mean blue
+  channel of an unobstructed midnight sky patch fell from 215 to 179, versus 97 in Unreal.
+  Sakura's scalar `NightGlow` and vector `KeyDirection` collection curves drive 99 parameters
+  of imported Swag shaders, including windows and lamp glass. Three map material approximations
+  remain.
   [Sequence reader](../apps/modules/swagscope/src/viewers/model/unreal/sequence.swg)
-- Next: Animate the atmospheric panorama and exercise section
-  blends, mixed and cubic interpolation, a nested time range, spawnables, visibility, playback
-  settings, legacy bindings and a streamed level with external actors. Include an absent object
-  binding and a runtime event.
+- Evidence: float tracks can also preserve unweighted cubic Hermite keys. The reader converts
+  tangents from value per Unreal tick to value per second. A tested curve reaches its analytic
+  midpoint and holds its final value through the playback end.
+- Next: Match atmospheric scattering, clouds and recaptured indirect lighting. Exercise section
+  blends, mixed interpolation, weighted tangents, cubic transforms, a nested time range,
+  spawnables, visibility, playback settings, legacy bindings and a streamed level with external
+  actors. Include an absent object binding and a runtime event.
 - Done when: At fixed times, the same actors, lights, material values and layer selections appear
   in Scope and native Prism. Unsupported runtime events are reported without running arbitrary
   scripts.

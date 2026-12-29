@@ -87,21 +87,17 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ## Maya ASCII and Binary
 
-### std.prism.import.006 — Resolve Maya binary instances, skinning, and local scene references
+### std.prism.import.006 — Resolve Maya binary instances and remaining scene references
 
 - Tags: #feature #conformance #3d
-- Evidence: binary node creation reads the first parent. A secondary ASCII DAG path of a
-  skinned shape displays the bind geometry and reports the missing deformation. A local
-  reference probe retains one of two expected placements with no omission notice.
-- Next: find a native binary file with saved extra parents and decode those links into the
-  shared DAG traversal. Give skinned paths bindings that place the deformed geometry in
-  each instance's space. Resolve local scenes with a bounded resolver and retain reference
-  edits for supported transforms and material bindings.
-- Done when: paired native files preserve distinct transforms and shading bindings for the
-  same shape, including material slots identified by instance number. At two poses a joint
-  deforms all skinned paths in the correct spaces. Nested references preserve namespace
-  and edit order. A missing or cyclic reference reports its path and preserves independent
-  geometry.
+- Next: From native files, decode the extra parents of a binary instance and binary file references,
+  and confirm which `file` lines carry `-dr`, the reference edit layout and the placement of skinned
+  instances. Then convert referenced files with other units or up axis and apply reparenting edits.
+- Done when: A native ASCII and binary reference chain matches Maya, unloaded references and skinned
+  instances at two poses included, with distinct transforms and shading bindings per instance.
+- Evidence: ASCII instances and local ASCII references import, tested on hand-written files only.
+  Binary ones are only reported. The first path of a skinned shape ignores a world matrix that
+  differs from `geomMatrix`, which the other paths use.
 - Related: std.prism.import.005, std.prism.import.007
 
 ### std.prism.import.007 — Preserve affine and joint placement in Maya rigs

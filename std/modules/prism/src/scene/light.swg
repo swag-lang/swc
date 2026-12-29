@@ -59,6 +59,7 @@ struct Light
         width:           f32       = 1             // Width in meters of a rectangle, along the node's X axis.
         height:          f32       = 1             // Height in meters of a rectangle, along the node's Y axis.
         twoSided:        bool                      // Whether a rectangle or disk emits from both faces.
+        atmosphereSlot:  u8                        // A directional source of the visible atmosphere, numbered 1 or 2. Zero leaves the sky unchanged.
         angularDiameter: Angle                     // Apparent diameter of a directional light's disk: 0.53 degrees for the sun.
         scatteringScale: f32       = 1             // Multiplier for light scattered by volumetric fog.
         indirectScale:   f32       = 1             // Multiplier for diffuse light bounced by the probes and final gather.

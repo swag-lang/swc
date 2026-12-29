@@ -1128,6 +1128,7 @@ impl ModelView
         var result = renderSettings(.prism.render, ref .settings, .hasSceneLights, .renderView(), customSky: .hasOwnSky(), sunlight: .sunlight)
         result.useSceneEnvironmentIntensity = .settings.environmentBackground and not .settings.solarSky and .skyPath.isEmpty() and
                                               not result.neutralLighting and .renderView() == .None
+        result.useSceneAtmosphere = result.useSceneEnvironmentIntensity
         if not result.neutralLighting and .renderView() == .None
         {
             if result.useSceneEnvironmentIntensity

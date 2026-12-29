@@ -605,15 +605,26 @@ private impl SequenceReader
                 fail UnsupportedFormatError{"The light uses logarithmic exposure units."}
             }
 
-            for ref value in curves[0].values
+            let stride = curves[0].interpolation == .CubicSpline ? 3_u64 : 1_u64
+            for index in curves[0].times.count
             {
-                if deref value < 0
+                if curves[0].values[index * stride + (stride == 3 ? 1 : 0)] < 0
                 {
                     fail UnsupportedFormatError{"The light intensity curve contains a negative key."}
                 }
-                if source
+            }
+
+            // Tangents are signed derivatives and use the same linear photometric conversion.
+            if source
+            {
+                let scale = try lightIntensity(source, 1)
+                for ref value in curves[0].values
                 {
-                    deref value = try lightIntensity(source, deref value)
+                    deref value *= scale
+                    if not Math.isFinite(deref value)
+                    {
+                        fail InvalidFormatError{"A converted light curve contains a nonfinite value."}
+                    }
                 }
             }
 
@@ -627,7 +638,7 @@ private impl SequenceReader
         }
 
         var result = Prism.AnimationSampler{components: 3, interpolation: curves[0].interpolation}
-        for index in curves[0].times.count
+        for index in curves[0].values.count
         {
             result.values.add(curves[0].values[index])
             result.values.add(curves[1].values[index])
@@ -831,11 +842,11 @@ func validateSequenceSection(package: *const Package, property: Property) fail
 
 func readSequenceFloatCurve(reader: *Archive, range: SequenceRange, seconds: f64)->Prism.AnimationSampler fail
 {
-    var curve = try readSequenceCurve(reader, range, seconds)
+    var curve = try readSequenceCurve(reader, range, seconds, allowCubic: true)
     return #move curve.sampler
 }
 
-func readSequenceCurve(reader: *Archive, range: SequenceRange, seconds: f64, wide = false, allowDefault = false)->SequenceCurve fail
+func readSequenceCurve(reader: *Archive, range: SequenceRange, seconds: f64, wide = false, allowDefault = false, allowCubic = false)->SequenceCurve fail
 {
     let before = try reader.number!{u8}()
     let after  = try reader.number!{u8}()
@@ -874,28 +885,23 @@ func readSequenceCurve(reader: *Archive, range: SequenceRange, seconds: f64, wid
         fail UnsupportedFormatError{"Unsupported Unreal numeric keyframe layout."}
     }
 
-    for index in count
+    var keys: Array!{SequenceFloatKey}
+    for _ in count
     {
         let value = try readSequenceNumber(reader, wide)
-        try reader.skip(20)   // Tangents, weights, weight mode and its padding.
+        let arrive = try reader.float32()
+        let leave = try reader.float32()
+        try reader.skip(8)     // Tangent weights, used only by weighted cubic segments.
+        let weights = try reader.number!{u8}()
+        try reader.skip(3)     // Tangent padding.
         let mode = try reader.number!{u8}()
-        try reader.skip(3)
-        if index + 1 < count
-        {
-            if mode > 1
-            {
-                fail UnsupportedFormatError{"Cubic Unreal sequence key interpolation is not supported."}
-            }
+        try reader.skip(3)     // Tangent mode and key padding.
+        keys.add({value, arrive, leave, weights, mode})
+    }
 
-            let interpolation = mode == 0 ? Prism.Interpolation.Linear : Prism.Interpolation.Step
-            if index != 0 and interpolation != result.interpolation
-            {
-                fail UnsupportedFormatError{"Mixed Unreal sequence key interpolation is not supported."}
-            }
-            result.interpolation = interpolation
-        }
-
-        result.values.add(value)
+    if count
+    {
+        try appendSequenceKeys(ref result, keys.toSlice(), seconds, allowCubic, duration)
     }
 
     // Key frame numbers are in the movie scene tick resolution. This rate is channel metadata.
@@ -908,14 +914,88 @@ func readSequenceCurve(reader: *Archive, range: SequenceRange, seconds: f64, wid
         fail UnsupportedFormatError{"Invalid rate in the Unreal curve metadata."}
     }
 
-    // Prism derives the duration of a clip from its last sampler key.
-    if count and result.times.back() < duration
+    return {sampler: #move result, defaultValue: rawDefault, hasDefault: hasDefault}
+}
+
+private struct SequenceFloatKey
+{
+    value, arrive, leave: f32
+    weights, mode: u8
+}
+
+private func appendSequenceKeys(sampler: *Prism.AnimationSampler, keys: [..] const SequenceFloatKey, seconds: f64,
+                                allowCubic: bool, duration: f32) fail
+{
+    let mode = keys[0].mode
+    if keys.count > 1
     {
-        result.times.add(duration)
-        result.values.add(result.values.back())
+        for key in keys[until keys.count - 1] where key.mode != mode
+        {
+            fail UnsupportedFormatError{"Mixed Unreal sequence key interpolation is not supported."}
+        }
+
+        switch mode
+        {
+        case 0:
+            if keys[keys.count - 1].mode == 2
+            {
+                fail UnsupportedFormatError{"A linear-to-cubic boundary depends on Unreal's sequence interpolation setting."}
+            }
+
+        case 1:
+            sampler.interpolation = .Step
+
+        case 2:
+            if not allowCubic
+            {
+                fail UnsupportedFormatError{"The track cannot yet reproduce a cubic transform curve."}
+            }
+            sampler.interpolation = .CubicSpline
+
+        default:
+            fail UnsupportedFormatError{"Unknown Unreal sequence key interpolation."}
+        }
     }
 
-    return {sampler: #move result, defaultValue: rawDefault, hasDefault: hasDefault}
+    let holdEnd = sampler.times.back() < duration
+    for key, index in keys
+    {
+        if sampler.interpolation == .CubicSpline
+        {
+            if (index > 0 and (key.weights & 1) != 0) or (index + 1 < keys.count and (key.weights & 2) != 0) or key.weights > 3
+            {
+                fail UnsupportedFormatError{"Weighted Unreal cubic tangents are not supported."}
+            }
+
+            let arrive = index == 0 ? 0_f32 : cast(f32, cast(f64, key.arrive) / seconds)
+            let leave  = index + 1 == keys.count ? 0_f32 : cast(f32, cast(f64, key.leave) / seconds)
+            if not Math.isFinite(arrive) or not Math.isFinite(leave)
+            {
+                fail InvalidFormatError{"An Unreal sequence tangent is nonfinite."}
+            }
+
+            sampler.values.add([arrive, key.value, leave])
+        }
+        else
+        {
+            sampler.values.add(key.value)
+        }
+    }
+
+    // Prism derives clip length from the last key. Hold the final value through the section end.
+    if holdEnd
+    {
+        sampler.times.add(duration)
+        let value = keys[keys.count - 1].value
+        if sampler.interpolation == .CubicSpline
+        {
+            sampler.values.add([0_f32, value, 0_f32])
+        }
+        else
+        {
+            sampler.values.add(value)
+        }
+    }
 }
 
 private func readSequenceNumber(reader: *Archive, wide: bool)->f32 fail

@@ -2,6 +2,47 @@
 
 using Core, Core.Math
 
+// A scalar specular weight already lives in the trace table. A tint or a map
+// still needs the material record, and a scalar edit still invalidates placement.
+#test
+{
+    var scene = screenCube()
+    let material = Material{specular: {factor: 0.375}}
+    scene.materials[0] = material
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.globalIllumination.enabled = true
+    expect renderer.upload(ref scene)
+
+    let rays = ref renderer.rayScene
+    let scalar = rays.materials[0]
+    Swag.require(scalar.surface.w == 0.375 and (scalar.flags & Shading.MaterialSpecular) == 0)
+    Swag.require(GlobalIllumination.factorTrace(rays))
+
+    let original = rays.probePlacementHash()
+    var edited = material
+    edited.specular.factor = 0.75
+    let changed = rays.tracedMaterial(ref renderer, 0, edited)
+    rays.replaceTracedMaterial(0, changed)
+    Swag.require(changed.surface.w == 0.75 and GlobalIllumination.factorTrace(rays))
+    Swag.require(rays.probePlacementHash() != original)
+
+    edited.specular.color = {1, 0.8, 1}
+    let tinted = rays.tracedMaterial(ref renderer, 0, edited)
+    rays.replaceTracedMaterial(0, tinted)
+    Swag.require((tinted.flags & Shading.MaterialSpecular) != 0 and not GlobalIllumination.factorTrace(rays))
+
+    for slot in [TextureSlot.Specular, .SpecularColor]
+    {
+        var mapped = material
+        mapped.setTexture(slot, {texture: 0})
+        let traced = rays.tracedMaterial(ref renderer, 0, mapped)
+        rays.replaceTracedMaterial(0, traced)
+        Swag.require((traced.flags & Shading.MaterialSpecular) != 0 and not GlobalIllumination.factorTrace(rays))
+    }
+}
+
 // A lamp can become an outlier without moving. Splitting the panel or
 // changing the units of radiance must not change the classification.
 #test

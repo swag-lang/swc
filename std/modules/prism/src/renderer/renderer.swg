@@ -121,6 +121,7 @@ struct Renderer
     panoramaSelected:                    bool     // Explicit sky radiance, as opposed to the automatic studio fill.
     environment:                         maybe *Environment     // Environment of following frames, one of `environments`; the studio when the first frame finds none.
     environments:                        Array!{CachedEnvironment}
+    frameAtmosphere:                     Shading.AtmosphereConstants  // The visible atmosphere evaluated from the current world lights.
     frameEnvironment:                    maybe *Environment           // Panorama or solar sky selected for the current frame.
     primitives:                          Array!{GpuPrimitive}         // Every primitive, mesh by mesh.
     cellMeshRefs:                        Array!{u64}                  // Per-mesh references held by registered streaming cells.

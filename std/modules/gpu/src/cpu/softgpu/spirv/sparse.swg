@@ -1,4 +1,5 @@
 #global namespace SoftGpu.Spirv
+#global #[Swag.StrictSafety]
 
 using Swag, Core
 

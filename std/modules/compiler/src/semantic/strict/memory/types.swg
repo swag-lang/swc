@@ -1118,9 +1118,32 @@ impl MemoryTypes
         return {offset, types.sizeOf(item), item, .targetOf(item), rest != 0 ? AddressUse.None : use, isList and use == .Owned, isItem}
     }
 
-    // Returns whether the elements of an array are not told apart. An index can then only lead from one of them to another.
+    // Returns whether the elements of an array are not told apart. An index can then only lead from one of them to another. In a short array of
+    // structures that hold a structure, such as a list, an element with an unknown index would else be any part of any of them.
     private mtd const isLongArray(record: *const TypeRecord)->bool
-        where never writes => record.count > 8
+        => record.count > 4 or record.count > 1 and .holdsStruct(record.element)
+
+    // Returns whether a value of a type is a structure with a structure in it, as one that owns a list.
+    private mtd const holdsStruct(type: TypeId)->bool
+    {
+        let types = ref .program!.types
+        let item  = types.plainOf(type)
+        if types.kindOf(item) != .Struct
+        {
+            return false
+        }
+
+        let layout = types.structOf(item)
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            if types.kindOf(types.plainOf(types.fields[i].type)) == .Struct
+            {
+                return true
+            }
+        }
+
+        return false
+    }
 
     // Returns whether a value of a type has an array whose elements are not told apart, outside of a union.
     private mtd hasLongArray(type: TypeId)->bool

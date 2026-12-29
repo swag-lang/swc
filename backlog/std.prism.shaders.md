@@ -481,6 +481,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.098 — Expose nonblocking pipeline readiness to the game
 
 - Tags: #feature #test #concurrency #gpu #rendering #api
+- Progress: Compiled stages are looked up by normalized source, stage and compiler identity
+  across the local, baked and shared tiers. A cached fallback is reused when requested under a
+  different diagnostic name. The Vulkan fixture holds the compile lanes at zero, draws the
+  fallback, then publishes the exact pipeline without a blocking stage compile.
 - Next: Add a host request for a zone or view with explicit ready, safe fallback, pending,
   unsupported and failed outcomes. Allow explicit loading waits. Trace takePrepared, first
   native format creation and lockedVariant during an interactive replay.

@@ -859,8 +859,134 @@ private impl BorrowReview
         return true
     }
 
-    // The function can write before its last read if it writes elsewhere. Check both ends of a direct
-    // call with no other work while the value is held, except for loading the two words of a pair.
+    // Returns a fixed offset into the slot. Dynamic indices and addresses that could run past
+    // the slot have no offset here.
+    mtd const fieldOffset(code: *const IrFunction, value, slot: u32, left: *u64)->u64
+    {
+        let bytes = code.slots[slot].size
+        var base  = .definition(code, value, left)
+        if base.op == .Copy
+        {
+            base = .definition(code, base.a, left)
+        }
+
+        var offset = 0_u64
+        if base.op == .Add
+        {
+            let distance = .definition(code, base.b, left)
+            if distance.op != .Const or distance.imm > bytes
+            {
+                return Swag.U64.Max
+            }
+
+            offset = distance.imm
+            base   = .definition(code, base.a, left)
+        }
+
+        return base.op == .SlotAddress and base.a == slot and base.imm <= bytes - offset ? base.imm + offset : Swag.U64.Max
+    }
+
+    // A parameter showing the slot can read it or write directly into another field. The
+    // address must never be published, including through a copy or a call.
+    mtd const keepsField(target, param: u32, offset, bytes, first, end: u64, left: *u64)->bool
+    {
+        let code = ref .program.module.functions[target]
+        let from = ref .sources[target]
+        if param >= code.paramCount or
+           offset >= bytes or
+           from.paramOf(param) != param or
+           code.code.count > deref left
+        {
+            return false
+        }
+
+        deref left -= code.code.count
+        for ref inst in code.code
+        {
+            if inst.dst == param and inst.op != .Branch
+            {
+                return false
+            }
+
+            switch inst.op
+            {
+            case .Load:
+                continue
+
+            case .Call where inst.a == .guard:
+                continue
+
+            case .MemCopy where from.paramOf(inst.a) != param:
+                continue
+
+            case .Copy, .Add where from.paramOf(inst.dst) == param:
+                continue
+
+            case .Store where inst.a == param and from.paramOf(inst.b) != param:
+                if inst.imm > bytes - offset
+                {
+                    return false
+                }
+
+                let start = offset + inst.imm
+                let limit = start + sizeOfWrite(inst)
+                if limit > bytes or start < end and first < limit
+                {
+                    return false
+                }
+
+                continue
+
+            default:
+                break
+            }
+
+            visitReads(code, inst)
+            {
+                if from.paramOf(deref operand) == param
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
+    // Setting up a later argument may start another borrow. The only other calls accepted
+    // around the one under review are the ones that give those values back.
+    mtd const holdsAcross(code: *const IrFunction, at, next: u64)->bool
+    {
+        for i in at + 1 until next
+        {
+            let inst = code.code[i]
+            switch inst.op
+            {
+            case .Const, .SlotAddress, .GlobalAddress, .Copy, .Load, .Add: continue
+            case .Call where inst.a == .enter: continue
+            default: return false
+            }
+        }
+
+        let record = code.arguments[code.code[at].b]
+        for i in next + 1 until code.code.count
+        {
+            let inst = code.code[i]
+            if inst.op != .Call or inst.a != .leave
+            {
+                return false
+            }
+
+            if code.arguments[inst.b] == record
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // The function can write before its last read if it writes elsewhere.
     mtd const isSeparate(code: *IrFunction, caller: u32, at, next: u64, place: u32, left: *u64)->bool
     {
         let open    = code.code[at]
@@ -872,10 +998,6 @@ private impl BorrowReview
         let callee  = ref .program.module.functions[call.a]
         let cost    = code.code.count + callee.code.count
         if .program.machine.isDevice or
-           next + 1 >= code.code.count or
-           code.code[next + 1].op != .Call or
-           code.code[next + 1].a != .leave or
-           code.arguments[code.code[next + 1].b] != code.arguments[open.b] or
            callee.isReplaced or
            callee.code.isEmpty() or
            place >= callee.paramCount or
@@ -888,6 +1010,10 @@ private impl BorrowReview
         }
 
         deref left -= cost
+        if not .holdsAcross(code, at, next)
+        {
+            return false
+        }
 
         // openBorrow copies the address into a fresh register.
         let copy  = .definition(code, address, left)
@@ -902,24 +1028,20 @@ private impl BorrowReview
             return .apart(caller, call.a, copy.a, count.imm, left)
         }
 
-        // Require the whole stack slot. A pointer computed from one can run past it.
-        let base = .definition(code, copy.a, left)
-        if next != at + 1 or
-           base.op != .SlotAddress or
-           base.a != slot or
-           base.imm != 0 or
-           count.imm != code.slots[slot].size
+        let bytes = cast(u64, code.slots[slot].size)
+        let first = .fieldOffset(code, copy.a, slot, left)
+        if code.arguments[call.b + place] != address or first >= bytes or count.imm > bytes - first
         {
             return false
         }
 
-        // Only this argument gives the address to another function.
+        // Only this call gives addresses into the slot to another function.
         for ref inst, i in code.code
         {
             switch inst.op
             {
             case .SlotAddress where inst.a == slot and origins.slotOf(inst.dst) != slot: return false
-            case .Call where i == at or inst.a == .guard:            continue
+            case .Call where i == next or inst.a == .guard or i >= at and i < next and inst.a == .enter: continue
             case .Load, .MemCopy, .MemZero: continue
             case .Store where origins.slotOf(inst.b) != slot:        continue
             case .Copy, .Add where origins.slotOf(inst.dst) == slot: continue
@@ -928,33 +1050,21 @@ private impl BorrowReview
 
             visitReads(code, inst)
             {
-                if origins.slotOf(deref operand) == slot and (i != at + 1 or operand != ref code.arguments[call.b + place])
+                if origins.slotOf(deref operand) == slot
                 {
                     return false
                 }
             }
         }
 
-        // The callee can only read through it.
-        let from = ref .sources[call.a]
-        if from.paramOf(place) != place
+        // A second argument can expose another part of the same slot.
+        for i in cast(u32, call.imm)
         {
-            return false
-        }
-
-        for ref inst in callee.code
-        {
-            switch inst.op
+            let argument = code.arguments[call.b + i]
+            if origins.slotOf(argument) == slot
             {
-            case .Load:                                             continue
-            case .MemCopy where from.paramOf(inst.a) != place:      continue
-            case .Copy, .Add where from.paramOf(inst.dst) == place: continue
-            default:                                                break
-            }
-
-            visitReads(callee, inst)
-            {
-                if from.paramOf(deref operand) == place
+                let offset = i == place ? first : .fieldOffset(code, argument, slot, left)
+                if not .keepsField(call.a, i, offset, bytes, first, first + count.imm, left)
                 {
                     return false
                 }
@@ -1021,8 +1131,7 @@ private impl BorrowReview
 
             let target = code.code[j].a
             let safe   = not .writes[target] or .readsEarly(target, place) and (not isPair or .readsEarly(target, place + 1))
-            let direct = j == i + 1 or j == i + 3 and code.code[i + 1].op == .Load and code.code[i + 2].op == .Load
-            if safe or direct and .isSeparate(code, caller, i, j, place, ref left)
+            if safe or .isSeparate(code, caller, i, j, place, ref left)
             {
                 free.add(record)
                 code.code[i] = IrInst{op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: opening.position}

@@ -243,3 +243,40 @@ func requireConflict(source: string)
 
     Swag.require(calls == 3)
 }
+
+// Both value arguments come from the same stack slot. The pointer can write between them,
+// but a write reaching even the first byte of the last field must still fail.
+#test
+{
+    const Source = """
+
+        struct Item { a, b: u64 }
+        struct Row { first: Item, count: u64, last: Item }
+        #[Swag.NoInline]
+        func update(first: Item, target: *u64, last: Item)->u64
+        {
+            deref target = 31
+            return first.a + last.b
+        }
+        #main
+        {
+            var row = Row{first: {11, 12}, last: {13, 14}}
+            Swag.print(update(row.first, %, row.last), row.count)
+        }
+
+        """
+    let apart   = Format.toString(Source, "ref row.count")
+    let parsed  = ParsedSources.from([apart.toString()])
+    var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+    Swag.require(lowered.errorCount == 0)
+    let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
+    requireCall(ref lowered.module, "update", false)
+    let directory = ElfDirectory.create()
+    let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+    Swag.require(process.exitCode() == 0 and process.standardOutput() == "2531")
+    for address in ["ref row.first.b", "ref row.last.a", "cast(*u64, cast(u64, ref row.count) + 1)"]
+    {
+        let overlap = Format.toString(Source, address)
+        requireConflict(overlap.toString())
+    }
+}

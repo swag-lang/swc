@@ -490,6 +490,9 @@ internal impl Renderer
         {
             let screen = .frameProfiler.beginJob("Update screen-space view buffers")
             defer .frameProfiler.endJob(screen)
+            let publication = imagePublicationWords(.imagePublication)
+            let previous    = .temporal.finished ? .temporal.imagePublication : publication
+            prepared.frame.imagePublications = [previous.x, previous.y, publication.x, publication.y]
             .temporal.beginProjected(cameraFrame.outputProjection,
                                      cameraFrame.width,
                                      cameraFrame.height,
@@ -572,6 +575,7 @@ internal impl Renderer
             .temporal.finish(world)
             .temporal.wind = .viewPreparation.frame.wind
             .temporal.meshWindRevision = world.meshWindRevision
+            .temporal.imagePublication = .viewPreparation.frame.imagePublications.zw
         }
     }
 

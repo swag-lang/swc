@@ -132,6 +132,7 @@ impl Renderer
             next.terrainParameters = record.terrainParameters
             next.wetnessResponse   = record.wetnessResponse
             next.emissive.w        = record.emissive.w
+            next.imagePublication = record.imagePublication
             for slot in next.maps.count
             {
                 next.mappings[slot * 2 + 1].w = record.mappings[slot * 2 + 1].w

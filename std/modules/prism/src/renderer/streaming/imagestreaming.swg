@@ -129,6 +129,10 @@ internal enum TexturePlaceholder: u32
     DataNormal
 }
 
+// Packs an image publication revision without requiring 64-bit shader arithmetic.
+internal func imagePublicationWords(revision: u64)->Shading.U32x2
+    => [cast(u32, revision & 0xFFFF_FFFF_u64), cast(u32, revision >> 32)]
+
 // Where the levels of a streamed texture lie in what it is read from, largest first: a KTX2
 // file, or the texture resource of a cooked pack.
 internal struct LevelIndex
@@ -1970,6 +1974,7 @@ internal impl Renderer
         // keep the old entry, which is destroyed once they complete.
         let streaming = unwrap .imageStreaming
         var changedHeight = false
+        let publication   = .imagePublication + 1
         for binding in streaming.bindingsOf(index)
         {
             let slot     = binding.slot
@@ -1982,9 +1987,17 @@ internal impl Renderer
                 changedHeight = true
             }
 
-            .materials[material].maps[slot].x     = entry
-            .materialTable[material].maps[slot].x = entry
-            .materialTable[material].mappings[slot * 2 + 1].w = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
+            let record  = ref .materialTable[material]
+            let normalZ = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
+            if .materials[material].maps[slot].x != entry or record.mappings[slot * 2 + 1].w != normalZ
+            {
+                .imagePublication       = publication
+                record.imagePublication = imagePublicationWords(publication)
+            }
+
+            .materials[material].maps[slot].x = entry
+            record.maps[slot].x              = entry
+            record.mappings[slot * 2 + 1].w  = normalZ
             .markMaterial(material)
             if slot != cast(u32, TextureSlot.Reflection)
             {
@@ -1993,7 +2006,7 @@ internal impl Renderer
 
             if .rayScene.uploaded
             {
-                .rayScene.retexture(material, slot, entry, .materialTable[material].mappings[slot * 2 + 1].w)
+                .rayScene.retexture(material, slot, entry, normalZ)
             }
         }
 

@@ -52,4 +52,5 @@ struct MaterialConstants
     wetnessResponse:     f32            // How much the projected wetness changes the surface.
     terrainMacro:        f32            // Large variation that hides the tiles of a terrain.
     iris:                F32x4          // Inverse radius, axial center and limbus in radii, caustic weight.
+    imagePublication:    U32x2          // Last change of an image binding, low word first.
 }

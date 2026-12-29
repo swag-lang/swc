@@ -39,7 +39,8 @@ impl Shading.MaterialConstants
             result.vertexColorChannels = cast(u32, .vertexColorChannels)
             let reflection = Math.isFinite(.reflectionStrength) ? Math.saturate(.reflectionStrength) : 0
             result.reflectionStrength = .reflectionSphereMap ? -reflection : reflection
-            result.baseColor = vectorOf(.baseColor)
+            result.baseColor        = vectorOf(.baseColor)
+            result.shaderParameters = vectorOf(.materialShaderParameters)
             result.emissive   = [.emissive.x * .emissiveStrength, .emissive.y * .emissiveStrength, .emissive.z * .emissiveStrength, 0]
             result.surface    = [.metallic, .roughness, .normalScale, .occlusionStrength]
             result.dielectric = [.ior, .specular.factor, .alphaCutoff, .transmission]

@@ -5,7 +5,7 @@ using Core, Core.Math
 const PaintedMaterial = """
     func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)
     {
-        surface.baseColor = [1, input.texCoords[0].x * 0.1_f32, 0]
+        surface.baseColor = input.parameters.xyz
     }
     """
 
@@ -15,7 +15,7 @@ const PaintedMaterial = """
     var scene: Scene
     let shader = scene.addMaterialShader("Paint", PaintedMaterial)
     Swag.require(scene.addMaterialShader("Paint instance", PaintedMaterial) == shader)
-    scene.materials.add({materialShader: shader, metallic: 0})
+    scene.materials.add({materialShader: shader, materialShaderParameters: {1, 0, 0, 0}, metallic: 0})
     addSquare(ref scene, 1, 0, 0)
     let device = expect openCpuGoldenDevice()
     defer closeCpuTestDevice(device)
@@ -41,6 +41,14 @@ const PaintedMaterial = """
     let color = image.pixelColor(32, 32)
     Swag.require(cast(u32, color.r) > cast(u32, color.g) + 20 and cast(u32, color.r) > cast(u32, color.b) + 20)
 
+    scene.materials[0].materialShaderParameters = {0, 0, 1, 0}
+    expect renderer.upload(ref scene)
+    expect renderer.render(ref world, frontCamera(), target, {0, 0, 0, 1})
+    let secondImage = expect Prism.readTarget(device, target)
+    let secondColor = secondImage.pixelColor(32, 32)
+    Swag.require(cast(u32, secondColor.b) > cast(u32, secondColor.r) + 20)
+    Swag.require(renderer.materials[0].materialShader == registered)
+
     let directory = emptyTestDirectory("material-shader")
     defer discard catch Directory.delete(directory, recurse: true)
     let tiers: [1] Cook.Tier = [{path: directory}]
@@ -48,7 +56,7 @@ const PaintedMaterial = """
     cache.open({cook: {tiers: tiers}})
     for pass in [ShadingPass.GBuffer, .VisibilityResolve]
     {
-        var variant = ShaderKey.forPass(primitive.key, pass, false, false)
+        var variant = ShaderKey.forPass(renderer.primitives[0].key, pass, false, false)
         variant.materialShader = registered
         let stages = renderer.forwardShaders(variant)
         let source = Gpu.ShaderTextSource{text: stages.fragment, stage: .Fragment}

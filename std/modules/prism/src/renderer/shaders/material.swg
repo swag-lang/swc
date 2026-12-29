@@ -12,6 +12,7 @@ struct MaterialShaderInput
     worldPosition, geometricNormal: F32x3
     texCoords: [4] F32x2
     vertexColor: F32x4
+    parameters: F32x4
 }
 
 struct MaterialShaderSurface
@@ -882,7 +883,7 @@ impl MaterialReader
 
         #static if HasMaterialShader
         {
-            let input = MaterialShaderInput{place, frame.normal, .texCoords, .color}
+            let input = MaterialShaderInput{place, frame.normal, .texCoords, .color, .material.shaderParameters}
             var surface = MaterialShaderSurface{result.baseColor, result.metallic, result.roughness, result.occlusion}
             shadeMaterial(ref input, ref surface)
             result.baseColor = surface.baseColor

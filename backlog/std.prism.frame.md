@@ -282,9 +282,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.015 — Measure data locality and false sharing in frame jobs
 
 - Tags: #optim #validate #memory #concurrency #3d
-- Next: Compare random and cell-ordered placement access at identical visibility and dirty
-  counts. Profile RenderWorld bounds, DrawTable refresh and sorted draw lookup while keeping
-  entity handles stable.
+- Next: Repeat the placement and record cursor replays on hardware with cache, TLB and
+  coherence counters. Keep the same placement handles, visible draws and edited slots.
+- Progress: Large scattered draw-table journals collect retained slots in order using one
+  bit per slot. With 8,192 edits, warm CPU refresh p95 fell from 4.37 to 2.44 ms at 131,072
+  slots and from 4.05 to 3.44 ms at 524,288 slots. A regression verifies the ordered log
+  and both CPU mirrors against the final world state. The placement replay kept the same
+  visible draw identities for random and cell-ordered bounds access and canonical lookup.
 - Evidence: A 144-byte draw record padded to 192 bytes would grow by one third. Adjacent
   values written by different workers warrant a coherence measurement before adding space.
 - Evidence: A Release recording-device replay compared 8-byte recording times with

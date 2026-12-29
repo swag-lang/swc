@@ -518,6 +518,64 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
     }
 }
 
+// A device without BC7 still reuses an existing BC5 normal pack if it can sample both planes.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = Path.combine(directory, "normal.png")
+    var normal = Pixel.Image.create(137, 133, .RGBA8)
+    normal.fill(Pixel.Color.fromRgb(181, 128, 230))
+    discard expect File.writeAllBytes(path, expect normal.encode("normal.png"))
+
+    var scene = texturedSquare({})
+    scene.materials[0].setTexture(.BaseColor, {})
+    scene.materials[0].setTexture(.Normal, {texture: 0})
+    addImageFile(ref scene, path)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var key: Cook.Key
+    for pass in 2
+    {
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+        let cache = unwrap renderer.cookCache
+        if pass
+        {
+            // Model per-format capabilities in the same path that selects the texture recipe.
+            let images = ImageStreaming.create(gpu.features(), cache, true)
+            images.sampled &= ~((1_u64 << cast(u64, TextureFormat.Bc7)) | (1_u64 << cast(u64, TextureFormat.Bc7Srgb)))
+            renderer.imageStreaming = images
+        }
+
+        expect renderer.upload(ref scene)
+        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 1)
+        cache.waitPublications()
+        let texture = streamed(ref renderer, 0)
+        Swag.require(texture.cook.format == (pass ? TextureFormat.Rgba8 : .Bc7))
+        Swag.require(texture.format == .Bc5 and device.texture(texture.normalZ.texture.id).format == .Bc4)
+        let stats = cache.stats()
+        Console.printf("normal profile % key % cache hits % publications %\n",
+                       pass, texture.cook.key.toString(), stats.localHits, stats.published)
+        if pass
+        {
+            Swag.require(texture.cook.key == key and texture.pack != null)
+            Swag.require(stats.localHits > 0 and not stats.published)
+        }
+        else
+        {
+            key = texture.cook.key
+            Swag.require(not key.isEmpty() and stats.published > 0)
+        }
+    }
+}
+
 // Opposing unit normals shorten the filtered mean. The Z plane keeps that shorter
 // normal at the next mip, even though its filtered X and Y are neutral.
 #test

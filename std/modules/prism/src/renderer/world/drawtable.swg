@@ -103,6 +103,8 @@ impl DrawTable
     const BackgroundTreeSlots = 32768_u64
     const DenseCullChanges = 4096_u64
     const TreeCatchUpSlots = 1024_u64
+    const OrderChangesMinSlots = 128 * 1024_u64
+    const OrderChangesMinEntries = 8 * 1024_u64
 
     // Writes the records of the instance slots whose transforms or deformation ranges changed.
     // The world's change log names those slots. Without a usable cursor, compare every slot.
@@ -547,19 +549,28 @@ impl DrawTable
         return job.tree.tryRefit(records, ref dirty)
     }
 
-    // Both CPU mirrors read the current world, so revisiting a retained slot gives the same
-    // record. Compact only the local copy of a large log, keeping the order of its first visits.
+    // Both CPU mirrors read the current world. Compact their local copy of a repeated log,
+    // and visit a large scattered set in slot order for locality.
     private mtd compactChanges(kept: u64)
     {
         let words = (kept + 63) / 64
-        // A short or sparse log takes less work to read than to clear and fill the bitmap.
-        if .changes.count < Math.max(512, words * 8)
+        let dense = .changes.count >= Math.max(512, words * 8)
+        // Bound bitmap work by the size of the log even in a very sparse world.
+        let order = kept >= OrderChangesMinSlots and .changes.count >= Math.max(OrderChangesMinEntries, words) and
+                    not Slice.isSorted(.changes.toSlice())
+        if not dense and not order
         {
             return
         }
 
         .changeMasks.resize(words)
         Slice.fill(.changeMasks.toSlice(), 0_u64)
+        if order
+        {
+            .compactInSlotOrder(kept)
+            return
+        }
+
         var unique: u64
         for slot in .changes where slot < kept
         {
@@ -573,6 +584,29 @@ impl DrawTable
             deref word |= mask
             .changes[unique] = slot
             unique += 1
+        }
+
+        .changes.truncate(unique)
+    }
+
+    // Collects retained slots in ascending order into the local copy.
+    private mtd compactInSlotOrder(kept: u64)
+    {
+        for slot in .changes where slot < kept
+        {
+            .changeMasks[slot >> 6] |= 1_u64 << (slot & 63)
+        }
+
+        var unique: u64
+        for mask, index in .changeMasks where mask
+        {
+            var bits = mask
+            while bits
+            {
+                .changes[unique] = cast(u32, index * 64 + Math.trailingZeros(bits))
+                unique += 1
+                bits &= bits - 1
+            }
         }
 
         .changes.truncate(unique)

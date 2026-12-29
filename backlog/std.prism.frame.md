@@ -603,6 +603,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Delayed frame timings and trace events keep the same origin. A native host replay advances
   the world's revision before collecting the earlier view's timings and matches them to
   the accepted submission.
+- Progress: `BorrowedViewFrame` also carries the origin revision of its rendered world.
+  The host fixture publishes a newer revision before taking the previous frame, then matches
+  both frames to their own pick results.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

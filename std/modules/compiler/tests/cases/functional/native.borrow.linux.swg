@@ -280,3 +280,51 @@ func requireConflict(source: string)
         requireConflict(overlap.toString())
     }
 }
+
+// The temporary's two writes need no protection after the read is proved harmless. Passing
+// its address to another function that saves it must keep both checks.
+#test
+{
+    const Source = """
+
+        struct Item { first, second: u64 }
+        var saved: u64
+        #[Swag.NoInline]
+        func save(item: *Item) { saved = cast(u64, item) }
+        #[Swag.NoInline]
+        func read(value: Item)->u64 => value.first + value.second
+
+        """
+    const Local  = """
+
+        func sum(i: u64)->u64 => read(Item{i, 5})
+
+        """
+    const Saved  = """
+
+        func sum(i: u64)->u64
+        {
+            var item = Item{i, 5}
+            save(ref item)
+            return read(item)
+        }
+
+        """
+    const Main   = "#main { Swag.print(sum(7)) }"
+    for escapes in [false, true]
+    {
+        let parsed  = ParsedSources.from([Source, escapes ? Saved : Local, Main])
+        let lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+        Swag.require(lowered.errorCount == 0)
+        var calls = 0
+        for ref code in lowered.module.functions where code.name == "sum"
+        {
+            for inst in code.code where inst.op == .Call
+            {
+                calls += 1
+            }
+        }
+
+        Swag.require(calls == (escapes ? 4 : 1))
+    }
+}

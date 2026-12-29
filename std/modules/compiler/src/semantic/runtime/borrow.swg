@@ -886,13 +886,25 @@ private impl BorrowReview
         return base.op == .SlotAddress and base.a == slot and base.imm <= bytes - offset ? base.imm + offset : Swag.U64.Max
     }
 
+    // A replacement or a body supplied later can use the argument differently.
+    mtd const knowsParam(target, param: u32)->bool
+    {
+        let code = ref .program.module.functions[target]
+        return not code.isReplaced and
+               not code.code.isEmpty() and
+               param < code.paramCount and
+               not .missing.contains(target) and
+               not .program.latest.contains(target) and
+               not .program.keptParams.contains((cast(u64, target) << 32) | param)
+    }
+
     // A parameter showing the slot can read it or write directly into another field. The
     // address must never be published, including through a copy or a call.
     mtd const keepsField(target, param: u32, offset, bytes, first, end: u64, left: *u64)->bool
     {
         let code = ref .program.module.functions[target]
         let from = ref .sources[target]
-        if param >= code.paramCount or
+        if not .knowsParam(target, param) or
            offset >= bytes or
            from.paramOf(param) != param or
            code.code.count > deref left
@@ -986,6 +998,111 @@ private impl BorrowReview
         return false
     }
 
+    // With a call under review, only that call may pass the slot on. Once the unnecessary
+    // borrows are gone, also recognize slots that pass only to readers and never leave the frame.
+    mtd const keepsSlot(code: *IrFunction, origins: *const AddressRoots, slot: u32, left: *u64, at: u64 = Swag.U64.Max, next: u64 = Swag.U64.Max)->bool
+    {
+        let bytes = cast(u64, code.slots[slot].size)
+        for ref inst, i in code.code
+        {
+            switch inst.op
+            {
+            case .SlotAddress where inst.a == slot and origins.slotOf(inst.dst) != slot:
+                return false
+
+            case .Call where i == next or inst.a == .guard or i >= at and i < next and inst.a == .enter:
+                continue
+
+            case .Call where next == Swag.U64.Max:
+                for k in cast(u32, inst.imm) where origins.slotOf(code.arguments[inst.b + k]) == slot
+                {
+                    if inst.a == .enter or
+                       inst.a == .leave or
+                       not .keepsField(inst.a, k, 0, bytes, 0, bytes, left)
+                    {
+                        return false
+                    }
+                }
+
+                continue
+
+            case .Load, .MemCopy, .MemZero:
+                continue
+
+            case .Store where origins.slotOf(inst.b) != slot:
+                continue
+
+            case .Copy, .Add where origins.slotOf(inst.dst) == slot:
+                continue
+
+            default:
+                break
+            }
+
+            visitReads(code, inst)
+            {
+                if origins.slotOf(deref operand) == slot
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
+    // A guard installed before the calls were known may now protect a private stack variable.
+    mtd const freeSlots(code: *IrFunction, origins: *const AddressRoots)
+    {
+        var left = LocationBudget
+        var privateSlots: Array!{bool}
+        for ref inst in code.code where inst.op == .Call and inst.a == .guard
+        {
+            if left < code.code.count
+            {
+                return
+            }
+
+            let address = code.arguments[inst.b]
+            let slot    = origins.slotOf(address)
+            if slot == NoValue
+            {
+                continue
+            }
+
+            let bytes  = cast(u64, code.slots[slot].size)
+            let offset = .fieldOffset(code, address, slot, ref left)
+            let size   = .definition(code, code.arguments[inst.b + 1], ref left)
+            if offset >= bytes or size.op != .Const or size.imm > bytes - offset
+            {
+                continue
+            }
+
+            if privateSlots.isEmpty()
+            {
+                privateSlots.resize(code.slots.count)
+            }
+
+            if not privateSlots[slot]
+            {
+                if left < code.code.count
+                {
+                    return
+                }
+
+                left -= code.code.count
+                if not .keepsSlot(code, origins, slot, ref left)
+                {
+                    continue
+                }
+
+                privateSlots[slot] = true
+            }
+
+            deref inst = IrInst{op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: inst.position}
+        }
+    }
+
     // The function can write before its last read if it writes elsewhere.
     mtd const isSeparate(code: *IrFunction, caller: u32, at, next: u64, place: u32, left: *u64)->bool
     {
@@ -998,12 +1115,7 @@ private impl BorrowReview
         let callee  = ref .program.module.functions[call.a]
         let cost    = code.code.count + callee.code.count
         if .program.machine.isDevice or
-           callee.isReplaced or
-           callee.code.isEmpty() or
-           place >= callee.paramCount or
-           .missing.contains(call.a) or
-           .program.latest.contains(call.a) or
-           .program.keptParams.contains((cast(u64, call.a) << 32) | place) or
+           not .knowsParam(call.a, place) or
            cost > deref left
         {
             return false
@@ -1035,26 +1147,9 @@ private impl BorrowReview
             return false
         }
 
-        // Only this call gives addresses into the slot to another function.
-        for ref inst, i in code.code
+        if not .keepsSlot(code, origins, slot, left, at, next)
         {
-            switch inst.op
-            {
-            case .SlotAddress where inst.a == slot and origins.slotOf(inst.dst) != slot: return false
-            case .Call where i == next or inst.a == .guard or i >= at and i < next and inst.a == .enter: continue
-            case .Load, .MemCopy, .MemZero: continue
-            case .Store where origins.slotOf(inst.b) != slot:        continue
-            case .Copy, .Add where origins.slotOf(inst.dst) == slot: continue
-            default: break
-            }
-
-            visitReads(code, inst)
-            {
-                if origins.slotOf(deref operand) == slot
-                {
-                    return false
-                }
-            }
+            return false
         }
 
         // A second argument can expose another part of the same slot.
@@ -1144,6 +1239,11 @@ private impl BorrowReview
             {
                 deref inst = IrInst{op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: inst.position}
             }
+        }
+
+        if not free.isEmpty() and not .program.machine.isDevice
+        {
+            .freeSlots(code, roots)
         }
     }
 }

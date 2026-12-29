@@ -463,6 +463,18 @@ impl DecodeContext
     // Returns whether every holder released the request: its result will be discarded.
     mtd const isCancelled()->bool => .entry?.cancelled.isRaised() orelse false
 
+    // The flag stays valid while this decode owns its load entry.
+    internal mtd const cancellationFlag()->maybe *const Swag.AtomicFlag
+        where result from me
+    {
+        if let entry = .entry
+        {
+            return ref entry.cancelled
+        }
+
+        return null
+    }
+
     internal mtd const fileStamp()->Cook.SourceStamp
     {
         if let entry = .entry

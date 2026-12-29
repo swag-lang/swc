@@ -1165,8 +1165,13 @@ internal impl ImageStreaming
         let cache = unwrap .cache
         let find = func|cache, key|(context: *Streaming.DecodeContext) fail
         {
-            let lookup = cache.lookup(TextureCook.cooker(), key, ref context.profile, coalesceTouch: true, allowEncodedShared: true)
-            context.output = lookup.encode()
+            let cancelled = context.cancellationFlag()
+            let lookup = cache.lookup(TextureCook.cooker(), key, ref context.profile, coalesceTouch: true,
+                                      allowEncodedShared: true, cancelled: cancelled)
+            if not context.isCancelled()
+            {
+                context.output = lookup.encode()
+            }
         }
 
         image.looking = true

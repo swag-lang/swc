@@ -761,12 +761,18 @@ impl Cache
     mtd lookup(cooker: Cooker, key: Key)->Lookup
         => .lookup(cooker, key, null)
 
-    internal mtd lookup(cooker: Cooker, key: Key, profile: maybe *StreamingPhases, coalesceTouch = false, copyShared = true, allowEncodedShared = false)->Lookup
+    internal mtd lookup(cooker: Cooker, key: Key, profile: maybe *StreamingPhases, coalesceTouch = false, copyShared = true,
+                        allowEncodedShared = false, cancelled: maybe *const Swag.AtomicFlag = null)->Lookup
         where ends profile.entries
     {
         var result = Lookup{key: key}
         let name   = fileName(cooker, key)
-        let found  = .find(name, cooker.producer(), key.value64(), profile, coalesceTouch, copyShared, allowEncodedShared)
+        let found  = .find(name, cooker.producer(), key.value64(), profile, coalesceTouch, copyShared, allowEncodedShared, cancelled)
+        if cancelled?.isRaised() orelse false
+        {
+            return result
+        }
+
         if found.tier != Lookup.NoTier
         {
             result.path = #move found.path
@@ -1192,7 +1198,8 @@ impl Cache
     //
     // The inputs are stamped on the calling thread. Those the source index does not know are read
     // through `source` and hashed on the loader's workers; then a worker computes the key and
-    // looks it up, a shared tier within its timeout. The recipe must have no named dependencies.
+    // looks it up, a shared tier within its timeout. Releasing the last request ends
+    // the shared wait. The recipe must have no named dependencies.
     // `source` and the cache must outlive the request.
     mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32)->Streaming.Request
         where ends loader
@@ -1509,7 +1516,13 @@ internal impl Cache
 
         let key = recipe.sourceKey(digests.toSlice(), [])
         context.profile.finish("Build cooked cache key", start)
-        let found = .lookup(recipe.cooker, key, ref context.profile, coalesceTouch, allowEncodedShared: allowEncodedShared)
+        let cancelled = context.cancellationFlag()
+        let found = .lookup(recipe.cooker, key, ref context.profile, coalesceTouch, allowEncodedShared: allowEncodedShared, cancelled: cancelled)
+        if context.isCancelled()
+        {
+            return
+        }
+
         if not includeDigests
         {
             context.output = found.encode()
@@ -1528,7 +1541,8 @@ internal impl Cache
     // Finds the file `name` in the readable tiers, in order; a pack is checked against `producer`
     // and `key` (zero for another kind of file). Copies a file found in a shared tier to the first
     // writable local one when the options ask for it.
-    mtd find(name: string, producer, key: u64, profile: maybe *StreamingPhases = null, coalesceTouch = false, copyShared = true, allowEncodedShared = false)->struct {tier: u32, path: String, data: Array!{u8}}
+    mtd find(name: string, producer, key: u64, profile: maybe *StreamingPhases = null, coalesceTouch = false, copyShared = true,
+             allowEncodedShared = false, cancelled: maybe *const Swag.AtomicFlag = null)->struct {tier: u32, path: String, data: Array!{u8}}
         where ends profile.entries
     {
         var result: #returntype
@@ -1536,6 +1550,11 @@ internal impl Cache
         let copyTo = copyShared ? .copyTarget() : null
         for tier, index in .tiers where tier.access != .Write
         {
+            if cancelled?.isRaised() orelse false
+            {
+                return result
+            }
+
             let path = Path.combine(tier.path, name)
             if not tier.shared
             {
@@ -1592,7 +1611,7 @@ internal impl Cache
 
             let copying = copyTo != null
             let waiting = profile?.now() orelse 0
-            var job     = .askShared(tier, path, producer, key, copying)
+            var job     = .askShared(tier, path, producer, key, copying, cancelled)
             if job and
                job.limited and
                producer and
@@ -1600,7 +1619,7 @@ internal impl Cache
                (allowEncodedShared or not job.compressed)
             {
                 Memory.delete(job)
-                job = .askShared(tier, path, producer, key, false)
+                job = .askShared(tier, path, producer, key, false, cancelled)
             }
 
             profile?.finish("Read shared cooked pack", waiting)
@@ -2202,11 +2221,11 @@ internal impl Cache
         return otherBytes <= room
     }
 
-    // Asks a shared tier for the file `path`. Gives up after the shared timeout without progress.
-    // The caller owns a returned job. A skipped or stalled tier returns null.
-    mtd askShared(tier: *CacheTier, path: string, producer, key: u64, whole: bool)->maybe *TierJob
+    // Asks a shared tier for the file `path` until it answers, stops making progress,
+    // or the last requester cancels. The caller owns a returned job.
+    mtd askShared(tier: *CacheTier, path: string, producer, key: u64, whole: bool, cancelled: maybe *const Swag.AtomicFlag)->maybe *TierJob
     {
-        if tier.isOffline()
+        if (cancelled?.isRaised() orelse false) or tier.isOffline()
         {
             return null
         }
@@ -2223,7 +2242,7 @@ internal impl Cache
         var watch: Time.Stopwatch
         watch.start()
         job.mutex.lock()
-        while not job.finished
+        while not job.finished and not (cancelled?.isRaised() orelse false)
         {
             let spent = job.progress ? monotonicMilliseconds() - job.progress : watch.elapsedMilliseconds()
             if spent >= .options.sharedTimeout
@@ -2231,18 +2250,31 @@ internal impl Cache
                 break
             }
 
-            discard job.done.waitFor(ref job.mutex, cast(u32, .options.sharedTimeout - spent))
+            let room = cast(u32, .options.sharedTimeout - spent)
+            discard job.done.waitFor(ref job.mutex, cancelled ? Math.min(room, 20) : room)
         }
 
+        let stopped = cancelled?.isRaised() orelse false
         if job.finished
         {
             job.mutex.unlock()
+            if stopped
+            {
+                Memory.delete(job)
+                return null
+            }
+
             return job
         }
 
         // The tier keeps the job and frees it once it answers.
         job.abandoned = true
         job.mutex.unlock()
+        if stopped
+        {
+            return null
+        }
+
         tier.setOffline(.options.sharedRetry)
         .mutex.lock()
         .counters.sharedTimeouts += 1

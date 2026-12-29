@@ -254,6 +254,7 @@ struct VulkanDevice
     memoryBudgets:              bool     // `VK_EXT_memory_budget`: the driver reports the budget and usage of each heap.
     rayQuery:                   bool     // Acceleration structures and ray queries: `rayQuery`.
     adapterType:                VkPhysicalDeviceType
+    shaderMathLibrary:          maybe *void   // Linux libm retained for Lavapipe shader compilation.
     selectedAdapterId:          Guid128
     warmAcceleration:           bool     // The Intel Arc driver can compile its BVH builder at the first build barrier.
     accelerationWarmupStarted:  bool
@@ -678,6 +679,14 @@ impl VulkanDevice
         {
             closeInstance(ref .vki, .instance)
         }
+
+        #static if #os == Swag.TargetOs.Linux
+        {
+            if let library = .shaderMathLibrary
+            {
+                discard Linux.dlclose(library)
+            }
+        }
     }
 }
 
@@ -1043,6 +1052,25 @@ internal impl VulkanDevice
         .adapterType     = properties.deviceType
         .name            = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
         .identity        = Format.toString("Vulkan %:%:% %", properties.vendorID, properties.deviceID, properties.driverVersion, toString(properties.deviceName))
+        #static if #os == Swag.TargetOs.Linux
+        {
+            if .usesSoftwareAdapter()
+            {
+                var driver: VkPhysicalDeviceDriverProperties
+                var info = VkPhysicalDeviceProperties2{pNext: ref driver}
+                .vki.vkGetPhysicalDeviceProperties2(.physical, ref info)
+                if driver.driverID == .VK_DRIVER_ID_MESA_LLVMPIPE
+                {
+                    // The LLVM JIT resolves shader math functions through the process symbol table.
+                    // Vulkan loads the ICD locally, which can leave the ICD's libm outside that table.
+                    .shaderMathLibrary = Linux.dlopen("libm.so.6".buffer, Linux.RTLD_NOW | Linux.RTLD_GLOBAL)
+                    if not .shaderMathLibrary
+                    {
+                        fail Swag.SystemError{"cannot load libm for Lavapipe shaders"}
+                    }
+                }
+            }
+        }
         #static if #os == Swag.TargetOs.Windows
         {
             .warmAcceleration = properties.vendorID == 0x8086 and properties.deviceID == 0x7D55

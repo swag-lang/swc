@@ -239,7 +239,7 @@ impl Renderer
             try .queueStreamedBaseMaterials(scene)
         }
 
-        .startMeshStreaming(scene, proxyBound)
+        .startMeshStreaming(scene, proxyBound, variantMaterialCount: .defaultMaterial)
         if traced
         {
             var deferred = false

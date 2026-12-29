@@ -2847,13 +2847,33 @@ internal impl Renderer
         return .meshStreaming
     }
 
+    // Camera and shadow cuts can draw opaque and masked materials. If a
+    // selectable variant needs transparency, keep classic geometry for the
+    // entire material family so a switch does not depend on cluster residency.
+    mtd const canPageMaterials(primitive: *const Primitive, material, variantMaterialCount: u32)->bool
+    {
+        if .materials[material].transparent
+        {
+            return false
+        }
+
+        for variant in primitive.variants where variant.material < variantMaterialCount and .materials[variant.material].transparent
+        {
+            return false
+        }
+
+        return true
+    }
+
     // Starts streaming the primitives the importer left in their files: called by `upload` once
     // every primitive is listed, so that each streamed one has its index. When the scene is
     // traced, each takes the proxy level whose error stays below `proxyError` world units where
     // the scene places it largest.
     // Only a consumed catalog supplies its own mutable mesh slice. Uploaded
-    // scenes and mounted packs keep ownership of their file ranges.
-    mtd startMeshStreaming(scene: *const Scene, bound: f32, primitiveFirst: u32 = 0, backing: maybe Streaming.ISource = null, ownedMeshes: [..] Mesh = [])
+    // scenes and mounted packs keep ownership of their file ranges. Only the base
+    // scene supplies materials that its variants can select.
+    mtd startMeshStreaming(scene: *const Scene, bound: f32, primitiveFirst: u32 = 0, backing: maybe Streaming.ISource = null,
+                           ownedMeshes: [..] Mesh = [], variantMaterialCount: u32 = 0)
     {
         // The largest scale each mesh is placed at, one for a mesh no node places.
         func meshScales(scene: *const Scene)->Array!{f32}
@@ -2909,7 +2929,7 @@ internal impl Renderer
                                      .device.features().storageBuffers and
                                      not mesh.isSkinned() and
                                      not mesh.targetCount() and
-                                     not .materials[.primitives[index].material].transparent
+                                     .canPageMaterials(primitive, .primitives[index].material, variantMaterialCount)
                     var deferred: PrimitiveFile
                     if ownedMeshes.count
                     {

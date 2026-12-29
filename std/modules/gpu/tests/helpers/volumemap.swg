@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -140,6 +141,7 @@ func verifyFloatBinaryVolume(grid: Swag.Grid3, count: u64, strict: bool)
 }
 
 internal func verifyVolumeMapDevice(device: IDevice)->bool
+    where VolumeMapDevice keeps device
 {
     VolumeMapDevice = device
     defer VolumeMapDevice = null

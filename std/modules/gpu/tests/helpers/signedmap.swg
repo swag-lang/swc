@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -15,6 +16,7 @@ func runSignedBinaryMap(shader: *const Swag.Shader.Code, result: [..] s32, left,
 }
 
 internal func verifySignedMap(device: IDevice)
+    where SignedMapDevice keeps device
 {
     SignedMapDevice = device
     defer SignedMapDevice = null

@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core, Core.Math.Simd
 
@@ -11,6 +12,7 @@ func runVectorShader(shader: *const Swag.Shader.Code, result: [..] U32x4, input:
 }
 
 internal func verifyVectorDevice(device: IDevice)
+    where VectorDevice keeps device
 {
     VectorDevice = device
     defer VectorDevice = null

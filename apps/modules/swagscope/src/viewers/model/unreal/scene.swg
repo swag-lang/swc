@@ -134,7 +134,7 @@ func load(fileName: string)->OpenedScene fail
     }
 
     reader.result.missing                  = cast(u32, reader.unresolved.count)
-    reader.result.missingMaterials         = cast(u32, reader.materialLibrary.missing.count)
+    reader.result.missingMaterials         = cast(u32, reader.materialLibrary.missingMaterials.count)
     reader.result.approximateMaterials     = cast(u32, reader.materialLibrary.incomplete.count)
     reader.result.report.file              = String.from(Path.fileName(path) orelse path)
     reader.result.report.levels            = reader.mapsLoaded
@@ -142,6 +142,7 @@ func load(fileName: string)->OpenedScene fail
     reader.result.report.inlineVertices    = reader.vertices
     reader.result.report.inlineTextureBytes = reader.materialLibrary.textureBytes
     reader.result.report.materialShaders    = reader.result.scene.materialShaders.count
+    reader.result.report.missingTextures    = reader.materialLibrary.missingTextures.count
 
     for file in reader.result.scene.imageFiles where not file.path.isEmpty()
     {

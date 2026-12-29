@@ -902,6 +902,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   already been observed, collection uses the saved completion without querying the device.
   A Vulkan regression holds the graphics queue, returns an impossible counter for a pending asset
   copy, then opens the queue and confirms publication and exact readback on the real signal.
+  Standalone asset servicing now returns the terminal Vulkan error when polling first observes
+  device loss. Subsequent stream checks return the same error without starting more GPU work.
+  The simulated lost stream keeps the last successful completion and the pending recording.
 - Next: retest the Sponza camera now that rejected visibility fragments exit before shading.
   Use `VK_AMD_buffer_marker` or `VK_NV_device_diagnostic_checkpoints` where available to report
   the last completed pass on `VK_ERROR_DEVICE_LOST`. Recreate the device and re-upload the scene

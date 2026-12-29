@@ -281,3 +281,53 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
     Swag.require(Utf8.contains(report, "submitted 8 last known complete 5"))
     Swag.require(Utf8.contains(report, "image readback"))
 }
+
+// Standalone asset servicing sees the terminal error even when no graphics frame is submitted.
+#test
+{
+    let directory = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-stream-loss-%{X016}", Guid64.random().value))
+    expect Directory.create(directory, true)
+    defer catch Directory.delete(directory, true)
+    let device = cast(*VulkanDevice, Memory.alloc(#sizeof(VulkanDevice), alignment: #alignof(VulkanDevice)))
+    Memory.clear(device, #sizeof(VulkanDevice))
+    defer VulkanDevice.close(device)
+    device.vkd = expect DeviceTable.load(ref resolveQueueCommand, device.device)
+    device.cacheDirectory = directory
+    device.streamSequence = 6
+    device.streamSubmitted = 6
+    device.streamCompleted = 5
+    device.streamRetired = 5
+    device.streamRecordingsBusy = 1
+    var batch = VulkanStreamBatch{sequence: 6, submitted: true}
+    device.streamBatches.add(ref batch)
+    defer device.streamBatches.clear()
+
+    for started in [false, true]
+    {
+        var error: Swag.Error
+        if started
+        {
+            catch device.checkStreamTransfers() into error
+        }
+        else
+        {
+            catch device.beginStreamingUploads() into error
+        }
+
+        if error.value() is ResultError as native
+        {
+            Swag.require(native.result == .VK_ERROR_DEVICE_LOST)
+        }
+        else
+        {
+            Swag.require(false, "asset streaming did not report the lost device")
+        }
+    }
+
+    Swag.require(device.streamDone(5) and not device.streamDone(6))
+    Swag.require(device.streamRetired == 5 and device.streamRecordingsBusy == 1 and not device.memory.streaming)
+    Swag.require(device.streamBatches.count == 1)
+    let report = expect File.readAllText(Path.combine(directory, "vulkan-device-lost.txt"))
+    Swag.require(Utf8.contains(report, "vkGetSemaphoreCounterValue (stream) returned VK_ERROR_DEVICE_LOST"))
+    Swag.require(Utf8.contains(report, "stream submitted 6 last known complete 5"))
+}

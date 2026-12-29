@@ -329,6 +329,7 @@ impl VulkanDevice
     mtd submitStream(batch: *VulkanStreamBatch) fail
     {
         Sync.scopedLock(ref .submitLock)
+        try .checkStreamDevice()
         if not .streamFailure.isEmpty()
         {
             return
@@ -602,7 +603,15 @@ impl VulkanDevice
     // Reports a successfully completed transfer in the current scene's transfer sequence.
     public mtd streamDone(sequence: u64)->bool => sequence <= Swag.atomicLoad(ref .streamCompleted)
 
-    // Reports the first asynchronous transfer failure and collects safely retired resources.
+    mtd checkStreamDevice() fail
+    {
+        if .flightLog.lost.isRaised()
+        {
+            fail ResultError{"the Vulkan device was lost while servicing asset transfers", result: .VK_ERROR_DEVICE_LOST}
+        }
+    }
+
+    // Reports device loss or the first asynchronous transfer failure, and collects safely retired resources.
     //
     // Call on the device owner when serving transfers without a graphics submission. An error
     // remains visible until [[Gpu.VulkanDevice.drainStreamTransfers]] clears the failed sequence.
@@ -615,12 +624,14 @@ impl VulkanDevice
             failure = .streamFailure
         }
 
+        try .checkStreamDevice()
         if failure.isEmpty()
         {
             return
         }
 
         .collect(false)
+        try .checkStreamDevice()
         try failure.raise()
     }
 

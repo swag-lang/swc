@@ -779,6 +779,9 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   pixels). The transparent clear-color capture matches before and after.
   The CPU 4× MSAA gallery golden also records linear composition. It changes 183 RGB
   pixels and preserves alpha throughout. Display-space composition reproduces the old golden.
+  The nine debug overlay and four scene mark images also use the linear-light result.
+  Disabling only linear coverage reproduces all 13 previous references. The new references
+  preserve alpha in every pixel and record the brighter partially covered lines and shapes.
   In 24 timed frames per version at 1080p on lavapipe, median output time was 12.10 to 12.16 ms on
   the leaf and 16.12 to 16.87 ms with an additional fullscreen translucent pane. Whole frames
   took 44.97 to 44.09 ms and 75.05 to 75.59 ms, respectively.

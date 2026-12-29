@@ -669,3 +669,7 @@ measured.
 **The proof of a closure creation lists what its ends end.** The events that it adds had no region, so that a real link into what an object owns
 was only refused where the closure runs. Same command and unit as above, before / after: `core` 3 971M / 3 971M, the compiler 12 275M / 12 275M,
 `gui` 18 626M / 18 626M, `swagvault` 10 574M / 10 575M.
+
+**An exchange of two values that the checker cannot tell apart.** The code of each function of two pointers of one type that returns nothing is
+followed once, and a finding on it stops at the first operation that an exchange cannot have. `sema`, before / after: `core` 4,000.2 / 4,001.6,
+`gui` 38,076 / 38,099.

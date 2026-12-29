@@ -509,6 +509,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   color saturation, gamma, gain, shadow gamma and saturation, bloom and vignette in priority order.
   The preview reports visible volumetric cloud layers. Authored atmospheric scattering, cloud
   materials, per-channel saturation and independent highlight grading still need translation.
+  AV Environment's Engine sky sphere uses an authored unlit dome material. The importer
+  evaluates its emissive expression over sky directions and uses the linear panorama for
+  both the background and the sky capture. Other view-dependent or textured sky graphs
+  still use the ordinary mesh import path.
   [Scene lighting reader](../apps/modules/swagscope/src/viewers/model/unreal/lighting.swg)
 - Next: create an IES spot, a specified cubemap skylight and two overlapping bounded and unbound
   exposure volumes. Sample light units, exposure and sky orientation across a reference camera
@@ -539,8 +543,11 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Tags: #feature #conformance #rendering #3d
 - Evidence: saved camera transforms, aspect, orthographic dimensions and the serialized horizontal
   FOV of cinematic cameras reach Prism. When Unreal omits the effective angle, the reader
-  can derive it from a saved filmback and focal length. The reader does not evaluate lens crop,
-  focus tracking, or Level Sequence camera bindings and cuts.
+  can derive it from a saved filmback and focal length. Manual camera exposure and its
+  compensation reach the renderer independently of scene metering, and auto-exposure limits
+  can blend individually with the scene. The AV Environment junction and track captures
+  exercise non-physical manual exposure. Lens crop, focus tracking and Level Sequence camera
+  bindings and cuts remain open.
   [Camera reader](../apps/modules/swagscope/src/viewers/model/unreal/camera.swg)
 - Next: save ordinary and cinematic cameras at the same transform and a short sequence with
   two cuts and keyed focus and focal length. Trace object bindings and units before adding a

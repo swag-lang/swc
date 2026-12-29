@@ -163,6 +163,9 @@ private struct PostProcessVolume
 {
     meter:             Prism.AutoExposure
     priority:          f32
+    manualExposure:    bool
+    exposureMin:       bool
+    exposureMax:       bool
     gradeIntensity:    f32
     gradeReference:    s32
     overridesGrade:    bool
@@ -185,6 +188,7 @@ struct LightingReader
     lookOverrides:   Array!{PostProcessLook}
     sky:              SkyGradient
     atmosphere:       SkyAppearance
+    bakedSky:         Pixel.Image
     atmosphereSuns:   [2] u32 = [Prism.NoLight, Prism.NoLight]
     bakedLights:      HashTable!{Guid128, u32}
 }
@@ -469,6 +473,12 @@ impl LightingReader
 
     mtd addDaylight(scene: *Prism.Scene) fail
     {
+        if .bakedSky.isValid()
+        {
+            scene.environment = #move .bakedSky
+            return
+        }
+
         var lightIndex: u32
         let toward = .daylightDirection(scene, ref lightIndex)
         if toward.y > 0
@@ -724,7 +734,7 @@ private func readPostProcessVolume(package: *const Package, reader: *Archive, ex
     var enabled  = true
     var unbound  = false
     var weight   = 1_f32
-    var result: PostProcessVolume
+    var priority: f32
     var settings: [..] const u8 = []
     var property = Property{}
     while try package.readProperty(reader, ref property)
@@ -734,7 +744,7 @@ private func readPostProcessVolume(package: *const Package, reader: *Archive, ex
         case "bEnabled":    enabled = property.truth
         case "bUnbound":    unbound = property.truth
         case "BlendWeight": weight = Math.saturate(try lightFloat(property.data))
-        case "Priority":    result.priority = try lightFloat(property.data)
+        case "Priority":    priority = try lightFloat(property.data)
         case "Settings":    settings = property.data
         default:            break
         }
@@ -742,10 +752,31 @@ private func readPostProcessVolume(package: *const Package, reader: *Archive, ex
 
     if not enabled or not unbound or not weight or not settings.count
     {
-        return result
+        return {}
     }
 
+    return try readPostProcessSettings(package, settings, extended, weight, priority)
+}
+
+func readCameraMetering(package: *const Package, settings: [..] const u8, extended: bool, weight: f32)->Prism.CameraMetering fail
+{
+    if not weight or not settings.count
+    {
+        return {}
+    }
+
+    let post = try readPostProcessSettings(package, settings, extended, 1, 0)
+    return {compensation: post.meter.compensation * weight, fixed: post.manualExposure,
+            minEv100: post.meter.minEv100, maxEv100: post.meter.maxEv100,
+            rangeWeights: {post.exposureMin ? weight : 0, post.exposureMax ? weight : 0}}
+}
+
+private func readPostProcessSettings(package: *const Package, settings: [..] const u8,
+                                     extended: bool, weight, priority: f32)->PostProcessVolume fail
+{
+    var result = PostProcessVolume{priority: priority}
     var data = Archive{bytes: settings}
+    var property: Property
     var minimum, maximum, bias: f32
     var shutter = 60_f32
     var aperture = 4_f32
@@ -835,6 +866,7 @@ private func readPostProcessVolume(package: *const Package, reader: *Archive, ex
             fail InvalidFormatError{"Invalid Unreal manual exposure."}
         }
 
+        result.manualExposure = true
         meter.minEv100 = ev
         meter.maxEv100 = ev
         meter.compensation = useBias ? bias * weight : 0
@@ -854,6 +886,8 @@ private func readPostProcessVolume(package: *const Package, reader: *Archive, ex
         meter.maxEv100 += (value - meter.maxEv100) * weight
     }
 
+    result.exposureMin = useMinimum
+    result.exposureMax = useMaximum
     meter.maxEv100     = Math.max(meter.maxEv100, meter.minEv100)
     meter.compensation = useBias ? bias * weight : 0
     meter.enabled      = useMinimum or useMaximum or useBias

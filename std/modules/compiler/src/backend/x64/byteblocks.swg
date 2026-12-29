@@ -199,7 +199,7 @@ private impl Emitter
 
     // Compares a fixed number of bytes directly through the registers that hold the two addresses.
     // The last vector may overlap the previous one: a difference only needs to set one bit.
-    mtd emitFixedEqual(inst: *const Inst)
+    mtd emitFixedEqual(inst: *const Inst, isCount: bool)
     {
         let asm     = ref .asm
         let left    = .registerOf(inst.a, R10)
@@ -220,16 +220,24 @@ private impl Emitter
             }
         }
 
-        asm.vex(wide, .P66, .Op0F38, 0x17, first, NoReg, regOperand(first))
+        // VPTEST sets the carry when no bit of the second operand lies outside the first.
+        // Against zero this lets ADC or SBB count a match or a mismatch directly.
+        if isCount
+        {
+            .clearVector(first + 1)
+        }
+
+        asm.vex(wide, .P66, .Op0F38, 0x17, isCount ? first + 1 : first, NoReg, regOperand(first))
     }
 
     mtd emitMemEqual(inst: *const Inst, at: u32)
     {
         let asm     = ref .asm
         let isKnown = cast(bool, inst.flags & .ImmB)
+        let test    = .nextEqualTest(inst, at)
         if comparesVectors(inst)
         {
-            .emitFixedEqual(inst)
+            .emitFixedEqual(inst, test and test.form == .Count)
         }
         else
         {
@@ -280,7 +288,7 @@ private impl Emitter
             asm.clearHighVectors()
         }
 
-        if .isTestedNext(inst, at)
+        if test
         {
             .equalValue = inst.dst
             if .body.values[inst.dst].uses == 1
@@ -295,13 +303,13 @@ private impl Emitter
         .storePlace(inst.dst, target)
     }
 
-    // Returns whether the branch that ends the block can read the flags that `inst`, at `at`, leaves.
-    mtd const isTestedNext(inst: *const Inst, at: u32)->bool
+    // Finds the next branch or count that can read the flags left by the memory comparison.
+    mtd const nextEqualTest(inst: *const Inst, at: u32)->maybe *const Inst
     {
         // The place of an instruction is not known in the copy of a block.
         if .isCopying or not .allocator.transfers.isEmpty() and .allocator.transferOf[.block] != NoValue
         {
-            return false
+            return null
         }
 
         var next = at + 1
@@ -311,11 +319,17 @@ private impl Emitter
         }
 
         let last = ref .body.insts[next]
-        return last.op == .Branch and
-               not (last.flags & .Fused) and
-               last.form == .None and
-               last.a != last.b and
-               last.c == inst.dst
+        if last.flags & .Fused or last.c != inst.dst
+        {
+            return null
+        }
+
+        if last.op == .Select and last.form == .Count and comparesVectors(inst) and .body.values[inst.dst].uses == 1
+        {
+            return last
+        }
+
+        return last.op == .Branch and last.form == .None and last.a != last.b ? last : null
     }
 
     // Compares `Rcx` bytes at `Rsi` and `Rdi`, and tells by the zero flag whether they are the same.

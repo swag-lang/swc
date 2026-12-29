@@ -346,6 +346,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   both cases with adjustable passes and checks exact list sizes and draw order.
   The multiview test uses enough distinct draw items to train both tuners and verifies
   that one view can advance without changing the other view or the stand-alone renderer.
+- Progress: A recording layout changes its pass's retained part count only after the graph
+  submits successfully. A fixture plans four lists in a cancelled graph and a rejected
+  submission. Its retry still uses the previous nine-list preference near the hysteresis
+  threshold. An accepted hard item cap can require six lists while retaining the adaptive
+  preference for four. Accepted draws keep their original order.
 - Evidence: Cost-based cuts under a hard 512-item bound preserved order but raised recording
   p99 for the 256-item control with three available workers and competing jobs from 155 to
   322 µs. The 7,600-item p99 under the same load stayed near 1.88 ms. Keep equal spans for

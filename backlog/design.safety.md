@@ -983,20 +983,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 
-### design.safety.009 — A closure forgets what the signature says of the parameters it captures
-
-- Tags: #safety #language
-- Problem: a function says `where packets apart from raster`, and the call `lane(part, raster)` inside the closure of a task is refused with
-  `strict_err_shared_argument`: the checker reads no `apart from` clause in the body of a closure. The same call outside the closure passes.
-- Evidence: `encodeFitsBatch` in `std/modules/pixel/src/image/encode/fits/fitswriter.swg` has a trusted block for this call.
-- Next: the body of a closure cannot take the clause as it is, since its function can store a view of one of the two into the other before the
-  closure runs (`tests/strict/open/memory.closure_apart.swg` has the right program). The body has to record the pairs of captures that it takes
-  to be apart, and the function that makes the closure has to prove each pair where it makes it, with its own graph, or refuse. It also has to
-  say what a closure that stays after the call can still rely on. Today a proof at a call names parameters by their number, and a closure has one
-  parameter for all that it captured.
-- Done when: that trusted block is removed, with a right program and a wrong one in `tests/strict/threads`.
-- Related: design.safety.004, design.safety.005
-
 ### design.safety.013 — `never recurses` is not checked through an interface
 
 - Tags: #safety #values #soundness
@@ -1018,4 +1004,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: the owner chooses. Either a strict source refuses the default value of such a type, or the default of an enum is its first value, or a closed
   enum does not promise that it holds one of its values, and then `cast #bit` needs no trust either.
 - Done when: the reference says what a closed enum can hold, and the checker agrees.
+- Related: design.safety.005
+
+### design.safety.019 — Two right programs that the threads checker refuses
+
+- Tags: #safety #threads #false-refusal
+- Problem: Two forms that lose nothing are refused, and each has a way around.
+- Evidence: (1) `return cell` of a local that holds a `Swag.Mutex` is a copy, so that it needs trust: `return #move cell` says the same without it. No
+  source of the workspaces has the first form. (2) A group cannot receive on loan a field of its own variable, also when the data is declared before the
+  group in one struct, where the end of the group comes first. A rule by positions was wrong for arrays, whose elements end in the order of their
+  declaration, so that a narrower rule has to follow the types: the two places part at fields of a struct, never at elements, the field of the data
+  comes first, and no struct on the way has an `opDrop` of its own.
+- Next: nothing until a source needs one of the two.
+- Done when: the form that a source needs is accepted, and the same with an array, an `opDrop` or a group declared first is refused.
 - Related: design.safety.005

@@ -2486,9 +2486,9 @@ internal impl Renderer
             renderer.finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication)
         })
         let renderGraph = ref .graph
-        for index in pieces
+        for _ in pieces
         {
-            let piece = jobs.pool(func|renderGraph, passes, index|(_) { renderGraph.recordPiece(index, passes.recorders.toSlice()) })
+            let piece = jobs.pool(func|renderGraph, passes|(_) { renderGraph.recordNextPiece(passes.recorders.toSlice()) })
             jobs.precede(piece, submit)
         }
     }

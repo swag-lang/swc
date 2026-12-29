@@ -41,8 +41,7 @@ private func surfaceFiles(virtualBaseColor = false)->string
     var material = String.from(#include("../shaders/material.swg"))
     if virtualBaseColor
     {
-        result += swagFile("virtualtexturefeedback.swg", #include("../streaming/shaders/virtualtexturefeedback.swg"))
-        result += swagFile("virtualtexture.swg", #include("../streaming/shaders/virtualtexture.swg"))
+        result += Streaming.SwagVirtualTextureSampling
         material.replace("const HasVirtualBaseColor = false", "const HasVirtualBaseColor = true")
     }
 

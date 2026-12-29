@@ -434,6 +434,14 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.094 — Derive a shipping manifest of reachable shader variants
 
 - Tags: #feature #test #gpu #build #3d #streaming
+- Progress: The bake publishes `shader-coverage.json` with the adapter, compiler identity,
+  requested samples, sorted scene outcomes and portable stage packs with their byte counts.
+  The shader set is prepared in a separate directory and installed through the replacement
+  journal after the bake succeeds. A malformed glTF or Vulkan validation error stops publication.
+  Driver caches stay in the staging directory. A native replay covers an empty scene and an
+  unlit triangle, with 915 stage packs and a failed import that preserves the prior set.
+  The published tier replays the scenes and fixed passes with 2,380 shader hits, zero compiles
+  and zero Vulkan validation messages.
 - Next: Enumerate zone assets, runtime material features, weather, quality settings and pass
   declarations per device profile. Merge recorded sessions and keep the inclusion reason.
   Separate stage entry, arguments and dependencies from layout, attachments, sample count, fixed

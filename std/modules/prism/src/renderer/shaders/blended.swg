@@ -440,6 +440,29 @@ func captureSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}
     return captureBlended(frame, at, withAlpha(color * frame.exposure.x, shaded.w))
 }
 
+// Weigh the tail in view-space meters so the near clip does not flatten distant layers.
+private func alphaTailWeight(frame: *const FrameConstants, at: F32x4, depth: f32)->f32
+{
+    const FalloffDistance = 2.0_f32
+    var fade: f32
+    if frame.isOrthographic()
+    {
+        let scaledDepth = (frame.lens.x + depth * frame.lens.y) / FalloffDistance
+        fade = 1 / (1 + scaledDepth * scaledDepth)
+    }
+    else
+    {
+        // The evicted sample may come from a different fragment. In perspective,
+        // reciprocal clip W is affine in device depth, which maps NDC Z to [0, 1].
+        let reciprocal       = at.w + (depth - at.z) * (2 * frame.inverseViewProjection[2].w)
+        let scaledReciprocal = Swag.max(reciprocal, 0) * FalloffDistance
+        fade = 1 - 1 / (1 + scaledReciprocal * scaledReciprocal)
+    }
+
+    // Preserve the accumulation range and give distant low-opacity samples a weight.
+    return mix(0.05_f32, 8.0_f32, fade) / 1024
+}
+
 // Captures pre-exposed straight color and opacity in the shared ordered layers.
 func captureBlended(frame: *const FrameConstants, at, shaded: F32x4)->CapturedTail
 {
@@ -463,8 +486,8 @@ func captureBlended(frame: *const FrameConstants, at, shaded: F32x4)->CapturedTa
     }
 
     // Leave room for 64 layers of full brightness, even in a target of half floats.
-    let tail      = unpackAlphaLayer(sample)
-    let proximity = 1 - cast(f32, sample >> 40) / 16777214
-    let weight    = clamp(8 * proximity * proximity * proximity, 0.05_f32, 8.0_f32) / 1024
+    let tail   = unpackAlphaLayer(sample)
+    let depth  = cast(f32, sample >> 40) / 16777214
+    let weight = alphaTailWeight(frame, at, depth)
     return {withAlpha(storedLight(tail.xyz * (tail.w * weight)), tail.w * weight), -Swag.log(Swag.max(1 - tail.w, 1e-6))}
 }

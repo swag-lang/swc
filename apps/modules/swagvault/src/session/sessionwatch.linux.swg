@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 
 using Core
@@ -49,31 +50,41 @@ namespace SessionWatch
 
     func symbol!{T}(library: *void, name: string)->T fail
     {
-        let address = Linux.dlsym(library, name.buffer)
-        if not address
+        #[Swag.Trusted("The library gives the address of the function that has this name, and each caller gives the type of its declaration")]
         {
-            fail volumeError(.DriverUnavailable)
-        }
+            let address = Linux.dlsym(library, name.buffer)
+            if not address
+            {
+                fail volumeError(.DriverUnavailable)
+            }
 
-        return cast(T, address)
+            return cast(T, address)
+        }
     }
 
     #[Swag.CallingConvention(.C)]
     private func lockSignal(_: *void, data: maybe *void, _: maybe *void)->s32
     {
-        let monitor = cast(*Monitor, unwrap data)
-        monitor.lockPending = true
+        #[Swag.Trusted("The bus gives back the monitor that 'openBus' passed, which closes the bus before it ends, and the message that it lends for this call")]
+        {
+            let monitor = cast(*Monitor, unwrap data)
+            monitor.lockPending = true
+        }
+
         return 0
     }
 
     #[Swag.CallingConvention(.C)]
     private func sleepSignal(message: *void, data: maybe *void, _: maybe *void)->s32
     {
-        let monitor = cast(*Monitor, unwrap data)
-        var preparing: s32
-        if monitor.read(message, "b".buffer, ref preparing) >= 0 and preparing != 0
+        #[Swag.Trusted("The bus gives back the monitor that 'openBus' passed, which closes the bus before it ends, and the message that it lends for this call")]
         {
-            monitor.suspendPending = true
+            let monitor = cast(*Monitor, unwrap data)
+            var preparing: s32
+            if monitor.read(message, "b".buffer, ref preparing) >= 0 and preparing != 0
+            {
+                monitor.suspendPending = true
+            }
         }
 
         return 0
@@ -82,54 +93,57 @@ namespace SessionWatch
     #[Swag.CallingConvention(.C)]
     private func propertySignal(message: *void, data: maybe *void, _: maybe *void)->s32
     {
-        let monitor = cast(*Monitor, unwrap data)
-        var interfaceName: maybe [*]u8
-        if monitor.read(message, "s".buffer, ref interfaceName) < 0 or
-           not interfaceName or
-           cast(string, cast(cstring, interfaceName)) != SessionInterface
+        #[Swag.Trusted("The bus gives back the monitor that 'openBus' passed, which closes the bus before it ends, and the message that it lends for this call")]
         {
-            return 0
-        }
-
-        if monitor.enter(message, 'a', "{sv}".buffer) <= 0
-        {
-            return 0
-        }
-
-        while monitor.enter(message, 'e', "sv".buffer) > 0
-        {
-            var key: maybe [*]u8
-            if monitor.read(message, "s".buffer, ref key) < 0 or not key
+            let monitor = cast(*Monitor, unwrap data)
+            var interfaceName: maybe [*]u8
+            if monitor.read(message, "s".buffer, ref interfaceName) < 0 or
+               not interfaceName or
+               cast(string, cast(cstring, interfaceName)) != SessionInterface
             {
                 return 0
             }
 
-            if cast(string, cast(cstring, key)) == "LockedHint"
+            if monitor.enter(message, 'a', "{sv}".buffer) <= 0
             {
-                if monitor.enter(message, 'v', "b".buffer) <= 0
+                return 0
+            }
+
+            while monitor.enter(message, 'e', "sv".buffer) > 0
+            {
+                var key: maybe [*]u8
+                if monitor.read(message, "s".buffer, ref key) < 0 or not key
                 {
                     return 0
                 }
 
-                var locked: s32
-                if monitor.read(message, "b".buffer, ref locked) >= 0 and locked != 0
+                if cast(string, cast(cstring, key)) == "LockedHint"
                 {
-                    monitor.lockPending = true
+                    if monitor.enter(message, 'v', "b".buffer) <= 0
+                    {
+                        return 0
+                    }
+
+                    var locked: s32
+                    if monitor.read(message, "b".buffer, ref locked) >= 0 and locked != 0
+                    {
+                        monitor.lockPending = true
+                    }
+
+                    if monitor.leave(message) < 0
+                    {
+                        return 0
+                    }
+                }
+                else if monitor.skip(message, "v".buffer) < 0
+                {
+                    return 0
                 }
 
                 if monitor.leave(message) < 0
                 {
                     return 0
                 }
-            }
-            else if monitor.skip(message, "v".buffer) < 0
-            {
-                return 0
-            }
-
-            if monitor.leave(message) < 0
-            {
-                return 0
             }
         }
 
@@ -141,7 +155,10 @@ namespace SessionWatch
         mtd openBus() fail
             where ends .sessionPath
         {
-            .systemd = Linux.dlopen("libsystemd.so.0".buffer, Linux.RTLD_NOW | Linux.RTLD_LOCAL)
+            #[Swag.Trusted("A literal ends with a zero, and the handle is closed by 'closeBus'")]
+            {
+                .systemd = Linux.dlopen("libsystemd.so.0".buffer, Linux.RTLD_NOW | Linux.RTLD_LOCAL)
+            }
             if not .systemd
             {
                 fail volumeError(.DriverUnavailable)
@@ -161,55 +178,58 @@ namespace SessionWatch
             let timeout = try symbol!{Linux.sd_bus_set_method_call_timeout_fn}(.systemd, "sd_bus_set_method_call_timeout")
             let session = try symbol!{Linux.sd_pid_get_session_fn}(.systemd, "sd_pid_get_session")
             let encode  = try symbol!{Linux.sd_bus_path_encode_fn}(.systemd, "sd_bus_path_encode")
-            if open(ref .bus) < 0 or not .bus
+            #[Swag.Trusted("The texts end with a zero and are copied by the system, which gives texts that are freed here, and the callbacks get the monitor, which closes the bus before it ends")]
             {
-                fail volumeError(.DriverUnavailable)
-            }
-
-            if timeout(.bus, 100_000) < 0
-            {
-                fail volumeError(.DriverUnavailable)
-            }
-
-            var sessionId: maybe [*]u8
-            defer if sessionId
-            {
-                Linux.free(sessionId)
-            }
-
-            var id = Env.variable("XDG_SESSION_ID")
-            if session(0, ref sessionId) >= 0 and sessionId
-            {
-                id = cast(string, cast(cstring, sessionId))
-            }
-
-            if not id.isEmpty()
-            {
-                var path: maybe [*]u8
-                defer if path
-                {
-                    Linux.free(path)
-                }
-
-                if encode("/org/freedesktop/login1/session".buffer, unwrap id.buffer, ref path) >= 0 and path
-                {
-                    .sessionPath = cast(string, cast(cstring, path))
-                }
-            }
-
-            if .match(.bus, null, "type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'".buffer, ref sleepSignal, me) < 0
-            {
-                fail volumeError(.DriverUnavailable)
-            }
-
-            if not .sessionPath.isEmpty()
-            {
-                let lockRule     = Format.toString("type='signal',sender='org.freedesktop.login1',path='%',interface='org.freedesktop.login1.Session',member='Lock'", .sessionPath)
-                let propertyRule = Format.toString("type='signal',sender='org.freedesktop.login1',path='%',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'", .sessionPath)
-                if .match(.bus, null, unwrap lockRule.buffer, ref lockSignal, me) < 0 or
-                   .match(.bus, null, unwrap propertyRule.buffer, ref propertySignal, me) < 0
+                if open(ref .bus) < 0 or not .bus
                 {
                     fail volumeError(.DriverUnavailable)
+                }
+
+                if timeout(.bus, 100_000) < 0
+                {
+                    fail volumeError(.DriverUnavailable)
+                }
+
+                var sessionId: maybe [*]u8
+                defer if sessionId
+                {
+                    Linux.free(sessionId)
+                }
+
+                var id = Env.variable("XDG_SESSION_ID")
+                if session(0, ref sessionId) >= 0 and sessionId
+                {
+                    id = cast(string, cast(cstring, sessionId))
+                }
+
+                if not id.isEmpty()
+                {
+                    var path: maybe [*]u8
+                    defer if path
+                    {
+                        Linux.free(path)
+                    }
+
+                    if encode("/org/freedesktop/login1/session".buffer, unwrap id.buffer, ref path) >= 0 and path
+                    {
+                        .sessionPath = cast(string, cast(cstring, path))
+                    }
+                }
+
+                if .match(.bus, null, "type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'".buffer, ref sleepSignal, me) < 0
+                {
+                    fail volumeError(.DriverUnavailable)
+                }
+
+                if not .sessionPath.isEmpty()
+                {
+                    let lockRule     = Format.toString("type='signal',sender='org.freedesktop.login1',path='%',interface='org.freedesktop.login1.Session',member='Lock'", .sessionPath)
+                    let propertyRule = Format.toString("type='signal',sender='org.freedesktop.login1',path='%',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'", .sessionPath)
+                    if .match(.bus, null, unwrap lockRule.buffer, ref lockSignal, me) < 0 or
+                       .match(.bus, null, unwrap propertyRule.buffer, ref propertySignal, me) < 0
+                    {
+                        fail volumeError(.DriverUnavailable)
+                    }
                 }
             }
 
@@ -220,26 +240,29 @@ namespace SessionWatch
         {
             // X11 has a precise last-input clock. A private connection keeps this observer
             // independent of the GUI renderer's XCB connection and event ownership.
-            .xlib = Linux.dlopen("libX11.so.6".buffer, Linux.RTLD_NOW | Linux.RTLD_LOCAL)
-            if not .xlib
+            #[Swag.Trusted("The literals end with a zero, the handles are closed by 'closeDisplayConnection', and the display is the one of the library that opened it")]
             {
-                fail volumeError(.DriverUnavailable)
-            }
+                .xlib = Linux.dlopen("libX11.so.6".buffer, Linux.RTLD_NOW | Linux.RTLD_LOCAL)
+                if not .xlib
+                {
+                    fail volumeError(.DriverUnavailable)
+                }
 
-            .closeDisplay = try symbol!{Linux.XCloseDisplay_fn}(.xlib, "XCloseDisplay")
-            .rootWindow   = try symbol!{Linux.XDefaultRootWindow_fn}(.xlib, "XDefaultRootWindow")
-            let open = try symbol!{Linux.XOpenDisplay_fn}(.xlib, "XOpenDisplay")
-            .xss = Linux.dlopen("libXss.so.1".buffer, Linux.RTLD_NOW | Linux.RTLD_LOCAL)
-            if not .xss
-            {
-                fail volumeError(.DriverUnavailable)
-            }
+                .closeDisplay = try symbol!{Linux.XCloseDisplay_fn}(.xlib, "XCloseDisplay")
+                .rootWindow   = try symbol!{Linux.XDefaultRootWindow_fn}(.xlib, "XDefaultRootWindow")
+                let open = try symbol!{Linux.XOpenDisplay_fn}(.xlib, "XOpenDisplay")
+                .xss = Linux.dlopen("libXss.so.1".buffer, Linux.RTLD_NOW | Linux.RTLD_LOCAL)
+                if not .xss
+                {
+                    fail volumeError(.DriverUnavailable)
+                }
 
-            .queryIdle = try symbol!{Linux.XScreenSaverQueryInfo_fn}(.xss, "XScreenSaverQueryInfo")
-            .display   = open(null)
-            if not .display
-            {
-                fail volumeError(.DriverUnavailable)
+                .queryIdle = try symbol!{Linux.XScreenSaverQueryInfo_fn}(.xss, "XScreenSaverQueryInfo")
+                .display   = open(null)
+                if not .display
+                {
+                    fail volumeError(.DriverUnavailable)
+                }
             }
         }
 
@@ -266,60 +289,69 @@ namespace SessionWatch
 
         mtd acquireInhibitor()
         {
-            if not .bus or .inhibitor >= 0
+            #[Swag.Trusted("The bus is open, the texts end with a zero, and the reply is read and released before the block ends")]
             {
-                return
-            }
+                if not .bus or .inhibitor >= 0
+                {
+                    return
+                }
 
-            var reply: maybe *void
-            defer if reply
-            {
-                discard .messageUnref(reply)
-            }
+                var reply: maybe *void
+                defer if reply
+                {
+                    discard .messageUnref(reply)
+                }
 
-            if .call(.bus,
-                     LoginService.buffer,
-                     ManagerPath.buffer,
-                     ManagerInterface.buffer,
-                     "Inhibit".buffer,
-                     null,
-                     ref reply,
-                     "ssss".buffer,
-                     "sleep".buffer,
-                     "Swag Vault".buffer,
-                     "Close encrypted volumes before suspend".buffer,
-                     "delay".buffer) < 0 or
-               not reply
-            {
-                return
-            }
+                if .call(.bus,
+                         LoginService.buffer,
+                         ManagerPath.buffer,
+                         ManagerInterface.buffer,
+                         "Inhibit".buffer,
+                         null,
+                         ref reply,
+                         "ssss".buffer,
+                         "sleep".buffer,
+                         "Swag Vault".buffer,
+                         "Close encrypted volumes before suspend".buffer,
+                         "delay".buffer) < 0 or
+                   not reply
+                {
+                    return
+                }
 
-            var descriptor: s32 = -1
-            if .read(reply, "h".buffer, ref descriptor) >= 0 and descriptor >= 0
-            {
-                .inhibitor = Linux.fcntl(descriptor, Linux.F_DUPFD_CLOEXEC, 3_s32)
+                var descriptor: s32 = -1
+                if .read(reply, "h".buffer, ref descriptor) >= 0 and descriptor >= 0
+                {
+                    .inhibitor = Linux.fcntl(descriptor, Linux.F_DUPFD_CLOEXEC, 3_s32)
+                }
             }
         }
 
         mtd finishSuspend()
         {
-            if .inhibitor < 0
+            #[Swag.Trusted("The descriptor is the duplicate that 'acquireInhibitor' made, closed once")]
             {
-                return
-            }
+                if .inhibitor < 0
+                {
+                    return
+                }
 
-            discard Linux.close(.inhibitor)
-            .inhibitor = -1
+                discard Linux.close(.inhibitor)
+                .inhibitor = -1
+            }
         }
 
         mtd readProperty(path: string, interfaceName: string, name: string, kind: u8, output: *void)->bool
         {
-            if not .bus
+            #[Swag.Trusted("The bus is open, a String ends with a zero, and each caller gives the address of the type that the letter names")]
             {
-                return false
-            }
+                if not .bus
+                {
+                    return false
+                }
 
-            return .property(.bus, LoginService.buffer, path.buffer, interfaceName.buffer, name.buffer, null, kind, output) >= 0
+                return .property(.bus, LoginService.buffer, path.buffer, interfaceName.buffer, name.buffer, null, kind, output) >= 0
+            }
         }
 
         mtd poll()->Snapshot
@@ -329,9 +361,12 @@ namespace SessionWatch
             {
                 // Drain queued transitions before polling state. A lock followed by an unlock
                 // between timer ticks must still close the protected mounts.
-                for _ in 64 where .process(.bus, null) <= 0
+                #[Swag.Trusted("The bus is open, and the signals run on this thread during the call")]
                 {
-                    break
+                    for _ in 64 where .process(.bus, null) <= 0
+                    {
+                        break
+                    }
                 }
 
                 var preparing: s32
@@ -370,10 +405,13 @@ namespace SessionWatch
 
             if .display
             {
-                var info: Linux.XScreenSaverInfo
-                if .queryIdle(.display, .rootWindow(.display), ref info) != 0
+                #[Swag.Trusted("The display is open, and the system writes one structure of the type that the function declares")]
                 {
-                    result.idleMilliseconds = info.idle
+                    var info: Linux.XScreenSaverInfo
+                    if .queryIdle(.display, .rootWindow(.display), ref info) != 0
+                    {
+                        result.idleMilliseconds = info.idle
+                    }
                 }
             }
 
@@ -387,16 +425,19 @@ namespace SessionWatch
         mtd closeBus()
         {
             .finishSuspend()
-            if .bus
+            #[Swag.Trusted("Each handle is the one that 'openBus' got, released once and then forgotten")]
             {
-                discard .unref(.bus)
-                .bus = null
-            }
+                if .bus
+                {
+                    discard .unref(.bus)
+                    .bus = null
+                }
 
-            if .systemd
-            {
-                discard Linux.dlclose(.systemd)
-                .systemd = null
+                if .systemd
+                {
+                    discard Linux.dlclose(.systemd)
+                    .systemd = null
+                }
             }
 
             .sessionPath.clear()
@@ -408,22 +449,25 @@ namespace SessionWatch
 
         mtd closeDisplayConnection()
         {
-            if .display
+            #[Swag.Trusted("Each handle is the one that 'openDisplay' got, released once and then forgotten")]
             {
-                discard .closeDisplay(.display)
-                .display = null
-            }
+                if .display
+                {
+                    discard .closeDisplay(.display)
+                    .display = null
+                }
 
-            if .xss
-            {
-                discard Linux.dlclose(.xss)
-                .xss = null
-            }
+                if .xss
+                {
+                    discard Linux.dlclose(.xss)
+                    .xss = null
+                }
 
-            if .xlib
-            {
-                discard Linux.dlclose(.xlib)
-                .xlib = null
+                if .xlib
+                {
+                    discard Linux.dlclose(.xlib)
+                    .xlib = null
+                }
             }
         }
 

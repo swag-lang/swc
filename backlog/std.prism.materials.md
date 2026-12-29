@@ -1125,6 +1125,12 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   The second linear texture fits in the same record stride. Material shader inputs also carry
   the camera’s world position. Moving the camera in the cook test changes the color sampled
   through the same pipeline and exercises the second mask binding.
+- Progress: raster material shaders can supply emission, world or tangent normals and
+  the output color of an unlit material. The authored shading normal and its derivatives
+  reach the shader in both forward and visibility-resolved shading. Sakura Street exercises
+  the HLSL-to-Swag path with painted architecture, procedural paving and cel-shaded characters.
+  Authored numeric values fit in the material record when possible, which lets differently
+  colored material instances reuse a shader source.
 - Next: extend Unreal translation
   to nested material functions, texture objects, masks, and overrides. Validate shader bindings
   in a streamed catalog and keep shader code available in a packaged scene.

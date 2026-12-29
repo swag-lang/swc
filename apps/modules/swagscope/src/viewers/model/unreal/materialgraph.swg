@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Model.Unreal
 
-using Core, Core.Math
+using Core, Core.Math, Core.Errors
 
 // A graph value either has geometric gradients, is uniform, or depends on
 // fragment data for which this translator cannot supply sample gradients.
@@ -35,7 +35,10 @@ struct MaterialColorGraph
     code:       String
     textures:   Array!{MaterialShaderTexture}
     blockedNode: String
+    collectionDefaults: bool
     count:      u32
+    uniforms:   [4] f32
+    uniformCount: u32
     visits:     u32
     specialized: bool
 }
@@ -111,6 +114,30 @@ impl MaterialColorGraph
         let text = Format.toString("[cast #bit (f32, %_u32), cast #bit (f32, %_u32), cast #bit (f32, %_u32), cast #bit (f32, %_u32)]",
                                    cast #bit (u32, value.x), cast #bit (u32, value.y), cast #bit (u32, value.z), cast #bit (u32, value.w))
         return .emit(text, components: components)
+    }
+
+    // Keep authored values in the material record when they fit. Instances that
+    // only change these parameters can share the same compiled source.
+    mtd authoredValue(value: Vector4, components: u32)->MaterialGraphValue
+    {
+        let first = .uniformCount
+        if first + components > .uniforms.count
+        {
+            return .constant(value, components)
+        }
+        let lanes = [value.x, value.y, value.z, value.w]
+        for i in components
+        {
+            .uniforms[first + i] = lanes[i]
+        }
+        .uniformCount += components
+        switch components
+        {
+        case 1: return .emit(Format.toString("splat4(input.parameters[%])", first), components: 1)
+        case 2: return .emit(Format.toString("[input.parameters[%], input.parameters[%], 0, 0]", first, first + 1), components: 2)
+        case 3: return .emit(Format.toString("withAlpha(input.parameters.%, 0)", "xyzw"[first until first + 3]), components: 3)
+        default: return .emit("input.parameters")
+        }
     }
 
     mtd operand(frame: *MaterialGraphScope, object: ObjectExport, field, fallback: string,
@@ -222,6 +249,15 @@ impl MaterialColorGraph
         case "MaterialExpressionCustom":
             return try lowerCustomMaterial(me, frame, object, depth)
 
+        case "MaterialExpressionCollectionParameter":
+            let value = try readMaterialCollectionDefault(.mounts, package, object)
+            if value.components
+            {
+                .specialized = true
+                .collectionDefaults = true
+                return .constant(value.value, value.components)
+            }
+
         case "MaterialExpressionConstant", "MaterialExpressionConstant2Vector", "MaterialExpressionConstant3Vector",
              "MaterialExpressionConstant4Vector", "MaterialExpressionScalarParameter", "MaterialExpressionVectorParameter":
             var steps: u32
@@ -230,7 +266,7 @@ impl MaterialColorGraph
             {
                 let components = kind == "MaterialExpressionConstant" or kind == "MaterialExpressionScalarParameter" ? 1 :
                                  kind == "MaterialExpressionConstant2Vector" ? 2 : kind == "MaterialExpressionConstant3Vector" ? 3 : 4
-                return .constant(value.factor, components)
+                return .authoredValue(value.factor, components)
             }
 
         case "MaterialExpressionStaticBool":
@@ -256,6 +292,12 @@ impl MaterialColorGraph
             return .emitProjected("withAlpha(input.worldPosition.xzy * 100, 0)",
                                   "withAlpha((input.worldPosition + input.worldPositionDx).xzy * 100, 0)",
                                   "withAlpha((input.worldPosition + input.worldPositionDy).xzy * 100, 0)", 3)
+
+        case "MaterialExpressionPixelNormalWS":
+            .specialized = true
+            return .emitProjected("withAlpha(input.shadingNormal.xzy, 0)",
+                                  "withAlpha((input.shadingNormal + input.shadingNormalDx).xzy, 0)",
+                                  "withAlpha((input.shadingNormal + input.shadingNormalDy).xzy, 0)", 3)
 
         case "MaterialExpressionCameraPositionWS":
             .specialized = true
@@ -662,21 +704,72 @@ private func materialGraphBool(package: *const Package, object: ObjectExport, fi
     return false
 }
 
-// Translates a connected Unreal color graph into the raster shader asset's Swag function.
-func translateBaseColor(mounts: *ProjectMounts, package: *const Package, input: [..] const u8,
-                                parameters: *MaterialParameters)->MaterialShaderSource fail
+// A material shader is shared by all of its supported outputs. Each input can
+// still take the regular texture and parameter path if its branch cannot cook.
+func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: *const MaterialInputLinks,
+                       parameters: *MaterialParameters, tangentNormal, unlit: bool)->MaterialShaderSource fail
 {
-    var frame = MaterialGraphScope{package: package}
     var graph = MaterialColorGraph{mounts: mounts, parameters: parameters}
-    let color = try graph.lower(ref frame, input, 0)
-    if not color.id or not graph.specialized or color.variation == .Uniform
+    var result: MaterialShaderSource
+    var writes: String
+    let pins = [SurfaceInput.BaseColor, .Roughness, .Metallic, .Occlusion, .Emissive, .Normal]
+    let labels = ["Base color", "Roughness", "Metallic", "Occlusion", "Emissive", "Normal"]
+    let fields = ["baseColor", "roughness", "metallic", "occlusion", unlit ? "baseColor" : "emission", tangentNormal ? "tangentNormal" : "normal"]
+    for slot, i in pins
     {
-        return {blockedNode: #move graph.blockedNode}
+        let input = inputs.pin[cast(u32, slot)]
+        if (unlit and slot != .Emissive) or not landscapeExpression(package, input)
+        {
+            continue
+        }
+
+        let codeSize = graph.code.count
+        let textures = graph.textures.count
+        let values = graph.count
+        let uniforms = graph.uniformCount
+        let collectionDefaults = graph.collectionDefaults
+        graph.blockedNode.clear()
+        graph.specialized = false
+        var frame = MaterialGraphScope{package: package}
+        var value: MaterialGraphValue
+        catch
+        {
+            value = try graph.lower(ref frame, input, 0)
+        } as error
+        {
+            try checkCancellation()
+            graph.blockedNode = String.from(Errors.message(error))
+        }
+        if not value.id or not graph.specialized or (slot == .Normal and value.components != 3)
+        {
+            if result.blockedNode.isEmpty() and not graph.blockedNode.isEmpty()
+            {
+                result.blockedNode = String.from(graph.blockedNode)
+                result.blockedInput = labels[i]
+            }
+            graph.code.truncate(codeSize)
+            graph.textures.resize(textures)
+            graph.count = values
+            graph.uniformCount = uniforms
+            graph.collectionDefaults = collectionDefaults
+            continue
+        }
+
+        let lanes = slot == .Normal and not tangentNormal ? "xzy" :
+                    slot == .BaseColor or slot == .Emissive or slot == .Normal ? "xyz" : "x"
+        writes += Format.toString("    surface.% = v%.%\n", fields[i], value.id, lanes)
+        result.outputs |= 1_u32 << cast(u32, slot)
     }
 
-    var source = String.from("func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)\n{\n")
-    source += graph.code
-    source += Format.toString("    surface.baseColor = v%.xyz\n}\n", color.id)
-    return {source: #move source, textures: #move graph.textures}
+    if result.outputs
+    {
+        result.source = String.from("func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)\n{\n")
+        result.source += graph.code
+        result.source += writes
+        result.source += "}\n"
+        result.textures = #move graph.textures
+        result.parameters = {graph.uniforms[0], graph.uniforms[1], graph.uniforms[2], graph.uniforms[3]}
+        result.collectionDefaults = graph.collectionDefaults
+    }
+    return #move result
 }
-

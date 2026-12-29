@@ -1798,7 +1798,7 @@ private impl ClusterCutPush
 
         // A coarser cluster that stands for missing ones can be far from the wanted cut. Draw the original level when it is there, while they
         // are streamed.
-        let level      = record.level
+        var level      = record.level
         let prefetches = isCheaper and not isCaster and level == 0 and record.missing != 0
         if isCheaper and
            not prefetches and
@@ -1806,6 +1806,11 @@ private impl ClusterCutPush
         {
             record.choice = ChoseClusters
             return
+        }
+
+        if not isCaster
+        {
+            level = .cameraClassicLevel(index, record, gate)
         }
 
         // A caster moves away from the light by the error of its level, as in [[Prism.Renderer.shadowLevel]].
@@ -1827,6 +1832,38 @@ private impl ClusterCutPush
         {
             discard Swag.Shader.atomicOr(ref feedback.lacksLevels, recordAt!{CutShadow}(bufferAt!{u32}(.views), record.shadow).levelBit)
         }
+    }
+
+    // Remembers the camera's classic level, without changing how the gate weighs the cluster cut.
+    // The usual error still refines immediately; a coarser level needs the smaller exit error.
+    #[Swag.StrictFloat]
+    mtd const cameraClassicLevel(index: u32, record: *const ResolvedView, gate: *const CutGate)->u32
+    {
+        let frame = .frame()
+        var level = record.level
+        if not frame.classicStride or gate.levels <= 1
+        {
+            return level
+        }
+
+        let seed       = .seedOf(index - .viewCount)
+        let at         = seed.slot * frame.classicStride + .primitiveOf(seed).classicSlot
+        let flags      = cullRecordAt(frame.cullTable, seed.slot).extent.w
+        let generation = cast #bit (u32, flags) & SlotGeneration
+        let history    = writableAt!{u32}(frame.classicHistory)
+        let saved      = history[at]
+        let previous   = saved & ~SlotGeneration  // One-based, zero for an untouched entry.
+        if (saved & SlotGeneration) == generation and previous > gate.resident and previous <= level
+        {
+            let allowed = frame.error * (1 - frame.hysteresis)
+            while level >= previous and (allowed == 0 or .levelOf(record.gate, level).error * record.texels > allowed)
+            {
+                level -= 1
+            }
+        }
+
+        history[at] = generation | (level + 1)
+        return level
     }
 
     // Runs a step of one invocation, which sets the dispatch of the next ones.

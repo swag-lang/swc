@@ -778,24 +778,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: picking an older close or distant frame preserves
   its original hit coverage, with an explicit residency fallback.
 
-### std.prism.geometry.037 — Apply camera hysteresis to the GPU's classic LOD fallback
-
-- Tags: #bug #gpu #rendering #3d
-- Evidence: the GPU cluster gate's classic draw uses one error
-  threshold each frame. With the default hysteresis, a CPU draw
-  that just switched to fine holds it until the coarse error
-  falls below 0.75 pixels. The GPU fallback can alternate levels
-  as the coarse error moves between 0.99 and 1.01 pixels.
-- Next: exercise that oscillation with all levels resident and
-  the gate consistently choosing classic draws. Preserve the
-  previous drawable level for the view and instance generation.
-- Done when: the fallback follows the configured hysteresis
-  and still switches after crossing the actual exit threshold.
-  Starting coarse, alternate 0.99 and 1.01 px for 120 frames with fades off. Expect
-  one change to fine, then a return at 0.74 px. Verify that recycling the slot resets
-  its history and that an independent camera does not inherit that choice.
-- Related: std.prism.geometry.001
-
 ### std.prism.geometry.043 — Preserve small HLOD triangles across distant cell offsets
 
 - Tags: #bug #rendering #3d

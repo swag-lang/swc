@@ -579,7 +579,7 @@ impl ClusterCutTables
     // Returns the text of a stage of the cut.
     private func swagStageOf(entry: string)->string
     {
-        return kept(swagStage(entry, [SwagCommon, Renderer.SwagLod, Renderer.SwagCutRecords, swagFile("clustercut.swg", #include("shaders/clustercut.swg"))]))
+        return kept(swagStage(entry, [SwagCommon, SwagCullRecords, Renderer.SwagLod, Renderer.SwagCutRecords, swagFile("clustercut.swg", #include("shaders/clustercut.swg"))]))
     }
 
     // Returns the stage of pass `mode`.
@@ -730,6 +730,11 @@ struct GpuClusterCut
     visibility:           BufferHandle     // The visibility of the views of the last frame that occluded.
     visibilityDescriptor: Descriptor
     visibilityCapacity:   u64             // Words.
+    classicHistory:       BufferHandle     // One packed generation and classic level per camera draw.
+    classicDescriptor:    Descriptor
+    classicCapacity:      u64             // Words.
+    classicStride:        u32             // Allocated words per slot. Zero after a view restart.
+    classicActive:        bool            // Whether this frame reads and writes the history.
     stamp:                u32             // Of the last frame that occluded.
     frameCount:           u32             // Frames prepared, which stamp the groups their traversal visits.
     seeded:               bool            // Whether the current frame's instance culling seeds views ([[ClusterSeeding]]).
@@ -757,6 +762,7 @@ struct ClusterCutCamera
     lodEye:         Vector3       // Point the views measure distances from.
     pixels:         f32           // Pixels a unit at a distance of one covers.
     error:          f32           // Pixels the error of a drawn cluster may cover.
+    hysteresis:     f32           // Fraction of the classic level's error tolerance reserved for coarsening.
 }
 
 // How the instance culling of a frame seeds the camera's views of the hierarchies, and those of the
@@ -783,6 +789,8 @@ struct ClusterSeeding
     slots:           u64     // Instance slots of the world,
     slotWords:       u32     // and the words of the visibility of the seeded views of one slot.
     drawTable:       u32     // Buffer table entry of the draw records, where the views read their transforms.
+    cullTable:       u32     // Buffer table entry of the culling flags, where the history reads the slot generation.
+    classicStride:   u32     // At least the primitive offset plus one of each camera gate that switches levels.
 }
 
 // The primitives whose camera views the instance culling of a frame seeds ([[Renderer.refreshClusterSeeds]]),
@@ -1264,6 +1272,12 @@ impl GpuClusterCut
             .stamp += occlusion.history ? 1 : 2
         }
 
+        .classicActive = false
+        if seeding.seeds and camera.hysteresis > 0 and seeding.classicStride and seeding.slots
+        {
+            .classicActive = try .reserveClassicHistory(device, seeding.slots, seeding.classicStride, limit)
+        }
+
         if .frames.count <= slot
         {
             .frames.resize(slot + 1)
@@ -1343,7 +1357,11 @@ impl GpuClusterCut
             buckets: cast(u32, viewWords),
             gatedSeeds: cast(u32, seeding.gatedSeeds),
             gatedPool: cast(u32, seeding.gatedPool),
-            cosine: clusterLodDepth(camera.viewProjection).w}
+            cosine: clusterLodDepth(camera.viewProjection).w,
+            classicHistory: .classicDescriptor.index,
+            classicStride: .classicActive ? .classicStride : 0,
+            cullTable: seeding.cullTable,
+            hysteresis: camera.hysteresis}
 
         let seeded = Swag.makeSlice(cast([*] Shading.CutPrimitive, frame.viewData.buffer + seedTable), seeding.primitives.count)
         let gates  = frame.viewData[gateTable until inputWords]
@@ -1521,6 +1539,51 @@ impl GpuClusterCut
         .visibility           = {}
         .visibilityDescriptor = {}
         .visibilityCapacity   = 0
+    }
+
+    // Keep an unchanged stride when fewer primitives need history. A new stride changes every
+    // slot's address, so it starts with a fresh zeroed buffer.
+    mtd reserveClassicHistory(device: IDevice, slots: u64, stride: u32, limit: u64)->bool fail
+    {
+        #assert(MeshCook.MaxLevels <= 255)
+        let retained = Math.max(.classicStride, stride)
+        let row      = slots <= limit / retained ? retained : stride
+        if slots > limit / row
+        {
+            return false
+        }
+
+        let words = slots * row
+        if .classicStride == row and .classicCapacity >= words
+        {
+            return true
+        }
+
+        let capacity = try GpuCullBuffer.grownWords(words, limit)
+        let buffer   = try device.createBuffer({size: capacity * #sizeof(u32), usage: .Storage}, [])
+        defer #fail device.destroyBuffer(buffer)
+        let descriptor = try device.createBufferDescriptor(buffer, 0, 0)
+        .releaseClassicHistory(device)
+        .classicHistory    = buffer
+        .classicDescriptor = descriptor
+        .classicCapacity   = capacity
+        .classicStride     = row
+        return true
+    }
+
+    mtd releaseClassicHistory(device: IDevice)
+    {
+        if .classicHistory.isValid()
+        {
+            device.destroyDescriptor(.classicDescriptor)
+            device.destroyBuffer(.classicHistory)
+        }
+
+        .classicHistory    = {}
+        .classicDescriptor = {}
+        .classicCapacity   = 0
+        .classicStride     = 0
+        .classicActive     = false
     }
 
     // Records the second phase of the current frame, with the cut buffer and the visibility in the
@@ -1776,6 +1839,14 @@ impl GpuClusterCut
         barrier.afterStages  = .Compute
         commands.barrier(barrier)
 
+        if step == .Gate and argument != 0 and .classicActive
+        {
+            barrier = Barrier.ofBuffer(.classicHistory, .ShaderWrite, .ShaderWrite)
+            barrier.beforeStages = .Compute
+            barrier.afterStages  = .Compute
+            commands.barrier(barrier)
+        }
+
         var constants = .constants
         constants.step = cast(u32, step) | marks | (argument << 8)
         .dispatchStep(commands, constants, arguments)
@@ -1828,6 +1899,7 @@ impl GpuClusterCut
         .pipelines[2] = {}
         .constants    = {}
         .releaseVisibility(device)
+        .releaseClassicHistory(device)
     }
 }
 
@@ -3030,7 +3102,7 @@ impl Renderer
         }
 
         // The seeding of each primitive, with its buckets, and what its instances may take.
-        var seeds = ClusterSeeding{drawTable: table.binding()}
+        var seeds = ClusterSeeding{drawTable: table.binding(), cullTable: table.cullBinding()}
         var shadowRecords: Array!{Shading.CutShadow}
         var gateWords:     Array!{u32}
         var feedback:      Array!{ClusterCasterFeedback}
@@ -3051,6 +3123,12 @@ impl Renderer
                     let gated     = gateOf.tryFind(primitive)
                     record.mesh       = meshIndex
                     record.visibility = visibility[mesh]
+                    record.classicSlot = primitive - .meshFirst[mesh]
+                    if gated and .primitives[primitive].levelCount > 1
+                    {
+                        seeds.classicStride = Math.max(seeds.classicStride, record.classicSlot + 1)
+                    }
+
                     record.flags      = ShaderKey{.primitives[primitive].key}.has(ShaderKey.DoubleSidedBit) ? 0 : Shading.CutView.Cone
                     visibility[mesh]  += cast(u32, GpuClusterCut.VisibilityHeader) + (entry.clusterCount + 31) / 32 + (entry.groupCount + 31) / 32
                     for mirrored in 2
@@ -3186,7 +3264,8 @@ impl Renderer
                                        viewProjection: frame.viewProjection,
                                        lodEye: .lodEye,
                                        pixels: .lodPixels,
-                                       error: streaming.levelError}
+                                       error: streaming.levelError,
+                                       hysteresis: .levelFades.hysteresis}
         try cut.prepare(.device, ref .clusterTables, slot, culling.clusterViews.toSlice(), buckets.toSlice(), occlusion, seeds, camera)
         let occludes = cut.constants.occlusion != 0
         swap(ref cut.frames[slot].casters, ref feedback)
@@ -3710,6 +3789,13 @@ impl Renderer
             culling.cutPass.visibility = graph.importBuffer("cluster visibility", culling.cut.visibility)
             graph.read(pass, culling.cutPass.visibility)
             graph.write(pass, culling.cutPass.visibility)
+        }
+
+        if culling.cut.classicActive
+        {
+            let levels = graph.importBuffer("classic camera levels", culling.cut.classicHistory)
+            graph.read(pass, levels)
+            graph.write(pass, levels)
         }
 
         recorders.add(ref culling.cutPass)

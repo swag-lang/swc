@@ -4,7 +4,6 @@
 // @NOTICE: /THIRDPARTY.md#poly2tri
 
 #global namespace Poly2Tri
-#global #[Swag.StrictSafety]
 
 using Core
 
@@ -43,7 +42,8 @@ enum Orientation
 // let triangles = tessellator.takeResult().vertices
 // ```
 #[Swag.Opaque,
-  Swag.NoCopy]
+    Swag.NoCopy]
+
 public struct Tessellate
 {
     // Sweep-line state of one tessellation: the advancing front and the graph being built. Read the outcome from 'Result', never from here.

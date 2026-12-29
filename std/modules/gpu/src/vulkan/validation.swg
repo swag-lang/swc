@@ -36,6 +36,8 @@ struct VulkanValidationMessage
         severity:  VkDebugUtilsMessageSeverityFlagBitsEXT   // Severity supplied by the messenger.
         types:     VkDebugUtilsMessageTypeFlagsEXT           // Message categories supplied by the messenger.
         text:      String                                   // Diagnostic text.
+        observedAt: u64                                     // [[Core.Time.monotonicTicks]] at insertion in the host log.
+        thread:    u64                                      // Host thread that received the validation callback.
         objects:   Array!{VulkanValidationObject}           // Objects attached to this diagnostic.
         waived:    bool                                     // A known false positive with a verified submission context.
         truncated: bool                                     // The diagnostic exceeded a text, object or label limit.
@@ -95,6 +97,8 @@ internal impl VulkanValidationLog
             discard .unexpected.add(1)
         }
 
+        message.observedAt = Time.monotonicTicks()
+        message.thread     = Env.Process.currentThreadId()
         .messages[.received % Capacity] = #move deref message
         .received += 1
     }

@@ -2,6 +2,11 @@
 
 using Core, Core.Math, Core.Errors
 
+// Every DAG path past the first of a node is a copy that keeps its full path, and each level of
+// instanced parents can double their number. Both bounds hold whatever the file size is.
+private const MaxInstancedNodes     = 1024_u64 * 1024
+private const MaxInstancedPathBytes = 256_u64 * 1024 * 1024
+
 struct DagParentLink
 {
     parent, child:   u32
@@ -137,14 +142,15 @@ impl Document
             children[link.parent].add(link)
         }
 
-        try validateDag(children.toSlice())
+        let order = try validateDag(children.toSlice())
+        try .checkExpansion(children.toSlice(), order.toSlice(), options)
 
         // Keep the original creation order. Additional paths follow the order of the saved
         // parent links, then each additional copy's descendants follow the source child order.
         var instances: u64
         for link in .dag.links
         {
-            try .expandPath(link, link.parent, originals, options, ref instances)
+            try .expandPath(link, link.parent, options, ref instances)
         }
 
         var path = originals
@@ -155,19 +161,68 @@ impl Document
             for link in children[source]
             {
                 let next = DagParentLink{link.parent, link.child, link.inheritMaterial and inheritMaterial}
-                try .expandPath(next, cast(u32, path), originals, options, ref instances)
+                try .expandPath(next, cast(u32, path), options, ref instances)
             }
 
             path += 1
         }
     }
 
-    private mtd expandPath(link: DagParentLink, parent: u32, originals: u64, options: ImportOptions, instances: *u64) fail
+    // Counts the copies and the bytes of their paths before any of them is made. `order` lists
+    // every node after all of its parents.
+    private mtd const checkExpansion(children: [..] const Array!{DagParentLink}, order: [..] const u32, options: ImportOptions) fail
+    {
+        var paths, bytes: Array!{u64}
+        paths.resize(.nodes.count)
+        bytes.resize(.nodes.count)
+        for ref node, index in .nodes where node.parent == Missing
+        {
+            paths[index] = 1
+            bytes[index] = 1 + node.name.count
+        }
+
+        for link in .dag.links where link.parent == Missing
+        {
+            paths[link.child] += 1
+            bytes[link.child] += 1 + .nodes[link.child].name.count
+        }
+
+        let maxCopies = Math.min(options.maxNodes, MaxInstancedNodes)
+        var copies, copiedBytes: u64
+        for parent, index in order
+        {
+            if index % 4096 == 0
+            {
+                try checkImportCancellation("Maya")
+            }
+
+            // Failing here also keeps the sums below far from overflowing.
+            copies      += paths[parent] - 1
+            copiedBytes += bytes[parent] - .nodes[parent].path.length
+            if copies > maxCopies
+            {
+                fail limitError("Maya DAG instance expansion exceeds the limit of % nodes", maxCopies)
+            }
+
+            if copiedBytes > MaxInstancedPathBytes
+            {
+                fail limitError("Maya DAG instance paths exceed the limit of % bytes", MaxInstancedPathBytes)
+            }
+
+            for edge in children[parent]
+            {
+                paths[edge.child] += paths[parent]
+                bytes[edge.child] += bytes[parent] + paths[parent] * (1 + .nodes[edge.child].name.count)
+            }
+        }
+    }
+
+    private mtd expandPath(link: DagParentLink, parent: u32, options: ImportOptions, instances: *u64) fail
     {
         try checkImportCancellation("Maya")
-        if .nodes.count - originals >= options.maxNodes or .nodes.count >= Missing
+        if .nodes.count >= Missing
         {
-            fail limitError("Maya DAG instance expansion exceeds the limit of % nodes", options.maxNodes)
+            fail limitError("Maya DAG instance expansion exceeds the node index range")
         }
 
         let shape = .nodes[link.child].shape
@@ -185,7 +240,8 @@ impl Document
     }
 }
 
-private func validateDag(children: [..] const Array!{DagParentLink}) fail
+// Returns the nodes in an order that places each one after all of its parents.
+private func validateDag(children: [..] const Array!{DagParentLink})->Array!{u32} fail
 {
     var pending: Array!{u64}
     pending.resize(children.count)
@@ -228,4 +284,6 @@ private func validateDag(children: [..] const Array!{DagParentLink}) fail
     {
         fail InvalidFormatError{"Maya DAG instance parent links contain a cycle"}
     }
+
+    return #move ready
 }

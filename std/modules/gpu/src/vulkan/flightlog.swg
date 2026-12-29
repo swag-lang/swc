@@ -133,13 +133,15 @@ private func appendLossValidation(report: *String, validation: *const VulkanVali
                         validation.messages.count)
     for ref message in validation.messages
     {
-        report.appendFormat("diagnostic % number % severity % types % waived % truncated %\n",
+        report.appendFormat("diagnostic % number % severity % types % waived % truncated % host tick % thread %\n",
                             message.id,
                             message.number,
                             message.severity,
                             message.types,
                             message.waived,
-                            message.truncated)
+                            message.truncated,
+                            message.observedAt,
+                            message.thread)
         for ref object in message.objects
         {
             report.appendFormat("  object % handle % name %\n", object.type, object.handle, object.name)

@@ -312,7 +312,9 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   and checks that the device report retains both labels.
   The device-loss report captures this bounded diagnostic history alongside the flight log.
   It includes waived messages and identifies truncated entries. Two devices sharing a cache
-  retain diagnostic histories from their own callbacks.
+  retain diagnostic histories from their own callbacks. Messages carry the recorder's
+  monotonic tick and host thread. The native fixture checks that the debug callback records a
+  timestamp inside the submitting call and identifies that thread.
 - Evidence: The encoding suite on lavapipe reproduces eight known reports with layer 1.4.309 and
   none with 1.4.363. The four-part serial and parallel encodings match the unsplit pass pixel for
   pixel. At 1.4.363 the GPU and Prism encoding suites also pass synchronization validation.

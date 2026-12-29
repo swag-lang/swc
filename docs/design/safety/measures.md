@@ -632,3 +632,5 @@ after: `core` 3,957.9 / 3,958.0, the compiler 12,246.8 / 12,246.7, `gui` 18,612.
 
 **Enumerations read from a number need trust, and a cancellable wait ends no loan.** Two rules of the typed code and of a table of the runtime,
 with no walk added: not measured.
+
+**No condition on an `opEquals` that the compiler calls.** One test by condition of a function, with no walk: not measured.

@@ -670,14 +670,21 @@ func exercisePackedTailRepair(gpu: IDevice)
     var files = documentFiles()
     let path = files.write("damaged-virtual-tail.swagpack", [])
     expect Cook.VirtualTexture.cook(path.toString(), ref image, {usage: .Color})
-    var file = Streaming.FileSource.create({threads: 1})
     let index = expect Streaming.Pack.Index.load(path.toString())
     let resource = index.find("page/1/0/0")
     let chunk = index.chunk(index.resourceChunks(resource).first)
-    var source: Streaming.Pack.Source
-    source.open(index, path.toString(), ref file)
-    var good = expect Cook.VirtualTexture.readPage(ref source, {1, 0, 0})
-    Swag.require(good.coord.mip == 1)
+    var good: Cook.VirtualTexture.Page
+
+    // Windows refuses the write below while a source holds the file, so this one ends first.
+    scope
+    {
+        var intact = Streaming.FileSource.create({threads: 1})
+        var reader: Streaming.Pack.Source
+        reader.open(index, path.toString(), ref intact)
+        good = expect Cook.VirtualTexture.readPage(ref reader, {1, 0, 0})
+        Swag.require(good.coord.mip == 1)
+    }
+
     scope
     {
         var stream = expect File.open(path.toString(), .Open, .ReadWrite, .Zero)
@@ -688,6 +695,9 @@ func exercisePackedTailRepair(gpu: IDevice)
         expect stream.writeAllAt(chunk.fileOffset, bytes)
     }
 
+    var file = Streaming.FileSource.create({threads: 1})
+    var source: Streaming.Pack.Source
+    source.open(index, path.toString(), ref file)
     var caches: Streaming.VirtualTextureCaches
     defer caches.trim(gpu)
     var atlas: Streaming.VirtualTextureAtlas

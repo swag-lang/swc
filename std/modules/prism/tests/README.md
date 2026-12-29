@@ -112,6 +112,21 @@ through `VK_DRIVER_FILES` when the caller sets neither `VK_DRIVER_FILES` nor
 
 `cases/functional/shadercache.compiler.swg` checks the shaders that Prism compiles and their cache, without a driver.
 
+### Vulkan startup diagnostics
+
+Run the missing-driver case in a dedicated process with the Khronos validation layer
+available. Set `VK_DRIVER_FILES` to a path where no driver manifest exists.
+
+```sh
+SWAG_PRISM_VALIDATION=1 VK_DRIVER_FILES=/tmp/prism-missing-icd.json \
+    python3 tools/tool.py std test prism --build-cfg release \
+    --test-tag integration.renderer.vulkan.startup.no_driver \
+    --test-file cases/integration/device.adapter.swg
+```
+
+The case checks the `NoDriver` result and retired frame requests. It copies the loader
+diagnostics with `View.startupValidationReport()` and checks the copy after the view closes.
+
 ### GPU-assisted validation
 
 Select the GPU-assisted split submission test in a dedicated process. The reference setup is

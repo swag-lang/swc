@@ -353,6 +353,10 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   before a failed attempt releases the device. A loader fixture emits a diagnostic during
   `vkCreateInstance` and returns the original `NoDriver` startup error. The caller retains the
   diagnostic's text, ID, severity and timestamp after cleanup and through a later attempt.
+  An owned `Prism.View` publishes that snapshot with its startup result. The host can read
+  `startupValidationReport()` after the background worker fails and keep the messages after
+  closing the view. A native run with a missing Vulkan driver manifest retains the loader's
+  diagnostic while the view retires its outstanding frame requests with `NoDriver`.
 - Evidence: Two threads concurrently post 96 labeled Vulkan messenger diagnostics while
   the host snapshots the same device. The final report keeps 64 records, insertion order
   and each writer's identity. The earlier 16-record snapshot retains its text and labels

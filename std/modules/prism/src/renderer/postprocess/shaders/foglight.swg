@@ -633,8 +633,8 @@ impl FogLightPush
     mtd const probeLight(place: F32x3)->F32x4
     {
         let field = ProbeField{volume: .probes, data: bufferAt!{ProbeConstants}(.probes)[0].atlases.w}
-        let light = field.gather({position: place, normal: [0, 1, 0], diffuse: [0, 1, 0], specular: [0, -1, 0], hasDiffuse: true, hasSpecular: true})
-        return withAlpha((light.irradiance + light.specular + light.sky.xyz) * (0.5 / Pi * .probeShare), light.coverage)
+        let light = field.volumeRadiance(place)
+        return withAlpha(light.xyz * .probeShare, light.w)
     }
 
     // Returns the light of the surroundings that a point scatters: the one of the probes, then the mean radiance of the sky, which is the

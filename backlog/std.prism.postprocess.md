@@ -337,7 +337,7 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Done when: Compare direct and diffuse energy against reference rays for pure absorption and
   varying albedo and anisotropy. A zero-density layer preserves the receiver. Avoid adding the
   same bounce through probes and ambient fog. Measure extra samples and cost.
-- Related: std.prism.gi.116, std.prism.atmosphere.011, std.prism.validation.027
+- Related: std.prism.atmosphere.011, std.prism.validation.027
 
 ### std.prism.postprocess.020 — Compose air, local fog and transparent paths once per segment
 

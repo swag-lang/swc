@@ -345,32 +345,25 @@ using Core, Gui, Pixel, Audio, Swagscope.Viewers
     host.moveMouse(peerPoint)
     Swag.require(peerDocument.viewerBar.isVisible())
 
+    // The grid menu leaves pane activity running while it owns pointer input.
     var checked: bool
-    var outside = workspace.localToSurface(Math.Point{30, workspace.gridBody().bottom() - 16})
-    host.surface.surfaceToScreen(ref outside)
-    host.app.sigFrame += func|host = ref host, peerDocument, outside, checked = ref checked|(_)
+    host.app.sigFrame += func|host = ref host, peerDocument, checked = ref checked|(_)
     {
-        if deref checked
-        {
-            return
-        }
-
-        let sheet = host.capturedOptionSheet()
-        if not sheet
+        if deref checked or not host.capturedPopupMenu()
         {
             return
         }
 
         deref checked = true
-        Swag.require(sheet.activateRow(appStrings().scene_Grid2))
         host.fireTimer(peerDocument.viewerBarTimer)
         Swag.require(not peerDocument.viewerBar.isVisible() and not peerDocument.viewerBarTimer)
-        host.click(outside, .Right)
-        Swag.require(sheet.isClosed())
+        Swag.require(host.clickPopupMenuItem(SceneCommands.Layouts[4]))
     }
 
     host.clickWnd(workspace.mediaTransport)
-    Swag.require(checked and scene.layout == .Grid2 and not host.capturedOptionSheet())
+    host.app.sigFrame.clear()
+    host.pumpPostedEvents()
+    Swag.require(checked and scene.layout == .Grid2 and not host.capturedPopupMenu())
 
     workspace.setScenePlaying(false)
     document.revealViewerBar()
@@ -413,8 +406,10 @@ using Core, Gui, Pixel, Audio, Swagscope.Viewers
     })
 
     Swag.require(not short.playing and long.playing and document.pendingFile.isEmpty())
-    host.activateOptionRowWhenShown(document.sendComputeCommandStateEvent(MediaCommands.Pause).name.toString())
+    host.openPopupSubMenuWhenShown(appStrings().scene_Transport)
+    host.thenClickPopupMenuItem(MediaCommands.Pause)
     host.clickWnd(workspace.mediaTransport)
+    host.pumpPostedEvents()
     Swag.require(not long.playing)
     Swag.require(document.sendComputeCommandStateEvent(MediaCommands.Pause).disabled)
     Swag.require(not document.sendComputeCommandStateEvent(MediaCommands.Stop).disabled)

@@ -231,15 +231,14 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     var captured: bool
     host.app.sigFrame += func|host = ref host, image = ref image, captured = ref captured|(_)
     {
-        let sheet = host.capturedOptionSheet()
-        if deref captured or not sheet
+        if deref captured or not host.capturedPopupMenu()
         {
             return
         }
 
         deref captured = true
         deref image    = host.renderSettled(ref host.surfaceWnd)
-        sheet.close()
+        Swag.require(host.dismissPopupMenu())
     }
 
     host.clickWnd(workspace.mediaTransport)

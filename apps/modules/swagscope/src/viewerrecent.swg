@@ -1,4 +1,4 @@
-using Core, Gui
+using Core, Gui, Pixel
 
 struct ViewerRecentFile
 {
@@ -9,6 +9,7 @@ struct ViewerRecentFile
 
 const ViewerRecentLifetime          = 30 * Time.TicksPerDay
 private const RecentDateWidth       = 104.0_f32
+private const RecentMenuLimit       = 4_u32
 
 struct ViewerRecentPanel
 {
@@ -95,6 +96,83 @@ impl ViewerWindow
         }
 
         return false
+    }
+
+    // Offers the newest entries without opening the full history panel.
+    mtd addViewerRecentItems(menu: *MenuCtrl)
+    {
+        let viewer = .recentViewerKey()
+        let text   = appStrings()
+        menu.addLabel(.viewerRecentTitle(viewer))
+        let history = .historyWindow()
+        discard .privacy.refresh()
+        discard history.privacy.refresh()
+        if .recentViewerPrivate()
+        {
+            menu.addNote(text.ui_RecentViewerPrivate)
+            return
+        }
+
+        var entries: Array!{*const ViewerRecentFile}
+        for ref entry in history.viewerRecent where entry.viewer == viewer and history.privacy.visibleRecentPath(entry.path)
+        {
+            entries.add(entry)
+            if entries.count > RecentMenuLimit
+            {
+                break
+            }
+        }
+
+        let theme   = .theme()
+        let metrics = .themeMetrics()
+        let font    = unwrap theme.createDefaultFontFamily(metrics.defaultFontSize).regular
+        let shown   = entries.toSlice()[until Math.min(entries.count, RecentMenuLimit)]
+        for entry in shown
+        {
+            let name  = Path.fileName(entry.path) orelse entry.path.toString()
+            let label = Painter.elideString(name, font, metrics.optionSheet_Width, .deviceScale())
+            let icon  = theme.fileGlyph(entry.path, false, metrics.menuPopup_IconSize)
+            let item  = menu.addItem(label, ViewerCommands.OpenViewerRecent, icon)
+            setMenuArguments!{PathOptions}(item, {path: entry.path})
+            for other in shown where other != entry
+            {
+                let otherName = Path.fileName(other.path) orelse other.path.toString()
+                if Utf8.compare(name, otherName, .UnicodeNoCase) == 0
+                {
+                    let folder = Path.directoryName(entry.path) orelse ""
+                    item.detail = Painter.elideString(folder, font, metrics.optionSheet_Width, .deviceScale())
+                    break
+                }
+            }
+        }
+
+        if not shown.count
+        {
+            menu.addNote(text.ui_RecentViewerEmpty)
+        }
+
+        menu.addSeparator()
+        if entries.count > shown.count
+        {
+            menu.addItem(ViewerCommands.ViewerRecent)
+        }
+
+        if shown.count
+        {
+            menu.addItem(ViewerCommands.ClearViewerRecent)
+        }
+
+        menu.addItem(ViewerCommands.KeepViewerRecent)
+    }
+
+    private mtd viewerRecentTitle(viewer: string)->String
+    {
+        for ref plugin in .index.plugins where plugin.key == viewer
+        {
+            return Format.toString(appStrings().ui_RecentViewerTitle, plugin.displayName())
+        }
+
+        return String.from(appStrings().ui_Recent)
     }
 
     mtd showViewerRecent()
@@ -190,12 +268,7 @@ impl ViewerWindow
         pane.keep.toolTip = strings.ui_RecentViewerRetention
         pane.list.setEmptyText(blocked ? strings.ui_RecentViewerPrivate :
                                query.count ? strings.ui_RecentViewerNoMatch : strings.ui_RecentViewerEmpty)
-        pane.title.setText(strings.cmd_ViewerRecent)
-        for ref plugin in .index.plugins where plugin.key == .recentKey
-        {
-            pane.title.setText(Format.toString(strings.ui_RecentViewerTitle, plugin.displayName()))
-            break
-        }
+        pane.title.setText(.viewerRecentTitle(.recentKey))
 
         var hasEntries: bool
         if not blocked

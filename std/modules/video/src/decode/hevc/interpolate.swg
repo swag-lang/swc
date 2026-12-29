@@ -257,7 +257,7 @@ private func filterLumaRows!{Final: bool}(reference: [*] const u16, referenceStr
     {
         let bytes     = lumaTaps(LumaByteWeights, fraction)
         let bytesWide = lumaTaps(LumaByteWeightsWide, fraction)
-        for height
+        for _ in height
         {
             var column = 0_u64
             while column + 16 <= width
@@ -285,7 +285,7 @@ private func filterLumaRows!{Final: bool}(reference: [*] const u16, referenceStr
     }
 
     let tapsWide = lumaTaps(LumaPairWeightsWide, fraction)
-    for height
+    for _ in height
     {
         var column = 0_u64
         while column + 16 <= width
@@ -325,7 +325,7 @@ private func filterChromaRows(reference: [*] const u16, referenceStride: u64, de
     {
         let bytes     = chromaTaps(ChromaByteWeights, fraction)
         let bytesWide = chromaTaps(ChromaByteWeightsWide, fraction)
-        for height
+        for _ in height
         {
             var column = 0_u64
             while column + 16 <= width
@@ -354,7 +354,7 @@ private func filterChromaRows(reference: [*] const u16, referenceStride: u64, de
 
     let taps     = chromaTaps(ChromaPairWeights, fraction)
     let tapsWide = chromaTaps(ChromaPairWeightsWide, fraction)
-    for height
+    for _ in height
     {
         var column = 0_u64
         while column + 16 <= width
@@ -401,7 +401,7 @@ private func filterLumaParity!{V, Bias: s32}(source: [*] const s16, stride: u64,
     var a2l    = rowPairLow(r4, r5)
     var a2h    = rowPairHigh(r4, r5)
     cursor += 6 * stride
-    for count
+    for _ in count
     {
         let r6   = lanesAt!{V}(cursor)
         let r7   = lanesAt!{V}(cursor + stride)
@@ -439,7 +439,7 @@ private func filterLumaParityBytes!{V, B, Final: bool}(source: [*] const s16, st
     var a1     = rowPairBytes(lanesAt!{V}(cursor + 2 * stride), lanesAt!{V}(cursor + 3 * stride))
     var a2     = rowPairBytes(lanesAt!{V}(cursor + 4 * stride), lanesAt!{V}(cursor + 5 * stride))
     cursor += 6 * stride
-    for count
+    for _ in count
     {
         let a3      = rowPairBytes(lanesAt!{V}(cursor), lanesAt!{V}(cursor + stride))
         let samples = Simd.mulAddPairs(a0, taps.pair0) + Simd.mulAddPairs(a1, taps.pair1) + Simd.mulAddPairs(a2, taps.pair2) + Simd.mulAddPairs(a3, taps.pair3)
@@ -494,7 +494,7 @@ private func filterLumaColumns!{Bias: s32}(source: [*] const s16, sourceStride: 
         let taps = lumaTaps(LumaPairWeights, fraction)
         var line = source + column
         var sink = out + column
-        for height
+        for _ in height
         {
             storeLow4(sink, filterLuma4!{Bias}(line, sourceStride, taps, shift))
             line += sourceStride
@@ -526,7 +526,7 @@ private func filterLumaColumnsBytes!{Final: bool}(reference: [*] const u16, refe
         let taps = lumaTaps(LumaPairWeights, fraction)
         var line = source + column
         var out  = destination + column
-        for height
+        for _ in height
         {
             storeLow4(out, finishLumaAxis8!{Final}(filterLuma4!{0}(line, referenceStride, taps, 0)))
             line += referenceStride
@@ -551,7 +551,7 @@ private func filterChromaStrip!{V}(source: [*] const s16, stride: u64, out: [*] 
     var a1h    = rowPairHigh(r1, last)
     var cursor = source + 3 * stride
     var sink   = out
-    for height
+    for _ in height
     {
         let row  = lanesAt!{V}(cursor)
         let a2l  = rowPairLow(last, row)
@@ -600,7 +600,7 @@ private func filterChromaColumns(source: [*] const s16, sourceStride: u64, out: 
     {
         var line = source + column
         var sink = out + column
-        for height
+        for _ in height
         {
             storeLow4(sink, filterChroma4(line, sourceStride, taps, shift))
             line += sourceStride
@@ -620,7 +620,7 @@ private func scaleRows(reference: [*] const u16, referenceStride: u64, destinati
         copyTailColumns(source, referenceStride, out, width, width, height, shift)
     }
 
-    for height
+    for _ in height
     {
         var column = 0_u64
         while column + 16 <= width
@@ -723,7 +723,7 @@ private func prefetchBeside(frame: *Frame, x, y, width, height: s32)
         let row   = plane + (cast(s64, y) + FramePadding) * cast(s64, stride) + x + FramePadding
         var first = cast(u64, row)
         let bytes = cast(u64, width) * #sizeof(u16)
-        for height
+        for _ in height
         {
             // A line belongs to the block that holds its first sample, so blocks side by side ask once.
             var line = (first + LineBytes - 1) & ~(LineBytes - 1)
@@ -1056,7 +1056,7 @@ impl Decoder
             {
                 var out  = dst
                 var line = src
-                for rows
+                for _ in rows
                 {
                     Swag.memcpy(out, line, RowSamples * #sizeof(u16))
                     out  += dstStride
@@ -1438,7 +1438,7 @@ impl Decoder
                 combineTailColumns(first, second, out, stride, step, height, offset2, shift2, maximum)
             }
 
-            for height
+            for _ in height
             {
                 var column = 0_u64
                 while column + 16 <= step
@@ -1476,7 +1476,7 @@ impl Decoder
             combineTailColumns(pixels, null, out, stride, step, height, offset1, shift1, maximum)
         }
 
-        for height
+        for _ in height
         {
             var column = 0_u64
             while column + 16 <= step

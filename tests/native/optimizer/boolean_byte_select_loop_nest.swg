@@ -9,7 +9,7 @@ using Swag
 #[Swag.NoInline]
 func stepLife(grid, next: [..] u8, w, h: u64, steps: u32, inverted: bool)
 {
-    for steps
+    for _ in steps
     {
         for y in 1 until h - 1
         {

@@ -12,7 +12,7 @@ using Core, Core.Math
         scene.materials.add(TracedMaterial{emission: {1, 1, 1}})
         scene.materials.add(TracedMaterial{emission: {1, 0, 0}})
         let area = 16.0 / cast(f32, parts)
-        for parts
+        for _ in parts
         {
             scene.lights.add(EmissiveTriangle{material: 0, area: area})
             scene.lightShares.add(Vector3{area, area, area})
@@ -112,9 +112,13 @@ using Core, Core.Math
     nodes.add(Gpu.BvhNode{})     // Another hierarchy before this one.
     let root = Gpu.buildBvh(boxes.toSlice(), 1000, ref nodes, ref order)
     Swag.require(root == 1)
+    requireHierarchyCoverage(boxes.toSlice(), nodes.toSlice(), order.toSlice(), root, 1000)
+}
 
+func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.BvhNode, order: [..] const u32, root, base: u32)
+{
     var seen: Array!{u32}
-    seen.resize(200)
+    seen.resize(boxes.count)
     var stack: Array!{u32}
     stack.add(root)
     while stack.count
@@ -124,7 +128,7 @@ using Core, Core.Math
         {
             for i in node.first until node.first + node.count
             {
-                let item = order[i - 1000]
+                let item = order[i - base]
                 seen[item] += 1
                 let box = boxes[item]
                 Swag.require(box.min.x >= node.lo.x and box.min.y >= node.lo.y and box.min.z >= node.lo.z)
@@ -203,7 +207,7 @@ using Core, Core.Math
     func stream(random: *Random.Generator, candidates: u32)->Reservoir
     {
         var result: Reservoir
-        for candidates
+        for _ in candidates
         {
             let x = random.nextF64()
             update(ref result, x, target(x), 1, target(x), random.nextF64())
@@ -214,7 +218,7 @@ using Core, Core.Math
 
     let trials = 200000
     var single, merged: f64
-    for trials
+    for _ in trials
     {
         let a = stream(ref random, 4)
         single += f(a.chosen) * weightOf(a)
@@ -259,15 +263,50 @@ using Core, Core.Math
     expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
     Swag.require(renderer.rayScene.instances.count == 3 and renderer.rayScene.frame.counts[0] == 36)
     let revision = renderer.rayScene.instanceRevision
+    let placementHash = renderer.rayScene.probePlacementHash()
     let begin    = device.bufferWrites.count
     discard world.addLight(Light{kind: .Point, intensity: 10}, Matrix4x4.createTranslation({7, 0, 0}))
     expect renderer.prepareTracedFrame(ref world, {cameraPosition: [3, 0, 0, 1]}, {0, 1, 0})
     Swag.require(renderer.rayScene.instanceRevision == revision)
     Swag.require(renderer.rayScene.punctual[0].position.x == 7)
+    Swag.require(renderer.rayScene.probePlacementHash() == placementHash)
     for write in device.bufferWrites[begin until device.bufferWrites.count]
     {
         Swag.require(write.buffer != renderer.rayScene.lightArray.buffer.id and write.buffer != renderer.rayScene.lightTableArray.buffer.id)
     }
+
+    var moving: LightHandle
+    for i in TracedLightBounds.MinBoundedLights
+    {
+        moving = world.addLight({kind: .Point, intensity: 1, range: 2},
+                                Matrix4x4.createTranslation({cast(f32, i) * 4, 0, 0}))
+    }
+
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    let bounds = renderer.rayScene.punctualBounds.data.buffer
+    Swag.require(bounds.isValid() and renderer.rayScene.frame.punctualBounds != 0)
+    let beforeBounds = cast([*] const Vector4, device.contents[bounds.id - 1].toSlice().buffer)[1]
+    let beforeRepeat = device.bufferWrites.count
+    expect renderer.prepareTracedFrame(ref world, {cameraPosition: [9, 0, 0, 1]}, {0, 1, 0})
+    for write in device.bufferWrites[beforeRepeat until device.bufferWrites.count]
+    {
+        Swag.require(write.buffer != bounds.id, "camera motion rebuilt the world light hierarchy")
+    }
+
+    let beforeColor = device.bufferWrites.count
+    world.setLight(moving, {kind: .Point, color: {0, 1, 0}, intensity: 3, range: 2})
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(renderer.rayScene.punctual.back().radiance.y == 3)
+    for write in device.bufferWrites[beforeColor until device.bufferWrites.count]
+    {
+        Swag.require(write.buffer != bounds.id, "changing a lamp's color rebuilt its spatial index")
+    }
+
+    world.setLightTransform(moving, Matrix4x4.createTranslation({-20, 0, 0}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    let current = renderer.rayScene.punctualBounds.data.buffer
+    let afterBounds = cast([*] const Vector4, device.contents[current.id - 1].toSlice().buffer)[1]
+    Swag.require(beforeBounds.x > -3 and afterBounds.x < -21, "the world hierarchy kept the old light placement")
 
     var other = world
     world.remove(first)
@@ -280,9 +319,409 @@ using Core, Core.Math
     other.setTransform(first, Matrix4x4.createTranslation({9, 0, 0}))
     expect renderer.prepareTracedFrame(ref other, {}, {0, 1, 0})
     Swag.require(renderer.rayScene.instances[1].toWorld[0].w == 9)
+    let rays = ref renderer.rayScene
+    let moved = rays.probePlacementHash()
+    Swag.require(moved != placementHash)
+    var material = rays.materials[0]
+    material.baseColor.w *= 0.5
+    rays.replaceTracedMaterial(0, material)
+    let edited = rays.probePlacementHash()
+    Swag.require(edited != moved)
+    let beforeTexture = material.textures[0]
+    rays.retexture(0, cast(u32, TextureSlot.BaseColor), beforeTexture ^ 1)
+    let textured = rays.probePlacementHash()
+    Swag.require(textured != edited)
+    rays.retexture(0, cast(u32, TextureSlot.BaseColor), beforeTexture)
+    Swag.require(rays.probePlacementHash() == edited)
+    rays.revision += 1
+    let newGeometry = rays.probePlacementHash()
+    Swag.require(newGeometry != edited)
+    expect renderer.upload(ref scene, [settings])
+    Swag.require(renderer.rayScene.probePlacementHash() != newGeometry)
 }
 
-// Equal directional lights keep the raster grid's world-slot tie order in the traced light table.
+// Changing a transform inside identical bounds updates the traced instance without rebuilding
+// or uploading the top-level BVH. A later move outside the old bounds must update both.
+#test
+{
+    let scene = screenCube()
+    var device: RecordingDevice
+    device.featureSet.rayQuery = false
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let settings = RenderSettings{globalIllumination: {enabled: true}}
+    expect renderer.upload(ref scene, [settings])
+    var world: RenderWorld
+    world.extract(ref scene)
+    let moved = world.instanceOf(0)
+    for i in 12
+    {
+        discard world.add(0, Matrix4x4.createTranslation({2 + 2 * cast(f32, i), 0, 0}))
+    }
+
+    var camera: OrbitCamera
+    camera.target = {1000, 1000, 1000}
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {})
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    let rays = ref renderer.rayScene
+    let nodeBuffer = rays.tlasNodeArray.buffer
+    let instanceBuffer = rays.instanceArray.buffer
+    let root = rays.tlasNodes[0]
+    let before = device.bufferWrites.count
+    let revision = rays.instanceRevision
+    world.setTransform(moved, Matrix4x4.createScale({-1, 1, -1}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.instanceRevision != revision and Memory.bytesEqual(ref root, ref rays.tlasNodes[0]))
+    Swag.require(rays.tlasNodeArray.buffer.id == nodeBuffer.id)
+    var uploadedInstanceBytes = 0_u64
+    for write in device.bufferWrites[before until device.bufferWrites.count]
+    {
+        Swag.require(write.buffer != nodeBuffer.id)
+        if write.buffer == instanceBuffer.id
+        {
+            uploadedInstanceBytes += write.size
+            Swag.require(write.offset == rays.orderedLocations[0] * #sizeof(TracedInstance))
+        }
+    }
+
+    Swag.require(uploadedInstanceBytes == #sizeof(TracedInstance))
+    for index, leaf in rays.instanceOrder where index == 0
+    {
+        Swag.require(rays.ordered[leaf].toWorld[0].x == -1)
+    }
+
+    world.setTransform(moved, Matrix4x4.createTranslation({-30, 0, 0}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.tlasNodes[0].lo.x == -30.5)
+    let uploaded = device.contents[rays.tlasNodeArray.buffer.id - 1].toSlice()
+    let size = rays.tlasNodes.count * #sizeof(Gpu.BvhNode)
+    Swag.require(uploaded.count >= size and Memory.compare(uploaded.buffer, rays.tlasNodes.toSlice().buffer, size) == 0)
+}
+
+// An isolated move refits the existing order. A move whose cost would stretch the hierarchy
+// substantially uses the same full build as a fresh ray scene.
+#test
+{
+    let scene = screenCube()
+    var device: RecordingDevice
+    device.featureSet.rayQuery = false
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let settings = RenderSettings{globalIllumination: {enabled: true}}
+    expect renderer.upload(ref scene, [settings])
+    var world: RenderWorld
+    world.extract(ref scene)
+    let moved = world.instanceOf(0)
+    var placements: Array!{InstanceHandle}
+    placements.add(moved)
+    for i in 1 until 128
+    {
+        placements.add(world.add(0, Matrix4x4.createTranslation({cast(f32, i % 16) * 2, cast(f32, i / 16) * 2, 0})))
+    }
+
+    var camera: OrbitCamera
+    camera.target = {1000, 1000, 1000}
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {})
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    let rays = ref renderer.rayScene
+    let initialCost = rays.placementBuildCost
+    let order = rays.instanceOrder
+    let nodeBuffer = rays.tlasNodeArray.buffer
+    let instanceBuffer = rays.instanceArray.buffer
+    let beforeRefit = device.bufferWrites.count
+    Swag.require(initialCost > 0)
+
+    world.setTransform(moved, Matrix4x4.createTranslation({-1, 0, 0}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.placementBuildCost == initialCost and rays.tlasNodes[0].lo.x == -1.5)
+    Swag.require(Slice.equals(order.toSlice(), rays.instanceOrder.toSlice()))
+    requireHierarchyCoverage(rays.instanceBoxes.toSlice(), rays.tlasNodes.toSlice(), rays.instanceOrder.toSlice(), 0, 0)
+    Swag.require(rays.tlasNodeArray.buffer.id == nodeBuffer.id)
+    var refitBytes, instanceBytes: u64
+    for write in device.bufferWrites[beforeRefit until device.bufferWrites.count]
+    {
+        if write.buffer == nodeBuffer.id
+        {
+            refitBytes += write.size
+        }
+        else if write.buffer == instanceBuffer.id
+        {
+            instanceBytes += write.size
+        }
+    }
+
+    Swag.require(instanceBytes == #sizeof(TracedInstance))
+
+    let bytes = rays.tlasNodes.count * #sizeof(Gpu.BvhNode)
+    let refitted = device.contents[nodeBuffer.id - 1].toSlice()
+    Swag.require(refitBytes > 0 and refitBytes < bytes)
+    Swag.require(refitted.count >= bytes and Memory.compare(refitted.buffer, rays.tlasNodes.toSlice().buffer, bytes) == 0)
+
+    // Baked irradiance changes have their own upload, without copying the instances or hierarchy.
+    let beforeIrradiance = device.bufferWrites.count
+    Swag.require(world.updateBakedIrradiance(moved.slot, 3))
+    world.notePlacementChange()
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.orderedIrradiance[rays.orderedLocations[0]] == 3 and rays.irradianceArray.buffer.isValid())
+    for write in device.bufferWrites[beforeIrradiance until device.bufferWrites.count]
+    {
+        Swag.require(write.buffer != nodeBuffer.id and write.buffer != instanceBuffer.id)
+    }
+
+    // A transform with a retained binding refits the existing placement without uploading
+    // either the irradiance indices or the unchanged light table.
+    let beforeBakedMove = device.bufferWrites.count
+    world.setTransform(moved, Matrix4x4.createTranslation({-3, 0, 0}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.orderedIrradiance[rays.orderedLocations[0]] == 3)
+    for write in device.bufferWrites[beforeBakedMove until device.bufferWrites.count]
+    {
+        Swag.require(write.buffer != rays.irradianceArray.buffer.id and write.buffer != rays.lightArray.buffer.id)
+    }
+
+    // A binding edit may share a placement update with a different slot's journal entry.
+    // The full build must still see the binding even if that slot did not move.
+    Swag.require(world.updateBakedIrradiance(moved.slot, 5))
+    world.logChange(placements[1].slot)
+    world.notePlacementChange()
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.orderedIrradiance[rays.orderedLocations[0]] == 5)
+
+    // A dense edit to orientations keeps the order but repacks and copies the whole table.
+    let beforeDense = device.bufferWrites.count
+    for i in 16 until 40
+    {
+        let transform = Matrix4x4.createScale({-1, 1, -1}).multiplied(Matrix4x4.createTranslation({cast(f32, i % 16) * 2, cast(f32, i / 16) * 2, 0}))
+        world.setTransform(placements[i], transform)
+    }
+
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    let tableBytes = rays.ordered.count * #sizeof(TracedInstance)
+    var repackedBytes = 0_u64
+    for write in device.bufferWrites[beforeDense until device.bufferWrites.count]
+    {
+        Swag.require(write.buffer != nodeBuffer.id)
+        if write.buffer == instanceBuffer.id
+        {
+            repackedBytes += write.size
+        }
+    }
+
+    let repacked = device.contents[instanceBuffer.id - 1].toSlice()
+    Swag.require(repackedBytes == tableBytes and Memory.compare(repacked.buffer, rays.ordered.toSlice().buffer, tableBytes) == 0)
+
+    // Independent leaf paths meet at shared ancestors. Their bounds and cumulative cost must
+    // match a scan of all nodes even when both branches change at once.
+    world.setTransform(placements[1], Matrix4x4.createTranslation({-2, 0, 0}))
+    world.setTransform(placements[127], Matrix4x4.createTranslation({31, 14, 0}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.placementBuildCost == initialCost and Slice.equals(order.toSlice(), rays.instanceOrder.toSlice()))
+    requireHierarchyCoverage(rays.instanceBoxes.toSlice(), rays.tlasNodes.toSlice(), rays.instanceOrder.toSlice(), 0, 0)
+    var cost = 0.0_f64
+    for node in rays.tlasNodes
+    {
+        cost += cast(f64, Gpu.boxArea({min: node.lo, max: node.hi})) * Math.max(node.count, 1)
+    }
+
+    Swag.require(Math.abs(rays.placementCost - cost) < 1e-6)
+    world.setTransform(moved, Matrix4x4.createTranslation({-100000, 0, 0}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.placementBuildCost > initialCost and rays.tlasNodes[0].lo.x == -100000.5)
+    Swag.require(rays.orderedIrradiance[rays.orderedLocations[0]] == 5)
+    var nodes: Array!{Gpu.BvhNode}
+    var builtOrder: Array!{u32}
+    discard Gpu.buildBvh(rays.instanceBoxes.toSlice(), 0, ref nodes, ref builtOrder)
+    Swag.require(Slice.equals(builtOrder.toSlice(), rays.instanceOrder.toSlice()) and nodes.count == rays.tlasNodes.count)
+    let size = nodes.count * #sizeof(Gpu.BvhNode)
+    Swag.require(Memory.compare(nodes.toSlice().buffer, rays.tlasNodes.toSlice().buffer, size) == 0)
+}
+
+// Moving an opaque receiver preserves the mesh-emitter tables of other placements.
+// A large receiver move can change the sparsity of the emitters in the new scene bounds.
+#test
+{
+    var scene = screenCube()
+    let emittingMaterial = cast(u32, scene.materials.count)
+    scene.materials.add(Material{emissive: {1, 0.5, 0.25}})
+    var lamp = scene.meshes[0]
+    lamp.primitives[0].material = emittingMaterial
+    let lampMesh = cast(u32, scene.meshes.count)
+    scene.meshes.add(#move lamp)
+
+    var device: RecordingDevice
+    device.featureSet.rayQuery = false
+    let gpu: IDevice = ref device
+    let settings = RenderSettings{globalIllumination: {enabled: true}}
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    expect renderer.upload(ref scene, [settings])
+    var world: RenderWorld
+    world.extract(ref scene)
+    let moved = world.instanceOf(0)
+    let emitter = world.add(lampMesh, Matrix4x4.createTranslation({0, 0, 5}))
+    for i in 1 until 128
+    {
+        discard world.add(0, Matrix4x4.createTranslation({cast(f32, i % 16) * 2, cast(f32, i / 16) * 2, 0}))
+    }
+
+    let rays = ref renderer.rayScene
+    expect rays.preparePlacements(gpu, ref world)
+    let light = rays.lights[0]
+    let lightRevision = rays.lightRevision
+    let lightBuffer = rays.lightArray.buffer
+    let tableBuffer = rays.lightTableArray.buffer
+    Swag.require(rays.lightWeights.count == 12 and not rays.sparseEmitters)
+
+    let beforeMove = device.bufferWrites.count
+    world.setTransform(moved, Matrix4x4.createTranslation({-25000, 0, 0}))
+    expect rays.preparePlacements(gpu, ref world)
+    Swag.require(rays.sparseEmitters and rays.lightRevision == lightRevision)
+    Swag.require(Memory.bytesEqual(ref rays.lights[0], ref light))
+    for write in device.bufferWrites[beforeMove until device.bufferWrites.count]
+    {
+        Swag.require(write.buffer != lightBuffer.id and write.buffer != tableBuffer.id,
+                     "moving an opaque receiver uploaded the unchanged emitter table")
+    }
+
+    discard rays.probePlacementHash()
+    let blocks = rays.placementBlockHashes.count
+    let beforeLamp = device.bufferWrites.count
+    world.setTransform(emitter, Matrix4x4.createTranslation({0, 0, 6}))
+    expect rays.preparePlacements(gpu, ref world)
+    Swag.require(rays.lights[0].translation == light.translation + Vector3{0, 0, 1})
+    Swag.require(rays.lightRevision == lightRevision)
+    Swag.require(blocks != 0 and rays.placementBlockHashes.count == blocks,
+                 "moving one mesh light discarded the unchanged placement blocks")
+    var uploaded = false
+    for write in device.bufferWrites[beforeLamp until device.bufferWrites.count] where write.buffer == lightBuffer.id
+    {
+        uploaded = true
+    }
+
+    Swag.require(uploaded)
+
+    let scale = Matrix4x4.createScale({-2, 1, 1}).multiplied(Matrix4x4.createTranslation({0, 0, 6}))
+    world.setTransform(emitter, scale)
+    expect rays.preparePlacements(gpu, ref world)
+    Swag.require(rays.lightRevision == lightRevision + 1 and rays.lightKeys.count == 1)
+    let lights = rays.lights
+    let weights = rays.lightWeights
+    let proposals = rays.lightTable.entries
+    rays.preparedPlacement = 0
+    rays.place(ref world)
+    Swag.require(rays.lightRevision == lightRevision + 1)
+    Swag.require(lights.count == rays.lights.count and proposals.count == rays.lightTable.entries.count)
+    Swag.require(Memory.compare(lights.toSlice().buffer, rays.lights.toSlice().buffer, lights.count * #sizeof(EmissiveTriangle)) == 0)
+    Swag.require(Slice.equals(weights.toSlice(), rays.lightWeights.toSlice()))
+    Swag.require(Memory.compare(proposals.toSlice().buffer, rays.lightTable.entries.toSlice().buffer, proposals.count * #sizeof(AliasEntry)) == 0)
+}
+
+// Journal-driven placement produces the same dense records and bounds as a fresh build. A hole,
+// a slot reuse, a world copy and lost log history exercise the fallback to that full build.
+#test
+{
+    var scene = screenCube()
+    var second = scene.meshes[0]
+    var extra = second.primitives[0]
+    for ref position in extra.positions
+    {
+        position.z += 2
+    }
+
+    second.primitives.add(#move extra)
+    scene.meshes.add(#move second)
+    var device: RecordingDevice
+    device.featureSet.rayQuery = false
+    let gpu: IDevice = ref device
+    let settings = RenderSettings{globalIllumination: {enabled: true}}
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var reference = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    expect renderer.upload(ref scene, [settings])
+    expect reference.upload(ref scene, [settings])
+    var world: RenderWorld
+    world.extract(ref scene)
+    let first = world.instanceOf(0)
+    var placements: Array!{InstanceHandle}
+    for i in 1 until 128
+    {
+        placements.add(world.add(cast(u32, i % 2), Matrix4x4.createTranslation({cast(f32, i % 16) * 2, cast(f32, i / 16) * 2, 0})))
+    }
+
+    let removed = placements[9]
+    world.remove(removed)
+    let rays = ref renderer.rayScene
+    let fresh = ref reference.rayScene
+    rays.place(ref world)
+    let originalHash = rays.probePlacementHash()
+    Swag.require(rays.placementStarts[removed.slot] == rays.placementStarts[removed.slot + 1])
+
+    func requireSamePlacements(rays, fresh: *RayScene, world: *const RenderWorld)
+    {
+        rays.place(world)
+        fresh.preparedPlacement = 0
+        fresh.place(world)
+        Swag.require(rays.instances.count == fresh.instances.count and rays.instanceBoxes.count == fresh.instanceBoxes.count)
+        Swag.require(rays.probePlacementHash() == fresh.probePlacementHash())
+        let count = rays.instances.count
+        Swag.require(Memory.compare(rays.instances.toSlice().buffer, fresh.instances.toSlice().buffer, count * #sizeof(TracedInstance)) == 0)
+        Swag.require(Memory.compare(rays.instanceBoxes.toSlice().buffer, fresh.instanceBoxes.toSlice().buffer, count * #sizeof(Bounds)) == 0)
+        for instance, index in rays.instanceOrder
+        {
+            Swag.require(Memory.bytesEqual(ref rays.ordered[index], ref rays.instances[instance]))
+        }
+
+        requireHierarchyCoverage(rays.instanceBoxes.toSlice(), rays.tlasNodes.toSlice(), rays.instanceOrder.toSlice(), 0, 0)
+    }
+
+    world.setTransform(first, Matrix4x4.createTranslation({-1, 0, 0}))
+    world.setTransform(first, Matrix4x4.createTranslation({-2, 0, 0}))
+    world.setTransform(placements[0], Matrix4x4.createTranslation({2, -1, 0}))
+    requireSamePlacements(rays, fresh, ref world)
+
+    let movedHash = rays.probePlacementHash()
+    Swag.require(movedHash != originalHash)
+    let far = placements[111]
+    let farTransform = world.transforms[far.slot]
+    world.setTransform(far, Matrix4x4.createTranslation({25, 16, 0}))
+    rays.place(ref world)
+    world.setTransform(first, Matrix4x4.createIdentity())
+    rays.place(ref world)
+    requireSamePlacements(rays, fresh, ref world)
+    Swag.require(rays.probePlacementHash() != movedHash)
+
+    world.setTransform(far, farTransform)
+    world.setTransform(placements[0], Matrix4x4.createTranslation({2, 0, 0}))
+    requireSamePlacements(rays, fresh, ref world)
+    Swag.require(rays.probePlacementHash() == originalHash)
+
+    world.setTransform(first, Matrix4x4.createScale({0, 1, 1}))
+    requireSamePlacements(rays, fresh, ref world)
+    world.setTransform(first, Matrix4x4.createIdentity())
+    requireSamePlacements(rays, fresh, ref world)
+
+    let replacement = world.add(1, Matrix4x4.createTranslation({21, 0, 0}))
+    Swag.require(replacement.slot == removed.slot and replacement.generation != removed.generation)
+    requireSamePlacements(rays, fresh, ref world)
+
+    var copied = world
+    copied.setTransform(first, Matrix4x4.createTranslation({-3, 0, 0}))
+    requireSamePlacements(rays, fresh, ref copied)
+    requireSamePlacements(rays, fresh, ref world)
+
+    let edits = world.changeRing.count + 1
+    for i in edits
+    {
+        world.setTransform(first, Matrix4x4.createTranslation({-1 - cast(f32, i % 2), 0, 0}))
+    }
+
+    requireSamePlacements(rays, fresh, ref world)
+}
+
+// The raster grid and traced table select the same tinted sources across ties, solar replacement
+// and changes at the four-light cutoff.
 #test
 {
     var scene = screenCube()
@@ -295,9 +734,18 @@ using Core, Core.Math
     expect renderer.upload(ref scene, [settings])
     var world: RenderWorld
     world.extract(ref scene)
-    for index in 6
+    let powers: [6] f32 = [10, 6, 3, 7, 5, 5]
+    let colors: [3] Vector3 = [{1, 0, 0}, {0, 1, 0}, {0, 0, 1}]
+    var competing: LightHandle
+    for index in 16
     {
-        discard world.addLight(Light{kind: .Directional, intensity: 10}, Matrix4x4.createTranslation({cast(f32, index), 0, 0}))
+        let intensity = index < powers.count ? powers[index] : 1
+        let handle = world.addLight({kind: .Directional, intensity: intensity, color: colors[index % colors.count]},
+                                    Matrix4x4.createTranslation({cast(f32, index), 0, 0}))
+        if index == 5
+        {
+            competing = handle
+        }
     }
 
     var camera: OrbitCamera
@@ -305,11 +753,32 @@ using Core, Core.Math
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
     expect renderer.render(ref world, camera, target, {})
-    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
-    for index in LightGrid.MaxDirectionalLights
+    func checkSelection(renderer: *Renderer, gpu: IDevice, world: *const RenderWorld, sun: RenderLight, expected: [4] u32)
     {
-        Swag.require(renderer.rayScene.punctual[index].position.x == cast(f32, index))
+        var grid: LightGrid
+        grid.buildWithSun(world, gridView(), sun)
+        expect renderer.rayScene.prepareFrame(gpu, world, {}, unwrap renderer.frameEnvironment,
+                                              renderer.clampSampler, renderer.baker.brdfTable, {}, sun)
+        Swag.require(grid.directional.count == expected.count and renderer.rayScene.punctualCounts[1] == expected.count)
+        for slot, i in expected
+        {
+            let record = grid.lightIndex(slot)
+            Swag.require(grid.directional[i] == record)
+            let traced = renderer.rayScene.punctual[i]
+            Swag.require(traced.position.x == (sun.live and slot == 0 ? sun.position.x : cast(f32, slot)))
+            requireVector(traced.radiance, vector3Of(grid.gpuLights[record].intensity))
+            requireVector(traced.direction, vector3Of(grid.gpuLights[record].direction))
+        }
     }
+
+    checkSelection(ref renderer, gpu, ref world, {}, [0, 3, 1, 4])
+    var sun = RenderLight{live: true, kind: .Directional, position: {-1, 0, 0}, direction: {0, -1, 0}, radiance: {0, 0, 4}}
+    checkSelection(ref renderer, gpu, ref world, sun, [3, 1, 4, 5])
+    sun.radiance.z = 8
+    checkSelection(ref renderer, gpu, ref world, sun, [0, 3, 1, 4])
+
+    world.setLight(competing, {kind: .Directional, intensity: 9, color: {0, 0, 1}})
+    checkSelection(ref renderer, gpu, ref world, sun, [5, 0, 3, 1])
 }
 
 // The error a traced scene allows its proxies comes from the bounds of the scene for every view,
@@ -366,7 +835,7 @@ private impl RayScene
     primitive.indices.add([0, 1, 2])
 
     // The coordinate that the panel reads, and whether each wrapping gives white there.
-    let cases: [4] {u: f32, white: [3] bool} = [
+    let cases: [4] struct {u: f32, white: [3] bool} = [
         {2.1,  [false, true, false]},
         {-0.1, [true, false, false]},
         {1.1,  [false, true, true]},

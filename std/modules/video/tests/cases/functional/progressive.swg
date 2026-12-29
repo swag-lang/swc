@@ -13,7 +13,7 @@ struct LongFile
 
 impl LongFile
 {
-    mtd opDrop() { discard catch File.delete(.path); }
+    mtd opDrop() { discard catch File.delete(.path) }
 }
 
 // Repeats a fixture until the reader calls it long, then adds `tail`.
@@ -187,7 +187,7 @@ func secondOfTone()->Array!{u8}
     for frame in SampleRate
     {
         let level = cast(s16, Math.round(9000 * Math.sin(440 * Math.ConstF64.TwoPi * cast(f64, frame) / SampleRate)))
-        for 2
+        for _ in 2
         {
             result.addLittleEndian(level)
         }

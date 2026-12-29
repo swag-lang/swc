@@ -4,7 +4,7 @@ using Core, Pixel
 
 private func settle(host: *Testing.HeadlessHost, view: *Markdown.View)
 {
-    for 2_048 where view.isLoading()
+    for _ in 2_048 where view.isLoading()
     {
         host.fireTimers()
         host.pump()

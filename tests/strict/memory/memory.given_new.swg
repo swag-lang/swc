@@ -85,7 +85,7 @@ func addsNew()->u64
 func addsInALoop(leaf: *const Leaf)->u64
 {
     var pile: Pile
-    for 3
+    for _ in 3
     {
         pile.notes.add(newNote(leaf))
     }
@@ -115,7 +115,7 @@ func addsInEachTurn(leaf: *const Leaf)->u64
 {
     var pile: Pile
     let note = newNote(leaf)
-    for 3
+    for _ in 3
     {
         pile.notes.add(note)     // swc-expected-error {{strict_err_escaping_view}}
     }

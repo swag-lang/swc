@@ -78,7 +78,7 @@ func isBlaNal(nalType: u32)->bool => nalType >= NalBlaWLp and nalType <= NalBlaN
 func isReferenceNal(nalType: u32)->bool => nalType >= NalBlaWLp or (nalType & 1) != 0
 
 // Reads the common part of an independent slice that identifies its display picture.
-func readSlicePictureFields(reader: *BitReader, sps: *const Sps, pps: *const Pps, nalType: u32)->{ sliceType: u32, output: bool, pocLsb: u32 } fail
+func readSlicePictureFields(reader: *BitReader, sps: *const Sps, pps: *const Pps, nalType: u32)->struct { sliceType: u32, output: bool, pocLsb: u32 } fail
 {
     discard reader.read(pps.numExtraSliceHeaderBits)
     let kind = reader.ue()
@@ -537,7 +537,7 @@ impl SliceHeader
 
                 .entryPointOffsets.clear()
                 .entryPointOffsets.reserve(cast(u64, .numEntryPointOffsets))
-                for .numEntryPointOffsets
+                for _ in .numEntryPointOffsets
                 {
                     let offset = reader.read(offsetBits)
                     if offset == Swag.U32.Max
@@ -553,7 +553,7 @@ impl SliceHeader
         if pps.sliceHeaderExtension
         {
             let length = reader.ue()
-            for length
+            for _ in length
             {
                 discard reader.read(8)
             }

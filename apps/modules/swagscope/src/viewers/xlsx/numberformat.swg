@@ -40,7 +40,7 @@ func generalNumber(value: f64, precision = GeneralPrecision, scientific = false)
 
 func formatGeneral(stored: string)->FormattedCell
 {
-    let number = catch StrConv.toF64(stored) { return FormattedCell{String.from(stored)}; }
+    let number = catch StrConv.toF64(stored) { return FormattedCell{String.from(stored)} }
     if not Math.isFinite(number)
     {
         return FormattedCell{String.from(stored)}
@@ -89,7 +89,7 @@ private func matchCondition(option: string, value: f64)->ConditionMatch
         length = 2
     }
 
-    let threshold = catch StrConv.toF64(option[length to]) { return .Invalid; }
+    let threshold = catch StrConv.toF64(option[length to]) { return .Invalid }
     if not Math.isFinite(threshold)
     {
         return .Invalid
@@ -473,7 +473,7 @@ impl NumberFormat
         func dateText(items: [..] const FormatToken, number: f64, date1904: bool, locale: string)->FormattedCell
         {
             var result:    #returntype = {omitted: true}
-            let date = catch excelDate(number, date1904) { return result; }
+            let date = catch excelDate(number, date1904) { return result }
             var localized: Globalization.DateTimeFormatInfo
             if locale.count
             {
@@ -545,7 +545,7 @@ impl NumberFormat
             if fractionDigits
             {
                 var power = 1.0_f64
-                for fractionDigits
+                for _ in fractionDigits
                 {
                     power *= 10
                 }
@@ -558,7 +558,7 @@ impl NumberFormat
                 minute = whole / 60 % 60
                 second = whole % 60
                 let digits = Format.toString("%", fraction)
-                for fractionDigits - digits.count
+                for _ in fractionDigits - digits.count
                 {
                     fractionText += '0'
                 }
@@ -755,7 +755,7 @@ impl NumberFormat
                     }
 
                 case '/', '-', ':', ' ', ',', '.':
-                    for count
+                    for _ in count
                     {
                         result.text += token.value
                     }
@@ -820,7 +820,7 @@ impl NumberFormat
         }
 
         result.omitted = true
-        let number = catch StrConv.toF64(stored) { return result; }
+        let number = catch StrConv.toF64(stored) { return result }
         if not Math.isFinite(number) or .code.isEmpty()
         {
             return result
@@ -856,7 +856,7 @@ impl NumberFormat
                 return formatGeneral(stored)
             }
 
-            let value = catch excelDate(number, date1904) { return result; }
+            let value = catch excelDate(number, date1904) { return result }
             if not value.isValid()
             {
                 return result
@@ -1072,7 +1072,7 @@ impl NumberFormat
         }
 
         var scale = 1.0_f64
-        for decimals
+        for _ in decimals
         {
             scale *= 10
         }
@@ -1118,7 +1118,7 @@ impl NumberFormat
             if whole < integerZeros
             {
                 var padded: String
-                for integerZeros - whole
+                for _ in integerZeros - whole
                 {
                     padded += '0'_u8
                 }
@@ -1272,7 +1272,7 @@ private func scientificFormat(items: [..] const FormatToken, marker: u64, number
         // Obtain the decimal exponent even for subnormals, without scaling the input by a power of ten.
         let precise = generalNumber(magnitude, 17, scientific: true)
         let split   = Utf8.indexOf(precise.toString(), 'E'_rune)
-        let power   = catch StrConv.toS64(precise.toString()[split + 1 to]) { return failed; }
+        let power   = catch StrConv.toS64(precise.toString()[split + 1 to]) { return failed }
         shift = (power % step + step) % step
     }
 
@@ -1289,7 +1289,7 @@ private func scientificFormat(items: [..] const FormatToken, marker: u64, number
             return failed
         }
 
-        power = catch StrConv.toS64(precise.toString()[exponent + 1 to]) { return failed; }
+        power = catch StrConv.toS64(precise.toString()[exponent + 1 to]) { return failed }
         digits.clear()
         for byte in precise.toString()[until exponent] where byte != '.'_u8
         {
@@ -1349,7 +1349,7 @@ private func scientificFormat(items: [..] const FormatToken, marker: u64, number
     let powerText = Format.toString("%", Math.abs(normalizedPower))
     if powerText.count < places
     {
-        for places - powerText.count
+        for _ in places - powerText.count
         {
             text += '0'
         }
@@ -1360,14 +1360,14 @@ private func scientificFormat(items: [..] const FormatToken, marker: u64, number
 }
 
 // Continued fractions give the closest approximation without scanning every denominator.
-private func nearestFraction(value: f64, limit: u64)->{numerator: u64, denominator: u64}
+private func nearestFraction(value: f64, limit: u64)->struct {numerator: u64, denominator: u64}
 {
     var p0        = 0_u64
     var q0        = 1_u64
     var p1        = 1_u64
     var q1        = 0_u64
     var remainder = value
-    while true
+    for
     {
         let digit = Math.floor(remainder)
         if q1 and digit > cast(f64, (limit - q0) / q1)

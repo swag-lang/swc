@@ -75,7 +75,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
 
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    for frames
+    for _ in frames
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -221,7 +221,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
 
     // Jobs past the capacity of a frame are counted, not recorded.
     profiler.setEnabled(true)
-    for FrameProfiler.MaxJobs + 3
+    for _ in FrameProfiler.MaxJobs + 3
     {
         profiler.endJob(profiler.beginJob("many"))
     }
@@ -420,7 +420,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
 
     var trace:  FrameTrace
     var events: u64 = 6     // Names of the two processes and of the four tracks.
-    for 2
+    for _ in 2
     {
         profiler.endJob(profiler.beginJob("odd \"name\"\\\n"))
         runFrame(gpu, ref graph, ref profiler, display, 0)
@@ -527,7 +527,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     for frame in 5
     {
         // The frame records most of the jobs a frame keeps, then the next frame begins to prepare.
-        for FrameProfiler.MaxJobs - 2
+        for _ in FrameProfiler.MaxJobs - 2
         {
             profiler.endJob(profiler.beginJob("record"))
         }

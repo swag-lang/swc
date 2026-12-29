@@ -1,16 +1,184 @@
 #global #[Swag.StrictSafety, Swag.NeverLocks]
 
-// What only a device of the machine computes, for the functions that [[Swag.Shader]] marks and those that they call.
+// What only a device of the machine computes, for the functions with a shader stage attribute and those that they call.
 //
 // The compiler implements these functions. They have no meaning on a processor, where a call to one of them stops the
 // program.
-#global namespace Swag.Gpu
+#global namespace Swag.Shader
+
+// The stage that starts a shader function.
+public alias Stage = Swag.ShaderStage
+
+// Compiled SPIR-V and the information the device needs to run it.
+public alias Code = Swag.ShaderCode
+
+// Returns the compiled code of a named shader, including a specialization of a generic entry.
+#[Swag.Macro]
+public func of(entry: #code)->*const Code
+{
+    return Swag.shaderOf(entry)
+}
+
+// Returns the compiled code of a named shader after checking the exact push constant type.
+#[Swag.Macro]
+public func of!{Push}(entry: #code)->*const Code
+{
+    return Swag.shaderOf(entry, Push)
+}
+
+// Also verifies the stage before a typed binding records the command.
+#[Swag.Macro]
+public func of!{Push, Wanted: Stage}(entry: #code)->*const Code
+{
+    return Swag.shaderOf(entry, Push, Wanted)
+}
+
+// A vertex and fragment stage checked together at compile time.
+public struct LinkedStages
+{
+    #[Swag.View]
+    public readonly vertex, fragment: *const Code
+}
+
+// Checks that every user input of the fragment has a compatible vertex output
+// at its location. Field names may differ, and unused outputs are allowed.
+#[Swag.Macro]
+public func link(vertex, fragment: #code)->*const LinkedStages
+{
+    return Swag.__shaderLink(vertex, fragment)
+}
+
+// Also checks the fragment push type and any push type the vertex declares.
+#[Swag.Macro]
+public func link!{Push}(vertex, fragment: #code)->*const LinkedStages
+{
+    return Swag.__shaderLink(vertex, fragment, Push)
+}
+
+// Runs a compute shader in workgroups of `x` by `y` by `z` invocations. Each shader stage compiles to SPIR-V.
+//
+// Its parameters are structures, each one there or not: what the previous stage gives, which [[Swag.Shader.StageInput]] or a
+// field attribute tells, and its push constants. What it returns goes to the next stage.
+//
+// A task or a mesh stage returns nothing. It writes behind its parameters that are pointers instead:
+//
+// - `*T` is what a task stage gives to the mesh stage, which gets it as a `*const T`. Both can leave it out.
+// - `*[N] T` is the vertices of a mesh stage when a field of `T` is a position, at most `N` of them.
+// - `*[N] #simd [3] u32` is the triangles, each one the places of its three vertices.
+// - `*[N] T` of another structure is what each triangle has of its own.
+//
+// [[Swag.Shader.setMeshOutputs]] and [[Swag.Shader.emitMeshTasks]] tell how many there are.
+//
+// It can have generic parameters that are constants: [[Swag.shaderOf]] then names it with its arguments, and each list
+// of them makes a module. A `tls` variable is one of each invocation, and starts with its initial value.
+//
+// It can use the functions of [[Swag.Shader]], and any function of the program whose code has a meaning there: no
+// allocation, no error, no recursion. A processor cannot call it.
+// ```swag
+// #[Swag.Shader.Compute(64)]
+// func double(push: DoublePush)
+// {
+//     let index  = Swag.Shader.globalInvocationId().x
+//     let values = Swag.Shader.buffer!{f32}(0, 0, push.values)
+//     values[index] *= 2
+// }
+// ```
+#[Swag.AttrUsage(Swag.AttributeUsage.Function)]
+attr Compute(x: u32 = 1, y: u32 = 1, z: u32 = 1)
+
+// Runs once per vertex and returns the fields passed to the fragment stage.
+#[Swag.AttrUsage(Swag.AttributeUsage.Function)]
+attr Vertex()
+
+// Runs for each covered fragment and returns its colors.
+#[Swag.AttrUsage(Swag.AttributeUsage.Function)]
+attr Fragment()
+
+// Starts mesh workgroups from a workgroup of `x` by `y` by `z` invocations.
+#[Swag.AttrUsage(Swag.AttributeUsage.Function)]
+attr Task(x: u32 = 1, y: u32 = 1, z: u32 = 1)
+
+// Produces vertices and triangles from a workgroup of `x` by `y` by `z` invocations.
+#[Swag.AttrUsage(Swag.AttributeUsage.Function)]
+attr Mesh(x: u32 = 1, y: u32 = 1, z: u32 = 1)
+
+// Interpolates a field between vertices in perspective. This is the default for floats.
+//
+// `location` is the number that the fields of the two stages share. Without one, a field takes the one after the field
+// before it, from zero on. The roles that the device knows, such as `Position`, have none.
+// ```swag
+// struct PointVaryings
+// {
+//     #[Swag.Shader.Position]
+//     position: #simd [4] f32
+//     local:    #simd [2] f32
+// }
+// ```
+#[Swag.AttrUsage(Swag.AttributeUsage.StructVariable)]
+attr Smooth(location: u32 = Swag.U32.Max)
+
+// Interpolates the field on the screen, without perspective.
+#[Swag.AttrUsage(Swag.AttributeUsage.StructVariable)]
+attr Linear(location: u32 = Swag.U32.Max)
+
+// As `Smooth`, at each sample of a pixel instead of once for all.
+#[Swag.AttrUsage(Swag.AttributeUsage.StructVariable)]
+attr Sample(location: u32 = Swag.U32.Max)
+
+// Uses the value of the first vertex everywhere. Integers are always flat.
+#[Swag.AttrUsage(Swag.AttributeUsage.StructVariable)]
+attr Flat(location: u32 = Swag.U32.Max)
+
+// Is the one that a mesh stage gives to the whole triangle.
+#[Swag.AttrUsage(Swag.AttributeUsage.StructVariable)]
+attr PerPrimitive(location: u32 = Swag.U32.Max)
+
+// Place of a vertex in clip space, which each vertex stage gives.
+#[Swag.AttrUsage(Swag.AttributeUsage.StructVariable)]
+attr Position()
+
+// Marks a position that must have the same bits when computed alike by different shaders.
+#[Swag.AttrUsage(Swag.AttributeUsage.StructVariable)]
+attr StrictPosition()
+
+// Depth of a fragment, instead of the one of the triangle.
+#[Swag.AttrUsage(Swag.AttributeUsage.StructVariable)]
+attr Depth()
+
+// Number of a triangle that a mesh stage gives, which [[Swag.Shader.primitiveIndex]] reads.
+#[Swag.AttrUsage(Swag.AttributeUsage.StructVariable)]
+attr PrimitiveIndex()
+
+// Tells that a parameter of a shader is what the previous stage gives, when no field of it has a
+// field attribute. For a vertex, it is what the buffers of vertices hold.
+#[Swag.AttrUsage(Swag.AttributeUsage.FunctionParameter)]
+attr StageInput()
+
+// Tells that a parameter of a shader holds what the program chooses when it makes a pipeline, rather than when
+// it draws.
+//
+// The device compiles the shader for these values, so a choice between them costs nothing. Each 32 bits of the
+// structure are a specialization constant of the module, whose id is their place: 0 for the first ones, then 1. One
+// that the program does not give is zero.
+#[Swag.AttrUsage(Swag.AttributeUsage.FunctionParameter)]
+attr Specialize()
+
+// Makes the depth test before a fragment shader runs, even when it discards or writes to a memory.
+#[Swag.AttrUsage(Swag.AttributeUsage.Function)]
+attr EarlyDepthTest()
+
+// Requests round-to-nearest-even, subnormal preservation and preservation of signed zeros,
+// infinities and NaNs for 32-bit floating-point operations throughout a shader entry point.
+// This also applies [[Swag.StrictFloat]] to the entry point. The device needs all three
+// float controls. This does not impose an accuracy guarantee on transcendental functions.
+#[Swag.AttrUsage(Swag.AttributeUsage.Function)]
+attr StrictFloat32()
 
 // Returns the address of the first element of a buffer that a table of descriptors holds.
 //
 // `set` and `binding` name the table, and are constants. `index` is the place of the buffer in it.
 // ```swag
-// let lights = Gpu.buffer!{Light}(0, 2, push.lights)
+// let lights = Shader.buffer!{Light}(0, 2, push.lights)
 // let first  = lights[0]
 // ```
 func buffer!{T}(set, binding, index: u32)->[*] T
@@ -22,7 +190,7 @@ func readBuffer!{T}(set, binding, index: u32)->[*] const T
 
 // Does the same for a buffer that several invocations read and write at the same time: each one sees what the others wrote.
 //
-// It tells nothing about the order in which they see it: see [[Swag.Gpu.memoryBarrier]]. A device goes further to find such
+// It tells nothing about the order in which they see it: see [[Swag.Shader.memoryBarrier]]. A device goes further to find such
 // memory, and has nothing to gain from it when an invocation reads only what it wrote.
 func coherentBuffer!{T}(set, binding, index: u32)->[*] T
 
@@ -74,6 +242,12 @@ struct Image2D
     private unused: u32
 }
 
+// A storage view of equal-sized layers. The third coordinate is relative to the first layer in the view.
+struct Image2DArray
+{
+    private unused: u32
+}
+
 // Image of three dimensions that a shader reads and writes texel by texel, which only an address names.
 struct Image3D
 {
@@ -92,6 +266,85 @@ enum ImageFormat: u32
     R16F
 }
 
+// Names the kind of descriptor used by a shader stage.
+enum ResourceKind: u8
+{
+    Buffer
+    ReadBuffer
+    CoherentBuffer
+    Texture
+    Sampler
+    Image
+}
+
+// Describes all operations that may reach a descriptor. An atomic update also sets Read and Write.
+#[Swag.EnumFlags]
+enum Access: u8
+{
+    Read   = 1
+    Write  = 2
+    Atomic = 4
+}
+
+// The numeric family of a varying that connects graphics shader stages.
+enum VaryingKind: u8
+{
+    Float
+    Integer
+}
+
+// How a fragment stage obtains a value from a graphics primitive.
+enum Interpolation: u8
+{
+    Smooth          // Perspective-correct interpolation.
+    Linear          // Interpolation in screen coordinates.
+    Sample          // Evaluation at each covered sample.
+    Flat            // Value of the provoking vertex.
+    PerPrimitive    // Value supplied for the whole primitive.
+}
+
+// Declares the shape of one user varying at a shader interface location.
+struct Varying
+{
+    public
+    {
+        location:      u32             // First location the value occupies.
+        arrayLength:   u32             // Element count for an array, zero for a scalar or vector.
+        width:         u8              // Bit width of a component.
+        lanes:         u8              // Number of components in one element, one for a scalar.
+        kind:          VaryingKind     // Numeric family of one component.
+        interpolation: Interpolation   // How a fragment receives the value.
+    }
+}
+
+// The storage view expected by an image access. Unknown imposes no dimension check.
+enum ImageDimension: u8
+{
+    Unknown
+    Image2D
+    Image2DArray
+    Image3D
+}
+
+// Describes a table access after shader specialization and inlining.
+//
+// Only use the list for scheduling when [[Swag.ShaderCode.hasResourceInfo]] is true. Read a u32 at
+// descriptorOffset in the actual push constants to find the descriptor. Two fields may resolve to the same storage.
+struct Resource
+{
+    public
+    {
+        set:              u32              // Descriptor set
+        binding:          u32              // Binding of the table
+        descriptorOffset: u32              // Byte offset of the descriptor index, or Swag.U32.Max for an indirect index
+        stride:           u32              // Bytes per buffer element, or zero for other resources
+        format:           ImageFormat      // Storage texel format, only meaningful for Image
+        kind:             ResourceKind     // Kind of the table
+        access:           Access           // Union of the possible operations
+        dimension:        ImageDimension   // Expected storage image view, Unknown for other resources
+    }
+}
+
 // Returns a texture that a table of descriptors holds.
 //
 // `set` and `binding` name the table, and are constants. `index` is the place of the texture in it.
@@ -102,17 +355,20 @@ func texture2DInteger(set, binding, index: u32)->*const Texture2DInteger
 func texture3D(set, binding, index: u32)->*const Texture3D
 func textureCube(set, binding, index: u32)->*const TextureCube
 
-// Returns a sampler that a table of descriptors holds, as [[Swag.Gpu.texture2D]] does for a texture.
+// Returns a sampler that a table of descriptors holds, as [[Swag.Shader.texture2D]] does for a texture.
 func sampler(set, binding, index: u32)->*const Sampler
 
 // Returns an image that a table of descriptors holds. `format` is a constant, which must be the one of the image.
 func image2D(set, binding, index: u32, format: ImageFormat)->*Image2D
+
+// Returns a storage image array. The layer coordinate starts at zero in the selected view.
+func image2DArray(set, binding, index: u32, format: ImageFormat)->*Image2DArray
 func image3D(set, binding, index: u32, format: ImageFormat)->*Image3D
 
 // Reads a texture between its texels, at the coordinates `at` that go from zero to one.
 //
 // The mip level is the one whose texels have the size of a pixel, from the way the coordinates change between neighbor
-// pixels. Only a fragment has some: see [[Swag.Gpu.dFdx]]. `bias` is added to it, so a negative one reads smaller texels.
+// pixels. Only a fragment has some: see [[Swag.Shader.dFdx]]. `bias` is added to it, so a negative one reads smaller texels.
 func sample(texture: *const Texture2D, sampler: *const Sampler, at: #simd [2] f32, bias: f32 = 0)->#simd [4] f32
 func sample(texture: *const Texture2DArray, sampler: *const Sampler, at: #simd [3] f32, bias: f32 = 0)->#simd [4] f32
 func sample(texture: *const Texture3D, sampler: *const Sampler, at: #simd [3] f32, bias: f32 = 0)->#simd [4] f32
@@ -120,14 +376,14 @@ func sample(texture: *const TextureCube, sampler: *const Sampler, at: #simd [3] 
 
 // Reads a texture between its texels, at the coordinates `at` that go from zero to one, in the mip level `level`.
 // ```swag
-// let color = Gpu.sampleLevel(Gpu.texture2D(0, 0, push.color), Gpu.sampler(0, 1, push.linear), uv, 0)
+// let color = Shader.sampleLevel(Shader.texture2D(0, 0, push.color), Shader.sampler(0, 1, push.linear), uv, 0)
 // ```
 func sampleLevel(texture: *const Texture2D, sampler: *const Sampler, at: #simd [2] f32, level: f32)->#simd [4] f32
 func sampleLevel(texture: *const Texture2DArray, sampler: *const Sampler, at: #simd [3] f32, level: f32)->#simd [4] f32
 func sampleLevel(texture: *const Texture3D, sampler: *const Sampler, at: #simd [3] f32, level: f32)->#simd [4] f32
 func sampleLevel(texture: *const TextureCube, sampler: *const Sampler, at: #simd [3] f32, level: f32)->#simd [4] f32
 
-// Reads a texture between its texels, as [[Swag.Gpu.sample]] would where the coordinates change by `dx` in a row of pixels
+// Reads a texture between its texels, as [[Swag.Shader.sample]] would where the coordinates change by `dx` in a row of pixels
 // and by `dy` in a column.
 func sampleGradient(texture: *const Texture2D, sampler: *const Sampler, at, dx, dy: #simd [2] f32)->#simd [4] f32
 func sampleGradient(texture: *const Texture2DArray, sampler: *const Sampler, at: #simd [3] f32, dx, dy: #simd [2] f32)->#simd [4] f32
@@ -168,6 +424,8 @@ func extent(texture: *const Texture2DArray, level: s32 = 0)->#simd [3] s32
 // Returns the number of texels in each direction of what has no mip levels.
 func extent(texture: *const Texture2DMultisampled)->#simd [2] s32
 func extent(image: *const Image2D)->#simd [2] s32
+// Returns the width, height and layer count of the selected view.
+func extent(image: *const Image2DArray)->#simd [3] s32
 func extent(image: *const Image3D)->#simd [3] s32
 
 // Returns the number of mip levels of a texture.
@@ -181,15 +439,17 @@ func sampleCount(texture: *const Texture2DMultisampled)->u32
 
 // Reads the texel of an image at `at`. A channel that the format does not have is 0, or 1 for the last one.
 func load(image: *const Image2D, at: #simd [2] s32)->#simd [4] f32
+func load(image: *const Image2DArray, at: #simd [3] s32)->#simd [4] f32
 func load(image: *const Image3D, at: #simd [3] s32)->#simd [4] f32
 
 // Writes the texel of an image at `at`. A write out of the image does nothing.
 func store(image: *Image2D, at: #simd [2] s32, value: #simd [4] f32)
+func store(image: *Image2DArray, at: #simd [3] s32, value: #simd [4] f32)
 func store(image: *Image3D, at: #simd [3] s32, value: #simd [4] f32)
 
 // Adds to a number that other invocations change too, and returns what it was.
 //
-// This function and the next ones tell nothing about the rest of the memory: see [[Swag.Gpu.memoryBarrier]]. A number of 64
+// This function and the next ones tell nothing about the rest of the memory: see [[Swag.Shader.memoryBarrier]]. A number of 64
 // bits must be one in the structure of its buffer, and needs a device with `shaderBufferInt64Atomics`.
 #[Swag.Discardable]
 {
@@ -319,13 +579,13 @@ func dFdx(value: #simd [2] f32)->#simd [2] f32
 func dFdx(value: #simd [3] f32)->#simd [3] f32
 func dFdx(value: #simd [4] f32)->#simd [4] f32
 
-// Returns how much a value changes between two neighbor pixels of a column, as [[Swag.Gpu.dFdx]] does for a row.
+// Returns how much a value changes between two neighbor pixels of a column, as [[Swag.Shader.dFdx]] does for a row.
 func dFdy(value: f32)->f32
 func dFdy(value: #simd [2] f32)->#simd [2] f32
 func dFdy(value: #simd [3] f32)->#simd [3] f32
 func dFdy(value: #simd [4] f32)->#simd [4] f32
 
-// Returns the size of [[Swag.Gpu.dFdx]] plus the one of [[Swag.Gpu.dFdy]].
+// Returns the size of [[Swag.Shader.dFdx]] plus the one of [[Swag.Shader.dFdy]].
 func fwidth(value: f32)->f32
 func fwidth(value: #simd [2] f32)->#simd [2] f32
 func fwidth(value: #simd [3] f32)->#simd [3] f32
@@ -358,28 +618,28 @@ func workgroupBarrier()
 #[Swag.EnumFlags]
 enum MemoryKind: u32
 {
-    Buffer        // What [[Swag.Gpu.buffer]] gives
+    Buffer        // What [[Swag.Shader.buffer]] gives
     Workgroup     // The variables `groupshared`
-    Image         // What [[Swag.Gpu.image2D]] gives
+    Image         // What [[Swag.Shader.image2D]] gives
 }
 
 // Makes what the invocation wrote before seen by the others before what it writes next, in the memories `kinds`, which
 // is a constant.
 //
-// It does not wait for another invocation, as [[Swag.Gpu.workgroupBarrier]] does.
+// It does not wait for another invocation, as [[Swag.Shader.workgroupBarrier]] does.
 func memoryBarrier(kinds: MemoryKind)
 
 // Walk of a ray through a scene, which only a variable of a shader can hold. A copy of one has no meaning.
 //
 // ```swag
-// var query: Gpu.RayQuery
-// Gpu.startRay(ref query, scene, .FirstHit, 0xFF, origin, 0, direction, reach)
-// while Gpu.nextCandidate(ref query)
+// var query: Shader.RayQuery
+// Shader.startRay(ref query, scene, .FirstHit, 0xFF, origin, 0, direction, reach)
+// while Shader.nextCandidate(ref query)
 // {
-//     Gpu.acceptCandidate(ref query)
+//     Shader.acceptCandidate(ref query)
 // }
 //
-// let isBlocked = Gpu.hitKind(ref query, .Committed) != .None
+// let isBlocked = Shader.hitKind(ref query, .Committed) != .None
 // ```
 struct RayQuery
 {
@@ -403,7 +663,7 @@ enum RayFlags: u32
 // Names one of the two hits that a ray query holds.
 enum RayHit: u32
 {
-    Candidate     // The one that [[Swag.Gpu.nextCandidate]] has found
+    Candidate     // The one that [[Swag.Shader.nextCandidate]] has found
     Committed     // The nearest one that was accepted
 }
 
@@ -423,7 +683,7 @@ func startRay(query: *RayQuery, scene: u64, flags: RayFlags, mask: u32, origin: 
 
 // Goes on to the next candidate, and returns false once there is none left.
 //
-// A loop that ends before that calls [[Swag.Gpu.stopRay]].
+// A loop that ends before that calls [[Swag.Shader.stopRay]].
 func nextCandidate(query: *RayQuery)->bool
 
 // Accepts a triangle: what is farther is no longer met.
@@ -437,7 +697,7 @@ func stopRay(query: *RayQuery)
 
 // Returns what one of the two hits is. `hit` is a constant, here and in the next functions.
 //
-// They read a committed hit only once [[Swag.Gpu.nextCandidate]] has returned false, and when there is one.
+// They read a committed hit only once [[Swag.Shader.nextCandidate]] has returned false, and when there is one.
 func hitKind(query: *const RayQuery, hit: RayHit)->RayHitKind
 
 // Returns the distance of a triangle along the ray.

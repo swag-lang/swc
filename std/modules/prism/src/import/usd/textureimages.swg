@@ -207,7 +207,10 @@ private impl TextureImages
         }
 
         let file = Path.combine(Path.directoryName(document), path)
-        let info = catch File.info(file) { return; }
+        let info = catch File.info(file)
+        {
+            return
+        }
         if not info.size or info.isDirectory()
         {
             return
@@ -262,12 +265,18 @@ private impl TextureImages
         {
             if .builder.source is IReadAhead as reader
             {
-                catch reader.useAhead(decoded.size) { return; }
+                catch reader.useAhead(decoded.size)
+                {
+                    return
+                }
             }
         }
         else
         {
-            bytes        = catch .builder.source.read(path) { return; }
+            bytes        = catch .builder.source.read(path)
+            {
+                return
+            }
             decoded.size = bytes.count
         }
 

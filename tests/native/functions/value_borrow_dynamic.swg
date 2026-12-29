@@ -3,7 +3,7 @@
 
 // Dynamic counterparts of ziglang/zig#5973 and the previous static borrow regressions.
 struct Thing { value, padding1, padding2: u64 }
-struct State { thing: Thing; other: Thing }
+struct State { thing: Thing, other: Thing }
 
 func mustReject(action: func||())
 {
@@ -62,7 +62,7 @@ func restoreAfterWrite(thing: Thing, destination: *Thing)->u64
     Swag.require(thing.value == 23)
 }
 
-struct SelfReferential { value, padding: u64; target: maybe *SelfReferential }
+struct SelfReferential { value, padding: u64, target: maybe *SelfReferential }
 #[Swag.NoInline]
 func mutateSelf(value: SelfReferential)->u64
 {
@@ -205,7 +205,7 @@ func nestedCatch(value: Thing, destination: *Thing)->u64
 // Repeated nonlocal exits must leave neither stale stack records nor a held registry lock.
 #test
 {
-    for 32
+    for _ in 32
     {
         var value: Thing = Thing{value: 79}
         mustReject(func|ref value|() { discard restoreAfterWrite(value, ref value) })

@@ -5,8 +5,8 @@ attr FieldMeta(fieldAlias: string, rank: s32 = 0)
 attr FuncMeta(label: string, arity: s32 = 0)
 attr EnumMeta(label: string)
 
-#[TypeMeta("probe", 3)]
-#[Swag.ExportType(.Methods)]
+#[TypeMeta("probe", 3),
+  Swag.ExportType(.Methods)]
 struct ReflectionProbe
 {
     #[FieldMeta("primary", 7)]
@@ -79,8 +79,8 @@ enum ProbeArrayState: [3] const u32
     Busy = [4, 5, 6]
 }
 
-#[Swag.EnumFlags]
-#[EnumMeta("flags")]
+#[Swag.EnumFlags,
+  EnumMeta("flags")]
 enum ProbeFlags: u32
 {
     Read  = 1

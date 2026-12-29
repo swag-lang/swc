@@ -199,7 +199,7 @@ impl DeclReader
     mtd const hiddenUntil(root: NodeId, token: TokenId)->TokenId
     {
         var node = root
-        while true
+        for
         {
             switch .tree.kindOf(node)
             {
@@ -607,7 +607,7 @@ impl DeclReader
     private mtd const elementOf(type: NodeId, place: DeclId)->DeclId
     {
         var node = type
-        while true
+        for
         {
             switch .tree.kindOf(node)
             {

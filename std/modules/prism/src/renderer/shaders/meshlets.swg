@@ -75,7 +75,7 @@ impl MeshletPush
 {
     mtd const isCut()->bool         => .cut.x != 0
     mtd const cutWord(at: u32)->u32 => bufferAt!{u32}(.clusters.x)[at]
-    mtd const drawOf(instance: u32)->*const DrawConstants => ref bufferAt!{DrawConstants}(.forward.drawTable)[instance]
+    mtd const drawOf(instance: u32)->*const DrawConstants => drawRecordAt(.forward.drawTable, instance)
 
     // Returns the clusters that the run draws.
     mtd const length()->u32 => .isCut() ? Swag.min(.cutWord(.clusters.w), .clusters.z) : .clusters.z
@@ -225,9 +225,9 @@ impl MeshletPush
             }
         }
 
-        // The pixels are in the view, so every texel is in its level.
         let view    = cast(S32x2, cast(U32x2, [.occlusion.w & 0xFFFF, .occlusion.w >> 16]))
-        let pyramid = DepthPyramid{texture: .occlusion.x, levels: cast(s32, .occlusion.z), view: view, size: view}
+        let size    = cast(S32x2, cast(U32x2, [.occlusion.y & 0xFFFF, .occlusion.y >> 16]))
+        let pyramid = DepthPyramid{texture: .occlusion.x, levels: cast(s32, .occlusion.z), view: view, size: size}
         return pyramid.hides(ref box)
     }
 
@@ -297,13 +297,13 @@ impl MeshletPush
 //
 // The others would draw none: their triangles are culled as back faces, or fail the equality test against a depth at least as near as the
 // one of the pyramid. The meshlets are in the order of their clusters, so that a frame draws its triangles in the same order every time.
-#[Swag.Shader(.Task), Swag.Workgroup(TaskClusters)]
+#[Swag.Shader.Task(TaskClusters)]
 func launchMeshlets!{Options: u64}(given: MeshletPush, payload: *MeshletTasks)
 {
     let push     = ref given
     let options  = SurfaceOptions{Options}
-    let lane     = Swag.Gpu.localInvocationIndex()
-    let position = Swag.Gpu.workgroupId().x * TaskClusters + lane
+    let lane     = Swag.Shader.localInvocationIndex()
+    let position = Swag.Shader.workgroupId().x * TaskClusters + lane
 
     // A bucket of the GPU cut has its count where the table of the frame has the entry of the counters.
     let isCounted = not push.isCut() and push.clusters.w != 0
@@ -314,7 +314,7 @@ func launchMeshlets!{Options: u64}(given: MeshletPush, payload: *MeshletTasks)
             TaskCounts[lane] = 0
         }
 
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
     }
 
     // A virtual page has a list of the clusters of its bucket.
@@ -345,15 +345,15 @@ func launchMeshlets!{Options: u64}(given: MeshletPush, payload: *MeshletTasks)
 
         if isCounted
         {
-            discard Swag.Gpu.atomicAdd(ref TaskCounts[outcome], 1)
+            discard Swag.Shader.atomicAdd(ref TaskCounts[outcome], 1)
         }
     }
 
     TaskMeshlets[lane] = meshlets
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if isCounted and lane < 4 and TaskCounts[lane] != 0
     {
-        discard Swag.Gpu.atomicAdd(ref writableAt!{u32}(push.clusters.w)[lane], TaskCounts[lane])
+        discard Swag.Shader.atomicAdd(ref writableAt!{u32}(push.clusters.w)[lane], TaskCounts[lane])
     }
 
     // Each lane gets the place of its first meshlet.
@@ -370,14 +370,14 @@ func launchMeshlets!{Options: u64}(given: MeshletPush, payload: *MeshletTasks)
         TaskTotal = total
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     let first = TaskMeshlets[lane]
     for meshlet in meshlets
     {
         payload.meshlets[first + meshlet] = record << 2 | meshlet
     }
 
-    Swag.Gpu.emitMeshTasks([TaskTotal, 1, 1])
+    Swag.Shader.emitMeshTasks([TaskTotal, 1, 1])
 }
 
 // The triangles of a workgroup.
@@ -421,7 +421,7 @@ impl Meshlet
     func read!{Key: u64, Options: u64}(push: *const MeshletPush, task: u32)->Meshlet
     {
         let record = task >> 2
-        let lane   = Swag.Gpu.localInvocationIndex()
+        let lane   = Swag.Shader.localInvocationIndex()
         var result: Meshlet
         result.cluster = push.cluster(record)
         result.draw    = push.drawFor!{Key, Options}(ref result.cluster, record)
@@ -433,15 +433,15 @@ impl Meshlet
             HighestVertex = 0
         }
 
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
         if lane < result.count
         {
             result.corners = result.cornersOf!{Options}(result.first + lane)
-            discard Swag.Gpu.atomicMin(ref LowestVertex, Swag.min(result.corners.x, Swag.min(result.corners.y, result.corners.z)))
-            discard Swag.Gpu.atomicMax(ref HighestVertex, Swag.max(result.corners.x, Swag.max(result.corners.y, result.corners.z)))
+            discard Swag.Shader.atomicMin(ref LowestVertex, Swag.min(result.corners.x, Swag.min(result.corners.y, result.corners.z)))
+            discard Swag.Shader.atomicMax(ref HighestVertex, Swag.max(result.corners.x, Swag.max(result.corners.y, result.corners.z)))
         }
 
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
         let span = HighestVertex - LowestVertex
         result.lowest  = LowestVertex
         result.isRun   = result.count != 0 and span < Swag.min(MeshletVertices, result.count * 3)
@@ -506,13 +506,13 @@ private func streamInput!{Key: u64, Options: u64}(cluster: *const MeshCluster, v
 }
 
 // Gives the vertices and the triangles of a meshlet, with the outputs of the vertex stage.
-#[Swag.Shader(.Mesh), Swag.Workgroup(MeshletTriangles)]
+#[Swag.Shader.Mesh(MeshletTriangles)]
 func buildMeshlet!{Key: u64, Options: u64}(given: MeshletPush, payload: *const MeshletTasks, vertices: *[MeshletVertices] SurfaceVertex!{Key, Options}, triangles: *[MeshletTriangles] U32x3)
 {
     let push    = ref given
-    let lane    = Swag.Gpu.localInvocationIndex()
-    let meshlet = Meshlet.read!{Key, Options}(push, payload.meshlets[Swag.Gpu.workgroupId().x])
-    Swag.Gpu.setMeshOutputs(meshlet.total, meshlet.count)
+    let lane    = Swag.Shader.localInvocationIndex()
+    let meshlet = Meshlet.read!{Key, Options}(push, payload.meshlets[Swag.Shader.workgroupId().x])
+    Swag.Shader.setMeshOutputs(meshlet.total, meshlet.count)
     if lane < meshlet.count
     {
         (deref triangles)[lane] = meshlet.corners
@@ -529,18 +529,18 @@ func buildMeshlet!{Key: u64, Options: u64}(given: MeshletPush, payload: *const M
 // The triangle in its cluster, which is the number that the fragments of an indexed draw of the cluster read.
 struct MeshletSide
 {
-    #[Swag.ShaderField(.PrimitiveIndex)]
+    #[Swag.Shader.PrimitiveIndex]
     triangle: s32
 }
 
 // Does the same for the passes that store which triangle covers each pixel, so that the resolve fetches the same one either way.
-#[Swag.Shader(.Mesh), Swag.Workgroup(MeshletTriangles)]
+#[Swag.Shader.Mesh(MeshletTriangles)]
 func identifyMeshlet!{Key: u64, Options: u64}(given: MeshletPush, payload: *const MeshletTasks, vertices: *[MeshletVertices] SurfaceVertex!{Key, Options}, triangles: *[MeshletTriangles] U32x3, sides: *[MeshletTriangles] MeshletSide)
 {
     let push    = ref given
-    let lane    = Swag.Gpu.localInvocationIndex()
-    let meshlet = Meshlet.read!{Key, Options}(push, payload.meshlets[Swag.Gpu.workgroupId().x])
-    Swag.Gpu.setMeshOutputs(meshlet.total, meshlet.count)
+    let lane    = Swag.Shader.localInvocationIndex()
+    let meshlet = Meshlet.read!{Key, Options}(push, payload.meshlets[Swag.Shader.workgroupId().x])
+    Swag.Shader.setMeshOutputs(meshlet.total, meshlet.count)
     if lane < meshlet.count
     {
         (deref triangles)[lane]      = meshlet.corners

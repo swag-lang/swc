@@ -18,13 +18,13 @@ struct Shown
 
 func startsIt(group: *Swag.TaskGroup, value: *u32)
 {
-    group.spawn(func|value|() { deref value += 1; })
+    group.spawn(func|value|() { deref value += 1 })
 }
 
 func startsAndWaits(value: *u32) fail
 {
     var group: Swag.TaskGroup
-    group.spawn(func|value|() { deref value += 1; })
+    group.spawn(func|value|() { deref value += 1 })
     try group.join()
 }
 
@@ -87,7 +87,7 @@ func throughAField() fail
 {
     var pair:  Pair
     var group: Swag.TaskGroup
-    group.spawn(func|ref left = pair.left|() { left += 1; })
+    group.spawn(func|ref left = pair.left|() { left += 1 })
     pair.left = 2     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }
@@ -97,7 +97,7 @@ func anotherField() fail
 {
     var pair:  Pair
     var group: Swag.TaskGroup
-    group.spawn(func|ref left = pair.left|() { left += 1; })
+    group.spawn(func|ref left = pair.left|() { left += 1 })
     pair.right = 2
     try group.join()
 }
@@ -106,7 +106,7 @@ func wholeObject() fail
 {
     var pair:  Pair
     var group: Swag.TaskGroup
-    group.spawn(func|ref left = pair.left|() { left += 1; })
+    group.spawn(func|ref left = pair.left|() { left += 1 })
     let copy = pair     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
     discard copy
@@ -117,7 +117,7 @@ func throughAStruct() fail
     var total = 0_u32
     let shown = Shown{ref total, 1}
     var group: Swag.TaskGroup
-    group.spawn(func|shown|() { deref shown.value += 1; })
+    group.spawn(func|shown|() { deref shown.value += 1 })
     total = 1     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }
@@ -133,7 +133,7 @@ func throughOneOfTwo(test: bool) fail
     }
 
     var group: Swag.TaskGroup
-    group.spawn(func|shown|() { deref shown += 1; })
+    group.spawn(func|shown|() { deref shown += 1 })
     left = 1     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
     right = 1
@@ -145,7 +145,7 @@ func throughAnElement() fail
     values.resize(4)
     let cell = values.opIndexPtr(1)
     var group: Swag.TaskGroup
-    group.spawn(func|cell|() { deref cell += 1; })
+    group.spawn(func|cell|() { deref cell += 1 })
     values.resize(8)     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }
@@ -155,13 +155,13 @@ func innerGroup() fail
 {
     var total = 0_u32
     var outer: Swag.TaskGroup
-    for 2
+    for _ in 2
     {
         var inner: Swag.TaskGroup
-        inner.spawn(func|ref total|() { total += 1; })
+        inner.spawn(func|ref total|() { total += 1 })
     }
 
-    outer.spawn(func|ref total|() { total += 1; })
+    outer.spawn(func|ref total|() { total += 1 })
     try outer.join()
     total += 1
 }
@@ -170,7 +170,7 @@ func waitsForATask()
 {
     var total = 0_u32
     var task: Swag.Task!{void}
-    task.submit(func|ref total|() { total += 1; })
+    task.submit(func|ref total|() { total += 1 })
     total += 1     // swc-expected-error {{strict_err_lent_storage}}
     task.wait()
     total += 1
@@ -180,7 +180,7 @@ func unknownPointer(find: func()->*u32) fail
 {
     let value = find()
     var group: Swag.TaskGroup
-    group.spawn(func|value|() { deref value += 1; })     // swc-expected-error {{strict_err_not_sendable}}
+    group.spawn(func|value|() { deref value += 1 })     // swc-expected-error {{strict_err_not_sendable}}
     try group.join()
 }
 
@@ -195,7 +195,7 @@ func constantText() fail
 {
     let text = "abc"
     var group: Swag.TaskGroup
-    group.spawn(func|text|() { discard text.count; })
-    group.spawn(func|text|() { discard text.count; })
+    group.spawn(func|text|() { discard text.count })
+    group.spawn(func|text|() { discard text.count })
     try group.join()
 }

@@ -335,14 +335,16 @@ export SWAG_PATH="$PWD"
   -instances 1000000 -gpu true -frames 120
 ```
 
-With zero frames, the benchmark measures placement and extraction without writing an image. With
-`-gpu true`, it reports the compute timestamps as `sample_ns` alongside end-to-end `place_us`.
-Read `sample_ns` to isolate the sampling shader. End-to-end time includes pipeline preparation,
-readback and creation of the instance arrays. The placement hash checks that both paths produce
-the same transforms. Compare settled runs on the same driver with the same
-seed, cell size, file, cache state and placement count. The reported resident cluster count shows
-whether the dense meshes reached the paged path. Frame timings from software Vulkan describe the
-software backend.
+With zero frames, the benchmark measures placement and extraction without writing an image.
+The preparation record gives the requested count, cap, emitted count and throughput, along with
+separate CPU timers for planning, device setup, submission, waits, mapping readbacks and building
+transforms. With `-gpu true`, it also reports `sample_ns` from the device and the bytes transferred.
+Use `-cell true` with zero frames to time cell conversion and hash the resulting records.
+Set `-side` and `-density` to vary density at a fixed area. The placement hash checks that both
+paths produce the same transforms. Compare runs with the same seed, file, driver and cache state.
+The optional final image readback runs after all timed frames. Use `-capture false` for an
+image-free timing run. The reported resident cluster count shows whether the dense meshes reached
+the paged path. Frame timings from software Vulkan describe the software backend.
 
 The local Crytek Sponza comparison input runs from the sibling filesamples corpus. From the
 repository root, render its first authored camera after 48 steady frames:
@@ -420,6 +422,49 @@ flagged with a reference defect (below) print as `flagged` lines, which neither 
 `--include-reference-defects` judges them as any other. Its times are compared as usual.
 
 The tests of the metrics run with `python3 bench/render-benchmark/test_benchimage.py`.
+
+## Punctual-light cutoff
+
+The scale driver can measure the CPU cluster list against an exhaustive sum of incident
+illuminance. This isolates the cutoff from shading, tone mapping and exposure metering. The view
+uses 1280 × 720 pixels and a vertical field of view of 90°, with a depth interval of 64.5–70 m.
+The receiver lies on the axis at 65 m. The 1 cd lamps are either coincident at the eye or spread
+over a 16 m square in its plane.
+
+```sh
+bench_root="$(pwd)"
+bench_output=/path/to/benchmark-output
+SWAG_PATH="$bench_root" "$bench_root/tools/compiler/swc/.output/release/swc" run \
+  -d "$bench_root/bench/render-benchmark/scale" \
+  --module-file "$bench_root/bench/render-benchmark/module.swg" -n prismscale -bc release \
+  --work-dir "$bench_output/work" --out-dir "$bench_output/out" \
+  --engine native --run-arg cutoff --run-arg 41
+```
+
+The last argument gives the number of exposure samples from 1 to 1.04. Each CSV row reports
+the number of candidates in the receiver's cluster and the incident lux before exposure. The
+reference includes inverse-square falloff and the receiver's incidence cosine.
+
+With the old per-light cutoff, the largest step occurred between exposures 1.029
+and 1.030 for both layouts. The cluster box can admit a lamp before its computed reach covers
+the receiver's exact depth.
+
+| Lamps | Coincident step (lux) | Spread step (lux) | Spread at exposure 1.04 (lux) | Spread reference (lux) |
+|---:|---:|---:|---:|---:|
+| 1 | 0.000237 | 0.000237 | 0.000237 | 0.000237 |
+| 100 | 0.023669 | 0.014009 | 0.021013 | 0.023320 |
+| 1,000 | 0.236686 | 0.130271 | 0.211094 | 0.233232 |
+| 10,000 | 2.366864 | 1.351861 | 2.124122 | 2.331636 |
+
+With an authored range of 64 m, all counts yield zero incident light at the receiver throughout
+the sweep. The old per-light threshold missed 0.208 lux at exposure 1.04 for the spread of
+10,000 lamps.
+
+Dividing the exposed cutoff among unbounded sources leaves the single-lamp result unchanged.
+For 100, 1,000 and 10,000 unbounded lamps, both layouts now match the exhaustive sum to all
+eight printed decimals at every exposure. This requires shading all the lamps in the receiver's
+cluster. The full view shares one list in these cases, so 10,000 lamps take 40,000 bytes for the
+indices across the view. The authored-range control still gives zero throughout.
 
 ## Camera
 

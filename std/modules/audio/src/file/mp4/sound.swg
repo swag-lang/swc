@@ -713,7 +713,7 @@ impl Track
     // `isOpen` is false when all of the sound comes before that timeline, and there is no sound then.
     //
     // `gapless` is the priming that a tag states. It applies to a track without an edit list.
-    mtd openSound(source: *ByteSource, movieTimescale: u32, movieOrigin: f64, gapless: GaplessTag = {})->{ isOpen: bool, sound: SoundFile } fail
+    mtd openSound(source: *ByteSource, movieTimescale: u32, movieOrigin: f64, gapless: GaplessTag = {})->struct { isOpen: bool, sound: SoundFile } fail
         where result from nothing
         where ends source.window
     {

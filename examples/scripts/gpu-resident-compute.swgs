@@ -1,0 +1,59 @@
+#import("gpu", location: "swag@std")
+
+using Core, Gpu
+
+#[Swag.Shader.Compute(8)]
+func addSeven(args: ResidentTransform!{u32, u32})
+{
+    let i = Swag.Shader.globalInvocationId().x
+    if i < args.outputCount
+    {
+        args.output[i] = args.input[i] + 7
+    }
+}
+
+#[Swag.Shader.Compute(8)]
+func double(args: ResidentTransform!{u32, u32})
+{
+    let i = Swag.Shader.globalInvocationId().x
+    if i < args.outputCount
+    {
+        args.output[i] = 2 * args.input[i]
+    }
+}
+
+func verifyBatch(device: IDevice) fail
+{
+    let data: [13] u32 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    var batch: ResidentCompute
+    try batch.open(device)
+    defer expect batch.close()
+    let values = try batch.upload(data)
+    let scratch = try batch.createBuffer!{u32}(data.count)
+    try batch.transform(addSeven, values, scratch)
+    try batch.transform(double, scratch, values)
+    var result: [13] u32
+    try batch.observe(values, result)
+    for value, index in result
+    {
+        Swag.require(value == 2 * (index + 7))
+    }
+}
+
+#main
+{
+    if Env.argument(1) == "gpu"
+    {
+        let device = try VulkanDevice.open({requireHardwareCompute: true, validation: Env.variable("SWAG_GPU_VALIDATION") == "1"})
+        defer VulkanDevice.close(device)
+        try verifyBatch(device)
+        Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
+    }
+    else
+    {
+        let device = try CpuDevice.open({checkShaders: true})
+        defer CpuDevice.close(device)
+        try verifyBatch(device)
+    }
+    Console.println("Computed and verified 13 values in two resident passes.")
+}

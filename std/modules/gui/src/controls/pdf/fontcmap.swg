@@ -115,7 +115,7 @@ private func cidMapWord(scanner: *PdfParser)->string fail
     return Swag.makeString(scanner.bytes.buffer + start, scanner.pos - start)
 }
 
-private func cidMapCode(scanner: *PdfParser)->{value: u32, bytes: u8} fail
+private func cidMapCode(scanner: *PdfParser)->struct {value: u32, bytes: u8} fail
 {
     scanner.skip()
     if not scanner.startsWith("<") or scanner.startsWith("<<")
@@ -199,7 +199,7 @@ func readFontCidMap(parser: *PdfParser, encodingId: u32)->FontCidMap fail
                 return {}
             }
 
-            for count
+            for _ in count
             {
                 let first = try cidMapCode(ref scanner)
                 let last  = singleCode ? first : (try cidMapCode(ref scanner))

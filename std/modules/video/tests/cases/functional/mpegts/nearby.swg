@@ -94,7 +94,7 @@ impl ClockedCopies
             at += PacketBytes
         }
 
-        for .padding
+        for _ in .padding
         {
             var packet: [PacketBytes] u8
             packet[0] = 0x47
@@ -119,7 +119,7 @@ impl TemporaryFile
         return {Path.combine(Env.getSpecialDirectory(.Temp), name)}
     }
 
-    mtd opDrop() { discard catch File.delete(.path); }
+    mtd opDrop() { discard catch File.delete(.path) }
 }
 
 func requireHash(picture: *const PlanarFrame, hashes: *const Array!{u8}, index: u64)

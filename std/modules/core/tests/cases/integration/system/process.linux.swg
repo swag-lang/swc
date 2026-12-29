@@ -42,7 +42,7 @@
     // More than pipe capacity in both directions exposes a writer that forgets to drain stdout.
     var process = expect Env.startProcess(Env.StartInfo{fileName: "/bin/cat", standardInput: .Pipe, standardOutput: .Pipe, standardError: .Pipe})
     var data: String
-    for 32768
+    for _ in 32768
     {
         data.append("abcdefgh")
     }
@@ -214,7 +214,7 @@
     Swag.require(expect process.readStandardOutputAvailable(bytes, ref endOfStream) == 0 and not endOfStream)
     let data = Swag.makeString(bytes.buffer, bytes.count)
     var full = false
-    for 512
+    for _ in 512
     {
         if expect process.writeStandardInputAvailable(data) == 0
         {

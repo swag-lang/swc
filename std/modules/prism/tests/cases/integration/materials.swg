@@ -10,7 +10,7 @@ func square(material: Prism.Material)->Prism.Scene
     var primitive: Prism.Primitive
     let corners:   [4] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}]
     primitive.positions.add(corners)
-    for 4
+    for _ in 4
     {
         primitive.normals.add({0, 0, 1})
     }
@@ -139,7 +139,12 @@ func whiteFurnace()->Pixel.Image
         scene.decals.add(Prism.Decal{boxToWorld: layer, material: 2})
     }
 
-    scene.decals.add(Prism.Decal{boxToWorld: box, material: 1})
+    // Paint order crosses a packed reference row in the middle projector stack.
+    for _ in 5
+    {
+        scene.decals.add(Prism.Decal{boxToWorld: box, material: 1})
+    }
+
     let upper = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(27, 27)
     Swag.require(upper.r > 150 and upper.g < 100 and upper.b < 100)
     scene.decals.add(Prism.Decal{boxToWorld: box, material: 2})
@@ -195,7 +200,7 @@ func whiteFurnace()->Pixel.Image
     // A mirror tilted by a normal map still reflects the white environment at
     // 30 degrees. At 75 degrees its reflection points back into the surface.
     var mapped = square(Prism.Material{metallic: 1, roughness: 0.1})
-    for 4
+    for _ in 4
     {
         mapped.meshes[0].primitives[0].tangents.add({1, 0, 0, 1})
     }
@@ -265,9 +270,8 @@ func whiteFurnace()->Pixel.Image
     }
 }
 
-// A blended surface covers the background in proportion to its alpha. The output pass mixes
-// the scene's coverage over the background color after tone mapping, so half a white surface
-// over black shows at half the display value of a whole one.
+// Half-covered white over opaque black yields 0.5 in linear light. The output
+// encodes that linear value for the display.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -283,7 +287,8 @@ func whiteFurnace()->Pixel.Image
 
     var opaque = square(Prism.Material{unlit: true})
     let whole  = (expect drawn(gpu, ref renderer, ref opaque)).pixelColor(32, 32)
-    Swag.require(whole.r == 255 and channelDistance(half, {r: 128, g: 128, b: 128, a: 255}) <= 2)
+    let expected = Pixel.Color.fromLinear({0.5, 0.5, 0.5, 1})
+    Swag.require(whole.r == 255 and half.a == 255 and channelDistance(half, expected) <= 2)
 }
 
 // A texture transform and a second coordinate set both move where texels land: an offset of
@@ -329,7 +334,7 @@ func whiteFurnace()->Pixel.Image
     renderer.settings.toneMapper = .Clamp
 
     var scene = square(Prism.Material{baseColor: {1, 1, 0, 1}, unlit: true})
-    for 4
+    for _ in 4
     {
         scene.meshes[0].primitives[0].colors.add({0, 1, 1, 1})
     }
@@ -351,12 +356,12 @@ func fold(flat: bool)->Prism.Scene
     {
         primitive.positions.add(left)
         primitive.positions.add(right)
-        for 4
+        for _ in 4
         {
             primitive.normals.add(Vector3{-1, 0, 1}.normalized())
         }
 
-        for 4
+        for _ in 4
         {
             primitive.normals.add(Vector3{1, 0, 1}.normalized())
         }
@@ -429,7 +434,7 @@ func fold(flat: bool)->Prism.Scene
     {
         var scene = square(Prism.Material{metallic: 0, roughness: 0.7})
         let sign  = i == 0 ? 1.0_f32 : -1.0_f32
-        for 4
+        for _ in 4
         {
             scene.meshes[0].primitives[0].tangents.add({1, 0, 0, sign})
         }
@@ -541,6 +546,41 @@ func fold(flat: bool)->Prism.Scene
     Swag.require(reference.r > 100 and channelDistance(actual, reference) <= 1)
 }
 
+// Only the coat reflects a uniform environment over the black base at normal incidence.
+// A rougher base must leave the coat unchanged, while removing the authored occlusion brightens it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.solarSky.enabled = false
+    renderer.settings.toneMapper       = .Clamp
+    renderer.settings.exposure         = {5}
+    expect renderer.setEnvironment(whiteFurnace(), {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 32,
+                                                    irradianceSize: 8, sheenSize: 8, sheenSamples: 16})
+
+    var scene = square(Prism.Material{baseColor: {0, 0, 0, 1}, metallic: 1, roughness: 0.1,
+                                      clearcoat: {factor: 1, roughness: 0.12}})
+    let pixels: [4] u8 = [96, 255, 255, 255]
+    scene.images.add(Pixel.Image.create(1, 1, .RGBA8, pixels))
+    scene.textures.add(Prism.Texture{image: 0})
+    scene.materials[0].setTexture(.Occlusion, {texture: 0})
+    let smooth = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)
+    scene.materials[0].roughness = 0.85
+    let rough = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)
+    Swag.check(channelDistance(smooth, rough) <= 2, Format.toString("base roughness shifted the coat from % to %", smooth, rough))
+
+    scene.materials[0].clearcoat.roughness = 0.85
+    let broad = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)
+    Swag.check(broad.r + 4 < rough.r, "the occluded coat follows its own roughness")
+
+    scene.images[0].fill(Pixel.Color.fromRgb(255, 255, 255))
+    let open = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)
+    Swag.check(rough.r > 30 and open.r > rough.r + 12, "the coat still honors the authored occlusion")
+}
+
 // Read the normal of a secondary hit from the software traversal and
 // from the frame's selected traversal. UV1 mirrors the mask of UV0.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -563,17 +603,17 @@ func fold(flat: bool)->Prism.Scene
             params: U32x4
         }
 
-        #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+        #[Swag.Shader.Compute(4)]
         func traceNormals(push: NormalPush)
         {
-            let lane = Swag.Gpu.localInvocationId().x
+            let lane = Swag.Shader.localInvocationId().x
             let origin:    F32x3 = [(lane & 1) == 0 ? -0.5_f32 : 0.5, 0.2, 1]
             let direction: F32x3 = [0, 0, -1]
             var frame    = Tracer!{TraceMode.Top}{scene: push.scene}
             var software = Tracer!{TraceMode.None}{scene: push.scene}
             let hit      = lane < 2 ? frame.closest(origin, direction, 2) : software.closest(origin, direction, 2)
             let value    = hit.isFound() ? withAlpha(push.scene.surface!{.None}(hit, direction).normal, 1) : splat4(0)
-            Swag.Gpu.store(imageAt!{.Rgba32F}(push.tables.x), [cast(s32, lane), 0], value)
+            Swag.Shader.store(imageAt!{.Rgba32F}(push.tables.x), [cast(s32, lane), 0], value)
         }
 
         """)
@@ -592,7 +632,7 @@ func fold(flat: bool)->Prism.Scene
     {
         let sign  = orientation == 0 ? 1.0_f32 : -1.0_f32
         var scene = square(Material{alphaMode: .Mask, doubleSided: true})
-        for 4
+        for _ in 4
         {
             scene.meshes[0].primitives[0].tangents.add({1, 0, 0, sign})
         }
@@ -646,10 +686,10 @@ func fold(flat: bool)->Prism.Scene
     let restir = #run swagFile("restir.swg", #include("../../../src/renderer/raytracing/shaders/restir.swg"))
     let stage  = #run stageOver("compareLobes", [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, restir], """
         // The first pass keeps the lobes of the hit and stores its surface, whose lobes the second one reads.
-        #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+        #[Swag.Shader.Compute(4)]
         func compareLobes(push: EmissivePush)
         {
-            let lane = Swag.Gpu.localInvocationId().x
+            let lane = Swag.Shader.localInvocationId().x
             let ray: F32x3 = [0, 0, -1]
             var surface: TraceSurface
             if push.params.x == 0

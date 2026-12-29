@@ -681,7 +681,7 @@ impl Decoder
         let samples = .sampleBuf.toSlice()
         var at      = 0_u64     // Next byte of the row.
         var mcu     = 0_u64
-        for .maxMcusPerRow
+        for _ in .maxMcusPerRow
         {
             for group in groups
             {
@@ -714,7 +714,7 @@ impl Decoder
         let samples   = .sampleBuf.toSlice()
         var at        = 0_u64     // Next byte of the row.
         var mcu       = 0_u64
-        for .maxMcusPerRow
+        for _ in .maxMcusPerRow
         {
             for group in groups
             {

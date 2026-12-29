@@ -62,7 +62,7 @@ impl RenderOptions
     }
 
     // Returns the byte range `item` edits in these options, or an invalid range if it edits none.
-    internal mtd const offsetOf(item: *PropertiesItem)->{offset: u64, size: u64, valid: bool}
+    internal mtd const offsetOf(item: *PropertiesItem)->struct {offset: u64, size: u64, valid: bool}
     {
         if item.data == null or item.type == null
         {
@@ -82,7 +82,7 @@ impl RenderOptions
     }
 
     // Returns the range of `item` when it edits a render setting.
-    internal mtd const renderRange(item: *PropertiesItem)->{offset: u64, size: u64, valid: bool}
+    internal mtd const renderRange(item: *PropertiesItem)->struct {offset: u64, size: u64, valid: bool}
     {
         let range = .offsetOf(item)
         let start = #offsetof(RenderOptions.render)
@@ -177,7 +177,7 @@ struct ViewOptions
     hudScale: f32 = 1
 
     #[Properties.Hidden]
-    hidden: Array!{{offset: u64, size: u64}}     // Byte ranges of the render settings whose rows are hidden.
+    hidden: Array!{struct {offset: u64, size: u64}}     // Byte ranges of the render settings whose rows are hidden.
 }
 
 impl ViewOptions

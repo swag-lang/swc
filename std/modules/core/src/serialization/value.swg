@@ -672,7 +672,7 @@ public impl Value
     }
 
     // Returns an owned copy of a map key and value at `index`.
-    mtd const entry(index: u64)->{key: Value, value: Value} fail
+    mtd const entry(index: u64)->struct {key: Value, value: Value} fail
     {
         if not (.payload is .Map) or index >= .payload.entries.count
         {
@@ -722,7 +722,7 @@ public impl Value
     // Removes a map entry and returns owned copies of its key and value.
     //
     // The remaining entries keep their order. Fails when `index` is out of range.
-    mtd removeEntry(index: u64)->{key: Value, value: Value} fail
+    mtd removeEntry(index: u64)->struct {key: Value, value: Value} fail
         where ends .payload
     {
         if not (.payload is .Map) or index >= .payload.entries.count
@@ -758,7 +758,7 @@ public impl Value
     }
 
     // Returns a record field ID and an owned value copy at `index`.
-    mtd const field(index: u64)->{id: u32, value: Value} fail
+    mtd const field(index: u64)->struct {id: u32, value: Value} fail
     {
         if not (.payload is .Record) or index >= .payload.record.fields.count
         {

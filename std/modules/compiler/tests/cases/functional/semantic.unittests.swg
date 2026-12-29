@@ -96,7 +96,8 @@
             struct B { value: s32 }
             impl B { #[Swag.Implicit] mtd opCast()->SP { return cast(SP, ref .value) } }
             func f(v: maybe SP)->s32 => v == null ? 0 : 1
-            #main { var b = B{9}; Swag.print(f(b)) }
+            #main { var b = B{9}
+                Swag.print(f(b)) }
             """
     expectOutput(source, "1")
 }
@@ -109,7 +110,8 @@
             struct B { value: s32 }
             impl B { #[Swag.Implicit] mtd const opCast()->SP { return cast(SP, ref .value) } }
             func f(v: maybe SP)->s32 => v == null ? 0 : 1
-            #main { var b = B{9}; Swag.print(f(b)) }
+            #main { var b = B{9}
+                Swag.print(f(b)) }
             """
     expectOutput(source, "1")
 }
@@ -122,7 +124,8 @@
             struct B { value: s32 }
             impl B { #[Swag.Implicit] mtd opCast()->SP { return cast(SP, ref .value) } }
             func f(v: maybe *s32)->s32 => v == null ? 0 : 1
-            #main { var b = B{9}; Swag.print(f(b)) }
+            #main { var b = B{9}
+                Swag.print(f(b)) }
             """
     expectOutput(source, "1")
 }
@@ -132,7 +135,7 @@
     let source =
         """
             const T = "target"
-            union P { whole: u64; low: u32; pointer: [*] const u8 = T.buffer }
+            union P { whole: u64, low: u32, pointer: [*] const u8 = T.buffer }
             #[Swag.NoInline] func adr()->u64 => cast(u64, T.buffer)
             #main { let p = P{low: 61}
              Swag.print(p.low, p.whole == ((adr() & 0xFFFFFFFF00000000) | 61)) }
@@ -144,9 +147,11 @@
 {
     let source =
         """
-            func p(a: s32)->s32 { Swag.print("x"); return a; }
+            func p(a: s32)->s32 { Swag.print("x")
+                return a }
             func r(a: s32)->s32 { return a * 2 }
-            #main { let v = 3; var w = 4
+            #main { let v = 3
+                var w = 4
              Swag.print(#isconstexpr(p(1)), #isconstexpr(r(1)), #isconstexpr(r(v)), #isconstexpr(r(w)), #isconstexpr(r(r(2)))) }
             """
     expectOutput(source, "falsetruetruefalsetrue")
@@ -157,7 +162,7 @@
 {
     let source =
         """
-            struct T { value: s64; pad: [4] u64 }
+            struct T { value: s64, pad: [4] u64 }
             var Moves: s32
             impl T { mtd opPostMove() { Moves += 1 }
              mtd opDrop() {} }
@@ -177,7 +182,7 @@
             func looped(count: s64)->T
             {
                 var result: T
-                for _ in count { defer result.value += 1; }
+                for _ in count { defer result.value += 1 }
                 return result
             }
             #main { let a = either(true)
@@ -194,8 +199,10 @@
     let source =
         """
             #[Swag.NoInline]
-            func f(a: u64)->bool { let p = cast([*] void, a); return cast(u64, p) == 0 }
-            #main { var z = 0_u64; Swag.print(f(z)) }
+            func f(a: u64)->bool { let p = cast([*] void, a)
+                return cast(u64, p) == 0 }
+            #main { var z = 0_u64
+                Swag.print(f(z)) }
             """
     expectOutput(source, "true")
 }
@@ -206,7 +213,7 @@
         """
             enum E { R, B }
             const R = 5
-            impl E { func isR(me)->bool => me == R }
+            impl E { mtd isR()->bool => me == R }
             #main { Swag.print(E.isR(E.R)) }
             """
     expectOutput(source, "true")
@@ -219,7 +226,8 @@
             const N = 3
             var T: [N] u8
             #assert(T.count == 3)
-            #main { const C = T.count; Swag.print(C, #typeof(T.count)) 
+            #main { const C = T.count
+                Swag.print(C, #typeof(T.count))
              var l: [4] u8
              const D = l.count
              Swag.print(D) }
@@ -232,10 +240,11 @@
     let source =
         """
             enum E { R, B }
-            impl E { func isR(me) => me == R
-             func isB(me)->bool => me == B
+            impl E { mtd isR() => me == R
+             mtd isB()->bool => me == B
              const D = R
-             func other(x: E)->bool { let e: E = B; return e == x or x == R } }
+             func other(x: E)->bool { let e: E = B
+                 return e == x or x == R } }
             #main { Swag.print(E.isR(E.R), E.isB(E.R), E.other(.B)) }
             """
     expectOutput(source, "truefalsetrue")
@@ -268,8 +277,9 @@
 {
     let source =
         """
-            struct S { using n: union { a: u32 = 7; b: f32 }; c: u8 = 2 }
-            #main { let s: S; Swag.print(s.a, " ", s.c) }
+            struct S { using n: union { a: u32 = 7, b: f32 }, c: u8 = 2 }
+            #main { let s: S
+                Swag.print(s.a, " ", s.c) }
             """
     expectOutput(source, "7 2")
 }
@@ -279,12 +289,12 @@
 {
     let source =
         """
-            struct Node { value: s32; next: maybe *Node }
+            struct Node { value: s32, next: maybe *Node }
             #main
             {
                 var last = Node{value: 1}
                 var first = Node{value: 2, next: ref last}
-                for 2 where first.next
+                for _ in 2 where first.next
                 {
                     Swag.print((unwrap first.next).value)
                 }

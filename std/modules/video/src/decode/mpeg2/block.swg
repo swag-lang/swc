@@ -77,7 +77,7 @@ impl SliceDecoder
         }
 
         let data = .reader.data
-        while true
+        for
         {
             let window = Swag.byteSwap(cast([*] const u64, data + (bitPos >> 3))[0]) << cast(u32, bitPos & 7)
             var entry  = table.entries[coefficientIndex(cast(u32, window >> 48))]

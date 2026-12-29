@@ -11,7 +11,7 @@ impl IQualifiedUsing for QualifiedUsingBase
 {
     mtd impl value()->s32
     {
-        return 42;
+        return 42
     }
 }
 

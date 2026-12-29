@@ -30,7 +30,7 @@ const TrapText = """
     {
     var at    = from
     var shift = 0_u32
-    while true
+    for
     {
     let byte = at[0]
     deref number |= (cast(u32, byte) & 127) << shift
@@ -45,11 +45,17 @@ const TrapText = """
     {
     defer if let forget = __forgetBorrows { forget() }
     let context = Swag.getContext()
-    if context.panic == null { return; }
+    if context.panic == null
+    {
+        return
+    }
 
     let sources  = __trapTables.sources
     let texts    = __trapTables.texts
-    if sources == null or texts == null { return; }
+    if sources == null or texts == null
+    {
+        return
+    }
     var loc: SourceCodeLocation
     if position < sources.end
     {
@@ -62,7 +68,7 @@ const TrapText = """
     let place  = position - source.first
     var at     = bytes + source.lines
     var line, start = 0_u32
-    for source.lineCount
+    for _ in source.lineCount
     {
     var number, distance = 0_u32
     at = __readTrapNumber(at, ref number)

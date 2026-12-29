@@ -146,7 +146,7 @@ private impl ScanQueue
         let next = ref count
         let queue: *const ScanQueue = me
         var group: Swag.TaskGroup
-        for 1 until Math.min(laneCount, .scans.count)
+        for _ in 1 until Math.min(laneCount, .scans.count)
         {
             group.spawn(func|queue, source, next|() { queue.runLane(source, next) })
         }

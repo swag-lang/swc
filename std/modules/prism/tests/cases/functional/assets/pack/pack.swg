@@ -67,7 +67,7 @@ func testPack()->TestPack
 }
 
 // Reads `size` bytes of `resource` from `offset` through a manual loader.
-func loadRange(source: *Streaming.Pack.Source, resource: string, offset, size: u64)->{ok: bool, bytes: Array!{u8}}
+func loadRange(source: *Streaming.Pack.Source, resource: string, offset, size: u64)->struct {ok: bool, bytes: Array!{u8}}
 {
     var loader  = Streaming.Loader.create({manual: true})
     let request = loader.request({source: source, resource: resource, offset: offset, size: size})
@@ -142,6 +142,206 @@ func parses(bytes: [..] const u8)->bool
     Swag.require(whole.toSlice() == expected(pack.ranges.toSlice(), 0, 70_005).toSlice())
 }
 
+// Records the staging buffers submitted by pack sources with identical stored spans.
+struct PackSpanSource
+{
+    memory:       Streaming.MemorySource
+    destinations: HashSet!{u64}
+    capacity:     u64
+}
+
+impl Streaming.ISource for PackSpanSource
+{
+    mtd impl decompresses(_: Streaming.Codec)->bool => false
+
+    mtd impl submit(reads: [..] const (*Streaming.Read), completions: *Streaming.CompletionQueue)
+    {
+        for read in reads
+        {
+            discard .destinations.add(cast(u64, read.destination.buffer))
+            .capacity = read.destination.count
+        }
+
+        let source: Streaming.ISource = ref .memory
+        source.submit(reads, completions)
+    }
+}
+
+// Mounts remain live as the caller visits each one. An idle mount releases its hold on
+// the read buffer so that the next mount can reuse it, including on the way back.
+#test
+{
+    const Mounts = 100
+    const Burst  = 512 * 1024
+    let bytes = testBytes(Burst, 23, true)
+    var writer = Streaming.Pack.Writer.create(7, 42)
+    let parts: [1] [..] const u8 = [bytes.toSlice()]
+    writer.addRaw(BufferKind, "buffer", parts, [], 1)
+    let stored = writer.finish()
+    let index  = expect Streaming.Pack.Index.parse(stored.toSlice())
+    var storage: PackSpanSource
+    storage.memory.add("pack", stored.toSlice())
+    var packs: [Mounts] Streaming.Pack.Source
+    for ref pack in packs
+    {
+        pack.openBorrowed(ref index, "pack", ref storage)
+        let loaded = expect pack.readResource("buffer")
+        Swag.require(loaded.toSlice() == bytes.toSlice())
+    }
+
+    let revisited = expect packs[0].readResource("buffer")
+    Swag.require(revisited.toSlice() == bytes.toSlice())
+    Console.printf("pack staging after % mounts: % distinct read buffers, % bytes each\n", Mounts, storage.destinations.count, storage.capacity)
+    Swag.require(storage.destinations.count == 1, "idle pack sources held separate staging buffers")
+}
+
+// Cancelling a read leaves its block with the source until the inner read completes.
+#test
+{
+    let pack  = testPack()
+    let index = expect Streaming.Pack.Index.parse(pack.bytes.toSlice())
+    let range = index.part(index.find("texture"), 4)
+    var first, second: FakeSource
+    first.add("first", cast(string, pack.bytes.toSlice()))
+    second.add("second", cast(string, pack.bytes.toSlice()))
+    var a, b: Streaming.Pack.Source
+    a.openBorrowed(ref index, "first", ref first)
+    b.openBorrowed(ref index, "second", ref second)
+    var loader = Streaming.Loader.create({manual: true})
+    let cancelled = loader.request({source: ref a, resource: "texture", offset: range.offset, size: range.size})
+    var delivered: Array!{Streaming.Request}
+    loader.pump(ref delivered)
+    Swag.require(first.heldCount() == 1)
+    loader.release(cancelled)
+
+    let kept = loader.request({source: ref b, resource: "texture", offset: range.offset, size: range.size})
+    loader.pump(ref delivered)
+    Swag.require(second.heldCount() == 1)
+    Swag.require(first.held[0].read.destination.buffer != second.held[0].read.destination.buffer,
+                 "a read reused the block of an outstanding cancellation")
+    second.flush()
+    loader.waitFor(kept)
+    Swag.require(loader.state(kept) == .Ready and loader.data(kept) == pack.levels[4].toSlice())
+
+    first.flush()
+    loader.waitFor(cancelled)
+    Swag.require(loader.state(cancelled) == .Released)
+    loader.release(kept)
+    Swag.require(a.isIdle() and b.isIdle())
+}
+
+// Disjoint ranges of one compressed chunk share a physical read. Releasing the first
+// request leaves the other ranges intact. A damaged chunk fails every covering range.
+#test
+{
+    const Slices = 16
+    const RangeBytes = 1024
+    let bytes = testBytes(Streaming.Pack.ChunkSize, 23, true)
+    let control = testBytes(2048, 41, false)
+    var writer = Streaming.Pack.Writer.create(7, 42)
+    writer.add(BufferKind, "compressed", [bytes.toSlice()])
+    writer.add(BufferKind, "control", [control.toSlice()])
+    let stored = writer.finish()
+    let index = expect Streaming.Pack.Index.parse(stored.toSlice())
+    let entry = index.resources[index.find("compressed")]
+    let chunk = index.chunks[entry.firstChunk]
+    let other = index.chunks[index.resources[index.find("control")].firstChunk]
+    Swag.require(entry.chunkCount == 1 and chunk.codec == cast(u32, Streaming.Codec.Zstd))
+
+    for damaged in [false, true]
+    {
+        var file = stored
+        if damaged
+        {
+            file[chunk.fileOffset] ^= 0x40
+        }
+
+        var storage: FakeSource
+        storage.add("pack", cast(string, file.toSlice()))
+        var source: Streaming.Pack.Source
+        source.openBorrowed(ref index, "pack", ref storage)
+        var loader = Streaming.Loader.create({manual: true, maxReadsInFlight: Slices + 1})
+        var requests: [Slices] Streaming.Request
+        for ref request, slice in requests
+        {
+            deref request = loader.request({source: ref source, resource: "compressed",
+                                            offset: 2 * RangeBytes * slice, size: RangeBytes})
+        }
+
+        let kept = loader.request({source: ref source, resource: "control", offset: 128, size: RangeBytes})
+        var delivered: Array!{Streaming.Request}
+        loader.pump(ref delivered)
+        var readBytes = 0_u64
+        for item in storage.held
+        {
+            readBytes += item.read.size
+        }
+
+        Swag.require(storage.heldCount() == 2 and readBytes == chunk.storedSize + other.storedSize,
+                     Format.toString("one chunk and one independent range submitted % reads of % bytes", storage.heldCount(), readBytes))
+        loader.release(requests[0])
+        storage.flush()
+
+        loader.waitFor(kept)
+        Swag.require(loader.state(kept) == .Ready and loader.data(kept) == control.toSlice()[128 until 128 + RangeBytes])
+        loader.release(kept)
+        Swag.require(loader.state(requests[0]) == .Released)
+        for request, slice in requests where slice != 0
+        {
+            loader.waitFor(request)
+            if damaged
+            {
+                Swag.require(loader.state(request) == .Failed)
+            }
+            else
+            {
+                let offset = 2 * RangeBytes * slice
+                Swag.require(loader.state(request) == .Ready and loader.data(request) == bytes.toSlice()[offset until offset + RangeBytes])
+            }
+
+            loader.release(request)
+        }
+
+        Swag.require(source.isIdle())
+    }
+}
+
+// Whole raw reads can land in different caller-owned destinations even when a staged
+// partial read of the same chunk was submitted earlier in the batch.
+#test
+{
+    var bytes = testNoiseBytes(2048, 41)
+    var writer = Streaming.Pack.Writer.create(7, 42)
+    writer.addRaw(BufferKind, "raw", [bytes.toSlice()], [], 1)
+    let stored = writer.finish()
+    let index = expect Streaming.Pack.Index.parse(stored.toSlice())
+    var storage: FakeSource
+    storage.add("pack", cast(string, stored.toSlice()))
+    var source: Streaming.Pack.Source
+    source.openBorrowed(ref index, "pack", ref storage)
+
+    var a, b: [2048] u8
+    var loader = Streaming.Loader.create({manual: true})
+    let partial = loader.request({source: ref source, resource: "raw", size: 1024})
+    let whole = Streaming.RequestDesc{source: ref source, resource: "raw", size: bytes.count}
+    let first  = loader.requestInto(whole, a, func||() {})
+    let second = loader.requestInto(whole, b, func||() {})
+    var delivered: Array!{Streaming.Request}
+    loader.pump(ref delivered)
+    Swag.require(storage.heldCount() == 3)
+    Swag.require(storage.held[1].read.destination.buffer == ref a[0])
+    Swag.require(storage.held[2].read.destination.buffer == ref b[0])
+    storage.flush()
+    for request in [partial, first, second]
+    {
+        loader.waitFor(request)
+        Swag.require(loader.state(request) == .Ready and loader.data(request) == bytes.toSlice()[0 until loader.data(request).count])
+        loader.release(request)
+    }
+
+    Swag.require(a[0 to] == bytes.toSlice() and b[0 to] == bytes.toSlice() and source.isIdle())
+}
+
 // Two consumers can send the first reads to the same pack concurrently. Each loader
 // must get its own completion once, including when the inner source finishes inline.
 #test
@@ -158,7 +358,7 @@ func parses(bytes: [..] const u8)->bool
     var memory: Streaming.MemorySource
     memory.add("pack", pack.bytes.toSlice())
 
-    for 8
+    for _ in 8
     {
         var source: Streaming.Pack.Source
         source.open(index, "pack", ref memory)
@@ -244,7 +444,7 @@ func parses(bytes: [..] const u8)->bool
     source.open(index, "pack", ref memory)
     let chunk = cast(u64, Streaming.Pack.ChunkSize)
     let base  = index.part(texture, 4).offset
-    let cases: [6] {offset: u64, size: u64} = [
+    let cases: [6] struct {offset: u64, size: u64} = [
         {0,                1},
         {base - 10,        20},
         {base + chunk - 1, 2},

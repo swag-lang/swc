@@ -809,7 +809,7 @@ private impl LoopJammer
 
         // Before the step of the turn, it has not grown yet.
         var writer = indices.firstWriter[value]
-        for 2
+        for _ in 2
         {
             let step = indices.writers[writer]
             var inst = ref function.code[step.at]

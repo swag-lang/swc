@@ -11,7 +11,7 @@ struct TrackRoute
 
 // Reads Blender's RNA collection syntax without evaluating the path. Escaped quotes and
 // backslashes are part of the authored bone or shape-key name.
-func indexedPath(text, prefix: string)->{name: String, property: String}
+func indexedPath(text, prefix: string)->struct {name: String, property: String}
 {
     if not Utf8.startsWith(text, prefix)
     {

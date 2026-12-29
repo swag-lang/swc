@@ -64,6 +64,141 @@ using Core
     }
 }
 
+enum ClassicPolicyEdit
+{
+    DeviceBudget
+    ViewTolerance
+    ShadowTolerance
+}
+
+// A change between publication batches makes the rest of the eviction plan obsolete.
+#test
+{
+    const Meshes = 130_u32
+    const LevelBytes = 8_u64
+    for edit in [ClassicPolicyEdit.DeviceBudget, .ViewTolerance, .ShadowTolerance]
+    {
+        var scheduler: StreamingScheduler
+        scheduler.executor.start()
+        defer scheduler.executor.close()
+        let streaming = MeshStreaming.create(null, false, ref scheduler)
+        defer MeshStreaming.close(streaming)
+        streaming.untimed = true
+        let planner = unwrap streaming.planner
+        var device: RecordingDevice
+        let gpu: IDevice = ref device
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+        renderer.primitives.resize(Meshes)
+        renderer.meshLevels.resize(2 * Meshes)
+        renderer.meshLevelBytes = 2 * Meshes * LevelBytes
+        streaming.meshes.resize(Meshes)
+        streaming.clusterBudget = 17
+
+        func applyBudget(renderer: *Renderer, bytes: u64)
+        {
+            var sample: DeviceMemory
+            sample.heapCount = 1
+            sample.heaps[0] = {size: bytes, budget: bytes, deviceLocal: true}
+            renderer.applyDeviceMemory(sample, settle: false)
+        }
+
+        applyBudget(ref renderer, edit == .DeviceBudget ? 3_000 : 12_288)
+        streaming.levelError  = edit == .ViewTolerance ? 100 : 1
+        streaming.shadowError = edit == .ShadowTolerance ? 100 : 1
+        for index in Meshes
+        {
+            let mesh = ref streaming.meshes[index]
+            mesh.primitive   = index
+            mesh.stage       = .Resident
+            mesh.limitedCook = true
+            mesh.seen        = true
+            mesh.scale       = edit == .ShadowTolerance ? 0 : 1
+            mesh.shadow      = edit == .ShadowTolerance ? 1 : 0
+            mesh.coverage    = 0.25
+            mesh.proxy       = 1
+            mesh.recentLevels.update(1)
+            mesh.drawn       = 1
+            mesh.resident    = 0
+            mesh.levels.add(StreamedMeshLevel{bytes: LevelBytes})
+            mesh.levels.add(StreamedMeshLevel{bytes: LevelBytes, error: 2})
+            streaming.active.add(index)
+            renderer.primitives[index] = {levelFirst: index * 2, levelCount: 2}
+            for level in 2
+            {
+                let buffer = expect gpu.createBuffer({size: LevelBytes, usage: .Vertex}, [])
+                renderer.meshLevels[index * 2 + level] = {vertices: buffer, bytes: LevelBytes, indexCount: 3}
+            }
+        }
+
+        Swag.require(not renderer.prepareMeshUploads(streaming, false))
+        planner.work.wait()
+        Swag.require(planner.entries.count == Meshes and planner.entries[Meshes - 1].target == 1)
+        Swag.require(not renderer.prepareMeshUploads(streaming, false))
+        Swag.require(planner.output == 128 and streaming.meshes[127].resident == 1 and streaming.meshes[128].resident == 0)
+        Swag.require(streaming.clusterBudget == 17)
+
+        switch #complete edit
+        {
+        case .DeviceBudget:     applyBudget(ref renderer, 12_288)
+        case .ViewTolerance:    streaming.levelError = 1
+        case .ShadowTolerance:  streaming.shadowError = 1
+        }
+        Swag.require(not renderer.meshBudgetPending)
+        let before = renderer.meshLevelBytes
+        let published = renderer.prepareMeshUploads(streaming, false)
+        Console.printf("classic policy: % change, mesh bytes % to %, old allowance published %\n",
+                       edit, before, renderer.meshLevelBytes, published)
+        Swag.require(not published and planner.hasPendingResidency(streaming, renderer.meshPlanBudget()))
+        Swag.require(renderer.meshLevelBytes == before and streaming.clusterBudget == 17)
+        Swag.require(streaming.meshes[128].resident == 0 and streaming.meshes[129].resident == 0)
+
+        planner.work.wait()
+        Swag.require(not renderer.prepareMeshUploads(streaming, false))
+        Swag.require(renderer.prepareMeshUploads(streaming, false))
+        Swag.require(planner.appliedPolicy.matches(MeshPlanPolicy.capture(streaming, renderer.meshPlanBudget())))
+        Swag.require(streaming.clusterBudget == renderer.meshMemoryBudget - 2 * Meshes * LevelBytes)
+        Swag.require(renderer.meshLevelBytes == before)
+    }
+}
+
+// Each recently needed classic level has its own retention window. Tightening the memory
+// budget can still remove a recent level, and the window alone never requests it again.
+#test
+{
+    const LevelBytes = 1024_u64
+    const LastFine = MeshStreaming.RetainedPlans
+    const Intermediate = LastFine - 10
+    const LastIntermediate = Intermediate + MeshStreaming.RetainedPlans
+    let levels: [4] MeshPlanLevel = [{bytes: LevelBytes}, {bytes: LevelBytes}, {bytes: LevelBytes}, {bytes: LevelBytes}]
+    let active = [0_u32]
+    var planner: MeshPlanScratch
+    for pressure in [false, true]
+    {
+        var entries: [1] MeshPlanEntry = [{levels: levels, stage: .Levels, seen: true, proxy: 3, priority: 1}]
+        let mesh = ref entries[0]
+        for plan in LastIntermediate + 2
+        {
+            mesh.drawn = plan == 0 ? 0 : plan == Intermediate ? 1 : 2
+            let trim = pressure and plan == LastFine + 2
+            discard planner.planMeshes!{MeshPlanEntry}(entries, active, trim ? 2 * LevelBytes : 4 * LevelBytes, 0, 1, 1)
+            if plan <= LastFine
+            {
+                Swag.require(mesh.target == 0, "the finest level expired before the retention window ended")
+            }
+            else if plan <= LastIntermediate and (not pressure or plan == LastFine + 1)
+            {
+                Swag.require(mesh.target == 1, "the intermediate level expired with the older finest level")
+            }
+            else
+            {
+                Swag.require(mesh.target == 2, "expiration or pressure did not release the intermediate level")
+            }
+
+            mesh.resident = mesh.target
+        }
+    }
+}
+
 // A requested level that cannot fit leaves room for a recent resident level.
 // If the requested level does fit, it takes precedence over that retained level.
 #test
@@ -71,38 +206,42 @@ using Core
     var large:  [2] MeshPlanLevel = [{bytes: 12}, {bytes: 4, error: 2}]
     let small:  [2] MeshPlanLevel = [{bytes: 2}, {bytes: 4, error: 2}]
     var meshes: [2] MeshPlanEntry = [
-        {stage: .Levels, seen: true, proxy: 1, resident: 1, drawn: 1, keep: 1, scale: 1,    priority: 1},
-        {stage: .Levels, seen: true, proxy: 1, resident: 0, drawn: 1, keep: 0, scale: 0.25, priority: 1}]
+        {stage: .Levels, seen: true, proxy: 1, resident: 1, drawn: 1, scale: 1,    priority: 1},
+        {stage: .Levels, seen: true, proxy: 1, resident: 0, drawn: 1, scale: 0.25, priority: 1}]
     meshes[0].levels = large
     meshes[1].levels = small
+    meshes[0].recentLevels.update(1)
+    meshes[1].recentLevels.update(0)
     var scratch: MeshPlanScratch
 
     let available = scratch.planMeshes!{MeshPlanEntry}(meshes, [0_u32, 1], 16, 0, 1, 1)
     Swag.require(available == 6 and meshes[0].target == 1 and meshes[1].target == 0)
-    Swag.require(meshes[1].needed == 1 and meshes[1].keepAge == 1)
+    Swag.require(meshes[1].needed == 1 and meshes[1].recentLevels.remaining[0] == MeshStreaming.RetainedPlans)
 
     large[0].bytes = 8
     let used = scratch.planMeshes!{MeshPlanEntry}(meshes, [0_u32, 1], 16, 0, 1, 1)
     Swag.require(used == 0 and meshes[0].target == 0 and meshes[1].target == 1)
 
-    large[0].bytes    = 12
-    meshes[1].keepAge = MeshStreaming.RetainedPlans
+    large[0].bytes = 12
+    meshes[1].recentLevels.remaining[0] = 1
     let expired = scratch.planMeshes!{MeshPlanEntry}(meshes, [0_u32, 1], 16, 0, 1, 1)
     Swag.require(expired == 8 and meshes[0].target == 1 and meshes[1].target == 1)
 
-    meshes[1].keep     = 0
+    meshes[1].recentLevels.update(0)
     meshes[1].resident = 1
     let missing = scratch.planMeshes!{MeshPlanEntry}(meshes, [0_u32, 1], 16, 0, 1, 1)
     Swag.require(missing == 8 and meshes[1].target == 1)
 }
 
-// A current GPU root covers the primitive while its classic merge is pending.
+// A root without classic geometry covers the primitive only when each camera that
+// needs it can draw from its pages.
 #test
 {
     let streaming = MeshStreaming.create(null, false)
     defer MeshStreaming.close(streaming)
     streaming.meshes.resize(1)
     streaming.active.add(0)
+    streaming.byPrimitive.add(0)
     streaming.clusterRevision = 1
     let mesh = ref streaming.meshes[0]
     mesh.levels.add(StreamedMeshLevel{bytes: 32})
@@ -111,18 +250,29 @@ using Core
     var tables = ClusterCutTables{revision: 1}
     tables.meshes.add(ClusterCutMesh{groupCount: 1})
     tables.residencyWords.add(1)
+
+    Swag.require(streaming.hasDrawableBase(0, ref tables))
     mesh.seen = true
-    streaming.resetCameraDemand(ref tables)
+    streaming.resetCameraDemand()
+    Swag.require(streaming.visible == 1 and streaming.missing == 1)
+
+    mesh.seen = true
+    streaming.noteCameraBase(0, true)
+    streaming.noteCameraBase(0, false)
+    Swag.require(not streaming.hasDrawableBase(0, ref tables))
+    streaming.resetCameraDemand()
+    Swag.require(streaming.visible == 1 and streaming.missing == 1)
+
+    mesh.seen = true
+    streaming.noteCameraBase(0, true)
+    streaming.resetCameraDemand()
     Swag.require(streaming.visible == 1 and streaming.missing == 0)
+
     tables.residencyWords[0] = 0
-    mesh.seen = true
-    streaming.resetCameraDemand(ref tables)
-    Swag.require(streaming.missing == 1)
-    tables.residencyWords[0]  = 1
+    Swag.require(not streaming.hasDrawableBase(0, ref tables))
+    tables.residencyWords[0] = 1
     streaming.clusterRevision += 1
-    mesh.seen = true
-    streaming.resetCameraDemand(ref tables)
-    Swag.require(streaming.missing == 1)
+    Swag.require(not streaming.hasDrawableBase(0, ref tables))
 }
 
 // Eager geometry and the streamed base share the budget. A refinement that cannot
@@ -295,7 +445,7 @@ using Core
         },
                                     executor: ref planner.headers.executor)
         defer resume.signal()
-        for 8
+        for _ in 8
         {
             renderer.prepareMeshUploads(meshes, trim: false)
             if not meshes.ready.isEmpty()
@@ -359,4 +509,85 @@ using Core
     Swag.check(admitted(1024, 2048, false, false) == 1)
     Swag.check(admitted(2048, 2048, false, true) == 0, "the plan prefetches after a switch to measured demand")
     Swag.check(admitted(2048, 2048, true, false) == 1, "a stricter plan must still load")
+}
+
+// A denied visible upload asks for reclamation even while its trim plan waits for the worker.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var files = documentFiles()
+    var image = Pixel.Image.create(4, 4, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(255, 0, 0))
+    let png   = expect image.encode("base.png")
+    let bytes = unwrap png.toSlice()
+    let path  = files.write("base.png", bytes)
+
+    var wake = Sync.Event.create()
+    var held: Swag.Work
+    var scheduler: StreamingScheduler
+    scheduler.executor.start()
+    defer scheduler.executor.close()
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {enabled: false}})
+    var scene = texturedSquare({})
+    addImageFile(ref scene, path)
+    expect renderer.upload(ref scene)
+    let meshes = renderer.ensureMeshStreaming()
+    let images = unwrap renderer.imageStreaming
+    images.loader.waitFor(images.images[0].whole)
+
+    let planner = Memory.new!{ImagePlanner}()
+    images.planner = planner
+    planner.scheduler = ref scheduler
+    planner.demand.resize(1)
+    planner.demandFrame = 1
+    planner.demand[0]   = {frame: 1, scale: 4, coverage: 0.25}
+    images.startPlan(renderer.imageMemoryBudget, renderer.imageUploadBudget, trim: false, viewDemandOnly: false)
+    planner.work.wait()
+    Swag.require(planner.baseReady)
+
+    device.textureDenials = 1
+    scope
+    {
+        defer
+        {
+            wake.signal()
+            held.wait()
+        }
+
+        let gate = ref wake
+        scheduler.submit(ref held, func|gate|() { gate.wait() })
+        expect renderer.pumpStreaming(images, meshes, capped: true, viewDemandOnly: false)
+        Swag.require(renderer.streamTrim and device.textureDenials == 0)
+        Swag.require(not images.planAvailable())
+
+        expect renderer.admitStreaming(images, meshes, capped: true, viewDemandOnly: false, budget: {})
+        Swag.check(renderer.streamTrim, "a mesh-only service pass forgot the pending image trim")
+        Swag.require(images.images[0].stage != .Complete)
+    }
+
+    planner.work.wait()
+    Swag.require(planner.ready and planner.budget == 0)
+
+    // The old trim exceeds the new upload allowance. The renderer must request its replacement.
+    let uploadBudget = renderer.imageUploadBudget
+    renderer.setImageUploadBudget(1024)
+    expect renderer.pumpStreaming(images, meshes, capped: true, viewDemandOnly: false)
+    planner.work.wait()
+    Swag.require(renderer.streamTrim and planner.ready and planner.budget == 0 and planner.uploadBudget == 1024)
+    Swag.require(images.images[0].stage != .Complete)
+
+    // A second denial before publication renews the request. The stricter plan still applies when room returns.
+    renderer.setImageUploadBudget(uploadBudget)
+    device.textureDenials = 1
+    expect renderer.pumpStreaming(images, meshes, capped: true, viewDemandOnly: false)
+    planner.work.wait()
+    Swag.require(renderer.streamTrim and device.textureDenials == 0)
+    expect renderer.pumpStreaming(images, meshes, capped: true, viewDemandOnly: false)
+    planner.work.wait()
+    Swag.require(images.images[0].stage == .Complete and not renderer.streamTrim)
 }

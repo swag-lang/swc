@@ -284,7 +284,7 @@ private func readChunk(source: *ByteSource, end: u64)->Chunk fail
 // complete; any other chunk comes back without a list.
 //
 // Leaves the stream where it was.
-private func readCutChunk(source: *ByteSource)->{ isCut: bool, list: MovieList } fail
+private func readCutChunk(source: *ByteSource)->struct { isCut: bool, list: MovieList } fail
 {
     let start = source.position()
     defer catch source.seek(start) {}
@@ -1419,7 +1419,7 @@ private impl Decoder
         {
             let indexId = fourCc('i'_u32, 'x'_u32, '0'_u32 + layout.streamIndex / 10, '0'_u32 + layout.streamIndex % 10)
             let end     = source.size()
-            for header.count
+            for _ in header.count
             {
                 let reference = try source.readNative!{OpenDmlIndexReference}()
                 let resume    = source.position()
@@ -2072,7 +2072,7 @@ private func copyBitmapRows!{PIXEL_BYTES: u64}(pixels: [*] const u8,
             }
         }
 
-        for count
+        for _ in count
         {
             #static if PIXEL_BYTES == 2
             {

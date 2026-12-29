@@ -137,14 +137,14 @@ func buildTiledTiff(le, legacy: bool)->Array!{u8}
         tw32(ref file, le, Pixels + index * TileBytes)
     }
 
-    for 4
+    for _ in 4
     {
         tw32(ref file, le, TileBytes)
     }
 
     for sample in [10_u8, 40, 110, 250]
     {
-        for 16
+        for _ in 16
         {
             file.addNative(241_u8)
             file.addNative(sample)
@@ -498,7 +498,7 @@ func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, b
 
     if bpsExternal
     {
-        for spp
+        for _ in spp
         {
             tw16(ref cb, le, cast(u16, bps))
         }
@@ -1268,7 +1268,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
         writer.write(cast(u32, code), 9)
     }
 
-    for 7
+    for _ in 7
     {
         writer.write(272, 9)
     }
@@ -1325,7 +1325,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
             writer.write(code, 9)
         }
 
-        for 26
+        for _ in 26
         {
             expected.add(65)
         }
@@ -1674,7 +1674,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     var pages: Array!{u8}
     pages.add(single.toSlice())
     var link = cast(u64, first) + size - 4
-    for 16
+    for _ in 16
     {
         let offset = pages.count
         pages.add(entry)

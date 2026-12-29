@@ -378,7 +378,7 @@ internal impl SampleRange
 {
     // Returns the frames of the next packet to leave out, and the ones to deliver after them.
     #[Swag.Inline]
-    mtd take(packetFrames: u64)->{skipped: u64, delivered: u64}
+    mtd take(packetFrames: u64)->struct {skipped: u64, delivered: u64}
     {
         let skipped   = Math.min(.skipFrames, packetFrames)
         let delivered = Math.min(.framesLeft, packetFrames - skipped)
@@ -825,7 +825,7 @@ private impl SoundFile
 
     // Returns the packets from `begin` that one batch can decode, with the length of the span that holds them. No packet when they are too few.
     #[Swag.NoInline]
-    mtd const measureAacBatch(begin, end, sampleBytes: u64)->{packets: u64, length: u64}
+    mtd const measureAacBatch(begin, end, sampleBytes: u64)->struct {packets: u64, length: u64}
     {
         let start            = .packets[begin].sourceOffset
         let samplesPerPacket = AacBatchPacketFrames * .channelCount

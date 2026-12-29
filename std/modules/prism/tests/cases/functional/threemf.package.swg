@@ -223,7 +223,7 @@ func isLimited(model: string, options: ImportOptions)->bool
 #test
 {
     var nested: String
-    for 300
+    for _ in 300
     {
         nested += "<x>"
     }

@@ -305,6 +305,18 @@ values.
 The module leaves these formats out on purpose: IFF ILBM, JPEG-LS (`.jls`), JPEG XS, Autodesk FLI and FLC,
 Alias PIX, PICtor, FlashPix, X-Face, SPIDER, MSP, IM, FTEX and WAL.
 
+
+[[Pixel.Image.applyKernel]], [[Pixel.Image.withKernelApplied]] and the fallible overload of
+[[Pixel.Image.histogram]] accept a compute placement and return the one used. Cpu and Auto run
+the native code. Gpu needs a hardware adapter and is worth its transfers only for heavy work
+on large images.
+
+The GPU kernels support straight RGB8, BGR8, RGBA8 and BGRA8, and Gray8, Gray16, GrayAlpha8 and
+GrayAlpha16 with strict float32 controls. They repeat the nearest pixel at the border and preserve
+center alpha. Unsigned or normalized kernels with alpha stay within one color byte of the CPU,
+the others match it exactly. The GPU histogram counts straight packed integer formats with the
+same bins, clipping thresholds and regions as the CPU; RGB16 and RGBA16 need strict float32
+controls. A failed call leaves the image and the counts unchanged.
 ## Read animations and image sets
 
 [[Pixel.ImageReader]] owns its encoded input and exposes the container through

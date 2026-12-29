@@ -228,7 +228,7 @@ const Mangled = """
             y  :  s32
     }
     func  add( a:s32,b:s32 )->s32 {
-         return a+b ;
+         return a+b
     }
 
     """
@@ -264,7 +264,7 @@ const Mangled = """
     Swag.require((formatter.format(ref file, ref options) orelse "") == Expected)
 }
 
-// Modifiers join their declaration in the order of the author.
+// Visibility comes before storage for joined and split modifiers.
 #test
 {
     const Joined = "var first: s32\n\n// The declaration starts before either modifier.\n% % var value: s32\n\nnamespace Nested\n{\n    var first: s32\n\n    // Keep the same order inside a namespace.\n    % % var value: s32\n}\n"
@@ -277,9 +277,10 @@ const Mangled = """
             {
                 let first    = isStorageFirst ? storage : access
                 let second   = isStorageFirst ? access : storage
-                let expected = Format.toString(Joined, first, second, first, second)
+                let expected = Format.toString(Joined, access, storage, access, storage)
+                let joined   = Format.toString(Joined, first, second, first, second)
                 let split    = Format.toString(Split, first, second, first, second)
-                requireFormat(expected, expected, "style = swag")
+                requireFormat(joined, expected, "style = swag")
                 requireFormat(split, expected, "style = swag")
             }
         }

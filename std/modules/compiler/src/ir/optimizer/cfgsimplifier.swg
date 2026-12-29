@@ -108,7 +108,7 @@ private impl CfgSimplifier
     {
         let it = ref function.blocks[block]
         var at = function.code.storage() + it.first
-        for it.count - 1
+        for _ in it.count - 1
         {
             if at.op != .Nop
             {
@@ -126,7 +126,7 @@ private impl CfgSimplifier
     {
         const MaxSteps = 16
         var at = block
-        for MaxSteps
+        for _ in MaxSteps
         {
             let last = function.terminatorOf(at)
             if last.op != .Jump or last.a == at or not .isLoneTerminator(function, at)

@@ -1,6 +1,6 @@
 #global private
 
-func toto()->{x: s32, y: bool}
+func toto()->struct {x: s32, y: bool}
 {
     return {x: 42, y: true}
 }
@@ -15,7 +15,7 @@ func toto()->{x: s32, y: bool}
 
 #test
 {
-    var st1: struct { x: s32; y: s32 }
+    var st1: struct { x: s32, y: s32 }
     let a = st1.x == 1
     discard a
     let b = st1.y == 2
@@ -36,7 +36,7 @@ func toto()->{x: s32, y: bool}
 {
     let s = toto()
     discard s
-    var t: struct { x: s32; y: bool }
+    var t: struct { x: s32, y: bool }
     t.x = 1
     t.y = false
     Swag.require(t.x == 1)

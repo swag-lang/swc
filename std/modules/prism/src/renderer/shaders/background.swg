@@ -3,11 +3,11 @@
 
 // Draws the environment where no surface covers the scene color: the mirror level of the prefiltered specular cube, seen through each
 // pixel, pre-exposed.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func paintBackground(push: ForwardPush)->F32x4
 {
     let frame = frameAt(push.frame)
-    let ndc   = Swag.Gpu.fragmentPosition().xy / frame.viewport.xy * 2 - 1
+    let ndc   = Swag.Shader.fragmentPosition().xy / frame.viewport.xy * 2 - 1
     let far   = transform(frame.inverseViewProjection, [ndc.x, ndc.y, 1, 1])
 
     // A direction in homogeneous coordinates stays finite even when `far.w` rounds to zero. The parallel rays of an orthographic

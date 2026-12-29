@@ -36,7 +36,7 @@ struct LevelMap
 
 impl LevelMap
 {
-    mtd clear() { .isUsed = false; }
+    mtd clear() { .isUsed = false }
 
     // Adds a change that applies after the ones already there.
     mtd compose(luma, chroma: [256] u8)

@@ -24,7 +24,7 @@ func sumInvariantArith(n: s32, k: s32)->s32
 func sumGlobalLoad(n: s32, idx: s32)->s32
 {
     var acc = 0
-    for 0 until n
+    for _ in 0 until n
     {
         acc += GTab[idx]
     }     // invariant load (no store in loop): hoistable
@@ -54,7 +54,7 @@ func aliasStoreLoad(n: s32)->s32
     var buf: [4] s32
     buf[0] = 0
     var acc = 0
-    for 0 until n
+    for _ in 0 until n
     {
         buf[0] = buf[0] + 1
         acc    += buf[0]
@@ -128,7 +128,9 @@ func reduceFields(n: s32, p: *FieldParams)->s64
 
     // sum_{i<n} (i*a + b - c) = a*n*(n-1)/2 + (b-c)*n, with a=4,b=100,c=10,n=20
     var fp: FieldParams
-    fp.a = 4; fp.b = 100; fp.c = 10
+    fp.a = 4
+    fp.b = 100
+    fp.c = 10
     var expectReduce: s64 = 0
     for i in 0 until 20
     {

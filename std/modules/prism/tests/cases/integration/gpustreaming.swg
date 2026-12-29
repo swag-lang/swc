@@ -150,9 +150,165 @@ func compareImageStreaming(gpu: Prism.IDevice, occlusion: bool)
     compareImageStreaming(device, true)
 }
 
+// Tiny instances collectively carry enough coverage to affect streaming priority.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const TinyInstances = 30_000_u32
+    const FullInstances = 384_u32
+    let first  = writeLevelsFile(0)
+    let second = writeLevelsFile(1)
+    defer
+    {
+        catch File.delete(first.toString())
+        catch File.delete(second.toString())
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var scene = texturedSquares(2, {magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .Nearest})
+    addImageFile(ref scene, first)
+    addImageFile(ref scene, second)
+    scene.nodes.clear()
+    scene.roots.clear()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let tiny = Matrix4x4.createScale({0.002, 0.002, 0.002})
+    let full = Matrix4x4.createScale({32, 32, 32})
+    for _ in TinyInstances
+    {
+        discard world.add(0, tiny)
+    }
+
+    for _ in FullInstances
+    {
+        discard world.add(1, full)
+    }
+
+    var camera: Prism.OrbitCamera
+    camera.fit(squareBounds(0))
+    var cpu   = streamingRenderer(gpu, ref scene, false, false)
+    var onGpu = streamingRenderer(gpu, ref scene, true, false)
+    cpu.settings.samples = 1
+    onGpu.settings.samples = 1
+    expect cpu.render(ref world, camera, target, {})
+    let cpuPlan = unwrap (unwrap cpu.imageStreaming).planner
+    let cpuDemand = cpuPlan.sampleFrame == cpuPlan.demandFrame ? cpuPlan.sample.toSlice() : cpuPlan.demand.toSlice()
+    let expected = cpuDemand[0].coverage
+    Swag.require(expected > 0.02 and expected < 0.2 and cpuDemand[1].coverage == 1)
+
+    let culling = ref onGpu.viewState.gpuCulling
+    Threading.waitUntil("instance streaming coverage is read back", func|renderer = ref onGpu, world = ref world, camera = ref camera, target, culling|()->bool
+    {
+        expect renderer.render(world, deref camera, target, {})
+        return culling.measured and culling.demand[0].scale > 0
+    })
+
+    // Reading the frame slot and applying its demand are separate steps.
+    expect onGpu.render(ref world, camera, target, {})
+    let gpuPlan = unwrap (unwrap onGpu.imageStreaming).planner
+    let gpuDemand = gpuPlan.sampleFrame == gpuPlan.demandFrame ? gpuPlan.sample.toSlice() : gpuPlan.demand.toSlice()
+    let actual = gpuDemand[0].coverage
+    Console.printf("instance coverage: % tiny placements, CPU %, GPU raw %, applied %, % overlapping full views\n",
+                   TinyInstances, expected, culling.demand[0].coverage, actual, culling.demand[1].coverage)
+    Swag.require(Math.abs(culling.demand[0].coverage - expected) <= expected * 0.02,
+                 "the GPU discarded coverage that the CPU uses for streaming")
+    Swag.require(Math.abs(actual - expected) <= expected * 0.02,
+                 "the image planner lost the coverage from GPU feedback")
+    Swag.require(culling.demand[1].coverage == cast(f32, FullInstances), "the accumulation lost a carry")
+}
+
+// A sparse view reads back only the primitives whose instances contributed demand.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Catalog = 1024_u32
+    const Visible = 2_u32
+    let image = writeLevelsFile(0)
+    defer catch File.delete(image.toString())
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var scene = texturedSquares(1, {magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .Nearest})
+    addImageFile(ref scene, image)
+    let prototype = scene.meshes[0]
+    for _ in Catalog - 1
+    {
+        scene.meshes.add(prototype)
+    }
+
+    scene.nodes.clear()
+    scene.roots.clear()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var instances: Array!{Prism.InstanceHandle}
+    for mesh in Catalog
+    {
+        let x = mesh < Visible ? 0.0_f32 : 20.0 + cast(f32, mesh)
+        instances.add(world.add(mesh, Matrix4x4.createTranslation({x, 0, 0})))
+    }
+
+    var camera: Prism.OrbitCamera
+    camera.fit(squareBounds(0))
+    var renderer = streamingRenderer(gpu, ref scene, true)
+    renderer.settings.samples = 1
+    let culling = ref renderer.viewState.gpuCulling
+    Threading.waitUntil("the sparse view reads back instance demand", func|renderer = ref renderer, world = ref world, camera = ref camera, target, culling|()->bool
+    {
+        expect renderer.render(world, deref camera, target, {})
+        return culling.measured
+    })
+
+    var contributed = 0_u32
+    for sample in culling.demand where sample.scale > 0
+    {
+        contributed += 1
+    }
+
+    Swag.require(culling.instanceSecond)
+    let readbackBytes = culling.demandReadbackBytes
+    Console.printf("sparse demand: % of % primitives visible, % records scanned, % bytes read back\n",
+                   contributed, Catalog, culling.demand.count, readbackBytes)
+    Swag.require(contributed == Visible)
+    Swag.require(culling.demand.count == Visible, "the GPU read back records with zero demand")
+    Swag.require(readbackBytes == 36 and culling.demand[0].primitive == 0 and culling.demand[1].primitive == 1)
+
+    // Make the entire catalog visible. Read its first compact measurement, then the dense
+    // measurement the renderer switches to when it sees that the view is full.
+    renderer.settings.gpuOcclusion = false
+    for instance in instances
+    {
+        world.setTransform(instance, Matrix4x4.createScale({0.01, 0.01, 0.01}))
+    }
+
+    Threading.waitUntil("the formerly sparse view reads back the full catalog", func|renderer = ref renderer, world = ref world, camera = ref camera, target, culling|()->bool
+    {
+        expect renderer.render(world, deref camera, target, {})
+        return culling.measured and culling.demand.count == Catalog and culling.demandReadbackBytes == (1 + 4 * Catalog) * 4
+    })
+    let compact = culling.demand
+    Threading.waitUntil("the full view switches back to the dense copy", func|renderer = ref renderer, world = ref world, camera = ref camera, target, culling|()->bool
+    {
+        expect renderer.render(world, deref camera, target, {})
+        return culling.measured and culling.demand.count == Catalog and culling.demandReadbackBytes == Catalog * 12
+    })
+    Console.printf("dense demand: % records, % bytes read back\n", culling.demand.count, culling.demandReadbackBytes)
+    for sample, index in culling.demand
+    {
+        Swag.require(sample.primitive == index and sample.scale > 0)
+        Swag.require(sample.primitive == compact[index].primitive and sample.scale == compact[index].scale and
+                     sample.coverage == compact[index].coverage, "compact and dense readback disagree")
+    }
+}
+
 // Returns two squares that stream their images, the second hidden behind the first, which is
 // twice as large, and a camera that frames the first.
-func hiddenSquare(first, second: String)->{scene: Prism.Scene, camera: Prism.OrbitCamera}
+func hiddenSquare(first, second: String)->struct {scene: Prism.Scene, camera: Prism.OrbitCamera}
 {
     var result: #returntype
     result.scene = texturedSquares(2, {magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
@@ -176,7 +332,7 @@ func drawHiddenSquare(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *con
                (not renderer.settings.gpuCulling or renderer.viewState.gpuCulling.measured)
     })
 
-    for 4
+    for _ in 4
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
@@ -363,7 +519,7 @@ func drawHiddenSquare(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *con
 func drawSettled(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle)->Pixel.Image
 {
     drawClustersUntil(renderer, world, camera, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().residentRegions > 0)
-    for 4
+    for _ in 4
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
@@ -396,7 +552,7 @@ func culledCubes(gpu: Prism.IDevice, renderer: *Prism.Renderer, bucket: Prism.Cu
 
 // Returns the waves of `writeWavesDocument`, streamed from `path`, with four small cubes over
 // them, which do not stream, and the mesh of the cubes.
-func wavesAndCubes(path: string)->{scene: Prism.Scene, mesh: u32}
+func wavesAndCubes(path: string)->struct {scene: Prism.Scene, mesh: u32}
 {
     var result: #returntype
     result.scene = expect Prism.Scene.load(path, {deferMeshBuffers: true})
@@ -540,7 +696,7 @@ func requireCutAndCulled(gpu: Prism.IDevice, renderer: *Prism.Renderer, mesh: u3
 }
 
 // Returns how many pixels of `a` and `b` differ, and the largest difference of one channel.
-func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
+func pixelDifference(a, b: Pixel.Image)->struct {pixels: u32, largest: s32}
 {
     var result: #returntype
     for y in a.height
@@ -559,4 +715,257 @@ func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
     }
 
     return result
+}
+
+// A camera that jumps to another part of the world cannot reuse its former demand.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var scene = texturedSquares(3, {magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .Nearest})
+    for image in 3
+    {
+        addImageFile(ref scene, writeLevelsFile(cast(u32, image)))
+    }
+    defer
+    {
+        for file in scene.imageFiles
+        {
+            catch File.delete(file.path.toString())
+        }
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let first  = expect gpu.createTarget({width: 64, height: 64})
+    let second = expect gpu.createTarget({width: 64, height: 64})
+    let larger = expect gpu.createTarget({width: 256, height: 256})
+    defer gpu.destroyTarget(larger)
+    defer gpu.destroyTarget(second)
+    defer gpu.destroyTarget(first)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var renderer = streamingRenderer(gpu, ref scene, true, false)
+    renderer.settings.samples = 1
+    var requests: [2] Prism.RenderView = [
+        {view: renderer.createView(), target: first,  settings: renderer.settings},
+        {view: renderer.createView(), target: second, settings: renderer.settings}]
+    requests[0].camera.fit(squareBounds(0))
+    requests[1].camera.fit(squareBounds(1))
+    let plan = unwrap (unwrap renderer.imageStreaming).planner
+    Threading.waitUntil("both views have GPU image demand", func|renderer = ref renderer, world = ref world, requests = ref requests, plan|()->bool
+    {
+        expect renderer.renderViews(world, deref requests)
+        return plan.demand[0].frame == plan.demandFrame and plan.demand[1].frame == plan.demandFrame
+    })
+
+    // Fill each readback slot with the old pose.
+    for _ in renderer.frames.count() + 1
+    {
+        expect renderer.renderViews(ref world, requests)
+    }
+    requests[0].camera.fit(squareBounds(2))
+    expect renderer.renderViews(ref world, requests)
+    Console.printf("cut image coverage: old %, fixed %, new %\n",
+                   plan.demand[0].frame == plan.demandFrame ? plan.demand[0].coverage : 0,
+                   plan.demand[1].frame == plan.demandFrame ? plan.demand[1].coverage : 0,
+                   plan.demand[2].frame == plan.demandFrame ? plan.demand[2].coverage : 0)
+    Swag.require(plan.demand[1].frame == plan.demandFrame, "the fixed camera lost its valid demand")
+    Swag.require(plan.demand[0].frame != plan.demandFrame, "the cut camera replayed demand from its old pose")
+
+    // The last submission can refresh both cameras without having to draw again.
+    renderer.finishFrames()
+    Threading.waitUntil("idle service reads the new pose", func|renderer = ref renderer, plan|()->bool
+    {
+        discard expect renderer.serviceStreaming(true)
+        let demand = plan.sampleFrame == plan.demandFrame ? plan.sample.toSlice() : plan.demand.toSlice()
+        return demand[2].frame == plan.demandFrame
+    })
+    let afterCut = plan.sampleFrame == plan.demandFrame ? plan.sample.toSlice() : plan.demand.toSlice()
+    Swag.require(afterCut[1].frame == plan.demandFrame and afterCut[0].frame != plan.demandFrame)
+    let beforeResize = afterCut[2].scale
+
+    for _ in renderer.frames.count() + 1
+    {
+        expect renderer.renderViews(ref world, requests)
+    }
+    requests[0].target = larger
+    expect renderer.renderViews(ref world, requests)
+    Swag.require(plan.demand[2].frame != plan.demandFrame, "the resized view replayed its small-target demand")
+    Swag.require(plan.demand[1].frame == plan.demandFrame, "resizing one view discarded its neighbor")
+
+    renderer.finishFrames()
+    Threading.waitUntil("idle service reads the larger extent", func|renderer = ref renderer, plan|()->bool
+    {
+        discard expect renderer.serviceStreaming(true)
+        let demand = plan.sampleFrame == plan.demandFrame ? plan.sample.toSlice() : plan.demand.toSlice()
+        return demand[2].frame == plan.demandFrame
+    })
+    let resized = plan.sampleFrame == plan.demandFrame ? plan.sample.toSlice() : plan.demand.toSlice()
+    Console.printf("resized image log2 scale: % to %\n", beforeResize, resized[2].scale)
+    Swag.require(Math.abs(resized[2].scale - beforeResize - 2) < 0.001 and resized[1].frame == plan.demandFrame)
+}
+
+// Out-of-date page feedback is discarded only for the camera that moved.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().indirectCount
+    {
+        return
+    }
+
+    var files = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = writeWavesDocument(ref files, 144, 0.025)
+    var scene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
+    let prototype = scene.meshes[0]
+    scene.meshes.add(prototype)
+
+    let first  = expect gpu.createTarget({width: 96, height: 96})
+    let second = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(second)
+    defer gpu.destroyTarget(first)
+    scene.nodes.clear()
+    scene.roots.clear()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    discard world.add(0, Matrix4x4.createTranslation({}))
+    discard world.add(1, Matrix4x4.createTranslation({40, 0, 0}))
+
+    var renderer = wavesRenderer(gpu, ref scene, directory.toString(), true)
+    renderer.settings.samples = 1
+    let a = Prism.OrbitCamera{target: {0, 0, 0}, distance: 0.12, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+    var b = a
+    b.target.x = 40
+    var requests: [2] Prism.RenderView = [
+        {view: renderer.createView(), camera: a, target: first,  settings: renderer.settings},
+        {view: renderer.createView(), camera: b, target: second, settings: renderer.settings}]
+    let left  = unwrap renderer.stateOf(requests[0].view)
+    let right = unwrap renderer.stateOf(requests[1].view)
+    let streaming = unwrap renderer.meshStreaming
+    Threading.waitUntil("both cameras measure GPU page demand", func|renderer = ref renderer, world = ref world, requests = ref requests, left, right, streaming|()->bool
+    {
+        expect renderer.renderViews(world, deref requests)
+        var mask = 0_u32
+        for load in streaming.clusterDemand
+        {
+            mask |= 1_u32 << load.mesh
+        }
+        return mask == 3 and left.gpuCulling.cutDeclared and right.gpuCulling.cutDeclared
+    })
+
+    for _ in renderer.frames.count() + 1
+    {
+        expect renderer.renderViews(ref world, requests)
+    }
+    requests[0].camera.target.x = -40
+    expect renderer.renderViews(ref world, requests)
+    var oldPages, fixedPages: u32
+    for load in streaming.clusterDemand
+    {
+        oldPages += load.mesh == 0 ? 1 : 0
+        fixedPages += load.mesh == 1 ? 1 : 0
+    }
+    Console.printf("cluster page demand after cut: % former-view pages, % fixed-view pages\n", oldPages, fixedPages)
+    Swag.require(oldPages == 0 and fixedPages > 0, "the cluster feedback does not follow the producing view")
+}
+
+// A morph, a rigid translation track and a direct placement edit all uncover the same
+// streamed draw at a fixed camera. Its first visible frame must measure demand.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().sampledDepth or not gpu.features().storageTextures
+    {
+        reportSkippedCase()
+        return
+    }
+
+    let first  = writeLevelsFile(0)
+    let second = writeLevelsFile(1)
+    defer
+    {
+        catch File.delete(first.toString())
+        catch File.delete(second.toString())
+    }
+
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var squares = hiddenSquare(first, second)
+    let front = ref squares.scene.meshes[0]
+    var offset: Prism.MorphTarget
+    for _ in front.primitives[0].positions.count
+    {
+        offset.positions.add(Vector3{8, 0, 0})
+    }
+
+    front.primitives[0].targets.add(#move offset)
+    front.weights.add(0)
+    var translation: Prism.AnimationSampler
+    translation.components = 3
+    translation.times.add([0.0_f32, 1])
+    translation.values.add([0.0_f32, 0, 0, 16, 0, 0])
+    var clip: Prism.Animation
+    clip.samplers.add(#move translation)
+    clip.channels.add({target: 0, path: .Translation, sampler: 0})
+    squares.scene.animations.add(#move clip)
+
+    var world: Prism.RenderWorld
+    world.extract(ref squares.scene)
+    let panel = world.instanceOf(0)
+    let depthCamera = squares.camera
+    var renderer = streamingRenderer(gpu, ref squares.scene, false, false)
+    renderer.settings.samples = 1
+    discard drawHiddenSquare(gpu, ref renderer, ref world, depthCamera, target)
+    Swag.require(renderer.viewState.occlusion.usable and renderer.viewState.occlusion.hidden == 1)
+
+    let initialDepth = world.depthRevision
+    world.setMorphWeights(panel, [0.0_f32])
+    expect renderer.render(ref world, depthCamera, target, {})
+    Swag.require(world.depthRevision == initialDepth and renderer.viewState.occlusion.hidden == 1)
+
+    func requireUncovered(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera,
+                          target: Prism.TargetHandle, previousDepth: u64, motion: string)
+    {
+        expect renderer.render(world, camera, target, {})
+        let plan = unwrap (unwrap renderer.imageStreaming).planner
+        let current = plan.demand[1].frame == plan.demandFrame
+        Console.printf("%: depth revision % to %, % draw(s) hidden, uncovered draw demanded %\n",
+                       motion, previousDepth, world.depthRevision, renderer.viewState.occlusion.hidden, current)
+        Swag.require(world.depthRevision != previousDepth and current and renderer.viewState.occlusion.hidden == 0,
+                     "historical depth still suppresses demand from the uncovered draw")
+    }
+
+    world.setMorphWeights(panel, [1.0_f32])
+    requireUncovered(ref renderer, ref world, depthCamera, target, initialDepth, "morph")
+
+    world.setMorphWeights(panel, [0.0_f32])
+    let rig = Prism.AnimationRig.create(ref squares.scene)
+    var pose = Prism.AnimationInstance.create(ref rig)
+    pose.bind(ref world)
+    pose.players.add(Prism.AnimationPlayer{clip: 0, looping: false})
+    pose.evaluate(ref world)
+    discard drawHiddenSquare(gpu, ref renderer, ref world, depthCamera, target)
+    Swag.require(renderer.viewState.occlusion.hidden == 1)
+
+    let beforeTrack = world.depthRevision
+    pose.players[0].time = 1
+    pose.evaluate(ref world)
+    requireUncovered(ref renderer, ref world, depthCamera, target, beforeTrack, "translation track")
+
+    pose.players[0].time = 0
+    pose.evaluate(ref world)
+    discard drawHiddenSquare(gpu, ref renderer, ref world, depthCamera, target)
+    Swag.require(renderer.viewState.occlusion.hidden == 1)
+    let beforePlacement = world.depthRevision
+    world.setTransform(panel, Matrix4x4.createTranslation({16, 0, 0}))
+    requireUncovered(ref renderer, ref world, depthCamera, target, beforePlacement, "placement")
 }

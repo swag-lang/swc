@@ -9,7 +9,7 @@ impl RightBinaryBox
 {
     #[Swag.NoInline]
     mtd const opBinaryRight!{op: Swag.Operator}(left: s32)->RightBinaryBox
-        where op == .Add or op == .Sub or op == .Mul or op == .Div or op == .Mod or
+        when op == .Add or op == .Sub or op == .Mul or op == .Div or op == .Mod or
               op == .BitAnd or op == .BitOr or op == .BitXor or op == .Shl or op == .Shr
     {
         #static switch op

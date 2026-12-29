@@ -151,7 +151,7 @@ private func slideMarkup(source: string, width, height: s64)->String
     var boxes          = 0_u64
     var hasBox         = false
     var tag:    string = "p:sp"
-    while true
+    for
     {
         let before = scan.offset
         if not scan.next(ref token)
@@ -680,7 +680,7 @@ private impl Reader
 
     // The pixels between the left edge of the text and the drawing. Without a known width, an alignment to the right
     // or the center is approximated from the left.
-    mtd const drawingLeft()->{ left: f64, exact: bool }
+    mtd const drawingLeft()->struct { left: f64, exact: bool }
     {
         let shape       = ref .shape
         let layout      = .currentLayout()
@@ -944,7 +944,7 @@ private impl Reader
     }
 
     // The paint of a shape below its text: declarations for a plain box, else an image of its outline.
-    mtd shapePaint(shape: *Pptx.SlideShape)->{ css: String, layer: String }
+    mtd shapePaint(shape: *Pptx.SlideShape)->struct { css: String, layer: String }
     {
         var result: #returntype
         if shape.connector or shape.lineShape

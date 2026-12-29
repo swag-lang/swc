@@ -100,7 +100,7 @@ private func blake3CompressTo!{Words: u64, LittleEndianOutput: bool}(inputCv: *c
     var diagonalY = Math.Simd.permute(Math.Simd.deinterleaveOdd(block2, block3), Right)
 
     mixRound(columnX, columnY, diagonalX, diagonalY)
-    for 6
+    for _ in 6
     {
         // Apply the BLAKE3 message permutation in each mix's lane order.
         let nextColumnX = Math.Simd.permute(Math.Simd.permute2(columnX, columnY, cast(Blake3Vector, [2_u32, 1, 5, 7])), Left)

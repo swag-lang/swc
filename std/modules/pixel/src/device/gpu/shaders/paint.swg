@@ -6,10 +6,10 @@ using Swag, Core.Math.Simd
 
 struct SolidVaryings
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
 
-    #[Swag.ShaderField(.Smooth, 0)]
+    #[Swag.Shader.Smooth(0)]
     color: F32x4
 }
 
@@ -23,27 +23,27 @@ struct RgbaPush
 
 struct RgbaVaryings
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
 
-    #[Swag.ShaderField(.Smooth, 0)]
+    #[Swag.Shader.Smooth(0)]
     color: F32x4
 
-    #[Swag.ShaderField(.Smooth, 1)]
+    #[Swag.Shader.Smooth(1)]
     uv: F32x2
 }
 
-#[Swag.Shader(.Vertex)]
-func solidVertex(#[Swag.StageInput] vertex: PaintVertex, push: GeometryTransform)->SolidVaryings
+#[Swag.Shader.Vertex]
+func solidVertex(#[Swag.Shader.StageInput] vertex: PaintVertex, push: GeometryTransform)->SolidVaryings
 {
     return {position: clipPosition(push, vertex.position), color: vertex.bgra.zyxw}
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func solidFragment(input: SolidVaryings)->F32x4 => input.color
 
-#[Swag.Shader(.Vertex)]
-func rgbaVertex(#[Swag.StageInput] vertex: PaintVertex, push: RgbaPush)->RgbaVaryings
+#[Swag.Shader.Vertex]
+func rgbaVertex(#[Swag.Shader.StageInput] vertex: PaintVertex, push: RgbaPush)->RgbaVaryings
 {
     return {
         position: clipPosition(push.transform, vertex.position),
@@ -51,7 +51,7 @@ func rgbaVertex(#[Swag.StageInput] vertex: PaintVertex, push: RgbaPush)->RgbaVar
         uv: textureCoordinates(push.mapping, vertex.position)}
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func rgbaFragment(input: RgbaVaryings, push: RgbaPush)->F32x4
 {
     return input.color * sampleTexture(push.texture, push.sampler, input.uv)

@@ -61,7 +61,7 @@ impl TimedStream
     }
 
     // Finds the picture stored at `offset`, and reports whether this index has it.
-    mtd const findPicture(offset: u64)->{ rank: u64, isFound: bool }
+    mtd const findPicture(offset: u64)->struct { rank: u64, isFound: bool }
     {
         var low  = 0_u64
         var high = .places.count
@@ -150,7 +150,7 @@ struct TimedIndex!{T}
 
 impl TimedIndex
 {
-    mtd opDrop() { .releasePart(); }
+    mtd opDrop() { .releasePart() }
 
     private mtd releasePart()
     {

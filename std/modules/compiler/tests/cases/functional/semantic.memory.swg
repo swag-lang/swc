@@ -62,7 +62,8 @@ using Core
                 for size in 40_u64
                 {
                     var a, b: [48] u8
-                    for i in a.count { a[i] = 0x80; b[i] = 0x80 }
+                    for i in a.count { a[i] = 0x80
+                        b[i] = 0x80 }
                     if Swag.memcmp(ref a[1], ref b[1], size) != 0 { bad += 1 }
                     for at in size
                     {
@@ -117,7 +118,7 @@ using Core
             """
     const Line = "true true truetrue truetrue truetrue truetrue truetrue true/"
     var expected: String
-    for 8
+    for _ in 8
     {
         expected += Line
     }
@@ -155,7 +156,9 @@ using Core
                 let view = cast(maybe [..] const u8, address)
                 return view == null ? 99 : view.count
             }
-            #main { let a = [1_u8, 2, 3]; let s: [..] const u8 = a; Swag.print(sizeOf(ref s)) }
+            #main { let a = [1_u8, 2, 3]
+                let s: [..] const u8 = a
+                Swag.print(sizeOf(ref s)) }
             """
     expectOutput(source, "3")
 }
@@ -284,7 +287,7 @@ using Core
     let source =
         """
             struct E {}
-            struct F { a: E; b: s32 }
+            struct F { a: E, b: s32 }
             #main { Swag.print(#sizeof(E), " ", #sizeof(F), " ", #offsetof(F.b), " ", #sizeof([3] E), "\\n") }
             """
     expectOutput(source, "1 8 4 3\n")
@@ -314,7 +317,8 @@ using Core
     let source =
         """
             #main { var arr = [10, 20, 30, 40]
-             let p = ref arr[2]; Swag.print(#typeof(p), " ", #typeof(ref arr[1]), " ", #typeof(p[0 to 1])) }
+             let p = ref arr[2]
+             Swag.print(#typeof(p), " ", #typeof(ref arr[1]), " ", #typeof(p[0 to 1])) }
             """
     expectOutput(source, "*s32 *s32 [..] s32")
 }
@@ -324,7 +328,9 @@ using Core
     let source =
         """
             #main { let arr = [10, 20, 30, 40]
-             let p = ref arr[2]; let q = p[0 until 2]; Swag.print(q.count, #typeof(q)) }
+             let p = ref arr[2]
+             let q = p[0 until 2]
+             Swag.print(q.count, #typeof(q)) }
             """
     expectOutput(source, "2[..] const s32")
 }
@@ -334,7 +340,9 @@ using Core
     let source =
         """
             #main { let arr = [10, 20, 30, 40]
-             let p = ref arr[2]; let q = p[to 2]; Swag.print(q.count, #typeof(q)) }
+             let p = ref arr[2]
+             let q = p[to 2]
+             Swag.print(q.count, #typeof(q)) }
             """
     expectOutput(source, "3[..] const s32")
 }
@@ -344,8 +352,8 @@ using Core
 {
     let source =
         """
-            struct Zeros { a: u8; b: u16; c: [3] u8 }
-            struct Others { a: u8; b: u16 = 0x1234 }
+            struct Zeros { a: u8, b: u16, c: [3] u8 }
+            struct Others { a: u8, b: u16 = 0x1234 }
             #[Swag.NoInline] func clear(place: [*] u8, count: u64) { Swag.init(place, count) }
             #[Swag.NoInline] func clearZeros(place: [*] Zeros, count: u64) { Swag.init(place, count) }
             #[Swag.NoInline] func clearOthers(place: [*] Others, count: u64) { Swag.init(place, count) }

@@ -8,12 +8,12 @@ struct LetElementsHolder
 
 interface ILetElements
 {
-    mtd change();
+    mtd change(),
 }
 
 interface ILetElementsReader
 {
-    mtd const value()->s32;
+    mtd const value()->s32,
 }
 
 impl ILetElements for LetElementsHolder

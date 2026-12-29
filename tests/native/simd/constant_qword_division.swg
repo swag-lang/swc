@@ -19,13 +19,13 @@ const WideBit  = 0x8000_0000_0000_0000_u64
 #assert(cast([4] s64, Signed % -8) == [0, -7, -1, 7])
 
 #[Swag.NoInline]
-func scalarUnsigned(dividend, divisor: u64)->{quotient: u64, remainder: u64}
+func scalarUnsigned(dividend, divisor: u64)->struct {quotient: u64, remainder: u64}
 {
     return {quotient: dividend / divisor, remainder: dividend % divisor}
 }
 
 #[Swag.NoInline]
-func scalarSigned(dividend, divisor: s64)->{quotient: s64, remainder: s64}
+func scalarSigned(dividend, divisor: s64)->struct {quotient: s64, remainder: s64}
 {
     if dividend == Swag.S64.Min and divisor == -1
     {
@@ -140,7 +140,7 @@ func signedDivisors(values: [4] s64)
     checkSignedNarrowDivisor([-9, -7, Swag.S64.Min, Swag.S64.Max])
 
     var bits = 0xA6BF_E452_9584_7356_u64
-    for 1024
+    for _ in 1024
     {
         var unsigned: [4] u64
         var signed:   [4] s64

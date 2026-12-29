@@ -158,6 +158,7 @@ struct Program
     canStop:         bool                               // Nobody wants the result once the task that makes it is cancelled
     guardsTests:     bool                               // The program only runs its tests when its arguments ask for them
     testGuard:       u32 = NoValue                      // Function that tells it
+    sourceRoot:      string = ""                        // Base directory for shader source names
     isShaderText:    bool                               // The sources are the text of shaders alone
     hasTests:        bool                               // `#test` functions are checked and written
     testFiles:       Array!{String}                     // Texts of which the path of the tests to keep holds one, or nothing for all
@@ -180,9 +181,11 @@ struct Program
     hasRuntime:      bool                               // Its sources include those of the runtime
     system:          Swag.TargetOs                      // System the program is made for
     machine:         CodeTarget                         // What its code is made of
+    waitingShaders:  Array!{u32}                        // Functions whose stage attribute still needs name lookup
     shaders:         Array!{u32}                        // Functions that a device starts
     shaderUses:      Array!{ShaderUse}                  // Those whose code the program holds
     shaderCode:      Array!{SpirvShader}                // Code of the ones that are compiled
+    shaderLinks:     Array!{ShaderLink}                 // Pairs to validate once both sets of varyings are known
     shaderCount:     u64                                // First ones of them that are compiled
     layouts:         HashTable!{TypeId, u32}            // Place of each type in [[Compiler.IrDevice.layouts]]
     tables:          Array!{DeviceTable}                // Type of the elements of each table of descriptors, as in [[Compiler.IrDevice.resources]]
@@ -275,6 +278,8 @@ struct Program
     closureCaptures: Array!{ClosureCapture}             // Values that the closures capture
     closureData:     HashTable!{u32, u32}               // Closure made from each function without captures, plus one
     noClosure:       u64                                // Data of a null closure plus one, or zero
+    parallelHelpers: HashTable!{u64, u32}               // Resolved scalar calls by caller function and call node
+    gridReads:       HashTable!{u64, NameId}            // Checked GridIndex2 neighbor callees by partition function and node
     lambdaPlaces:    HashTable!{u64, u32}               // Last one made from each node, plus one
     expansionCalls:  Array!{ExpansionCall}              // Calls replaced by the code of a macro, by number
     genericParams:   Array!{GenericParam}               // Parameters of every generic declaration

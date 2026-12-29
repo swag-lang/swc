@@ -338,7 +338,7 @@ using Core, Gui, Pixel
     defer discard catch Directory.delete(folder, recurse: true)
     discard expect File.writeAllText(Path.combine(folder, "broken.gltf"), "{")
     var large = String.from("{\"asset\":{\"version\":\"2.0\"},\"nodes\":[{}")
-    for 2048
+    for _ in 2048
     {
         large += ",{}"
     }

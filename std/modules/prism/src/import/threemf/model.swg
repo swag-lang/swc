@@ -224,7 +224,7 @@ impl Model
 }
 
 // Returns the next word of a list separated by white space, and the byte after it.
-func nextWord(list: string, offset: u64)->{value: string, next: u64}
+func nextWord(list: string, offset: u64)->struct {value: string, next: u64}
 {
     var start = offset
     while start < list.count and Latin1.isSpace(list[start])
@@ -936,7 +936,7 @@ private impl ModelReader
 
             let indices = try .requireAttribute("pindices")
             var index   = nextWord(indices, 0)
-            for group.layers.count
+            for _ in group.layers.count
             {
                 group.indices.add(index.value.count ? try .parseU32(index.value, "pindices") : 0)
                 index = nextWord(indices, index.next)

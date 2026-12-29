@@ -543,7 +543,7 @@ func expand(body: *Body, index: u32, values: [..] const Operand, destination: Op
     let info    = deref program.function(index)
     startExpansions(body)
     var outer = body.expansion
-    while true
+    for
     {
         if outer != 0 and
            body.expansions[outer].function == index and
@@ -1384,7 +1384,7 @@ func rejectOuter(body: *Body, index: u32, node: NodeId)->Operand
 func noteExpansions(program: *Program)
 {
     var next = program.expansion
-    for 4
+    for _ in 4
     {
         if next == 0
         {

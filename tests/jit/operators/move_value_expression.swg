@@ -162,7 +162,7 @@ impl TraceOwner
         }
     }
 }
-struct TracePair { first, second: TraceOwner; code: s32 }
+struct TracePair { first, second: TraceOwner, code: s32 }
 
 func interruptedPair() fail
 {

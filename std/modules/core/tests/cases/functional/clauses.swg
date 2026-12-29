@@ -112,7 +112,7 @@ func statics!{T}(a: *StaticArray!{T, 4}, v: T, s: [..] const T, w: [..] T)
     discard a.toSlice()
 }
 
-func tables!{K, V}(a: *HashTable!{K, V}, k: K, v: V, s: [..] const { k: K, v: V })
+func tables!{K, V}(a: *HashTable!{K, V}, k: K, v: V, s: [..] const struct { k: K, v: V })
 {
     deref a = s
     a[k]    = v
@@ -195,7 +195,7 @@ func keys!{K, V}(k: K, v: V)
     var h: HashSet!{K}
     sets(ref h, k, a.toSlice())
     var b: HashTable!{K, V}
-    var e: Array!{{ k: K, v: V }}
+    var e: Array!{struct { k: K, v: V }}
     tables(ref b, k, v, e.toSlice())
     var m: OrderedMap!{K, V}
     maps(ref m, k, v)
@@ -216,7 +216,7 @@ func ofCollections()
     keys(String.from("a"), x)
     keys!{String, maybe *Thing}(String.from("a"), ref x)
     keys!{string, maybe *Thing}("a", ref x)
-    var e: Array!{{ k: string, v: Thing }}
+    var e: Array!{struct { k: string, v: Thing }}
     var b: HashTable!{string, Thing}
     tables(ref b, "a", x, e.toSlice())
     keys!{u32, maybe *Thing}(1, ref x)
@@ -269,7 +269,7 @@ func ofOwners()
 
 func ofSlices!{T}(values: [..] T)
 {
-    Slice.forEachMutable(values, func(item) { discard item; })
+    Slice.forEachMutable(values, func(item) { discard item })
     discard Slice.map!{T, T}(values, func(item) => item)
     discard Slice.reduce(values, func(a, b) => a)
     discard Slice.fold(values, values[0], func(a, b) => b)

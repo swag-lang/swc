@@ -5,11 +5,11 @@ using Core
 private const Source =
     """
         struct Push { count, target: u32 }
-        #[Swag.Shader(.Compute), Swag.Workgroup(8, z: 2)]
+        #[Swag.Shader.Compute(8, z: 2)]
         func fillAll(push: Push)
         {
-            let index = Swag.Gpu.globalInvocationId().x
-            Swag.Gpu.buffer!{u32}(0, 2, push.target)[index] = index * push.count
+            let index = Swag.Shader.globalInvocationId().x
+            Swag.Shader.buffer!{u32}(0, 2, push.target)[index] = index * push.count
         }
 
         const Codes = [Swag.shaderOf(fillAll)]
@@ -48,7 +48,7 @@ private const Source =
 #test
 {
     var work: DriverWorkspace
-    work.add("s.swg", String.join(Source, "\nstruct Cell { value: f32 }\nstruct Wide { cells: u32 }\n#[Swag.Shader(.Compute), Swag.Workgroup(4)]\nfunc fold!{Size: u32}(push: Wide) { Swag.Gpu.buffer!{Cell}(0, 2, push.cells)[Size].value = 1; }\n").toString())
+    work.add("s.swg", String.join(Source, "\nstruct Cell { value: f32 }\nstruct Wide { cells: u32 }\n#[Swag.Shader.Compute(4)]\nfunc fold!{Size: u32}(push: Wide) { Swag.Shader.buffer!{Cell}(0, 2, push.cells)[Size].value = 1 }\n").toString())
     discard work.run("sema -f s.swg --shaders-dir all")
     let actual = work.run("sema -f s.swg --shaders-dir some --shader S.fillAll --shader fold:3")
     Swag.require(Utf8.contains(actual, "[swag.shader] stage=0 workgroup=8,1,2 constants=8 specialization=0 structures="), actual.toString())
@@ -57,11 +57,11 @@ private const Source =
     Swag.require(words[0].count > 80 and Slice.equals(words[0].toSlice(), words[1].toSlice()))
 
     // The program around them is not checked, and a wrong name or list of arguments is refused.
-    work.add("w.swg", "#main { let x: u32 = \"no\"; }\nstruct P { a: u32 }\n#[Swag.Shader(.Compute)]\nfunc one(_: P) {}\n")
+    work.add("w.swg", "#main { let x: u32 = \"no\" }\nstruct P { a: u32 }\n#[Swag.Shader.Compute]\nfunc one(_: P) {}\n")
     let whole = work.run("sema -f w.swg --shader one")
     Swag.require(Utf8.contains(whole, "constants=4") and Utf8.contains(whole, "exit 0"), whole.toString())
     let wrong = work.run("sema -f w.swg --shader two")
-    Swag.require(Utf8.contains(wrong, "the program has no function 'two' with the attribute 'Swag.Shader'") and not Utf8.contains(wrong, "exit 0"), wrong.toString())
+    Swag.require(Utf8.contains(wrong, "the program has no function 'two' with a shader stage attribute") and not Utf8.contains(wrong, "exit 0"), wrong.toString())
     let given = work.run("sema -f w.swg --shader one:x")
     Swag.require(Utf8.contains(given, "argument '--shader' needs an integer for each generic argument, found 'x'"), given.toString())
 }
@@ -79,10 +79,10 @@ private const Source =
                  """
                 struct Wide { cells: u32 }
 
-                #[Swag.Shader(.Compute)]
+                #[Swag.Shader.Compute]
                 func fold!{Size: u32}(push: Wide)
                 {
-                    let cells = Swag.Gpu.buffer!{Cell}(0, 2, push.cells)
+                    let cells = Swag.Shader.buffer!{Cell}(0, 2, push.cells)
                     cells[Size] = cells[0]
                 }
 
@@ -111,7 +111,7 @@ private const Source =
 {
     var work: DriverWorkspace
     work.add("s.swg", Source)
-    work.add("t.swg", "#assert(#arch != .SpirV)\n#static if #arch == .SpirV { #error(\"a file for the host\"); }\n")
+    work.add("t.swg", "#assert(#arch != .SpirV)\n#static if #arch == .SpirV { #error(\"a file for the host\") }\n")
     let actual = work.run("run -d . -e jit")
     Swag.require(Utf8.contains(actual, "fillAll 8 1 2 8\n") and Utf8.contains(actual, "exit 0"), actual.toString())
 }
@@ -121,12 +121,12 @@ private const Source =
 {
     var work: DriverWorkspace
     work.add("a.swg", "func climb(depth: u32)->u32 => depth == 0 ? 1_u32 : climb(depth - 1) * depth + climb(depth / 2)\n")
-    work.add("b.swg", "struct Push { depth, target: u32 }\n#[Swag.Shader(.Compute)]\nfunc f(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = climb(push.depth); }\n")
-    work.require("sema -d .", "b.swg:3:73-74: error[sema_err_shader_refused]: a shader cannot have a call to a function that is not known when it is compiled, or that calls itself\n    func f(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = climb(push.depth); }\nsema error: 2 files, 91 tokens\ncommand error: sema ., 1 error\nexit 5\n")
+    work.add("b.swg", "struct Push { depth, target: u32 }\n#[Swag.Shader.Compute]\nfunc f(push: Push) { Swag.Shader.buffer!{u32}(0, 2, push.target)[0] = climb(push.depth) }\n")
+    work.require("sema -d .", "b.swg:3:76-77: error[sema_err_shader_refused]: a shader cannot have a call to a function that is not known when it is compiled, or that calls itself\n    func f(push: Push) { Swag.Shader.buffer!{u32}(0, 2, push.target)[0] = climb(push.depth) }\nsema error: 2 files, 88 tokens\ncommand error: sema ., 1 error\nexit 5\n")
 
     work.add("c.swg", "func other() {}\n#main { discard Swag.shaderOf(other) }\n")
     let actual = work.run("sema -f c.swg")
-    Swag.require(Utf8.contains(actual, "c.swg:2:31-36: error[sema_err_shader_not_named]: 'Swag.shaderOf' needs the name of a function that has the attribute 'Swag.Shader'\n"), actual.toString())
+    Swag.require(Utf8.contains(actual, "c.swg:2:31-36: error[sema_err_shader_not_named]: 'Swag.shaderOf' needs the name of a function that has a shader stage attribute\n"), actual.toString())
 }
 
 // A generic function makes a shader for each list of constants that the program names, wherever it does.
@@ -138,11 +138,11 @@ private const Source =
             struct Push { target: u32 }
             enum Pass { Lit, Shadow }
 
-            #[Swag.Shader(.Compute), Swag.Workgroup(8)]
+            #[Swag.Shader.Compute(8)]
             func trace!{Count: u32, IsBig: bool, Kind: Pass = .Lit}(push: Push)
             {
-                let target = Swag.Gpu.buffer!{u32}(0, 2, push.target)
-                #static if IsBig { target[1] = Count; }
+                let target = Swag.Shader.buffer!{u32}(0, 2, push.target)
+                #static if IsBig { target[1] = Count }
                 target[0] = Kind == .Shadow ? 5_u32 : Count
             }
 
@@ -164,7 +164,7 @@ private const Source =
                  Utf8.contains(actual, "trace!{3, false, 1}\n"),
                  actual.toString())
 
-    work.add("t.swg", "struct P { a: u32 }\n#[Swag.Shader(.Compute)] func f!{T}(p: P) {}\n#main { discard Swag.shaderOf(f!{u32}) }\n")
+    work.add("t.swg", "struct P { a: u32 }\n#[Swag.Shader.Compute] func f!{T}(p: P) {}\n#main { discard Swag.shaderOf(f!{u32}) }\n")
     let wrong = work.run("sema -f t.swg")
     Swag.require(Utf8.contains(wrong, "a shader cannot have a generic argument that is not a number, a boolean or a value of an enumeration"), wrong.toString())
 }
@@ -177,20 +177,20 @@ private const Source =
              """
             struct Push { value: #simd [4] f32, target: u32 }
             struct Traits { bits: u32 }
-            impl Traits { mtd const has(bit: u32)->bool => .bits & bit != 0; }
+            impl Traits { mtd const has(bit: u32)->bool => .bits & bit != 0 }
 
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func variant!{Bits: u32}(push: Push)
             {
                 let traits = Traits{Bits}
                 var result = push.value
-                if traits.has(1) { result *= 3; }
-                if traits.has(2) { result *= 3; }
-                Swag.Gpu.buffer!{#simd [4] f32}(0, 2, push.target)[0] = result
+                if traits.has(1) { result *= 3 }
+                if traits.has(2) { result *= 3 }
+                Swag.Shader.buffer!{#simd [4] f32}(0, 2, push.target)[0] = result
             }
 
-            #[Swag.Shader(.Compute)]
-            func alone(push: Push) { Swag.Gpu.buffer!{#simd [4] f32}(0, 2, push.target)[0] = push.value * 3; }
+            #[Swag.Shader.Compute]
+            func alone(push: Push) { Swag.Shader.buffer!{#simd [4] f32}(0, 2, push.target)[0] = push.value * 3 }
 
             #main
             {
@@ -212,8 +212,8 @@ private const Source =
             #assert(#arch == Swag.TargetArch.X86_64)
             #print("said once\\n")
 
-            #[Swag.Shader(.Compute)]
-            func one(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = 1; }
+            #[Swag.Shader.Compute]
+            func one(push: Push) { Swag.Shader.buffer!{u32}(0, 2, push.target)[0] = 1 }
 
             #main { Swag.print(Swag.shaderOf(one).words[0] == 0x0723_0203) }
             """)
@@ -233,12 +233,12 @@ private const Source =
         impl Elements
         {
             #[Swag.Inline]
-            mtd const opIndexPtr(at: u32)->*T => Swag.Gpu.buffer!{T}(0, 2, .index) + at
+            mtd const opIndexPtr(at: u32)->*T => Swag.Shader.buffer!{T}(0, 2, .index) + at
         }
 
         struct Push { cells: Elements!{Cell}, count: u32 }
 
-        #[Swag.Shader(.Compute)]
+        #[Swag.Shader.Compute]
         func fill(push: Push)
         {
             push.cells[2].kind = push.count
@@ -259,6 +259,45 @@ private const Source =
     }
 
     // A function that a program calls still leaves what its parameter shows to its caller.
-    work.add("s.swg", "struct View { items: [*] s32 }\nfunc fill(view: View) { view.items[0] = 1; }\n")
+    work.add("s.swg", "struct View { items: [*] s32 }\nfunc fill(view: View) { view.items[0] = 1 }\n")
     Swag.require(Utf8.contains(work.run("sema -f s.swg"), "sema_err_assign_to_const"))
+}
+
+// Resolving the stage uses the declaration in Swag.Shader. An ordinary attribute can share its spelling.
+#test
+{
+    var work: DriverWorkspace
+    work.add("short.swg",
+             """
+             namespace Gpu { const Size = 3_u32 }
+             using Swag.Shader, Gpu
+             #[Compute(Size, z: 2)]
+             func kernel()
+             {
+                 let index = globalInvocationId().x
+                 buffer!{u32}(0, 0, 1)[index] = index
+             }
+             """)
+    let short = work.run("sema -f short.swg --shader kernel")
+    Swag.require(Utf8.contains(short, "stage=0 workgroup=3,1,2") and Utf8.contains(short, "exit 0"), short.toString())
+
+    work.add("scoped.swg", "using Swag\n#[Shader.Compute(4)] func kernel() {}\n")
+    let scoped = work.run("sema -f scoped.swg --shader kernel")
+    Swag.require(Utf8.contains(scoped, "stage=0 workgroup=4,1,1") and Utf8.contains(scoped, "exit 0"), scoped.toString())
+
+    work.add("own.swg", "namespace Other { attr Compute() }\n#[Other.Compute] func square(x: u32)->u32 => x*x\n#main { Swag.require(square(3) == 9) }\n")
+    let own = work.run("run -f own.swg")
+    Swag.require(Utf8.contains(own, "exit 0"), own.toString())
+
+    work.add("ambiguous.swg", "using Swag.Shader, Other\nnamespace Other { attr Compute() }\n#[Compute] func f() {}\n")
+    let ambiguous = work.run("sema -f ambiguous.swg")
+    Swag.require(Utf8.contains(ambiguous, "ambiguous attribute name 'Compute'"), ambiguous.toString())
+
+    work.add("old.swg", "#[Swag.Shader(.Vertex)] func f() {}\n")
+    let old = work.run("sema -f old.swg")
+    Swag.require(Utf8.contains(old, "sema_err_shader_attribute_moved") and Utf8.contains(old, "Swag.Shader.Vertex"), old.toString())
+
+    work.add("twice.swg", "#[Swag.Shader.Vertex, Swag.Shader.Compute] func f() {}\n")
+    let twice = work.run("sema -f twice.swg")
+    Swag.require(Utf8.contains(twice, "a shader cannot have two stages"), twice.toString())
 }

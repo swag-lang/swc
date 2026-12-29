@@ -207,7 +207,7 @@ internal func showDocument(from: *Surface, document: *Document, sourcePath: stri
         break
     }
 
-    while true
+    for
     {
         let action = settings(from, document.kind, devices, ref selected)
         if action != Dialog.BtnOk and action != PreviewButton
@@ -235,7 +235,7 @@ internal func initialPageSetup(document: *const Document)->PageSetup
         return {}
     }
 
-    let size = catch document.pages.pageSize(0) { return {}; }
+    let size = catch document.pages.pageSize(0) { return {} }
     if not Math.isFinite(size.x) or not Math.isFinite(size.y)
     {
         return {}
@@ -275,7 +275,7 @@ private func runJob(from: *Surface, document: *Document, sourcePath: string, pri
         }
     }
 
-    while true
+    for
     {
         var prepared = #move catch runWork(from, strings().print_Preparing, func|document, sheet, setup = options.setup, showPreview|()->PreparedPreview fail
         {
@@ -445,7 +445,7 @@ private func settings(from: *Surface, kind: ContentKind, devices: [..] const Pri
     return dlg.doModal()
 }
 
-internal func parseRange(value: string, pageCount: u64)->{first: u64, end: u64} fail
+internal func parseRange(value: string, pageCount: u64)->struct {first: u64, end: u64} fail
 {
     if not value.count
     {
@@ -636,7 +636,7 @@ private func exportPdf(from: *Surface, layout: *const Layout, job: *const JobOpt
         folder = Path.directoryName(folder) orelse ""
     }
 
-    while true
+    for
     {
         var options = FileDlgOptions{title: tr.print_SavePdf, mode: .CreateFile, initialFolder: folder, initialName: proposed}
         options.filters.add({name: "PDF", extensions: ".pdf"})

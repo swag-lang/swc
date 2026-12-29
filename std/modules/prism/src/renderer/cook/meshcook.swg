@@ -68,6 +68,9 @@ impl MeshCook
     const LevelShare   = 0.85_f32
     const MinTriangles = 16_u64
 
+    // Whether the first simplification could have enough triangles for a lower level.
+    func canSimplify(indexCount: u64)->bool => indexCount / 6 >= MinTriangles
+
     // Largest error of a collapse, as a share of the radius of the primitive's box.
     const MaxRelativeError = 0.5_f32
 
@@ -100,6 +103,11 @@ impl MeshCook
             result.addNumber("layout", MeshPageCook.LayoutVersion)
         }
 
+        if file.streamLayout().extraSets >= 2
+        {
+            result.addNumber("texel density sets", 4)
+        }
+
         result.addNumber("simplifier", MeshSimplifier.CookVersion)
         result.addNumber("recipe", file.decodeIdentity(0))
         result.addNumber("vertices", file.vertexCount)
@@ -107,6 +115,7 @@ impl MeshCook
         result.addParameter("bounds", Swag.makeSlice(cast([*] const u8, ref file.bounds), #sizeof(Bounds)))
         let build = buildIdentity()
         result.addParameter("build", build.toSlice())
+        result.addParameter("geometry code generation", geometryCookCodegen())
         return result
     }
 
@@ -225,7 +234,7 @@ impl MeshCook
         result.levels.add(#move level0)
         let originalCount = sourceIndices.count
         result.infos.add(CookedMeshLevel{result.levels[0].count, cast(u32, originalCount), 0})
-        if originalCount / 6 < MinTriangles
+        if not canSimplify(originalCount)
         {
             return result
         }
@@ -341,10 +350,9 @@ impl MeshCook
 
 // Returns the head of the streamed geometry of `primitive`, built as `streams`.
 func geometryHead(primitive: *const Primitive, streams: GeometryStreams)->StreamedGeometry
-    => geometryHead(streams.view(primitive.indices.toSlice()), primitive.bounds().center(),
-                    [coordinateScale(primitive, 0), coordinateScale(primitive, 1)])
+    => geometryHead(streams.view(primitive.indices.toSlice()), primitive.bounds().center(), coordinateScales(primitive))
 
-func geometryHead(geometry: GeometryView, center: Vector3, texelScales: [2] f32)->StreamedGeometry
+func geometryHead(geometry: GeometryView, center: Vector3, texelScales: [4] f32)->StreamedGeometry
     => {vertexCount: geometry.vertices.count, extraCount: geometry.extras.count, indexCount: geometry.indices.count,
         extraSets: geometry.extraSets, hasColors: geometry.hasColors, flatNormals: geometry.flatNormals,
         center, texelScales}
@@ -610,8 +618,8 @@ private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *Prim
     {
         cook.enqueuePack(cooked, dag, cache, context)
         let state = context.publication.state()
-        // A failed publication still delivers the decoded coarse cut. The
-        // renderer reports the receipt and keeps that cut for this activation.
+        // A failed publication still delivers the coarse cut. The renderer keeps it
+        // drawable and can rebuild finer cuts from the source as the view needs them.
         pagedPack = baseOnly and state != .Unqueued
         if baseOnly and not pagedPack and not context.isCancelled()
         {
@@ -679,7 +687,7 @@ func appendCookedMesh(output: *Array!{u8}, cooked: CookedMesh, pagedPack: bool)
 }
 
 // Returns the levels a cooking decode delivered in `data`, coarsest first, and their parts.
-func cookedLevelsOf(data: [..] const u8)->{levels: [..] const CookedMeshLevel, parts: Array!{[..] const u8}, pagedPack: bool} fail
+func cookedLevelsOf(data: [..] const u8)->struct {levels: [..] const CookedMeshLevel, parts: Array!{[..] const u8}, pagedPack: bool} fail
 {
     var head: CookedMeshDescriptor
     if data.count <= #sizeof(CookedMeshDescriptor)

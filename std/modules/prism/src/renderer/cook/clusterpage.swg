@@ -18,6 +18,8 @@ struct ClusterGrid
     setExponents:     [3] s32     // Coordinate sets after the first.
     colorExponents:   [4] s32     // Red, green, blue and alpha of the colors.
     exactPositions:   bool        // Positions do not fit a common grid without changing topology.
+    normalLengths:    bool        // Preserve the relative lengths of interpolated vectors across all pages.
+    tangentLengths:   bool
 }
 
 // The vertices, second stream and indices a cluster page decodes to, which own their arrays.
@@ -79,6 +81,9 @@ impl ClusterGrid
     // when a grid coordinate would leave 30 bits.
     func of(view: GeometryView, finest: f32)->ClusterGrid
     {
+        // Ignore deviations smaller than the precision of the encoded directions.
+        const UnitLengthTolerance = 0.001_f32
+        var result: #returntype
         var box:      Bounds
         var largest:  f64
         var texCoord: f64
@@ -87,6 +92,14 @@ impl ClusterGrid
             box.add(vertex.position)
             largest  = Math.max(largest, Math.max(Math.abs(cast(f64, vertex.position.x)), Math.max(Math.abs(cast(f64, vertex.position.y)), Math.abs(cast(f64, vertex.position.z)))))
             texCoord = Math.max(texCoord, Math.max(Math.abs(cast(f64, vertex.texCoord.x)), Math.abs(cast(f64, vertex.texCoord.y))))
+        }
+
+        // Only the vertices of triangles reach a page: an unused one must not choose its format.
+        for index in view.indices
+        {
+            let vertex = view.vertices[index]
+            result.normalLengths  = result.normalLengths or Math.abs(vertex.normal.lengthSquared() - 1) > UnitLengthTolerance
+            result.tangentLengths = result.tangentLengths or Math.abs(vertex.tangent.xyz().lengthSquared() - 1) > UnitLengthTolerance
         }
 
         // The largest magnitude of each further set, and the range and magnitude of each channel.
@@ -125,7 +138,7 @@ impl ClusterGrid
         let minimumStep = largest / cast(f64, MaxMagnitude - 1)
         let base        = exponentOf(minimumStep)
         let minimum     = cast(f64, Shading.powerOfTwo(base)) < minimumStep ? base + 1 : base
-        var result: #returntype
+        result.normalLengths = result.normalLengths and not view.flatNormals
         result.positionExponent = Math.max(minimum, exponentOf(precision))
         if cast(f64, Shading.powerOfTwo(minimum)) >= minimumStep
         {
@@ -502,7 +515,8 @@ impl ClusterGrid
 // - the normal, octahedral, two coordinates of `normalBits` each;
 // - with `Tangents`, the direction of the tangent, octahedral, two coordinates of `tangentBits`
 //   each, then one bit set when its handedness is negative;
-// - the first texture coordinates, the grid coordinate less `texCoordMin`, in their bits.
+// - the first texture coordinates, the grid coordinate less `texCoordMin`, in their bits;
+// - when their flags are present, float lengths for the normal and then the tangent.
 //
 // A position is `(positionMin + q) * 2^positionExponent`: the grid of the primitive
 // ([[ClusterGrid]]) is shared by its clusters, so a position two clusters hold, as every locked
@@ -547,6 +561,9 @@ namespace ClusterPage
     const ExtraFields    = 10_u32
     const ColorField     = Shading.ClusterPageView.ColorField
     const ExtraHeadWords = 4_u32 + ExtraFields
+    const HasExtraDensities = Shading.ClusterPageView.HasExtraDensities
+    const HasNormalLengths  = Shading.ClusterPageView.HasNormalLengths
+    const HasTangentLengths = Shading.ClusterPageView.HasTangentLengths
 
     #assert(#sizeof(Shading.ClusterPageExtraHead) == ExtraHeadWords * 4)
 
@@ -567,8 +584,8 @@ namespace ClusterPage
     // coordinates 3 and 4.
     func fieldBits(layout: u32, field: u32)->u32 => (layout >> (field * 5)) & 31
 
-    // Returns the bits of one vertex of a page of layout `layout`.
-    func vertexBitsOf(layout: u32)->u32
+    // Returns the bits of one vertex of a page with the given layout and flags.
+    func vertexBitsOf(layout, flags: u32)->u32
     {
         let position = layout & ExactPositions != 0 ? 96 : fieldBits(layout, 0) + fieldBits(layout, 1) + fieldBits(layout, 2)
         var result   = position + NormalBits * 2 + fieldBits(layout, 3) + fieldBits(layout, 4)
@@ -577,7 +594,7 @@ namespace ClusterPage
             result += TangentBits * 2 + 1
         }
 
-        return result
+        return result + (flags & HasNormalLengths ? 32 : 0) + (flags & HasTangentLengths ? 32 : 0)
     }
 
     // Appends to `output` the page of the cluster drawn by `view.indices` over the local vertices
@@ -670,6 +687,13 @@ namespace ClusterPage
             layout |= FlatNormals
         }
 
+        let scales   = head.texelScales
+        let hasExtraDensities = scales[2] > 0 or scales[3] > 0
+        let tangentLengths   = tangents and grid.tangentLengths
+        let flags = (hasExtraDensities ? HasExtraDensities : 0) |
+                    (grid.normalLengths ? HasNormalLengths : 0) |
+                    (tangentLengths ? HasTangentLengths : 0)
+
         // The indices, then the vertices bit by bit, then the second stream.
         var words: Array!{u32}
         words.resize(HeadWords)
@@ -727,6 +751,16 @@ namespace ClusterPage
             {
                 writer.put(cast(u32, fields[local * 5 + field] - low[field]), fieldBits(layout, cast(u32, field)))
             }
+
+            if grid.normalLengths
+            {
+                writer.put(cast #bit (u32, source.normal.length()), 32)
+            }
+
+            if tangentLengths
+            {
+                writer.put(cast #bit (u32, source.tangent.xyz().length()), 32)
+            }
         }
 
         writer.flush()
@@ -744,9 +778,14 @@ namespace ClusterPage
             low[2] = cast #bit (s32, lower.z)
         }
 
+        if hasExtraDensities
+        {
+            words.add([cast #bit(u32, scales[2]), cast #bit(u32, scales[3])])
+        }
+
         let page = ClusterPageHead{counts: cast(u32, count) | (cast(u32, triangles) << 16),
                                    layout: layout,
-                                   vertexBits: vertexBitsOf(layout) | (NormalBits << 16) | (TangentBits << 24),
+                                   vertexBits: vertexBitsOf(layout, flags) | (NormalBits << 16) | (TangentBits << 24),
                                    exponents: (cast #bit (u32, grid.positionExponent) & 0xFF) | ((cast #bit (u32, grid.texCoordExponent) & 0xFF) << 8),
                                    positionMin: [low[0], low[1], low[2]],
                                    texCoordMin: [low[3], low[4]],
@@ -754,7 +793,8 @@ namespace ClusterPage
                                    vertexStart: vertexStart,
                                    extraStart: extraStart,
                                    words: cast(u32, words.count),
-                                   texelScales: head.texelScales}
+                                   texelScales: [scales[0], scales[1]],
+                                   flags: flags}
         Memory.copy(words.storage(), ref page, #sizeof(ClusterPageHead))
         output.add(Swag.makeSlice(cast([*] const u8, words.storage()), words.count * 4))
     }
@@ -849,22 +889,24 @@ namespace ClusterPage
         let exact       = result.layout & ExactPositions != 0
         let boundsWords = exact ? 3_u64 : 0
         let indexWords  = (triangles * 3 * (wide ? 2 : 1) + 3) / 4
-        let bits        = vertexBitsOf(result.layout)
+        let bits        = vertexBitsOf(result.layout, result.flags)
         let exponent    = Shading.signedByte(result.exponents, 0)
         let texCoords   = Shading.signedByte(result.exponents, 8)
+        let densityWords = result.flags & HasExtraDensities != 0 ? 2_u32 : 0_u32
         if count > MaxVertices or
            (count > 256) != wide or
            result.words * 4 != data.count or
            result.indexStart != HeadWords or
            result.vertexStart != HeadWords + indexWords or
            result.extraStart != result.vertexStart + boundsWords + (count * bits + 31) / 32 or
-           result.words < result.extraStart or
+           result.words < cast(u64, result.extraStart) + densityWords or
            (result.vertexBits & 0xFFFF) != bits or
            (result.vertexBits >> 16) != (NormalBits | (TangentBits << 8)) or
            (result.exponents >> 16) != 0 or
            exponent < -126 or
            texCoords < -126 or
-           result.reserved != 0 or
+           result.flags & ~(HasExtraDensities | HasNormalLengths | HasTangentLengths) != 0 or
+           (result.flags & HasTangentLengths != 0 and result.layout & Tangents == 0) or
            (exact and result.layout & 0x7FFF != 0)
         {
             fail Errors.InvalidFormatError{"a cluster page holds an invalid layout"}
@@ -887,7 +929,29 @@ namespace ClusterPage
             try checkExactPositions(view, count)
         }
 
-        try checkExtras(view, result)
+        if result.flags & (HasNormalLengths | HasTangentLengths)
+        {
+            for vertex in count
+            {
+                let lengths = view.directionLengths(cast(u32, vertex))
+                if not Math.isFinite(lengths.x) or lengths.x < 0 or not Math.isFinite(lengths.y) or lengths.y < 0
+                {
+                    fail Errors.InvalidFormatError{"a cluster page holds an invalid layout"}
+                }
+            }
+        }
+
+        let payloadEnd = result.words - densityWords
+        try checkExtras(view, result, payloadEnd)
+        for word in payloadEnd until result.words
+        {
+            let density = cast #bit(f32, view.words[word])
+            if not Math.isFinite(density) or density < 0
+            {
+                fail Errors.InvalidFormatError{"a cluster page has invalid texture density"}
+            }
+        }
+
         for corner in triangles * 3
         {
             if view.vertexOf(cast(u32, corner)) >= count
@@ -930,14 +994,14 @@ namespace ClusterPage
     // Returns what the shaders read the page `data` with.
     func viewOf(data: [..] const u8)->Shading.ClusterPageView => {cast([*] const u32, data.buffer), 0}
 
-    // Checks that the second stream of the page `view` whose head is `page` is one [[encodeExtras]] writes, and that it ends the page.
-    private func checkExtras(view: Shading.ClusterPageView, page: ClusterPageHead) fail
+    // Checks the size and layout of the second stream before any trailing density words.
+    private func checkExtras(view: Shading.ClusterPageView, page: ClusterPageHead, payloadEnd: u32) fail
     {
         let sets   = (page.layout >> ExtraSetShift) & 3
         let colors = (page.layout & Colors) != 0
         if not extraFloatsOf(sets, colors)
         {
-            if page.words != page.extraStart
+            if payloadEnd != page.extraStart
             {
                 fail Errors.InvalidFormatError{"a cluster page holds an invalid layout"}
             }
@@ -945,7 +1009,7 @@ namespace ClusterPage
             return
         }
 
-        if cast(u64, page.extraStart) + ExtraHeadWords > page.words
+        if cast(u64, page.extraStart) + ExtraHeadWords > payloadEnd
         {
             fail Errors.InvalidFormatError{"a cluster page holds an invalid layout"}
         }
@@ -975,7 +1039,7 @@ namespace ClusterPage
         let unused = (head.coordinateBits >> 30) | (head.setExponents >> 24)
         if sum != bits or
            unused != 0 or
-           page.words != page.extraStart + ExtraHeadWords + (count * bits + 31) / 32
+           payloadEnd != page.extraStart + ExtraHeadWords + (count * bits + 31) / 32
         {
             fail Errors.InvalidFormatError{"a cluster page holds an invalid second stream"}
         }
@@ -1048,6 +1112,13 @@ namespace ClusterPage
             }
         }
 
+        var scales: [4] f32 = [page.texelScales[0], page.texelScales[1], 0, 0]
+        if page.flags & HasExtraDensities != 0
+        {
+            scales[2] = cast #bit(f32, view.words[page.words - 2])
+            scales[3] = cast #bit(f32, view.words[page.words - 1])
+        }
+
         result.head = StreamedGeometry{vertexCount: count,
                                        extraCount: count * extra,
                                        indexCount: result.indices.count,
@@ -1055,7 +1126,7 @@ namespace ClusterPage
                                        hasColors: (page.layout & Colors) != 0,
                                        flatNormals: (page.layout & FlatNormals) != 0,
                                        center: box.center(),
-                                       texelScales: page.texelScales}
+                                       texelScales: scales}
         return result
     }
 
@@ -1097,7 +1168,7 @@ namespace ClusterPage
 
     // Returns the octahedral coordinates, of `bits` each, of the direction nearest `direction`
     // among those they can name; those of +Z for a zero vector.
-    func octahedral(direction: Vector3, bits: u32)->{u: u32, v: u32}
+    func octahedral(direction: Vector3, bits: u32)->struct {u: u32, v: u32}
     {
         let sum = Math.abs(direction.x) + Math.abs(direction.y) + Math.abs(direction.z)
         if not (sum > 0)

@@ -16,10 +16,25 @@ impl RenderViewHandle
     mtd const isValid()->bool => .slot != 0
 }
 
+// Host clocks for a logical [[Prism.RenderView]].
+//
+// Supply the time since this view last drew, including time elapsed while it was skipped.
+// Both durations must be finite and at least zero. Each effect initializes on its first draw.
+// The clocks leave dynamic resolution and streaming under [[Prism.FramePacing]].
+struct RenderViewTiming
+{
+    public
+    {
+        displaySeconds:    f32     // Advances timed exposure adaptation and seconds-based LOD fades.
+        simulationSeconds: f32     // Advances fog drift. Use zero while the simulation is paused.
+    }
+}
+
 // Renders one camera into a caller-owned target in [[Prism.Renderer.renderViews]].
 //
 // Reuse the handle for the same camera across frames to preserve its temporal history. The
-// target size defines the viewport and the camera's aspect ratio. A sampled target can be
+// target size defines the viewport and the orbit camera's aspect ratio. An explicit host
+// camera keeps its own projection. A sampled target can be
 // composed on screen, read by another view or read by custom passes through
 // [[Prism.IDevice.createTargetDescriptor]].
 struct RenderView
@@ -41,6 +56,67 @@ struct RenderView
         particleVolumes: [..] const ParticleVolume = [] // Volumetric particles borrowed for this draw.
         waterTime:   f64                               // Animation time in seconds, shared by its water bodies and finite at shader precision.
         wetnessFields: [..] const SurfaceWetnessField = []  // Extra wetness fields borrowed for this draw on the renderer's device.
+        explicitCamera: maybe *const RenderCamera         // Host camera borrowed for this draw. Null uses `camera`.
+        timing:      maybe *const RenderViewTiming         // Borrowed clocks for this draw. Null follows [[Prism.FramePacing]].
+    }
+}
+
+// Reports how far a view reached in a call to [[Prism.Renderer.renderViews]].
+enum ViewSubmissionStatus
+{
+    Skipped       // The draw did not start, including when batch validation rejected the inputs.
+    Failed        // The draw started but could not submit all passes. Its output is incomplete.
+    Submitted     // All passes submitted. The output is ready once its tickets complete.
+}
+
+// Describes the submission of one view, including work issued before a device error.
+struct ViewSubmission
+{
+    public
+    {
+        status:  ViewSubmissionStatus     // Whether the view submitted a complete output.
+        tickets: [3] SubmitTicket         // Latest ticket per [[Prism.QueueKind]], indexed by queue. Zero means no work on that queue.
+        serial:  u64                     // Acceptance order within this renderer's view batches. Zero for a skipped draw.
+    }
+}
+
+impl ViewSubmission
+{
+    // Polls the successful output without waiting. Pass the renderer's device.
+    //
+    // Fails on a device error when the backend provides [[Gpu.ISubmissionTicketPolling]].
+    // Other backends report completion through [[Gpu.IDevice.isComplete]].
+    mtd const pollReady(device: IDevice)->bool fail
+    {
+        if .status != .Submitted
+        {
+            return false
+        }
+
+        var ready = true
+        for ticket in .tickets where ticket.isValid()
+        {
+            if device is Gpu.ISubmissionTicketPolling as timeline
+            {
+                ready = (try timeline.pollSubmissionTicket(ticket)) and ready
+            }
+            else
+            {
+                ready = device.isComplete(ticket) and ready
+            }
+        }
+
+        return ready
+    }
+
+    // Waits for this view's issued work on the renderer's device before the caller reuses its
+    // targets. Includes work issued by a failed draw. Fails if waiting on a ticket fails.
+    mtd const waitForUses(device: IDevice) fail
+    {
+        for ticket in .tickets where ticket.isValid()
+        {
+            try device.wait(ticket)
+        }
     }
 }
 

@@ -47,7 +47,7 @@ internal func addTo(keepers: *Array!{Two}, list: *Array!{u64})
 }
 
 internal func setIn(keepers: [..] Two, i: u64, list: *Array!{u64})
-    where i < keepers.count
+    when i < keepers.count
     where keepers keeps list
 {
     keepers[i].bytes = cast([..] const u8, list.toSlice())     // swc-expected-error {{strict_err_untrusted_operation}}

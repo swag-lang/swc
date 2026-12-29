@@ -155,7 +155,7 @@ impl Decoder
 
         let samples = .sampleBuf.toSlice()
         var y       = 0
-        for .maxMcusPerCol
+        for _ in .maxMcusPerCol
         {
             try .decodeNextRow!{Factor}(null)
             let rows = Math.min(image.height - y, mcuHeight)

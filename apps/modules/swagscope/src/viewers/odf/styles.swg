@@ -229,7 +229,7 @@ struct StyleCatalog
 impl StyleCatalog
 {
     // The geometry of the layout that a master page names, and whether the master and its layout exist.
-    mtd const layoutOf(master: string)->{ page: PageGeometry, color: String, found: bool }
+    mtd const layoutOf(master: string)->struct { page: PageGeometry, color: String, found: bool }
     {
         var result: #returntype
         for entry in .masters where entry.name == master
@@ -254,7 +254,7 @@ impl StyleCatalog
         var result: #returntype
         var own:    Array!{u64}
         var at = String.from(name)
-        for 32
+        for _ in 32
         {
             if Utf8.endsWith(at, First)
             {
@@ -721,7 +721,7 @@ impl StyleCatalog
         var result  = .defaults[cast(u32, family)]
         var chain: Array!{u64}
         var current = index
-        while true
+        for
         {
             var repeated = false
             for previous in chain where previous == current

@@ -51,13 +51,13 @@ struct MeshletTasks
 
 struct MeshletVertex
 {
-    #[Swag.ShaderField(.StrictPosition)]
+    #[Swag.Shader.StrictPosition]
     position:      F32x4
     worldPosition: F32x3
     worldNormal:   F32x3
     worldTangent:  F32x4
     texCoord:      F32x2
-    #[Swag.ShaderField(.Flat, 15)]
+    #[Swag.Shader.Flat(15)]
     drawInstance: u32
 }
 
@@ -70,8 +70,8 @@ func splat(x: f32)->F32x4              => [x, x, x, x]
 func dot(a, b: F32x3)->f32             => Swag.vecDot(a, b)
 func length(a: F32x3)->f32             => Swag.sqrt(dot(a, a))
 func isZero(v: F32x3)->bool            => v.x == 0 and v.y == 0 and v.z == 0
-func readWord(table, index: u32)->u32  => Gpu.readBuffer!{u32}(0, 2, table)[index]
-func readFloat(table, index: u32)->f32 => Gpu.readBuffer!{f32}(0, 2, table)[index]
+func readWord(table, index: u32)->u32  => Shader.readBuffer!{u32}(0, 2, table)[index]
+func readFloat(table, index: u32)->f32 => Shader.readBuffer!{f32}(0, 2, table)[index]
 
 func place(m: Matrix, v: F32x3)->F32x4
 {
@@ -130,7 +130,7 @@ func clusterAt(push: *const MeshletPush, record: u32)->ClusterRecord
 {
     if not isCutRun(push)
     {
-        return Gpu.readBuffer!{ClusterRecord}(0, 2, push.clusters.x)[record]
+        return Shader.readBuffer!{ClusterRecord}(0, 2, push.clusters.x)[record]
     }
 
     let arguments = push.clusters.y + record * 5
@@ -141,8 +141,8 @@ func clusterAt(push: *const MeshletPush, record: u32)->ClusterRecord
     return result
 }
 
-func drawAt(push: *const MeshletPush, instance: u32)->*const DrawRecord => ref Gpu.readBuffer!{DrawRecord}(0, 2, push.drawTable)[instance]
-func frameOf(push: *const MeshletPush)->*const FrameRecord => ref Gpu.readBuffer!{FrameRecord}(0, 2, push.frameRecord)[0]
+func drawAt(push: *const MeshletPush, instance: u32)->*const DrawRecord => ref Shader.readBuffer!{DrawRecord}(0, 2, push.drawTable)[instance]
+func frameOf(push: *const MeshletPush)->*const FrameRecord => ref Shader.readBuffer!{FrameRecord}(0, 2, push.frameRecord)[0]
 
 // Tells whether the box of a cluster may reach the view.
 func isVisible(push: *const MeshletPush, cluster: ClusterRecord)->bool
@@ -208,25 +208,25 @@ func isBackFacing(push: *const MeshletPush, cluster: ClusterRecord)->bool
 // Returns the farthest depth that a texel of the pyramid holds, each level read by its number.
 func farthestOf(push: *const MeshletPush, texel: S32x2, level: s32)->f32
 {
-    let pyramid = Gpu.texture2D(0, 0, push.occlusion.x)
+    let pyramid = Shader.texture2D(0, 0, push.occlusion.x)
     switch level
     {
-    case 0:  return Gpu.fetch(pyramid, texel, 0).y
-    case 1:  return Gpu.fetch(pyramid, texel, 1).y
-    case 2:  return Gpu.fetch(pyramid, texel, 2).y
-    case 3:  return Gpu.fetch(pyramid, texel, 3).y
-    case 4:  return Gpu.fetch(pyramid, texel, 4).y
-    case 5:  return Gpu.fetch(pyramid, texel, 5).y
-    case 6:  return Gpu.fetch(pyramid, texel, 6).y
-    case 7:  return Gpu.fetch(pyramid, texel, 7).y
-    case 8:  return Gpu.fetch(pyramid, texel, 8).y
-    case 9:  return Gpu.fetch(pyramid, texel, 9).y
-    case 10: return Gpu.fetch(pyramid, texel, 10).y
-    case 11: return Gpu.fetch(pyramid, texel, 11).y
-    case 12: return Gpu.fetch(pyramid, texel, 12).y
-    case 13: return Gpu.fetch(pyramid, texel, 13).y
-    case 14: return Gpu.fetch(pyramid, texel, 14).y
-    case 15: return Gpu.fetch(pyramid, texel, 15).y
+    case 0:  return Shader.fetch(pyramid, texel, 0).y
+    case 1:  return Shader.fetch(pyramid, texel, 1).y
+    case 2:  return Shader.fetch(pyramid, texel, 2).y
+    case 3:  return Shader.fetch(pyramid, texel, 3).y
+    case 4:  return Shader.fetch(pyramid, texel, 4).y
+    case 5:  return Shader.fetch(pyramid, texel, 5).y
+    case 6:  return Shader.fetch(pyramid, texel, 6).y
+    case 7:  return Shader.fetch(pyramid, texel, 7).y
+    case 8:  return Shader.fetch(pyramid, texel, 8).y
+    case 9:  return Shader.fetch(pyramid, texel, 9).y
+    case 10: return Shader.fetch(pyramid, texel, 10).y
+    case 11: return Shader.fetch(pyramid, texel, 11).y
+    case 12: return Shader.fetch(pyramid, texel, 12).y
+    case 13: return Shader.fetch(pyramid, texel, 13).y
+    case 14: return Shader.fetch(pyramid, texel, 14).y
+    case 15: return Shader.fetch(pyramid, texel, 15).y
     default: return 1
     }
 }
@@ -293,11 +293,11 @@ func isOccluded(push: *const MeshletPush, cluster: ClusterRecord)->bool
     return nearest > farthest + 1e-6
 }
 
-#[Swag.Shader(.Task), Swag.Workgroup(32)]
+#[Swag.Shader.Task(32)]
 func launchMeshlets(push: MeshletPush, payload: *MeshletTasks)
 {
-    let lane      = Gpu.localInvocationIndex()
-    let position  = Gpu.workgroupId().x * TaskClusters + lane
+    let lane      = Shader.localInvocationIndex()
+    let position  = Shader.workgroupId().x * TaskClusters + lane
     let record    = isCutRun(ref push) ? position : push.clusters.y + position
     let isCounted = not isCutRun(ref push) and push.clusters.w != 0
     var meshlets  = 0_u32
@@ -308,7 +308,7 @@ func launchMeshlets(push: MeshletPush, payload: *MeshletTasks)
             TaskCounts[lane] = 0
         }
 
-        Gpu.workgroupBarrier()
+        Shader.workgroupBarrier()
     }
 
     if position < runLength(ref push)
@@ -334,15 +334,15 @@ func launchMeshlets(push: MeshletPush, payload: *MeshletTasks)
 
         if isCounted
         {
-            discard Gpu.atomicAdd(ref TaskCounts[outcome], 1)
+            discard Shader.atomicAdd(ref TaskCounts[outcome], 1)
         }
     }
 
     TaskMeshlets[lane] = meshlets
-    Gpu.workgroupBarrier()
+    Shader.workgroupBarrier()
     if isCounted and lane < 4 and TaskCounts[lane] != 0
     {
-        discard Gpu.atomicAdd(ref Gpu.buffer!{u32}(0, 2, push.clusters.w)[lane], TaskCounts[lane])
+        discard Shader.atomicAdd(ref Shader.buffer!{u32}(0, 2, push.clusters.w)[lane], TaskCounts[lane])
     }
 
     // Each lane gets the place of its first meshlet.
@@ -359,14 +359,14 @@ func launchMeshlets(push: MeshletPush, payload: *MeshletTasks)
         TaskTotal = total
     }
 
-    Gpu.workgroupBarrier()
+    Shader.workgroupBarrier()
     let first = TaskMeshlets[lane]
     for meshlet in meshlets
     {
         payload.meshlets[first + meshlet] = record << 2 | meshlet
     }
 
-    Gpu.emitMeshTasks([TaskTotal, 1, 1])
+    Shader.emitMeshTasks([TaskTotal, 1, 1])
 }
 
 func vertexOf(cluster: ClusterRecord, corner: u32)->u32 => readWord(cluster.buffers.z, cluster.range.x + corner)
@@ -415,14 +415,14 @@ func readVertex(push: *const MeshletPush, cluster: ClusterRecord, vertex: u32)->
     return result
 }
 
-#[Swag.Shader(.Mesh), Swag.Workgroup(64)]
+#[Swag.Shader.Mesh(64)]
 func buildMeshlet(push: MeshletPush, payload: *const MeshletTasks, vertices: *[MeshletVertices] MeshletVertex, triangles: *[MeshletTriangles] U32x3)
 {
-    let task    = payload.meshlets[Gpu.workgroupId().x]
+    let task    = payload.meshlets[Shader.workgroupId().x]
     let cluster = clusterAt(ref push, task >> 2)
     let first   = (task & 3) * MeshletTriangles
     let count   = Swag.min(cluster.range.y - first, MeshletTriangles)
-    let lane    = Gpu.localInvocationIndex()
+    let lane    = Shader.localInvocationIndex()
     if lane == 0
     {
         MeshLowest  = Swag.U32.Max
@@ -430,20 +430,20 @@ func buildMeshlet(push: MeshletPush, payload: *const MeshletTasks, vertices: *[M
     }
 
     // The run of vertices that the triangles refer to.
-    Gpu.workgroupBarrier()
+    Shader.workgroupBarrier()
     var corners: U32x3
     if lane < count
     {
         let corner = (first + lane) * 3
         corners = [vertexOf(cluster, corner), vertexOf(cluster, corner + 1), vertexOf(cluster, corner + 2)]
-        discard Gpu.atomicMin(ref MeshLowest, Swag.min(corners.x, Swag.min(corners.y, corners.z)))
-        discard Gpu.atomicMax(ref MeshHighest, Swag.max(corners.x, Swag.max(corners.y, corners.z)))
+        discard Shader.atomicMin(ref MeshLowest, Swag.min(corners.x, Swag.min(corners.y, corners.z)))
+        discard Shader.atomicMax(ref MeshHighest, Swag.max(corners.x, Swag.max(corners.y, corners.z)))
     }
 
-    Gpu.workgroupBarrier()
+    Shader.workgroupBarrier()
     let isCompact = count != 0 and MeshHighest - MeshLowest < Swag.min(MeshletVertices, count * 3)
     let total     = isCompact ? MeshHighest - MeshLowest + 1 : count * 3
-    Gpu.setMeshOutputs(total, count)
+    Shader.setMeshOutputs(total, count)
     if lane < count
     {
         (deref triangles)[lane] = isCompact ? corners - MeshLowest : [lane * 3, lane * 3 + 1, lane * 3 + 2]

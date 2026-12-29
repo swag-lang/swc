@@ -221,7 +221,7 @@ impl Writer
         let y       = progressiveFlatDc(samples.y, .fdtblY[0])
         let cb      = progressiveFlatDc(samples.cb, .fdtblCb[0])
         let cr      = progressiveFlatDc(samples.cr, .fdtblCb[0])
-        for (HalfHeight ? 4 : 2)
+        for _ in (HalfHeight ? 4 : 2)
         {
             .writeProgressiveDc!{true, Optimize}(y, ref scans[0])
         }
@@ -385,7 +385,7 @@ impl Writer
             var position: u64
             for i in blue.count
             {
-                for lumaBlocks
+                for _ in lumaBlocks
                 {
                     .writeProgressiveToken(luma[position], lumaDc.codes)
                     position += 1

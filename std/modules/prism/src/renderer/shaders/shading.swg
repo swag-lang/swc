@@ -117,7 +117,7 @@ impl MaterialReader
 func shadeSurface!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Options}, push: *const ForwardPush, frame: *const FrameConstants, at: F32x4)->F32x4
 {
     var reader = materialReader!{Key, Options}(input, push, frame)
-    reader.isFront = Swag.Gpu.isFrontFacing()
+    reader.isFront = Swag.Shader.isFrontFacing()
     let normal = SurfaceKey{Key}.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
     return shadeRead!{Key, Options}(input, normal, ref reader, push, frame, at)
 }
@@ -146,7 +146,7 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
 
     let sky     = Sky{ref frame.environment, options.has(SurfaceOptions.PunctualOnly)}
     let shape   = surfaceFrame(normal, input.tangent, reader.isFront)
-    let draw    = ref bufferAt!{DrawConstants}(push.drawTable)[input.instance]
+    let draw    = drawRecordAt(push.drawTable, input.instance)
     let core    = reader.core(ref shape, baseColor.xyz, input.place, frame.wetnessSources)
     var surface = LitSurface.seen(key, core, shape.normal, input.place, normalize(toCamera), sky)
     #static if SurfaceKey{Key}.has(SurfaceKey.Specular)

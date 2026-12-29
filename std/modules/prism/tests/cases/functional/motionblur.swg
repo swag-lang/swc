@@ -9,7 +9,7 @@ func shutterQuad(bounds: Vector4, depth: f32, material: u32)->Mesh
 {
     var primitive = Primitive{material: material}
     primitive.positions.add([Vector3{bounds.x, bounds.y, depth}, {bounds.z, bounds.y, depth}, {bounds.z, bounds.w, depth}, {bounds.x, bounds.w, depth}])
-    for 4
+    for _ in 4
     {
         primitive.normals.add({0, 0, 1})
     }
@@ -69,4 +69,38 @@ func shutterScene()->Scene
     expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
     let stopped = expect Prism.readTarget(gpu, display)
     Swag.require(sharp.pixels.toSlice() == stopped.pixels.toSlice(), "stationary frames bypass reconstruction")
+}
+
+// A fast card at a 4K output width must reach stationary receivers three tiles away.
+#test
+{
+    const WideWidth = 3840_u32
+    let camera = OrbitCamera{}
+    var scene  = shutterScene()
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu:   IDevice = device
+    var world: RenderWorld
+    world.extract(ref scene)
+    let moving   = world.instanceOf(0)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 16, brdfTableSamples: 32, cook: {enabled: false}})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.motionBlur = {enabled: true, shutterAngle: 180}
+    expect renderer.upload(ref scene)
+    let display = expect gpu.createTarget({width: WideWidth, height: Height})
+    defer gpu.destroyTarget(display)
+
+    let pixelsToWorld = 2 * camera.halfHeightAt(camera.distance) / cast(f32, Height)
+    expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
+    world.setTransform(moving, Matrix4x4.createTranslation({-192 * pixelsToWorld, 0, 0}))
+    expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
+    world.setTransform(moving, Matrix4x4.createIdentity())
+    expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
+    let blurred = expect Prism.readTarget(gpu, display)
+    Swag.require(blurred.pixelColor(WideWidth / 2 - 36, Height / 2).r > 10, "the shutter reaches beyond the near tiles")
+    Swag.require(blurred.pixelColor(WideWidth / 2 - 56, Height / 2).r == 0, "the shutter has finite support")
+
+    expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
+    let stopped = expect Prism.readTarget(gpu, display)
+    Swag.require(stopped.pixelColor(WideWidth / 2 - 36, Height / 2).r == 0, "the trail clears when the card stops")
 }

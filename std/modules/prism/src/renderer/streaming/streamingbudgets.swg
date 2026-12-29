@@ -40,8 +40,12 @@ impl StreamingBudgets
             return {MinMesh, MinImage}
         }
 
-        let share = streamingShare(memory, streamedBytes)
-        let mesh       = share / 3
+        return splitShare(streamingShare(memory, streamedBytes))
+    }
+
+    private func splitShare(share: u64)->StreamingBudgets
+    {
+        let mesh = share / 3
         if share < MinMesh + MinImage
         {
             return {mesh, share - mesh}
@@ -60,31 +64,41 @@ impl StreamingBudgets
         return afterFixed - Math.min(afterFixed, budget / 8)
     }
 
-    // Returns the budgets [[fromDevice]] gives when the caller set the geometry budget to `mesh` or the image budget to `image`,
-    // null for one that follows the device.
-    //
-    // The budget that was set holds. The other one takes at most what that leaves of the share, but never less than its preferred
-    // minimum, or than its usual part of a share too small for both minimums.
+    // Returns the budgets [[fromDevice]] gives when either budget is set manually.
+    // A non-null `mesh` or `image` gives that budget exactly. An automatic budget
+    // uses at most the share left after a manual one, even below its preferred minimum.
     func beside(memory: DeviceMemory, streamedBytes: u64, mesh, image: maybe *const u64)->StreamingBudgets
     {
-        func rest(share, taken, usual, floor: u64)->u64
+        let share = memory.heapCount ? streamingShare(memory, streamedBytes) : 0
+        return besideShare(share, memory.heapCount != 0, mesh, image)
+    }
+
+    private func besideShare(share: u64, known: bool, mesh, image: maybe *const u64)->StreamingBudgets
+    {
+        func rest(share, taken, usual, preferred: u64)->u64
         {
             let left = share - Math.min(share, taken)
-            return Math.min(usual, Math.max(left - left % Granule, floor))
+            return Math.min(usual, left < preferred ? left : left - left % Granule)
         }
 
-        var result = fromDevice(memory, streamedBytes)
-        if memory.heapCount
+        var result = known ? splitShare(share) : StreamingBudgets{MinMesh, MinImage}
+        if mesh
         {
-            let share = streamingShare(memory, streamedBytes)
-            if mesh and not image
-            {
-                result.image = rest(share, deref mesh, result.image, MinImage)
-            }
-            else if image and not mesh
-            {
-                result.mesh = rest(share, deref image, result.mesh, MinMesh)
-            }
+            result.mesh = deref mesh
+        }
+
+        if image
+        {
+            result.image = deref image
+        }
+
+        if known and mesh and not image
+        {
+            result.image = rest(share, result.mesh, result.image, MinImage)
+        }
+        else if known and image and not mesh
+        {
+            result.mesh = rest(share, result.image, result.mesh, MinMesh)
         }
 
         return result
@@ -99,7 +113,8 @@ impl StreamingBudgets
         func settle(current, next: u64)->u64
         {
             let change = current > next ? current - next : next - current
-            return change * 16 >= current ? next : current
+            // Compared through a division: a budget the caller set may be the largest value.
+            return not current or change > (current - 1) / 16 ? next : current
         }
 
         return {settle(.mesh, derived.mesh), settle(.image, derived.image)}
@@ -115,6 +130,8 @@ struct RendererMemory
         device:         DeviceMemory     // The memory of the device when the last frame began.
         meshBudget:     u64              // Bytes the streamed geometry may hold.
         meshResident:   u64              // Bytes of uploaded and streamed scene geometry.
+        clusterPayload: u64              // Bytes of packed pages placed in the cluster buffers, including uploads in flight.
+        clusterCommitted: u64            // Bytes of cluster buffers, including free ranges, guard words and pending GPU retirement.
         meshEvicted:    u64              // Levels of geometry dropped since the upload because the budget needed their bytes.
         meshBudgetSet:  bool             // Whether [[Prism.Renderer.setMeshMemoryBudget]] chose the geometry budget, rather than the device memory.
         imageBudget:    u64              // Bytes the streamed images may hold.
@@ -122,12 +139,17 @@ struct RendererMemory
         imageEvicted:   u64              // Image levels dropped since the upload because the budget needed their bytes.
         imageBudgetSet: bool             // Whether [[Prism.Renderer.setImageMemoryBudget]] chose the image budget, rather than the device memory.
         meshVisible:    u32              // Streamed primitives in the previous camera demand sample.
-        meshMissing:    u32              // Of those, primitives without drawable geometry.
+        meshMissing:    u32              // Of those, primitives without drawable geometry in at least one sampled view.
         meshCoarse:     u32              // Of those, primitives whose finest resident classic level exceeds the camera error. Cluster cuts can supply finer detail.
         imageVisible:   u32              // Streamed images in the latest published demand sample.
         imageMissing:   u32              // Of those, images with no drawable level.
         imageCoarse:    u32              // Of those, drawable images needing finer detail for filtering before the memory budget is applied.
         imageSettled:   u32              // Of those, images settled under the current budget, including failures.
+        streamingShare: u64              // Bytes available to streaming detail after fixed storage and the reserve, at the last device memory sample.
+        manualOvercommit: u64            // Bytes by which manual detail allowances exceed that share, or zero when device memory is unknown.
+        meshFixed:      u64              // Bytes of resident geometry held whole.
+        imageFixed:     u64              // Bytes of uploaded textures and whole streamed image chains.
+        budgetBase:     StreamingBudgets // Bytes of whole assets counted within each budget at the last sample, including geometry uploads reserved then.
     }
 }
 
@@ -141,16 +163,34 @@ impl Renderer
     // reported budget moves: see [[Prism.StreamingBudgets.fromDevice]].
     mtd useDeviceMemoryBudgets()
     {
+        let images = .imageMemoryBudget
+        let meshes = .meshMemoryBudget
         .meshBudgetSet  = false
         .imageBudgetSet = false
         .followDeviceMemory(settle: false)
+        .imageBudgetPending = .imageBudgetPending or images != .imageMemoryBudget
+        .meshBudgetPending  = .meshBudgetPending or meshes != .meshMemoryBudget
     }
 
     // Returns the most recent device memory sample and the storage of scene geometry and textures.
     mtd memoryReport()->RendererMemory
     {
+        let whole = .wholeBudgetStorage()
         var result = RendererMemory{device: .deviceMemory, meshBudget: .meshMemoryBudget, meshResident: .meshResidentBytes(),
-                                    meshBudgetSet: .meshBudgetSet, imageBudget: .imageMemoryBudget, imageBudgetSet: .imageBudgetSet}
+                                    clusterPayload: .clusterPages.payloadBytes, clusterCommitted: .clusterPages.totalCommittedBytes(),
+                                    meshBudgetSet: .meshBudgetSet, imageBudget: .imageMemoryBudget, imageBudgetSet: .imageBudgetSet,
+                                    streamingShare: .deviceStreamingShare, meshFixed: whole.mesh, imageFixed: .uploadedTextureBytes + whole.image,
+                                    budgetBase: .deviceBudgetBase}
+        if .deviceMemory.heapCount
+        {
+            let mesh        = .meshBudgetSet ? detailAllowance(.meshMemoryBudget, result.budgetBase.mesh) : 0
+            let image       = .imageBudgetSet ? detailAllowance(.imageMemoryBudget, result.budgetBase.image) : 0
+            let coveredMesh = Math.min(mesh, result.streamingShare)
+            let excessMesh  = mesh - coveredMesh
+            let excessImage = image - Math.min(image, result.streamingShare - coveredMesh)
+            result.manualOvercommit = excessMesh + Math.min(excessImage, Swag.U64.Max - excessMesh)
+        }
+
         result.imageResident = .uploadedTextureBytes
         if let meshes = .meshStreaming
         {
@@ -175,6 +215,9 @@ impl Renderer
     }
 }
 
+// Declarations of a budget cover their whole streamed assets first.
+private func detailAllowance(budget, whole: u64)->u64 => budget - Math.min(budget, whole)
+
 internal impl Renderer
 {
     // Reads the memory of the device and moves the budgets that no setter chose toward what it
@@ -185,26 +228,51 @@ internal impl Renderer
         .applyDeviceMemory(.device.memoryStatus(), settle)
     }
 
+    // Whole geometry and whole streamed images count in their own budgets.
+    // Eager textures already come out of the device usage outside those budgets.
+    private mtd const wholeBudgetStorage()->StreamingBudgets
+    {
+        let meshes = .meshStreaming ? .meshStreaming.wholeBytes : 0
+        let images = .imageStreaming ? .imageStreaming.wholeResidentBytes : 0
+        return {.eagerMeshBytes + meshes, images}
+    }
+
     mtd applyDeviceMemory(memory: DeviceMemory, settle: bool)
     {
-        .deviceMemory = memory
+        let previous = .deviceBudgetBase
+        var base     = .wholeBudgetStorage()
+        if let meshes = .meshStreaming
+        {
+            base.mesh += meshes.reservedWholeBytes + meshes.transfer.wholeBytes() + meshes.baseTransfer.wholeBytes()
+        }
+
+        let known  = memory.heapCount != 0
+        let images = .imageStreaming ? .imageStreaming.residentBytes : 0
+        let detail = .meshCommittedBytes() - base.mesh + (images - base.image)
+        .deviceMemory         = memory
+        .deviceStreamingShare = known ? StreamingBudgets.streamingShare(memory, detail) : 0
+        .deviceBudgetBase     = base
         if .meshBudgetSet and .imageBudgetSet
         {
             return
         }
 
-        let streamed = .meshResidentBytes() + (.imageStreaming ? .imageStreaming.residentBytes : 0)
-        let derived  = StreamingBudgets.beside(.deviceMemory, streamed, .meshBudgetSet ? ref .meshMemoryBudget : null, .imageBudgetSet ? ref .imageMemoryBudget : null)
-        let current  = StreamingBudgets{.meshMemoryBudget, .imageMemoryBudget}
+        let mesh  = detailAllowance(.meshMemoryBudget, base.mesh)
+        let image = detailAllowance(.imageMemoryBudget, base.image)
+        let derived = StreamingBudgets.besideShare(.deviceStreamingShare, known,
+                                                   .meshBudgetSet ? ref mesh : null,
+                                                   .imageBudgetSet ? ref image : null)
+        let current  = StreamingBudgets{detailAllowance(.meshMemoryBudget, previous.mesh),
+                                        detailAllowance(.imageMemoryBudget, previous.image)}
         let followed = settle ? current.follow(derived) : derived
         if not .meshBudgetSet
         {
-            .meshMemoryBudget = Math.min(followed.mesh, derived.mesh)
+            .meshMemoryBudget = base.mesh + Math.min(followed.mesh, derived.mesh)
         }
 
         if not .imageBudgetSet
         {
-            .imageMemoryBudget = Math.min(followed.image, derived.image)
+            .imageMemoryBudget = base.image + Math.min(followed.image, derived.image)
         }
     }
 }

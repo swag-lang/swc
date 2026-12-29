@@ -224,7 +224,7 @@ internal func forward97(samples: [..] f32, width, height, levels: u32)
     let column = columns.storage() + 1
     var w      = cast(u64, width)
     var h      = cast(u64, height)
-    for levels
+    for _ in levels
     {
         let groups = w / 4
         for x in groups
@@ -841,7 +841,7 @@ private func simpleAddsFit53(coefficients: [..] const s32, levels: u32)->bool
     // From input magnitudes <= M, a lifting pass produces magnitudes <= (5*M+1)/2.
     // Reserve room for two neighboring samples and the rounding constant at every resolution.
     var limit = Swag.S32.Max / 2 - 1
-    for 2 * levels
+    for _ in 2 * levels
     {
         limit = (2 * limit - 1) / 5
         if limit < 256

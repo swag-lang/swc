@@ -127,7 +127,7 @@ using Swag, Core
                 Threading.Thread.yield()
             }
 
-            for 4
+            for _ in 4
             {
                 let face = expect source.loadFace(cast(u32, index))
                 defer face.destroy()

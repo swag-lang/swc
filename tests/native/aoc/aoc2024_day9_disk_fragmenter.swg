@@ -86,7 +86,7 @@ namespace DiskLayout
             #assert(#typeof(runLength) == u32)
 
             let blockId = isFile ? currentFileId : FreeId
-            for runLength
+            for _ in runLength
             {
                 Swag.assert(result.blockCount < MaxBlocks)
                 blocks[result.blockCount] = blockId
@@ -307,7 +307,7 @@ func analyzeDisk(text: string)->DiskReport
     return result
 }
 
-func getSpanInfo(text: string)->{spanCount: u32, firstFree: u32}
+func getSpanInfo(text: string)->struct {spanCount: u32, firstFree: u32}
 {
     using DiskLayout
     let dm = parseDiskMap(text)

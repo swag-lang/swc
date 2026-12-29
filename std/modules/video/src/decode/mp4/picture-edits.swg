@@ -90,7 +90,7 @@ impl Decoder
         let times = .presentationTimes.toSlice()
         var edited:    Array!{s64}
         var movieTime: u64
-        for count
+        for _ in count
         {
             var duration:  u64
             var mediaTime: s64

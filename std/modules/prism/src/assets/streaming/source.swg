@@ -82,6 +82,8 @@ struct Read
     borrowedDestination: bool     // The loader reads into memory supplied by its caller.
     checkInPlace:        bool     // Contiguous raw chunks are already in the destination and only need hash checks.
     transientFile:       bool     // Keep a file handle only for this read, so eviction can recover its disk space.
+    stampFile:           bool     // Read the current file and report the version of its handle.
+    fileStamp:           Cook.SourceStamp
 }
 
 internal struct ReadProfile
@@ -101,6 +103,14 @@ internal impl ReadProfile
 
 impl Read
 {
+    internal mtd observeFile(stream: *const File.FileStream)
+    {
+        if .stampFile
+        {
+            .fileStamp = catch Cook.SourceIndex.stampOf(try stream.version()) orelse Cook.SourceStamp{}
+        }
+    }
+
     internal mtd const beginProfile(name: string)->ReadProfile
         where result from me or name
     {
@@ -191,8 +201,13 @@ impl Read
                 }
                 else
                 {
-                    inflated = try Compress.Zstd.decompress(bytes, chunk.outputSize)
-                    if inflated.count != chunk.outputSize
+                    if inflated.capacity < chunk.outputSize
+                    {
+                        inflated.free()
+                    }
+
+                    inflated.resizeUninitialized(chunk.outputSize)
+                    if try Compress.Zstd.decompressInto(inflated.toSlice(), bytes) != chunk.outputSize
                     {
                         fail Errors.InvalidFormatError{"a stored chunk does not have its output size"}
                     }

@@ -87,10 +87,10 @@ private func isGap(depth: Sampled, p, last, axis: S32x2)->bool
 // masks differ. A still pane over a still scene keeps its history, so that what shows through it converges. The G-buffer pass
 // also marks the surfaces whose look changes without motion, as a material that shows a view, in the motion's fourth channel,
 // which raises it the same way.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func antiAlias(push: AntiAliasingPush)
 {
-    let p      = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    let p      = cast(S32x2, Swag.Shader.globalInvocationId().xy)
     let view   = screenView(push.view)
     let size   = view.viewport.xy
     let texels = cast(S32x2, size)
@@ -114,8 +114,8 @@ func antiAlias(push: AntiAliasingPush)
         current = push.color.sample(view.linear(), uv + view.jitter.xy * 0.5)
         if not isMasked
         {
-            Swag.Gpu.store(output, p, current)
-            Swag.Gpu.store(counts, p, [1, 0, 0, 0])
+            Swag.Shader.store(output, p, current)
+            Swag.Shader.store(counts, p, [1, 0, 0, 0])
             return
         }
     }
@@ -228,7 +228,7 @@ func antiAlias(push: AntiAliasingPush)
         }
 
         reactive = clamp(transparencyChange(colorSum / 9, opaqueSum / 9) * push.response, 0.0_f32, 1.0_f32)
-        Swag.Gpu.store(push.reactiveOut.image(), p, splat4(reactive))
+        Swag.Shader.store(push.reactiveOut.image(), p, splat4(reactive))
     }
 
     // The resolved color history stays on the unjittered grid. Depth, written by the G-buffer, still lives on the previous
@@ -248,7 +248,14 @@ func antiAlias(push: AntiAliasingPush)
        Swag.vecAll(previousDepthUv >= 0) and
        Swag.vecAll(previousDepthUv < 1)
     {
-        visible = isReprojected ? view.visibleSupport(push.previousDepth, previousDepthUv, motion, expectedDepth, push.depthTolerance) : 1.0_f32
+        if isReprojected
+        {
+            visible = view.visibleSupport(push.previousDepth, previousDepthUv, motion, expectedDepth, push.depthTolerance)
+        }
+        else if contrast == 0 or not view.isUncovered(push.depth, push.previousDepth, push.motion, p, previousDepthUv, centerDepth, expectedDepth, push.depthTolerance)
+        {
+            visible = 1
+        }
     }
 
     if visible > 0.1
@@ -277,13 +284,26 @@ func antiAlias(push: AntiAliasingPush)
         var wasShown = 0.0_f32
         if (push.flags & .PreviousReactive) != .None
         {
-            wasShown = push.reactive.sample(view.linear(), previous).x
+            wasShown = isSameTexel ? push.reactive.fetch(p).x : push.reactive.sample(view.linear(), previous).x
         }
 
-        let shift = Swag.abs(reactive - wasShown)
-        let most  = Swag.max(reactive, wasShown)
-        let moved = Swag.max(settling, smoothstep(0.15, 0.4, shift) * smoothstep(0.25, 0.6, shift / Swag.max(most, 1e-3)))
-        let shown = Swag.max(Swag.max(surfaceReactive, most * moved), 1 - smoothstep(0.1, 0.65, visible))
+        let most = Swag.max(reactive, wasShown)
+        // Check the previous mask toward the point the new jitter sampled.
+        let phase  = Swag.vecSelect(view.jitter.zw >= view.jitter.xy, splat2(0.5), splat2(-0.5)) / size
+        var reject: f32
+        if isMasked
+        {
+            reject = transparencyHistoryRejection!{0_u32, false}(reactive, wasShown, settling, push.reactive, view.nearest(), previous, phase)
+        }
+        else if wasShown > 0
+        {
+            // The last transparent draw left. As its history drops away, use
+            // the jitter-corrected color that starts a fresh history.
+            reject = smoothstep(0, 0.35, wasShown)
+            let fresh = push.color.sample(view.linear(), uv + view.jitter.xy * 0.5)
+            current = mix(current, fresh, reject)
+        }
+        let shown  = Swag.max(Swag.max(surfaceReactive, reject), 1 - smoothstep(0.1, 0.65, visible))
 
         // The lock moves with the surface, and its luminance, linear, with the exposure. A frame whose neighborhood does not hold
         // that luminance shortens it twice as fast, so that a feature that moved away or whose light changed releases its texel
@@ -376,6 +396,6 @@ func antiAlias(push: AntiAliasingPush)
         result = mix(current, history, historyWeight / (currentWeight + historyWeight))
     }
 
-    Swag.Gpu.store(output, p, result)
-    Swag.Gpu.store(counts, p, [samples, lifetime, lockedAt, isStillGap and lifetime > 0 ? 1.0_f32 : 0.0_f32])
+    Swag.Shader.store(output, p, result)
+    Swag.Shader.store(counts, p, [samples, lifetime, lockedAt, isStillGap and lifetime > 0 ? 1.0_f32 : 0.0_f32])
 }

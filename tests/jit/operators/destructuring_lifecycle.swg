@@ -63,7 +63,7 @@ func makeDestructuringValue!{T}(value: s32)->T
     return result
 }
 
-func makeDestructuringPair!{T}()->{ first: T, count: u32 }
+func makeDestructuringPair!{T}()->struct { first: T, count: u32 }
 {
     var result: #returntype
     result.first = makeDestructuringValue!{T}(5)
@@ -71,7 +71,7 @@ func makeDestructuringPair!{T}()->{ first: T, count: u32 }
     return result
 }
 
-func makeDestructuringPairFail!{T}()->{ first: T, count: u32 } fail
+func makeDestructuringPairFail!{T}()->struct { first: T, count: u32 } fail
 {
     var result: #returntype
     result.first = makeDestructuringValue!{T}(6)
@@ -120,7 +120,7 @@ func makeDestructuringPairFail!{T}()->{ first: T, count: u32 } fail
     Swag.require(DestructuringDrops == 2)
 }
 
-func makeDestructuringOwners()->{kept: DestructuringOwner, skipped: DestructuringOwner}
+func makeDestructuringOwners()->struct {kept: DestructuringOwner, skipped: DestructuringOwner}
 {
     var result: #returntype
     result.kept    = makeDestructuringValue!{DestructuringOwner}(7)
@@ -147,7 +147,7 @@ func makeDestructuringOwners()->{kept: DestructuringOwner, skipped: Destructurin
     Swag.require(DestructuringDrops == 2)
 }
 
-func makeReorderedDestructuringOwners()->{skipped: DestructuringOwner, kept: DestructuringOwner}
+func makeReorderedDestructuringOwners()->struct {skipped: DestructuringOwner, kept: DestructuringOwner}
 {
     var result: #returntype
     result.skipped = makeDestructuringValue!{DestructuringOwner}(70)
@@ -160,7 +160,7 @@ func makeReorderedDestructuringOwners()->{skipped: DestructuringOwner, kept: Des
     DestructuringDrops = 0
     scope
     {
-        let value: {kept: DestructuringOwner, skipped: DestructuringOwner} = makeReorderedDestructuringOwners()
+        let value: struct {kept: DestructuringOwner, skipped: DestructuringOwner} = makeReorderedDestructuringOwners()
         Swag.require(value.kept.isValid() and value.skipped.isValid())
     }
     Swag.require(DestructuringDrops == 2)
@@ -187,7 +187,7 @@ func makeReorderedDestructuringOwners()->{skipped: DestructuringOwner, kept: Des
     scope
     {
         let source = makeReorderedDestructuringOwners()
-        let value: {kept: DestructuringOwner, skipped: DestructuringOwner} = source
+        let value: struct {kept: DestructuringOwner, skipped: DestructuringOwner} = source
         Swag.require(value.kept.isValid() and value.skipped.isValid())
         Swag.require(source.kept.isValid() and source.skipped.isValid())
         Swag.require(DestructuringCopies == 2)

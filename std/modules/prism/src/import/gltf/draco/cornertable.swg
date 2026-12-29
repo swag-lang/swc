@@ -151,7 +151,7 @@ impl VertexFans
                 at += 1
                 var swung = view.swingRight(first)
                 var steps = 0_u64
-                while true
+                for
                 {
                     if swung == Invalid
                     {

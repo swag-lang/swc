@@ -169,7 +169,7 @@ impl Package
 
         let records = bytes[directory.offset until directory.offset + directory.size]
         var at      = 0_u64
-        for directory.count
+        for _ in directory.count
         {
             let record = try Compress.Zip.readEntry(records, at, directory.offset)
             at += record.length

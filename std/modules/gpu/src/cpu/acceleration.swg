@@ -5,10 +5,8 @@ using Core, Core.Math
 // Entries of the acceleration structure table of a [[Gpu.CpuDevice]] with ray queries.
 const CpuStructureEntries = 1024_u32
 
-// First device address of the acceleration structures, above those of the buffers. The address of a
-// structure is this base plus its handle id, times the alignment.
-const CpuStructureBase      = 0x0000_4000_0000_0000_u64
-const CpuStructureAlignment = 256_u64
+// Distinguishes acceleration addresses from simulated buffer addresses while preserving the handle id.
+const CpuStructureAddressBit = 1_u64 << 63
 
 // The hierarchies of SoftGpu come from the builder of the traced scene, which the shaders walk too.
 #assert(BvhMaxDepth < SoftGpu.Ray.MaxLevels)
@@ -17,8 +15,7 @@ const CpuStructureAlignment = 256_u64
 struct CpuStructure
 {
     live:           bool
-    generation:     u32
-    slot:           u32
+    handleId:       u64
     level:          AccelerationLevel
     geometries:     Array!{AccelerationGeometry}
     instanceBuffer: BufferHandle
@@ -68,13 +65,12 @@ impl CpuDevice
     // Returns the structure at a device address, or null.
     mtd structureAt(address: u64)->maybe *CpuStructure
     {
-        if address < CpuStructureBase or address % CpuStructureAlignment
+        if not (address & CpuStructureAddressBit)
         {
             return null
         }
 
-        let id = (address - CpuStructureBase) / CpuStructureAlignment
-        return id <= Swag.U32.Max ? .structures.find(cast(u32, id)) : null
+        return .structures.find(address & ~CpuStructureAddressBit)
     }
 
     // Returns what rays trace in a structure, null unless it is a top level that was built.
@@ -146,14 +142,14 @@ impl CpuDevice
             }
         }
 
-        let result = .structures.take()
+        let result = try .structures.take()
         result.level          = desc.level
         result.allowUpdate    = desc.allowUpdate
         result.instanceBuffer = desc.instanceBuffer
         result.instanceOffset = desc.instanceOffset
         result.maxInstances   = desc.maxInstances
         result.geometries.add(desc.geometries)
-        return {.structures.idOf(result)}
+        return {result.handleId}
     }
 
     // Builds a structure from the content of its buffers, or refits it when `update` is set.

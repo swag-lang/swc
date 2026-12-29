@@ -7,10 +7,11 @@ using Core
 //
 // Those that it can need alone are in `library.swg`, `buildconfig.swg` and `context.swg`. The intrinsics have no code, and the
 // limits are in the text of the compiler.
-private const RuntimeSources: [20] [..] const u8 = [
+private const RuntimeSources: [21] [..] const u8 = [
     #include("../../../../../../runtime/atomic.swg"),
     #include("../../../../../../runtime/bootstrapallocator.swg"),
     #include("../../../../../../runtime/commandline.swg"),
+    #include("../../../../../../runtime/computeplacement.swg"),
     #include("../../../../../../runtime/core.swg"),
     #include("../../../../../../runtime/error.swg"),
     #include("../../../../../../runtime/executor.swg"),
@@ -38,8 +39,9 @@ private const LinuxSources: [5] [..] const u8 = [
     #include("../../../../../../runtime/os.linux.symbols.swg")]
 
 // Their names, for the errors.
-private const RuntimeNames: [20] string = [
-    "atomic.swg", "bootstrapallocator.swg", "commandline.swg", "core.swg",
+private const RuntimeNames: [21] string = [
+    "atomic.swg", "bootstrapallocator.swg", "commandline.swg", "computeplacement.swg",
+    "core.swg",
     "error.swg", "executor.swg", "memory.swg", "movedfunc.swg",
     "parallel.swg", "print.swg", "scratchallocator.swg", "symbols.swg",
     "sync.swg", "task.swg", "tests.swg", "thread.swg",
@@ -160,7 +162,10 @@ private const SchedulerText = """
     {
     let known = g_Scheduler.load()
     __shutdownScheduler()
-    if known == 0 { return; }
+    if known == 0
+    {
+        return
+    }
     let pool = cast(*Scheduler, known)
     __bootstrapFree(cast(maybe [*] void, pool.shards))
     __bootstrapFree(cast(maybe [*] void, pool.workers))

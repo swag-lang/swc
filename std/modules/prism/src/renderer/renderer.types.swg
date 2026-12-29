@@ -45,6 +45,7 @@ internal struct GpuMaterial
     maps:            [TextureSlotCount] Shading.U32x2     // Table entries of each slot's texture and sampler.
     key:             u64      // Shader key bits of the material.
     viewTextures:    u64      // Texture slot bits overridden by the current view.
+    heightRevision:  u64      // Changes to the metallic-roughness binding used for terrain relief.
     transparent:     bool     // Whether it is drawn by the transparent pass.
     filtersLight:    bool     // Whether the shadow filter draws this material.
     frontFaceShadow: bool
@@ -73,10 +74,11 @@ internal struct DrawPipelines
 // The second draw of a draw in a crossfade, added once the camera's draws are compacted.
 internal struct FadeDraw
 {
-    source: u32     // Index of the draw it doubles in `Renderer.drawItems`.
-    level:  u32     // Entry of `Renderer.meshLevels` it draws: the incoming level.
-    fade:   f32     // Signed dither threshold, as the first draw uses with the opposite sign.
-    key:    u64     // Sort key of the source, without its index.
+    source:       u32     // Index of the draw it doubles in `Renderer.drawItems`.
+    level:       u32     // Entry in `Renderer.meshLevels` for the incoming level.
+    fade:        f32     // Signed dither threshold, as the first draw uses with the opposite sign.
+    transparent: bool    // Whether the incoming level belongs to the transparent pass.
+    key:         u64     // Sort key of the source, without its index.
 }
 
 // An environment the renderer baked, kept for when it is asked for again.
@@ -106,7 +108,7 @@ struct CookOptions
         sharedCompression: Cook.SharedCompression = .None          // Format of packs published to the shared tier.
         adaptiveLocal:     bool     // Reclaims confirmed shared copies and compacts cold local packs under disk pressure.
         copyShared:        bool                   = true           // Whether a result found in the shared tier is copied to the local one, or read where it lies.
-        cookMemoryBudget:  u64                    = Cook.DefaultMemoryBudget     // Estimated CPU cook workspace. Concurrent asset cooks share the smallest of their configured budgets.
+        cookMemoryBudget:  u64                    = Cook.DefaultMemoryBudget     // Estimated CPU workspace for cooks and streamed decodes. Concurrent work shares the smallest active configured budget.
         localBudget:       u64                    = 0              // Optional ceiling in bytes for packs and manifests. Zero uses the free-space policy alone.
         sharedTimeout:     u32                    = 2000           // Milliseconds a shared operation may wait without progress.
         racyWindow:        u32                    = 2000           // Milliseconds after its last change during which a file is hashed again at each run: file systems, network ones above all, keep coarse modification times.
@@ -131,6 +133,8 @@ enum RendererMode
 }
 
 // How a [[Prism.Renderer]] measures the time between its frames and bounds their work.
+//
+// A view can provide its own effect times through [[Prism.RenderViewTiming]].
 enum FramePacing
 {
     Automatic     // `Fixed` in a test run, started with the `swag.test` argument, `Clock` otherwise.
@@ -213,6 +217,7 @@ internal struct ShaderTexts
 // What the preparation of a view hands to the job that draws its passes.
 internal struct ViewPreparation
 {
+    drawPages: bool     // Material stages for this view look up paged draw records.
     frame:           Shading.FrameConstants     // The frame's record, completed by the traced scene's job.
     lightingBounds:  Bounds         // What the probes and the shadows enclose.
     lightView:       LightView      // The camera as the light grid sees it.
@@ -337,7 +342,17 @@ internal struct EnteredView
 {
     state:   maybe *RenderViewState     // Where the view's state goes back; null when no view is held.
     request: maybe *const RenderView
-    bound:   u64     // Textures of `request` bound to materials.
+}
+
+// The state shared by the jobs of a multi-view batch until its cleanup runs.
+internal struct ViewBatch
+{
+    owner:     Threading.TaskNode
+    settings:  RenderSettings
+    features:  DeviceFeatures
+    bounds:    Bounds
+    submitted: u64
+    scheduled: bool
 }
 
 // Where the jobs of a stage of a frame go: into a graph the caller runs, or spawned by a running
@@ -347,6 +362,7 @@ internal struct FrameJobs
     graph:    *Threading.TaskGraph
     parent:   Threading.TaskJob        // The job that spawns the stage; names nothing for a graph of its own.
     executor: maybe *Swag.Executor     // The device thread, for spawned device jobs.
+    workers:  u32                      // The host worker allowance, or zero to size work for the whole pool.
 }
 
 internal impl FrameJobs
@@ -355,6 +371,18 @@ internal impl FrameJobs
     mtd const pool(body: func||(Threading.TaskJob) fail)->Threading.TaskNode
         where ends any TaskGraph
             => .parent.current().isValid() ? .parent.spawn(body) : .graph.add(body)
+
+    // Adds small CPU work to the caller when it is participating in this stage.
+    mtd const caller(body: func||(Threading.TaskJob) fail)->Threading.TaskNode
+        where ends any TaskGraph
+    {
+        if not .parent.current().isValid()
+        {
+            return .graph.addCaller(body)
+        }
+
+        return .executor ? .parent.spawn(body) : .parent.spawnCaller(body)
+    }
 
     // Adds a job that uses the device, which runs on the device thread: the executor the renderer
     // was given, or the thread that runs the graph.
@@ -401,6 +429,9 @@ internal struct FrameSlot
     culled:      Array!{DrawItem}         // The camera draws culling keeps, until the frame's preparation takes them.
     completed:   maybe func||(string)     // Told once the frame is submitted, with why it failed.
     pending:     bool                     // Whether the graph started and was not joined since.
+    streamingIdle: Swag.AtomicFlag        // Raised at a frame boundary where no streaming work owns the bindings.
+    meshBudgetSample: u64                // Budget when the frame began drawing.
+    residentMeshSample: Swag.AtomicValue!{u64} // Publishes the budget and residency together; max means unavailable.
     early:       bool                     // Whether the preparation runs beside the passes of the frame before.
     table:       u32                      // The renderer's draw table the frame writes: another than the frame before's when early.
     dropShadows: bool                     // Whether the frame draws the shadows it would retain again.
@@ -411,6 +442,7 @@ internal struct FrameSlot
     items:           Array!{DrawItem}
     pipelines:       Array!{DrawPipelines}
     keys:            Array!{u64}
+    opaqueRuns:  Array!{u32}          // Starts of the opaque runs while the passes record.
     transparentKeys: Array!{u64}
     shadowKeys:      Array!{Array!{u64}}     // The casters, the thin casters and the moving casters of each shadow view.
 }

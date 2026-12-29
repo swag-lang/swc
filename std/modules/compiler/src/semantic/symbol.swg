@@ -53,7 +53,7 @@ enum FunctionKind: u8
     Normal        // Called by name
     Host          // Provided by the program that embeds the engine
     Foreign       // Held by a shared library
-    Device        // Computed by a device: a function of `Swag.Gpu` without a body
+    Device        // Computed by a device: a function of `Swag.Shader` without a body
     Test          // `#test`
     Main          // `#main`
     Run           // `#run`
@@ -89,9 +89,9 @@ struct Parameter
     type:       TypeId      // Type
     typeNode:   NodeId      // Its type in the source, or zero
     init:       NodeId      // Default value, or zero
+    isConst:    bool        // The receiver cannot be written
     isMe:       bool        // The receiver of a method
     isVariadic: bool        // Holds every remaining argument
-    isConst:    bool        // The receiver cannot be written
     isMove:     bool        // Its argument is handed over
     uses:       u32         // Its attributes, as in [[Compiler.Semantic.Attributes]]
     isForward:  bool        // Written `#fwd`, which declares one form that copies and one that moves

@@ -14,7 +14,7 @@ struct MutationSpan
 
 func compactMutationFor(text: string)->u64
 {
-    var map:    Array!{{ what, num: s64 }}
+    var map:    Array!{struct { what, num: s64 }}
     var nextId: s64
     for ch, index in text
     {
@@ -75,7 +75,7 @@ func compactMutationFor(text: string)->u64
             break
         }
 
-        for span.num
+        for _ in span.num
         {
             total      += blockIndex * cast(u64, span.what)
             blockIndex += 1
@@ -87,7 +87,7 @@ func compactMutationFor(text: string)->u64
 
 func compactMutationWhile(text: string)->u64
 {
-    var map:    Array!{{ what, num: s64 }}
+    var map:    Array!{struct { what, num: s64 }}
     var nextId: s64
     for ch, index in text
     {
@@ -153,7 +153,7 @@ func compactMutationWhile(text: string)->u64
             break
         }
 
-        for span.num
+        for _ in span.num
         {
             total      += blockIndex * cast(u64, span.what)
             blockIndex += 1
@@ -166,7 +166,7 @@ func compactMutationWhile(text: string)->u64
 func buildMutationStressInput(repeats: u32)->String
 {
     var result: String
-    for repeats
+    for _ in repeats
     {
         result += MutationStressChunk
     }

@@ -1528,6 +1528,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   traversal, driver, barriers and queue usage on both Intel drivers and two other GPU families.
   Keep the software fallback on failed controls. The [older Arc run](../bench/render-benchmark/reports/intel-arc-ray-queries.md#sponza-diffuse-gi) gave GI-off pixels at all three
   ray budgets.
+- Check: Compare raw hits against an independent CPU oracle before denoising. Separate shared edges
+  and ties, set scale-aware tolerances for distance and barycentrics, and require matching
+  visibility and stable IDs elsewhere. Force a failed control and verify the host sees the reason
+  for software fallback.
 - Done when: hardware traversal preserves the room shadows and reflected panels on
   all three fixtures and agrees with software on the first hit of controlled rays.
 
@@ -1613,6 +1617,16 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   from 5.16 to 6.83, so the first halving retains the old pitch. Matched builds
   retained all three olive views. Since the earlier glass board their full-frame
   errors have risen from 4.41, 4.18 and 8.24 to 4.61, 4.28 and 8.56.
+- A 480 × 360 replay of a matte cylinder under a uniform sky reproduces the dark corners
+  with both automatic and fixed probe grids, with screen-space effects disabled. Linearly
+  interpolating the exposed diffuse probe light reduces mean absolute linear-luminance error
+  from 1.88 to 1.67 percentage points over four poses against the cosine-weighted visibility
+  of the cylinder. On the same 2% of floor pixels with the most excess darkness in the baseline,
+  the mean excess drops from 29.20 to 17.95 points. The existing square-root filter still handles
+  diffuse light in scenes without a sky or where the probes sample direct mesh emitters.
+- At 960 × 720 on Vulkan lavapipe, median GPU frame time was 188.57 to 184.27 ms over
+  48 warmed frames per version in counterbalanced runs. The difference was smaller than
+  the spread between repeated runs. The interpolation uses the same probe taps and passes.
 - Done when: the tabletop darkens smoothly under the pot without a corner pointing
   toward the camera or a dark line where the rear wall meets the floor.
 
@@ -1887,8 +1901,11 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Next: in frames with a deforming instance on screen, run `gatherScreenTrace` before the ray query,
   so that the current pose darkens its surroundings.
 - Done when: a skinned box moved away from its bind pose leaves no shadow or bounce there, checked
-  by an integration test.
-- Related: std.prism.gi.023
+  by an integration test. Repeat with a morphing emissive arm beside a mirror and a diffuse
+  wall. Check reflection, occlusion, direct shadows and sampled emitter positions separately
+  against current deformed triangles. Quantify missing contributions when a mask excludes
+  the actor. Compare a refit from cached vertices with rebuild cost on both ray paths.
+- Related: std.prism.gi.023, std.prism.animation.018
 
 ### std.prism.gi.029 — Share a lasting cache of incident light between traced hits
 
@@ -2009,6 +2026,17 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Evidence: any change to a light sets `lightingFrame`, which holds the history of every probe at
   0.3. One flickering torch makes the whole scene noisy. A moving or fading emissive mesh does the
   opposite: it counts as placement, so the old light fades slowly.
+- Progress: The ray scene caches the existing placement hash while its geometry, material and
+  instance records are unchanged. Probe views share the result, and a geometry publish,
+  placement rebuild, material edit, texture replacement or scene reload invalidates it.
+  In a Release microbenchmark of four views over 1,000,000 instances and 31,250 materials,
+  the unchanged hash work fell from 44.8 ms median and 47.4 ms p95 to below 1 µs.
+- Progress: Indexed blocks of 128 instance records let a sparse placement edit update only the
+  affected parts of the probe hash. Geometry and material changes still update the signature, and
+  a full placement build refreshes the instance blocks. In three paired Release runs with one
+  moving instance out of 1,000,000, placement preparation and the hash fell from 10.2 ms median
+  and 12.1 ms p95 to 2.2 µs and 2.5 µs. The first hash took 10.5 ms, up from 10.0 ms, and the block
+  hashes use about 61 KiB of CPU memory.
 - Next: remove deforming instances and texture indices from the hash, except the base color and
   opacity maps of masked and blended materials: these decide which triangles the fixed rays hit.
 - Next: keep one stamp for geometry uploads and pass moved instances as a few boxes, old and new
@@ -2215,22 +2243,25 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   the passes cost no more in total.
 - Related: std.prism.gi.001, std.prism.gi.004
 
-### std.prism.gi.037 — Filter textures and sky by the width of each ray
+### std.prism.gi.037 — Filter texture and sky footprints consistently across ray paths
 
-- Tags: #bug #gpu #rendering #3d
-- Evidence: traced hits read textures at level 0, and `traceEnvironmentRadiance` reads level 0 of a
-  cube of up to 1,024 texels, for 16 to 128 wide rays. A small sun in a panorama becomes a rare,
-  very bright hit. Reflected hits outside the probes use one such texel times Pi as irradiance.
-- Next: choose the sky level from the solid angle of the ray, for the probes and the gather together
-  so that they agree. Stop at faces of 32 to 64 texels, which is level 4 or 5 of a cube of
-  1,024 and level 0 or 1 of a cube of 64 (faces go from 16 to 1,024): a coarser texel would leak
-  the sun through an opening that does not see it. Do the same for textures from the hit distance
-  and the texel density of the triangle. Keep level 0 for alpha tests and smooth reflections.
-- Next: replace the single texel in `reflectedIndirectLight` by the nine-coefficient irradiance of the
-  raster path. The distance floor of punctual lights at hits is in std.prism.gi.038.
-- Done when: a room lit by a panorama with a visible sun shows no bright flashes, with the same mean
-  light as the reference, and trace times do not rise.
-- Related: std.prism.gi.004, std.prism.gi.034
+- Tags: #investigate #gpu #rendering #image #3d
+- Next: Compare a grazing floor with a colored mip ramp in UV0 and UV2 across probe, gather,
+  glossy and mirror hits. Record the resident base, selected level and shader time. Compare
+  visibility-aware sky sampling on a rendered opening and record convergence and trace time.
+- Evidence: Traced surface maps carry the projected ray footprint through their UV chart and
+  affine mapping, including the independent tint and factor of diffuse transmission. The longest
+  axis in resident texels selects the mip. Point and visibility samples use the first resident mip.
+  Baked irradiance and triplanar projections use area for their mip estimates. The
+  [sky footprint experiment](../bench/render-benchmark/reports/sky-footprint.md)
+  compares 16 to 128 rays on 64- and 1,024-texel faces. With 128 rays, an angular mip and
+  center-ray visibility retain 4.59% of the sun through a centered opening and leak 3.96% into
+  one that hides the sun. The traced path keeps its base sky lookup.
+- Done when: Against supersampled references, bound shimmer and mean radiance error for the
+  floor and a small sun seen through an opening. No sky leak through the wall or loss of mirror
+  detail. Compare nine-coefficient diffuse sky irradiance outside probe coverage with the
+  current fallback and report trace time.
+- Related: std.prism.gi.004, std.prism.gi.034, std.prism.materials.017
 
 ### std.prism.gi.038 — Match area-light bounces to equivalent emitting panels
 
@@ -2314,7 +2345,11 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   full-list and spatially restricted candidates from std.prism.gi.157.
 - Evidence: The primary budget excludes visibility queries. For 131,072 general probe hits and
   16 contributing lamps a single bounce could request 2,097,152 lamp visibility tests before
-  other paths.
+  other paths. At one hit, consecutive contributing lamps casting the same ray now share its
+  visibility in the probes, final gather and traced reflections. In the
+  [coincident-lamp fixture](../std/modules/prism/tests/cases/functional/shaderstages.traceprobes.swg),
+  64 coincident points share one query. A farther lamp on that ray and a lamp in a different
+  direction each keep their own visibility. The candidate scan still evaluates each lamp.
 - Done when: GI with 64 lights costs within 30% of the two-light control with matched mean light
   and no additional settled noise. Report shadow rays, candidate selection time, variance and
   bias on moving blockers, foliage and glossy receivers.
@@ -2697,23 +2732,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   lighting without importing light from the background plane.
 - Related: std.prism.gi.100, std.prism.gi.101
 
-### std.prism.gi.105 — Size ReSTIR for the memory of both history banks and scratch
-
-- Tags: #bug #robustness #memory #gpu #3d
-- Evidence: the reduced grid uses the available descriptor
-  range of one plane. At a 128 MiB range it permits 8,388,608
-  texels, which can require 928 MiB across two history banks
-  and scratch for one view. Growing a bank can require new
-  buffers alongside the old ones, and an allocation refusal
-  currently fails the view.
-- Next: hold the free device budget below the combined
-  allocation size and resize a view with an existing valid
-  bank. Bound the total reservation and retry with a smaller
-  grid on a recoverable budget refusal.
-- Done when: lighting remains usable while the grid shrinks
-  to what fits, including with another view's banks resident.
-- Related: std.prism.gi.023, std.prism.gi.045
-
 ### std.prism.gi.107 — Validate transmitted targets in glossy-glass history
 
 - Tags: #bug #rendering #3d
@@ -2748,24 +2766,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   incompatible surfaces still keep separate histories.
 - Related: std.prism.gi.029, std.prism.gi.099
 
-### std.prism.gi.109 — Release SSR history when a changing off-center source turns dark
-
-- Tags: #bug #rendering #3d
-- Evidence: the lit history stores reactive luminance in its
-  mip chain. A small display off the center of the reflection
-  footprint can mark its white flash, then stop marking new
-  samples as soon as it turns black. When the center tap stays
-  on a static wall, the previous reflection can retain the
-  flash after the raw reflected signal has gone dark.
-- Next: pulse a display lying near the edge of a wide
-  reflection footprint. Compare the raw and filtered rise
-  and fall. Preserve reactive support or prior reactive
-  state across the transition to zero energy.
-- Done when: a dark transition clears the old flash with
-  comparable latency to the bright transition and the
-  static control retains normal denoising.
-- Related: std.prism.gi.006, std.prism.gi.024
-
 ### std.prism.gi.111 — Carry colored sky transmission into smooth probe reflections
 
 - Tags: #bug #rendering #3d
@@ -2785,22 +2785,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   detail where the sky is clear.
 - Related: std.prism.gi.024, std.prism.gi.037
 
-### std.prism.gi.112 — Preserve reflected energy when probes trade local light for sky
-
-- Tags: #bug #rendering #3d
-- Evidence: the directional gather interpolates the square
-  roots of local and sky irradiance independently and squares
-  each result before adding them. Two equally weighted probes
-  with (local, sky) values (1, 0) and (0, 1) each return one
-  unit alone but only half a unit at their midpoint.
-- Next: use a two-probe fixture with equal total irradiance
-  and complementary sources. Compare it with the same total
-  supplied by only one source. Derive the component shares
-  from an interpolation that preserves their combined energy.
-- Done when: both fixtures produce the same broad reflected
-  energy across the handoff and still respect sky visibility.
-- Related: std.prism.gi.037, std.prism.gi.111
-
 ### std.prism.gi.113 — Accumulate local probe bounces without subtracting rounded sky
 
 - Tags: #bug #gpu #rendering #3d
@@ -2815,55 +2799,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   previous local bounce in its own range.
 - Done when: the local layer holds the same weak bounce on both
   sides of the sky rounding threshold and still tracks real edits.
-- Related: std.prism.gi.023, std.prism.gi.112
-
-### std.prism.gi.114 — Apply probe display gain across the specular roughness range
-
-- Tags: #bug #rendering #3d
-- Evidence: the gather scales local and sky RGB by GI intensity,
-  while keeping sky openness independent. With full probe
-  coverage and an open uniform sky, only the rough lobe reads
-  the scaled sky RGB. At zero GI intensity the rough lobe loses
-  its sky and the smooth lobe still shows it at full intensity.
-- Next: measure a display gain step on two metal finishes with
-  screen and traced reflections disabled. Apply the same gain
-  to both estimates of the covered sky, and keep it out of the
-  probe transport and the fallback outside the volume.
-- Done when: the covered term responds immediately at both
-  roughnesses and the uncovered environment keeps its own gain.
-- Related: std.prism.gi.034, std.prism.gi.111
-
-### std.prism.gi.115 — Separate local light from sky openness in cloth sheen
-
-- Tags: #bug #rendering #3d
-- Evidence: the Charlie sheen lobe still estimates sky openness
-  from combined diffuse probe irradiance. With a blocked red
-  sky and blue light carried by the probes, the blue contributes
-  to the estimated openness and the sheen adds a red sky term.
-- Next: isolate white sheen in an enclosed receiver with a
-  red environment and a blue local source. Use separate local
-  and sky terms evaluated for the broad sheen lobe.
-- Done when: local light still illuminates the cloth with a
-  closed sky, and the exposed control keeps normal Charlie
-  environment lighting.
-- Related: std.prism.gi.037, std.prism.gi.111
-
-### std.prism.gi.116 — Sample probe light symmetrically in isotropic fog
-
-- Tags: #bug #rendering #3d
-- Evidence: fog averages the upward and downward lobes, but
-  both use an upward surface normal for the receiver bias
-  and probe weights. At a cell midpoint, the receiver plane
-  test discards the four lower probes before either lobe is
-  read. Swapping equally visible bright probes from below to
-  above changes the estimate for an isotropic point.
-- Next: mirror a two-layer probe fixture vertically and
-  compare scattering with local light evaluation disabled.
-  Use symmetric weights at the fog sample while preserving
-  the visibility test against walls.
-- Done when: mirrored probe arrangements with clear paths
-  give matching fog light and blockers still suppress it.
-- Related: std.prism.gi.037
+- Related: std.prism.gi.023
 
 ### std.prism.gi.117 — Keep traced placement tables within Vulkan storage ranges
 
@@ -2877,6 +2813,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Next: inject a small storage range and cross it with repeated
   placements. Bound or page the instance and node tables and
   verify the lookups in both software and hardware tracing.
+- Check: Sweep one below, at and above both the device instance limit and the 24-bit index capacity
+  with injected limits. Include the 1,048,576 to 1,048,577 growth step where the native input
+  allocation can double from 64 to 128 MiB. Track retired buffers and require explicit fallback
+  before any index truncates.
 - Done when: no trace binding exceeds the advertised range,
   and supported placements remain visible through the boundary
   in both traversal modes.
@@ -2913,58 +2853,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   sliding along a stationary pane, and matching history
   still accumulates for both smooth and glossy finishes.
 
-### std.prism.gi.130 — Age screen reflection history when a hit gains a streamed texture
-
-- Tags: #bug #rendering #3d #streaming
-- Evidence: an image promotion replaces the bound textures
-  in the raster and traced material tables. G-buffer
-  reactivity only tracks view textures, and reflection edit
-  age only hashes lighting and environment. A stationary
-  broad reflection can retain the old color of an ordinary
-  streamed hit through a mature history after its source
-  changes.
-- Next: settle a stationary glossy reflection of a panel
-  before delivering its detailed base color or emissive mip.
-  Compare the raw SSR response with the filtered result and
-  include an unaffected reflector. Carry short-lived material
-  reactivity to hits whose image content changes.
-- Done when: the affected reflection follows the new source
-  as it reaches the reflection input, while unrelated glossy
-  history keeps accumulating.
-- Related: std.prism.gi.109
-
-### std.prism.gi.131 — Measure probe focus from the geometry snapshot used for tracing
-
-- Tags: #bug #concurrency #rendering #3d #streaming
-- Evidence: an asynchronous proxy publication updates the
-  CPU primitive and BLAS arrays before it can replace the
-  matching GPU tables and CPU placements. A camera change can
-  force a focus measurement during that interval. Its rays
-  traverse the old CPU top level using the new primitive data.
-- Next: hold the transfer that withdraws a nearby proxy wall
-  with a more distant surface behind it. Rotate the camera
-  slightly before the transfer completes and compare the
-  focus hit with the geometry published for that frame.
-- Done when: focus and tracing agree during the transfer and
-  the new geometry affects focus once it is published.
-- Related: std.prism.gi.050
-
-### std.prism.gi.132 — Preserve transparent metal visibility when emissive geometry is present
-
-- Tags: #bug #rendering #3d
-- Evidence: any traced emitter switches metallic transparent
-  receivers from multiplying the coverage of the first four
-  partial blockers to a stochastic nearest-hit trace. A lone
-  25 percent film changes from 0.75 visibility to a binary
-  result per ray even when the added emitter is out of reach.
-- Next: compare the raw short-ray visibility through that
-  film with and without a remote emitter, including a view
-  with temporal accumulation disabled. Keep a nearby emitter
-  as a reflected-emission control.
-- Done when: a remote emitter leaves the short visibility
-  stable and reachable emission still appears in the metal.
-- Related: std.prism.materials.001
-
 ### std.prism.gi.133 — Refresh reflection history when a streamed proxy changes the hit
 
 - Tags: #bug #rendering #3d #streaming
@@ -2982,64 +2870,23 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   and still accumulates on reflectors unaffected by the upload.
 - Related: std.prism.gi.130
 
-### std.prism.gi.135 — Evaluate clearcoat occlusion for the coat's own lobe
-
-- Tags: #bug #rendering #3d
-- Evidence: indirect clearcoat samples the sky or probes with its own
-  normal and roughness but uses occlusion derived from the base lobe.
-  Even with only a white environment, changing base roughness can darken
-  a fixed coat under constant material occlusion.
-- Next: isolate clearcoat on a normally viewed surface with fixed coat
-  inputs and material occlusion of 0.25. Sweep base roughness. Repeat
-  with a coat normal that points toward the open side of a probe-lit wall.
-- Done when: coat visibility follows its own lobe, the underlying
-  layer still responds to its inputs and local probe light is preserved.
-- Related: std.prism.gi.111, std.prism.gi.115
-
-### std.prism.gi.136 — Keep unlit surfaces visible in polished probe reflections
-
-- Tags: #bug #rendering #3d
-- Evidence: the probe tracer skips its secondary metallic ray when
-  the environment, emitter list and punctual light list are all empty.
-  A secondary ray can return an Unlit surface's color independently
-  of those sources. A polished mirror can therefore lose that image.
-- Next: trace a polished mirror aimed at a white Unlit card in a dark
-  world, then add a point light out of range of both surfaces. Compare
-  the same probe rays and keep a dark scene without the card as a control.
-- Done when: the card contributes with or without the out-of-range light
-  and truly dark scenes can still skip work proven to be unnecessary.
-- Related: std.prism.gi.026, std.prism.gi.132
-
 ### std.prism.gi.137 — Accumulate transmission from multiple diffuse sheets in probe lighting
 
 - Tags: #bug #rendering #3d
-- Evidence: software and hardware shadow traversals let diffuse
-  sheets pass and record only the nearest sheet. Probe visibility
-  multiplies clear-pane tint by that one transmission value, so other
-  sheets cannot attenuate the light reaching the receiver.
-- Next: trace a white light through a red and a blue transmissive
-  sheet with disjoint channel transmission. Swap their order and
-  compare hardware and software visibility before probe bounces.
+- Progress: both shadow traversals multiply diffuse sheet transmission
+  along the ray. A recent-crossing table prevents triangles that share
+  an edge from filtering the same crossing twice. An opaque blocker,
+  or a sheet on a segment to an emitter, still stops the ray.
+- Evidence: the Vulkan software and ray-query paths agree on individual
+  sheets, both orders of two sheets, and two shared edges in one mesh.
+  The combined tint is (0.16, 0.30, 0.09) in both orders, and the next
+  unoccluded segment returns (1, 1, 1).
+- Next: profile dense layers of filtered casters and exercise meshes
+  with more than four interleaved shared-edge crossings.
 - Done when: stacked sheets apply their combined transmission in
   either order, a single sheet keeps its current tint and an opaque
   blocker still stops all channels.
 - Related: std.prism.gi.111, std.prism.shadows.001
-
-### std.prism.gi.138 — Preserve compatible transparent visibility history across grid resize
-
-- Tags: #bug #rendering #3d
-- Evidence: the transparent visibility pass recreates its signal
-  and placement histories when the grid dimensions change. The
-  filter also uses the current grid dimensions to locate previous
-  samples. A stationary blended surface restarts accumulation after
-  a resolution change despite having compatible history.
-- Next: alternate transparent visibility grid sizes on a fixed
-  translucent receiver and inspect its moment and reflected
-  visibility. Reproject using the previous grid size and retain
-  receiver identity and disocclusion tests.
-- Done when: valid history survives a size change and newly
-  exposed or incompatible receivers still start from current data.
-- Related: std.prism.shaders.079
 
 ### std.prism.gi.139 — Use the reconstructed hit when composing traced and screen reflections
 
@@ -3053,6 +2900,9 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   through a tinted pane and the other reflecting a screen-visible
   pattern directly. Cycle the cell's sample phase and follow the
   transmission decision through reconstruction.
+  First verify the active path in the current hybrid pipeline. Compare raw and reconstructed
+  hit ownership at each phase. Retire this issue if the old suppression branch is gone and
+  the paired-receiver test passes in both half and full resolution.
 - Done when: the direct reflector retains its valid screen
   reflection in every phase and the glass path still suppresses
   an incompatible screen result.
@@ -3330,19 +3180,26 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: Treatment Station uses its authored atlas regions and a directional fixture agrees
   in raster and traced views when its normal varies.
 
-### std.prism.gi.157 — Bound light candidates at secondary hits outside the camera
+### std.prism.gi.157 — Measure light traversal at secondary hits outside the camera
 
 - Tags: #optim #memory #gpu #rendering #3d
-- Next: Instrument received in probetrace.swg, gather misses and reflection hit shading
-  separately. Compare a world grid and a hierarchy of conservative local bounds. Keep
-  directional and unbounded sources available. Sweep cell size, 1 to 10,000 lamps and moving
-  edits. Include impacts behind the eye and across cell boundaries.
-- Evidence: RayScene uploads all active local lamps. The general probe loop over
-  frame().counts.y can visit 1,310,720,000 lamp records per bounce for 131,072 hits and 10,000
-  lamps. Reservoir sampling alone still scans its input.
-- Done when: At fixed local density, expanding the world keeps candidate visits near the local
-  count. Report update cost, memory, overflow handling, cache hits, visits and nonzero
-  contributions. Check exhaustive linear radiance before enabling stochastic selection.
+- Evidence: Probes, gather misses and reflection hits query a world-space hierarchy of finite
+  ranges. Directional sources always visit their list. Unbounded lights are exhaustive by
+  default. The probe setting `unboundedLightSamples` caps those visits on non-fixed rays.
+  A shader fixture evaluates 7 of 65 separate unbounded lamps per hit, plus the same finite
+  lamp and directional as the exact query. Averaging 512 draws gives an error of -1.59 on a
+  summed radiance of 195. Fixed probes and the gather and reflection passes stay exhaustive
+  for unbounded lamps.
+  A Vulkan fixture with 10,002 sources visits at most 17 lamp records at its sampled hits, agrees
+  with exhaustive linear radiance, and uses 251,968 bytes for the index. The index is reused
+  across camera and radiance changes, so measure rebuilds on range and placement edits.
+- Next: Measure node and lamp visits, update cost, memory, cache hits and nonzero contributions
+  for probe, gather and reflection passes separately on physical GPUs. Compare a world grid and
+  wider local bounds under moving edits, varied density and different receiver distributions.
+  Measure where the exhaustive path is cheaper and where unbounded sources dominate.
+- Done when: At fixed local density, expanding the world keeps shading cost near the local
+  workload. Compare frame percentiles and overlap costs, retaining exhaustive linear radiance
+  in memory fallbacks and before any stochastic selection.
 - Related: std.prism.gi.041, std.prism.gi.027, std.prism.shadows.017, std.prism.validation.029
 
 ### std.prism.gi.158 — Keep diffuse occlusion from darkening a path twice
@@ -3357,31 +3214,352 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: Measure energy before and after each visibility term against traced controls. No
   contact shadow darkens the sky-only case and the same obstruction is counted once along a
   given path. Check silhouettes and screen exits for both opaque and blended surfaces.
-- Related: std.prism.gi.018, std.prism.gi.135, std.prism.validation.030
+- Related: std.prism.gi.018, std.prism.validation.030
 
-### std.prism.gi.159 — Preserve reflected energy through changes of reflection source
+### std.prism.gi.159 — Compare moving reflection handoffs with an exhaustive trace
 
 - Tags: #test #investigate #gpu #rendering #3d
-- Next: Move a red emitter across the viewport on a roughness ramp from 0.25 to 0.55 across
-  overlapping captures. Record SSR, scene trace, placed cube and sky weights and radiance
-  separately. Repeat behind glass and across a second interface with a streamed proxy update.
-- Evidence: High and UltraHigh configure 3 half-resolution and 5 full-resolution samples with a
-  0.4 roughness threshold. The potential sample count differs by 6.67× at equal internal
-  resolution before pixel selection.
+- Next: Move a red emitter across a roughness ramp from 0.25 to 0.55 and through overlapping
+  captures. Record the screen, scene, placed cube and sky weights and radiance separately.
+  Repeat behind glass and across a second interface with a streamed proxy update.
+  Hold receiver, camera and emitter still in turn. Evict and restore a capture during motion.
+  Measure HDR error before Fresnel, FLIP at fixed exposure, frames to remove 90% of a step
+  change and residual energy after a cut. Compare history enabled and reset at matched seeds.
+- Evidence: The hybrid path fades near both current and previous raster edges, and transfers
+  screen rays to the scene across the roughness cutoff when scene rays cover it. Three colored
+  captures keep continuous, normalized coverage where the second strongest identity changes.
+  The half and full-resolution presets still have different ray and spatial sample counts.
+  Scene rays reflected by opaque surfaces now retain two clear interfaces, as in the final
+  gather. The [moving-pane fixture](../std/modules/prism/tests/cases/integration/tracedreflections.panes.swg)
+  moves the farther pane into and out of the reflection of an offscreen emitter. On lavapipe,
+  the mean green output of a five-by-five patch is 243.68, 146.76, then 245.76 on an 8-bit
+  scale. The previous trace returned 245.76 with the farther pane in place.
+- Progress: Hybrid screen hits now fade to the scene when their reconstructed point is one
+  to two projected pixels off the ray. In four frames of moving red bars against a blue wall,
+  excess linear red above the silhouettes dropped 77% in the mirror and 86% on the polished
+  floor at 640 × 360, relative to full scene tracing. The [silhouette test](../std/modules/prism/tests/cases/integration/tracedreflections.swg)
+  checks that the reflected bar retains its color and does not extend into the blue wall.
+  Median combined screen and scene tracing on lavapipe was 41.9 to 40.6 ms for the 640 × 360
+  mirror and 184.5 to 186.4 ms for the 1280 × 720 polished floor (16 timed frames per version).
+- The screen-space resolve now shortens history based on the reflected geometry's
+  motion relative to the projected reflection footprint. In four matched 640 × 360 poses of the
+  moving-bar replay at half reflection resolution with TAA disabled, mean absolute linear-luminance error
+  in the mirror crop fell from 0.72 to 0.42 percentage points against the same poses after
+  convergence. The stationary replay, the camera-pan control and the moving replay on a rougher
+  floor kept identical output. The [Vulkan test](../std/modules/prism/tests/cases/integration/screenspace.swg)
+  checks that the history receives reactive hits when the emitter moves and retains its behavior
+  when only the camera pans.
+- The temporal filter reads each hit distance once and skips the wide Gaussian for a
+  narrow lobe. At 960 × 540 on Vulkan lavapipe, the moving mirror's median resolve time was
+  10.82 to 11.08 ms, the temporal pass was 54.04 to 48.73 ms and the full frame was 139.52 to
+  131.83 ms. The stationary mirror's full frame measured 138.64 to 136.24 ms, and the moving
+  scene on the rougher floor measured 200.42 to 198.53 ms. Each comparison used 48 frames per
+  variant in counterbalanced runs following warm-up.
 - Done when: Check constant-radiance closure and edge continuity against a full trace. Report
   hits, rays per pixel, history rejection and recovery. No missing or doubled highlight at the
   screen boundary, capture handoff or roughness fade.
-- Related: std.prism.gi.024, std.prism.gi.112, std.prism.gi.139, std.prism.gi.141
+- Related: std.prism.gi.024, std.prism.gi.139, std.prism.gi.141
 
-### std.prism.gi.160 — Keep baked and dynamic lighting coherent through residency changes
+### std.prism.gi.160 — Check moving shadow and reflection sources during irradiance residency changes
 
 - Tags: #test #validate #gpu #rendering #3d
-- Next: Place two instances on different atlas islands with a mobile blocker. Evict and restore
-  the irradiance map, directional coefficients, keyed shadow channels and reflection cubes
-  independently. Cross a baked-volume boundary and change the strongest pair of captures.
-- Evidence: The [binding contract](../std/modules/prism/help/04-atmospheric-lighting.md#L29)
-  permits independent residency of directional and shadow textures.
-- Done when: Verify atlas then volume then dynamic diffuse precedence, no bleed across UV
-  islands and correct light keys while dynamic shadows stay active. Log texture residency, mip
-  changes, linear radiance jumps and fallback duration with a fully resident control.
+- Next: Add a moving blocker while the keyed shadow channels and local reflection cubes
+  change residency. Cross a baked-volume boundary and change the strongest pair of captures.
+- Evidence: The [binding contract](../std/modules/prism/help/04-atmospheric-lighting.md#attach-an-irradiance-atlas)
+  permits independent residency of directional and shadow textures. The functional fixture
+  covers atlas-to-volume fallback and restoration of atlas, directional and keyed shadow data.
+  The [functional fixture](../std/modules/prism/tests/cases/functional/authoredlighting.swg)
+  evicts and restores a capture while a keyed shadow map leaves and re-enters residency. The
+  [Vulkan capture fixture](../std/modules/prism/tests/cases/integration/reflectioncaptures.streaming.swg)
+  lowers the cubemap budget from 144 to 120 and then zero bytes, and raises it to 144. The overlap
+  changes from red and green to red to the environment, then matches its initial color. The
+  multi-level cube keeps all its mips together during restoration.
+- Done when: The moving shadows and reflection handoff remain coherent with the diffuse
+  precedence across atlas islands. Log texture residency, mip changes, linear radiance jumps
+  and fallback duration with a fully resident control.
 - Related: std.prism.gi.156, std.prism.gi.007, std.prism.gi.159
+
+### std.prism.gi.161 — Refit the software ray hierarchy for sparse placement changes
+
+- Tags: #optim #gpu #rendering #3d
+- Evidence: RayScene.place skips stable revisions but scans world slots after a revision. One
+  changed primitive placement can rebuild the entire top-level BVH and reorder every record.
+- Progress: Byte-identical placement bounds preserve the software hierarchy and leaf order.
+  Rotating one symmetric cube among 1,000,000 placements reduced median CPU placement preparation
+  from 498 to 89 ms and p95 from 614 to 112 ms in Release, avoiding 17.5 MiB of hierarchy uploads.
+- Progress: With the same live set, changing at most one sixteenth of the boxes can refit the
+  hierarchy and upload only changed nodes. A refit whose surface-area cost rises more than 40%
+  above its last full build triggers a rebuild. A fixture translating one cube among 1,000,000
+  placements measured 477 to 92 ms median and 623 to 125 ms p95, and at most 640 bytes of node
+  updates. A Vulkan regression compares the complete uploaded hierarchy after several refits.
+- Progress: A reverse leaf-order index keeps sparse instance edits in their existing GPU rows.
+  The one-cube translation now uploads 112 instance bytes instead of 106.8 MiB at 1,000,000
+  placements. The index takes 3.8 MiB. Three paired Release runs put median placement preparation
+  at 107 ms before and 72 ms after. Dense changes still coalesce into one whole-table upload,
+  and a baked-irradiance edit only updates its own table.
+- Progress: A refit of at most 64 moved boxes visits only their leaves and shared ancestors.
+  The one-cube translation visited 20 of 573,695 nodes at 1,000,000 placements, using a 2.2 MiB
+  index of subtree ranges. Median placement preparation was 58 ms in Release; finding the moved
+  boxes still scans the placements. Larger refits retain the bottom-up pass over all nodes.
+- Progress: A bounded world-journal batch updates placement ranges directly when the live set,
+  world lifetime and placement layout still match. Nonblended scenes with no traced emitters or
+  baked bindings can keep this path through isolated transforms. Singular or newly traced slots,
+  reused handles, a new world and lost journal history take the full scan. The one-cube move among
+  1,000,000 placements took about 1 µs median in the placement microbenchmark, before shading or
+  GPU work. One 32-bit range start per tracked world slot permits the lookup.
+- Progress: An opaque receiver can move without rebuilding static mesh-light proposals.
+  Changing the scene bounds recomputes emitter sparsity. With one fixed mesh emitter among 1,000,000 placements, receiver translation took
+  57.6 ms before and 1.04 µs after in the CPU placement benchmark (median of three Release runs).
+  Vulkan readback verifies that the light table and the updated hierarchy stay consistent.
+- Progress: A transform with fixed baked bindings uses the journal path. If refitting requires a
+  reorder, the binding indices follow their leaves. An independent binding revision preserves the
+  full rebuild for binding edits. For one translated instance with one baked binding among
+  1,000,000 placements, median CPU placement time fell from 57.6 ms to 1.03 µs in three Release
+  runs. The Vulkan refit proof also reads back the binding table.
+- Progress: A moved emitter updates its existing triangle proposals, rebuilding their weights while
+  retaining proposal identities. The area reference still invalidates reservoirs after scaling.
+  A mesh light translated among 1,000,000 placements took 59.5 ms before and 1.55 µs after in the
+  CPU placement benchmark (median of three Release runs). Vulkan readback verifies the changed
+  light rows.
+- Next: Extend direct updates to changing baked bindings. Compare 1%, 10% and 100% motion with
+  traversal cost on physical adapters.
+- Done when: A single rigid edit on fixed topology avoids a full scan and upload. Compare hits,
+  coverage seeds, emitter IDs and irradiance slots after holes, handle reuse and rebuild. Record CPU
+  p95/p99, bytes and node visits to set the rebuild threshold.
+- Related: std.prism.gi.117, std.prism.gi.162
+
+### std.prism.gi.162 — Choose native TLAS updates by total frame cost
+
+- Tags: #optim #gpu #rendering #3d
+- Evidence: RayTracingScene.prepareFrame repacks ordered placements on revision changes.
+  RayTracingScenePass records a build. At 1M placements a full rewrite of both paths with four
+  entries per leaf models 183.1 MiB of logical inputs (112 + 64 bytes each plus 499,999 nodes of 32
+  bytes).
+- Next: Compare Vulkan builds with update-enabled structures on eligible stable layouts. Keep native
+  custom indices coherent with software lookup. Force count, active state, BLAS address and capacity
+  changes and validate rebuild decisions against Vulkan rules.
+- Done when: Replay the motion matrix in std.prism.gi.161. Publish packing, upload, build and
+  traversal times separately and combined, including p99 and peak memory. Require equivalent first
+  hits across switches and zero validation errors.
+- Related: std.prism.gi.015, std.prism.gi.161
+
+### std.prism.gi.163 — Bound acceleration scratch and static BLAS memory
+
+- Tags: #optim #memory #gpu #rendering #3d
+- Evidence: The Vulkan structures retain scratch per allocation. Primitive builds also stage
+  positions and triangle indices.
+- Next: Compare thousands of small BLAS with spatial groups of matching opacity. Measure static
+  compaction separately from scratch pooling. Recycle aligned regions only after GPU completion and
+  keep simultaneous builds disjoint.
+- Progress: Vulkan allocates ordinary build scratch when it first records a build. A native
+  proxy batch packs aligned disjoint ranges into one temporary buffer and releases it after
+  its fence. Pending and published proxies retain their structure storage. A later direct
+  rebuild allocates its regular scratch at command preparation.
+- Validation: Twelve 8,192-triangle BLAS on Lavapipe retain 864 fewer bytes with the driver's
+  small native scratch requirement. With a diagnostic 2 MiB minimum scratch request per
+  BLAS, resident allocation falls from 38.09 to 14.09 MiB and the 24 MiB workspace lives only
+  during the batch. Native checks exercise rebuilding after retirement and publishing a batch
+  whose members include a replaced proxy.
+- Done when: Account for input, scratch, compacted and retired bytes through an eviction burst.
+  In-flight TLAS references stay valid after relocation and cancellation. Report build and trace
+  cost under a fixed host memory ceiling.
+- Related: std.prism.gi.162, std.prism.streaming.097
+
+### std.prism.gi.164 — Prevent a delayed proxy from blocking ready ray geometry
+
+- Tags: #optim #gpu #rendering #3d
+- Evidence: The former FIFO stopped at the first incomplete transfer or the first build
+  that did not fit the rest of the batch.
+- Progress: The scheduler examines at most 16 queue entries from the first blocked build.
+  Fitting ready builds can start while deferred builds keep their order and an oversized
+  oldest ready build can run alone. Queue entries retire only after the backend accepts
+  recording. A functional replay checks the budget, retry and the lookahead bound.
+  On Vulkan, two ready proxies publish ahead of a held upload. Replacing an accepted proxy
+  while it records retires the old build and publishes the replacement on a later batch.
+- Next: Replay mixed cell sizes during camera motion and compare publication delay and GPU
+  time against FIFO, including a long-lived blocked upload.
+- Done when: Ready jobs progress within the configured budget while the head waits. Report oldest
+  age, p95 publish delay and GPU time. Cancel, replace and fail submissions without stale or partial
+  publication.
+- Related: std.prism.streaming.097, std.prism.streaming.098
+
+### std.prism.gi.165 — Give the host a deadline for acceleration cache restoration
+
+- Tags: #optim #gpu #rendering #3d
+- Evidence: prepareTracedStructures can wait 20 ms for readiness before waiting for recording. The
+  geometry key also includes source transforms.
+- Next: Compare zero-wait, frame deadline and deterministic fixed-step modes at 60 and 120 Hz. Trace
+  cache misses for transform-only edits, reordered primitives, coverage and driver changes. Measure
+  whether separate BLAS reuse pays for address remapping.
+- Done when: No restore join blocks a zero-wait interactive frame. Record time to first software and
+  native image cold and warm. Reject incompatible caches and verify stable hits through handoff and
+  device recreation.
+- Related: std.prism.gi.015, std.prism.gi.162
+
+### std.prism.gi.166 — Select a traced pose per effect for deforming meshes
+
+- Tags: #feature #gpu #rendering #3d
+- Evidence: Rigid rays omit deforming placements while other rays can see their rest pose.
+- Next: Compare exclusion, rest pose and budgeted dynamic BLAS on a skinned character, morph target
+  and wind-driven foliage. Move each off screen past a reflector, blocker and persistent probe.
+  Expose pose age and policy to the host.
+- Done when: Measure silhouette mismatch, missing shadow pixels, ghost duration and update cost
+  against current-pose triangles. Enforce the budget and invalidate affected histories on policy
+  changes.
+- Related: std.prism.gi.133, std.prism.gi.162
+
+### std.prism.gi.167 — Bound ray proxy error at contacts and cell transitions
+
+- Tags: #test #validate #gpu #rendering #3d
+- Evidence: RayScene scales proxy error by placement scale and the tracer guards nearby candidates.
+- Next: Compare full triangles and proxies on thin walls, grazing contacts, mirrored and nonuniform
+  scales, HLOD fades and origin shifts. Vary probe spacing independently of reflection roughness.
+- Done when: Set per-effect error limits from leak pixels, missed contacts and linear radiance
+  discontinuity before and after publication. Verify both traversals with identical rays and log the
+  triangle cost of tighter limits.
+- Related: std.prism.gi.133, std.prism.gi.159
+
+### std.prism.gi.168 — Keep coverage and glass semantics while trace variants compile
+
+- Tags: #optim #gpu #rendering #3d
+- Evidence: TraceVariants.find can return a narrower pipeline after wider candidates fail,
+  temporarily treating panes as solid.
+- Next: Delay compilation when inserting a cutout hedge and then layered glass. Exercise each
+  available pipeline subset per traversal. Compare an always-ready general shader with postponing
+  publication until a compatible pipeline exists.
+- Done when: Cold and warm runs agree on coverage, transmitted light and blocker IDs. Count degraded
+  frames and verify history recovery on compile failure and retry. Record startup and steady-state
+  cost.
+- Related: std.prism.gi.015, std.prism.gi.146
+
+### std.prism.gi.169 — Profile software traversal stacks and ray coherence
+
+- Tags: #optim #gpu #rendering #3d
+- Evidence: The binary builder uses twelve SAH bins on the longest axis. Two 40-entry u32 stacks
+  represent 320 source bytes without establishing actual spill traffic.
+- Next: Capture compiler and GPU counters for coherent shadows, diffuse probes and glossy
+  reflections. Compare compact four-way nodes, direction sorting and specialization independently on
+  Intel, AMD and NVIDIA where available.
+- Done when: Report visits, triangles, alpha rejects, occupancy, spills and end-to-end p50/p95/p99
+  including build and sort. Repeat three warmed runs of 600 frames, isolate cold starts and retain
+  only gains above run variance with matching hits.
+- Related: std.prism.gi.005, std.prism.gi.015, std.prism.gi.161
+
+### std.prism.gi.170 — Stabilize ambient occlusion work across dynamic resolution changes
+
+- Tags: #optim #gpu #rendering #3d
+- Next: Sweep the internal short edge from 900 to 1024 and back, including aligned host sizes.
+  Compare signalSize with fixed half rate and a continuous minimum grid with hysteresis. Check
+  depth and motion mapping at odd dimensions.
+- Evidence: MinSignalEdge is 480. High at 1920 × 958 schedules 1,839,360 AO cells versus 460,800
+  at 1920 × 959. The nominal GTAO search drops from 44,144,640 to 11,059,200 positions before
+  early exits.
+- Progress: The half-rate occlusion preset bounds each axis between full and half rate, aiming
+  for 480 samples in between. The horizon and traced estimators, guide and reconstruction agree
+  on the same phased positions. At 1920 × 958 and 1920 × 959 the occlusion grid is 960 × 480 in
+  both cases. Reflection scheduling still has its own sizing rule.
+- Evidence: In a 1920 × 1080 camera replay stepping from 90% to 85%, scheduled AO cells go from
+  419,904 to 391,680. Previously they rose to 1,498,176. On repeated 959/958-pixel steps the contact
+  region changes by 0.34 display codes on average between implementations, and its mean
+  interframe change is 1.01 codes in both. At 720 internal pixels the sampled contact crop
+  differs by 0.74 codes on average. A Vulkan regression checks the grid and the visible corner
+  in both directions across the threshold.
+  Across four alternating 48-frame lavapipe runs, matched GPU frame indices at 90% put the
+  median search at 50.36 to 51.62 ms. At 85% it fell from 163.44 to 46.33 ms and median
+  whole-frame GPU time from 482.12 to 362.02 ms. GPU p99 over the matched sequence fell
+  from 684.26 to 431.03 ms. The CPU-to-GPU completion clock covered every frame and its
+  p99 fell from 663.14 to 440.49 ms.
+- Done when: Reducing resolution does not increase scheduled AO work at fixed policy. Record GPU
+  p99, reallocations, history resets, contact error and flicker in both directions. Verify the
+  independent reflection grid remains unchanged.
+- Related: std.prism.gi.171
+
+### std.prism.gi.171 — Expose the effective occlusion estimator and its history transitions
+
+- Tags: #test #validate #gpu #rendering #api #3d
+- Next: Toggle the last other tracing pass, preview and pipeline readiness while traced AO stays
+  requested. Exercise power other than one, a close wall, slats, a grazing camera and an offscreen
+  blocker. Compare to converged cosine rays at matched radius.
+- Evidence: The scene must already be prepared for another pass. GTAO caps projected radius at one
+  third of the frame height and applies power. Traced visibility averages rays over the requested
+  world radius. Switching estimators invalidates history.
+- Done when: Report requested and actual estimator, fallback reason, effective radius and history
+  reset per view. Specify power semantics and bound visibility error, bent-normal angle and
+  recovery frames across switches.
+- Related: std.prism.gi.170, std.prism.gi.175
+
+### std.prism.gi.172 — Allocate hybrid reflection rays by measured contribution near the cutoff
+
+- Tags: #optim #gpu #rendering #3d
+- Next: Bin actual G-buffer roughness at 0.01 intervals from 0.25 to 0.55 on metal and dielectric
+  ramps. Count screen accepts, scene candidates, executed rays, neighbor reuse, cache publications
+  and final weights. Compare variance-aware tile budgets with the existing sampler, cache on and
+  off.
+- Evidence: At roughness 0.39 in High and UltraHigh, screenShare peaks at 0.028. The 0.1
+  composition fade and full probe coverage leave a dielectric hybrid multiplier near 0.0336 before
+  Fresnel. This does not account for reuse by neighbors or the cache.
+- Done when: Against exhaustive tracing, retain offscreen detail, constant-radiance closure and
+  probe convergence. Report critical-path GPU p50/p95/p99 and temporal error across three warmed
+  runs, separating hardware and software traversal.
+- Related: std.prism.gi.159, std.prism.gi.169, std.prism.gi.175
+
+### std.prism.gi.173 — Fit the reflection miss list into the device storage range
+
+- Tags: #optim #memory #gpu #rendering #3d
+- Next: Measure live allocations during resizes and the extra image traffic during all-miss frames
+  at full rate. Repeat the storage-range checks across Vulkan adapters.
+- Evidence: The original miss list reserved 16 bytes per ray cell plus a 16-byte header regardless
+  of actual misses. UHD needed about 126.56 MiB and 4096 × 2160 needed 135 MiB plus the header.
+- Progress: The screen pass stores the exact direction in the existing RGBA32F ray image. The
+  compact list holds only the 4-byte cell index. A full-rate 4096 × 2160 fixture now uses
+  33.75 MiB plus the header, and the renderer checks the storage range before recording the passes.
+  Stage tests check that each listed cell has a normalized ray direction. A Vulkan frame at
+  512 × 256 completes with an injected 1 MiB storage range.
+- Done when: Validate the range before binding. Preserve every eligible ray and its screen-tested
+  direction or report a bounded fallback before recording. Measure peak live graph bytes, retired
+  allocations, traffic and reconstruction time separately.
+- Related: std.prism.gi.117, std.prism.gi.174
+
+### std.prism.gi.174 — Reduce idle reflection invocations at the indirect dispatch boundary
+
+- Tags: #optim #gpu #rendering #3d
+- Progress: When the ray image exceeds one dispatch row, a final pass derives the smallest
+  valid row count and balances the workgroups across those rows. Smaller images size one row
+  during compaction. A validated Vulkan replay checks zero, one, the old row boundary and full
+  UHD, counting each compacted cell exactly once.
+- Evidence: At 4,194,241 misses the grid issues 4,194,304 lanes instead of 8,388,480. In a
+  Lavapipe replay with 21 warm runs, the median for compaction, synchronization and an indirect
+  index consumer was 32.3 ms before and 22.6 ms after. At 8,294,400 misses the medians were
+  46.7 and 47.6 ms, within run variance.
+- Next: Measure occupancy and full scene traversal on a physical GPU at the same boundaries.
+- Done when: Check one visit per miss and no out-of-range access with GPU validation. Report
+  issued lanes, occupancy and total compaction plus traversal time including synchronization. Keep
+  a change only if its gain exceeds run variance.
+- Related: std.prism.gi.172, std.prism.gi.173
+
+### std.prism.gi.175 — Verify energy conservation across indirect lighting sources
+
+- Tags: #test #validate #gpu #rendering #image #3d
+- Next: Render uniform radiance with unit visibility and zero emission. Vary material AO, GTAO,
+  traced AO, diffuse gather, baked irradiance, local captures and probe coverage independently.
+  Log diffuse and specular contributions before Fresnel and tone mapping.
+- Evidence: lighting.swg uses different residual coverage rules for gathered and ordinary diffuse.
+  Specular fills uncovered signal from mapped light, captures, probes or sky after reducing the
+  traced share.
+- Done when: Verify constant radiance within sampling uncertainty across roughness and capture
+  boundaries. Compare masked corners against a converged reference and isolate duplicated
+  attenuation or missing energy per source.
+- Related: std.prism.gi.159, std.prism.gi.171, std.prism.gi.172
+
+### std.prism.gi.176 — Check hybrid screen hit filtering at discontinuous depths
+
+- Tags: #test #investigate #gpu #rendering #3d
+- Next: Move a thin red bar across a blue background. Hold the reflector still and vary only the
+  hit, then only the camera. Compare standalone SSR and hybrid acceptance at matched pixel
+  footprints, motion vectors and exposure.
+- Evidence: Hybrid screen hits check nearest previous depth with a relative tolerance of 0.005
+  before sampling bilinear light. Standalone SSR tests compatible base-level taps separately.
+- Done when: Measure cross-edge color leakage, rejected taps, extra scene rays and ghost duration.
+  Check a support-weighted reconstruction against full scene tracing without losing intentional
+  rough-lobe filtering.
+- Related: std.prism.gi.139, std.prism.gi.159

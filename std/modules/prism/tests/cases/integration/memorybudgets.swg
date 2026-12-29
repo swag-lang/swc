@@ -42,6 +42,16 @@ func budgetedCube()->Prism.Scene
         Swag.require(heap.budget <= heap.size, "a heap has a budget larger than itself")
     }
 
+    var topology = before
+    topology.measured = false
+    let fallback = device.accountHeapUsage(topology)
+    var committed: u64
+    for heap in fallback.heaps[0 until fallback.heapCount]
+    {
+        committed += heap.usage
+    }
+    Swag.require(committed == device.stats().allocatedBytes)
+
     // Lavapipe and the drivers of current GPUs have the extension: the driver counts the memory
     // in use, the device's first allocations among it. Lavapipe counts the memory of the host,
     // without the pages a buffer has not touched yet, so the test does not weigh a buffer.
@@ -68,7 +78,11 @@ func budgetedCube()->Prism.Scene
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     renderer.finishFrames()
     Swag.require(renderer.memoryReport().meshBudget == 48 * MiB and renderer.memoryReport().meshBudgetSet)
-    Swag.require(renderer.memoryReport().imageBudget >= StreamingBudgets.MinImage)
+    // The images keep their preferred minimum only while the memory left holds both minimums: below
+    // it, the budgets shrink to fit, as they do on a host whose memory other programs took.
+    let after  = renderer.memoryReport()
+    let shared = StreamingBudgets.fromDevice(after.device, after.meshResident + after.imageResident)
+    Swag.require(after.imageBudget >= StreamingBudgets.MinImage or shared.image < StreamingBudgets.MinImage)
 }
 
 // A Vulkan allocation denial during a pack-layout replacement must leave the previous surface
@@ -162,7 +176,7 @@ func budgetedCube()->Prism.Scene
     var camera: Prism.OrbitCamera
     camera.fit(scene.bounds())
     view.setScene(#move scene)
-    for 3
+    for _ in 3
     {
         discard expect view.render(camera, 64, 48, {0, 0, 0, 1})
     }

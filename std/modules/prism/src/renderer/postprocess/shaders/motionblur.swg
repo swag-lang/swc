@@ -6,6 +6,8 @@ struct MotionBlurPush
     size:          S32x4     // Output and render sizes.
     mapping:       F32x4     // Reciprocal output size and the offset onto the jittered G-buffer.
     halfShutter:   f32
+    maxRadius:     f32
+    tileRings:     s32
     view:          ConstElements!{ScreenView}
     color:         Sampled
     depth:         Sampled
@@ -16,7 +18,6 @@ struct MotionBlurPush
     cut:           Sampled
 }
 
-private const MaxMotionRadius = 20.0_f32
 private const MinMotionRadius = 0.5_f32
 private const MotionTileSize  = 16_s32
 
@@ -54,9 +55,9 @@ private func shutterTravel(push: *const MotionBlurPush, view: *const ScreenView,
 
     var travel        = velocity * cast(F32x2, push.size.xy) * push.halfShutter
     let radiusSquared = Swag.vecDot(travel, travel)
-    if radiusSquared > MaxMotionRadius * MaxMotionRadius
+    if radiusSquared > push.maxRadius * push.maxRadius
     {
-        travel *= MaxMotionRadius / Swag.sqrt(radiusSquared)
+        travel *= push.maxRadius / Swag.sqrt(radiusSquared)
     }
 
     return travel
@@ -71,16 +72,16 @@ private func rankedMotion(radius: f32, index: u32)->u32
 private groupshared var TileMotionWinner: u32
 
 // Finds the fastest projected shutter span in every output tile.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func boundMotion(push: MotionBlurPush)
 {
-    let tile = cast(S32x2, Swag.Gpu.workgroupId().xy)
-    let lane = Swag.Gpu.localInvocationIndex()
+    let tile = cast(S32x2, Swag.Shader.workgroupId().xy)
+    let lane = Swag.Shader.localInvocationIndex()
     if push.cut.exists() and push.cut.fetch([0, 0]).x > 0
     {
         if lane == 0
         {
-            Swag.Gpu.store(imageAt!{.Rgba16F}(push.tiles), tile, [0, 0, 0, 0])
+            Swag.Shader.store(imageAt!{.Rgba16F}(push.tiles), tile, [0, 0, 0, 0])
         }
 
         return
@@ -91,9 +92,9 @@ func boundMotion(push: MotionBlurPush)
         TileMotionWinner = 0
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     let view  = screenView(push.view)
-    let first = tile * MotionTileSize + cast(S32x2, Swag.Gpu.localInvocationId().xy) * 2
+    let first = tile * MotionTileSize + cast(S32x2, Swag.Shader.localInvocationId().xy) * 2
     var travel: F32x2
     var radius: f32
     for i in 4_s32
@@ -116,18 +117,18 @@ func boundMotion(push: MotionBlurPush)
     let rank = rankedMotion(radius, lane)
     if rank != 0
     {
-        discard Swag.Gpu.atomicMax(ref TileMotionWinner, rank)
+        discard Swag.Shader.atomicMax(ref TileMotionWinner, rank)
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if TileMotionWinner == rank and (rank != 0 or lane == 0)
     {
-        Swag.Gpu.store(imageAt!{.Rgba16F}(push.tiles), tile, [travel.x, travel.y, rank != 0 ? radius : 0, 0])
+        Swag.Shader.store(imageAt!{.Rgba16F}(push.tiles), tile, [travel.x, travel.y, rank != 0 ? radius : 0, 0])
     }
 }
 
 private groupshared var NeighborhoodMotionWinner: u32
-private groupshared var NeighborhoodMotion:       [25] F32x3
+private groupshared var NeighborhoodMotion:       [49] F32x3
 
 // Coverage of the receiving pixel by the moving donor's swept line segment.
 private func shutterCoverage(offset, travel: F32x2)->f32
@@ -147,41 +148,45 @@ private func sceneDepth(view: *const ScreenView, stored: f32)->f32
 }
 
 // Reconstructs motion from the winning local span and rejects unrelated foreground samples.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func resolveMotion(push: MotionBlurPush)
 {
-    let lane  = Swag.Gpu.localInvocationIndex()
-    let first = cast(S32x2, Swag.Gpu.workgroupId().xy) * 8
+    let lane  = Swag.Shader.localInvocationIndex()
+    let first = cast(S32x2, Swag.Shader.workgroupId().xy) * 8
     if lane == 0
     {
         NeighborhoodMotionWinner = 0
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
 
     // Share a directional bound. Tiles whose motion cannot reach this group need no samples.
-    if lane < 25
+    let wide = push.tileRings == 3
+    if lane < (wide ? 49_u32 : 25_u32)
     {
-        let tile = first / MotionTileSize + cast(S32x2, [cast(s32, lane % 5), cast(s32, lane / 5)]) - 2
-        if Swag.vecAll(tile >= 0) and Swag.vecAll(tile < (push.size.xy + 15) / MotionTileSize)
+        let tileX = wide ? lane % 7 : lane % 5
+        let tileY = wide ? lane / 7 : lane / 5
+        let tile  = first / MotionTileSize + cast(S32x2, [tileX, tileY]) - push.tileRings
+        if Swag.vecAll(tile >= 0) and Swag.vecAll(tile < (push.size.xy + MotionTileSize - 1) / MotionTileSize)
         {
             let candidate  = fetchTexel(push.tiles, tile).xyz
             let tileFirst  = tile * MotionTileSize
-            let separation = Swag.max(Swag.max(tileFirst - first - 7, first - tileFirst - 15), 0)
-            if candidate.z + 1 >= Swag.vecLength(cast(F32x2, separation))
+            let separation = cast(F32x2, Swag.max(Swag.max(tileFirst - first - 7, first - tileFirst - (MotionTileSize - 1)), 0))
+            let reach      = candidate.z + 1
+            if reach * reach >= Swag.vecDot(separation, separation)
             {
                 let rank = rankedMotion(candidate.z, lane)
                 if rank != 0
                 {
                     NeighborhoodMotion[lane] = candidate
-                    discard Swag.Gpu.atomicMax(ref NeighborhoodMotionWinner, rank)
+                    discard Swag.Shader.atomicMax(ref NeighborhoodMotionWinner, rank)
                 }
             }
         }
     }
 
-    Swag.Gpu.workgroupBarrier()
-    let cell = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    Swag.Shader.workgroupBarrier()
+    let cell = cast(S32x2, Swag.Shader.globalInvocationId().xy)
     if Swag.vecAny(cell >= push.size.xy)
     {
         return
@@ -244,5 +249,5 @@ func resolveMotion(push: MotionBlurPush)
         result += change * (inverse * strength)
     }
 
-    Swag.Gpu.store(push.destination.image(), cell, result)
+    Swag.Shader.store(push.destination.image(), cell, result)
 }

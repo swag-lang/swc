@@ -10,7 +10,7 @@ func boxPrimitive(low, high: Vector3, triangles: u32)->Primitive
     result.positions.add(low)
     result.positions.add(high)
     result.positions.add({low.x, high.y, low.z})
-    for triangles
+    for _ in triangles
     {
         let triangle: [3] u32 = [0, 1, 2]
         result.indices.add(triangle)

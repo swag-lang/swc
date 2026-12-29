@@ -27,7 +27,7 @@ cmd_LoadSky       Charger un ciel HDR...
 cmd_ResetSky      Utiliser le ciel HDR intégré
 cmd_ForgetSkies   Oublier les ciels récents
 ui_Sky            Ciel
-ui_BuiltInSky     Couvert (intégré)
+ui_BuiltInSky     Kiara à l’aube (intégré)
 ui_ModelSky       Ciel du modèle
 ui_RecentSkies    Récents
 ui_SkyNotFound    Introuvable
@@ -72,6 +72,7 @@ ui_ClipNumber     Séquence %
 ui_Bounds         Boîtes englobantes
 ui_Normals        Normales
 ui_Wireframe      Fil de fer
+ui_WireframeOnly  Fil de fer seul
 cmd_ShowBounds    Afficher les boîtes englobantes
 cmd_HideBounds    Masquer les boîtes englobantes
 cmd_ShowNormals   Afficher les normales
@@ -121,3 +122,7 @@ cmd_EnableTextureSky Utiliser un ciel texturé
 cmd_DisableSky Désactiver le ciel
 cmd_EarlierSolarTime Reculer l'heure solaire
 cmd_LaterSolarTime Avancer l'heure solaire
+cmd_SingleView Vues : une seule
+cmd_SplitViews Vues : caméra et dessus
+cmd_QuadViews Vues : caméra, dessus, face, droite
+cmd_StudyViews Vues : caméra, isométrique, filaire

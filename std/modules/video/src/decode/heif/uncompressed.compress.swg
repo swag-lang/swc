@@ -97,7 +97,7 @@ func readUncompressedIndex(stream: *ByteStream, legacy: bool)->UncompressedIndex
 
 impl Container
 {
-    mtd const legacyCompressedData(item: *const Item, index: *const UncompressedIndex)->{bytes: [..] const u8, origin: u64} fail
+    mtd const legacyCompressedData(item: *const Item, index: *const UncompressedIndex)->struct {bytes: [..] const u8, origin: u64} fail
     {
         if item.construction or item.extents.count != 1
         {
@@ -138,7 +138,7 @@ func expandUncompressedPayload(result: *Array!{u8}, input: [..] const u8, origin
     var nextOffset = 0_u64
     var inflater: Compress.Inflate
     var zlib:     Compress.ZLib
-    for units
+    for _ in units
     {
         try checkDecodeCancellation()
         var bytes = input

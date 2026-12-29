@@ -35,7 +35,7 @@ using Core, Core.Math
 {
     var world: RenderWorld
     let point = Light{kind: .Point, intensity: 10, range: 0.125}
-    for 300
+    for _ in 300
     {
         discard world.addLight(point, Matrix4x4.createIdentity())
         discard world.addLight(point, Matrix4x4.createTranslation({2, 0, 0}))
@@ -72,6 +72,101 @@ using Core, Core.Math
     for word in grid.clusters
     {
         Swag.require(word == 0)
+    }
+}
+
+// Only lights that can reach the image count toward refinement or veto it.
+#test
+{
+    const DenseLights = 576
+    var view = gridView()
+    view.view       = Matrix4x4.createIdentity()
+    view.projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 2, 16.0 / 9.0, view.nearPlane, view.farPlane)
+    let projections = [view.projection, Matrix4x4.createOrthographic(-40, 40, -24, 24, view.nearPlane, view.farPlane)]
+
+    for projection in projections
+    {
+        view.projection = projection
+        var world: RenderWorld
+        let point = Light{kind: .Point, intensity: 1, range: 1}
+        let center = Matrix4x4.createTranslation({0, 0, -50})
+        let outside = Matrix4x4.createTranslation({1000, 0, -50})
+        for _ in DenseLights - 1
+        {
+            discard world.addLight(point, center)
+        }
+
+        let edge = world.addLight(point, outside)
+        var grid: LightGrid
+        grid.buildWithSun(ref world, view, {}, refineTiles: true)
+        Swag.require(grid.tilesX == LightGrid.TilesX)
+
+        world.setLightTransform(edge, center)
+        grid.buildWithSun(ref world, view, {}, refineTiles: true)
+        Swag.require(grid.tilesX == 64 and grid.tilesY == 36)
+        let depth = grid.sliceOf(50)
+        let baseline = grid.clusterLights(32, 18, depth).count
+        Swag.require(baseline == DenseLights)
+        let indexCount = grid.indices.count
+
+        // The broad point overlaps the near plane and crosses depth slices while offscreen.
+        let broad = world.addLight({kind: .Point, intensity: 1, range: 8}, Matrix4x4.createTranslation({0, -1000, -5}))
+        let spot = world.addLight({kind: .Spot, intensity: 2, outerConeAngle: Angle.fromDegrees(12)}, outside)
+        grid.buildWithSun(ref world, view, {}, refineTiles: true)
+        Swag.require(grid.tilesX == 64 and grid.tilesY == 36)
+        Swag.require(grid.indices.count == indexCount and grid.clusterLights(32, 18, depth).count == baseline)
+
+        world.setLightTransform(broad, Matrix4x4.createTranslation({0, 0, -5}))
+        grid.buildWithSun(ref world, view, {}, refineTiles: true)
+        Swag.require(grid.tilesX == LightGrid.TilesX and grid.tilesY == LightGrid.TilesY)
+        let near = grid.clusterLights(8, 4, grid.sliceOf(5))
+        Swag.require(near.count == 1 and near[0] == grid.lightIndex(broad.slot))
+
+        world.setLightTransform(broad, Matrix4x4.createTranslation({0, 1000, -5}))
+        world.setLightTransform(spot, Matrix4x4.createTranslation({0, 0, -45}))
+        grid.buildWithSun(ref world, view, {}, refineTiles: true)
+        Swag.require(grid.tilesX == LightGrid.TilesX)
+    }
+}
+
+// Lights at the shifted edge must reach the same cluster as the points they illuminate.
+#test
+{
+    const Depth = 10_f32
+    let light = Light{kind: .Point, intensity: 1, range: 0.1}
+    for kind in [CameraKind.Perspective, .Orthographic]
+    {
+        for shift in [Vector2{0.65, -0.5}, {-1.35, 1.2}]
+        {
+            let camera = Camera{kind: kind, verticalFov: Angle.fromDegrees(90), aspect: 1,
+                                xMagnify: Depth, yMagnify: Depth, nearPlane: 0.1, farPlane: 100,
+                                xShift: shift.x, yShift: shift.y}
+            let projection = camera.projectionMatrix(1)
+            let view = LightView{view: Matrix4x4.createIdentity(), projection: projection,
+                                 nearPlane: camera.nearPlane, farPlane: camera.farPlane, width: 720, height: 720}
+            let span = kind == .Orthographic ? 1_f32 : Depth
+            let x = span / projection.m[0, 0]
+            let y = span / projection.m[1, 1]
+            let edgeX = shift.x > 0 ? 0.8_f32 : -0.8_f32
+            let edgeY = shift.y > 0 ? 0.65_f32 : -0.65_f32
+            let point = Vector3{(shift.x + edgeX) * x, (shift.y + edgeY) * y, -Depth}
+            let outside = Vector3{(shift.x - 1.6 * (edgeX > 0 ? 1 : -1)) * x, shift.y * y, -Depth}
+            var world: RenderWorld
+            let visible = world.addLight(light, Matrix4x4.createTranslation(point))
+            let hidden  = world.addLight(light, Matrix4x4.createTranslation(outside))
+            var grid: LightGrid
+            grid.build(ref world, view)
+
+            let clip   = projection.transformPoint(point)
+            let column = cast(u32, (1 + clip.x) * 0.5 * grid.tilesX)
+            let row    = cast(u32, (1 + clip.y) * 0.5 * grid.tilesY)
+            let listed = grid.clusterLights(column, row, grid.sliceOf(Depth))
+            Swag.require(listed.count == 1 and listed[0] == grid.lightIndex(visible.slot))
+            for index in grid.indices
+            {
+                Swag.require(index != grid.lightIndex(hidden.slot))
+            }
+        }
     }
 }
 
@@ -148,6 +243,71 @@ using Core, Core.Math
     }
 }
 
+// Crowded views can share candidate lists within the storage range. They keep each view's
+// own data, and a frame slot recovers its small allocation after the crowd leaves.
+#test
+{
+    const Count = 1024
+    const KiB   = 1024_u64
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var grid: LightGrid
+    defer grid.release(gpu)
+    var crowded, empty: RenderWorld
+    let broad = Light{kind: .Point, intensity: 30, range: 100}
+    for _ in Count
+    {
+        discard crowded.addLight(broad, Matrix4x4.createIdentity())
+    }
+
+    let view = gridView()
+    grid.buildWithSun(ref crowded, view, {}, onGpu: true)
+    Swag.require(grid.indexCapacity == Count * LightGrid.TilesX * LightGrid.TilesY * LightGrid.Slices)
+    expect grid.upload(gpu, 0, 1)
+    let burst = grid.buffer
+    Swag.require(grid.clustersOnGpu and grid.slots[0].buffers[0].words.count * 4 > 1024 * KiB)
+
+    grid.build(ref empty, view)
+    expect grid.upload(gpu, 0, 2)
+    let sparse = grid.buffer
+    Swag.require(sparse.id != burst.id and grid.slots[0].buffers[0].words.count * 4 < 64 * KiB)
+    Swag.require(grid.buildWords.isEmpty() and grid.indexCapacity == 0)
+
+    device.featureSet.maxStorageBufferBytes = 256 * KiB
+    grid.buildWithSun(ref crowded, view, {}, onGpu: true)
+    expect grid.upload(gpu, 0, 2)
+    let depthLists = grid.buffer
+    Swag.require(not grid.clustersOnGpu and grid.indices.count == Count * LightGrid.Slices)
+    Swag.require(grid.slots[0].buffers[1].words.count * 4 <= device.featureSet.maxStorageBufferBytes)
+    Swag.require(grid.clusterLights(0, 0, 0) == grid.clusterLights(15, 8, 23))
+
+    device.featureSet.maxStorageBufferBytes = 128 * KiB
+    grid.buildWithSun(ref crowded, view, {}, onGpu: true)
+    expect grid.upload(gpu, 1, 2)
+    Swag.require(not grid.clustersOnGpu and grid.indices.count == Count)
+    Swag.require(grid.slots[1].buffers[0].words.count * 4 <= device.featureSet.maxStorageBufferBytes)
+    let shared = grid.clusterLights(0, 0, 0)
+    Swag.require(shared == grid.clusterLights(15, 8, 23))
+    for slot in Count
+    {
+        Swag.require(shared[slot] == slot)
+    }
+
+    let older = expect gpu.mapBuffer(depthLists)
+    let words = cast([*] const u32, older.buffer)
+    let clusters = words[14] * 4
+    Swag.require(words[clusters + 1] == Count)
+
+    for frame in 3 to 4
+    {
+        grid.buildWithSun(ref empty, view, {}, onGpu: true)
+        expect grid.upload(gpu, 0, frame)
+        Swag.require(grid.buffer.id == sparse.id and grid.indices.isEmpty())
+    }
+
+    Swag.require(grid.slots[0].buffers.count == 1)
+}
+
 // A point a light reaches finds that light in the cluster the shaders compute for it.
 #test
 {
@@ -159,7 +319,7 @@ using Core, Core.Math
     let viewProjection = view.view.multiplied(view.projection)
     var noise          = TestNoise{777}
     var checked        = 0
-    for 4000
+    for _ in 4000
     {
         let point = Vector3{noise.range(-20, 20), noise.range(-5, 8), noise.range(-40, 9)}
         let clip  = viewProjection.transformVector({point.x, point.y, point.z, 1})
@@ -227,7 +387,7 @@ using Core, Core.Math
 #test
 {
     var world: RenderWorld
-    for 6
+    for _ in 6
     {
         discard world.addLight(Light{kind: .Directional, intensity: 10}, Matrix4x4.createIdentity())
     }
@@ -256,6 +416,67 @@ using Core, Core.Math
     grid.build(ref world, view)
     Swag.require(Math.abs(grid.bounds[0].radius - dim * 2) < 1e-3)
     Swag.require(grid.lightIndex(light.slot) == 0)
+}
+
+// Even coincident lights collectively lose at most the exposed budget. An authored range
+// keeps its contribution when an otherwise equivalent unbounded light has faded below it.
+#test
+{
+    var world: RenderWorld
+    let at = Matrix4x4.createIdentity()
+    for _ in 1000
+    {
+        discard world.addLight({kind: .Point, intensity: 1}, at)
+    }
+
+    let authored = world.addLight({kind: .Point, intensity: 0.00001, range: 70}, at)
+    var view = gridView()
+    view.view       = at
+    view.nearPlane  = 64.5
+    view.farPlane   = 70
+    view.projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 2, 16.0 / 9.0, view.nearPlane, view.farPlane)
+
+    var grid: LightGrid
+    for exposure in [1.0_f32, 1.02, 1.04]
+    {
+        view.exposure = exposure
+        grid.build(ref world, view)
+        let listed = grid.clusterLights(LightGrid.TilesX / 2, LightGrid.TilesY / 2, grid.sliceOf(65))
+        Swag.require(listed.count == 1001 and listed[1000] == grid.lightIndex(authored.slot))
+    }
+
+    world.removeLight(authored)
+    grid.buildWithSun(ref world, view, {}, onGpu: true)
+    Swag.require(not grid.clustersOnGpu and grid.indices.count == 1000)
+    Swag.require(grid.clusterLights(0, 0, 0) == grid.clusterLights(LightGrid.TilesX - 1, LightGrid.TilesY - 1, LightGrid.Slices - 1))
+
+    view.nearPlane = 2070
+    view.farPlane  = 2085
+    view.projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 2, 16.0 / 9.0, view.nearPlane, view.farPlane)
+    grid.build(ref world, view)
+    let listed = grid.clusterLights(LightGrid.TilesX / 2, LightGrid.TilesY / 2, grid.sliceOf(2075))
+    let omitted = cast(f32, 1000 - listed.count) * view.exposure / (2075.0 * 2075.0)
+    Swag.require(omitted > 0)
+    Swag.require(omitted <= LightGrid.ExposedCutoff)
+}
+
+// Wide lights share the slices that the compact lamp cannot reach. Only the mixed slices need
+// separate tile lists, and the original light order still applies where the two sets overlap.
+#test
+{
+    const Count = 1000_u32
+    var world: RenderWorld
+    let {view: view, small: small} = wideAndCompactLights(ref world, Count)
+    var grid: LightGrid
+    grid.build(ref world, view)
+    let middle = grid.sliceOf(4)
+    let lit    = grid.clusterLights(LightGrid.TilesX / 2, LightGrid.TilesY / 2, middle)
+    let side   = grid.clusterLights(0, 0, middle)
+    let far    = grid.clusterLights(0, 0, LightGrid.Slices - 1)
+    Swag.require(lit.count == Count + 1 and lit[Count / 2] == grid.lightIndex(small.slot))
+    Swag.require(side.count == Count and side == far)
+    Swag.require(grid.indices.count < Count * LightGrid.TilesX * LightGrid.TilesY * LightGrid.Slices / 10,
+                 "unmixed depth slices replicate a full list per tile")
 }
 
 // A world of `count` sized lights of every local kind scattered in front of the camera.
@@ -296,7 +517,7 @@ func scatteredAreaLights(count: u32)->RenderWorld
     let viewProjection = view.view.multiplied(view.projection)
     var noise          = TestNoise{99}
     var checked        = 0
-    for 4000
+    for _ in 4000
     {
         let point = Vector3{noise.range(-20, 20), noise.range(-5, 8), noise.range(-40, 9)}
         let clip  = viewProjection.transformVector({point.x, point.y, point.z, 1})

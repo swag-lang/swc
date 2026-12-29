@@ -23,7 +23,7 @@ using Core, Core.Math, Gpu.Vulkan
             volume: u32
         }
 
-        #[Swag.Shader(.Compute), Swag.Workgroup(1)]
+        #[Swag.Shader.Compute(1)]
         func coverCascades(push: CoverPush)
         {
             let field  = ProbeField{volume: push.volume}
@@ -146,7 +146,7 @@ using Core, Core.Math, Gpu.Vulkan
     camera.yaw    = Angle.fromDegrees(76.5)
     camera.pitch  = Angle.fromDegrees(-3.1)
     camera.target = Vector3{-5.26, 1.65, -5.15} - camera.axes().back * camera.distance
-    for 8
+    for _ in 8
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -196,7 +196,7 @@ using Core, Core.Math, Gpu.Vulkan
     expect renderer.upload(ref scene)
     let target = expect gpu.createTarget({width: 192, height: 128})
     defer gpu.destroyTarget(target)
-    for 40
+    for _ in 40
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -208,7 +208,7 @@ using Core, Core.Math, Gpu.Vulkan
         expect renderer.render(ref world, camera, target, {})
     }
 
-    for 48
+    for _ in 48
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -240,7 +240,7 @@ using Core, Core.Math, Gpu.Vulkan
     camera.target.z -= 11
     let detail = expect gpu.createTarget({width: 640, height: 272})
     defer gpu.destroyTarget(detail)
-    for 80
+    for _ in 80
     {
         expect renderer.render(ref world, camera, detail, {})
     }
@@ -278,7 +278,7 @@ using Core, Core.Math, Gpu.Vulkan
 
     let target = expect gpu.createTarget({width: 320, height: 240})
     defer gpu.destroyTarget(target)
-    for 49
+    for _ in 49
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -292,7 +292,7 @@ using Core, Core.Math, Gpu.Vulkan
 
     let moving = expect Prism.readTarget(gpu, target)
 
-    for 49
+    for _ in 49
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -300,14 +300,14 @@ using Core, Core.Math, Gpu.Vulkan
     let settled = expect Prism.readTarget(gpu, target)
 
     // A settled image still moves a little: the same wait without any change gives the noise.
-    for 49
+    for _ in 49
     {
         expect renderer.render(ref world, camera, target, {})
     }
 
     let later = expect Prism.readTarget(gpu, target)
     renderer.settings.tracedReflections.enabled = false
-    for 49
+    for _ in 49
     {
         expect renderer.render(ref world, camera, target, {})
     }

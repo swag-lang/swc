@@ -227,7 +227,7 @@ impl JpegData
             fail InvalidFormatError{"JPEG reconstruction data has too many quantization tables"}
         }
 
-        for count
+        for _ in count
         {
             .tables.add({isWide: try input.read(1) != 0, index: try input.read(2), isLast: try input.read(1) != 0})
         }
@@ -260,7 +260,7 @@ impl JpegData
         const CountTiers:  [4] Tier = [{0, 0}, {0, 1}, {3, 2}, {8, 0}]
         const SymbolTiers: [4] Tier = [{2, 0}, {2, 4}, {4, 8}, {8, 1}]
         const MaxLowSymbol = 11_u32
-        for try input.tier(CodeTiers)
+        for _ in try input.tier(CodeTiers)
         {
             var code:  JpegHuffmanCode
             var total: u32
@@ -279,7 +279,7 @@ impl JpegData
             }
 
             var used: [EndSymbol + 1] bool
-            for total
+            for _ in total
             {
                 let symbol = try input.tier(SymbolTiers)
                 if symbol > EndSymbol or
@@ -449,7 +449,7 @@ func readScanBlocks(input: *BitInput, scan: *JpegScan) fail
     }
 
     var next = 0_u32
-    for try input.tier(CountTiers)
+    for _ in try input.tier(CountTiers)
     {
         let block = try readBlock(input, next)
         scan.resets.add(block)
@@ -457,7 +457,7 @@ func readScanBlocks(input: *BitInput, scan: *JpegScan) fail
     }
 
     next = 0
-    for try input.tier(CountTiers)
+    for _ in try input.tier(CountTiers)
     {
         let count = try input.tier(RunTiers)
         let block = try readBlock(input, next)

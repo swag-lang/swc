@@ -182,6 +182,13 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   against 829,304. `integration/clusterpages.swg` decodes the same pages on the CPU device and
   Vulkan. Sharing vertices between the clusters of a page does not arise while each cluster is
   its own resource.
+- Outcome: Camera cluster buckets reserve indirect commands and slots for the resident pages
+  of their mesh in each chunk. The gate can further bound the reservation. In a native waves
+  replay with 16 unrelated chunks, the cut uses 259,136 bytes instead of 30,197,576 and draws
+  the same pixels. Unrelated chunks add only their bucket table entries and counters.
+  This also bounds shadow buckets for CPU-queued and seeded casters by their resident pages.
+  A shared opaque run sums the per-chunk bound of each contributing primitive. The shadow
+  replay keeps CPU cascade depths exactly with no draw storage in 16 unrelated chunks.
 - Next: weigh retention against the budget instead of a fixed plan count, and keep the children
   out of view of a refined group only within reach of the camera's motion. Measure
   chunk compression on resources of one cluster, compact pool chunks when merged draws split,
@@ -196,8 +203,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   demand reaches the plan a few frames late, counts draws the streaming occlusion would have
   dropped, and reads back one word per cluster of every mesh each frame; read back only the
   meshes a view cut, and move the classic-level measure of the draws the cut only measures. Cut
-  shadow casters and deformed instances on the GPU, test clusters against the depth pyramid, and
-  bound bucket capacity, which today reserves every cluster of every view for each chunk. Count
+  shadow casters and deformed instances on the GPU and test clusters against the depth pyramid. Count
   GPU cluster draws in the frame statistics, which see only the CPU's. Measure the visibility-buffer resolve, mesh shaders where available, and compute
   rasterization for subpixel triangles against the current forward passes (std.prism.materials.003).
 - Outcome: with `RenderSettings.gpuCulling` (off by default) the draw table keeps a GPU copy of
@@ -485,10 +491,14 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   as impostors or wind-responsive geometry. It checks the complete cut while fading individual
   tiles, refreshing directions and retiring the foreground at the horizon. Streamed impostors
   use albedo and normal atlas mips and a depth mesh for relighting and wind-responsive shadows.
-- Next: sweep a backlit crown across capture boundaries and the geometry handoff. Compare
-  nearest view with the 0.16 s set fade against blending two adjacent depth views. Measure
-  silhouette overlap with full geometry, reprojected frame error, GPU time and peak atlas
-  bytes during overlap. Test light-facing selection for shadows under a low sun.
+- Evidence: a [61-frame backlit crown sweep](../bench/render-benchmark/jungle/README.md#bake-and-check-mesh-impostors)
+  compares nearest view, the 0.16 s cell fade and angle-weighted dithering of adjacent relit
+  depth meshes. The timed fade reduced peak silhouette step error from 0.501 to 0.472 and
+  held mean silhouette overlap at 0.610. Angle weighting reduced peak error to 0.456 while
+  lowering mean overlap to 0.582 and drawing both views on 59 frames instead of nine.
+- Next: test depth-aware interpolation on the same poses and at the geometry handoff. Compare
+  reprojected image error, hardware GPU time and peak atlas bytes during overlap. Measure
+  ground-shadow error with light-facing selection under a low sun.
 - Done when: the horizon of a streamed world shows its distant cells with no visible hole or
   popping as the camera crosses cell boundaries, within a fixed memory and draw budget.
 - Related: std.prism.geometry.001, std.prism.streaming.001, std.prism.validation.019
@@ -496,28 +506,13 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.004 — Find the intermittent crash of the parallel culling stress test
 
 - Tags: #bug #crash #flaky #investigate #concurrency #3d
-- Evidence: one Linux Release run of the Prism workspace tests ended with a segmentation fault
-  (exit code 139) at `tests/cases/stress/culling.swg:43`, while a Vulkan capture loaded every
-  core; nine full runs and 24 runs of that file alone, three and four at once, passed.
-- Evidence (19/12): after `2f9a9f5c02`, 100 consecutive Release invocations of the focused
-  culling stress selection passed (two tests per run); the full Prism `stress` tag pass also
-  passed 34 tests. Twenty further focused Release runs pinned to one CPU passed; the earlier
-  100 repetitions used the default runtime pool, without additional CPU load.
-- Next: run the test in a loop under full CPU load, with the parallel culling of `ViewCulling`
-  and `ShadowMaps.cull` built with bounds checks, until it fails, then read the faulting batch.
-- Done when: the cause is fixed and the stress test passes a hundred times in a row under load.
-
-### std.prism.geometry.005 — Make cooked mesh pages independent of the program configuration
-
-- Tags: #bug #robustness #build #3d #streaming
-- Evidence: `MeshPageCook` pack and cluster byte sizes differ between a Release and a DevMode
-  build (3,801,896 against 3,802,040 total) while cluster counts and residency steps match.
-  The cooker's floating-point results depend on the program configuration, and the cook cache key
-  may not.
-- Next: find the expressions whose result depends on fused multiply-add (`Swag.mulAdd`) and decide
-  whether the cook output must be identical or the key must include the configuration.
-- Done when: both configurations cook identical bytes, or a cache cannot mix them.
-- Related: std.compiler.085, std.softgpu.007
+- Evidence: one Linux Release run segfaulted in `tests/cases/stress/culling.swg` while a Vulkan
+  capture loaded every core. Saturating all CPU cores separately did not reproduce it in either
+  Release or Release with runtime safety guards.
+- Next: repeat concurrently with a native Vulkan frame capture and keep the first failing
+  worker stack, with the view, slot range, and batch it was culling.
+- Done when: the cause is fixed and the stress test passes a hundred times in a row alongside
+  the capture workload.
 
 ### std.prism.geometry.006 — Traverse the cluster hierarchies on the GPU in proportion to what is visible
 
@@ -601,6 +596,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   `queueClusterCut` path remains for deformed instances, primitives whose root is not yet in the
   pool and frames that do not cull instances on the GPU (picking, the visibility buffer's identifier
   limit).
+- Outcome: when seeded shadow views exhaust their seed room, the classic fallback
+  reads its level from the cut table and its transform from the draw table. The
+  flat and tree shader tests verify that regular shadows draw the finest resident
+  level and virtual shadows can use their coarser allowed level, in separate
+  indirect lists. The old fallback read past the cut descriptor.
 - Evidence: fixed in 16376698b0. A frame that occludes declares `GpuClusterCut.visibility` to its
   graph, and `reserveVisibility` returned without creating the buffer when no view kept a word,
   as in the first frames of a streamed scene drawn with the fallback shaders. The graph imported
@@ -682,7 +682,13 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   falls back to the per-draw path (std.prism.geometry.006).
 - Next: measure when a dense scene reaches the limit, then widen the identifier (64-bit payload
   with depth) or page the identifiers by bucket.
+  Isolate the earlier classic admission guard in refreshCullEligibility. With visibility
+  enabled and one million slots, vary the maximum eligible primitive count from 536 to
+  537 (twice the product crosses 2^30). Hold the visible set fixed and partition the
+  outlier before comparing compact IDs with the current global fallback.
 - Done when: a scene past today's limit stays on the visibility buffer with the same pixels.
+  Record path, peak ID storage and CPU preparation on both sides of each boundary.
+  Require unambiguous IDs for both phases and no unrelated bucket lost to the outlier.
 - Related: std.prism.geometry.006
 
 ### std.prism.geometry.009 — Explain the pixel a paged frame draws apart from its synchronous upload
@@ -706,54 +712,30 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the closer camera draws the paged frame and its synchronous upload pixel for pixel,
   or the remaining difference is explained.
 
-### std.prism.geometry.018 — Rebuild instance hierarchies when internal bounds spread
+### std.prism.geometry.018 — Measure hierarchy rebuild cost after intact leaves move
 
 - Tags: #optim #gpu #3d
-- Evidence: `InstanceTree` measures refit quality only by the sum of
-  leaf areas. Moving a compact leaf to the other side of a scene
-  need not enlarge that leaf, but its parent can now span the view.
-  The GPU then descends an otherwise irrelevant branch without
-  triggering the rebuild threshold.
-- Next: move a 64-slot leaf across a scene with two large branches.
-  Compare a rebuild metric that includes internal area or overlap
-  against the existing metric using the GPU node-test counters.
-- Done when: visibility agrees with the refit-only path and traversal
-  plus rebuild work drops on the moved-leaf case without regressing
-  ordinary clustered motion.
+- Progress: The refit checks the area of interior bounds, weighted by child count, in addition
+  to leaf area. Exchanging two intact 64-slot leaves in a tree of 8,192 slots reduces the
+  empty middle camera's node tests from 130 to 2 on Lavapipe. The visible camera agrees
+  with flat GPU culling. Small clustered edits and reuse inside one leaf keep the topology.
+- Next: Measure refit and rebuild times across repeated leaf exchanges and ordinary clustered
+  motion. Include the frame that publishes a background rebuild in the large-world case.
 - Related: std.prism.geometry.007
 
-### std.prism.geometry.021 — Preserve a classic draw when a seeded cluster root is evicted
+### std.prism.geometry.021 — Verify eviction of a seeded cluster root across overlapping frames
 
 - Tags: #bug #robustness #gpu #rendering #3d #streaming
-- Evidence: camera culling can reuse a previous `ClusterSeedSet`
-  after a streaming admission drops a root page. That seed set
-  excludes the instance from CPU draws. The later GPU cut omits
-  its no-longer-resident root and does not create its classic
-  fallback bucket, so a visible mesh can disappear for the
-  transition frame despite a drawable classic proxy. The camera
-  now restores the classic draw before building its lists. The
-  focused mesh-cut test evicts a root held by the previous seed
-  set and requires the CPU draw to return.
-- Next: verify continuous coverage in the full Vulkan frame and
-  apply the equivalent recovery to seeded shadow casters.
-- Done when: coverage stays continuous through root eviction and
-  re-admission, including overlapped frames and shadow casters.
+- Evidence: a camera seed set can outlive a root page and exclude an instance from the CPU
+  lists. Camera draw preparation restores the classic draw, and the shadow plan checks
+  the current root before excluding CPU casters.
+- Progress: The Vulkan fixture retires a previously seeded grid while retaining its classic
+  geometry. The next frame reads the old seed. With replacement pages held, the camera image
+  and all four shadow cascades match the synchronous classic draws. The GPU resumes seeding
+  its casters after the pages return and again matches the CPU cut's cascade depths.
+- Next: Repeat with two overlapping frames and a second view holding the old seed. Capture
+  camera depth at the transition and delay the replacement children independently.
 - Related: std.prism.geometry.006, std.prism.streaming.014
-
-### std.prism.geometry.022 — Pick the mirrored placements of the requested frame
-
-- Tags: #bug #ui #api #3d
-- Evidence: `View.requestPick` can name a retained presented
-  frame. `ViewPublisher` keeps its camera and animation players,
-  while `pickRenderedFrame` queries the current mirrored world.
-  A front instance that moved away after that frame can therefore
-  return the rear instance under the old frame's serial.
-- Next: retain or identify the placement snapshot used by the
-  selected frame. Test a moved instance and a handoff detach
-  between presentation and a deferred pick of the old serial.
-- Done when: picks use the selected frame's placements, or report
-  unavailable when that snapshot can no longer be replayed.
-- Related: std.prism.geometry.006
 
 ### std.prism.geometry.026 — Reuse the local view vector for cluster cone tests
 
@@ -768,65 +750,19 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   reduction in the cone test work.
 - Related: std.prism.geometry.006
 
-### std.prism.geometry.027 — Choose one shadow caster representation during an HLOD fade
-
-- Tags: #bug #rendering #3d
-- Evidence: `WorldStreaming.advanceDetail` keeps the proxy and
-  children visible with complementary camera coverage. Shadow
-  draws can submit both sets at full coverage. A proxy that fills
-  an opening therefore blocks light through that opening until
-  it is hidden, even when the detailed opening is already visible.
-- Next: switch the caster representation once per fade direction
-  at a defined coverage threshold. Exercise both directions with
-  a proxy covering an arch and verify retained shadows at the switch.
-- Done when: standard and cached shadow maps use the same selected
-  representation, and reversing the fade updates the caster choice.
-- Related: std.prism.geometry.003, std.prism.shadows.007
-
 ### std.prism.geometry.028 — Preserve small source triangles on the cluster grid
 
-- Tags: #bug #rendering #3d
-- Evidence: the primitive-wide position grid limits precision
-  relative to the primitive's extent. At radius 512, even a grid
-  step of 0.00048828125 maps the three corners of an isolated
-  0.0001-unit triangle at the origin to the same point. Leaves
-  lose the triangle, and the same pack's classic levels are
-  decoded from those pages.
-- Next: compare a wide primitive with a small isolated triangle
-  against its synchronous or non-paged draw. Detect collapse
-  after snapping. Choose a finer common grid or preserve source
-  positions through a non-paged fallback.
-- Done when: the finest cut preserves that triangle at close
-  range and shared cluster boundaries still decode consistently.
-
-### std.prism.geometry.031 — Preserve the interpolated shading frame when batching HLOD geometry
-
-- Tags: #bug #rendering #3d
-- Evidence: the HLOD builder normalizes transformed normals
-  and tangents before storing them. Instance rendering interpolates
-  those transformed vectors before normalization. At the midpoint
-  between +X and +Z normals with an X scale of four, the two
-  paths give normals about 31 degrees apart even at ratio one.
-- Next: compare an instanced smooth triangle with its ratio-one
-  proxy under nonuniform scale and shear. Preserve the same
-  interpolation through proxy cooking and publication.
-- Done when: equivalent proxy and detailed surfaces produce matching
-  normals and normal-mapped shading within the encoding tolerance.
-- Related: std.prism.geometry.003, std.prism.geometry.027
-
-### std.prism.geometry.033 — Give a view that skipped a batch its own previous deformation
-
-- Tags: #bug #rendering #3d
-- Evidence: the cameras of one `renderViews` batch share the
-  poses of the batch and of the batch before. A view left out
-  of a batch keeps its older camera and transforms, but its
-  next deformed draws still start from the last uploaded poses.
-  Their motion then covers less time than the camera's.
-- Next: draw two views across consecutive poses, leave one out
-  of a batch and draw both again. Either keep the poses a view
-  last drew or treat its deformation as having no history.
-- Done when: a view that rejoins the batch reports motion over
-  one interval for its camera, transforms and poses.
+- Tags: #test #validate #rendering #3d #streaming
+- Next: Cook a radius-512 primitive with an isolated 0.0001-unit triangle at the origin.
+  Force a second triangle across a shared page boundary. Exercise both a successful
+  precision retry and exact position storage. Reload the pack, reconstruct the classic
+  level and compare both draws with the original unquantized source at close range.
+- Evidence: A 0.00048828125 step collapses the isolated triangle. In clusterpage.swg,
+  preserveTopology already retries finer grids and can select exactPositions. Check the
+  encoded result before attributing any remaining loss to the initial grid.
+- Done when: A regression checks vertex separation, winding, identical decoded shared
+  positions and raster coverage on both paths. Record the page size cost of exact storage.
+- Related: std.prism.geometry.009, std.prism.geometry.043
 
 ### std.prism.geometry.035 — Pick with the LOD of the requested presented frame
 
@@ -841,7 +777,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   actual IDs while changing the camera with both levels resident.
 - Done when: picking an older close or distant frame preserves
   its original hit coverage, with an explicit residency fallback.
-- Related: std.prism.geometry.022
 
 ### std.prism.geometry.037 — Apply camera hysteresis to the GPU's classic LOD fallback
 
@@ -856,6 +791,9 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   previous drawable level for the view and instance generation.
 - Done when: the fallback follows the configured hysteresis
   and still switches after crossing the actual exit threshold.
+  Starting coarse, alternate 0.99 and 1.01 px for 120 frames with fades off. Expect
+  one change to fine, then a return at 0.74 px. Verify that recycling the slot resets
+  its history and that an independent camera does not inherit that choice.
 - Related: std.prism.geometry.001
 
 ### std.prism.geometry.043 — Preserve small HLOD triangles across distant cell offsets
@@ -891,6 +829,9 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   added after hidden groups are revisited.
 - Done when: phase two does work proportional to the emitted
   tests and matches the current visibility and draw results.
+  For 16 emitted tests require one 64-lane group instead of 256. Check zero,
+  63, 64, 65 and saturated counts with a stale nonzero argument from the prior frame.
+  Validate the compute-write to indirect-read dependency without CPU readback.
 - Related: std.prism.geometry.006, std.prism.geometry.007
 
 ### std.prism.geometry.048 — Gather the first occlusion depth footprint at once
@@ -908,24 +849,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   instructions with identical pyramids and draw results.
 - Related: std.prism.geometry.007, std.prism.shaders.063
 
-### std.prism.geometry.049 — Synchronize resident cluster-cut convergence within a dispatch
-
-- Tags: #bug #concurrency #gpu #3d
-- Evidence: a convergence pass reads the residency words of
-  neighboring producers and parents while their own lanes can
-  clear those words. The reads and writes are ordinary storage
-  buffer accesses. The later barriers order passes or workgroup
-  iterations, leaving the conflicting accesses within an
-  iteration unordered. The accelerated pass also writes a
-  shared removal flag from several lanes.
-- Next: use ordered snapshots for each iteration or a consistent
-  atomic access protocol for the residency words and removal flag.
-  Compare the GPU with the CPU cut on a chain of missing visible
-  children that needs more than three pruning passes.
-- Done when: pruning reaches the same resident cut regardless of
-  lane scheduling, including cases spanning several workgroups.
-- Related: std.prism.geometry.006, std.prism.geometry.007
-
 ### std.prism.geometry.051 — Check surface deviation when cooking HLOD and cluster levels
 
 - Tags: #bug #conformance #rendering #3d
@@ -939,43 +862,13 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   interior cluster group. Check source-to-cut deviation
   alongside the quadric metric, as the classic level cook
   already does, before accepting or reporting a reduction.
+  Sample both source-to-reduced and reduced-to-source distances across faces and
+  edges. Include a thin silhouette, a hard normal split and a UV seam. Compare maximum
+  and p99 deviation with the stored error and project both through a sheared placement.
 - Done when: the HLOD respects the geometric limit in the
   fixture and the cluster's error represents the deviation
   used for its projected cut.
 - Related: std.prism.geometry.003, std.prism.geometry.006
-
-### std.prism.geometry.056 — Seed resident cluster cuts for mounted HLOD meshes
-
-- Tags: #bug #feature #gpu #rendering #3d #streaming
-- Evidence: the renderer builds its primitive eligibility table
-  at upload. Regional HLOD mounting extends the primitive
-  catalog, but the GPU seed list stays bounded by the original
-  eligibility table. After a new proxy's root pages arrive,
-  its visible placements still need CPU-prepared cut views.
-- Next: mount a region with a dense opaque proxy eligible for
-  paged cooking. Compare seeded and CPU-queued cuts after its
-  root is resident against the same geometry loaded at upload.
-  Extend eligibility and seed updates for appended catalog entries.
-- Done when: both load paths seed the same supported placements
-  on GPU and produce matching pixels and cluster demand.
-- Related: std.prism.geometry.006, std.prism.streaming.078
-
-### std.prism.geometry.067 — Prepare only submitted pipelines for tiled picking
-
-- Tags: #optim #gpu #startup #3d
-- Evidence: a tiled pick submits only the picking pass, but
-  it prepares opaque, depth and visibility pipelines through
-  the regular draw path. This can compile unused variants on
-  the first click, such as a separate visibility pipeline the
-  displayed view produced through its G-buffer instead.
-- Next: profile the first pick in a view with integrated
-  visibility and resident geometry. Keep its LOD and coverage
-  decisions while resolving only the pipelines the tiled pick
-  submits.
-- Done when: an on-demand pick never compiles a different
-  draw pass, returns the same hit and leaves the full frame
-  path with picking output working.
-- Related: std.prism.geometry.035, std.prism.021
 
 ### std.prism.geometry.074 — Preserve cooked HLOD alignment when changing the grid origin
 
@@ -998,11 +891,13 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   dirty bit. The next GPU cut walks all hierarchies and their pages,
   rebuilds placement records and propagates group residency even
   though the table upload already knows which meshes changed.
-- Next: profile a large stable catalog while publishing or evicting
-  one page per frame. Mark the changed hierarchies at mutation time
-  and preserve a full refresh for rebuilt tables.
-- Done when: a local page change visits only its affected hierarchy
-  and both page retirement and publication update the GPU words.
+- Progress: Page publication and retirement queue the affected mesh for residency refresh.
+  The renderer deduplicates work for each mesh and uploads only the changed word ranges.
+  A topology rebuild refreshes the whole catalog. Failed writes leave the upload pending.
+- Validation: In a CPU replay with RecordingDevice, updating one page in a catalog of
+  4,096 hierarchies with 128 pages each takes under one microsecond at the timer's median
+  resolution, down from 6.46 ms over 512 alternating samples. A native Vulkan budget replay
+  verifies the small root remains available as the larger root is published and retired.
 - Related: std.prism.geometry.006, std.prism.streaming.116
 
 ### std.prism.geometry.076 — Reuse cluster topology as new mesh headers arrive
@@ -1012,25 +907,25 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   The next GPU cut rebuilds the catalog's topology and index bounds
   for every previously prepared hierarchy before the new one can draw.
   Staggered cold headers repeat this work on successive frames.
-- Next: deliver one of several equivalent-cost headers per frame.
-  Measure repeated topology and bound construction, then retain
-  per-hierarchy results and prepare new ones off the frame thread.
+- Progress: The streamed header worker prepares immutable GPU cut index bounds for each
+  new hierarchy. Rebuilding the table reuses these words. A hierarchy loaded before GPU
+  cutting is enabled prepares them once on first use.
+- Validation: In 128 paired CPU samples with RecordingDevice, incremental arrivals take
+  a catalog from 48 to 64 hierarchies of 128 groups each. The table rebuild median falls
+  from 26.87 to 0.97 ms and p95 from 43.53 to 1.17 ms. The prepared bounds retain 1 MiB
+  at 64 hierarchies. Prepared and uncached paths write identical topology bytes.
+- Progress: A previously empty header can publish its hierarchy into the unused end of
+  each buffer when the catalog size stays fixed. Existing hierarchies keep their offsets.
+  The upload writes only the new topology, residency and the changed header ranges.
+  Insufficient reserve rebuilds the catalog. A failed write forces a complete retry.
+- Validation: In 128 paired CPU samples with RecordingDevice, 16 arrivals grow a catalog
+  from 64 to 80 hierarchies of 128 groups. The median is 19 µs instead of 805 µs and the
+  median upload is 36,388 bytes instead of 2,638,112. Initial reserve is 582,288 bytes in
+  this replay. Native Vulkan cuts for old and out-of-order new headers match a full rebuild.
+- Next: Keep unchanged ranges when either buffer must grow or the catalog size changes.
 - Done when: an added hierarchy does not rebuild unchanged topology
   and the GPU's addressing and cut results match a full rebuild.
 - Related: std.prism.geometry.006, std.prism.geometry.075
-
-### std.prism.geometry.078 — Keep cluster cut buffer descriptors within the storage range limit
-
-- Tags: #bug #robustness #gpu #3d
-- Evidence: the room for growth of the cut, culling and draw
-  tables stops at the device's storage range, but a cut whose
-  data for the frame exceeds that range still gets a buffer and
-  a descriptor of its whole size.
-- Next: exercise a cut above a test storage range limit and
-  select a segmented or classic path before preparing it.
-- Done when: no path issues a descriptor beyond the device's
-  supported range and the affected casters keep their coverage.
-- Related: std.prism.geometry.001
 
 ### std.prism.geometry.081 — Keep cluster bounds conservative at large world coordinates
 
@@ -1040,12 +935,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   round the world position first. At a large shared camera and mesh
   offset, that rounding can put a rasterized triangle inside the
   frustum even though the composed bounds reject its entire cluster.
-- Next: use an X offset of 2^20, clip W of 1/32 and local X
-  coordinates of 3/64, 5/64 and 3/64. Compare classic and paged
-  coverage of the same triangle without occlusion. Add a classic
-  GPU occlusion case whose rounded center and extent miss a vertex.
+- Progress: The CPU and seeded GPU cuts include a bound on the rounding of placement
+  and projection in their local frustum planes. At X = ±2^20 the classic raster path
+  covers 224 pixels and both cluster paths retain the triangle. The Vulkan replay uses
+  a sheared placement and a reflected placement, with an excluded control at the origin.
+- Next: Compare paged raster coverage and classic GPU occlusion at the same offsets.
+  Add a classic GPU occlusion case whose rounded center and extent miss a vertex.
 - Done when: both cluster and GPU occlusion bounds enclose the
   positions the raster draws, with equivalent results near the origin.
+  Repeat across a camera-origin shift with mirrored and sheared transforms.
+  Compare culling on and off at both frustum and occluder edges. Save clip coordinates
+  and the rejected bound for any pixel missing from the enabled path.
 - Related: std.prism.geometry.026, std.prism.geometry.043
 
 ### std.prism.geometry.082 — Fetch masked UVs directly from packed cluster pages
@@ -1069,53 +969,38 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.084 — Keep the outgoing HLOD draw until transition pipelines are ready
 
 - Tags: #bug #rendering #3d #streaming
-- Evidence: `WorldStreaming.canFade` checks resource residency.
-  Applying the fade immediately makes both sides use material
-  variants with `LevelFadeBit`. An outgoing classic
-  primitive with no mesh levels can already draw but lack
-  this variant. Its neutral material key keeps the fade bit,
-  so draw preparation can drop both sides while their
-  pipelines cook even though the geometry remains resident.
-  An immediate switch similarly hides the outgoing side before
-  checking an incoming material variant that is still pending.
-- Next: hold only the fade pipelines pending and request a
-  transition between coincident surfaces already drawn without
-  fading. Repeat with zero duration and an incoming primitive
-  whose normal layout selects a different pending pipeline.
-  Keep the outgoing side fully visible until the replacement
-  can actually draw.
-- Done when: the first frame of either transition retains
-  coverage and the usual reversible fade or immediate switch
-  completes once ready, with no synchronous pipeline build.
+- Progress: Before enabling a fade, WorldStreaming checks the current camera pipelines on
+  both sides. A switch or completed fade checks the camera pipelines of the retained side.
+  The outgoing side stays fully visible while the required variants cook. A pending CPU
+  frame defers the checks until its preparation jobs finish.
+- Validation: A Vulkan software fixture holds the fade shading and depth pipelines. The
+  camera matches the settled proxy pixel for pixel while the fade waits, and the fade
+  completes after publication. A zero-duration switch to a masked mesh keeps the same
+  coverage while its normal variants are held, then selects the replacement once ready.
+- Next: Verify simultaneous views with different sample counts, visibility paths and shadow
+  settings, and a settings change on the frame that starts the transition.
 - Related: std.prism.streaming.147
 
 ### std.prism.geometry.085 — Cull streamed single-level prototypes on the GPU
 
 - Tags: #optim #gpu #3d #streaming
-- Evidence: a `prismscatter` camera pass over one million placements of the deferred cube
-  draws through the classic path. `refreshCullEligibility` runs before the geometry of a
-  deferred primitive arrives, and the GPU's indexed buckets require a primitive with no
-  level table. A streamed prototype can have one fixed level and still miss that path.
-- Next: count exclusions by reason in `refreshCullEligibility` and separate classic,
-  indexed indirect and paged cluster draws. Replay the cube and a fixed-level tree through
-  load, eviction and reload. Admit resident, undeformed opaque primitives with one level to the
-  indexed indirect buckets. Refresh their eligibility when the level arrives or leaves,
-  and verify binding offsets and visibility coverage against classic draws.
+- Evidence: a `prismscatter` camera pass over deferred cubes used the classic path
+  after the mesh arrived. On Lavapipe, one million dense draw records also exceed
+  the 128 MiB storage binding limit.
+- Progress: standalone whole meshes and cooks below the first simplification
+  threshold keep their indexed camera eligibility through streaming. Cold
+  prototypes contribute GPU demand. The resident 512-instance test matches the
+  CPU's pixels for both windings, through visibility resolve, eviction and reload.
+  In two 600,000-cube replays per build on Lavapipe, CPU frame medians moved from
+  51–93 ms to 25–47 ms with identical placement hashes. GPU frame medians were
+  103–107 ms before and 106–108 ms after.
+- Next: admit larger prototypes that produce one level only after cooking.
+  Keep genuinely multilevel and transparent prototypes as controls. Compare
+  deferred and immediate loads with a redrawn cascade.
 - Done when: the same field streams in and out with the same pixels, and the CPU does
   not prepare a classic draw for each visible placement of its resident fixed level.
-- Related: std.prism.geometry.007, std.prism.streaming.001, std.prism.validation.019
-
-### std.prism.geometry.092 — Measure opt-in spacing in a large forest cook
-
-- Tags: #test #3d #streaming
-- Next: compare [Scatter.cookCell](../std/modules/prism/src/renderer/scatter/cellscatter.swg) with the
-  unspaced canopy from [cookForest](../bench/render-benchmark/jungle/forest.swg) at side 128 and
-  density 1. Hold the receiver and palette fixed while varying the seed and species radii.
-- Evidence: the native unspaced cook after the triangle-order fix produced 447,078 crowns and
-  18,204 pairs under one metre. 1,129 crossed actual cell boundaries. Offset grids crossed
-  between 1,096 and 1,168 pairs, so seam crossings no longer dominate close pairs.
-- Done when: the large cook reports spacing loss separately from budget clipping, and an
-  independent spatial pass finds no pair below its species and scale-dependent clearance.
+- Related: std.prism.geometry.007, std.prism.geometry.105,
+  std.prism.streaming.001, std.prism.validation.019
 
 ### std.prism.geometry.094 — Render dense grass from resident patches
 
@@ -1129,18 +1014,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   reports blade, fragment and shadow costs per distance band, and preserves ground coverage
   across patch edges, wind animation and origin shifts. Compare frame times and silhouettes
   with the individual baseline on a smaller identical window.
-- Related: std.prism.streaming.158, std.prism.materials.009, std.prism.validation.019
+- Related: std.prism.materials.009, std.prism.validation.019
 
 ### std.prism.geometry.096 — Prioritize terrain detail in the camera's field of view
 
 - Tags: #optim #gpu #rendering #3d #streaming
-- Next: instrument [enqueueView and planView](../std/modules/prism/src/renderer/terrain/terrainstreaming.swg)
-  by visibility, projected error and bytes requested. Compare an expanded frustum and
-  velocity lead with current ranking. Reserve coarse coverage, shadow casters and turn margin.
-- Evidence: a cold queue model with a centred eye inside the height range of a 1,024 m
-  region, 32 m cells, 1 m internal errors, 1080 pixels vertically, 60° vertical FOV and
-  1.5 px threshold placed 44 of 88 leaves behind the eye at a 117-tile cap. Actual draw
-  cost depends on subsequent culling and shadow use.
+- Next: compare the viewport-weighted ranking, distance ranking and a velocity lead on the
+  same constrained route. Log projected error, visibility, request bytes and recoveries
+  after a rapid turn. Check the quality of offscreen shadow casters.
+- Evidence: the 160 by 90 CPU descent ends with 1,889 detailed placements with viewport
+  weighting and 3,327 with distance ranking. The cuts also differ in impostor count. Check
+  which visible placements differ and how much of the difference comes from load timing.
 - Done when: at equal tile and request caps, visible p95 error improves on a constrained
   flight without holes, missing casters or longer recovery after a 180° turn. Check edge
   pixels against the finest surface, including orthographic views and negative origins.
@@ -1152,23 +1036,36 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: profile TerrainRefinement and TerrainMorph during flight, reversal, and a
   stationary camera at the geometry budget. Count pending slots, completed tickets,
   published buffers and actual waits. Separate CPU job joins from GPU dependencies.
-- Evidence: a selected patch that fails the geometry budget can still trigger a frame
-  join before allocation. Active transitions also join when publishing or retiring
-  buffers a renderer job can still borrow.
+- Fixed: refinement and morph poll their device ticket before joining the renderer.
+  Patch slots held by retirement also leave a settled frame in flight. Once the frame
+  publishes its geometry usage, refinement skips the join if every new patch exceeds
+  the budget and existing patches need no work. The delayed frame regression dropped
+  from 2.0 s to single-digit microseconds on the recording and Vulkan software devices.
+  Raising the budget admits the same request at factor two after the frame joins.
 - Done when: quantify p95 and p99 waits with refinement off, steady and changing.
-  Skip joins for requests that cannot allocate if the trace shows a stall. Verify
-  camera, depth and shadow agreement under delayed completion and cancellation.
+  Verify camera, depth and shadow agreement under delayed completion and cancellation.
 - Related: std.prism.geometry.098, std.prism.validation.020
 
 ### std.prism.geometry.098 — Adapt near terrain subdivision to projected relief
 
 - Tags: #optim #memory #gpu #rendering #3d #streaming
-- Next: compare factors two and four on the same flight cut. Rank patches by projected
-  displacement and slope under the remaining geometry budget. Add hysteresis at factor
-  changes and retain the original tile while replacement buffers are pending.
-- Evidence: [TerrainPatch.create](../std/modules/prism/src/renderer/terrain/terraintessellation.swg)
-  with six 32-quad tiles and cached heights needs 3.47 MiB at factor two versus 13.40 MiB
-  at four (50,688 versus 198,144 triangles). The flight geometry budget is 28 MiB.
+- Next: measure native Vulkan GPU time during repeated upgrades and retreats under
+  shared geometry pressure.
+- Evidence: the default policy ranks by projected relief and cooked height span, uses
+  15% hysteresis and returns to the streamed tile before changing factors. Relief
+  below half a pixel stays on the base terrain.
+  [The native regression](../std/modules/prism/tests/cases/functional/terrain.adaptive.swg)
+  exercises a budget-blocked upgrade, unchanged coverage and charging retiring buffers
+  to both the mesh budget and the patch limit. Six 32-quad tiles with cached heights
+  need 3.47 MiB at factor two versus 13.40 MiB at four (50,688 versus 198,144 triangles).
+  The flight geometry budget is 28 MiB and the timing run samples patch residency.
+  On the same 40-frame SoftGpu descent, a 2 px threshold lowered peak patch bytes
+  from 13.40 to 6.78 MiB and peak patch triangles from 198,144 to 99,840.
+  [Flight comparison](../bench/render-benchmark/terrain/README.md#measure-streaming-in-flight)
+  On a four-region test cut, the adaptive schedule draws 1,408 triangles versus
+  2,176 for the fixed cut. The matched camera and shadow projections preserve
+  interior coverage outside a two-pixel boundary band. Interior shadow depths
+  agree within 35 cm of light-space distance.
 - Done when: reduce peak patch bytes or GPU p95 against fixed factor four at matched
   silhouette and shadow tolerances. Include retiring allocations, repeated threshold
   crossings and budget exhaustion. No missing coverage or oscillation at a stationary eye.
@@ -1177,25 +1074,48 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.099 — Keep scatter anchors on the refined terrain surface
 
 - Tags: #feature #test #gpu #rendering #3d #streaming
-- Next: place stones and grass roots on a flat painted cell with unit material height.
-  Measure signed anchor-to-raster height through patch entry, reversal, eviction and a grid
-  rebase. Compare sampling the final blended height with attenuating relief around anchors.
-- Evidence: scatterSurface and hasCoverage use cooked heights and transition errors.
-  A fully refined flight patch can add 14 cm even with zero cooked error.
+- Next: measure mesh and impostor contact by object size along the route, including
+  directional impostor selection at a cell edge while the cut hands off.
+- Evidence: a fully refined flight patch can add 14 cm even with zero cooked error.
+  Scatter cells can now sample the finest patch's published relief at their anchors.
+  A painted fixture with a 20 cm displacement checks the vertical position of both
+  streamed representations through a handoff, reversal, patch removal and a grid rebase.
+  Scatter follows the current base triangles as a patch leaves the cut. The
+  [morph regression](../std/modules/prism/tests/cases/functional/terrain.morph.swg)
+  checks against the published child mesh through a reversal and both endpoints.
+  The coarse surface also anchors scatter on a device without compute.
+  A native fixture moved 1,000 placements in 97–137 µs per changing step, excluding
+  terrain publication. The 40-frame CPU descent with coarse anchors measured a
+  median of 0.763 ms and p95 of 3.022 ms for the full scatter update.
+  [Anchor measurement](../bench/render-benchmark/terrain/README.md#align-ground-cover-to-relief)
 - Done when: record and enforce vertical tolerances per object size throughout the route.
-  Verify meshes and impostors at cell edges, no position jump on handoff, and unchanged
-  placements without compute. Measure update cost for dense cells.
-- Related: std.prism.geometry.092, std.prism.materials.026, std.prism.validation.021
+  Verify mesh and impostor contact at cell edges and position continuity during handoff.
+- Related: std.prism.materials.026, std.prism.validation.021
 
 ### std.prism.geometry.100 — Keep relief continuous across terrain patch edges
 
 - Tags: #test #investigate #gpu #rendering #3d
-- Next: light four adjacent patches at grazing incidence. Sweep the shared corner across
-  region boundaries, mixed refinement factors and different morph phases. Compare edge
-  height, normals and shadow profiles with a continuous reference and visualize skirts.
+- Next: light four adjacent patches at grazing incidence and sweep the shared corner
+  across region boundaries and morph phases. Compare screen coverage and shadow profiles
+  with a continuous reference. Visualize skirts and the band where relief fades.
 - Evidence: [terrainEdgeWeight](../std/modules/prism/src/renderer/terrain/shaders/terraintessellation.swg)
-  attenuates material relief over four dense steps. On a 32 m tile at factor four the
-  first 25 cm stay flat and full relief starts at 1 m. Check for a visible grid.
+  measures its fade in the source lattice, independent of the subdivision factor.
+  With 1 m source spacing, the material relief starts at 25 cm and reaches full
+  weight at 1 m. The compute regression matches heights at common factor-two and
+  factor-four sample locations for procedural relief and a constant material height.
+  [The four-region regression](../std/modules/prism/tests/cases/functional/terrain.seam.swg)
+  checks camera coverage and the depth atlas at grazing incidence with a constant
+  height map. Check for a visible grid with nonuniform material heights and through
+  the transition.
+- Evidence: the height fade added an artificial slope to layered terrain normals near
+  every tile border. The vertex pass now subtracts that contribution from shading.
+  In a four-by-four tile scene lit by a low sun, the flat, constant-height control
+  shifts from 14.35 red levels of mean error against the unrefined image to zero
+  in the central crop. The terrain seam and anchor tests retain their coverage and
+  displacement checks. At 960 × 540 on lavapipe with shadow maps disabled, 64 timed
+  moving frames per variant measured 50.43 to 49.95 ms median GPU time. The near
+  frames with active patches in a separate approach and retreat took 52.85 to
+  53.26 ms median elapsed time through queue completion.
 - Done when: no uncovered pixels or persistent edge bands exceed measured interior variation.
   If bands reproduce, share border samples between compatible neighbours and retain a safe
   blend to coarser or unavailable neighbours. Repeat with the camera below a ridge.
@@ -1207,23 +1127,14 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: profile topology creation and upload bytes during sustained travel after adaptive
   subdivision. If topology churn remains material, prototype one camera-centred clipmap
   ring with shared indices over the existing far quadtree. Keep parent coverage on misses.
+- Evidence: patches with matching lattice and factor share GPU indices through their last
+  reader. Two factor-four patches with four source quads per side generate one 6,528-byte
+  index buffer and both fit the corresponding residency budget. The flight reports topology
+  generation separately from patch residency.
 - Done when: record the adoption decision from a matched comparison of update p95, upload
   volume, residency, silhouette error and seams on flat and alpine routes. Require stable
   joins to the far cut through negative coordinates, origin shifts and teleports.
 - Related: std.prism.geometry.098, std.prism.streaming.161, std.prism.validation.020
-
-### std.prism.geometry.102 — Define how local overhang meshes meet streamed height fields
-
-- Tags: #design #rendering #3d #streaming
-- Next: check whether target landscapes need walkable overhangs or cave entrances.
-  For a required case, use a rock arch crossing a tile boundary to compare overlapping
-  local meshes with an explicit terrain cutout and a shared contact strip.
-- Evidence: a height field provides one elevation per XZ point. An arch needs more than one.
-- Done when: document the supported authoring boundary. If the scene requires an opening,
-  demonstrate a clear passage without terrain occlusion, light leaks or floating scatter
-  through level changes, delayed mesh arrival and proxy replacement. Otherwise close with
-  the scope decision.
-- Related: std.prism.geometry.002, std.prism.validation.021
 
 ### std.prism.geometry.103 — Resolve shallow fronts on bounded water meshes
 
@@ -1238,3 +1149,325 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   recorded triangle budget. Check dry banks, grazing views, camera crossings and
   matching mask geometry. Report surface time and peak geometry bytes per body.
 - Related: std.prism.materials.018, std.prism.materials.020, std.prism.materials.021
+
+### std.prism.geometry.104 — Measure rendered instance density at fixed visibility
+
+- Tags: #optim #test #validate #memory #gpu #rendering #3d
+- Next: Replay the same camera at 4,096, 65,536, one million and, within a declared
+  memory budget, ten million placements. Hold visible count constant by adding hidden
+  cells, then sweep 1%, 10% and 100% visible. Alternate immediate and streamed loads.
+  Count CPU, indirect and cluster submissions by exclusion reason, pass and view.
+- Evidence: The [cooking measurements](../bench/render-benchmark/reports/cooking.md)
+  include preparation without rendered frames. Separate load time from sustained cost.
+- Done when: Publish cold starts and A/B/B/A warm runs on integrated and discrete GPUs.
+  Fix seed, internal size, driver and camera. After 120 warm-up frames collect at least
+  600 frames per run with critical CPU and GPU p50/p95/p99, peak committed bytes, uploads,
+  visible triangles and coverage against an unculled control. Record the first rejected
+  size and limiting resource if a run cannot fit.
+- Related: std.prism.geometry.001, std.prism.geometry.007, std.prism.geometry.085
+
+### std.prism.geometry.105 — Bound instance table memory at large slot counts
+
+- Tags: #optim #memory #gpu #3d
+- Evidence: one million 144-byte draw records and 32-byte cull records require 137.33
+  and 30.52 MiB per full copy. Dirty updates change traffic independently of capacity.
+- Progress: full-range element tables trim optional headroom at the storage binding
+  limit. A native Vulkan test binds 932,067 records at a 128 MiB limit and reads back
+  both ends. Draw records above that limit now use aligned descriptor ranges of the
+  same allocation. Dedicated material variants preserve direct addressing below the
+  limit. Sparse writes keep their existing ranges across descriptor boundaries.
+  The one-million-cube Vulkan replay now renders 35 frames and saves its capture.
+  Cull records now use the same aligned descriptor ranges for camera and shadow
+  culling. At a 128 KiB range Vulkan renders 4,097 slots, one beyond the old limit.
+  The descriptors and allocation are reused through mutations on both sides of
+  the boundary and through shrinking and regrowing, with identical coverage.
+- Next: compare this layout with separate optional data and cell-relative transforms.
+  Sweep live fractions, slot turnover, frames in flight and views. Measure GPU fetch
+  time and the next limiting resource after both tables can span descriptor ranges.
+- Done when: Report bytes per live and allocated slot, peak copies, dirty upload bytes
+  and GPU fetch time. Keep every binding in range and preserve picking IDs, previous
+  transforms, normals under nonuniform scale and generation checks through slot reuse.
+- Related: std.prism.geometry.078, std.prism.geometry.085, std.prism.geometry.104
+
+### std.prism.geometry.106 — Reduce fragmentation of opaque instance batches
+
+- Tags: #optim #validate #gpu #rendering #3d
+- Progress: the classic opaque depth and forward passes partition dense compatible runs
+  as whole recording items. Their instance slots and GPU-cull buckets keep their sorted
+  positions. The slot upload and command recording share one run plan.
+- Evidence: at 65,537 visible instances with fixed list sizes, one prototype went from
+  32 to one indexed draw per camera pass. With 64 interleaved prototypes the passes went
+  from 95 to 64 draws. Three paired 16,385-instance Vulkan replays with 24 timed samples
+  per variant reduced median CPU time through submission from 2.97 to 2.22 ms and
+  from 4.98 to 3.84 ms.
+  The corresponding total-frame medians were 47.09 to 47.27 ms and 49.03 to 48.14 ms.
+  The paired images match. A warm adaptive replay showed a smaller CPU improvement.
+- Next: profile state fragmentation from wind, LOD and fade phase, and repeat with the
+  [Fox controls](../bench/render-benchmark/reports/intel-arc-scale.md#instanced-skinned-and-morphed-draws).
+  Compare compatible groups within coarse front-to-back depth bins, including shadows
+  and empty indirect commands, on integrated and discrete hardware.
+- Done when: Report run lengths, pipeline changes, empty indirect commands,
+  recording, submission, overdraw and total time for depth, shading and shadows. Adopt a
+  change only with a repeatable frame gain and matching pixels, ordered transparency,
+  transmission depth and picking.
+- Related: std.prism.geometry.104, std.prism.validation.022
+
+### std.prism.geometry.107 — Keep the depth pyramid compact across resolution changes
+
+- Tags: #optim #memory #gpu #rendering #3d
+- Next: Compare hzb.swg with a compact non-power-of-two pyramid. Include odd edges,
+  single-row levels and a one-pixel opening at the last texel. Check both depth extrema
+  against a CPU reduction over the entire footprint used by each query.
+- Evidence: Rounding each dimension before halving raises the RG32F mip chain from
+  5.33 MiB at 2,048 × 1,024 to 21.33 MiB at 2,049 × 1,025.
+- Progress: The culling pyramid aligns the first level to the reduction workgroup and folds
+  odd edges into the last texel of each mip. Instance and cluster tests clamp their queries to
+  the resulting extent. Streaming depth tiles use the same clamp to keep conservative ranges.
+  The shader tests compare every reduced texel to the raster footprint, including single-axis
+  images and a far-depth pixel at the final corner.
+- Progress: Lavapipe reports 21.33 to 5.48 MiB for the texture at 2,049 × 1,025 and 42.67 to
+  21.11 MiB at 3,840 × 2,160. In 24 paired warm submissions using the same culling shader,
+  submit-to-completion medians fell from 35.5 to 10.5 ms and from 78.0 to 39.9 ms, respectively.
+- Done when: Measure peak live bytes during resizes, build and query time at the boundary
+  and at 1080p, 1440p and UHD. Demonstrate conservative results for instance and cluster
+  queries and document whether the memory saving justifies the extra mapping work.
+- Related: std.prism.geometry.007, std.prism.geometry.048
+
+### std.prism.geometry.108 — Choose two-phase occlusion by measured work saved
+
+- Tags: #optim #validate #gpu #rendering #3d
+- Progress: large, stable classic views sample whether the second phase hides any
+  geometry. A view with no hidden geometry uses the frustum pass and probes again
+  after 64 frames. The GPU reports one word through an asynchronous slot readback.
+  Camera, world and visibility-history changes restart the measurement.
+  A classic view keeps GPU frustum culling when its second lists or visibility
+  words exceed a binding range. In Vulkan, 50,284 bytes suffice for the fallback
+  image and 50,288 bytes restore the two phases with fresh visibility history.
+- Evidence: a 960 × 540 Vulkan replay with 16,385 foreground instances compared
+  frustum-only, forced two-phase and automatic culling in one process. In two runs
+  the automatic open-view frame median was 70.61 and 67.83 ms versus 75.91 and
+  76.15 ms for forced two-phase. The pyramid was omitted after the probe. Partial
+  and closed occlusion retained both phases. The first frame after opening the
+  door recovered all 16,385 visible instances with matching pixels. A focused
+  Vulkan test also covers a recycled slot, a skipped view and a periodic probe.
+- Next: replay nonzero but small amounts of occlusion, moving cameras and streamed
+  clusters in a city and closed interior on integrated and discrete GPUs. Profile
+  the probe's contribution to p99 and measure when the work saved outweighs the
+  pyramid, retests and downstream passes.
+- Done when: Publish the crossover at fixed image quality and confirm representative
+  frame-tail gains. Preserve current-frame visible coverage through camera cuts,
+  thin occluders, recycled IDs and skipped views.
+- Related: std.prism.geometry.007, std.prism.geometry.018, std.prism.geometry.107
+
+### std.prism.geometry.109 — Compact caster lists across shadow views
+
+- Tags: #optim #memory #gpu #rendering #3d
+- Next: Sweep one to four cascades and zero to 48 local shadow views on the same instance
+  field. Vary cached and redrawn lights independently. Compare full per-view capacity
+  with counted offsets and compacted caster lists. Include moving, thin and offscreen
+  casters and exercise overflow while the camera sees no objects.
+- Evidence: Reserving one entry per eligible slot per view grows with the product even
+  when light volumes barely overlap. Vulkan reproduced a rejected 50,328-byte shadow
+  binding under a 49,152-byte range while camera culling fit.
+- Progress: Prism checks the shadow input, caster lists and hierarchy scratch before
+  filtering the CPU's casters. Oversized shadow batches use the CPU's full caster lists
+  while camera culling can stay on the GPU. A recording-device test covers exact fit,
+  one word over and recovery. Vulkan matches explicit CPU caster culling pixel for pixel.
+- Done when: Report reserved and emitted entries, count and scatter cost, p99 shadow
+  time and peak memory. Preserve shadow depth and filtered coverage against independent
+  per-light culling, including cache invalidation and transitions between caster levels.
+- Related: std.prism.geometry.001, std.prism.geometry.021
+
+### std.prism.geometry.110 — Cap late cluster test storage independently of dispatch size
+
+- Tags: #optim #robustness #memory #gpu #rendering #3d
+- Next: In gpuclustercut.swg replay repeated 16,384-cluster meshes while holding the
+  visible cut fixed. Compare bounded batches and a compact queue allocated from reached
+  groups. Reserve fallback coverage before discarding any refinement that cannot fit.
+- Evidence: Reserving two words for every late test candidate takes 256 MiB for
+  65,536 placements of 512 clusters, even when only a few candidates reach emission.
+- Progress: The late list reserves at most 32 MiB and yields more room to camera
+  instance culling when both use the same binding. Unlisted clusters draw in the
+  first phase. Vulkan verifies zero room, exact fit and one excess cluster with
+  known prior occlusion. The combined lists include all uncovered clusters once.
+  A Vulkan allocation replay caps the 256 MiB candidate list at 32 MiB.
+  The first phase sizes the second dispatch from the tests actually listed.
+  With four listed tests at 32 MiB capacity, Vulkan pipeline statistics report
+  64 invocations instead of 8,388,480. The isolated late dispatch on lavapipe
+  falls from 9.12 ms to 0.20 ms median across 63 warm replays per variant.
+- Done when: Log reserved, emitted, deferred and peak live entries. Force zero room,
+  exact fit and one excess item across simultaneous views. Stay within a declared byte
+  cap, preserve complete parent or classic coverage and recover the reference cut after
+  pressure clears without CPU synchronization or duplicate draws.
+- Related: std.prism.geometry.006, std.prism.geometry.047,
+  std.prism.geometry.078
+
+### std.prism.geometry.111 — Reduce excess cluster reads during camera motion
+
+- Tags: #optim #investigate #memory #gpu #3d #streaming
+- Next: Reproduce the [48-frame route](../bench/render-benchmark/reports/lavapipe-clusters.md)
+  with CPU and GPU cuts at equal budgets. Trace each page from first demand through
+  read, publication, first draw, eviction and reread. Attribute unused bytes to delayed
+  feedback, speculative children, duplicate views or premature retirement.
+- Evidence: In the a19c5b2c comparison, orbit reads rose from 14.9 to 43.4 MB, while
+  total reads rose from 89.1 to 103.8 MB. Recheck both intervals on current hardware.
+- Done when: Compare budget-aware retention and demand ordering on orbit, reversal and
+  teleport. Reduce avoidable reads at equal committed memory without increasing p99
+  frame time, visible misses or time to recover target detail. Publish per-cause totals.
+- Related: std.prism.geometry.075, std.prism.geometry.076, std.prism.streaming.010,
+  std.prism.streaming.045, std.prism.streaming.116
+
+### std.prism.geometry.112 — Measure projected error for the actual GPU cluster cut
+
+- Tags: #test #validate #gpu #rendering #3d #streaming
+- Next: Capture sampled frames of the final GPU-selected cluster IDs and classic levels
+  asynchronously. Reconstruct their projected error using the presented transforms,
+  projection and internal viewport. Compare with a fully resident finest-level control
+  before temporal filtering and measure the final silhouette at output resolution.
+- Evidence: The [motion report](../bench/render-benchmark/reports/lavapipe-clusters.md)
+  counts classic fallback errors. It cannot certify the detail of GPU-selected clusters.
+- Done when: Account for both paths without double counting transitions. Report area
+  above 1.05 px at a 1 px target, p99 and maximum error, longest violation and recovery
+  frames after cuts. Separate residency misses from simplification and selection errors.
+  Verify readback against a known CPU cut and measure instrumentation overhead.
+- Related: std.prism.geometry.051, std.prism.geometry.111
+
+### std.prism.geometry.113 — Budget simultaneous LOD transitions by screen coverage
+
+- Tags: #optim #validate #gpu #rendering #3d
+- Next: Move a grid of opaque and masked objects across the same threshold at 30, 60
+  and 120 Hz. Reverse mid-fade, change internal scale and pause one secondary view.
+  Compare abrupt switches and the default 0.25 s fade with staggered starts under a
+  projected-area budget. Keep complementary coverage stable for each placement.
+- Evidence: The [Arc grid](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#geometry-lod-fade)
+  reduced peak 8 × 8 mean change from 60.73 to 8.55 codes but still had a 101-code
+  pixel change. Both levels cost work while the transition is active.
+- Done when: Publish peak doubled triangles, shaded area, p95 GPU time, transition delay,
+  single-pixel and block changes before and after temporal resolve. Bound starvation and
+  verify consistent depth, velocity and selected-frame picks through a reversal.
+- Related: std.prism.geometry.035,
+  std.prism.geometry.037
+
+### std.prism.geometry.114 — Bound visibility resolve storage at high internal resolutions
+
+- Tags: #optim #robustness #memory #gpu #rendering #3d
+- Next: Vary occupied tiles at fixed group counts near the list limit. Compare compact
+  lists, banded dispatch and on-demand decode. Measure their GPU bandwidth and total
+  frame time on hardware.
+- Evidence: The 16-byte decoded record takes 126.56 MiB at 3,840 × 2,160
+  and 135 MiB at 4,096 × 2,160. Dense tile lists add four bytes per 8 × 8 tile per
+  resolve group, plus separate masks. A 128 MiB binding fits at most 258 such lists
+  at UHD and 242 at 4,096 × 2,160.
+- Progress: When the wide decode exceeds the range, preflight can fit a 12-byte
+  record with the draw, permutation and face packed together. The instance and first
+  index keep 32 bits. The two formats produce the same pixel records and tile masks
+  for hardware and software rasterization in shader tests. A Vulkan UHD replay with
+  one resolve permutation matches the wide image exactly with a 120 MiB binding
+  limit. The decoded buffer drops by 31.64 MiB and the graph peak from 316.90 to
+  285.26 MiB. Vulkan at 4,096 × 2,160 uses a 101.25 MiB decode and a 304.28 MiB
+  graph peak under a 128 MiB binding limit. A small odd-sized view verifies fallback
+  past the compact limit and recovery on return.
+- Done when: Verify all ranges before binding and compare color, depth, derivatives and
+  IDs at band boundaries and partial tiles. Publish peak live storage including masks,
+  8-byte visibility pixels, draw records and indirect arguments, bandwidth and total
+  GPU time. Exercise a resize back to a supported size and verify path recovery.
+- Related: std.prism.geometry.008, std.prism.geometry.078
+
+### std.prism.geometry.115 — Tune hybrid triangle rasterization at hardware spill boundaries
+
+- Tags: #optim #test #validate #memory #gpu #rendering #3d
+- Next: Sweep the mean bounding rectangle threshold around 32 pixel centers in
+  visibilityraster.swg. Mix thin, clipped and large triangles with tiny ones at equal
+  mean area. Vary depth complexity and compare hardware-only, hybrid and unavailable
+  64-bit atomics on identical cuts. Include masked UV1 and vertex colors.
+- Evidence: The hardware fallback reserves multiples of 64 triangles from 2^22 entries.
+  In isolation 12-triangle draws fit 65,536 slots in one phase and 32,768 in two.
+  At 192 triangles those limits become 21,845 and 10,922. Other reservations reduce room.
+- Done when: Test each limit and its neighbors. Report actual phases, unused tail,
+  fallback reasons, atomic contention, extra bytes and total GPU time. Match hardware
+  coverage at shared edges, near clipping and depth ties under the defined tie rule.
+- Related: std.prism.geometry.008, std.prism.geometry.082, std.prism.geometry.114
+
+### std.prism.geometry.116 — Select indexed and mesh shader paths separately per pass
+
+- Tags: #optim #validate #gpu #rendering #3d
+- Next: Force supported indexed and mesh variants independently for camera and shadows
+  on Bistro, dense scans and sparse cutouts. Hold the cut, material, prepass and sample
+  count fixed. Log the actual pipeline, meshlet fill, cone rejects, vertices decoded,
+  primitives emitted and task, mesh and fragment times where counters are available.
+- Evidence: High and UltraHigh can select mesh shaders for shadows while keeping the
+  camera indexed. The moving Bistro comparison in std.prism.geometry.001 favored indexed
+  G-buffer rendering. Retest on integrated and discrete architectures.
+- Done when: Document a per-pass default and capability fallback from matched frame
+  distributions. Confirm equal depth, winding, masked coverage and motion for mirrored
+  and double-sided meshes. Include pipeline warm-up and a device without mesh shaders.
+- Related: std.prism.geometry.026, std.prism.shaders.047, std.prism.shaders.048
+
+### std.prism.geometry.117 — Quantify which assets benefit from paged geometry cooking
+
+- Tags: #optim #test #memory #rendering #3d #streaming
+- Next: Record the first rejection reason in eagermeshcook.swg around 1,535, 1,536 and
+  1,537 triangles. Vary cache availability, material variants, coverage, morph targets
+  and skinning one at a time. Compare eager and explicitly paged loads separately.
+  For eligible assets vary cluster packing and group size at equal projected error.
+- Evidence: The eager cook has admission rules distinct from the ability of a renderer
+  to consume an existing page. A fallback can retain additional classic geometry.
+- Done when: Publish converted asset and visible triangle fractions, cook time, boundary
+  duplication, bytes per triangle, retained classic bytes, first drawable time and
+  traversal cost. Check shared borders and compare committed pool bytes after churn.
+  Identify which admission or packing changes pay for their extra storage.
+- Related: std.prism.geometry.028, std.prism.geometry.051,
+  std.prism.streaming.010
+
+### std.prism.geometry.118 — Compare HLOD simplification across whole city blocks
+
+- Tags: #optim #design #validate #rendering #3d #streaming
+- Next: Compare source-by-source reduction and material batching in hlodlevel.swg with
+  a joint approximation of one opaque block at equal triangle budgets. Include open
+  doors, nested interiors, disconnected roofs and an adjacent cell at another level.
+  Replay a street crossing, aerial descent and origin shift with delayed child pages.
+- Done when: Report retained hidden surfaces, draws, proxy bytes, bake and frame time,
+  bidirectional surface deviation and silhouette loss against original geometry.
+  Reject a proxy that seals a visible opening, exposes a seam or loses coverage while
+  mounting. Document when joint reduction is suitable and when to retain source groups.
+- Related: std.prism.geometry.003, std.prism.geometry.043,
+  std.prism.geometry.074, std.prism.geometry.084
+
+### std.prism.geometry.119 — Choose the impostor handoff by angular and silhouette error
+
+- Tags: #optim #validate #memory #gpu #rendering #3d #streaming
+- Next: Orbit a perforated tree and a solid landmark across azimuth wrap, ring boundaries
+  and poles under rotating light. Compare the last geometric level with the default
+  42 views at 128 pixels per side, fewer views and higher atlas resolution. Vary depth
+  and relighting independently, then evict the atlas during an approach.
+- The relit baker fits the captured depth locally at each vertex to keep a sloped silhouette
+  from pulling inward. In a 61-frame 0–45° backlit orbit, the mossy rock's mean mask IoU at
+  384 × 384 rose from 0.919 to 0.952 against the original mesh, with the worst pose improving
+  from 0.856 to 0.918. The nearer Emerald crown rose from 0.621 to 0.633 on average. At twice
+  the camera scale the crown gained mean overlap (0.646 to 0.660) and had a larger peak
+  frame-to-frame error (0.422 to 0.458). The two atlases and 32 triangles per view are the
+  same for each bake. The sloped cutout regression checks the baked vertex depths directly.
+  On a 768 × 432 Vulkan grid of 1,024 impostors, four alternating lavapipe runs (48 timed
+  frames per variant) measured a frame median of 64.17 to 68.11 ms with automatic mip
+  demand, and 645,888 to 2,199,552 resident image bytes. With a 256 KiB image budget,
+  both versions used 257,472 bytes and the frame medians were 68.61 and 64.98 ms.
+- Done when: Record angle-to-angle color and normal changes, parallax, depth, shadow
+  mismatch and silhouette error alongside resident bytes, alpha overdraw and GPU time.
+  Specify entry and exit distances per asset class at a declared output error and
+  verify continuous coverage with a missing atlas and a reversed transition.
+- Related: std.prism.geometry.003, std.prism.geometry.113
+
+### std.prism.geometry.120 — Scale traced geometry updates with changed placements
+
+- Tags: #optim #validate #memory #gpu #rendering #3d #streaming
+- Next: Instrument RayScene.preparePlacements and RayTracingScene with 0%, 1%, 10% and
+  100% moving slots. Separate transform edits from proxy arrivals, removals and changed
+  bottom levels. Compare full rebuild with incremental placement writes and supported
+  top-level updates, retaining rebuilds for incompatible changes.
+- Evidence: Traced proxies have their own position and triangle copies and acceleration
+  structures. A smaller raster cut alone does not bound this work.
+- Done when: Publish visited slots, copied bytes, build scratch, resident bytes, update
+  and traversal p99 and proxy publication lag. Compare hit identity with a full rebuild
+  and measure contact and reflection offsets against raster silhouettes through delayed
+  proxy replacement, deformation and mirrored placements. Include software traversal.
+- Related: std.prism.geometry.001, std.prism.geometry.105, std.prism.streaming.081

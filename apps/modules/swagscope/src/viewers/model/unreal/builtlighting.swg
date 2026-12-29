@@ -119,7 +119,7 @@ private impl BuiltLighting
         }
 
         let meshCount = try reader.count(MaximumBuildEntries)
-        for meshCount
+        for _ in meshCount
         {
             try checkCancellation()
             let id       = Guid128.fromBytes(try reader.read(16))
@@ -174,7 +174,7 @@ private impl BuiltLighting
 
         // Skip the legacy sparse light samples without allocating copies.
         let lightVolumeCount = try reader.count(MaximumBuildEntries)
-        for lightVolumeCount
+        for _ in lightVolumeCount
         {
             try reader.skip(16)
             if (try reader.number!{u32}()) and (try reader.number!{u32}())
@@ -188,7 +188,7 @@ private impl BuiltLighting
         }
 
         let volumetricCount = try reader.count(MaximumBuildEntries)
-        for volumetricCount
+        for _ in volumetricCount
         {
             try reader.skip(16)
             if try reader.number!{u32}()
@@ -204,7 +204,7 @@ private impl BuiltLighting
         }
 
         let lightCount = try reader.count(MaximumBuildEntries)
-        for lightCount
+        for _ in lightCount
         {
             let id      = Guid128.fromBytes(try reader.read(16))
             let channel = try reader.number!{u32}()
@@ -218,7 +218,7 @@ private impl BuiltLighting
         }
 
         let captureCount = try reader.count(MaximumBuildEntries)
-        for captureCount
+        for _ in captureCount
         {
             let id   = Guid128.fromBytes(try reader.read(16))
             let side = try reader.number!{u32}()
@@ -279,7 +279,7 @@ private impl BuiltLighting
 
     mtd attachToScene(scene: *Prism.Scene, map: *const Package, nodes: [..] const s32, uvSets: [..] const s32, package: *const Package, lights: *const HashTable!{Guid128, u32}) fail
     {
-        var shadowPlacements: Array!{{node: u32, id: Guid128}}
+        var shadowPlacements: Array!{struct {node: u32, id: Guid128}}
         for object, index in map.exports where not (object.flags & 0x30)
         {
             try checkCancellation()
@@ -536,7 +536,7 @@ private impl BuiltLighting
                 // Reflection capture positions are relative to the attachment hierarchy.
                 var center = component.translation
                 var parent = component.parent
-                for 128 where parent > 0
+                for _ in 128 where parent > 0
                 {
                     if cast(u64, parent) > map.exports.count
                     {
@@ -691,7 +691,7 @@ private func reorientCube(side: u32, pixels: [..] const u8)->Prism.ReflectionCub
             {
                 for x in edge
                 {
-                    var coord: {x: u64, y: u64}
+                    var coord: struct {x: u64, y: u64}
                     switch face
                     {
                     case 0:    coord = {x: y, y: x}

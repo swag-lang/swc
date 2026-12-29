@@ -289,7 +289,7 @@ using Core
     const Height = 244
     let tiled = drawing.rasterizeWithSampleTileSide(renderer, Width, Height, 1, 128, ref cpu)
     Swag.require(tiled.isValid())
-    for 3
+    for _ in 3
     {
         let whole = drawing.rasterize(Width, Height, 1)
         Swag.require(whole.isValid())
@@ -359,7 +359,7 @@ using Core
     func compound(source: *String, visible: bool)
     {
         source.append("<path fill-opacity='.37' fill-rule='evenodd' d='")
-        for 1024
+        for _ in 1024
         {
             source.append("M180 150h2v2h-2z ")
         }

@@ -17,16 +17,26 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Evidence: a display-referred SDR `.cube` look blends with the tone-mapped scene before grain
   and display dithering. A 3D texture supplies one trilinear sample at texel-centered coordinates
   in the existing output pass. A cube test covers edge colors, channel order and blend strength.
-- Next: compare local strengths on the noon and afternoon Sponza views with exposure compensation
-  fixed; tune the bilateral radius and luminance range to preserve highlight and shadow detail
-  without halos, then measure the pass on GPU.
+- Evidence: With local strength 0.25, the Gaussian range weights and fallback to the global meter
+  reduce the peak fringe on a matched two-stop edge from 1.74 to 0.23 display levels. The Vulkan
+  painted-edge test bounds the fringe on both sides while preserving the local exposure controls.
+  At 1080p on lavapipe, the local map median is 0.65 ms before and 0.63 ms after. The local map and
+  output pass together have pooled medians of 31.1 and 27.0 ms across 44 frames per version, with
+  variation between runs greater than the difference between medians.
+- Next: Compare local strengths on the noon and afternoon Sponza views with exposure compensation
+  fixed. Measure residual halos, contrast and GPU timing on a hardware device.
 - Next: Save linear scene color, exposed HDR and display output on an interior-to-court walk.
   Sweep local strength 0, 0.125 and 0.25 with bloom off and on. Compare PBR Neutral, ACES and
   AgX at fixed input before enabling metering. Record clipped fraction, chroma shift, halo
   width, adaptation time and p95.
+- Next: Include a face in shade, headlights and backlit foliage. Compare the 16-output-pixel grid
+  and four-cell radius with a multiscale bilateral reference. Measure peak halo and width on both
+  sides of each edge, EV drift on a fixed patch and time to recover after a cut. Exercise both
+  localContrast and localStrength.
 - Done when: the noon atrium keeps detail in the sky, the sunlit floor and the arcades in one
   frame without manual compensation, and the local operator does not halo along the arches.
-- Related: std.prism.gi.001, std.prism.gi.002
+- Related: std.prism.gi.001, std.prism.gi.002, std.prism.postprocess.031, std.prism.postprocess.032,
+  std.prism.postprocess.040
 
 ### std.prism.postprocess.002 — Upscale frames temporally
 
@@ -63,6 +73,11 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   `upscale-5` changes 1,604 of 4,096 pixels beyond tolerance, with a maximum channel delta of
   122. The first TAA capture still matches. Review the intended image changes before refreshing
   the references.
+- Validation: The pre-existing five Linux temporal references pass at 650b3dec3f with its
+  pinned 1200 compiler. On current Prism, turning off only the linear-light coverage blend
+  from std.prism.postprocess.042 in a scratch build restores all five images exactly.
+  The current CPU references keep the linear-light result: partial-coverage edges brighten
+  over the fixture's opaque black clear color, and every alpha value stays the same.
 - A lateral move leaves the sky stationary in screen space, even as the foreground
   uncovers it. The upscaler kept thin-feature locks on the empty background. The
   residuals also changed the exposure of the visible objects. Release that history
@@ -78,14 +93,25 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   distances per frame to stay above the terrain. The trail count falls from 3,032
   to zero and the error eight frames after stopping from 7.72 to 2.67 levels.
   Fine texture still loses contrast during a fast turn at half resolution.
+- Evidence: Reprojecting thin detail during a camera turn now fades recently missed locks and
+  keeps more contrast in the cubic history sample where the lock is valid. In a matched fence
+  pan, mean error against a 3x supersampled reference drops from 8.68 to 7.04 display levels at
+  half scale, and from 7.21 to 6.65 at 67 percent scale. The pan regression in upscaling.swg
+  compares five matching frames against the supersampled render.
+  At 1080p and 67 percent scale under lavapipe, the temporal pass during the pan changes from
+  132.9 to 134.1 ms median and from 164.0 to 168.1 ms at p95 across 36 samples per build.
 - Next: repeat the lighting-pass comparison along the Sponza camera path on a GPU, measure
   temporal quality there, and measure the cost of the still-texel depth test of the upscaler,
   which gathers the previous depth of every still texel and searches the neighborhood of those
   next to a nearer surface.
+- Next: Replay cpu.temporal.swg with matching compiler and backend at both revisions above and on
+  current master. Locate the first divergent input, motion, depth rejection or history weight before
+  accepting changed references. Preserve the thin-bar and sky translation controls.
 - Done when: Sponza rendered at 67 % of 1280x720 and upscaled stays within an agreed FLIP of the
   native frame, thin geometry does not shimmer under a moving camera, the moving occluder leaves
   no trail, the reviewed CPU references pass, and the lighting cost falls with render resolution.
-- Related: std.prism.gi.001, std.prism.026
+- Related: std.prism.gi.001, std.prism.026, std.prism.postprocess.022, std.prism.postprocess.025,
+  std.prism.postprocess.026, std.prism.postprocess.027
 
 ### std.prism.postprocess.003 — Render camera effects like a physical camera
 
@@ -121,16 +147,26 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   median output time goes from 4.21 to 5.15 ms in GLSL and from 5.25 to 5.45 ms in Swag.
 - Next: compare fine silhouettes and HDR highlights against a thin-lens reference, compare the
   shutter to integrated subframes at moving silhouettes, and measure both effects on hardware.
+- Next: Render shutter only, aperture only and both in renderer.drawview.swg order. Compare against
+  a joint time and aperture integral on a backlit moving fence. Measure silhouette leakage where the
+  second pass uses opaque depth after the first has spread color.
 - Done when: a moving camera and moving objects match an offline camera at matching focus,
   aperture and shutter settings, including at depth edges, and each optical effect can be
   toggled independently.
-- Related: std.prism.gi.001, std.prism.postprocess.001
+- Related: std.prism.gi.001, std.prism.postprocess.001, std.prism.postprocess.021,
+  std.prism.postprocess.037, std.prism.postprocess.038, std.prism.postprocess.039
 
 ### std.prism.postprocess.004 — Present to HDR displays through a wide-gamut color pipeline
 
 - Tags: #feature #conformance #gpu #rendering #image #3d
 - Evidence: frames are tone mapped to standard dynamic range sRGB; HDR displays and wide gamuts
   receive the same image.
+- Evidence: the output pass supplies linear light when the SDR attachment is sRGB, so the
+  attachment performs the transfer. Without the correction the neon fixture's clear color
+  (4, 7, 11) was stored as (34, 46, 59). At 1280 x 720 the corrected sRGB capture differs
+  from the RGBA8 control by at most one code per channel, with mean error 0.00033 codes.
+  Over four alternating lavapipe runs of 28 timed frames at 1280 x 720, the sRGB output
+  median went from 6.32 to 5.91 ms with bloom off and from 11.49 to 15.54 ms with bloom.
 - Next: present through an HDR10 (PQ, Rec. 2020) or scRGB swapchain where the display reports
   HDR, with a tone mapper that targets the display's peak luminance and an SDR path that stays as
   today; keep the working color space explicit (linear Rec. 709 today, Rec. 2020 as an option)
@@ -139,9 +175,13 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   Capture linear input and encoded output and measure display luminance, white point and gamut
   clipping on a supported screen. Check monitor switching and SDR fallback against a stored SDR
   control.
+- Next: Define diffuse white, peak and UI luminance in nits. Verify transfer and primaries through
+  surface negotiation, metadata, overlay composition, capture, hot-plug and recovery. Exercise
+  10-bit SDR separately from PQ and test for double encoding.
 - Done when: a scene presented on an HDR display shows highlights above SDR white without
   shifting mid-tones, and the SDR output is unchanged.
-- Related: std.prism.postprocess.001, std.screen.005
+- Related: std.prism.postprocess.001, std.screen.005, std.prism.postprocess.040,
+  std.prism.postprocess.041, std.prism.postprocess.042, std.prism.postprocess.043
 
 ### std.prism.postprocess.005 — Pick a render scale for a weak GPU
 
@@ -182,70 +222,14 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Next: let the host give its own `targetMs`. A viewer such as Swag Scope may aim at 33 ms where a
   game aims at 16.6. Classify the device (integrated, shared memory, `deviceLocal` heap size) only
   to start a weak one at its `minScale`, so the first frames do not wait for the controller.
+- Next: Replay the same path at fixed output size with expensive output effects toggled
+  independently. Fit the scale response before choosing a device-specific starting scale. Include a
+  target that cannot be met at the minimum scale.
 - Done when: the Bistro exterior at High on the Arc renders below its window size by default and
   holds a stated frame budget, a discrete GPU keeps its native resolution, and a step of the scale
   leaves no visible burst of noise.
-- Related: std.prism.postprocess.002, std.prism.082
-
-### std.prism.postprocess.007 — Refresh fog extinction where a local volume changes
-
-- Tags: #bug #gpu #rendering #3d
-- Next: Move, resize and remove an absorbing volume with a fixed camera and persistent weak
-  atmosphere. Compare both footprints to a fresh render. Invalidate changed cells in
-  foglight.swg independently of the light history and keep the particle rejection mask.
-- Evidence: With fully accepted history the old share decays as (1 − blend)^n. High at 0.08
-  takes 36 frames to fall below 5%, UltraHigh at 0.04 takes 74. These bounds describe the filter
-  with unit history weight.
-- Done when: At 30, 60 and 120 Hz the edited region reaches the fresh transmission within 0.01
-  in two frames. Check unchanged-region variance against a stationary control with a proposed 5%
-  allowance. Repeat with overlapping volumes.
-- Related: std.prism.postprocess.014, std.prism.validation.027
-
-### std.prism.postprocess.009 — Apply fog's horizon to surface rays and the sky
-
-- Tags: #bug #gpu #rendering #3d
-- Next: Use uniform absorption 0.1 per unit, no noise, near 0.1, maxDistance 5 and horizon 10.
-  Compare sky, opaque and blended cards at 10 and 40. Share a world-ray endpoint for
-  fogcompose.swg and blended.swg, including authored in-scattering in fogtail.swg.
-- Evidence: With integration starting at 0.1, the axial sky gives exp(−0.99) ≈ 0.372 while the
-  surface at 40 gives exp(−3.99) ≈ 0.0185. Both surface paths already extend past the grid.
-- Done when: Along a common ray, all three stop accumulating at the same endpoint within 0.01
-  absolute transmission. Check corners, orthographic views, surfaces inside the grid and horizon
-  zero. Define behavior for a horizon shorter than the grid.
-- Related: std.prism.postprocess.013, std.prism.validation.027
-
-### std.prism.postprocess.011 — Keep optional post-processing stages off the frame's critical path
-
-- Tags: #bug #optim #robustness #gpu #startup #3d
-- Evidence: the first bloom or auto-exposure frame creates
-  every post-processing pipeline synchronously, including
-  metering and local exposure when those settings are off.
-  In a native Release test using a recording device, turning
-  on bloom with auto exposure off attempted to create
-  `exposure.local.comp`; refusing only that pipeline aborted
-  the frame. Vulkan creation can wait for an in-flight build
-  or compile a missed pipeline on the caller.
-- Next: block just local exposure with bloom requested and
-  test the inverse with metering enabled and bloom off.
-  Adopt only the requested stages when ready and keep the
-  previous output path available during preparation.
-- Done when: an unused or pending stage cannot delay or
-  abort presentation and each optional effect becomes
-  available once the stages it uses are ready.
-
-### std.prism.postprocess.013 — Keep near-camera fog independent of the distant grid limit
-
-- Tags: #bug #gpu #rendering #3d
-- Next: Vary maxDistance from 120 to 500 and 1,000 with a fixed near plane of 0.1 and cards at
-  1, 5 and 10. Define the integration origin for each projection. Compare an explicit first
-  segment with redistributed logarithmic slices, including local density around the camera.
-- Evidence: FogSlices.of in fog.swg starts at max(near, far × 0.01). Integration skips the
-  preceding segment. At range 120 and extinction 0.05 the axial transmission at 1.2 is 1 instead
-  of about 0.942 from the eye.
-- Done when: Uniform absorption agrees with Beer–Lambert within 0.01 for fixed visible distances
-  throughout the sweep. Check the first slice on either side, off-axis rays, glass, opaque and
-  blended surfaces and an eye inside a smoke volume.
-- Related: std.prism.postprocess.009, std.prism.validation.027
+- Related: std.prism.postprocess.002, std.prism.082, std.prism.postprocess.021,
+  std.prism.postprocess.030
 
 ### std.prism.postprocess.014 — Respond to fast light and wind changes without persistent fog trails
 
@@ -255,20 +239,40 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   filter weights, local rejection and motion compensation for advected noise.
 - Evidence: foglight.swg reprojects the world position while the two noise octaves drift at
   different speeds. The blend floor uses a per-frame weight.
+- Progress: An edit to the direct lights temporarily speeds up the scattering history where
+  the incoming illumination changes enough to be visible. The extinction keeps its existing
+  temporal weight. The faster response follows elapsed time and lasts briefly after motion stops.
+- Evidence: In a 45-frame spotlight sweep at 640 × 360 and 60 Hz, mean linear luminance error in
+  the beam region fell from 0.80 to 0.29 points against the current-only fog. In the crop at 300 ms,
+  excess luminance fell from 0.88 to 0.22 points. A separate stationary replay matches pixel for
+  pixel. During the sweep the fixed blue beam varies more, with average interframe luminance
+  difference rising from 0.025 to 0.107 points in that region.
+  After a lamp is extinguished, the Vulkan test retains 9.1 to 9.2% of its initial glow after
+  67 ms at each of 30, 60 and 120 Hz. The disjoint lamp differs from its stationary control
+  by at most 0.063 points of linear luminance.
+  In four alternating lavapipe runs per scene at 960 × 540, median injection time was 47.88 to
+  48.02 ms during the sweep and 39.38 to 38.22 ms at rest. Whole-frame medians were 108.12 to
+  109.15 ms and 103.44 to 102.70 ms. These differences are within the spread between runs.
 - Done when: Publish decay in milliseconds, residual radiance and stationary variance at 30, 60
   and 120 Hz. Equal elapsed times give comparable decay. A cut rejects stale light and a
   lighting-only change preserves stable extinction.
-- Related: std.prism.postprocess.007, std.prism.validation.027
+- Related: std.prism.validation.027
 
 ### std.prism.postprocess.015 — Bound per-view fog memory before allocating the grid
 
 - Tags: #optim #memory #gpu #rendering #3d
-- Next: Account for both history images, integrated volume, column textures and optional R32F
-  density in volumetricfog.swg. Compare a 12-pixel tile with 96 slices against 8 with 128 at 4K.
-  Fit grid dimensions to a byte budget with hysteresis and safe history transitions.
-- Evidence: Three RGBA16F volumes cost 24 bytes per cell. At internal 3840 × 2160 this gives
-  47.46 MiB High and 379.69 MiB UltraHigh before a possible 63.28 MiB density grid. Depth
-  rejection leaves dimensions unchanged.
+- Progress: `VolumetricFogSettings.gridMemoryBudget` defaults to 256 MiB per view. Planning
+  includes the two history images, the integrated volume, column depth and dilation, and an
+  allowance for R32F extinction. It coarsens the tile while retaining the depth slice count.
+  A constrained grid leaves ten percent headroom before restoring finer tiles, and the
+  virtual shadow plan uses the effective tile. A two-view Vulkan test checks independent
+  budgets and history invalidation on a grid change.
+- Evidence: At an internal 3840 × 2160, UltraHigh keeps 128 slices and moves from 8 to 11 pixels
+  per tile. The three RGBA16F volumes fall from 379.69 to 202.00 MiB. The total logical cost
+  including optional textures is 236.19 MiB, or 472.37 MiB for two such views. High stays at
+  16 pixels per tile and 64 slices.
+- Next: Measure peak resident bytes during allocation pressure and dynamic resolution,
+  including retired resources. Compare thin shafts and silhouette stability on physical GPUs.
 - Done when: Report logical and peak resident bytes with one and two views, dynamic resolution
   and virtual shadows. Test allocation pressure and empty scenes. Target at least 30% less
   UltraHigh memory while preserving thin shafts and silhouette stability under the image checks.
@@ -277,26 +281,24 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.016 — Select local fog volumes without sorting every candidate
 
 - Tags: #optim #gpu #rendering #3d
-- Next: Instrument uploadFogVolumes with 32, 256 and 4,096 sparse and overlapping shapes.
-  Compare a spatial query and bounded selection against the distance sort. Define stable tie
-  breaking, hysteresis and overflow handling when more than 32 volumes contribute.
-- Evidence: The CPU scans records, sorts qualifying bounds by distance and retains at most
-  MaxFogVolumes. Volumetric particles have a separate limit of 16.
-- Done when: Record visited records, selected and omitted shapes, CPU p95 and transmission error
-  versus an all-shapes control. Crossing the selection boundary avoids abrupt density jumps.
-  Moving and deleting handles leaves no stale contribution.
-- Related: std.prism.postprocess.007, std.prism.postprocess.017, std.prism.validation.025
+- Progress: The CPU retains at most MaxFogVolumes candidates in a heap and computes the
+  distance only for qualifying volumes. The 4,096-volume fixture matches a sorted reference
+  before and after a move and removal, including world-slot ties.
+- Next: Measure CPU p95 for sparse and overlapping fog, then compare boundary hysteresis and
+  transmission against an all-shapes control.
+- Related: std.prism.postprocess.017, std.prism.validation.025
 
 ### std.prism.postprocess.017 — Restrict local density evaluations to intersecting froxel blocks
 
 - Tags: #optim #gpu #rendering #3d
-- Next: Use the particle 8³ block masks as a starting point for conservative box and sphere
-  lists. Count shape tests per active cell. Compare list construction plus injection with a
-  direct loop for sparse and fully overlapping shapes. Include page marking and a bounded
-  overflow path.
-- Evidence: volumeExtinction in foglight.swg tests every retained shape. One evaluation in all
-  16,588,800 UltraHigh 4K cells with 32 shapes implies 530,841,600 tests before visibility
-  reductions.
+- Progress: Injection and virtual shadow page marking share one mask per 8³ block for the
+  retained local shapes. The masks use at most 127.5 KiB for the original 4K UltraHigh grid.
+  Lists below four shapes and coverage above half of the grid use the direct loop. Release
+  coverage checks projected sheared bounds across the near plane and beyond the camera's far plane.
+- Next: Compare list construction plus injection with the direct loop across occupancy levels
+  on a physical GPU. Count shape tests per active cell and compare virtual shadow marks with
+  exhaustive extinction. At 4K UltraHigh the original grid has 16,588,800 cells, or 530,841,600
+  potential shape tests per full evaluation with 32 volumes before visibility reductions.
 - Done when: Randomized transforms and boundary cells match exhaustive extinction and shadow
   marks. Publish crossover by occupancy and keep the cheaper path for small lists. Account for
   list memory and particle emission separately.
@@ -330,11 +332,12 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Next: With High and UltraHigh compare 8, 9, 16 and 17 overlapping local lights, including a
   dominant spot moved from first to last in the input list. Match surface and shaft
   contributions to an exhaustive reference over a lake and through foliage. Record omitted
-  energy and flicker during admission changes.
+  energy and flicker during admission changes. Lights with positive incident energy still
+  receive the cell's budget in cluster order.
 - Done when: Compare direct and diffuse energy against reference rays for pure absorption and
   varying albedo and anisotropy. A zero-density layer preserves the receiver. Avoid adding the
   same bounce through probes and ambient fog. Measure extra samples and cost.
-- Related: std.prism.gi.116, std.prism.atmosphere.011, std.prism.validation.027
+- Related: std.prism.atmosphere.011, std.prism.validation.027
 
 ### std.prism.postprocess.020 — Compose air, local fog and transparent paths once per segment
 
@@ -350,5 +353,472 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   independent path-length controls. No duplicate attenuation or unattenuated reflection occurs.
   Bound the transition error as shadows and noise end at the grid edge and verify air-only and
   fog-only modes.
-- Related: std.prism.atmosphere.005, std.prism.postprocess.009, std.prism.materials.019,
+- Related: std.prism.atmosphere.005, std.prism.materials.019,
   std.prism.validation.024, std.prism.validation.027
+
+### std.prism.postprocess.021 — Measure the post-processing critical path per view
+
+- Tags: #optim #test #validate #gpu #rendering #3d
+- Next: Trace the passes from reconstruction through screen overlays in renderer.drawview.swg.
+  Record CPU recording, GPU timestamps, barriers, overlap, presentation and readback separately. Fix
+  Sponza output at 720p, 1080p, 1440p and 4K. Sweep 100, 77, 67 and 50 percent internal scale before
+  dynamic resolution.
+- Evidence: In the [Arc CSV](../bench/render-benchmark/reports/intel-arc-pixel-cost.csv) the seven
+  finishing pass medians sum to 1.54–1.78 ms native and 1.64–1.77 ms at 67 percent in the paired
+  scale cases. Sums omit overlap and frame correlation.
+- Done when: Publish five alternating warmed runs of at least 1,000 frames per variant on integrated
+  and discrete GPUs. Report p50, p95 and p99 for each pass and the actual frame span, cold first use
+  and one versus two views. Separate an effects-off control, each effect alone and the complete
+  stack.
+- Related: std.prism.026
+
+### std.prism.postprocess.022 — Compare temporal output against aligned sequence references
+
+- Tags: #test #validate #gpu #image #rendering #3d
+- Next: Replay a deterministic pan, rotation, stop, disocclusion, cut and scale change. Save
+  pre-resolve HDR, reconstructed color, jitter, velocity, depth, reactive mask, lock weights, EV and
+  encoded output. Match the shutter, exposure and sample positions of a supersampled reference.
+- Evidence: Fixed still images can hide lost contrast during a turn and trails after stopping.
+- Done when: Fix tolerances by scene before comparing native TAA, spatial and temporal
+  reconstruction. Report SDR FLIP and SSIM, motion-compensated residual on persistent surfaces,
+  trail lifetime on revealed pixels and slanted-edge contrast. Locate failures by frame and pass.
+- Related: std.prism.postprocess.021, std.prism.validation.035
+
+### std.prism.postprocess.023 — Bound committed post-processing memory across views and resizes
+
+- Tags: #optim #memory #gpu #robustness #rendering #3d
+- Next: Trace graph resource lifetimes, aliasing, allocation peaks and retained history banks. Open
+  two 4K views, hide one, resize repeatedly through odd sizes and 8K, then release both. Run with
+  bloom, shutter and defocus separately and together under a constrained heap.
+- Progress: A resized view retains replaced history images through the latest accepted work on
+  each queue. The graph polls those tickets before allocating replacements and after submission.
+  It can release a completed size on the resize frame and keeps images across arbitrarily long
+  in-flight gaps without waiting for later frames.
+- Validation: With two 4K RGBA16F history pairs on Lavapipe, resizing one to 2049×1153 drops
+  live allocation from 257.19 to 166.89 MiB after the resize completes. The previous behavior
+  used 293.45 MiB at that point, retaining both replaced 4K images. Recording tests hold two
+  queues across four further frames and release only after both old tickets complete.
+- Progress: Vulkan collects completed native allocations before the graph creates the smaller
+  history. Under a 160 MiB heap budget the old behavior refused the first replacement image
+  with 146.56 MiB allocated. The completed 4K case now resizes to 2049×1153 with 56.27 MiB
+  allocated, and three repeated round trips leave both the allocation peak and denial count unchanged.
+- Evidence: At 3840×2160 one RGBA16F surface is 63.28 MiB. Logical DoF resources total 159.44 MiB
+  and shutter resources 63.53 MiB before lifetime reuse. These sizes do not establish peak
+  residency.
+- Done when: Document per-device and per-view budgets and fallback order. Show peak and retained
+  bytes including in-flight frames. Repeated cycles plateau, retired views release their resources
+  and allocation failure leaves a usable view.
+- Related: std.prism.postprocess.021, std.prism.postprocess.015
+
+### std.prism.postprocess.024 — Reduce the storage cost of temporal reconstruction histories
+
+- Tags: #optim #memory #gpu #validate #rendering #3d
+- Progress: Each metadata bank stores weight, lock lifetime and reactivity in RGBA8 and the
+  lifetime-weighted linear luminance in R16F. Two UNORM channels preserve 16-bit weight precision
+  across the bilinear filter. The shader skips the luminance read if the sampled lifetime is zero.
+  At 4K the two metadata banks shrink from 126.56 to 94.92 MiB of texels. Including color, the
+  histories shrink from 253.13 to 221.48 MiB at 4K and from 1,012.50 to 885.94 MiB at 8K.
+- Validation: A reproducible 36-image SDR/HDR sequence combines camera turns, a moving alpha
+  panel, thin features and exposure changes. Against matched 3x supersampled frames, mean RGB
+  error on a 255-level scale rises from 6.4374 to 6.4396 in SDR and from 14.2832 to 14.2874 in HDR.
+  99% of channel samples differ from the original history by at most one level in both sequences.
+  The single-RGBA8 trial lost more thin-feature contrast. On Lavapipe at 1080p, four alternating
+  runs of 40 frames put the median temporal pass at 144.02 to 126.62 ms and p95 at 203.73 to
+  185.48 ms. These timings describe the software driver. The texel sizes exclude allocator slack.
+- Next: Measure committed bytes, read bandwidth and the timing crossover on physical GPUs and
+  wider scene sequences including foliage.
+- Done when: Publish savings and the measured crossover per device. Preserve lock expiry, rejection
+  and thin-line contrast within sequence tolerances. Verify history reset on format change, camera
+  cut, resize and missed view.
+- Related: std.prism.postprocess.022, std.prism.postprocess.023
+
+### std.prism.postprocess.025 — Preserve subpixel detail at extreme render ratios
+
+- Tags: #optim #investigate #gpu #image #rendering #3d
+- Next: Plot phase coverage of temporal.swg on wires, text, fences and a rotating leafy canopy at
+  1920×1080, 1280×720 and 960×540 into 4K. Compare the current centered Halton sequence, alternative
+  phase limits and a quality floor at equal GPU budgets.
+- Evidence: The requested cycle is eight times the pixel ratio rounded up. At 960×540 into 4K the
+  64-phase cap halves the nominal 128 phases to four internal samples per output pixel on average
+  per cycle.
+- Evidence: native TAA now uses the upscaler's depth and motion test on contrasted receivers
+  uncovered by moving foreground geometry. The moving-bar Vulkan fixture keeps its original
+  per-phase limit and measures mean contrast 0.3770 in fast motion against 0.3789 at rest.
+  In a matched 24-frame grille move at 1.5 pixels a frame and 960 x 540, the lowest contrast
+  ratio against the 3x supersampled frames rises from 65.3% to 84.7%. Mean linear luminance
+  error falls from 17.44 to 7.19 points, with signed mean error changing from +4.37 to -7.12
+  points. The stationary grille and matched camera pan compare pixel for pixel.
+  In four alternating lavapipe runs of 36 timed frames per case, the TAA median goes from
+  32.67 to 36.62 ms while the grille moves and from 24.59 to 26.20 ms at rest. The whole-frame
+  medians are 77.95 to 88.99 ms and 74.12 to 73.91 ms, respectively.
+- Done when: Record coverage holes, frames to converge, shimmer, edge contrast and GPU time at rest
+  and during fast turns. Choose phase and minimum-size rules that also bound latency after a scale
+  step.
+- Related: std.prism.postprocess.022, std.prism.postprocess.030
+
+### std.prism.postprocess.026 — Reject stale translucent and emissive history without erasing fine detail
+
+- Tags: #investigate #validate #gpu #image #rendering #3d
+- Next: Compare the reactive mask in taa.swg and upscale.swg with separate composition confidence
+  and translucent motion on moving glass, particles, animated displays, water and specular flashes.
+  Move the opaque background independently and include moving layers whose masks have similar
+  strength before and after the move.
+- Evidence: A relative fall in a weak mask now discounts stale history only where neighboring
+  history samples also covered the pixel. On a backlit grille with an 18%-opaque moving pane,
+  the mean linear luminance loss in its wake on the first frame falls from 4.61 to 1.78 percentage
+  points with 75% internal resolution and from 2.63 to 1.38 points in native TAA. On the sixth
+  upscaled frame it falls from 3.59 to 1.19 points. Across seven stationary reference frames, the
+  maximum difference is one sRGB code value.
+- Cost: The departure test samples the existing mask history. At 720p on lavapipe, the median
+  anti-aliasing pass takes 63.3 to 56.7 ms at native resolution and the temporal upscale pass takes
+  60.6 to 59.5 ms at 75% internal resolution, across 18 timed frames per version. The median full
+  frame at 75% varies from 105.7 to 109.0 ms.
+- Evidence: when the last transparent draw leaves a native TAA view, the previous mask
+  identifies pixels that need a fresh jitter-corrected sample. With linear-light presentation,
+  the departing box fixture's linear red was 0.60446 against a fresh reference of 0.62957.
+  It now matches 0.62957 at the same tolerance. A separate 960 x 540 grille replay shows
+  a first-frame luminance deficit of 1.025 to 0.016 percentage points and an eight-frame
+  RMS error of 4.71 to 4.15 points. The stationary frames match their baseline pixel for pixel.
+  In four alternating 28-frame lavapipe runs, the native TAA median was 39.15 to 42.78 ms,
+  with the two updated run medians at 39.40 and 47.35 ms.
+- Done when: Bound residual after disappearance and contrast loss while present for both paths. Test
+  skipped views, camera cuts and animated materials with a stationary mesh. Report the cost and
+  storage of additional inputs.
+- Related: std.prism.postprocess.022, std.prism.validation.035
+
+### std.prism.postprocess.027 — Separate lighting trails from final reconstruction trails
+
+- Tags: #test #investigate #gpu #rendering #3d
+- Next: Replay a moving light and occluder across contact shadows, foliage, glossy water and two fog
+  volumes. Disable one history at a time for AO, diffuse, reflections, fog and final reconstruction.
+  Compare the first affected pixel before and after each resolve.
+- Evidence: The final resolve can accumulate a signal that has already been temporally filtered
+  upstream.
+- Done when: Attribute each residual to a pass and give its decay at 30, 60 and 120 Hz. Check fog
+  entering glass, reflected sky and silhouette edges against a fresh frame. Keep an all-history-off
+  control and record the cost of each ablation.
+- Related: std.prism.postprocess.014, std.prism.postprocess.020, std.prism.postprocess.022,
+  std.prism.gi.008, std.prism.validation.027
+
+### std.prism.postprocess.028 — Select a spatial reconstruction fallback at equal cost
+
+- Tags: #optim #validate #gpu #image #rendering #3d
+- Next: Compare the bounded sixteen-texel Lanczos-2 spatial path with bilinear and edge-adaptive
+  reconstruction on diagonal fences, UI rendered into the scene, HDR edges and alpha cutouts.
+  Include native TAA followed by spatial upscale and history-free first frames.
+- Done when: Publish time, ringing, edge spread, coverage and texture contrast for even and odd
+  targets. Choose a fallback per device capability and verify a clean transition when temporal
+  history becomes available.
+- Related: std.prism.postprocess.022, std.prism.postprocess.025
+
+### std.prism.postprocess.029 — Reduce sharpening traffic without sharpening away camera blur
+
+- Tags: #optim #validate #gpu #image #rendering #3d
+- Next: Measure the five-tap RCAS pass in sharpen.swg with sharpness zero and 0.25, including the
+  output-overlay copy. Compare fusion where bloom and metering inputs permit it. Test confidence-,
+  shutter- and focus-dependent strength after reconstruction.
+- Evidence: Five RGBA16F reads and one write imply 23.89 GB/s of logical accesses at 4K60 before
+  caching. Sharpening follows motion blur and defocus. The filter compares neighbors at the
+  center's coverage, which keeps a uniformly colored translucent edge free of false fringes
+  while preserving alpha.
+- Done when: Report actual traffic and frame span on two GPU classes. Keep flat HDR fields and alpha
+  exact. Bound ringing, shadow noise and change in bokeh radius. Preserve overlay order and the
+  signal consumed by the histogram and bloom.
+- Related: std.prism.postprocess.021, std.prism.postprocess.022, std.prism.postprocess.037,
+  std.prism.postprocess.038
+
+### std.prism.postprocess.030 — Account for output-size work in dynamic resolution
+
+- Tags: #optim #test #gpu #rendering #3d
+- Next: Replay synthetic timings in dynamicresolution.swg and measured scale sweeps. Fit fixed plus
+  pixel-dependent cost and compare with the current square-root rule. Test delayed GPU results,
+  rapid motion, stalls, window resize and the 0.05 scale steps.
+- Evidence: For a modeled 24 ms frame including 12 ms fixed, the continuous square-root prediction
+  of 0.832 yields 20.3 ms instead of 16.6. The idealized fixed-cost model needs 0.619 before
+  snapping.
+- Done when: Compare missed deadlines, oscillations, recovery time and detail at 16.6 and 33.3 ms.
+  When fixed work alone exceeds target, expose the condition and evaluate a bounded optional-effect
+  fallback. Preserve manual scale and fixed reference behavior.
+- Related: std.prism.postprocess.021, std.prism.postprocess.025
+
+### std.prism.postprocess.031 — Reduce exposure jumps at histogram bin boundaries
+
+- Tags: #investigate #test #gpu #image #rendering #3d
+- Progress: Preserve the weighted mean log luminance inside each of the 64 bins.
+  Each workgroup packs the count and offset into one shared atomic per texel and reduces
+  them separately into eight global stripes totaling 4 KiB. Percentiles and adaptation keep their existing controls.
+- Evidence: The Vulkan flat-field regression crosses the boundary between luminances 1.190 and
+  1.195. The old output jumps by over one display code. The revised meter tracks the continuous
+  exposure within 0.006 EV and adjacent output samples stay within one display code.
+- Cost: On lavapipe at 1080p, the exposure pass goes from 3.94 to 4.32 ms median and
+  11.30 to 12.53 ms at p95 across 80 timed frames per version on the test scene.
+- Next: Measure the remaining percentile error in high-contrast architecture and compare
+  the histogram cost on integrated and discrete GPUs.
+- Related: std.prism.postprocess.001, std.prism.postprocess.021
+
+### std.prism.postprocess.032 — Keep adaptation predictable across cuts, views and manual exposure
+
+- Tags: #test #design #gpu #image #rendering #3d
+- Next: Step between daylight, a dark tunnel and black at 30, 60 and 120 Hz with dropped frames.
+  Alternate two views, pause one and toggle manual metering, exposure compensation and grading.
+  Compare wall-clock and fixed-frame paths in exposureConstants.
+- Evidence: At speed 2 the reference takes 1.151 and 1.498 seconds respectively. Manual exposure
+  preserves global color and shadow grading and the film curve at the same exposure value. Local
+  exposure is driven by metering.
+- Done when: Verify independent EV states, percentile limits, black-frame hold and first-frame
+  initialization. Define reset versus adaptation on cuts. Check time to 90 and 95 percent against
+  the exponential reference, including speed zero.
+- Related: std.prism.postprocess.001, std.prism.postprocess.031, std.prism.088
+
+### std.prism.postprocess.033 — Avoid excess source filtering on odd-sized windows
+
+- Tags: #optim #validate #gpu #rendering #3d
+- Next: Measure the fixed-tap shader on hardware and check texture activity during live resizes.
+  Compare shared-footprint reduction again if it can save GPU time across several odd parities.
+- Progress: An odd source uses a fragment variant with fixed loop bounds for its parity. The
+  general filter remains active on even extents, one-pixel axes and while the odd pipeline cooks.
+- Validation: In 33 alternating warmed Lavapipe pairs at 3840×2160, 3841×2160, 3840×2161 and
+  3841×2161, isolated source medians in milliseconds were 51.51 → 48.05, 82.01 → 67.76,
+  85.17 → 69.33 and 105.18 → 84.86. For the last size, p95 fell from 133.56 to 99.16 ms.
+  Output texels were bit-identical at all four sizes and four smaller extents using dark fields,
+  repeated highlights and HDR corner impulses. A gated cook also preserved the exact filter
+  output through both odd axes and one-pixel inputs, without a blocking pipeline compile.
+  A tiled compute prototype improved only the both-odd case in the same software driver.
+- Evidence: The current full-size cases use 13, 18, 18 and 25 bilinear samples per reduced texel
+  respectively. Logical samples rise from 26.96 to 51.84 million across these sizes.
+- Done when: Publish GPU time, instructions and texture activity for all four parities. Match border
+  impulses, constant HDR energy, histogram weights and subpixel highlight motion against a CPU
+  filter before adopting the faster path.
+- Related: std.prism.postprocess.021, std.prism.shaders.002
+
+### std.prism.postprocess.034 — Reduce the cost of metering when bloom is disabled
+
+- Tags: #optim #gpu #image #rendering #3d
+- Progress: With bloom and local correction off, the histogram meters even-sized frames
+  directly. Each 16 × 16 group shares its filter samples and preserves the half-float input
+  to the histogram. Odd frames, bloom and local correction still use the raster source. A
+  pending pipeline also keeps that source until the direct pipeline can be adopted.
+- Validation: In alternating warmed Lavapipe runs, median and p95 for the source plus
+  exposure passes dropped from 20.32/36.86 to 15.96/32.77 ms at 1920 × 1080 and from
+  67.36/106.12 to 49.89/89.02 ms at 3840 × 2160 (80 samples per path and size).
+  The source removed 4,147,200 and 16,588,800 bytes of transient resources respectively.
+  Peak live bytes fell by the same amount at 1080p and held at 110,592,000 at 4K.
+  The synthetic frame shifted by less than 0.000005 EV. The Vulkan test gates compilation
+  and moves an HDR impulse across tile and frame boundaries. Both paths stay within
+  0.0005 EV and one 8-bit channel code at each step. The 4K whole-frame p95 varied between
+  runs on the software driver.
+- Next: Repeat on hardware. Include the local grid and final lookup at strengths 0.125 and
+  0.25, and compare percentile distribution and halos as highlights move.
+- Done when: Report total GPU cost and peak bytes with and without bloom. Verify the percentile
+  distribution, EV trajectory and halo tolerances against the existing filter. Keep a single source
+  when both consumers benefit.
+- Related: std.prism.postprocess.001, std.prism.postprocess.021, std.prism.postprocess.031,
+  std.prism.postprocess.033
+
+### std.prism.postprocess.035 — Fit bloom dispatches and storage to device limits
+
+- Tags: #optim #robustness #memory #gpu #rendering #3d
+- Next: Check the six-level chain against maxStorageBufferRange, descriptor limits and allocation
+  budget before creation. Exercise a 128 MiB limit, odd 8K targets and level counts down to one.
+  Compare split ranges, texture mips and grouped downsampling once raw levels repeat.
+- Progress: The planner checks the largest workgroup grid and the storage range before declaring
+  bloom. When the combined range is too large, the final upsample writes a separate buffer while
+  the smaller levels keep their existing layout. If the half-size output itself exceeds the
+  range or grid, the quarter-size level is the output. The planner retains as many smaller
+  levels as fit, and metering continues if even the quarter-size level cannot run.
+- Validation: At 7681×4321, Lavapipe accepts 42.18 MiB and 126.56 MiB bindings under a 128 MiB
+  limit. The total bloom storage remains 168.74 MiB with one extra buffer descriptor. A uniform
+  HDR input matches the expected sum within 0.0002 at both corners. At 131×131, the original
+  89,360-byte binding fails under a 67,600-byte limit. The separate output and the unbounded
+  chain produce identical bloom floats and displayed pixels. The 48-byte shader push layout
+  is unchanged. At 7681×4321 under a 64 MiB limit, the quarter-size plan uses 42.15 MiB in total
+  and retains five downsampled levels. Both corners match the expected HDR sum within 0.0002.
+  At 131×131, the quarter-size chain and a single downsample under an exact 16 KiB limit match
+  the half-size result for a uniform field. The multi-level fallback also brightens a small
+  highlight, and metering alone produces identical pixels when the limit is one byte lower.
+- Evidence: At 7680×4320 six levels need about 168.71 MiB in the vec4 buffer. Five down and five up
+  dispatches introduce nine internal barriers before the output transition.
+- Done when: No oversized binding or invalid dispatch reaches the driver. Document fallback and peak
+  memory. Measure barrier and dispatch cost, and check summed HDR precision and level energy under
+  each representation.
+- Related: std.prism.postprocess.023, std.prism.postprocess.033, std.prism.shaders.002
+
+### std.prism.postprocess.036 — Keep bloom spread stable across resolution and motion
+
+- Tags: #validate #design #gpu #image #rendering #3d
+- Evidence: Between 1080p and 2160p, the pyramid shifts weight from its finest level to one
+  coarser level in proportion to the change in log2 height. The 1080p sign render is identical.
+  In Vulkan captures of a fixed HDR impulse at intensity 0.025, the 60–110 equivalent 1080p pixel
+  ring held 28 percent of the 1080p halo energy at 2160p before the change, and 100 percent after.
+  At 1440p it improves from 66 to 86 percent. A painted-impulse test checks energy and angular
+  spread at all three heights.
+  The added 30 by 16 level costs 7.5 KiB at 3840 by 2160. The regular shader handles the unweighted
+  steps. In an alternating lavapipe run, the bloom pass median went from 21.1 to 19.8 ms at 1080p
+  and from 98.5 to 79.5 ms at 2160p, with substantial run-to-run variation (12 frames per build
+  at each height).
+- Next: Measure peak flicker and dark-field lift on moving emitters crossing the image edge.
+  Compare different fields of view and reproduce the timing on hardware.
+- Done when: Moving emitters retain a stable angular halo through resizes and camera motion, and
+  measurements bound energy near the edges at every preset.
+- Related: std.prism.postprocess.022, std.prism.postprocess.035
+
+### std.prism.postprocess.037 — Preserve shutter travel and opposing motion at high resolution
+
+- Tags: #feature #validate #gpu #image #rendering #3d
+- Next: Render two opposing bars, a wheel, particles and a transparent pane with independent
+  background motion. Integrate reference subframes at 0, 90, 180 and 360 degrees. Compare multiple
+  guide directions and denser sampling on long paths. Measure the 8K case on hardware.
+- Evidence: The shutter radius budget grows with the long edge from 20 to 48 pixels through 4K.
+  At 4K, a 180-degree shutter during a lateral camera move of five percent of the frame width
+  measures a 48.4-pixel half-span against 48.0 pixels from 48 integrated Prism subframes. The
+  wider search reaches stationary receivers three tiles away. The 3–24 taps per pixel leave
+  visible steps on long paths, and the half-span is capped at 48 pixels beyond 4K. Translucent
+  pixels share the velocity behind them.
+- Evidence: On lavapipe, the combined bounds and reconstruction median changes by +6.4% at 4K
+  and −7.6% at 1080p for the 180-degree shutter. At 4K with a 45-degree shutter, it changes
+  by −2.7%. Each median uses ten timed frames per version over two interleaved runs.
+- Done when: Measure path length, double edges, depth leakage and p95 at 1080p, 4K and 8K. State a
+  quality budget for clipping travel. Check no-history, cut, sky rotation and invalid projection
+  fallbacks.
+- Related: std.prism.postprocess.003, std.prism.postprocess.022, std.prism.postprocess.026
+
+### std.prism.postprocess.038 — Scale the circle of confusion with output height
+
+- Tags: #feature #validate #gpu #image #rendering #3d
+- Evidence: At 4K with a 50 mm lens at f/1.8 focused at two meters, the equivalent radius of a
+  light at 59.9 m grows from 24.6 to 31.3 output pixels. Its thin-lens radius is 31.0 pixels.
+  The matched 1080p capture is identical. The existing background gather now supports up to 16
+  half-resolution pixels; it loads the extra tile ring only for wide background bokeh and skips
+  tiles outside the disk. Foreground gathers retain their 12-pixel bound.
+- Cost: On lavapipe at 4K, the median bokeh pass takes 171.3 to 256.9 ms and the three depth-of-field
+  passes take 501.6 to 583.0 ms across ten timed frames per version. The wider gather requires
+  additional workgroup storage and no additional frame textures or passes.
+- Progress: The prefilter uses direct depth texels at native size without jitter and writes
+  layer color only when it has coverage. A fully single-layer 4K frame skips 15.82 MiB of
+  half-resolution color stores. The composite derives its exact bilinear weights from pixel parity.
+- Validation: 32 captures at 961×541 and 779×2160 match byte for byte, across far highlights
+  and a foreground focus pull. Four alternating UHD runs on Lavapipe capture 24 timed frames per
+  build in each scene. The median for all three passes is 548.5 to 525.0 ms in the far scene and
+  538.5 to 496.5 ms in the mixed scene. Individual run medians span 471.5 to 653.3 ms.
+- Next: Measure radial energy and radius error against integrated lens samples at 1440p and 8K,
+  and profile strongly defocused foreground and background separately on hardware.
+- Done when: Large apertures retain their intended spread within a measured time and memory
+  budget. Verify orthographic, invalid focus, disabled and unsupported-depth fallbacks.
+- Related: std.prism.postprocess.003, std.prism.postprocess.023
+
+### std.prism.postprocess.039 — Keep foreground coverage and highlights through focus transitions
+
+- Tags: #validate #test #gpu #image #rendering #3d
+- Next: Track a focus pull across hair, a fence over a bright sign, glass and small HDR emitters.
+  Inspect near and far gathers, the coarse aperture guide and the final composite where radii cross
+  8 to 10 half-resolution pixels. Compare opaque depth, MSAA and reduced internal size. Check
+  sharp background detail behind oblique foreground silhouettes and where only one side of the
+  background is visible.
+- Evidence: Near bokeh now gathers foreground opacity around its own footprint, independently of
+  the lighting moments. At 720p, a 50 mm lens at f/1.4 focused at two meters reduces the peak
+  blue-channel loss when a foreground lamp turns on from 4.3 to 2.4 percentage points on a cyan
+  backdrop. Across focus distances of 1.6, 1.8 and 2.0 meters, the previous losses above 2.5
+  points disappear. The aperture reference integrates 80 displaced Prism views.
+- Evidence: Matching focused samples across a blurred foreground silhouette reduce mean linear
+  RGB error on the hidden marks of the 720p panel by 15.5% at 1.8 meters and 20.0% at 2.0 meters,
+  measured against the aperture references. With focus at 1.6 meters the panel is defocused and
+  the matched capture is identical. The narrower reconstruction uses the existing tile guide
+  and falls back to the disk gather where the focused samples lack support.
+- Cost: The coverage guide uses one additional RGBA16F texel per 16 by 16 output tile. With the
+  wide foreground in view, lavapipe's median for the three depth-of-field passes is 60.9 to
+  63.9 ms at 720p and 135.3 to 122.9 ms at 1080p across 14 frames per version. The variation
+  across the runs is larger than these differences.
+- Cost: The paired search reuses the tile guide to skip blocks without a focused donor. For the
+  same panel, the three-pass median on lavapipe changes from 82.8 to 85.3 ms at 720p with focus
+  at 1.8 meters and from 60.6 to 61.1 ms with focus at 2.0 meters. At 1080p and 2.0 meters it
+  changes from 140.0 to 128.8 ms. Each comparison uses 14 timed frames per version.
+- Done when: Bound energy loss, silhouette bleed, temporal popping and foreground coverage error
+  across the entire frame against an aperture integral. Record errors on newly revealed background
+  separately from the in-focus plane.
+- Related: std.prism.postprocess.003, std.prism.postprocess.022, std.prism.postprocess.038
+
+### std.prism.postprocess.040 — Validate tone curves and grading against explicit reference transforms
+
+- Tags: #test #conformance #image #gpu #rendering #3d
+- Next: Freeze exposure and compare tonemap.swg against Khronos PBR Neutral, a pinned AgX
+  configuration with default and Punchy looks and the documented Stephen Hill ACES fit. Measure the
+  fit separately against a named ACES output transform. Include neutral ramps, skin, saturated
+  primaries and high-intensity sweeps.
+- Evidence: The fitted ACES and polynomial AgX paths need separate tolerances from full reference
+  color pipelines.
+- Done when: Publish reference versions, white point, exposure and display transfer. Bound hue
+  shift, gray tracking, clipping and near-black error per mode. Verify finite output and neutral
+  grade behavior with manual and automatic exposure and with the film override.
+- Related: std.prism.postprocess.001, std.prism.postprocess.004, std.prism.postprocess.032
+
+### std.prism.postprocess.041 — Define LUT domains for SDR looks and HDR grading
+
+- Tags: #design #validate #gpu #image #rendering #3d
+- Next: Exercise identity, channel permutation and saturated .cube tables at 17, 33 and 65 samples
+  per axis. Compare texel-centered trilinear and tetrahedral interpolation at the boundaries and in
+  dark ramps. Specify a separate scene-log shaper and placement for HDR grading.
+- Evidence: colorlut.swg accepts unit-domain 3D tables of size 2–65. presentScene samples after sRGB
+  encoding and before grain.
+- Done when: Zero strength and identity preserve controls within declared precision. Measure
+  interpolation error, memory and time. Reject unsupported domains explicitly and preserve existing
+  display-referred SDR looks through view changes and reload.
+- Related: std.prism.postprocess.004, std.prism.postprocess.040
+
+### std.prism.postprocess.042 — Define coverage and overlay composition through presentation
+
+- Tags: #design #test #image #gpu #rendering #3d
+- Next: Compare display-space and linear-light composition for white hair over black, translucent
+  colored edges and exported cutouts reimported over two backgrounds. Trace premultiplication and
+  transfer through tone mapping, bloom, LUT and readback. Toggle identical markers in output and
+  screen overlays.
+- Progress: presentScene composites partial coverage over opaque clear colors in linear display light.
+  The output triangle decodes the clear color per vertex. A fullscreen shader test checks that
+  fifty percent white over black gives 188 out of 255 instead of 128 and exercises transparent clear
+  colors as a control. On a 960 × 540 translucent leaf, mean absolute RGB error against the same
+  scene with an opaque mesh backdrop of the same color falls from 45.29 to 0.02 codes (126,465 leaf
+  pixels). The transparent clear-color capture matches before and after.
+  The CPU 4× MSAA gallery golden also records linear composition. It changes 183 RGB
+  pixels and preserves alpha throughout. Display-space composition reproduces the old golden.
+  The nine debug overlay and four scene mark images also use the linear-light result.
+  Disabling only linear coverage reproduces all 13 previous references. The new references
+  preserve alpha in every pixel and record the brighter partially covered lines and shapes.
+  In 24 timed frames per version at 1080p on lavapipe, median output time was 12.10 to 12.16 ms on
+  the leaf and 16.12 to 16.87 ms with an additional fullscreen translucent pane. Whole frames
+  took 44.97 to 44.09 ms and 75.05 to 75.59 ms, respectively.
+- Done when: Document the contract for display, screenshots and transparent export. Assert expected
+  alpha and edge values at zero, partial and full coverage. Check that overlays intended as UI do
+  not contaminate metering, bloom or HDR scene luminance.
+- Related: std.prism.postprocess.004, std.prism.postprocess.032, std.prism.postprocess.041
+
+### std.prism.postprocess.043 — Control quantization noise and grain on display gradients
+
+- Tags: #test #validate #gpu #image #rendering #3d
+- Next: Capture static and animated ramps with grain isolated. Include near-black gradients,
+  repeated frame phases and intermediate alpha. Compare fixed triangular noise with blue-noise
+  alternatives and inspect the signal after video encoding.
+- Evidence: The output uses fixed dither and a separate animated grain phase. Bloom on the
+  visible clear color uses fixed stochastic rounding to its two neighboring display codes.
+  At 1280 x 720 the dark orange halo crop's RMS error against the floating render falls from
+  0.156 to 0.072 RGB codes after averaging 5 x 5 blocks. The RGBA8 frame with bloom off,
+  RGBA8 transparent-clear frame and floating capture match their baseline bytes.
+  The Vulkan test verifies the mean of a fractional display code in RGBA8, RGB10A2 and RGBA32F.
+  In four alternating runs of 28 timed frames at 1280 x 720 on lavapipe, the RGBA8 output
+  median went from 11.25 to 14.55 ms with bloom and from 5.82 to 5.09 ms at zero bloom.
+  Whole-frame medians with bloom were 139.39 and 151.86 ms. The two baseline output runs
+  with bloom had medians of 10.87 and 14.66 ms.
+- Done when: Report mean bias, code histogram, spectral peaks, banding and frame differences before
+  and after video encoding. Verify reproducibility with a fixed phase, correct quantization step per
+  target and no unintended double transfer.
+- Related: std.prism.postprocess.004, std.prism.postprocess.040, std.prism.postprocess.042
+
+### std.prism.postprocess.044 — Keep lens falloff and dispersion aligned with the optical center
+
+- Tags: #test #validate #image #gpu #rendering #3d
+- Evidence: Vignette and dispersion follow the principal point of the unjittered perspective or
+  orthographic projection. On a wide shifted flat field, opposing patches differ by less than
+  one display code. Centered lenses and disabled optics match their prior output pixel for pixel.
+- Next: Measure corner loss in stops with a cropped lens and compare bloom over partial coverage.
+  Measure the incremental output cost on integrated and discrete GPUs.
+- Done when: Crops retain the lens center and partial coverage shows no dark fringe in the
+  combined bloom and optics path.
+- Related: std.prism.postprocess.003, std.prism.postprocess.042, std.prism.025

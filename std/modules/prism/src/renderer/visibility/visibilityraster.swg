@@ -282,7 +282,7 @@ impl VisibilityRaster
         where ends .workWords
     {
         let first = cast(u32, .chunkWords.count)
-        for count
+        for _ in count
         {
             .chunkWords.add(position)
         }
@@ -614,7 +614,7 @@ func meshTailBase(capacity: u64, buckets: u32)->u64 => 8 + capacity + 2 * (cast(
 func tailBytesOf(capacity: u64, buckets: u32, meshWords: u64)->u64 => (meshTailBase(capacity, buckets) + meshWords) * #sizeof(u32)
 
 // Returns the groups of a dispatch of `groups` groups, in rows of [[VisibilityRaster.RowGroups]].
-private func dispatchGroups(groups: u32)->{x: u32, y: u32}
+private func dispatchGroups(groups: u32)->struct {x: u32, y: u32}
 {
     let x = Math.clamp(groups, 1, VisibilityRaster.RowGroups)
     return {x, (groups + x - 1) / x}
@@ -877,7 +877,7 @@ impl Renderer
             .counters    = raster.counting ? raster.counters : BufferHandle{}
             .maskedWork  = raster.maskedWork.descriptor.index
             .maskedCount = cast(u32, raster.maskedWords.count)
-            .constants   = {drawTable: me.drawTable().buffer.descriptor.index,
+            .constants   = {drawTable: me.drawTable().binding(),
                             draws: me.visibilityDraws.descriptor.index,
                             chunks: raster.chunks.descriptor.index,
                             work: raster.work.descriptor.index,
@@ -894,7 +894,7 @@ impl Renderer
                             countedMaterial: raster.countedMaterial}
         }
 
-        let pass = graph.addPass("visibility raster", .Compute)
+        let pass = graph.addPass("visibility raster", .Compute, recordSlots: 1)
         readCulledDraws(graph, pass, culled)
         readViewTextures(graph, pass, inputTextures)
         graph.write(pass, result.texels)
@@ -934,7 +934,7 @@ impl Renderer
         passes.second.dispatch = dispatch
         passes.second.constants.tailCapacity = cast(u32, software.secondTailCapacity)
 
-        let pass = graph.addPass("visibility raster, second phase", .Compute)
+        let pass = graph.addPass("visibility raster, second phase", .Compute, recordSlots: 1)
         readCulledDraws(graph, pass, culled)
         readViewTextures(graph, pass, inputTextures)
         graph.read(pass, raster.texels)

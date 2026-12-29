@@ -68,7 +68,7 @@ the code after a join reads what the partitions wrote.
 {
     let (giver, receiver) = Swag.promise!{u32}()
     var group: Swag.TaskGroup
-    group.spawn(func|#move giver|() { giver.give(42); })
+    group.spawn(func|#move giver|() { giver.give(42) })
     Swag.require((expect receiver.wait()) == 42)
     expect group.join()
 }

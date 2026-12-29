@@ -110,7 +110,9 @@ internal impl WindField
     mtd const prepareSampleFinite(x, y, z, seconds: f64)->WindSample
     {
         let gust    = .gustSpeed
-        let turning = cast(f32, cycles(seconds * 3.2) * Math.ConstF64.TwoPi)
+        let phaseX  = cycles(x * Shading.LeafWindSpatialX / Math.ConstF64.TwoPi)
+        let phaseZ  = cycles(z * Shading.LeafWindSpatialZ / Math.ConstF64.TwoPi)
+        let turning = cast(f32, cycles(cycles(seconds * 3.2) - phaseX - phaseZ) * Math.ConstF64.TwoPi)
         var values  = Shading.WindSample{mean: [.velocity.x, .velocity.y, .velocity.z, gust], direction: [0, 0, 0, turning]}
         if gust == 0
         {
@@ -292,14 +294,16 @@ internal impl RenderWorld
         return Shading.windReachOf(vectorOf(wind))
     }
 
-    mtd const windBox(box: WorldBox, slot: u64)->WorldBox
+    mtd const windBox(box: WorldBox, slot: u64)->WorldBox => .windBoxOf(box, .meshes[slot])
+
+    mtd const windBoxOf(box: WorldBox, mesh: u32)->WorldBox
     {
         if box.isEmpty()
         {
             return box
         }
 
-        let reach = .windReach(slot)
+        let reach = Shading.windReachOf(vectorOf(.windOf(mesh)))
         return {box.center, box.extent + Vector3{reach, reach, reach}}
     }
 }

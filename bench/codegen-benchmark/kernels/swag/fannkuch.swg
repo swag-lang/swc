@@ -12,7 +12,7 @@ const N = 10_s32
         perm1[i] = i
     }
 
-    while true
+    for
     {
         while r != 1
         {
@@ -46,7 +46,7 @@ const N = 10_s32
 
         most = Swag.max(most, flips)
         sum  += index % 2 == 0 ? flips : -flips
-        while true
+        for
         {
             if r == N
             {

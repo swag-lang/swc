@@ -9,7 +9,7 @@ impl A
 {
     mtd toto(a: s32) { gUfcsTotoSum += a }
     mtd const titi(a: s32) { gUfcsTitiLast = a }
-    func tata(me, a: s32) { gUfcsTataSum += a }
+    mtd tata(a: s32) { gUfcsTataSum += a }
 
     mtd titi()
     {
@@ -68,7 +68,7 @@ enum Direction
 
 impl Direction
 {
-    func opposite(me)->Direction
+    mtd opposite()->Direction
     {
         using Direction
         switch #complete me

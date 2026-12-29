@@ -65,7 +65,7 @@ func near(a, b: f32, tolerance = 1e-4_f32)->bool => Math.abs(a - b) <= tolerance
         """)
     var source: MemorySource
     var builder = createBuilder(ref stage, ref source)
-    let cases:  [9] { prim: string, material: string } = [
+    let cases:  [9] struct { prim: string, material: string } = [
         {"/W/A",      "/M/C"},
         {"/W/A/Out",  "/M/D"},
         {"/W/B",      "/M/D"},
@@ -632,7 +632,10 @@ func addTextures(source: *MemorySource)
 {
     func visit(text: string)
     {
-        let stage = catch Usd.readText(text, "test.usda") { return; }
+        let stage = catch Usd.readText(text, "test.usda")
+        {
+            return
+        }
         var source: MemorySource
         addTextures(ref source)
         var builder = createBuilder(ref stage, ref source)

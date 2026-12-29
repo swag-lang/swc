@@ -70,7 +70,7 @@ private enum WatchedCall: u8
     Loop
 }
 
-private const WatchedNames: [..] const {name: string, kind: WatchedCall} = [
+private const WatchedNames: [..] const struct {name: string, kind: WatchedCall} = [
     {"Core.allocateBytes",                    .Allocate},
     {"Core.freeBytes",                        .Free},
     {"Core.watchView",                        .View},
@@ -470,7 +470,7 @@ impl StrictWatcher
     private mtd loop(first, last, closure: u64)
     {
         var tasks: Array!{u32}
-        for Math.min(last - Math.min(first, last), MaxTasks)
+        for _ in Math.min(last - Math.min(first, last), MaxTasks)
         {
             tasks.add(.fork())
         }

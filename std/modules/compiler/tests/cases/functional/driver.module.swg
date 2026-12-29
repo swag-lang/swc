@@ -158,11 +158,11 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("w/modules/one/src/a.swg", "using Lib\nstruct S { n: s32 }\nprivate impl S { mtd one()->s32 => .n + value() }\n")
     work.add("w/modules/one/src/b.swg", "using Lib\nimpl S { mtd all()->s32 => .one() * 10 + value() }\nnamespace Lib { func value()->s32 => 4 }\n")
     work.add("w/modules/one/src/c.txt", "abc")
-    work.add("w/modules/one/src/d.swg", "#main { var s = S{1}; const C = #include(\"c.txt\"); Swag.print(s.all(), C.count, C[2], \"\\n\") }\n")
+    work.add("w/modules/one/src/d.swg", "#main { var s = S{1}\n    const C = #include(\"c.txt\")\n    Swag.print(s.all(), C.count, C[2], \"\\n\") }\n")
     let actual = work.run("run -w w -m one")
     Swag.require(Utf8.contains(cast([..] const u8, actual), "54399\nrun ok: jit\n"), actual.toString())
 
-    work.add("w/modules/one/src/d.swg", "#main { var s = S{1}; Swag.print(s.one()) }\n")
+    work.add("w/modules/one/src/d.swg", "#main { var s = S{1}\n    Swag.print(s.one()) }\n")
     let refused = work.run("run -w w -m one")
     Swag.require(Utf8.contains(cast([..] const u8, refused), "error[sema_err_method_private]: method 'one' is private to 'S'"), refused.toString())
 }
@@ -246,7 +246,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     for _, i in Names
     {
         let folder = Format.toString("w/modules/%", Names[i to i])
-        let source = Format.toString("#main {}\n#test { Swag.print(\"%\\n\"); Swag.require(% == 1) }\npublic func bad!{T}(x: T)->T => x + 1\n%", Names[i to i], i == 5 ? "2" : "1", body)
+        let source = Format.toString("#main {}\n#test { Swag.print(\"%\\n\")\n    Swag.require(% == 1) }\npublic func bad!{T}(x: T)->T => x + 1\n%", Names[i to i], i == 5 ? "2" : "1", body)
         work.add(String.join("", folder, "/module.swg"), i ? "#import(\"a\")\n" : Setup)
         work.add(String.join("", folder, "/src/a.swg"), source)
     }
@@ -257,7 +257,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
         let isTest   = command[0] == 't'
         Swag.require(Utf8.contains(cast([..] const u8, expected), isTest ? "module error: f" : "module ok: h"), expected.toString())
         Swag.require(not isTest or not Utf8.contains(cast([..] const u8, expected), "module ok: g"), expected.toString())
-        for 8
+        for _ in 8
         {
             work.require(Format.toString("% -j 4", command), expected)
         }
@@ -319,7 +319,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
         return
     }
 
-    work.add("m/src/a.swg", "#[Swag.Foreign(\"kernel32\", callconv: Swag.CallConv.C)]\nfunc GetTickCount()->u32;\nconst Ticks: u32 = #run GetTickCount()\n#main { Swag.print(Ticks) }\n")
+    work.add("m/src/a.swg", "#[Swag.Foreign(\"kernel32\", callconv: Swag.CallConv.C)]\nfunc GetTickCount()->u32\nconst Ticks: u32 = #run GetTickCount()\n#main { Swag.print(Ticks) }\n")
     let refused = work.run("build -d m/src -bc devmode --os windows -od o")
     Swag.require(Utf8.contains(cast([..] const u8, refused), "'GetTickCount'"), refused.toString())
 }
@@ -369,12 +369,12 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     var work: DriverWorkspace
     work.add("m/module.swg", Setup)
     work.add("m/src/a.swg", "private const Hidden = 1\nfunc one()->s32 => Hidden\n")
-    work.add("m/src/b.swg", "#main { discard one(); discard Hidden }\n")
+    work.add("m/src/b.swg", "#main { discard one()\n    discard Hidden }\n")
     let outside = work.run("sema -mf m")
     Swag.require(Utf8.contains(cast([..] const u8, outside), "error[sema_err_unknown_symbol]: unknown name 'Hidden'"), outside.toString())
 
-    work.add("m/src/a.swg", "namespace N { private const Hidden = 1; func one()->s32 => Hidden }\n")
-    work.add("m/src/b.swg", "#main { discard N.one(); discard N.Hidden }\n")
+    work.add("m/src/a.swg", "namespace N { private const Hidden = 1\n    func one()->s32 => Hidden }\n")
+    work.add("m/src/b.swg", "#main { discard N.one()\n    discard N.Hidden }\n")
     let inside = work.run("sema -mf m")
     Swag.require(Utf8.contains(cast([..] const u8, inside), "error[sema_err_symbol_private]: 'Hidden' is private to file 'a.swg'"), inside.toString())
 }

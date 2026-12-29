@@ -164,7 +164,7 @@ private func keepInstance(instance: VkInstance, _: maybe *const VkAllocationCall
     }
 }
 
-// Every shared device enables the same features: Prism derives them from the adapter alone.
+// Only the default native profile uses the shared loader. Prism derives its features from the adapter.
 #[Swag.CallingConvention(.C)]
 private func createDevice(physical: VkPhysicalDevice, info: maybe *const VkDeviceCreateInfo, allocator: maybe *const VkAllocationCallbacks, result: maybe *VkDevice)->VkResult
 {

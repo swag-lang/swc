@@ -106,7 +106,7 @@ impl ReflectionDynamicArraySelfReference
 #test
 {
     var values: Array!{ReflectionDynamicArraySelfReference}
-    for 3
+    for _ in 3
     {
         let value = cast(*ReflectionDynamicArraySelfReference,
                          Reflection.appendDynamicArrayElement(ref values, #typeof(ReflectionDynamicArraySelfReference)))

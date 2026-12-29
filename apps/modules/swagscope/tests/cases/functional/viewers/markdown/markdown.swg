@@ -75,7 +75,7 @@ internal func markdownWhiteyFixturePath()->String => scopeTestFixturePath("md/wh
     let path = Testing.tempFilePath("scope-markdown-first-page-", ".md")
     defer discard catch File.delete(path)
     var source = String.from("```text\n")
-    for 420
+    for _ in 420
     {
         source += "A long opening block must finish loading before it replaces the previous page.\n"
     }
@@ -177,7 +177,7 @@ internal func markdownWhiteyFixturePath()->String => scopeTestFixturePath("md/wh
     defer discard catch File.delete(fileName)
 
     var source = expect File.readAllText(markdownFixturePath())
-    for 160
+    for _ in 160
     {
         source += "A README paragraph remains available for progressive wheel navigation.\n\n"
     }
@@ -228,14 +228,14 @@ internal func markdownWhiteyFixturePath()->String => scopeTestFixturePath("md/wh
     let fixtureOffset = Utf8.indexOf(fixture, query)
     Swag.require(fixtureOffset != Swag.U64.Max)
     var source: String
-    for 32_000
+    for _ in 32_000
     {
         source += "## Streamed section\n\nA paragraph remains outside the resident window.\n\n"
     }
 
     let offset = source.length + fixtureOffset
     source += fixture
-    for 8_000
+    for _ in 8_000
     {
         source += "A trailing paragraph keeps the document large.\n\n"
     }
@@ -267,7 +267,7 @@ internal func markdownWhiteyFixturePath()->String => scopeTestFixturePath("md/wh
     Swag.require(view.hasUnloadedSource())
     Swag.require(view.loadedDocumentHeight() > view.documentStyle.topInset)
     let revealedBounds = bounds
-    for 64
+    for _ in 64
     {
         host.fireTimers()
     }
@@ -316,7 +316,7 @@ internal func markdownWhiteyFixturePath()->String => scopeTestFixturePath("md/wh
 #test
 {
     let palette = Code.genericSyntaxColors()
-    const Samples: [6] {language, source, token: string, style: Code.GenericLexer.Style} = [
+    const Samples: [6] struct {language, source, token: string, style: Code.GenericLexer.Style} = [
         {"js",         "import MarkdownIt from 'markdown-it'", "import",       .Keyword},
         {"JavaScript", "const décor = 'été';",                 "'été'",        .String},
         {"css",        ".wrapper {\n  display: grid;\n}",      "display",      .Type},

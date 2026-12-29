@@ -255,7 +255,7 @@ impl DiagnosticList
 impl DiagnosticId
 {
     // Returns the stable textual name of the message, such as `parser_err_expected_token`.
-    func name(me)->string
+    mtd name()->string
     {
         for ref template in DiagnosticTemplates where template.id == me
         {

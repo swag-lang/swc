@@ -25,7 +25,7 @@ impl IPatternOther for PatternValue
 }
 
 func patternRead!{T}(value: *T)->s32
-    where T is IPatternValue
+    when T is IPatternValue
 {
     let view: IPatternValue = value
     return view.value()
@@ -219,8 +219,8 @@ func patternType(source: typeinfo)->bool => source is IPatternValue
     }
 }
 
-func patternOverload!{T}(value: T)->s32 where T is IPatternValue and T is IPatternOther => 1
-func patternOverload!{T}(value: T)->s32 where not (T is IPatternValue) => 2
+func patternOverload!{T}(value: T)->s32 when T is IPatternValue and T is IPatternOther => 1
+func patternOverload!{T}(value: T)->s32 when not (T is IPatternValue) => 2
 
 #test
 {
@@ -302,7 +302,7 @@ func patternPointerOnly(value: maybe *PatternBase)->bool
 }
 
 func patternGenericSwitch!{T}(value: IPatternValue, unused: *T)->s32
-    where T is IPatternValue
+    when T is IPatternValue
 {
     switch #complete value
     {

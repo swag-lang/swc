@@ -1494,7 +1494,7 @@ func lossySad16Below(a: [*] const u8, aStride: u64, b: [*] const u8, bStride: u6
     let bStep = 2 * bStride
     var aRow  = a + aStride
     var bRow  = b + bStride
-    for (rows - 1) / 2
+    for _ in (rows - 1) / 2
     {
         let diff0 = Swag.vecSumAbsDiff(Simd.load(aRow), Simd.load(bRow))
         let diff1 = Swag.vecSumAbsDiff(Simd.load(aRow + aStride), Simd.load(bRow + bStride))
@@ -1520,7 +1520,7 @@ func lossySad16Below(a: [*] const u8, aStride: u64, b: [*] const u8, bStride: u6
 // follows the bits a residual costs once transformed far closer than a plain difference does: a
 // shift of brightness lands in one coefficient per block, and noise spreads over all of them.
 func lossySatd!{Width: u64}(a: [*] const u8, aStride: u64, b: [*] const u8, bStride: u64, rows: u64)->u32
-    where Width == 8 or Width == 16
+    when Width == 8 or Width == 16
 {
     // The pair of lines under transform, once in each order of the last butterfly. Every term is at
     // most 2040 and a block of sixteen rows adds sixteen to a lane, so words do not overflow.
@@ -2634,7 +2634,7 @@ impl LossyCoder
         const UnvisitedAfter: [6] u32 = [0x15, 0x2A, 0xD, 0xE, 0x31, 0x32]
         const AllVertices = 0x3F_u32
         var vertices = AllVertices
-        for 16
+        for _ in 16
         {
             let centre       = best.vector
             var nextVertices = AllVertices
@@ -2763,7 +2763,7 @@ impl LossyCoder
                 }
             }
 
-            for 8
+            for _ in 8
             {
                 let centre = best.vector
                 for point in 4_u64
@@ -3040,7 +3040,7 @@ impl LossyCoder
         bits.unsigned(cast(u32, plan.shape))     // P_L0_16x16, P_L0_L0_16x8, P_L0_L0_8x16 or P_8x8.
         if plan.shape == .Quarters
         {
-            for 4
+            for _ in 4
             {
                 bits.unsigned(0)     // P_L0_8x8.
             }

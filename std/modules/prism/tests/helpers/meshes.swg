@@ -7,7 +7,7 @@ using Core, Core.Math
 
 // A unit sphere subdivided from an icosahedron `levels` times: closed, consistently oriented, each
 // position held by one vertex.
-func icosphere(levels: u32)->{positions: Array!{Vector3}, indices: Array!{u32}}
+func icosphere(levels: u32)->struct {positions: Array!{Vector3}, indices: Array!{u32}}
 {
     var result:  #returntype
     let t = (1 + Math.sqrt(5_f32)) / 2
@@ -24,7 +24,7 @@ func icosphere(levels: u32)->{positions: Array!{Vector3}, indices: Array!{u32}}
                            3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9,
                            4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1]
     result.indices.add(faces)
-    for levels
+    for _ in levels
     {
         var middles: HashTable!{u64, u32}
         var finer:   Array!{u32}

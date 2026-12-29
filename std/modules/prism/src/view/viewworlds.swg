@@ -10,9 +10,11 @@ internal struct ViewSceneWork
 {
     scene:       maybe *const Scene     // The scene to extract and upload, or null.
     settings:    RenderSettings         // The settings `scene` uploads with.
+    cookGeneration: u64                 // The view cook counters this upload reports to.
     environment: Pixel.Image            // The environment to bake, when `relight`.
     options:     EnvironmentOptions
     relight:     bool
+    extractSun:  bool
     shown:       maybe *const Scene     // The scene whose material variant changes, or null.
     variant:     u32      // The variant `shown` takes, after `scene` is uploaded.
     extracted:   bool     // Whether `scene` was extracted.
@@ -56,6 +58,7 @@ internal impl ViewSceneWork
         {
             let uploading = renderer.profiler().beginJob("upload")
             renderer.settings = .settings
+            renderer.cookGeneration = .cookGeneration
             catch renderer.uploadScene(scene) as error
             {
                 result = Format.toString("cannot upload the scene: %", Errors.message(error))
@@ -75,7 +78,7 @@ internal impl ViewSceneWork
         if .relight
         {
             let baking = renderer.profiler().beginJob("environment")
-            catch renderer.useEnvironment(.environment, .options) as error
+            catch renderer.useEnvironment(.environment, .options, extractSun: .extractSun) as error
             {
                 result = Format.toString("cannot use the environment: %", Errors.message(error))
             }
@@ -99,8 +102,9 @@ internal impl ViewSceneWork
 #[Swag.NoCopy]
 private struct ViewWorldSlot
 {
-    world: RenderWorld
-    relay: WorldHandoff     // Carries the changes of the producer's world since the slot's last frame.
+    world:  RenderWorld
+    serial: u64
+    relay:  WorldHandoff     // Carries the changes of the producer's world since the slot's last frame.
 }
 
 // The worlds the thread of a [[Prism.View]] draws, and what fills them.
@@ -123,7 +127,6 @@ internal struct ViewWorlds
     pose:      AnimationInstance
     players:   Array!{AnimationPlayer}
     posed:     bool     // Whether `extracted` holds the pose of `players`.
-    mirrored:  bool     // Whether the last frame drew `mirror`.
     received:  u64      // Hand-offs applied to `mirror`.
 }
 
@@ -143,8 +146,7 @@ internal impl ViewWorlds
     // Brings the world of frame slot `slot` up to date, as the first job of the frame's graph:
     // applies to `mirror` what the hand-off attached to `view` carried since the frame before, or
     // poses `extracted` with the players when they changed, then relays that world into the
-    // slot's. A changed world, or a frame that draws the other one, drops the shadows the
-    // renderer retained.
+    // slot's.
     mtd prepare(view: *View, renderer: *Renderer, mirrored: bool, slot: u32)
         where .source keeps view
         where ends .mirror.casters
@@ -152,8 +154,6 @@ internal impl ViewWorlds
         where ends .pose.players
     {
         let profiler = renderer.profiler()
-        var changed  = mirrored != .mirrored
-        .mirrored = mirrored
         if mirrored
         {
             let receiving = profiler.beginJob("receive")
@@ -166,12 +166,9 @@ internal impl ViewWorlds
                 {
                     .mirror.clear()
                     .source = handoff
-                    changed = true
                 }
 
-                let count = handoff.receive(ref .mirror)
-                .received += count
-                changed   = changed or count != 0
+                .received += handoff.receive(ref .mirror)
             }
         }
         else if not .posed
@@ -182,8 +179,7 @@ internal impl ViewWorlds
             .pose.players.add(.players.toSlice())
             .pose.evaluate(ref .extracted)
             profiler.endJob(animating)
-            .posed  = true
-            changed = true
+            .posed = true
         }
 
         // The slot takes what the producer changed since the slot's last frame.
@@ -192,10 +188,5 @@ internal impl ViewWorlds
         discard target.relay.publish(.world(mirrored))
         discard target.relay.receive(ref target.world)
         profiler.endJob(relaying)
-
-        if changed
-        {
-            renderer.dropRetainedShadows = true
-        }
     }
 }

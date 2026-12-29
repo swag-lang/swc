@@ -86,7 +86,7 @@ using Swag, Core, Core.Errors
     var layout = Raw.SonySensorLayout{width: Side, height: Side, bits: 14}
     layout.tiles.tileWidth = 4
     layout.tiles.rows      = 4
-    for (Side / 4) * (Side / 4)
+    for _ in (Side / 4) * (Side / 4)
     {
         layout.tiles.ranges.add({TileOffset, Tile.count})
     }

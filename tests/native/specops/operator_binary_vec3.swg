@@ -13,8 +13,8 @@ struct GenVec3!{T}
 
 impl GenVec3
 {
-    func opBinary!{op: Swag.Operator}(const me, other: GenVec3!{T})->GenVec3!{T}
-        where op == .Add or op == .Sub or op == .Mul or op == .Div
+    mtd const opBinary!{op: Swag.Operator}(other: GenVec3!{T})->GenVec3!{T}
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -33,8 +33,8 @@ impl GenVec3
         }
     }
 
-    func opBinary!{op: Swag.Operator}(const me, scalar: T)->GenVec3!{T}
-        where op == .Add or op == .Sub or op == .Mul or op == .Div
+    mtd const opBinary!{op: Swag.Operator}(scalar: T)->GenVec3!{T}
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {

@@ -18,7 +18,7 @@ var LensDynamicCommandStorage: String
         if count
         {
             let section = results.addSection("Files", count)
-            for count
+            for _ in count
             {
                 let entry = section.addEntry("Result.txt", Lens.Match{matched: true})
                 entry.openMenu = func|ref menuCount|(_, _) { menuCount += 1 }

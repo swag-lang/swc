@@ -327,7 +327,7 @@ impl Offset
                 {
                     var x = -1.0_f64
                     var y = -1.0_f64
-                    for 4
+                    for _ in 4
                     {
                         let r1 = cround(.srcPoly[0].x + x * delta)
                         let r2 = cround(.srcPoly[0].y + y * delta)
@@ -487,7 +487,7 @@ impl Offset
 
         var x = kN.x
         var y = kN.y
-        for steps
+        for _ in steps
         {
             let r1 = cround(jP.x + x * .deltaVal)
             let r2 = cround(jP.y + y * .deltaVal)

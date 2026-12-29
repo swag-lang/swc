@@ -58,6 +58,7 @@ struct CookContext
 
     graph:      *Graph
     unreadBytes: u64          // Maximum cumulative source bytes this attempt may hold.
+    inputDigests: [..] const Hash.Md5.Digest
     node:       *GraphNode
     pending:    Array!{u32}     // Dependencies asked for and not cooked yet.
     missing:    bool            // Whether a dependency asked for is missing.
@@ -66,7 +67,7 @@ struct CookContext
 
 impl CookContext
 {
-    // Returns the bytes of input `index` of the recipe.
+    // Returns the bytes of input `index` of the recipe. Fails if they differ from the keyed input.
     mtd read(index: u64)->Array!{u8} fail
     {
         let input  = .node.recipe.inputs[index]
@@ -87,6 +88,12 @@ impl CookContext
         if not try stream.readExactAt(input.offset, result.toSlice())
         {
             fail Errors.InvalidFormatError{"the input file ended before its range"}
+        }
+
+        let digest = Hash.Md5.compute(result.toSlice())
+        if Memory.compare(digest.buffer, .inputDigests[index].buffer, #sizeof(Hash.Md5.Digest)) != 0
+        {
+            fail Errors.InvalidFormatError{"the cook source changed after it was keyed"}
         }
 
         return result
@@ -168,8 +175,8 @@ enum GraphNodeState
     Missing
 }
 
-#[Swag.NoDoc]
-#[Swag.NoCopy]
+#[Swag.NoDoc,
+  Swag.NoCopy]
 struct GraphNode
 {
     name:         String
@@ -240,7 +247,7 @@ struct Graph
     inFlight:  HashTable!{String, u32}     // Node cooking each final key, by key text.
     targets:   Array!{u32}
     ready:     Array!{u32}     // Nodes whose dependencies settled, to start.
-    memoryWait: Array!{{node: u32, revision: u64}}
+    memoryWait: Array!{struct {node: u32, revision: u64}}
     remaining: u32             // Nodes not settled.
     counters:  GraphStats
     options:   GraphOptions
@@ -588,7 +595,7 @@ internal impl Graph
         {
             .mutex.lock()
             defer .mutex.unlock()
-            for ready.count
+            for _ in ready.count
             {
                 let work = Memory.new!{Work}()
                 .works.add(work)
@@ -766,7 +773,7 @@ internal impl Graph
             return
         }
 
-        try .cook(index)
+        try .cook(index, digests.toSlice())
     }
 
     // Records that node `index` depends on `target`, discovered while cooking. The lock is held.
@@ -783,7 +790,7 @@ internal impl Graph
 
     // Cooks a node, publishes its result and its manifest; or waits for the dependencies the cook
     // asked for, or for another node cooking the same key.
-    mtd cook(index: u32) fail
+    mtd cook(index: u32, digests: [..] const Hash.Md5.Digest) fail
     {
         let node    = .nodeAt(index)
         let keyName = node.sourceKey.toString()
@@ -828,7 +835,8 @@ internal impl Graph
             return
         }
 
-        var context = CookContext{graph: me, node: node, asset: node.name, sourceKey: node.sourceKey, unreadBytes: working}
+        var context = CookContext{graph: me, node: node, asset: node.name, sourceKey: node.sourceKey,
+                                  unreadBytes: working, inputDigests: digests}
         context.pack = Streaming.Pack.Writer.create(node.recipe.cooker.producer(), 0)
         var failure: Swag.Error
         catch (unwrap node.cooker).cook(ref context) into failure

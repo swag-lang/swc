@@ -92,7 +92,7 @@ func nextBits(state: *u32)->u32
 #test
 {
     var state = 0x48C1DD13_u32
-    for 4096
+    for _ in 4096
     {
         var values: [8] u32
         for index in 8

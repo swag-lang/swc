@@ -152,7 +152,7 @@ func captureWindowInfo(hWnd: HWND)->CaptureWindowInfo
 }
 
 // Reads a live window frame and show state in physical screen pixels.
-func getCaptureWindowBounds(id: u64)->{rect: Math.Rectangle, visible: bool, exists: bool}
+func getCaptureWindowBounds(id: u64)->struct {rect: Math.Rectangle, visible: bool, exists: bool}
 {
     var result: #returntype
     if not id
@@ -219,7 +219,7 @@ func findWndAtPos(srf: *Surface, x, y: f32)->HWND
     return g_Hit
 }
 
-func getCaptureWindowAtPos(srf: *Surface, x, y: f32)->{ rect: Math.Rectangle, info: CaptureWindowInfo }
+func getCaptureWindowAtPos(srf: *Surface, x, y: f32)->struct { rect: Math.Rectangle, info: CaptureWindowInfo }
 {
     var result: #returntype
     let hit = findWndAtPos(srf, x, y)
@@ -266,7 +266,7 @@ func getCaptureWindowForRect(srf: *Surface, captureRect: Math.Rectangle)->Captur
 
 // Returns the screen rectangle and the description of the foreground window; empty when there
 // is none.
-func getBackgroundWindow()->{ rect: Math.Rectangle, info: CaptureWindowInfo }
+func getBackgroundWindow()->struct { rect: Math.Rectangle, info: CaptureWindowInfo }
 {
     var result: #returntype
     let hit = GetForegroundWindow()

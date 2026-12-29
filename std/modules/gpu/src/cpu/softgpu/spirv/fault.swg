@@ -103,7 +103,7 @@ impl Module
     {
         let text  = .source.toString()
         var start = 0_u64
-        for line - 1
+        for _ in line - 1
         {
             while start < text.count and text[start] != '\n'
             {

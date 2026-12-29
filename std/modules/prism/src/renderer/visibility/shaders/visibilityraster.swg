@@ -66,7 +66,7 @@ private func countRaster(entry, kind, counter, value: u32)
 {
     if entry != 0 and value != 0
     {
-        discard Swag.Gpu.atomicAdd(ref writableAt!{u32}(entry)[kind * CountsOfKind + counter], value)
+        discard Swag.Shader.atomicAdd(ref writableAt!{u32}(entry)[kind * CountsOfKind + counter], value)
     }
 }
 
@@ -125,10 +125,10 @@ private func startBuckets(push: *const VisibilityRasterPush)
 // Empties the 64-bit visibility buffer, the two draws of the hardware tail and the counters, and starts the buckets.
 //
 // For the second phase of occlusion, it only does the last and the tail.
-#[Swag.Shader(.Compute), Swag.Workgroup(RasterInvocations)]
+#[Swag.Shader.Compute(RasterInvocations)]
 func clearRaster(push: VisibilityRasterPush)
 {
-    let id       = Swag.Gpu.globalInvocationId()
+    let id       = Swag.Shader.globalInvocationId()
     let pixel    = id.x + id.y * push.rowGroups * RasterInvocations
     let isSecond = push.bucketDispatch == 2
     if pixel == 0
@@ -157,17 +157,17 @@ func clearRaster(push: VisibilityRasterPush)
 }
 
 // Brings the surfaces that the visibility pass drew into the 64-bit buffer where they are nearer than the rasterized ones.
-#[Swag.Shader(.Compute), Swag.Workgroup(RasterInvocations)]
+#[Swag.Shader.Compute(RasterInvocations)]
 func mergeRaster(push: VisibilityRasterPush)
 {
-    let pixel = Swag.Gpu.globalInvocationId().xy
+    let pixel = Swag.Shader.globalInvocationId().xy
     if pixel.x >= push.width or pixel.y >= push.height
     {
         return
     }
 
     let at    = cast(S32x2, pixel)
-    let drawn = Swag.Gpu.fetch(Swag.Gpu.texture2DInteger(TableSet, TextureTable, push.target), at).xy
+    let drawn = Swag.Shader.fetch(Swag.Shader.texture2DInteger(TableSet, TextureTable, push.target), at).xy
     if drawn.x == 0
     {
         return
@@ -354,7 +354,7 @@ private func classify(push: *const VisibilityRasterPush, work: *const RasterWork
     }
 
     let draw  = ref work.draw
-    let place = push.drawTable[work.entry.instance]
+    let place = deref drawRecordAt(push.drawTable.descriptor, work.entry.instance)
     let frame = ref push.frameRecord[0]
     let wind  = frame.wind
     let local = draw.cornersOf(work.entry.firstIndex, triangle)
@@ -396,7 +396,7 @@ private func classify(push: *const VisibilityRasterPush, work: *const RasterWork
             let ndc     = clip.xy * inverse
             let window  = ndc * half + half
             projected[i]      = ndc
-            result.snapped[i] = cast(S32x2, Swag.Gpu.roundEven((window - 0.5) * cast(f32, SubpixelOne)))
+            result.snapped[i] = cast(S32x2, Swag.Shader.roundEven((window - 0.5) * cast(f32, SubpixelOne)))
             result.depths[i]  = clip.z * inverse * 0.5 + 0.5
         }
     }
@@ -543,7 +543,7 @@ private impl MaskMap
 
     mtd const texel(pixel: S32x2)->F32x4
     {
-        return .maps.x != 0 ? Swag.Gpu.sampleGradient(textureAt(.maps.x), samplerAt(.maps.y), .plane.at(pixel), .dx, .dy) : splat4(1)
+        return .maps.x != 0 ? Swag.Shader.sampleGradient(textureAt(.maps.x), samplerAt(.maps.y), .plane.at(pixel), .dx, .dy) : splat4(1)
     }
 }
 
@@ -605,7 +605,7 @@ private func keepNearest(push: *const VisibilityRasterPush, x, y: s32, depth: f3
     }
 
     let texel = ref writableAt!{u64}(push.texels)[cast(u32, y) * push.width + cast(u32, x)]
-    discard Swag.Gpu.atomicMin(texel, (cast(u64, cast #bit (u32, depth)) << 32) | cast(u64, payload))
+    discard Swag.Shader.atomicMin(texel, (cast(u64, cast #bit (u32, depth)) << 32) | cast(u64, payload))
     return 1
 }
 
@@ -698,7 +698,7 @@ private func fillMasked(push: *const VisibilityRasterPush, work: *const RasterWo
 private func appendTail(push: *const VisibilityRasterPush, kind, chunk, triangle: u32)
 {
     let tail  = push.tail.items()
-    let place = Swag.Gpu.atomicAdd(ref tail[kind * 4], 3) / 3
+    let place = Swag.Shader.atomicAdd(ref tail[kind * 4], 3) / 3
     let entry = kind == 0 ? place : push.tailCapacity - 1 - place
     tail[VisibilityTailHeader + entry] = chunk * VisibilityChunkTriangles + triangle
 }
@@ -711,7 +711,7 @@ private func appendMeshTail(push: *const VisibilityRasterPush, work: *const Rast
     let tail     = push.tail.items()
     let culled   = bufferAt!{u32}(push.culled)
     let list     = bucket.meshTailList(push.tailCapacity, push.buckets)
-    let place    = Swag.Gpu.atomicAdd(ref tail[list + VisibilityDraw.MeshTailCount], 1)
+    let place    = Swag.Shader.atomicAdd(ref tail[list + VisibilityDraw.MeshTailCount], 1)
     let capacity = bucket.capacity
     if place >= capacity
     {
@@ -720,7 +720,7 @@ private func appendMeshTail(push: *const VisibilityRasterPush, work: *const Rast
 
     if place % VisibilityDraw.MeshTaskClusters == 0
     {
-        discard Swag.Gpu.atomicAdd(ref tail[list], 1)
+        discard Swag.Shader.atomicAdd(ref tail[list], 1)
     }
 
     let clusters = list + VisibilityDraw.MeshTailHeader
@@ -736,12 +736,12 @@ private func appendMeshTail(push: *const VisibilityRasterPush, work: *const Rast
 // Returns the place of the group in the dispatch, whose rows have `rowGroups` groups.
 private func groupIndex(rowGroups: u32)->u32
 {
-    let id = Swag.Gpu.workgroupId()
+    let id = Swag.Shader.workgroupId()
     return id.x + id.y * rowGroups
 }
 
 // Returns the place of the group among the chunks of the CPU draws, or among the ones of the buckets of a kind, and their count.
-private func placeGroup(push: *const VisibilityRasterPush, kind: u32)->{group, count: u32}
+private func placeGroup(push: *const VisibilityRasterPush, kind: u32)->struct {group, count: u32}
 {
     if push.bucketDispatch == 0
     {
@@ -805,18 +805,18 @@ private func findWork(push: *const VisibilityRasterPush, kind, group: u32)->Rast
 // because their edges then cross more pixels than this pass draws well. A cluster that the hardware takes goes to the mesh stages when
 // its bucket has them, with its clipped triangles. Without them, its triangles join the tail of the vertex stage, as do the ones that
 // cross a plane of the view, whatever the raster.
-#[Swag.Shader(.Compute), Swag.Workgroup(RasterInvocations)]
+#[Swag.Shader.Compute(RasterInvocations)]
 func rasterizeChunk!{Kind: u64}(push: VisibilityRasterPush)
 {
     const Bin = cast(u32, Kind)
-    let lane = Swag.Gpu.localInvocationIndex()
+    let lane = Swag.Shader.localInvocationIndex()
     if lane == 0
     {
         ViewTriangles = 0
         ViewPixels    = 0
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     let place = placeGroup(ref push, Bin)
     if place.group >= place.count
     {
@@ -845,11 +845,11 @@ func rasterizeChunk!{Kind: u64}(push: VisibilityRasterPush)
 
     if inView != 0
     {
-        discard Swag.Gpu.atomicAdd(ref ViewTriangles, inView)
-        discard Swag.Gpu.atomicAdd(ref ViewPixels, pixels)
+        discard Swag.Shader.atomicAdd(ref ViewTriangles, inView)
+        discard Swag.Shader.atomicAdd(ref ViewPixels, pixels)
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     let isHardware = cast(u64, ViewPixels) > cast(u64, ViewTriangles) * cast(u64, push.smallPixels)
     let isMeshed   = isHardware and work.draw.meshTail != 0 and push.bucketDispatch != 0
     if lane == 0 and ViewTriangles != 0

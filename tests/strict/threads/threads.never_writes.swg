@@ -21,14 +21,14 @@ func joinsATask() fail
     where never writes
 {
     var group: Swag.TaskGroup
-    group.spawn(func() { g_Count = 1; })     // swc-expected-error {{strict_err_effect}}
+    group.spawn(func() { g_Count = 1 })     // swc-expected-error {{strict_err_effect}}
     try group.join()     // swc-expected-error {{strict_err_effect}}
 }
 
 func runsALoop()
     where never writes
 {
-    parallel for 4 { g_Count = 1; }     // swc-expected-error {{strict_err_effect}}
+    parallel for 4 { g_Count = 1 }     // swc-expected-error {{strict_err_effect}}
 }
 
 func waitsForAnother(queue: *Queue)
@@ -40,7 +40,7 @@ func waitsForAnother(queue: *Queue)
 }
 
 func half(count: u32)->u32
-    where count != 0
+    when count != 0
 {
     return 100 / count
 }
@@ -67,7 +67,7 @@ func keepsWhatTheThreadHas()->u32 fail
     }
 
     var group: Swag.TaskGroup
-    group.spawn(func() { g_Count = 0; })
+    group.spawn(func() { g_Count = 0 })
     try group.join()
     return half(g_Count)     // swc-expected-error {{strict_err_unproven_condition}}
 }

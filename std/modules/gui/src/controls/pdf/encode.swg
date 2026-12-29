@@ -292,7 +292,7 @@ internal func appendPdfNumber(result: *String, value: f32)
     }
 
     var whole = units / 10000
-    while true
+    for
     {
         start         -= 1
         digits[start] = '0'_u8 + cast(u8, whole % 10)
@@ -1265,7 +1265,7 @@ private func packIndexedRows!{Bits: u8}(result: *Array!{u8}, indices: [*] const 
     for y in height
     {
         var row = indices + y * width
-        for fullBytes
+        for _ in fullBytes
         {
             // Each multiplication places one sample from each little-endian byte in a different output bit group.
             #static if Bits == 1
@@ -1384,7 +1384,7 @@ private func encodeIndexedPixels!{PixelBytes: u8}(image: *const Image, swapRedBl
     for y in height
     {
         var pixel = source + (height - y - 1) * width * PixelBytes
-        for width
+        for _ in width
         {
             let key = rgbKey(pixel)
             if key != previous
@@ -1556,7 +1556,7 @@ private func packGray8PdfRow(source: [*] const u8, target: [*] u8, width: u64)
     }
 }
 
-private func classifyGrayAlpha8(source: [*] const u8, count: u64)->{packed: bool, transparent: bool}
+private func classifyGrayAlpha8(source: [*] const u8, count: u64)->struct {packed: bool, transparent: bool}
 {
     using Math.Simd
     const Gray  = cast(U8x16, [255_u8, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0])
@@ -2186,7 +2186,7 @@ private func filterPdfRowsInPlace!{Sub: bool}(samples: *Array!{u8}, rowBytes, pi
     samples.resizeUninitialized(size)
 }
 
-private func compressImageSamples(zlib: *Compress.ZLib, samples: *Array!{u8}, width, components: u64, bits = 8_u8, allowUp = true)->{bytes: Compress.ZLibChunks, predicted: bool} fail
+private func compressImageSamples(zlib: *Compress.ZLib, samples: *Array!{u8}, width, components: u64, bits = 8_u8, allowUp = true)->struct {bytes: Compress.ZLibChunks, predicted: bool} fail
 {
     var result: #returntype
     let pixelBytes = bits == 16 ? components * 2 : components
@@ -2228,7 +2228,7 @@ private func appendImagePredictor(dictionary: *String, width, components: u64, b
 private func infoDictionary(metadata: *const Metadata)->String fail
 {
     var result: #returntype = "<<"
-    let fields: [6] { name: string, value: string } = [
+    let fields: [6] struct { name: string, value: string } = [
         {name: "Title",    value: metadata.title.toString()},
         {name: "Author",   value: metadata.author.toString()},
         {name: "Subject",  value: metadata.subject.toString()},
@@ -2241,7 +2241,7 @@ private func infoDictionary(metadata: *const Metadata)->String fail
         try appendPdfString(ref result, field.value)
     }
 
-    let dates: [2] {name: string, value: string} = [
+    let dates: [2] struct {name: string, value: string} = [
         {name: "CreationDate", value: metadata.creationDate.toString()},
         {name: "ModDate",      value: metadata.modificationDate.toString()}]
     for date in dates where date.value.count
@@ -3352,7 +3352,7 @@ private func prepareDocumentWriter(document: *const Document, borrowStreams: boo
 
     let fonts = try documentFonts(document)
     var fontObjects: Array!{u32}
-    for fonts
+    for _ in fonts
     {
         fontObjects.add(nextObject)
         nextObject += 1

@@ -71,7 +71,7 @@ private impl Body
         }
 
         var result = 0_u32
-        for size
+        for _ in size
         {
             result = (result << 8) | try .source.readByte()
         }
@@ -161,7 +161,7 @@ private func readTagHeader(bytes: [..] const u8)->TagHeader
     return {bytes[0], size, cast(s64, cast #bit(s32, time))}
 }
 
-private func pictureKind(codec: u32)->{ isKnown: bool, kind: PictureKind }
+private func pictureKind(codec: u32)->struct { isKnown: bool, kind: PictureKind }
 {
     switch codec
     {

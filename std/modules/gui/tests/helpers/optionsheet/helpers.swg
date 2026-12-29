@@ -64,7 +64,8 @@ func sheetRoot(model: *SheetModel)->OptionSheet.Builder
             subtitles.addStepper("Delay", delayText(model.delay), func|model|(step) { model.delay = Math.min(model.delay + step, 20) }, canIncrease: model.delay < 20)
             if model.delay
             {
-                subtitles.addAction("Reset the delay", func|model|() { model.delay = 0; model.resets += 1 })
+                subtitles.addAction("Reset the delay", func|model|() { model.delay = 0
+                    model.resets += 1 })
             }
         })
 

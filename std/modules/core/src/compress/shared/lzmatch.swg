@@ -103,7 +103,7 @@ impl LzBlockMatchFinder
 
     // The block bounds every returned match field to 32 bits.
     #[Swag.Inline]
-    mtd find(source: [..] const u8, start, lastStart, matchEnd: u64)->{at: u32, distance: u32, length: u32}
+    mtd find(source: [..] const u8, start, lastStart, matchEnd: u64)->struct {at: u32, distance: u32, length: u32}
     {
         // A bounded block leaves high bits in each position for a hash tag.
         const PositionMask = cast(u32, (1_u64 << PositionBits) - 1)

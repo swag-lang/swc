@@ -284,7 +284,7 @@ private impl Curve
         const Precision      = 1e-6_f32
 
         var param = x
-        for NewtonSteps
+        for _ in NewtonSteps
         {
             let error = bezierAbscissa(c1, c2, param) - x
             if Math.abs(error) < Precision
@@ -304,7 +304,7 @@ private impl Curve
         var low  = 0_f32
         var high = 1_f32
         param = Math.saturate(x)
-        for BisectionSteps
+        for _ in BisectionSteps
         {
             let error = bezierAbscissa(c1, c2, param) - x
             if Math.abs(error) < Precision

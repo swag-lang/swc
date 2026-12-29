@@ -112,7 +112,7 @@ func constantTimeEqual(left, right: [..] const u8)->bool
 // Unlike a plain assignment, the write is kept even when `value` is never read again.
 #[Swag.Inline]
 func secureClear!{T}(value: *T)
-    where Slice.holdsOnlyNumbers(T) and Slice.canBeZero(T)
+    when Slice.holdsOnlyNumbers(T) and Slice.canBeZero(T)
 {
     #[Swag.Trusted("The address is the one of a value, so of a slice of one value")]
     {

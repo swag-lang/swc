@@ -73,11 +73,11 @@ func gatherEight(table: [*] const s32, indices: #simd [8] u32)->S32x8 => Swag.ve
     let value: F64x4   = [1.5, 2.5, 3.5, 4.5]
     let lanes          = cast([4] f64, value)
     var raw:   [4] u64 = [3, 2, 1, 0]
-    for 4
+    for _ in 4
     {
-        for i in 4 { raw[i] = (raw[i] + 1) % 4; }
+        for i in 4 { raw[i] = (raw[i] + 1) % 4 }
         let r = cast([4] f64, reverseQuads(value, cast(U64x4, raw)))
-        for i in 4 { Swag.require(r[i] == lanes[raw[i]]); }
+        for i in 4 { Swag.require(r[i] == lanes[raw[i]]) }
     }
 
     let first:  S64x4 = [10, 11, 12, 13]
@@ -110,7 +110,7 @@ func gatherEight(table: [*] const s32, indices: #simd [8] u32)->S32x8 => Swag.ve
     }
 
     var words: [16] u16
-    for i in 16 { words[i] = cast(u16, i * 4097); }
+    for i in 16 { words[i] = cast(u16, i * 4097) }
     let widened = cast([8] u32, widenHalves(cast(U16x16, words)))
     for i in 4
     {
@@ -119,18 +119,18 @@ func gatherEight(table: [*] const s32, indices: #simd [8] u32)->S32x8 => Swag.ve
     }
 
     var total: u16
-    for i in 16 { total += words[i]; }
+    for i in 16 { total += words[i] }
     Swag.require(Swag.vecReduceAdd(cast(U16x16, words)) == total)
 }
 
 #test
 {
     var table: [40] s32
-    for i in 40 { table[i] = cast(s32, i) * -3; }
+    for i in 40 { table[i] = cast(s32, i) * -3 }
     let indices: #simd [8] u32 = [39, 0, 7, 7, 21, 3, 30, 12]
     let lanes = cast([8] u32, indices)
     let r     = cast([8] s32, gatherEight(table.buffer, indices))
-    for i in 8 { Swag.require(r[i] == table[lanes[i]]); }
+    for i in 8 { Swag.require(r[i] == table[lanes[i]]) }
 }
 
 // A loop that keeps 256-bit and 128-bit splats alive across a row loop makes the register
@@ -159,7 +159,7 @@ func combineRows(first, second: [*] const s16, out: [*] s16, count, rows, shift:
     var target       = out
     var a            = first
     var b            = second
-    for rows
+    for _ in rows
     {
         var column = 0_u32
         while column + 16 <= count

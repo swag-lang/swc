@@ -6,7 +6,7 @@ using Core
 private func runtimeDirectory()->String
 {
     var result = String.from(unwrap #curlocation.fileName)
-    for 7
+    for _ in 7
     {
         result = Path.directoryName(result.toString()) orelse ""
     }

@@ -98,7 +98,7 @@ private impl BitChange
     mtd const after(first: BitChange)->BitChange => {first.keep & .keep, (first.change & .keep) ^ .change}
 
     // The color and the opacity that do the same to a picture. Reports false when they only do it over white paper.
-    mtd const asCover()->{color, alpha: u32, isExact: bool}
+    mtd const asCover()->struct {color, alpha: u32, isExact: bool}
     {
         if not .keep
         {
@@ -370,7 +370,7 @@ func appendNumber(output: *String, value: f64, digits: u32 = 3)
     var buffer: [24] u8
     var at   = 0_u64
     var left = whole / power
-    while true
+    for
     {
         buffer[at] = cast(u8, '0'_u64 + left % 10)
         at         += 1
@@ -496,7 +496,7 @@ impl Canvas
 
     private mtd closeGroups()
     {
-        for .openGroups
+        for _ in .openGroups
         {
             .body.append("</g>")
         }

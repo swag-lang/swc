@@ -31,7 +31,7 @@ enum GraphPassKind
 // How a pass of a [[RenderGraph]] uses a resource.
 //
 // Each usage needs one [[Prism.ResourceState]]; the graph moves the resource between them.
-enum GraphUsage
+enum GraphUsage: u8
 {
     Sampled               // A target's color images, or a texture, sampled by shaders.
     ColorTarget           // A target drawn into: its color and depth images; or a texture drawn into by a texture pass.
@@ -53,7 +53,7 @@ enum GraphUsage
 impl GraphUsage
 {
     // Reports whether the usage writes the resource.
-    func isWrite(me)->bool => me == .ColorTarget or
+    mtd isWrite()->bool => me == .ColorTarget or
                               me == .StorageWrite or
                               me == .CopyDest or
                               me == .DepthTarget or
@@ -118,6 +118,8 @@ struct GraphResourceEntry
     bufferDesc:   BufferDesc             // Description of a transient buffer.
     physical:     TargetHandle           // Target used this frame: the imported one, or one of the pool.
     buffer:       BufferHandle           // Buffer used this frame: the imported one, or one of the pool.
+    producerTicket: SubmitTicket         // Host work that leaves this resource available to graphics.
+    returnToProducer: bool               // Graphics gives ownership back to the producer's queue.
     texture:      TextureHandle          // Texture used this frame: the imported one, one of the pool, or an image of a history.
     structure:    AccelerationStructureHandle     // Imported acceleration structure.
     imported:     bool                   // Whether the resource belongs to the caller and outlives the frame.
@@ -128,12 +130,15 @@ struct GraphResourceEntry
     previous:     bool                   // Whether it is the image of a history that the previous frame wrote.
     discardFirst: bool                   // Whether its first barrier of the frame may discard its content.
     written:      bool                   // Whether a pass declared so far writes it.
-    needed:       bool                   // Whether a live pass, or the caller, uses its content.
+    needed:       bool                   // Whether the reverse walk still needs the earlier contents.
+    releaseListed: bool                  // Whether the reverse walk already scheduled a transient release.
     lastAccess:   u32                    // One past the latest declared access, for linking uses within a pass.
     nextRelease:  u32                    // One past the next transient released after the same pass.
     importState:  ResourceState          // State an imported resource enters and leaves the frame in.
     state:        GraphState             // State while the frame's barriers are computed.
-    lastPass:     u32                    // One more than the last live pass whose barriers used it.
+    lastPass:     u32                    // One more than the last pass whose uses were combined.
+    mainPass:     u32                    // One more than the last pass that used the main image or buffer.
+    depthPass:    u32                    // One more than the last pass that used a target's depth image.
     firstLive:    u32                    // One more than the first live pass that uses a transient resource.
     lastLive:     u32                    // One more than the last live pass that uses a transient resource.
     queues:       u32                    // One bit per queue its live passes run on.
@@ -141,16 +146,16 @@ struct GraphResourceEntry
     heap:         u32                    // One more than the heap a placed resource takes a range of.
     offset:       u64                    // Offset of a placed resource in its heap.
     aliased:      bool                   // Whether the range of a placed resource held another resource before.
-    touched:      u32                    // Images the barriers of the frame moved: one for color, two for depth.
 }
 
 // State of one resource as the barriers of the frame leave it.
 struct GraphState
 {
-    main:   ResourceState     // Only image of a buffer or texture, or color image of a target.
-    depth:  ResourceState     // Depth image of a target.
-    stages: ShaderStages      // Stages of a shader state of `main`.
-    queue:  QueueKind         // Queue that last used the resource.
+    main:       ResourceState     // State of a buffer, a texture or the color images of a target.
+    depth:      ResourceState     // Depth image of a target.
+    stages:     ShaderStages      // Stages of a shader state of `main`.
+    mainQueue:  QueueKind         // Queue that last used `main`.
+    depthQueue: QueueKind         // Queue that last used `depth`.
 }
 
 // One pass declared for the frame.
@@ -163,12 +168,14 @@ struct GraphPassEntry
     accessCount:  u32
     firstWrite:   u32     // First entry of the pass in `writes`.
     writeCount:   u32
+    replaces:     bool    // Whether any access fully replaces a resource.
     firstBinding: u32     // First entry of the pass in `bindings`.
     bindingCount: u32
     firstRelease: u32      // One past the first transient released after the pass.
     live:         bool     // Whether the pass contributes to an imported resource.
     firstBarrier: u32      // First barrier recorded before the pass, in `barriers`.
     barrierCount: u32
+    acquireCount: u32      // Initial barriers that acquire buffers released by the host.
     firstPost:    u32      // One past the first barrier after the pass, zero when absent.
     lastPost:     u32      // One past the last barrier after the pass.
     query:        u32      // One more than the first of the two queries timing the pass, zero when untimed.
@@ -179,7 +186,7 @@ struct GraphPassEntry
     firstList:    u32      // First command list of the pass, in `lists`.
     listCount:    u32      // Command lists of the pass: its parts.
     maxItems:     u32      // Hard bound per list, zero to use the adaptive split alone.
-    firstPart:    u32      // Number of the first part of the pass among the parts of the execution, for its records.
+    recordSlots:  u32      // Upload records reserved for each list of the pass.
     firstBound:   u32      // First item bound of its parts, in `bounds`: `listCount + 1` positions.
     cost:         u32      // One more than the index of the measured cost of the pass in `balance`, zero when unmeasured.
 }
@@ -188,8 +195,9 @@ struct GraphPassEntry
 struct GraphAccess
 {
     resource: u32     // Index in `resources`.
-    usage:    GraphUsage
     next:     u32     // Next access to this resource in this pass, or zero.
+    usage:    GraphUsage
+    replaces: bool    // This write covers the complete resource and never reads its previous contents.
 }
 
 // A barrier recorded after a pass: the release of a queue transfer, or the return of an imported
@@ -200,11 +208,12 @@ struct GraphPostBarrier
     next:    u32     // One past the next barrier for the same pass, or zero.
 }
 
-// A pass that must wait for a pass of another queue.
+// A pass that needs a submission from another queue.
 struct GraphWait
 {
     pass:     u32
-    producer: u32
+    producer: u32             // Producer pass when `external` is zero.
+    external: SubmitTicket    // Submission issued before this graph.
 }
 
 // Bindless descriptors the graph keeps for one of its textures, buffers or targets.
@@ -324,11 +333,13 @@ struct GraphMemoryEntry
     lastUsed:    u64
 }
 
-// A range of a heap that a placed resource takes, while the frame is laid out.
+// The memory range and live passes of a resource already placed in this heap.
 struct GraphSpan
 {
-    offset: u64
-    end:    u64
+    offset:    u64
+    end:       u64
+    firstLive: u32
+    lastLive:  u32
 }
 
 // The two textures of a history, kept between frames: one is written each frame, the other holds
@@ -351,7 +362,7 @@ struct RetiredTexture
 {
     texture:     TextureHandle
     descriptors: GraphDescriptors
-    frame:       u64
+    uses:        [3] SubmitTicket
 }
 
 // The textures whose contents follow one view, including retired sizes still in flight.
@@ -361,6 +372,7 @@ internal struct RenderGraphHistories
     histories: Array!{GraphHistory}
     retired:   Array!{RetiredTexture}
     frame:     u64
+    uses:      [3] SubmitTicket     // Last work accepted on each queue for this view.
 }
 
 internal impl RenderGraphHistories
@@ -370,6 +382,38 @@ internal impl RenderGraphHistories
         for ref history in .histories
         {
             history.valid = false
+        }
+    }
+
+    // A replacement may need memory before the next submission. Poll without waiting.
+    mtd collectResized(device: IDevice)
+    {
+        let before = .retired.count
+        var index = 0_u64
+        while index < .retired.count
+        {
+            let retired = ref .retired[index]
+            var ready = true
+            for ticket in retired.uses where ticket.isValid() and not device.isComplete(ticket)
+            {
+                ready = false
+                break
+            }
+
+            if not ready
+            {
+                index += 1
+                continue
+            }
+
+            retired.descriptors.release(device)
+            device.destroyTexture(retired.texture)
+            .retired.removeAt(index)
+        }
+
+        if device is VulkanDevice as native where .retired.count < before
+        {
+            native.collectCompletedResources()
         }
     }
 
@@ -392,6 +436,7 @@ internal impl RenderGraphHistories
 
         .histories.clear()
         .retired.clear()
+        .uses = [SubmitTicket{}, SubmitTicket{}, SubmitTicket{}]
     }
 }
 
@@ -451,7 +496,7 @@ internal impl RenderGraphHistories
 // the image the previous frame wrote; [[RenderGraph.isHistoryValid]] says whether that image holds
 // such content, which it does not on the first frame, after a resize or after
 // [[RenderGraph.resetHistories]]. The current image is a result of the frame, like an imported
-// resource, so the passes that write it always run.
+// resource, so the passes that write it contribute to the frame unless a later pass completely replaces it.
 //
 // The graph owns pooled resources and histories of the device it executes on; release them with
 // [[RenderGraph.release]] before the device goes.
@@ -459,19 +504,20 @@ internal impl RenderGraphHistories
 struct RenderGraph
 {
     resources:     Array!{GraphResourceEntry}
+    imports:       [cast(u32, GraphResourceKind.AccelerationStructure) + 1] HashTable!{u64, u32}
     passes:        Array!{GraphPassEntry}
     accesses:      Array!{GraphAccess}
     writes:        Array!{u32}                    // Resource indices written, grouped by pass.
     bindings:      Array!{u32}                    // Transients and histories to bind, grouped by pass.
     barriers:      Array!{Barrier}                // Barriers before each pass, pass after pass.
     post:          Array!{GraphPostBarrier}       // Barriers after passes, chained in declaration order per pass.
-    waits:         Array!{GraphWait}              // Cross-queue dependencies between passes.
+    waits:         Array!{GraphWait}              // Cross-queue dependencies in consuming pass order.
     lists:         Array!{CommandList}            // Command lists of the passes, each part of a split pass in its own, kept between frames.
     submitted:     Array!{*const CommandList}     // Lists of one submission.
     waitTickets:   Array!{SubmitTicket}           // Waits of one submission.
     passTickets:   Array!{SubmitTicket}           // Ticket of the submission of each pass.
     tickets:       Array!{SubmitTicket}           // Ticket of each submission of the last execution.
-    recordParts:   Array!{{pass, part: u32}}      // Independent pieces to record, indexed like the lists.
+    recordParts:   Array!{struct {pass, part: u32}}      // Independent pieces to record, indexed like the lists.
     recordOrder:   Array!{u64}                    // Pieces to record, longest predicted first: ticks above 20 bits, piece below.
     recordingJob:  ProfileJob                     // Profile mark of the recording of the execution.
     recordInPlace: bool                           // Whether the execution has one list, which its end records.
@@ -480,7 +526,6 @@ struct RenderGraph
     listTicks:     Array!{u64}                    // Ticks spent recording each list of the execution.
     listTimings:   Array!{ListTiming}             // Ticks the device spent translating each list of the execution.
     records:       GraphRecords                   // Constants the passes write as they record ([[RenderGraph.writeRecord]]).
-    writesRecords: bool                           // Whether a pass of the declarations writes records.
     balance:       GraphBalance                   // Costs of the passes, measured over the frames before.
     balanced:      bool                           // Whether a pass of the execution was cut by the balance.
     pool:          Array!{PooledResource}
@@ -488,12 +533,16 @@ struct RenderGraph
     heaps:         Array!{GraphHeap}
     memoryCache:   Array!{GraphMemoryEntry}     // Memory of the transient descriptions of recent frames.
     placing:       Array!{u32}                  // Placed resources of one heap, while the frame is laid out.
-    spans:         Array!{GraphSpan}            // Ranges taken at the same time as the resource being placed.
+    spans:         Array!{GraphSpan}            // Placed ranges in ascending offset order.
     counted:       HashSet!{u32}                // Pooled resources whose memory the statistics counted.
     stats:         TransientMemoryStats         // Memory of the transient resources of the last execution.
     using history: RenderGraphHistories
     poolFrame:     u64                      // One age for every view submitted in the same frame.
     badRead:       u32                      // One more than the first resource read before any write.
+    badImport:     u32                      // One more than the first import with conflicting declarations.
+    badProducer:   bool                     // Whether the first conflicting import disagrees on the producer.
+    hostReturns:   Array!{GraphResource}    // Imports that must go back to their producer's queue.
+    hostReturnPass: GraphPass               // The graphics pass that releases the returned imports.
     profiler:      maybe *FrameProfiler     // Measures the executions, when set.
     queryPool:     QueryPoolHandle          // Pool of the timestamps of the execution, invalid when untimed.
 
@@ -531,20 +580,8 @@ impl RenderGraph
         where ends .pool
         where ends .records
     {
-        for ref pooled in .pool
-        {
-            destroyPooled(device, pooled)
-        }
-
-        for heap in .heaps
-        {
-            device.destroyHeap(heap.handle)
-        }
-
-        .pool.clear()
-        .heaps.clear()
+        .releaseFrameStorage(device)
         .memoryCache.clear()
-        .history.release(device)
         .records.release(device)
     }
 
@@ -562,13 +599,17 @@ impl RenderGraph
 
     internal mtd beginView()
     {
-        .writesRecords = false
         for ref history in .histories
         {
             history.resources = [0, 0]
         }
 
         .resources.clear()
+        for ref imports in .imports
+        {
+            imports.clear()
+        }
+
         .passes.clear()
         .accesses.clear()
         .writes.clear()
@@ -577,7 +618,58 @@ impl RenderGraph
         .post.clear()
         .waits.clear()
         .badRead       = 0
+        .badImport     = 0
+        .badProducer    = false
+        .hostReturnPass = {}
+        .hostReturns.clear()
         .history.frame += 1
+    }
+
+    // A caller resource has one state history and one set of queue dependencies in the graph.
+    private mtd importResource(id: u64, resource: GraphResourceEntry)->GraphResource
+        where ends .resources
+        where ends .imports
+        where ends .hostReturns
+    {
+        var entry: maybe *HashTableEntry!{u64, u32}
+        if id
+        {
+            let known = .imports[cast(u32, resource.kind)].findOrAdd(id)
+            if known.value
+            {
+                if not .badImport
+                {
+                    let original = ref .resources[known.value - 1]
+                    let current  = original.producerTicket
+                    let incoming = resource.producerTicket
+                    let sameTicket = current == incoming
+                    if original.importState != resource.importState or original.imported != resource.imported or
+                       original.returnToProducer != resource.returnToProducer or not sameTicket
+                    {
+                        .badImport   = known.value
+                        .badProducer = not sameTicket
+                    }
+                }
+
+                return {known.value}
+            }
+
+            entry = known
+        }
+
+        .resources.add(resource)
+        let result = cast(u32, .resources.count)
+        if resource.returnToProducer
+        {
+            .hostReturns.add({result})
+        }
+
+        if entry
+        {
+            entry.value = result
+        }
+
+        return {result}
     }
 
     // Declares the caller's `target`, whose content is the frame's result.
@@ -586,17 +678,19 @@ impl RenderGraph
     // image in `DepthWrite`.
     mtd importTarget(name: string, target: TargetHandle, state: ResourceState = .ColorTarget)->GraphResource
         where ends .resources
+        where ends .imports
     {
-        .resources.add(GraphResourceEntry{name: name, kind: .Target, physical: target, imported: true, written: true, importState: state})
-        return {cast(u32, .resources.count)}
+        return .importResource(target.id, {name: name, kind: .Target, physical: target, imported: true, written: true, importState: state})
     }
 
     // Declares the caller's `buffer`, which enters and leaves the frame in `state`.
-    mtd importBuffer(name: string, buffer: BufferHandle, state: ResourceState = .AnyRead)->GraphResource
+    mtd importBuffer(name: string, buffer: BufferHandle, state: ResourceState = .AnyRead, ready: SubmitTicket = {}, returnToProducer = false)->GraphResource
         where ends .resources
+        where ends .imports
+        where ends .hostReturns
     {
-        .resources.add(GraphResourceEntry{name: name, kind: .Buffer, buffer: buffer, imported: true, written: true, importState: state})
-        return {cast(u32, .resources.count)}
+        return .importResource(buffer.id, {name: name, kind: .Buffer, buffer: buffer, imported: true, written: true,
+                                          importState: state, producerTicket: ready.isValid() ? ready : SubmitTicket{}, returnToProducer})
     }
 
     // Declares the caller's `texture`, whose content outlives the frame, and which enters and leaves
@@ -604,19 +698,21 @@ impl RenderGraph
     //
     // It is how persistent data that passes update in place, such as the irradiance atlas of
     // probes or a cache of radiance, enters the graph: the passes that write it always run.
-    mtd importTexture(name: string, texture: TextureHandle, state: ResourceState)->GraphResource
+    mtd importTexture(name: string, texture: TextureHandle, state: ResourceState, ready: SubmitTicket = {}, returnToProducer = false)->GraphResource
         where ends .resources
+        where ends .imports
+        where ends .hostReturns
     {
-        .resources.add(GraphResourceEntry{name: name, kind: .Texture, texture: texture, imported: true, written: true, importState: state})
-        return {cast(u32, .resources.count)}
+        return .importResource(texture.id, {name: name, kind: .Texture, texture: texture, imported: true, written: true,
+                                           importState: state, producerTicket: ready.isValid() ? ready : SubmitTicket{}, returnToProducer})
     }
 
     // Declares the caller's acceleration structure, which enters and leaves the frame in `state`.
     mtd importAccelerationStructure(name: string, structure: AccelerationStructureHandle, state: ResourceState = .AccelerationRead)->GraphResource
         where ends .resources
+        where ends .imports
     {
-        .resources.add(GraphResourceEntry{name: name, kind: .AccelerationStructure, structure: structure, imported: true, written: true, importState: state})
-        return {cast(u32, .resources.count)}
+        return .importResource(structure.id, {name: name, kind: .AccelerationStructure, structure: structure, imported: true, written: true, importState: state})
     }
 
     // Declares a renderable texture of the caller that passes draw into and read.
@@ -627,9 +723,9 @@ impl RenderGraph
     // transmission refracts, to the passes after it.
     mtd importTexture(name: string, texture: TextureHandle)->GraphResource
         where ends .resources
+        where ends .imports
     {
-        .resources.add(GraphResourceEntry{name: name, kind: .Texture, texture: texture, discardFirst: true})
-        return {cast(u32, .resources.count)}
+        return .importResource(texture.id, {name: name, kind: .Texture, texture: texture, discardFirst: true})
     }
 
     // Declares a target that lives within the frame, created or reused by the graph.
@@ -670,14 +766,14 @@ impl RenderGraph
     // as after a resize, replaces its textures, and its previous image holds nothing until a frame
     // writes it. The current image starts each frame with undefined content. A history that no
     // frame declares for a few frames is destroyed.
-    mtd createHistory(name: string, desc: TextureDesc)->{current: GraphResource, previous: GraphResource}
+    mtd createHistory(name: string, desc: TextureDesc)->struct {current: GraphResource, previous: GraphResource}
         => .declareHistory(name, desc, keepPreviousSize: false)
 
     // Keeps the previous image at its original size for passes that reproject in UV space.
-    mtd createReprojectedHistory(name: string, desc: TextureDesc)->{current: GraphResource, previous: GraphResource}
+    mtd createReprojectedHistory(name: string, desc: TextureDesc)->struct {current: GraphResource, previous: GraphResource}
         => .declareHistory(name, desc, keepPreviousSize: true)
 
-    private mtd declareHistory(name: string, desc: TextureDesc, keepPreviousSize: bool)->{current: GraphResource, previous: GraphResource}
+    private mtd declareHistory(name: string, desc: TextureDesc, keepPreviousSize: bool)->struct {current: GraphResource, previous: GraphResource}
     {
         var index = .histories.count
         for history, i in .histories where history.name == name
@@ -705,7 +801,7 @@ impl RenderGraph
         {
             if history.textures[i].isValid()
             {
-                .retired.add(RetiredTexture{texture: history.textures[i], descriptors: #move history.descriptors[i], frame: .history.frame})
+                .retired.add(RetiredTexture{texture: history.textures[i], descriptors: #move history.descriptors[i], uses: .history.uses})
                 history.textures[i]    = {}
                 history.descriptors[i] = {}
             }
@@ -737,13 +833,14 @@ impl RenderGraph
     mtd resetHistories() => .history.reset()
 
     // Declares a pass of `kind` on `queue`, which runs after the passes declared before it.
-    mtd addPass(name: string, kind: GraphPassKind = .Graphics, queue: QueueKind = .Graphics)->GraphPass
+    // Each of its command lists can write up to `recordSlots` upload records.
+    mtd addPass(name: string, kind: GraphPassKind = .Graphics, queue: QueueKind = .Graphics, recordSlots: u32 = 0)->GraphPass
         where ends .passes
     {
         Swag.assert(queue != .Transfer or kind == .Copy, "only copy passes run on the transfer queue")
         .passes.add(GraphPassEntry{name: name, kind: kind, queue: queue,
                                    firstAccess: cast(u32, .accesses.count), firstWrite: cast(u32, .writes.count),
-                                   firstBinding: cast(u32, .bindings.count)})
+                                   firstBinding: cast(u32, .bindings.count), recordSlots: recordSlots})
         return {cast(u32, .passes.count)}
     }
 
@@ -797,8 +894,9 @@ impl RenderGraph
         .use(pass, resource, usage)
     }
 
-    // Declares that `pass` uses `resource` as `usage`.
-    mtd use(pass: GraphPass, resource: GraphResource, usage: GraphUsage)
+    // Declares that `pass` uses `resource` as `usage`. Set `replaces` only when the write covers
+    // the entire resource, including every attachment, mip and layer, and reads none of its old contents.
+    mtd use(pass: GraphPass, resource: GraphResource, usage: GraphUsage, replaces: bool = false)
         where ends .accesses
         where ends .bindings
         where ends .writes
@@ -807,6 +905,9 @@ impl RenderGraph
         Swag.assert(resource.isValid() and resource.id <= .resources.count, "the resource is not declared")
         let current = .passes.backPtr()
         let entry   = ref .resources[resource.id - 1]
+        Swag.assert(not replaces or (usage.isWrite() and (entry.kind != .Target or usage == .ColorTarget)),
+                    "only a complete write can replace a resource")
+        current.replaces = current.replaces or replaces
         if usage.isWrite()
         {
             entry.written = true
@@ -832,7 +933,7 @@ impl RenderGraph
         }
 
         entry.lastAccess = index + 1
-        .accesses.add(GraphAccess{resource.id - 1, usage, 0})
+        .accesses.add(GraphAccess{resource.id - 1, 0, usage, replaces})
         current.accessCount += 1
     }
 
@@ -847,22 +948,13 @@ impl RenderGraph
     // pooled one or the image of its history.
     mtd const texture(resource: GraphResource)->TextureHandle => .resources[resource.id - 1].texture
 
-    // Declares that passes of the frame write records, so that the execution gives each list
-    // its record slots.
-    mtd reserveRecords()
-    {
-        .writesRecords = true
-    }
-
     // Writes `value` into a record of `commands`, the list a pass records into during
     // [[RenderGraph.execute]], and returns the buffer table entry through which its shaders read
     // the record: a storage buffer that holds it at offset zero.
     //
     // A record carries the constants that every draw of a pass reads and push constants cannot
-    // hold, at most [[GraphRecords.RecordBytes]] bytes; each part of a pass writes at most
-    // [[GraphRecords.RecordsPerPart]] of them, once the declarations called
-    // [[RenderGraph.reserveRecords]]. The record stays valid until the submissions of the
-    // execution are complete.
+    // hold, at most [[GraphRecords.RecordBytes]] bytes. [[RenderGraph.addPass]] reserves the
+    // records per list. The record stays valid until the submissions of the execution are complete.
     mtd const writeRecord!{T}(commands: *const CommandList, value: T)->u32
     {
         let list = (cast(u64, commands) - cast(u64, .lists.buffer)) / #sizeof(CommandList)
@@ -964,28 +1056,33 @@ impl RenderGraph
     // [[RenderGraph.endExecution]]; zero when the frame has one list, which that call records.
     //
     // Fails as [[RenderGraph.execute]] does.
-    mtd beginExecution(device: IDevice, recorders: [..] const IRenderPass)->u64 fail
+    mtd beginExecution(device: IDevice, recorders: [..] const IRenderPass, workers = 0_u32)->u64 fail
     {
-        Swag.assert(recorders.count == .passes.count, "give one recorder per declared pass")
+        let declared = .hostReturnPass.id ? .hostReturnPass.id - 1 : .passes.count
+        Swag.assert(recorders.count == declared, "give one recorder per declared pass")
         .tickets.clear()
-        let compiling = .beginJob("compile graph")
-        .selectQueues(device.features())
-        try .cullPasses()
-        try .compile(device)
-        .startTicks = Time.monotonicTicks()
-        let listCount = .layoutLists()
-        try .reserveProfileQueries(device)
-        var parts = 0_u32
-        if .writesRecords
+        if .badImport
         {
-            for ref passEntry in .passes where passEntry.live
+            let resource = ref .resources[.badImport - 1]
+            if .badProducer
             {
-                passEntry.firstPart = parts
-                parts += Math.max(passEntry.listCount, 1)
+                fail Errors.BadParameterError{Errors.mkString(Format.toString("the render graph imports '%' with conflicting producer tickets", resource.name))}
             }
+
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("the render graph imports '%' with conflicting states or lifetimes", resource.name))}
         }
 
-        try .records.begin(device, parts, listCount)
+        let compiling = .beginJob("compile graph")
+        try .planHostReturns()
+        .selectQueues(device.features())
+        try .cullPasses()
+        .history.collectResized(device)
+        defer #fail .releaseFrameStorage(device)
+        try .compile(device)
+        .startTicks = Time.monotonicTicks()
+        let listCount = .layoutLists(workers)
+        try .reserveProfileQueries(device)
+        try .records.begin(device, .passes.toSlice(), listCount)
         .endJob(compiling)
 
         // Every live pass records into its own lists, one per part.
@@ -1004,30 +1101,35 @@ impl RenderGraph
     mtd recordPiece(index: u64, recorders: [..] const IRenderPass)
     {
         let part = ref .recordParts[.recordOrder[index] & 0xF_FFFF]
-        .recordPart(part.pass, part.part, recorders[part.pass], .recordingJob)
+        .recordPart(part.pass, part.part, recorders, .recordingJob)
     }
 
     // Submits the execution whose pieces are recorded, after recording the passes of a frame of one
     // list, then keeps the histories and trims the pool.
     //
-    // Fails when the device fails to run a pass.
+    // Fails when the device fails to run a pass. A failure retires pooled storage and the view's
+    // history images. [[RenderGraph.submissions]] still reports the work accepted by the device.
     mtd endExecution(device: IDevice, recorders: [..] const IRenderPass) fail
     {
+        defer #fail .releaseFrameStorage(device)
         if .recordInPlace
         {
             for passEntry, index in .passes where passEntry.live
             {
-                .recordPart(index, 0, recorders[index], .recordingJob)
+                .recordPart(index, 0, recorders, .recordingJob)
             }
         }
 
         .endJob(.recordingJob)
 
-        let submitting = .beginJob("submit")
-        try .records.flush(device)
-        try .submit(device)
-        .records.finish(.tickets.toSlice())
-        .endJob(submitting)
+        scope
+        {
+            let submitting = .beginJob("submit")
+            defer .endJob(submitting)
+            defer .records.finish(.tickets.toSlice())
+            try .records.flush(device)
+            try .submit(device)
+        }
         .learnCosts(Time.monotonicTicks() - .startTicks)
         .swapHistories()
         .trimPool(device)
@@ -1057,6 +1159,31 @@ impl RenderGraph
 
 private impl RenderGraph
 {
+    // Brings returned imports to graphics in their incoming state. Even a pruned consumer
+    // needs this pass because the producer has already released ownership to the graph.
+    mtd planHostReturns() fail
+    {
+        if .hostReturns.isEmpty() or .hostReturnPass.id
+        {
+            return
+        }
+
+        for returned in .hostReturns
+        {
+            let resource = ref .resources[returned.id - 1]
+            if not resource.producerTicket.isValid() or resource.importState == .Undefined
+            {
+                fail Errors.BadParameterError{Errors.mkString(Format.toString("returning '%' needs a producer ticket and a defined state", resource.name))}
+            }
+        }
+
+        .hostReturnPass = .addPass("return host resources", .Barriers)
+        for returned in .hostReturns
+        {
+            .use(.hostReturnPass, returned, .ImportState)
+        }
+    }
+
     // Work for unavailable queues shares graphics barriers and submissions with graphics passes.
     mtd selectQueues(features: DeviceFeatures)
     {
@@ -1082,6 +1209,7 @@ private impl RenderGraph
         for ref resource in .resources
         {
             resource.needed = resource.imported or (resource.history and not resource.previous)
+            resource.releaseListed = false
         }
 
         for index in reversed(.passes.count)
@@ -1103,21 +1231,27 @@ private impl RenderGraph
                 continue
             }
 
-            for i in pass.firstAccess until pass.firstAccess + pass.accessCount
+            let accesses = .accesses.toSlice()[pass.firstAccess until pass.firstAccess + pass.accessCount]
+            if pass.replaces
             {
-                let resourceIndex = .accesses[i].resource
-                let resource      = ref .resources[resourceIndex]
-                if resource.needed
+                // Kill the need for the old version before considering any reads or partial writes
+                // in the same pass, regardless of the declaration order of those accesses.
+                for access in accesses where access.replaces
                 {
-                    continue
+                    .resources[access.resource].needed = false
                 }
+            }
 
-                resource.needed = true
-                if resource.transient
+            for access in accesses
+            {
+                let resource = ref .resources[access.resource]
+                resource.needed = resource.needed or not access.replaces
+                if resource.transient and not resource.releaseListed
                 {
                     // This is the last live use: the graph is walking the passes backward.
+                    resource.releaseListed = true
                     resource.nextRelease = pass.firstRelease
-                    pass.firstRelease    = resourceIndex + 1
+                    pass.firstRelease    = access.resource + 1
                 }
             }
         }
@@ -1135,8 +1269,9 @@ private impl RenderGraph
 
         for ref resource in .resources
         {
-            resource.lastPass = 0
-            resource.touched  = 0
+            resource.lastPass  = 0
+            resource.mainPass  = 0
+            resource.depthPass = 0
             if resource.imported
             {
                 resource.state = {main: resource.importState, depth: .DepthWrite}
@@ -1149,6 +1284,7 @@ private impl RenderGraph
         {
             passEntry.firstBarrier = cast(u32, .barriers.count)
             passEntry.barrierCount = 0
+            passEntry.acquireCount = 0
             if not passEntry.live
             {
                 continue
@@ -1182,7 +1318,7 @@ private impl RenderGraph
                 }
             }
 
-            .passBarriers(cast(u32, passIndex))
+            try .passBarriers(device, cast(u32, passIndex))
             passEntry.barrierCount = cast(u32, .barriers.count) - passEntry.firstBarrier
 
             var released = passEntry.firstRelease
@@ -1205,26 +1341,30 @@ private impl RenderGraph
             history.states[resource.previous ? 1 - history.current : history.current] = resource.state
         }
 
-        // Imported resources leave the frame in the state they entered it in.
-        for ref resource in .resources where resource.imported and resource.lastPass
+        // Restore each imported image or buffer on the queue that used it last.
+        for ref resource in .resources where resource.imported
         {
-            let pass  = resource.lastPass - 1
-            let queue = .passes[pass].queue
-            if resource.state.main != resource.importState
+            if resource.returnToProducer and resource.producerTicket.queue != .Graphics
+            {
+                var release = .barrierOf(resource, .Color, resource.importState, resource.importState)
+                release.toQueue = resource.producerTicket.queue
+                .addPostBarrier(.hostReturnPass.id - 1, release)
+            }
+            else if resource.mainPass and resource.state.main != resource.importState
             {
                 var barrier = .barrierOf(resource, .Color, resource.state.main, resource.importState)
                 barrier.beforeStages = resource.state.stages
-                barrier.fromQueue    = queue
-                barrier.toQueue      = queue
-                .addPostBarrier(pass, barrier)
+                barrier.fromQueue    = resource.state.mainQueue
+                barrier.toQueue      = resource.state.mainQueue
+                .addPostBarrier(resource.mainPass - 1, barrier)
             }
 
-            if resource.kind == .Target and resource.state.depth != .DepthWrite
+            if resource.depthPass and resource.state.depth != .DepthWrite
             {
                 var barrier = .barrierOf(resource, .Depth, resource.state.depth, .DepthWrite)
-                barrier.fromQueue = queue
-                barrier.toQueue   = queue
-                .addPostBarrier(pass, barrier)
+                barrier.fromQueue = resource.state.depthQueue
+                barrier.toQueue   = resource.state.depthQueue
+                .addPostBarrier(resource.depthPass - 1, barrier)
             }
         }
     }
@@ -1260,7 +1400,7 @@ private impl RenderGraph
     }
 
     // Appends the barriers that move every resource of pass `pass` into the states it needs.
-    mtd passBarriers(pass: u32)
+    mtd passBarriers(device: IDevice, pass: u32) fail
     {
         let passEntry = .passes[pass]
         var stages    = ShaderStages.All
@@ -1278,6 +1418,33 @@ private impl RenderGraph
             if resource.lastPass == pass + 1
             {
                 continue     // Every usage of the pass was combined at its first access.
+            }
+
+            if not resource.lastPass and resource.producerTicket.isValid()
+            {
+                if passEntry.queue != .Graphics
+                {
+                    fail Errors.BadParameterError{Errors.mkString(Format.toString("the producer of '%' released it to graphics", resource.name))}
+                }
+
+                let ready = resource.producerTicket
+                var issued: bool
+                if cast(u32, ready.queue) <= cast(u32, QueueKind.Transfer)
+                {
+                    if device is Gpu.ISubmissionTicketValidation as validation
+                    {
+                        issued = validation.ownsSubmissionTicket(ready)
+                    }
+                    else
+                    {
+                        issued = device.isComplete(ready)
+                    }
+                }
+
+                if not issued
+                {
+                    fail Errors.BadParameterError{Errors.mkString(Format.toString("the producer ticket of '%' names no usable submission on this device", resource.name))}
+                }
             }
 
             if not access.next and (access.usage == .Sampled or access.usage == .StorageRead)
@@ -1303,19 +1470,18 @@ private impl RenderGraph
                 }
             }
 
-            resource.lastPass    = pass + 1
-            resource.state.queue = passEntry.queue
+            resource.lastPass = pass + 1
         }
     }
 
     // Combines the uses of one resource in declaration order, starting at its first access.
-    mtd const neededStates(first: u32)->{usesMain: bool, main: ResourceState, usesDepth: bool, depth: ResourceState}
+    mtd const neededStates(first: u32)->struct {usesMain: bool, main: ResourceState, usesDepth: bool, depth: ResourceState}
     {
         var colorTarget, depthRead, write: bool
         var reads: u32     // One bit per read state asked for.
         var main = ResourceState.Undefined
         var j    = first
-        while true
+        for
         {
             var read = ResourceState.Undefined
             switch .accesses[j].usage
@@ -1408,11 +1574,30 @@ private impl RenderGraph
     // the content visible to, and a use on another queue.
     mtd transition(resource: *GraphResourceEntry, aspect: TargetAspect, state: ResourceState, stages: ShaderStages, pass: u32)
     {
-        let current   = aspect == .Depth ? resource.state.depth : resource.state.main
-        let seen      = aspect == .Depth ? ShaderStages.All : resource.state.stages
+        let depth     = aspect == .Depth
+        let current   = depth ? resource.state.depth : resource.state.main
+        let seen      = depth ? ShaderStages.All : resource.state.stages
+        let lastPass  = depth ? ref resource.depthPass : ref resource.mainPass
+        let lastQueue = depth ? ref resource.state.depthQueue : ref resource.state.mainQueue
+        let previous  = deref lastPass
         let queue     = .passes[pass].queue
-        let firstUse  = resource.lastPass == 0
-        let usedQueue = firstUse ? queue : resource.state.queue
+        let usedQueue = previous ? deref lastQueue : queue
+        deref lastPass  = pass + 1
+        deref lastQueue = queue
+        if not previous and resource.producerTicket.isValid() and resource.producerTicket.queue != queue
+        {
+            // Complete the host's ownership transfer in the released state before the
+            // pass's ordinary barriers change that state on the receiving queue.
+            let producer = resource.producerTicket
+            let entry = ref .passes[pass]
+            var acquire = .barrierOf(resource, aspect, current, current)
+            acquire.fromQueue = producer.queue
+            acquire.toQueue   = queue
+            .barriers.insertAt(entry.firstBarrier + entry.acquireCount, acquire)
+            entry.acquireCount += 1
+            .waits.add({pass: pass, external: producer})
+        }
+
         if current == state and not state.isWrite() and covers(seen, stages) and usedQueue == queue
         {
             return
@@ -1425,23 +1610,20 @@ private impl RenderGraph
         // A transient resource never reads what the previous user of its pooled resource left,
         // nor the current image of a history what it held two frames ago. The first barrier of
         // each image of a placed resource also waits for the resources that used its range.
-        let image = aspect == .Depth ? 2_u32 : 1_u32
-        let fresh = (resource.touched & image) == 0
-        resource.touched       |= image
-        barrier.discardContent = fresh and resource.discardFirst
-        barrier.aliased        = fresh and resource.aliased
+        barrier.discardContent = not previous and resource.discardFirst
+        barrier.aliased        = not previous and resource.aliased
         if usedQueue != queue
         {
             // Released after the last pass of the other queue, acquired here, and this
             // submission waits for that one.
             barrier.fromQueue = usedQueue
             barrier.toQueue   = queue
-            .addPostBarrier(resource.lastPass - 1, barrier)
-            .waits.add(GraphWait{pass, resource.lastPass - 1})
+            .addPostBarrier(previous - 1, barrier)
+            .waits.add(GraphWait{pass, previous - 1})
         }
 
         .barriers.add(barrier)
-        if aspect == .Depth
+        if depth
         {
             resource.state.depth = state
         }
@@ -1469,7 +1651,7 @@ private impl RenderGraph
 
     // Gives each live pass its command lists, consecutive in pass order: one, or one per part of
     // a split pass, with the item bounds of its parts. Returns the number of lists.
-    mtd layoutLists()->u64
+    mtd layoutLists(workers = 0_u32)->u64
     {
         // The predicted cost of the whole frame sets the size of a balanced part.
         .balance.begin(.passes.toSlice())
@@ -1481,7 +1663,7 @@ private impl RenderGraph
             total += cost.known ? cost.predict(Math.max(passEntry.items, 1)) : 0
         }
 
-        let target = .balance.partTicks(total)
+        let target = .balancing ? .balance.partTicks(total, workers) : 0
         .balanced = false
         var result = 0_u32
         .recordParts.clear()
@@ -1560,7 +1742,7 @@ private impl RenderGraph
     {
         if .balanced
         {
-            .balance.tuner.measure(cast(f64, ticks))
+            .balance.measure(ticks)
         }
 
         for passEntry in .passes where passEntry.cost
@@ -1586,11 +1768,10 @@ private impl RenderGraph
     // Records part `part` of pass `index` into its list: the first part starts with the
     // timestamp and the barriers before the pass, the last part ends with the barriers after it
     // and the closing timestamp. Marks the recording as a job of `parent`.
-    mtd recordPart(index: u64, part: u32, recorder: IRenderPass, parent: ProfileJob)
+    mtd recordPart(index: u64, part: u32, recorders: [..] const IRenderPass, parent: ProfileJob)
     {
         let entry = .passes[index]
         let list  = ref .lists[entry.firstList + part]
-        .records.startPart(entry.firstList + part, entry.firstPart + part)
         let first = part == 0
         let last  = part + 1 == entry.listCount
         let job   = .beginJob(entry.name, parent)
@@ -1621,12 +1802,21 @@ private impl RenderGraph
 
         if first
         {
-            list.barriers(.barriers.toSlice()[entry.firstBarrier until entry.firstBarrier + entry.barrierCount])
+            let barriers = .barriers.toSlice()[entry.firstBarrier until entry.firstBarrier + entry.barrierCount]
+            if entry.acquireCount
+            {
+                list.barriers(barriers[0 until entry.acquireCount])
+            }
+
+            list.barriers(barriers[entry.acquireCount until barriers.count], separate: entry.acquireCount != 0)
         }
 
-        let begin = .bounds[entry.firstBound + part]
-        let end   = .bounds[entry.firstBound + part + 1]
-        recorder.record(me, list, {begin, end - begin})
+        if index < recorders.count
+        {
+            let begin = .bounds[entry.firstBound + part]
+            let end   = .bounds[entry.firstBound + part + 1]
+            recorders[index].record(me, list, {begin, end - begin})
+        }
 
         if last
         {
@@ -1634,7 +1824,15 @@ private impl RenderGraph
             while next
             {
                 let post = ref .post[next - 1]
-                list.barrier(post.barrier)
+                if index + 1 == .hostReturnPass.id and next == entry.firstPost
+                {
+                    list.barriers([post.barrier], separate: true)
+                }
+                else
+                {
+                    list.barrier(post.barrier)
+                }
+
                 next = post.next
             }
 
@@ -1742,10 +1940,13 @@ private impl RenderGraph
             var latest: [3] u32
             while index < .waits.count and .waits[index].pass == pass
             {
-                let producer = .waits[index].producer
-                let queue    = cast(u32, .passes[producer].queue)
-                latest[queue] = Math.max(latest[queue], producer + 1)
-                index         += 1
+                let wait = .waits[index]
+                index += 1
+                if not wait.external.isValid()
+                {
+                    let queue = cast(u32, .passes[wait.producer].queue)
+                    latest[queue] = Math.max(latest[queue], wait.producer + 1)
+                }
             }
 
             for producer, queue in latest where producer > ordered[consumer, queue]
@@ -1790,7 +1991,8 @@ private impl RenderGraph
                     var needsWait = false
                     while endWait < .waits.count and .waits[endWait].pass == scan
                     {
-                        let ticket   = .passTickets[.waits[endWait].producer]
+                        let wait     = .waits[endWait]
+                        let ticket   = wait.external.isValid() ? wait.external : .passTickets[wait.producer]
                         let producer = cast(u32, ticket.queue)
                         if ticket.value > ordered[consumer, producer] and ticket.value > latest[producer].value
                         {
@@ -1833,6 +2035,8 @@ private impl RenderGraph
             let timings   = .listTimings.toSlice()[firstList until firstList + .submitted.count]
             let ticket    = try device.submit(SubmitDesc{queue: queue, lists: .submitted.toSlice(), waits: .waitTickets.toSlice(), timings: timings})
             .tickets.add(ticket)
+            // Keep the accepted work even if a later submission fails.
+            .history.uses[cast(u32, ticket.queue)] = ticket
             for pass in index until last + 1
             {
                 .passTickets[pass] = ticket
@@ -1894,8 +2098,12 @@ private impl RenderGraph
             resource.aliased   = false
         }
 
+        // Add transients at their first use and retire them after their last live pass. Their
+        // memory counts at both endpoints, including when a single pass uses the resource.
+        var alive = 0_u64
         for passEntry, passIndex in .passes where passEntry.live
         {
+            let pass = cast(u32, passIndex) + 1
             for binding in passEntry.firstBinding until passEntry.firstBinding + passEntry.bindingCount
             {
                 let resource = ref .resources[.bindings[binding]]
@@ -1906,32 +2114,25 @@ private impl RenderGraph
 
                 if not resource.firstLive
                 {
-                    resource.firstLive = cast(u32, passIndex) + 1
+                    resource.firstLive   = pass
+                    resource.memory      = try .memoryOf(device, resource)
+                    .stats.resources     += 1
+                    .stats.resourceBytes += resource.memory.size
+                    alive                += resource.memory.size
                 }
 
-                resource.lastLive = cast(u32, passIndex) + 1
-                resource.queues   |= 1_u32 << cast(u32, passEntry.queue)
-            }
-        }
-
-        for ref resource in .resources where resource.transient and resource.firstLive
-        {
-            resource.memory      = try .memoryOf(device, resource)
-            .stats.resources     += 1
-            .stats.resourceBytes += resource.memory.size
-        }
-
-        // The memory alive during each live pass bounds what any layout reaches.
-        for passEntry, passIndex in .passes where passEntry.live
-        {
-            let pass  = cast(u32, passIndex) + 1
-            var alive = 0_u64
-            for resource in .resources where resource.firstLive and resource.firstLive <= pass and pass <= resource.lastLive
-            {
-                alive += resource.memory.size
+                resource.queues |= 1_u32 << cast(u32, passEntry.queue)
             }
 
             .stats.peakBytes = Math.max(.stats.peakBytes, alive)
+            var released = passEntry.firstRelease
+            while released
+            {
+                let resource = ref .resources[released - 1]
+                resource.lastLive = pass
+                alive             -= resource.memory.size
+                released           = resource.nextRelease
+            }
         }
 
         if not .aliasing
@@ -1969,56 +2170,65 @@ private impl RenderGraph
     mtd placeHeap(device: IDevice, queue: QueueKind, kind: HeapKind) fail
     {
         // Larger first, then by first use and declaration: the same frame finds the same layout.
-        for i in 1 until .placing.count
+        let resources = .resources.toSlice()
+        .placing.sort(func|resources|(a, b: u32)->s32
         {
-            let moving = .placing[i]
-            var j      = i
-            while j > 0 and .placesBefore(moving, .placing[j - 1])
+            let first  = ref resources[a]
+            let second = ref resources[b]
+            let size   = second.memory.size <=> first.memory.size
+            if size
             {
-                .placing[j] = .placing[j - 1]
-                j -= 1
+                return size
             }
 
-            .placing[j] = moving
-        }
+            let use = first.firstLive <=> second.firstLive
+            return use ? use : a <=> b
+        })
 
         var extent = 0_u64
-        for placed, rank in .placing
+        .spans.clear()
+        for placed in .placing
         {
             let resource  = ref .resources[placed]
             let alignment = Math.max(resource.memory.alignment, 1)
+            let size      = resource.memory.size
 
-            // Ranges of the resources placed before it whose lifetimes overlap its own, by offset.
-            .spans.clear()
-            for before in rank
-            {
-                let earlier = .resources[.placing[before]]
-                if earlier.firstLive <= resource.lastLive and resource.firstLive <= earlier.lastLive
-                {
-                    var at = .spans.count
-                    while at > 0 and .spans[at - 1].offset > earlier.offset
-                    {
-                        at -= 1
-                    }
-
-                    .spans.insertAt(at, GraphSpan{earlier.offset, earlier.offset + earlier.memory.size})
-                }
-            }
-
+            // The first fitting aligned gap considers only ranges live at the same time.
             var offset = 0_u64
             for span in .spans
             {
-                let aligned = (offset + alignment - 1) & ~(alignment - 1)
-                if aligned + resource.memory.size <= span.offset
+                if offset + size <= span.offset
                 {
                     break
                 }
 
-                offset = Math.max(offset, span.end)
+                if span.end > offset and span.firstLive <= resource.lastLive and resource.firstLive <= span.lastLive
+                {
+                    offset = (span.end + alignment - 1) & ~(alignment - 1)
+                }
             }
 
-            resource.offset = (offset + alignment - 1) & ~(alignment - 1)
-            extent = Math.max(extent, resource.offset + resource.memory.size)
+            let end = offset + size
+            resource.offset = offset
+            extent = Math.max(extent, end)
+
+            // Insert this range once for all later resources.
+            var low  = 0_u64
+            var high = .spans.count
+            while low < high
+            {
+                let middle = low + (high - low) / 2
+                if .spans[middle].offset <= offset
+                {
+                    low = middle + 1
+                }
+                else
+                {
+                    high = middle
+                }
+            }
+
+            .spans.insertAt(low, {offset, end, resource.firstLive, resource.lastLive})
         }
 
         // A heap grows by replacement: the old one goes once no pooled resource is placed in it.
@@ -2063,24 +2273,6 @@ private impl RenderGraph
         .stats.transientBytes += extent
     }
 
-    // Reports whether resource `a` is laid out before resource `b`.
-    mtd const placesBefore(a, b: u32)->bool
-    {
-        let first  = .resources[a]
-        let second = .resources[b]
-        if first.memory.size != second.memory.size
-        {
-            return first.memory.size > second.memory.size
-        }
-
-        if first.firstLive != second.firstLive
-        {
-            return first.firstLive < second.firstLive
-        }
-
-        return a < b
-    }
-
     // Returns the index of the pooled resource placed where the layout put `resource`, creating it
     // when none is free there. Notes whether another resource used its range before.
     mtd acquirePlaced(device: IDevice, resource: *GraphResourceEntry, queue: QueueKind)->u32 fail
@@ -2113,7 +2305,7 @@ private impl RenderGraph
             // A placed resource starts undefined: its first barrier discards what the memory holds.
             var pooled = PooledResource{kind: resource.kind, desc: resource.desc, textureDesc: resource.textureDesc, bufferDesc: resource.bufferDesc,
                                         heap: resource.heap, offset: resource.offset, size: resource.memory.size,
-                                        state: {main: .Undefined, depth: .Undefined, queue: queue}}
+                                        state: {main: .Undefined, depth: .Undefined, mainQueue: queue, depthQueue: queue}}
             switch resource.kind
             {
             case .Target:  pooled.handle = try device.placeTarget(resource.desc, heap.handle, resource.offset)
@@ -2219,7 +2411,8 @@ private impl RenderGraph
         for ref pooled, index in .pool where not pooled.held and
                                              not pooled.heap and
                                              pooled.kind == resource.kind and
-                                             pooled.state.queue == queue
+                                             pooled.state.mainQueue == queue and
+                                             (pooled.kind != .Target or pooled.state.depthQueue == queue)
         {
             var same: bool
             switch resource.kind
@@ -2350,6 +2543,26 @@ private impl RenderGraph
         }
     }
 
+    // Retires the graph's GPU storage through the device. An incomplete frame may have
+    // left the resource states ahead of the submitted commands.
+    mtd releaseFrameStorage(device: IDevice)
+        where ends .pool
+    {
+        for ref pooled in .pool
+        {
+            destroyPooled(device, pooled)
+        }
+
+        for heap in .heaps
+        {
+            device.destroyHeap(heap.handle)
+        }
+
+        .pool.clear()
+        .heaps.clear()
+        .history.release(device)
+    }
+
     // Destroys a pooled resource and its descriptors.
     func destroyPooled(device: IDevice, pooled: *PooledResource)
     {
@@ -2359,8 +2572,7 @@ private impl RenderGraph
         device.destroyBuffer(pooled.buffer)
     }
 
-    // Destroys the pooled resources and histories that no recent frame used, such as those of a
-    // previous size, and the textures of resized histories once no frame in flight reads them.
+    // Destroys pooled resources and history banks that recent frames did not use.
     mtd trimPool(device: IDevice)
     {
         var index = 0_u64
@@ -2439,19 +2651,6 @@ private impl RenderGraph
             }
         }
 
-        index = 0
-        while index < .retired.count
-        {
-            if .history.frame - .retired[index].frame >= RetainFrames
-            {
-                .retired[index].descriptors.release(device)
-                device.destroyTexture(.retired[index].texture)
-                .retired.removeAt(index)
-            }
-            else
-            {
-                index += 1
-            }
-        }
+        .history.collectResized(device)
     }
 }

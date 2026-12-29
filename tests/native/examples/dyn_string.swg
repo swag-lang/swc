@@ -153,7 +153,7 @@ impl DynString
 
     // Append: `s += "world"`
     mtd opAssign!{op: Swag.Operator}(text: string)
-        where op == .AddAssign
+        when op == .AddAssign
     {
         let len = cast(u64, text.count)
         if len > 0
@@ -164,7 +164,7 @@ impl DynString
 
     // Append: `s += other`
     mtd opAssign!{op: Swag.Operator}(other: DynString)
-        where op == .AddAssign
+        when op == .AddAssign
     {
         if other.count > 0
         {
@@ -315,7 +315,7 @@ impl DynString
     // Force at least one grow past the initial capacity.
     var wide: DynString
     wide = "x"
-    for 40
+    for _ in 40
     {
         wide += "y"
     }

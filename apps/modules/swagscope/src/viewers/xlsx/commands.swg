@@ -155,7 +155,10 @@ impl Panel
     mtd goToSheetCommand(arguments: [..] const string)
     {
         var options: SheetOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if options.sheet and Slice.contains(.visible.toSlice(), options.sheet - 1)
         {
             .showSheet(options.sheet - 1)
@@ -171,10 +174,16 @@ impl Panel
         }
 
         var options: CellOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         let target = catch .cellDestination(options.address)
         {
-            let named = catch .definedCellDestination(options.address) { return; }
+            let named = catch .definedCellDestination(options.address)
+            {
+                return
+            }
             .showCells(named.sheet, named.first, named.last, true)
             return
         }
@@ -192,8 +201,14 @@ impl Panel
 
         let sheet   = unwrap grid.sheet
         var options: FilterOptions
-        let parsed  = catch Commands.parse(ref options, arguments) { return; }
-        let address = parsed.isSet(ref options.address) ? catch Address.parse(options.address) { return; } : grid.selected
+        let parsed  = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
+        let address = parsed.isSet(ref options.address) ? catch Address.parse(options.address)
+        {
+            return
+        } : grid.selected
         let filter  = sheet.filterAt(address)
         if not filter
         {
@@ -271,7 +286,10 @@ impl Panel
     mtd runPivotCommand(id: WndId, arguments: [..] const string)
     {
         var options: PivotOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if not options.pivot or (parsed.isSet(ref options.sheet) and not options.sheet)
         {
             return
@@ -317,7 +335,10 @@ impl Panel
             .requestPivotPage(sheet, index, options.choices.toSlice(), not options.restore)
 
         default:
-            let value = options.value == "all" ? Swag.U32.Max : catch StrConv.toU32(options.value) { return; }
+            let value = options.value == "all" ? Swag.U32.Max : catch StrConv.toU32(options.value)
+            {
+                return
+            }
             switch id
             {
             case WorkbookCommands.PivotGroup:

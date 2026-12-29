@@ -4,7 +4,7 @@ using Core, Core.Math
 
 // Reads the environment as the forward passes do, one function in each column.
 private const ProbeFragment = #run stageOver("probeSky", [SwagSurface, SwagSurfaceLight], """
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func probeSky(push: EnvironmentConstants)->F32x4
     {
         let sky    = Sky{ref push}
@@ -14,7 +14,8 @@ private const ProbeFragment = #run stageOver("probeSky", [SwagSurface, SwagSurfa
         let fab    = sky.lobe(nv, 0.6)
         let light  = sky.mirrored(mirrorDirection(normal, view, 0.6, 0), 0.6)
         var value: F32x3
-        switch cast(u32, Swag.Gpu.fragmentPosition().x)
+        let column = cast(u32, Swag.Shader.fragmentPosition().x)
+        switch column
         {
         case 0: value = sky.diffuse(normal)
         case 1: value = light
@@ -23,7 +24,13 @@ private const ProbeFragment = #run stageOver("probeSky", [SwagSurface, SwagSurfa
         case 4: value = mirrorDirection([0, 1, 0], [1, 0, 0], 0, 1)
         case 5: value = mirrorDirection([0, 1, 0], [1, 0, 0], 1, 1)
         case 6: value = mirrorDirection([0, 1, 0], [1, 0, 0], 1, 0)
-        default: value = ggxReflectance(sky.lobe(0.25, 0), splat3(0.04), 1)
+        case 7: value = ggxReflectance(sky.lobe(0.25, 0), splat3(0.04), 1)
+        default:
+            // The sky lobe uses the same display gain on any finish. The uncovered environment keeps its intensity.
+            let gain   = column < 11 ? 0.25_f32 : 0.0_f32
+            let lobe   = MirrorLobe{normal, column == 9 ? 1.0_f32 : 0.08_f32, 1, 1, 0}
+            let probes = ProbeLight{coverage: column == 10 ? 0.0_f32 : 1.0_f32, sky: withAlpha(light * (Pi * gain), 1), displayGain: gain}
+            value = mirroredLight(sky, lobe, ref probes, true)
         }
 
         return withAlpha(value, 1)
@@ -102,11 +109,11 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
 // Evaluates a white sheen over a white Lambertian layer, the image-based way, for one pair of
 // view cosine and sheen roughness per column of a 4 by 1 texture.
 private const SheenFurnaceFragment = #run stageOver("probeSheen", [SwagSurface, SwagSurfaceLight], """
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func probeSheen(push: EnvironmentConstants)->F32x4
     {
         const Cases: [4] F32x2 = [[0.2, 0.3], [0.5, 0.8], [0.9, 0.5], [0.08, 1]]
-        let point  = Cases[cast(u32, Swag.Gpu.fragmentPosition().x)]
+        let point  = Cases[cast(u32, Swag.Shader.fragmentPosition().x)]
         let sky    = Sky{ref push}
         let normal = normalize([0.3, 0.8, -0.5])
         let side   = normalize(Swag.vecCross(normal, cast(F32x3, [0, 0, 1])))
@@ -231,7 +238,7 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
                                               depthTest: false,
                                               pushConstantBytes: cast(u32, #sizeof(Shading.EnvironmentConstants))})
     defer gpu.destroyPipeline(pipeline)
-    let output = expect gpu.createTexture({width: 8, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    let output = expect gpu.createTexture({width: 12, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)
 
     var commands: CommandList
@@ -260,6 +267,12 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
     // For a smooth dielectric V.H equals N.V. The table must apply Schlick once.
     let grazing = 0.04 + 0.96 * 0.75 * 0.75 * 0.75 * 0.75 * 0.75
     requireTexel(lit, 7, 0, {grazing, grazing, grazing, 1}, 0.005)
+
+    let reduced = Vector4{doubled.x * 0.25, doubled.y * 0.25, doubled.z * 0.25, 1}
+    requireTexel(lit, 8, 0, reduced, 0.003)
+    requireTexel(lit, 9, 0, reduced, 0.003)
+    requireTexel(lit, 10, 0, doubled, 0.003)
+    requireTexel(lit, 11, 0, {0, 0, 0, 1}, 0.003)
 }
 
 // The image maps to the cube as the glTF Sample Viewer maps it: the top row to +Y, the center
@@ -692,11 +705,11 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     defer closeTestDevice(device)
     let gpu: IDevice = device
     let stage = #run stageOver("probeBrushed", [SwagSurface, SwagSurfaceLight], """
-        #[Swag.Shader(.Fragment)]
+        #[Swag.Shader.Fragment]
         func probeBrushed()->F32x4
         {
             const Alpha = 0.25_f32
-            let nv = 0.2 * Swag.Gpu.fragmentPosition().x
+            let nv = 0.2 * Swag.Shader.fragmentPosition().x
             let tv = Swag.sqrt(1 - nv * nv)
             return [distributionGgx(DirectAlpha, 1) * Pi * DirectAlpha * DirectAlpha, visibilitySmith(Alpha, nv, nv),
                     visibilityBrushed([tv, 0, nv], [-tv, 0, nv], nv, nv, Alpha, Alpha), distributionBrushed(splat3(0), Alpha, Alpha)]

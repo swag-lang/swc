@@ -83,7 +83,7 @@ impl MaterialMap
         var cursor    = offset
         var nameStart = line.count
         var nameEnd   = line.count
-        while true
+        for
         {
             let word = nextWord(line, cursor)
             if word.start == line.count
@@ -221,7 +221,7 @@ private func readWord(line: string, cursor: *u64)->string
 }
 
 // Reads up to `limit` numbers, at most three, and stops before the first word that is not one.
-private func readNumbers(line: string, cursor: *u64, limit: u32)->{values: [3] f32, count: u32}
+private func readNumbers(line: string, cursor: *u64, limit: u32)->struct {values: [3] f32, count: u32}
 {
     var result: #returntype
     while result.count < limit

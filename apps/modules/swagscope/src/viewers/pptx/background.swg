@@ -324,7 +324,7 @@ func themeFill(source: string, index: u64)->string
 
     var depth = 0_u32
     var start = 0_u64
-    while true
+    for
     {
         let at = scan.offset
         if not scan.next(ref token)
@@ -394,7 +394,7 @@ private func readThemeBitmap(source, placeholder: string, theme: *const SlideThe
     var stretched = false
     var inBlip    = false
     var inEffect  = false
-    while true
+    for
     {
         let at = scan.offset
         if not scan.next(ref token)

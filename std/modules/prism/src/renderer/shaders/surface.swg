@@ -69,31 +69,6 @@ enum SurfaceAlpha: u32
     Blend
 }
 
-// Slots of the textures of a material, with the values of [[Prism.TextureSlot]].
-enum SurfaceMap: u32
-{
-    BaseColor
-    MetallicRoughness
-    Normal
-    Occlusion
-    Emissive
-    Clearcoat
-    ClearcoatRoughness
-    ClearcoatNormal
-    SheenColor
-    SheenRoughness
-    Transmission
-    Thickness
-    Specular
-    SpecularColor
-    Iridescence
-    IridescenceThickness
-    Anisotropy
-    DiffuseTransmission
-    DiffuseTransmissionColor
-    Opacity
-}
-
 // The bits of a [[Prism.ShaderKey]].
 struct SurfaceKey
 {
@@ -144,7 +119,7 @@ impl SurfaceKey
 // The vertex of a mesh.
 struct SurfaceInput!{Key: u64, Options: u64}
 {
-    #[Swag.ShaderField(.Smooth, 0)]
+    #[Swag.Shader.Smooth(0)]
     position: F32x3
     #static if not SurfaceOptions{Options}.isBare({Key})
     {
@@ -159,14 +134,14 @@ struct SurfaceInput!{Key: u64, Options: u64}
 
         #static if SurfaceKey{Key}.has(SurfaceKey.VertexColor)
         {
-            #[Swag.ShaderField(.Smooth, 7)]
+            #[Swag.Shader.Smooth(7)]
             color: F32x4
         }
     }
 
     #static if SurfaceOptions{Options}.has(SurfaceOptions.Deformed)
     {
-        #[Swag.ShaderField(.Smooth, 8)]
+        #[Swag.Shader.Smooth(8)]
         joints:  F32x4
         weights: F32x4
     }
@@ -176,12 +151,12 @@ struct SurfaceInput!{Key: u64, Options: u64}
 struct SurfaceVertex!{Key: u64, Options: u64}
 {
     // The passes that test for the depth of another one find the same bits.
-    #[Swag.ShaderField(.StrictPosition)]
+    #[Swag.Shader.StrictPosition]
     position: F32x4
 
     #static if not SurfaceOptions{Options}.isBare({Key})
     {
-        #[Swag.ShaderField(.Smooth, 0)]
+        #[Swag.Shader.Smooth(0)]
         place:    F32x3     // In the world.
         normal:   F32x3
         tangent:  F32x4     // Then the side of the bitangent.
@@ -194,24 +169,24 @@ struct SurfaceVertex!{Key: u64, Options: u64}
 
         #static if SurfaceKey{Key}.has(SurfaceKey.VertexColor)
         {
-            #[Swag.ShaderField(.Smooth, 7)]
+            #[Swag.Shader.Smooth(7)]
             color: F32x4
         }
 
         #static if SurfaceOptions{Options}.hasMotion()
         {
-            #[Swag.ShaderField(.Smooth, 8)]
+            #[Swag.Shader.Smooth(8)]
             currentClip:  F32x4     // Without jitter, in this frame then in the previous one.
             previousClip: F32x4
         }
 
         #static if SurfaceOptions{Options}.hasIdentity({Key})
         {
-            #[Swag.ShaderField(.Flat, 14)]
+            #[Swag.Shader.Flat(14)]
             visibilityDraw: u32     // Position of the draw in the pass, past the first instance of an instanced draw.
         }
 
-        #[Swag.ShaderField(.Flat, 15)]
+        #[Swag.Shader.Flat(15)]
         instance: u32
     }
 }
@@ -223,6 +198,23 @@ struct DrawConstants
     normals:     [3] F32x4     // Columns. In W: whether the model has an inverse, the side of the tangent frame, and the bits of the baked irradiance index plus one.
     deformation: U32x4         // First joint element, joint count, first weight element, weight count.
     wind:        F32x4         // Base height, inverse height, bend of the branches, flutter of the leaves.
+}
+
+#assert(#sizeof(DrawConstants) == DrawRecordVectors * #sizeof(F32x4))
+
+const HasDrawRecordPages = true
+
+func drawRecordAt(binding, slot: u32)->*const DrawConstants
+{
+    #static if HasDrawRecordPages
+    {
+        let location = drawRecordLocation(binding, slot)
+        return ref bufferAt!{DrawConstants}(location.x)[location.y]
+    }
+    else
+    {
+        return ref bufferAt!{DrawConstants}(binding)[slot]
+    }
 }
 
 private func isZero(v: F32x3)->bool => Swag.vecAll(v == 0)
@@ -281,10 +273,10 @@ impl SurfaceDraw
     {
         let options = SurfaceOptions{Options}
         var result: #returntype
-        result.instance = push.drawSlots == 0 ? push.draw : bufferAt!{u32}(push.drawSlots)[push.draw + Swag.Gpu.instanceIndex()]
+        result.instance = push.drawSlots == 0 ? push.draw : bufferAt!{u32}(push.drawSlots)[push.draw + Swag.Shader.instanceIndex()]
         if options.hasIdentity({Key})
         {
-            result.visibility = push.visibilityDraw + Swag.Gpu.instanceIndex()
+            result.visibility = push.visibilityDraw + Swag.Shader.instanceIndex()
         }
 
         if options.isShadow()
@@ -294,7 +286,7 @@ impl SurfaceDraw
             result.casterOffset = push.casterOffset
             if push.casterOffset < 0
             {
-                result.casterOffset = cast #bit (f32, bufferAt!{u32}(push.drawSlots)[push.draw + cast(u32, -push.casterOffset) + Swag.Gpu.instanceIndex()])
+                result.casterOffset = cast #bit (f32, bufferAt!{u32}(push.drawSlots)[push.draw + cast(u32, -push.casterOffset) + Swag.Shader.instanceIndex()])
             }
         }
 
@@ -340,7 +332,7 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
 {
     let options = SurfaceOptions{Options}
     let frame   = frameAt(push.frame)
-    let draw    = bufferAt!{DrawConstants}(push.drawTable)[given.instance]
+    let draw    = deref drawRecordAt(push.drawTable, given.instance)
     let wind    = frame.wind
     let bend    = windBend(wind, draw.wind, draw.model, input.position)
     var world, clip: F32x4
@@ -396,8 +388,8 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
 }
 
 // Places the vertices of a mesh.
-#[Swag.Shader(.Vertex)]
-func placeSurface!{Key: u64, Options: u64}(#[Swag.StageInput] input: SurfaceInput!{Key, Options}, given: ForwardPush)->SurfaceVertex!{Key, Options}
+#[Swag.Shader.Vertex]
+func placeSurface!{Key: u64, Options: u64}(#[Swag.Shader.StageInput] input: SurfaceInput!{Key, Options}, given: ForwardPush)->SurfaceVertex!{Key, Options}
 {
     let push = ref given
     return surfaceVertex!{Key, Options}(ref input, input.position, push, SurfaceDraw.of!{Key, Options}(push))

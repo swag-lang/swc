@@ -25,7 +25,7 @@ func day3B()
 {
     const D = 312051
 
-    var arr: HashTable!{{ x, y: s32 }, s32}
+    var arr: HashTable!{struct { x, y: s32 }, s32}
     arr[{x: 0, y: 0}] = 1
 
     func sum(x, y: s32, a: #decltype(arr))->s32
@@ -51,7 +51,7 @@ func day3B()
         for v in O
         {
             l += v.dl
-            for l
+            for _ in l
             {
                 x += v.dx
                 y += v.dy

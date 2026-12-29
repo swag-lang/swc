@@ -22,7 +22,7 @@ impl Views
         }
     }
 
-    mtd opDrop() { .items = null; }
+    mtd opDrop() { .items = null }
 }
 
 func firstOf(parts: *Views!{[..] u32})
@@ -44,8 +44,8 @@ func twoWays() fail
     var parts: Views!{[..] u32}
     parts.put(part)
     var group: Swag.TaskGroup
-    group.spawn(func|#move parts|() { firstOf(ref parts); })
-    group.spawn(func|#move part|() { part[0] = 2; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|#move parts|() { firstOf(ref parts) })
+    group.spawn(func|#move part|() { part[0] = 2 })     // swc-expected-error {{strict_err_shared_write}}
     try group.join()
 }
 
@@ -57,8 +57,8 @@ func apart() fail
     parts.put(values[0 until 4])
     var part = others[0 until 4]
     var group: Swag.TaskGroup
-    group.spawn(func|#move parts|() { firstOf(ref parts); })
-    group.spawn(func|#move part|() { part[0] = 2; })
+    group.spawn(func|#move parts|() { firstOf(ref parts) })
+    group.spawn(func|#move part|() { part[0] = 2 })
     try group.join()
 }
 
@@ -71,7 +71,7 @@ func onlyReads() fail
     one.put(part)
     two.put(part)
     var group: Swag.TaskGroup
-    group.spawn(func|#move one|() { if let shown = one.items { discard deref shown; }; })
-    group.spawn(func|#move two|() { if let shown = two.items { discard deref shown; }; })
+    group.spawn(func|#move one|() { if let shown = one.items { discard deref shown } })
+    group.spawn(func|#move two|() { if let shown = two.items { discard deref shown } })
     try group.join()
 }

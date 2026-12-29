@@ -64,7 +64,7 @@
                 var blocks: [100] maybe [*] u8
                 var sizes:  [100] u64
                 var seed = 7_u64
-                for rounds
+                for _ in rounds
                 {
                     seed = (seed * #wrap 6364136223846793005) + #wrap 1442695040888963407
                     let k = (seed >> 33) % 100
@@ -230,7 +230,8 @@
         if x > 0 { return x }
         stop()
         }
-        #main { Swag.print(find(4), " "); Swag.print(find(-1)) }
+        #main { Swag.print(find(4), " ")
+            Swag.print(find(-1)) }
 
         """, "4 [panic at 6:1: stop]")
     expectOutput("""
@@ -338,8 +339,8 @@
 {
     let source =
         """
-            struct Base { first: s64; value: s32 = 7 }
-            struct Derived { using base: Base; value: s32 = 42 }
+            struct Base { first: s64, value: s32 = 7 }
+            struct Derived { using base: Base, value: s32 = 42 }
 
             #main
             {
@@ -433,7 +434,7 @@
         if n > 1 { Swag.compilerError("too big", #curlocation) }
         return n
         }
-        const A = #run f(1), B = #run f(2)
+        const A = #run f(1), const B = #run f(2)
         #main { Swag.print(A, B, f(3)) }
         """,
                    """
@@ -462,7 +463,7 @@
                 let heap = unwrap Swag.getContext().allocator
                 var bad  = 0
                 var seed = 1_u32
-                for 400
+                for _ in 400
                 {
                     seed = seed * #wrap 1103515245 + #wrap 12345
                     let at = (seed >> 16) % blocks.count
@@ -482,7 +483,8 @@
                     var wanted = Swag.AllocatorRequest{size: sizes[at], alignment: at & 1 ? 4096 : 0}
                     heap.alloc(ref wanted)
                     blocks[at] = wanted.address
-                    if blocks[at] == null { bad += 1; continue }
+                    if blocks[at] == null { bad += 1
+                        continue }
                     if at & 1 and cast(u64, blocks[at]) & 4095 != 0 { bad += 1 }
                     let bytes = cast([*] u8, unwrap blocks[at])
                     bytes[0]             = cast(u8, at + 1)

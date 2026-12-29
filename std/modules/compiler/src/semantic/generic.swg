@@ -177,7 +177,7 @@ private func isOwnShape(program: *const Program, item: *const GenericInstance, d
 func noteInstances(program: *Program)
 {
     var next = program.instance
-    for ShownRequests
+    for _ in ShownRequests
     {
         if next == 0
         {
@@ -265,7 +265,7 @@ func addGenericImpl(program: *Program, symbol: SymbolId, item: Postponed)
         for child in tree.childList(item.node, Slot.Impl.Children)
         {
             let isOwn = tree.kindOf(child) == .FunctionDecl and tree.child(child, Slot.FunctionDecl.GenericParams) != 0
-            if isOwn and not takesReceiver(tree, child)
+            if isOwn and not (tree.node(child).flags & NodeFlag.FuncMethod)
             {
                 var only: [1] u32
                 only[0] = child
@@ -279,24 +279,6 @@ func addGenericImpl(program: *Program, symbol: SymbolId, item: Postponed)
         let instance = program.instances[program.generics[index].instances[i]]
         collectInto(program, program.types.structOf(instance.type).symbol, item)
     }
-}
-
-// Returns whether a function is called on a value.
-private func takesReceiver(tree: *const SyntaxTree, node: NodeId)->bool
-{
-    if tree.node(node).flags & NodeFlag.FuncMethod
-    {
-        return true
-    }
-
-    let list = tree.child(node, Slot.FunctionDecl.Params)
-    if list == 0
-    {
-        return false
-    }
-
-    let params = tree.listOf(list, 0)
-    return params.count != 0 and tree.kindOf(params[0]) == .FunctionParamMe
 }
 
 private func collectInto(program: *Program, owner: SymbolId, item: Postponed)
@@ -1159,7 +1141,7 @@ private func nameNode(body: *Body, node: NodeId)->NodeId
 {
     let tree = body.tree()
     var name = node
-    while true
+    for
     {
         switch tree.kindOf(name)
         {
@@ -1260,7 +1242,7 @@ func specialize(body: *Body, index: u32, request: *const GenericRequest)->u32
 func specializeAlone(body: *Body, index: u32, arguments: [..] const u32, node: NodeId)->u32
 {
     var request = GenericRequest{node: node, explicit: arguments}
-    for body.program.function(index).paramCount
+    for _ in body.program.function(index).paramCount
     {
         request.order.add(NoValue)
     }
@@ -1468,7 +1450,7 @@ private func deduceAll(body: *Body, index: u32, binding: *Binding, request: *con
         binding: binding}
 
     // What a function value returns can depend on what the other arguments tell.
-    var lambdas: Array!{{pattern: NodeId, node: NodeId, source: u32}}
+    var lambdas: Array!{struct {pattern: NodeId, node: NodeId, source: u32}}
     for i in info.paramCount
     {
         let param = program.params[info.firstParam + i]

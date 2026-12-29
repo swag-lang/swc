@@ -6,7 +6,7 @@ using Core.Errors
 
 // Tiles divide superblock-aligned geometry. The picture edges clip the final superblocks.
 #[Swag.Inline]
-func tileSuperblockRange(index, tiles, superblocks: u32)->{first: u32, end: u32}
+func tileSuperblockRange(index, tiles, superblocks: u32)->struct {first: u32, end: u32}
 {
     return {first: index * superblocks / tiles, end: (index + 1) * superblocks / tiles}
 }

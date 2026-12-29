@@ -39,7 +39,7 @@ func turn(source: Grid, target: *Grid)
         }
     }
 
-    for 100
+    for _ in 100
     {
         turn(g_One, ref g_Two)
         turn(g_Two, ref g_One)

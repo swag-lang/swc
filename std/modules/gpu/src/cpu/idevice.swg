@@ -2,6 +2,11 @@
 
 using Core
 
+impl ITargetSelection for CpuDevice
+{
+    mtd impl selectTarget(desc: TargetDesc)->TargetDesc fail => try .chosenTarget(desc)
+}
+
 impl IDevice for CpuDevice
 {
     mtd impl features()->DeviceFeatures => .caps
@@ -33,7 +38,7 @@ impl IDevice for CpuDevice
     mtd impl createBuffer(desc: BufferDesc, data: [..] const u8)->BufferHandle fail
     {
         let buffer = try .makeBuffer(desc, data)
-        return {.buffers.idOf(buffer)}
+        return {buffer.handleId}
     }
 
     mtd impl destroyBuffer(buffer: BufferHandle)
@@ -123,7 +128,7 @@ impl IDevice for CpuDevice
             try .fillTexture(texture, pixels)
         }
 
-        return {.textures.idOf(texture)}
+        return {texture.handleId}
     }
 
     mtd impl destroyTexture(texture: TextureHandle)
@@ -199,10 +204,10 @@ impl IDevice for CpuDevice
 
     mtd impl createSampler(desc: SamplerDesc)->SamplerHandle fail
     {
-        let sampler = .samplers.take()
+        let sampler = try .samplers.take()
         sampler.desc    = desc
         sampler.sampler = makeSampler(desc)
-        return {.samplers.idOf(sampler)}
+        return {sampler.handleId}
     }
 
     mtd impl destroySampler(sampler: SamplerHandle)
@@ -218,7 +223,7 @@ impl IDevice for CpuDevice
     {
         let chosen = try .chosenTarget(desc)
         let target = try .makeTarget(chosen)
-        return {.targets.idOf(target)}
+        return {target.handleId}
     }
 
     mtd impl destroyTarget(target: TargetHandle)
@@ -259,10 +264,10 @@ impl IDevice for CpuDevice
             fail Errors.BadParameterError{"a heap has no size"}
         }
 
-        let heap = .heaps.take()
+        let heap = try .heaps.take()
         heap.kind = kind
         heap.size = size
-        return {.heaps.idOf(heap)}
+        return {heap.handleId}
     }
 
     mtd impl destroyHeap(heap: HeapHandle)
@@ -283,14 +288,14 @@ impl IDevice for CpuDevice
 
         try .checkPlacement(try .heap(heap, .Buffers), alignedSize(desc.size), offset)
         let buffer = try .makeBuffer(desc, [])
-        return {.buffers.idOf(buffer)}
+        return {buffer.handleId}
     }
 
     mtd impl placeTexture(desc: TextureDesc, heap: HeapHandle, offset: u64)->TextureHandle fail
     {
         try .checkPlacement(try .heap(heap, .Images), alignedSize(try .textureBytes(desc)), offset)
         let texture = try .makeTexture(desc)
-        return {.textures.idOf(texture)}
+        return {texture.handleId}
     }
 
     mtd impl placeTarget(desc: TargetDesc, heap: HeapHandle, offset: u64)->TargetHandle fail
@@ -298,7 +303,7 @@ impl IDevice for CpuDevice
         let chosen = try .chosenTarget(desc)
         try .checkPlacement(try .heap(heap, .Images), alignedSize(targetBytes(chosen)), offset)
         let target = try .makeTarget(chosen)
-        return {.targets.idOf(target)}
+        return {target.handleId}
     }
 
     mtd impl createPipeline(desc: PipelineDesc)->PipelineHandle fail => try .createGraphics(desc)
@@ -317,7 +322,7 @@ impl IDevice for CpuDevice
     mtd impl createTextureDescriptor(texture: TextureHandle)->Descriptor fail
     {
         discard try .texture(texture)
-        return {.Texture, try .takeIndex(.Texture, {source: .Texture, id: texture.id})}
+        return try .takeDescriptor(.Texture, {source: .Texture, id: texture.id})
     }
 
     mtd impl createTargetDescriptor(target: TargetHandle)->Descriptor fail
@@ -333,7 +338,7 @@ impl IDevice for CpuDevice
             fail Errors.BadParameterError{"a descriptor names a color image of a target that was not created sampled, or that it does not have"}
         }
 
-        return {.Texture, try .takeIndex(.Texture, {source: .TargetColor, id: target.id, index: color})}
+        return try .takeDescriptor(.Texture, {source: .TargetColor, id: target.id, index: color})
     }
 
     mtd impl createTargetDepthDescriptor(target: TargetHandle)->Descriptor fail
@@ -344,7 +349,7 @@ impl IDevice for CpuDevice
             fail Errors.BadParameterError{"a descriptor names the depth image of a target that was not created with sampledDepth"}
         }
 
-        return {.Texture, try .takeIndex(.Texture, {source: .TargetDepth, id: target.id})}
+        return try .takeDescriptor(.Texture, {source: .TargetDepth, id: target.id})
     }
 
     mtd impl createStorageTextureDescriptor(texture: TextureHandle, level: u32)->Descriptor fail
@@ -355,7 +360,7 @@ impl IDevice for CpuDevice
             fail Errors.BadParameterError{"a storage descriptor names a texture not created with storage, or a level it does not have"}
         }
 
-        return {.StorageTexture, try .takeIndex(.StorageTexture, {source: .StorageTexture, id: texture.id, index: level})}
+        return try .takeDescriptor(.StorageTexture, {source: .StorageTexture, id: texture.id, index: level})
     }
 
     mtd impl createSamplerDescriptor(sampler: SamplerHandle)->Descriptor fail
@@ -366,18 +371,14 @@ impl IDevice for CpuDevice
         }
 
         discard try .sampler(sampler)
-        return {.Sampler, try .takeIndex(.Sampler, {source: .Sampler, id: sampler.id})}
+        return try .takeDescriptor(.Sampler, {source: .Sampler, id: sampler.id})
     }
 
     mtd impl createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
     {
         let owned = try .buffer(buffer)
-        if offset + size > owned.desc.size or offset >= owned.desc.size
-        {
-            fail Errors.BadParameterError{"a buffer descriptor reaches past its buffer"}
-        }
-
-        return {.Buffer, try .takeIndex(.Buffer, {source: .Buffer, id: buffer.id, offset: offset, size: size})}
+        let range = try storageDescriptorRange(owned.desc.size, offset, size, .caps.maxStorageBufferBytes)
+        return try .takeDescriptor(.Buffer, {source: .Buffer, id: buffer.id, offset: offset, size: range})
     }
 
     mtd impl createAccelerationStructureDescriptor(structure: AccelerationStructureHandle)->Descriptor fail
@@ -388,15 +389,15 @@ impl IDevice for CpuDevice
             fail Errors.BadParameterError{"rays trace top level acceleration structures only"}
         }
 
-        return {.AccelerationStructure, try .takeIndex(.AccelerationStructure, {source: .AccelerationStructure, id: structure.id})}
+        return try .takeDescriptor(.AccelerationStructure, {source: .AccelerationStructure, id: structure.id})
     }
 
     mtd impl destroyDescriptor(descriptor: Descriptor)
     {
         let table = cast(u32, descriptor.kind)
-        if not descriptor.index or
+        if not descriptor.identity or table >= DescriptorTableCount or
            descriptor.index >= .tables[table].count or
-           .tables[table][descriptor.index].source == .Free
+           .tables[table][descriptor.index].identity != descriptor.identity
         {
             return
         }
@@ -418,7 +419,7 @@ impl IDevice for CpuDevice
 
     mtd impl accelerationStructureAddress(structure: AccelerationStructureHandle)->u64
     {
-        return .structures.find(structure.id) ? CpuStructureBase + structure.id * CpuStructureAlignment : 0
+        return .structures.find(structure.id) ? (structure.id | CpuStructureAddressBit) : 0
     }
 
     mtd impl createQueryPool(count: u32)->QueryPoolHandle fail
@@ -457,10 +458,16 @@ impl IDevice for CpuDevice
     // Runs the lists of `desc` in order, and returns a ticket that is complete.
     mtd impl submit(desc: SubmitDesc)->SubmitTicket fail
     {
+        for wait in desc.waits
+        {
+            try .wait(wait)
+        }
+
         // The parts of a split pass run as one pass: a suspended list is followed by the list that
         // resumes it, within the submission.
         for list, index in desc.lists
         {
+            try checkDispatchGroupCounts(list.dispatchGroups, .caps.maxDispatchGroups)
             let resumable = index + 1 < desc.lists.count and desc.lists[index + 1].isResumed()
             if list.isSuspended() != resumable
             {
@@ -492,13 +499,31 @@ impl IDevice for CpuDevice
         }
 
         .counters.submissions += 1
-        .queueValues[0]       += 1
-        return {desc.queue, .queueValues[0]}
+        return .completeTicket(desc.queue)
     }
 
-    mtd impl isComplete(_: SubmitTicket)->bool => true
+    mtd impl isComplete(ticket: SubmitTicket)->bool
+    {
+        return not ticket.isValid() or
+               (ticket.issuer == .ticketIssuer and cast(u32, ticket.queue) <= cast(u32, QueueKind.Transfer) and
+                ticket.value <= Swag.atomicLoad(ref .queueValues[0]))
+    }
 
-    mtd impl wait(_: SubmitTicket) fail {}
+    mtd impl wait(ticket: SubmitTicket) fail
+    {
+        if not .isComplete(ticket)
+        {
+            fail Errors.BadParameterError{"the submission ticket names no issued work on this device"}
+        }
+    }
+
+    // CPU submissions return only once their work is complete.
+    mtd completeTicket(queue: QueueKind)->SubmitTicket
+    {
+        let value = .queueValues[0] + 1
+        Swag.atomicStore(ref .queueValues[0], value)
+        return {queue, value, .ticketIssuer}
+    }
 
     mtd impl readTargetTexels(target: TargetHandle)->TexelReadback fail
     {
@@ -520,8 +545,7 @@ impl IDevice for CpuDevice
 
         Memory.copy(into.data.storage() + offset, bytes.buffer, bytes.count)
         .counters.copies += 1
-        .queueValues[0]  += 1
-        return {.Graphics, .queueValues[0]}
+        return .completeTicket(.Graphics)
     }
 }
 
@@ -599,7 +623,7 @@ internal impl CpuDevice
         }
 
         try .checkBuffer(desc)
-        let buffer = .buffers.take()
+        let buffer = try .buffers.take()
         buffer.desc = desc
         buffer.data.resize(desc.size)
         if data.count
@@ -653,9 +677,21 @@ internal impl CpuDevice
             fail Errors.BadParameterError{"a query pool holds at least one query"}
         }
 
-        let pool = .queryPools.take()
+        let pool = try .queryPools.take()
         pool.statistics = statistics
         pool.values.resize(count)
-        return {.queryPools.idOf(pool)}
+        return {pool.handleId}
+    }
+}
+
+impl IStorageTextureLayers for CpuDevice
+{
+    mtd impl createStorageTextureLayers(texture: TextureHandle, level, firstLayer, layerCount: u32)->Descriptor fail
+    {
+        let owned = try .texture(texture)
+        try checkStorageTextureLayers(owned.desc.dimension, owned.desc.storage, owned.levels, owned.images,
+                                      level, firstLayer, layerCount)
+        return try .takeDescriptor(.StorageTexture, {source: .StorageTexture, id: texture.id, index: level,
+                                                     firstLayer: firstLayer, layerCount: layerCount})
     }
 }

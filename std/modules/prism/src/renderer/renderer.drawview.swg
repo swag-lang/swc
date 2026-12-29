@@ -13,7 +13,6 @@ internal struct ViewDraw
     job:         Threading.TaskJob      // The running job of the frame graph, or an invalid one when the passes record at once.
 
     neutral:                bool                               // Whether the frame draws without lighting.
-    camera:                 OrbitCamera                        // The camera of the view.
     target:                 TargetHandle                       // The display the view draws to.
     background:             Vector4                            // The color behind the scene.
     overlays:               [..] const IRenderOverlay = []     // The overlays the view adds to the frame.
@@ -42,7 +41,7 @@ internal struct ViewDraw
     contactDirectionalSlot: u32                                // Slot of that light among the directional lights.
     blendVisibility:        TransmissionRegion                 // The region where blended draws share indirect visibility.
     glassBounds:            Bounds                             // Bounds of the glass that reflects.
-    transmission:           {needed: bool, backgroundDraws: u32, glossy: bool, farthest: f32}     // The transmissive draws of the frame.
+    transmission:           struct {needed: bool, backgroundDraws: u32, glossy: bool, farthest: f32}     // The transmissive draws of the frame.
     transmits:              bool                               // Whether the frame has transmissive draws.
     opaqueCopy:             bool                               // Whether the reactive mask needs a copy of the opaque color.
     sharpness:              f32                                // Sharpening of the resolved scene.
@@ -100,12 +99,11 @@ internal impl Renderer
 
         d.neutral = .settings.neutralLighting
 
-        d.camera     = d.request.camera
         d.target     = d.request.target
         d.background = d.request.background
         d.overlays   = d.request.overlays
-        d.eye        = d.camera.position()
-        let forward = (d.camera.target - d.eye).normalized()
+        d.eye        = d.cameraFrame.eye
+        let forward = d.cameraFrame.forward
 
         d.outputWidth  = d.cameraFrame.outputWidth
         d.outputHeight = d.cameraFrame.outputHeight
@@ -171,16 +169,15 @@ internal impl Renderer
                           PostProcess.isSupported(.device)
         if .postProcessing
         {
-            if not .post.isCreated()
-            {
-                .post = try PostProcess.create(.device)
-            }
-
-            .post.prepare(d.outputWidth, d.outputHeight, .settings.bloom)
+            try .post.prepareFrame(.device, d.outputWidth, d.outputHeight, .settings, .deferredPipelines)
         }
 
         .viewState.gpuParticleStatsAvailable = false
-        d.gpuParticleRegion = gpuParticleRegion(d)
+        if let system = d.request.gpuParticles
+        {
+            d.gpuParticleRegion = gpuParticleRegion(system, d.cameraFrame)
+        }
+
         let particleGeometry = d.request.particles.count != 0 or d.request.particleTrails.count != 0 or
                                not d.gpuParticleRegion.isEmpty()
         if not d.neutral
@@ -206,9 +203,9 @@ internal impl Renderer
         }
 
         if .settings.depthOfField.enabled and not d.neutral and
-           not d.camera.isOrthographic() and d.probeDebug == .None
+           not d.cameraFrame.isOrthographic() and d.probeDebug == .None
         {
-            let samples = d.cameraFrame.usesGBuffer() ? 1 : Math.max(.settings.samples, 1)
+            let samples = d.cameraFrame.usesGBuffer() ? 1 : d.cameraFrame.samples
             if DepthOfField.supports(.device.features(), samples)
             {
                 d.defocus = DepthOfField.optics(.settings.depthOfField, d.cameraFrame.projection, d.outputHeight)
@@ -228,6 +225,48 @@ internal impl Renderer
         d.frame.viewport = [cast(f32, d.width), cast(f32, d.height), d.transmits ? Math.sqrt(cast(f32, d.width) * d.height) : 0, mipBias]
     }
 
+    // Both camera and shadow lists may omit instances assigned to the GPU cut.
+    // Rebuild them from the world before recording passes when the cut cannot fit.
+    private mtd prepareCpuClusterDraws(d: *ViewDraw) fail
+    {
+        let culling = ref .gpuCulling
+        culling.resetCulledDraws()
+        culling.demanding.clear()
+        culling.forceResidentClusters = true
+        defer culling.forceResidentClusters = false
+        if d.slot < culling.cut.frames.count
+        {
+            culling.cut.frames[d.slot].clearFeedback()
+        }
+
+        let world    = d.world
+        let prepared = ref .viewPreparation
+        var camera   = deref d.cameraFrame
+        camera.gpuClusters  = false
+        camera.gpuCulling   = false
+        camera.clusterSeeds = null
+
+        .drawItems.clear()
+        world.cull(camera.planes, 0, world.slotCount(), ref .drawItems)
+        try .prepareDraws(world, camera.eye, camera.forward, camera.viewProjection, camera.width, camera.height,
+                          d.picking.isValid(), camera.usesGBuffer(), advanceLevels: false, frame: ref camera,
+                          lightView: ref prepared.lightView)
+        .cullOccludedDraws(world, ref camera, d.picking.isValid())
+
+        try .prepareShadowSeeds(world, ref camera, false)
+        .shadows.cutsOnGpu = false
+        for ref view in .shadows.views.toSlice()[0 until prepared.shadowViews] where not view.retained
+        {
+            view.items.clear()
+            world.cull(view.planes, 0, world.slotCount(), ref view.items, shadows: true)
+        }
+
+        try .uploadLights(world, prepared.shadowViews)
+        .sortPassDraws(prepared.shadowViews)
+        try .writeDrawSlots(d.slot, prepared.shadowViews)
+        try .writeMeshClusters(d.slot)
+    }
+
     // Takes the frame slot, then writes the draw slots, clusters and culled draws it reads.
     mtd beginViewDrawFrame(d: *ViewDraw) fail
     {
@@ -242,7 +281,19 @@ internal impl Renderer
         let slotting = profiler.beginJob("draw slots")
         try .writeDrawSlots(d.slot, prepared.shadowViews)
         try .writeMeshClusters(d.slot)
-        try .prepareCulledDraws(d.world, d.cameraFrame, d.slot, d.cameraFrame.usesGBuffer())
+        catch
+        {
+            try .prepareCulledDraws(d.world, d.cameraFrame, d.slot, d.cameraFrame.usesGBuffer())
+        } as error
+        {
+            if not .gpuCulling.cutsOnGpu or not (error is Errors.OverflowError)
+            {
+                fail error
+            }
+
+            try .prepareCpuClusterDraws(d)
+        }
+
         try .prepareShadowCulledDraws(d.world, d.slot, d.shadowViews)
         profiler.endJob(slotting)
 
@@ -321,17 +372,18 @@ internal impl Renderer
         outputPass.background             = d.background
         outputPass.constants.toneAndGrain = packToneAndGrain(.settings.toneMapper, .settings.filmGrain, .frames.frameCount())
         outputPass.constants.effects    = displayEffects(try .device.targetDesc(d.target).format, .settings.vignetteStops, .settings.chromaticAberration)
+        let opticalShift = projectionShift(d.cameraFrame.projection)
+        outputPass.constants.opticalShift = [opticalShift.x, opticalShift.y]
         if d.overlays.count
         {
-            let range = d.camera.depthRange()
             with overlayContext
             {
                 .viewProjection        = matrixOf(d.frame.viewProjection)
                 .inverseViewProjection = matrixOf(d.frame.inverseViewProjection)
                 .outputViewProjection  = d.outputViewProjection
                 .eye                   = d.eye
-                .nearPlane             = range.nearPlane
-                .farPlane              = range.farPlane
+                .nearPlane             = d.cameraFrame.nearPlane
+                .farPlane              = d.cameraFrame.farPlane
                 .exposure              = d.exposure
                 .width                 = d.width
                 .height                = d.height
@@ -343,11 +395,11 @@ internal impl Renderer
             }
         }
 
-        d.depthSlot = try .prepareStreamingDepth(d.world, d.cameraFrame, d.camera)
+        d.depthSlot = try .prepareStreamingDepth(d.world, d.cameraFrame, d.request.camera)
 
         // Every reader of the scene color reads its samples resolved with tone-mapped weights,
         // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.swg).
-        let samples    = Math.max(.settings.samples, 1)
+        let samples    = d.cameraFrame.samples
         let features   = .device.features()
         let waterDepth = d.request.waterBodies.count and
                          features.sampledDepth and
@@ -359,11 +411,16 @@ internal impl Renderer
                                       sampled: true,
                                       sampledDepth: ((d.depthSlot != null or
                                                       .gpuCulling.occludes or
-                                                      .meshOcclusionFor(d.cameraFrame.usesGBuffer())) and
+                                                      .meshOcclusionFor(d.cameraFrame.usesGBuffer(), d.cameraFrame.samples)) and
                                                      not d.cameraFrame.usesGBuffer()) or
                                                     d.virtualSlot != VirtualShadowMaps.NoSlot or waterDepth or
                                                     (d.defocus.x > 0 and not d.cameraFrame.usesGBuffer()),
                                       resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
+        if .device is Gpu.ITargetSelection as selection
+        {
+            d.sceneColorDesc = try selection.selectTarget(d.sceneColorDesc)
+        }
+
         overlayContext.sceneAttachments = {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples}
 
         // One recorder per declared pass, in order: the shadow views first, as the shading passes
@@ -456,7 +513,6 @@ internal impl Renderer
     {
         with let graph = ref .graph
         {
-            .reserveRecords()
             .itemsPerList = me.settings.drawsPerList
             .balancing    = me.settings.balanceLists
             .aliasing     = me.settings.aliasTransients
@@ -512,7 +568,7 @@ internal impl Renderer
                     pickingPass.markView = MarkView.from(d.outputViewProjection, d.eye, d.outputWidth, d.outputHeight)
                 }
 
-                let pass = .addPass("picking")
+                let pass = .addPass("picking", recordSlots: 1)
                 readViewTextures(graph, pass, d.inputs.toSlice())
                 .write(pass, pickingPass.target)
                 recorders.add(pickingPass)
@@ -564,7 +620,7 @@ internal impl Renderer
                         // The filter pass uses the spare pair for the layer to peel.
                         lightFrame.emissiveLighting[2] = layer == 0 ? 0 : view.filterEntry.index
                         lightFrame.emissiveLighting[3] = me.clampEntry.index
-                        let pass = .addPass("shadow transmission")
+                        let pass = .addPass("shadow transmission", recordSlots: view.filterKeys.count ? 1 : 0)
                         readViewTextures(graph, pass, d.inputs.toSlice())
                         if layer != 0
                         {
@@ -596,7 +652,7 @@ internal impl Renderer
                 for ref pass in shadowPasses where pass.group == VirtualShadowMaps.NoGroup
                 {
                     pass.atlas = d.atlas
-                    let shadow = .addPass("shadow")
+                    let shadow = .addPass("shadow", recordSlots: 1)
                     readViewTextures(graph, shadow, d.inputs.toSlice())
                     readCulledDraws(graph, shadow, shadowCulled)
                     if pass.clusters.count
@@ -629,29 +685,30 @@ internal impl Renderer
                 d.top = me.rayStructures.declare(graph, recorders)
             }
 
+            var visibilityPipeline: PipelineHandle
             if not d.blendVisibility.isEmpty() and d.top.isValid()
             {
-                if not me.transparentVisibilityPipeline.isValid()
+                let mode     = TransparentVisibilityPass.modeOf(ref me.rayScene)
+                let pipeline = ref me.transparentVisibilityPipelines[cast(u32, mode)]
+                if not pipeline.isValid()
                 {
-                    me.transparentVisibilityPipeline = try me.optionalCompute(TransparentVisibilityPass.pipelineDesc())
+                    deref pipeline = try me.optionalCompute(TransparentVisibilityPass.pipelineDesc(mode))
                 }
 
+                visibilityPipeline = deref pipeline
                 if not me.transparentVisibilityFilterPipeline.isValid()
                 {
                     me.transparentVisibilityFilterPipeline = try me.optionalCompute(TransparentVisibilityPass.filterDesc())
                 }
             }
 
-            if not d.blendVisibility.isEmpty() and
-               d.top.isValid() and
-               me.transparentVisibilityPipeline.isValid() and
-               me.transparentVisibilityFilterPipeline.isValid()
+            if visibilityPipeline.isValid() and me.transparentVisibilityFilterPipeline.isValid()
             {
                 let spacing            = me.globalIllumination.volume.spacing[0]
                 let occlusion          = nearFieldSettings(me.settings.screenSpace, spacing).occlusion
                 let temporalVisibility = d.antiAliasing or d.temporalUpscaling
                 let sampleFrame        = temporalVisibility ? me.globalIllumination.volume.frame : 0
-                deref blendOcclusion = TransparentVisibilityPass{pipeline: me.transparentVisibilityPipeline,
+                deref blendOcclusion = TransparentVisibilityPass{pipeline: visibilityPipeline,
                                                                  constants: {scene: me.rayScene.tables()}}
                 blendOcclusion.declare(graph, d.top, d.width, d.height, d.blendVisibility, occlusion.resolution, occlusion.radius, sampleFrame, d.streamingMeshes, temporalVisibility)
                 transparentPass.frame.indirectOcclusion[2] = cast #bit (u32, occlusion.radius)
@@ -751,7 +808,7 @@ internal impl Renderer
             {
                 d.gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(d.width, d.height, me.device.features().maxColorImages >= 3, me.visibilityInGBuffer), true)
                 gbufferPass.gbuffer = d.gbuffer
-                let gbufferWrite = .addPass("g-buffer")
+                let gbufferWrite = .addPass("g-buffer", recordSlots: 1)
                 readViewTextures(graph, gbufferWrite, inputTextures)
                 readViewTextures(graph, gbufferWrite, d.wetnessInputs.toSlice())
                 readCulledDraws(graph, gbufferWrite, d.culled)
@@ -764,7 +821,7 @@ internal impl Renderer
                 {
                     deref secondGBufferPass  = deref gbufferPass
                     secondGBufferPass.second = true
-                    let second = .addPass("g-buffer, second phase")
+                    let second = .addPass("g-buffer, second phase", recordSlots: 1)
                     readViewTextures(graph, second, inputTextures)
                     readViewTextures(graph, second, d.wetnessInputs.toSlice())
                     readCulledDraws(graph, second, d.culled)
@@ -789,7 +846,7 @@ internal impl Renderer
                 d.raster              = try me.declareVisibilityRaster(graph, recorders, ref passes.visibilityRaster, d.frame, d.culled, inputTextures, d.width, d.height)
                 visibilityPass.target = d.visibility
                 visibilityPass.tail   = d.raster.tail
-                let drawn = .addPass("visibility")
+                let drawn = .addPass("visibility", recordSlots: 1)
                 readViewTextures(graph, drawn, inputTextures)
                 readCulledDraws(graph, drawn, d.culled)
                 .write(drawn, d.visibility)
@@ -804,7 +861,7 @@ internal impl Renderer
                     deref secondVisibilityPass  = deref visibilityPass
                     secondVisibilityPass.second = true
                     secondVisibilityPass.tail   = try me.declareVisibilitySecondRaster(graph, recorders, ref passes.visibilityRaster, d.culled, d.raster, inputTextures)
-                    let second = .addPass("visibility, second phase")
+                    let second = .addPass("visibility, second phase", recordSlots: 1)
                     readViewTextures(graph, second, inputTextures)
                     readCulledDraws(graph, second, d.culled)
                     if secondVisibilityPass.tail.isValid()
@@ -889,7 +946,7 @@ internal impl Renderer
         let recorders = ref passes.recorders
         let virtual   = ref .shadows.virtual
         let frame     = ref virtual.frames[d.virtualSlot]
-        var sources: {culled: u32, boxes: u32, cut: u32}
+        var sources: struct {culled: u32, boxes: u32, cut: u32}
         if frame.stats.slots
         {
             sources = try .planVirtualSlotDraws(d)
@@ -1277,7 +1334,7 @@ internal impl Renderer
             else
             {
                 depthPass.color = d.sceneColor
-                let prepass = .addPass("depth prepass")
+                let prepass = .addPass("depth prepass", recordSlots: 1)
                 readViewTextures(graph, prepass, inputTextures)
                 readCulledDraws(graph, prepass, d.culled)
                 .write(prepass, d.sceneColor)
@@ -1289,7 +1346,7 @@ internal impl Renderer
                 {
                     deref secondDepthPass  = deref depthPass
                     secondDepthPass.second = true
-                    let second = .addPass("depth prepass, second phase")
+                    let second = .addPass("depth prepass, second phase", recordSlots: 1)
                     readViewTextures(graph, second, inputTextures)
                     readCulledDraws(graph, second, d.culled)
                     .read(second, d.sceneColor)
@@ -1301,7 +1358,7 @@ internal impl Renderer
 
             // The depth pyramid the task stage of the opaque pass tests the clusters of the CPU cut
             // against, from the first depth that holds every opaque draw.
-            if me.meshOcclusionFor(d.cameraFrame.usesGBuffer())
+            if me.meshOcclusionFor(d.cameraFrame.usesGBuffer(), d.cameraFrame.samples)
             {
                 if d.gbuffer.isValid()
                 {
@@ -1440,17 +1497,18 @@ internal impl Renderer
                 // The early culling pyramid may omit second-phase draws.
                 // Only consume a chain reduced from the complete opaque depth.
                 var pyramid = forwardPass.screenLighting.depthPyramid
-                if not pyramid.isValid() and me.meshOcclusionFor(d.cameraFrame.usesGBuffer())
+                var layout  = HzbLayout.of(d.width, d.height)
+                if not pyramid.isValid() and me.meshOcclusionFor(d.cameraFrame.usesGBuffer(), d.cameraFrame.samples)
                 {
                     pyramid = me.gpuCulling.depthPyramid
+                    layout  = HzbLayout.forCulling(d.width, d.height)
                 }
 
                 var shift = 0_u32
                 if pyramid.isValid()
                 {
-                    let levels = HzbLayout.of(d.width, d.height).levels
-                    let tile   = d.depthSlot.snapshot.layout.tile
-                    while shift < levels and ((tile >> shift) & 1) == 0
+                    let tile = d.depthSlot.snapshot.layout.tile
+                    while shift < layout.levels and ((tile >> shift) & 1) == 0
                     {
                         shift += 1
                     }
@@ -1470,7 +1528,9 @@ internal impl Renderer
                 }
 
                 .write(reduce, output)
-                deref depthFeedback = {pipeline: me.streamDepth, sampler: me.defaultEntry, depth, output, slot: d.depthSlot, shift}
+                let size = layout.levelSize(shift ? shift - 1 : 0)
+                deref depthFeedback = {pipeline: me.streamDepth, depth, output, slot: d.depthSlot, shift,
+                                       pyramidWidth: size.width, pyramidHeight: size.height}
                 recorders.add(depthFeedback)
 
                 let copy = .addPass("streaming depth readback", .Copy)
@@ -1517,6 +1577,11 @@ internal impl Renderer
 
                 recorders.add(ref me.tracedReflections.clearMisses)
                 recorders.add(ref me.tracedReflections.screenTrace)
+                if me.tracedReflections.finalizeMisses.pipeline.isValid()
+                {
+                    recorders.add(ref me.tracedReflections.finalizeMisses)
+                }
+
                 recorders.add(ref me.tracedReflections.trace)
                 for ref dispatch in me.tracedReflections.dispatches
                 {
@@ -1543,8 +1608,8 @@ internal impl Renderer
             forwardPass.visibilityRaster = d.raster
             forwardPass.visibilityTiles  = d.tiles
             forwardPass.pyramid          = me.meshFrame and me.meshRuns ? me.gpuCulling.depthPyramid : {}
-            forwardPass.occlusion        = {0, me.clampEntry.index, me.gpuCulling.pyramidLevels, me.gpuCulling.pyramidSize}
-            let shaded = .addPass("forward")
+            forwardPass.occlusion        = {0, me.gpuCulling.pyramidSize, me.gpuCulling.pyramidLevels, me.gpuCulling.pyramidDepthSize}
+            let shaded = .addPass("forward", recordSlots: 1)
             readViewTextures(graph, shaded, d.inputs.toSlice())
             readViewTextures(graph, shaded, d.wetnessInputs.toSlice())
             readCulledDraws(graph, shaded, d.culled)
@@ -1760,10 +1825,7 @@ internal impl Renderer
             behindGlass.filteredGlass = {}
             transparentPass.keys      = transparent[d.transmission.backgroundDraws until transparent.count]
 
-            let orderedAlpha = not me.settings.neutralLighting and
-                               me.settings.samples == 1 and
-                               me.alphaClearPipeline.isValid() and
-                               AlphaResources.supports(me.device.features(), d.width, d.height)
+            let orderedAlpha = me.supportsOrderedAlpha(ref me.settings, me.device.features(), d.width, d.height, d.sceneColorDesc.samples)
 
             if hasGpuParticles and not orderedAlpha
             {
@@ -1777,7 +1839,7 @@ internal impl Renderer
             }
 
             let partitioned = d.transmits and
-                              me.settings.samples == 1 and
+                              d.sceneColorDesc.samples == 1 and
                               me.device.features().sampledDepth and
                               me.partitionTransmission(transparentPass.keys, paneKeys, blendKeys)
             let paneKeySlice = paneKeys.toSlice()
@@ -1792,12 +1854,12 @@ internal impl Renderer
             var paneDepth: GraphResource
             if splitsAlpha or layersPanes
             {
-                if try me.preparePaneDepth(paneKeySlice)
+                if try me.preparePaneDepth(paneKeySlice, required: hasGpuParticles)
                 {
                     paneDepth = .createTexture("pane depth", {d.width, d.height, format: .Depth32Float, renderable: true, mipmaps: false})
                     paneDepthPass.keys  = paneKeySlice
                     paneDepthPass.depth = paneDepth
-                    let paneDepthDecl = .addPass("transmission depth")
+                    let paneDepthDecl = .addPass("transmission depth", recordSlots: 1)
                     readViewTextures(graph, paneDepthDecl, d.inputs.toSlice())
                     .use(paneDepthDecl, paneDepth, .DepthTarget)
                     recorders.add(paneDepthPass)
@@ -1815,7 +1877,7 @@ internal impl Renderer
                     // clipped fragments. They also fill the copy outside the pane silhouettes.
                     let overlappingCount = blendKeys.count
                     blendKeys.add(behindGlass.keys)
-                    let prepared = blendKeys.isEmpty() or try me.prepareAlphaCapture(blendKeys.toSlice())
+                    let prepared = blendKeys.isEmpty() or try me.prepareAlphaCapture(blendKeys.toSlice(), required: hasGpuParticles)
                     blendKeys.resize(overlappingCount)
                     if prepared
                     {
@@ -1848,7 +1910,7 @@ internal impl Renderer
                     deref rearDepthPass   = deref paneDepthPass
                     rearDepthPass.depth   = rearDepth
                     rearDepthPass.nearest = paneDepth
-                    let rearDepthDecl = .addPass("second transmission depth")
+                    let rearDepthDecl = .addPass("second transmission depth", recordSlots: 1)
                     readViewTextures(graph, rearDepthDecl, d.inputs.toSlice())
                     .read(rearDepthDecl, paneDepth)
                     .use(rearDepthDecl, rearDepth, .DepthTarget)
@@ -1917,7 +1979,7 @@ internal impl Renderer
                 }
                 else
                 {
-                    d.alphaStages[4] = not transparentPass.keys.count ? hasParticles : try me.prepareAlphaCapture(transparentPass.keys)
+                    d.alphaStages[4] = not transparentPass.keys.count ? hasParticles : try me.prepareAlphaCapture(transparentPass.keys, required: hasGpuParticles)
                 }
             }
 
@@ -2054,7 +2116,7 @@ internal impl Renderer
                     stage.capture = capture
                 }
 
-                let blended = .addPass(capturesAlpha ? captureNames[index] : stageNames[index])
+                let blended = .addPass(capturesAlpha ? captureNames[index] : stageNames[index], recordSlots: stage.unclipped.count ? 2 : 1)
                 if capturesAlpha
                 {
                     .use(blended, d.sceneColor, .DepthRead)
@@ -2264,6 +2326,10 @@ internal impl Renderer
             else
             {
                 me.post.resetExposure()
+                if not d.neutral
+                {
+                    outputPass.setGrade(me.settings.autoExposure)
+                }
             }
 
             outputPass.sceneColor = lit
@@ -2299,7 +2365,7 @@ internal impl Renderer
 
             if d.screenSpace and (me.settings.screenSpace.debugView != .None or me.screenSpace.diagnostics.isValid())
             {
-                let debug = me.screenSpace.declareDebug(ref me.graph, me.settings.screenSpace, d.display, d.outputWidth, d.outputHeight, me.settings.exposure.scale)
+                let debug = me.screenSpace.declareDebug(ref me.graph, me.settings.screenSpace, d.display, d.outputWidth, d.outputHeight, me.settings.exposure.scale, d.background)
                 if debug
                 {
                     recorders.add(debug)
@@ -2315,7 +2381,8 @@ internal impl Renderer
     // Given the running job of the frame's graph, the parts of the passes record as jobs of that
     // graph and a device job submits them, so the device thread does not wait for them. Without
     // one, the passes record and submit before the call returns.
-    mtd drawView(job: Threading.TaskJob, world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, picking: TargetHandle) fail
+    mtd drawView(job: Threading.TaskJob, world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, picking: TargetHandle,
+                 submission: maybe *ViewSubmission = null, workers = 0_u32, executor: maybe *Swag.Executor = null) fail
     {
         defer #fail .shadows.retainedViews = 0
 
@@ -2384,6 +2451,8 @@ internal impl Renderer
         // valid for the next frame unless it fails, which the next frame's planning reads.
         .recordedDraws         = .capturedDraws()
         .shadows.retainedViews = d.retainShadows ? d.shadowViews : 0
+        // The next frame can stage another pose array while these passes record.
+        let poseUpload = .deformation.frameArray().serial
 
         let passes      = unwrap d.passes
         let recorders   = ref passes.recorders
@@ -2394,19 +2463,19 @@ internal impl Renderer
         if not job.current().isValid()
         {
             try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks)
-            .finishView(world, tracing, keepsTemporal)
+            .finishView(world, tracing, keepsTemporal, poseUpload)
             return
         }
 
         // The parts of the passes record as jobs of the frame's graph, on any worker, and a device
         // job submits them once they are all recorded.
-        let pieces   = try .beginViewExecution(recorders.toSlice(), profiler)
-        let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: .deviceThread}
+        let pieces   = try .beginViewExecution(recorders.toSlice(), profiler, workers)
+        let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: executor ? executor : .deviceThread}
         let renderer = me
-        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal|(_) fail
+        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, submission|(_) fail
         {
-            try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks)
-            renderer.finishView(world, tracing, keepsTemporal)
+            try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission)
+            renderer.finishView(world, tracing, keepsTemporal, poseUpload)
         })
         let renderGraph = ref .graph
         for index in pieces

@@ -131,16 +131,43 @@ internal impl Renderer
     // the pages too, unless the device cannot write from fragment shaders, where the light keeps
     // its cascades for the transparent surfaces. The filter pools exist while the scene holds
     // casters that filter light.
-    mtd prepareVirtualShadows(world: *const RenderWorld)->VirtualShadowFrame fail
+    mtd prepareVirtualShadows(world: *const RenderWorld, fogTile: u32, samples = 0_u32)->VirtualShadowFrame fail
         where result from me or world
         where ends .shadows
     {
-        if not VirtualShadowMaps.supports(.settings.shadows, .settings.samples, .device.features())
+        if not VirtualShadowMaps.supports(.settings.shadows, samples ? samples : .settings.samples, .device.features())
         {
             return {}
         }
 
-        try .shadows.virtual.prepare(.device, .settings.shadows.virtual)
+        let maps     = ref .shadows.virtual
+        let settings = .settings.shadows.virtual
+        let size     = VirtualShadowMaps.poolColumns(settings.poolSize) * VirtualShadowMaps.PageTexels
+        if maps.poolSize != size
+        {
+            let now = Time.monotonicMilliseconds()
+            if size != maps.poolRetrySize or now >= maps.poolRetryAt
+            {
+                catch maps.prepare(.device, settings) as error
+                {
+                    if not .lightingFallbacks or not (error is GpuMemoryBudgetError)
+                    {
+                        fail error
+                    }
+
+                    // Keep the resident pages on a denied resize. A cold view uses cascades
+                    // until it can afford a pool, without requesting it again every frame.
+                    maps.poolRetrySize = size
+                    maps.poolRetryAt   = now + VirtualShadowMaps.PoolRetryMs
+                }
+            }
+
+            if not maps.pool.isValid()
+            {
+                return {}
+            }
+        }
+
         try .shadows.virtual.prepareGpu(.device)
         try .shadows.virtual.prepareFilters(.device, .thinShadows)
         .shadows.virtual.filterSampler = .clampEntry.index
@@ -154,8 +181,8 @@ internal impl Renderer
         // reaches; the transparent surfaces mark after it, for the next frame.
         let cascades: u32 = not .transparentKeys.isEmpty() and not .device.features().fragmentStores ? Swag.U32.Max : 0
         let fog           = .settings.volumetricFog
-        let fogged        = fog.hasMedium(world.fogVolumeCount())
-        let lateReach     = fogged ? cast(u32, Math.ceil(Math.log2(cast(f32, Math.clamp(fog.tileSize, 4_u32, 32_u32))))) : 0
+        let fogged        = fogTile != 0 and fog.hasMedium(world.fogVolumeCount())
+        let lateReach     = fogged ? cast(u32, Math.ceil(Math.log2(cast(f32, fogTile)))) : 0
         let lateFar       = fogged ? Math.max(fog.maxDistance, 0.01) : 0
         return {active: true, world: world, cascades: cascades, lateReach: lateReach, lateFar: lateFar, streamed: .shadows.virtual.streamed.toSlice(),
                 filtering: .shadows.virtual.filtering.toSlice()}
@@ -445,12 +472,11 @@ internal impl Renderer
     // that last used it, with the pipelines of the GPU cluster build when it lists the clusters.
     mtd writeLightData(slot: u32) fail
     {
+        try .lightGrid.upload(.device, slot, .frames.frameCount())
         if .lightGrid.clustersOnGpu
         {
             try .lightGrid.prepareClusters(.device)
         }
-
-        try .lightGrid.upload(.device, slot, .frames.frameCount())
     }
 
     // Allocates the probe volume of the frame when the settings ask for it, or releases
@@ -501,6 +527,7 @@ internal impl Renderer
         return .deferredPipelines and
                .meshStreaming and
                .rayStructures.isBuilt() and
+               not .rayStructures.incompleteProxies and
                not .rayScene.frame.hasTop()
     }
 
@@ -601,7 +628,7 @@ internal impl Renderer
 
     // Prepares the emissive lighting of a frame seen through `frame` with the sub-pixel offset `jitter`,
     // whose headlight shines toward -`toLight`. Returns whether the frame runs it: when the settings ask for it and the
-    // traced scene holds emissive triangles.
+    // traced scene holds emissive triangles and there is room for the lighting grid.
     mtd prepareEmissiveLighting(world: *const RenderWorld, frame: Shading.FrameConstants, jitter: Vector2, toLight: Vector3, width, height: u32)->bool fail
     {
         if not .tracesEmissive()
@@ -646,7 +673,12 @@ internal impl Renderer
             }
         }
 
-        try .emissiveLighting.prepare(.device, width, height)
+        if not try .emissiveLighting.prepare(.device, width, height)
+        {
+            .emissiveLighting.restart()
+            return false
+        }
+
         .emissiveLighting.advance(ref .rayScene, matrixOf(frame.viewProjection), jitter)
         return true
     }
@@ -783,7 +815,8 @@ private impl Renderer
             frame.counts[3] |= Shading.FramePanorama
         }
 
-        frame.irradiance.x = .bakedIrradianceTable.buffer.descriptor.index
+        frame.materialTable = .materialBuffers[.drawTableSlot].descriptor.index
+        frame.irradiance.x  = .bakedIrradianceTable.buffer.descriptor.index
         frame.irradiance.z = .reflectionCaptureTable.buffer.descriptor.index
         frame.irradiance.w = .bakedLightVolume.buffer.descriptor.index
         try .rayScene.prepareFrame(.device, world, frame, unwrap .frameEnvironment, .clampSampler, .baker.brdfTable, headlight, .frameSun())

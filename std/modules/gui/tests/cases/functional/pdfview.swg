@@ -50,7 +50,7 @@ func pdfViewBlankMiddleFixture()->String
 
 // Counts the painted pixels proving a page reached the frame: the white page ground, and
 // the dark marks of its text.
-func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
+func countPageEvidence(image: *const Image)->struct { paper: u64, ink: u64 }
 {
     var result: #returntype
     for y in image.height
@@ -437,7 +437,7 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     view.applyLayout()
     expect view.open(fileName.toString())
 
-    for 32
+    for _ in 32
     {
         host.mouseWheel({320, 210}, 1)
     }
@@ -447,7 +447,7 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
 
     // The end of the document is the last page's bottom, not the first page's.
     let limit = Math.max(view.contentSize().y - view.viewportSize().y, 0)
-    for 128
+    for _ in 128
     {
         host.mouseWheel({320, 210}, -1)
     }
@@ -462,7 +462,7 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     Swag.require(view.scroll.scrollPosition().y == edge - PdfView.WheelScrollStep)
 
     // Scrolling back through the whole document lands on the first page again.
-    for 256
+    for _ in 256
     {
         host.mouseWheel({320, 210}, 1)
     }

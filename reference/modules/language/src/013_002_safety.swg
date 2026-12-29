@@ -311,7 +311,7 @@ A loop on a count asks for a number of iterations, which cannot be negative.
 #test
 {
     var count = 3
-    for count
+    for _ in count
     {
         count -= 2
     }

@@ -389,7 +389,7 @@ private impl Lexer
             return at + 3
         }
 
-        const Marks: [?] { bytes: [4] u8, count: u8 } = [
+        const Marks: [?] struct { bytes: [4] u8, count: u8 } = [
             {[0xFE, 0xFF, 0x00, 0x00], 2},     // UTF-16, big endian
             {[0xFF, 0xFE, 0x00, 0x00], 2},     // UTF-16 or UTF-32, little endian
             {[0x00, 0x00, 0xFE, 0xFF], 4},     // UTF-32, big endian
@@ -918,6 +918,11 @@ private impl Lexer
         if letter == 'x' or letter == 'b'
         {
             at = .lexPrefixedNumber(at, letter == 'x' ? NumberBase.Hexadecimal : .Binary, kind)
+            if not .tokenError and from[1] != letter
+            {
+                .report(.LexErrNumberMarkerCase, from + 1, 1, letter == 'x' ? "x" : "b")
+                .diagnostics.edit(1, letter == 'x' ? "x" : "b")
+            }
         }
         else
         {
@@ -976,6 +981,7 @@ private impl Lexer
             at         = .skipDecimals(at + 1, ref count)
         }
 
+        let exponent = at
         if at[0] == 'e' or at[0] == 'E'
         {
             deref kind = .NumberFloat
@@ -987,7 +993,45 @@ private impl Lexer
             }
         }
 
+        if not .tokenError
+        {
+            .checkDecimalSpelling(from, exponent)
+        }
+
         return at
+    }
+
+    // Keeps one zero before a decimal point or exponent, and removes only redundant zeros.
+    mtd checkDecimalSpelling(from, exponent: [*] const u8)
+    {
+        var first = from
+        while first[0] == '0'
+        {
+            let next = first + (first[1] == '_' ? 2 : 1)
+            if not isDigit(next[0])
+            {
+                break
+            }
+
+            first = next
+        }
+
+        let upper = exponent[0] == 'E'
+        if first != from
+        {
+            let length = cast(u32, first - from)
+            .report(.LexErrLeadingZero, from, length)
+            .diagnostics.edit(length, "")
+            if upper
+            {
+                .diagnostics.items.backPtr().edits.add({cast(u32, exponent - .first), 1, "e"})
+            }
+        }
+        else if upper
+        {
+            .report(.LexErrNumberMarkerCase, exponent, 1, "e")
+            .diagnostics.edit(1, "e")
+        }
     }
 
     // Steps over the digits that follow a decimal point or an exponent.

@@ -384,7 +384,7 @@ namespace LinuxSelection
         while not thread.requestEnd.isRaised()
         {
             mutex.lock()
-            for 128
+            for _ in 128
             {
                 let event = service.xcb_poll_for_event(unwrap service.connection)
                 if not event
@@ -486,7 +486,7 @@ namespace LinuxSelection
         }
 
         var screens = service.xcb_setup_roots_iterator(service.xcb_get_setup(connection))
-        for screenIndex
+        for _ in screenIndex
         {
             service.xcb_screen_next(ref screens)
         }
@@ -992,7 +992,8 @@ namespace Clipboard
 
         LinuxSelection.mutex.lock()
         defer LinuxSelection.mutex.unlock()
-        catch { try LinuxSelection.ensure(); return hasTarget(try nativeFormat(fmt)) }
+        catch { try LinuxSelection.ensure()
+            return hasTarget(try nativeFormat(fmt)) }
         return false
     }
 
@@ -1081,7 +1082,8 @@ namespace Clipboard
 
         LinuxSelection.mutex.lock()
         defer LinuxSelection.mutex.unlock()
-        catch { try LinuxSelection.ensure(); return hasTarget(try LinuxSelection.atom("image/png")) }
+        catch { try LinuxSelection.ensure()
+            return hasTarget(try LinuxSelection.atom("image/png")) }
         return false
     }
 

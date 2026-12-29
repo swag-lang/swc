@@ -166,7 +166,12 @@
             struct Sig!{T} { v: maybe T }
             impl Sig { mtd opAssign!{op: Swag.Operator}(fn: T) { .v = fn } }
             struct W { sig: Sig!{func||(*s32, string)} }
-            #main { var w: W; var n = 1; w.sig += func|v = 3|(k, t) { deref k += v; Swag.print(t) }; w.sig.v!(ref n, "a"); Swag.print(n) }
+            #main { var w: W
+                var n = 1
+                w.sig += func|v = 3|(k, t) { deref k += v
+                Swag.print(t) }
+                w.sig.v!(ref n, "a")
+                Swag.print(n) }
             """
     expectOutput(source, "a4")
 }
@@ -185,23 +190,30 @@
              else if not .second { .second = fn }
              else { .third = fn } }
             }
-            struct Wnd { id: s32; sig: Sig!{func||(*Wnd)} }
+            struct Wnd { id: s32, sig: Sig!{func||(*Wnd)} }
             impl Wnd { mtd press() { if .first() { .first()!(me) }
              if .sig.second { .sig.second(me) }
              if .sig.third { .sig.third(me) } }
              mtd first()->maybe func||(*Wnd) => .sig.first }
-            struct Button { using wnd: Wnd; size: s32 = 3 }
-            struct Icon { using button: Button; icon: s32 = 9 }
+            struct Button { using wnd: Wnd, size: s32 = 3 }
+            struct Icon { using button: Button, icon: s32 = 9 }
             func every(w: *Wnd) { Swag.print("w", w.id) }
             func mid(b: *Button) { Swag.print("b", b.size) }
             impl Icon { mtd init() { .sig += func(i) { Swag.print("i", i.icon) } } }
-            #main { var a: Icon; a.id = 1; a.init(); a.sig += ref every; a.sig.add(ref mid); a.press()
-             var b: Icon; var n = 0
+            #main { var a: Icon
+                a.id = 1
+                a.init()
+                a.sig += ref every
+                a.sig.add(ref mid)
+                a.press()
+             var b: Icon
+             var n = 0
              with b { .sig += func|ref n|(i) { n += i.icon + i.size } }
              let p = ref b
              p.sig += func(x: *Button) { Swag.print("x", x.size) }
              p.sig.add(func(x) { Swag.print("y", x.icon) })
-             p.press(); Swag.print(n) }
+             p.press()
+             Swag.print(n) }
             """
     expectOutput(source, "i9w1b3x3y912")
 }
@@ -214,9 +226,9 @@
             #[Swag.Signal]
             struct Sig { first: maybe func||(*Wnd) }
             impl Sig { mtd opAssign!{op: Swag.Operator}(fn: func||(*Wnd)) { .first = fn } }
-            struct Wnd { id: s32; sig: Sig }
-            struct Button { using wnd: Wnd; size: s32 = 3 }
-            struct Icon { using wnd: Wnd; icon: s32 = 9 }
+            struct Wnd { id: s32, sig: Sig }
+            struct Button { using wnd: Wnd, size: s32 = 3 }
+            struct Icon { using wnd: Wnd, icon: s32 = 9 }
             func mid(b: *Button) { discard b }
             #main
             {

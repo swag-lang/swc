@@ -4,7 +4,7 @@ using Core, Core.Math
 
 // Returns the indexed draws and indexed indirect draws `pass` records, and the instances of its
 // indexed draws.
-func countDraws(pass: RecordedSubmission)->{direct: u32, indirect: u32, instances: u32}
+func countDraws(pass: RecordedSubmission)->struct {direct: u32, indirect: u32, instances: u32}
 {
     var result: #returntype
     for command in pass.commands
@@ -66,6 +66,97 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     let bytes = device.contents[table.cullBuffer.buffer.id - 1]
     Swag.require(bytes.count >= count * #sizeof(CullRecord))
     Swag.require(Memory.compare(cast([*] const void, unwrap bytes.buffer), cast([*] const void, cast(*const void, table.cullRecords.storage())), count * #sizeof(CullRecord)) == 0)
+}
+
+// A dense table keeps its slot records current while the tree is unavailable. A completed
+// build catches up with a small movement, and a burst invalidates an older topology.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var table: DrawTable
+    defer table.release(gpu)
+    let scene = screenCube()
+    var world: RenderWorld
+    world.extract(ref scene)
+    let grid = addGrid(ref world, 0, 0, cast(u32, DrawTable.BackgroundTreeSlots))
+    expect table.upload(gpu, ref world, true)
+    Swag.require(not table.hasHierarchy() and table.treeBuild != null)
+    requireCullMirror(ref device, ref table, ref world)
+
+    (unwrap table.treeBuild).work.wait()
+    world.setTransform(grid[0], Matrix4x4.createTranslation({0, 0.125, 0}))
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.hasHierarchy() and not table.treeBuild and table.tree.leafOf.count == world.slotCount())
+    let leaf = table.tree.leafOf[grid[0].slot]
+    let at = InstanceTree.HeaderElements + cast(u64, leaf) * 2
+    Swag.require(table.tree.elements[at].y + table.tree.elements[at + 1].y >= world.boxes[grid[0].slot].center.y)
+    let generation = table.tree.generation
+    let prefix = world.slotCount()
+
+    let burst = cast(u32, DrawTable.DenseCullChanges)
+    discard addGrid(ref world, 0, cast(u32, world.slotCount()), burst)
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.hasHierarchy() and table.firstFlatSlot() == prefix and not table.treeBuild)
+    requireCullMirror(ref device, ref table, ref world)
+
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.hasHierarchy() and table.treeBuild != null)
+    table.treeBuild.work.wait()
+    discard addGrid(ref world, 0, cast(u32, world.slotCount()), burst)
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.hasHierarchy() and table.firstFlatSlot() == prefix and not table.treeBuild)
+    Swag.require(table.tree.generation == generation)
+    requireCullMirror(ref device, ref table, ref world)
+
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.hasHierarchy() and table.treeBuild != null)
+    table.treeBuild.work.wait()
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.hasHierarchy() and table.tree.generation == generation + 1)
+    Swag.require(table.tree.leafOf.count == world.slotCount() and not table.treeBuild)
+    Swag.require(table.firstFlatSlot() == world.slotCount())
+    requireCullMirror(ref device, ref table, ref world)
+
+    discard addGrid(ref world, 0, cast(u32, world.slotCount()), 1)
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.treeBuild != null)
+    expect table.upload(gpu, ref world, false)
+    Swag.require(not table.hasHierarchy() and not table.cullBuffer.buffer.isValid())
+}
+
+// Small arrivals inside the reserved capacity update both draw tables in place.
+// A later growth preserves modified old transforms and all the new culling records.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var table: DrawTable
+    defer table.release(gpu)
+    let scene = screenCube()
+    var world: RenderWorld
+    world.extract(ref scene)
+    let grid = addGrid(ref world, 0, 0, 128)
+    expect table.upload(gpu, ref world, true)
+    let draw = table.buffer.buffer
+    let cull = table.cullBuffer.buffer
+    let initial = world.slotCount()
+    let moved = Matrix4x4.createTranslation({4, 7, 6})
+    world.setTransform(grid[0], moved)
+
+    discard addGrid(ref world, 0, cast(u32, initial), 20)
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.buffer.buffer == draw and table.cullBuffer.buffer == cull)
+    requireCullMirror(ref device, ref table, ref world)
+
+    discard addGrid(ref world, 0, cast(u32, world.slotCount()), 32)
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.buffer.buffer != draw and table.cullBuffer.buffer != cull)
+    requireCullMirror(ref device, ref table, ref world)
+    let records = device.contents[table.buffer.buffer.id - 1]
+    let at = cast(u64, grid[0].slot) * #sizeof(Shading.DrawConstants)
+    requireMatrix(matrixOf(table.records[grid[0].slot].model), moved, 0)
+    Swag.require(Memory.compare((unwrap records.buffer) + at, ref table.records[grid[0].slot], #sizeof(Shading.DrawConstants)) == 0)
 }
 
 // The opaque passes draw every instance of a primitive that the GPU culls with one indirect draw,
@@ -224,7 +315,7 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     var camera: OrbitCamera
     camera.fit(world.bounds())
 
-    func gbufferDraws(device: *RecordingDevice)->{direct: u32, indirect: u32, instances: u32}
+    func gbufferDraws(device: *RecordingDevice)->struct {direct: u32, indirect: u32, instances: u32}
     {
         for submission in device.submissions.reversed()
         {
@@ -380,7 +471,7 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
 
 // Returns the indexed and indexed indirect draws, and the commands, that the shadow passes of
 // the submissions of `device` from `first` on record: the passes that begin by drawing depth alone.
-func shadowDraws(device: *const RecordingDevice, first: u64)->{direct: u32, indirect: u32, commands: u64}
+func shadowDraws(device: *const RecordingDevice, first: u64)->struct {direct: u32, indirect: u32, commands: u64}
 {
     var result: #returntype
     for index in first until device.submissions.count
@@ -760,18 +851,96 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     Swag.require(culling.select(ref world).slots.count == world.instanceCount())
 }
 
-// A culling buffer leaves room for a later frame without passing the range of one descriptor,
-// and always holds what the frame needs.
+// Exact-fit allocations leave room for subsequent frames only inside the binding limit.
+// A request beyond it fails before replacing either buffer.
+#test
+{
+    const Limit = 4096_u64
+    var device: RecordingDevice
+    device.featureSet.maxStorageBufferBytes = Limit * #sizeof(u32)
+    let gpu: IDevice = ref device
+    var buffers: Array!{GpuCullBuffer}
+    defer buffers[0].release(gpu)
+
+    discard expect GpuCullBuffer.reserve(gpu, ref buffers, 0, 10, 1000)
+    Swag.require(buffers[0].inputCapacity == 1024 and buffers[0].outputCapacity == 1500)
+    discard expect GpuCullBuffer.reserve(gpu, ref buffers, 0, Limit - 8, 1000)
+    Swag.require(buffers[0].inputCapacity == Limit)
+
+    let input    = buffers[0].input
+    let output   = buffers[0].output
+    let created  = device.bufferDescs.count
+    requireError(try GpuCullBuffer.reserve(gpu, ref buffers, 0, 10, Limit + 1), Errors.OverflowError)
+    Swag.require(buffers[0].input == input and buffers[0].output == output)
+    requireError(try GpuCullBuffer.reserve(gpu, ref buffers, 0, Limit + 1, 2000), Errors.OverflowError)
+    Swag.require(device.bufferDescs.count == created)
+}
+
+// A cut and its instance-culling tail keep the current allocations if their
+// mandatory words do not fit. Huge tail requests must fail before addition.
+#test
+{
+    const Limit = 1024_u64
+    var device: RecordingDevice
+    device.featureSet.maxStorageBufferBytes = Limit * #sizeof(u32)
+    let gpu: IDevice = ref device
+    var cut: GpuClusterCut
+    defer cut.release(gpu)
+    var tables: ClusterCutTables
+    defer tables.release(gpu)
+    var buckets: [1] ClusterCutBucket = [{draws: {capacity: 1}}]
+    expect cut.prepare(gpu, ref tables, 0, [], buckets)
+    let used    = cut.frames[0].used
+    let output  = cut.output()
+    let created = device.bufferDescs.count
+
+    Swag.require(expect cut.reserveTail(gpu, Limit - used) == used)
+    requireError(try cut.reserveTail(gpu, Limit + 1 - used), Errors.OverflowError)
+    requireError(try cut.reserveTail(gpu, Swag.U64.Max), Errors.OverflowError)
+    Swag.require(cut.output() == output and cut.frames[0].used == used)
+
+    buckets[0].capacity = 300
+    requireError(try cut.prepare(gpu, ref tables, 0, [], buckets), Errors.OverflowError)
+    Swag.require(device.bufferDescs.count == created)
+    Swag.require(cut.output() == output and cut.frames[0].used == used)
+
+    var phases: [2] ClusterCutBucket = [{draws: {capacity: 1}}, {draws: {capacity: 1}}]
+    let occlusion = ClusterOcclusion{occludes: true, buckets: 1}
+    let seeding = ClusterSeeding{slots: Swag.U64.Max, slotWords: 2}
+    expect cut.prepare(gpu, ref tables, 0, [], phases, occlusion, seeding)
+    Swag.require(cut.constants.occlusion == 0 and not cut.visibility.isValid())
+    Swag.require(cut.output() == output and device.bufferDescs.count == created)
+}
+
+// The chunk counts used by the camera follow page publication, relocation and retirement.
 #test
 {
     var device: RecordingDevice
-    device.featureSet.maxStorageBufferBytes = 1 << 20
-    let gpu:     IDevice = ref device
-    let largest: u64     = (1 << 20) / 4
-    Swag.require(GpuCullBuffer.grownWords(gpu, 10) == 1024)
-    Swag.require(GpuCullBuffer.grownWords(gpu, 4000) == 6000)
-    Swag.require(GpuCullBuffer.grownWords(gpu, largest - 8) == largest)
-    Swag.require(GpuCullBuffer.grownWords(gpu, largest + 8) == largest + 8)
+    let gpu: IDevice = ref device
+    var tables: ClusterCutTables
+    defer tables.release(gpu)
+    var dag: MeshClusterDag
+    dag.groups.add({childCount: 3})
+    dag.clusters.add([{source: MeshPageCook.NoGroup, indexCount: 3, resident: true, place: {chunk: 0}},
+                      {source: MeshPageCook.NoGroup, indexCount: 3, resident: true, place: {chunk: 2}},
+                      {source: MeshPageCook.NoGroup, indexCount: 3, resident: false, place: {chunk: 2}}])
+    let dags: [2] *const MeshClusterDag = [ref dag, ref dag]
+    expect tables.build(gpu, dags)
+    var placements: Array!{ClusterPlacement}
+    tables.setPageResidency(0, ref dag, ref placements)
+    tables.setPageResidency(1, ref dag, ref placements)
+    Swag.require(tables.chunkPages[0].toSlice() == [1_u32, 0, 1])
+
+    dag.clusters[0].place.chunk = 1
+    dag.clusters[1].resident    = false
+    dag.clusters[2].resident    = true
+    tables.setPageResidency(0, ref dag, ref placements)
+    Swag.require(tables.chunkPages[0].toSlice() == [0_u32, 1, 1])
+    Swag.require(tables.chunkPages[1].toSlice() == [1_u32, 0, 1])
+
+    dag.clusters[2].resident = false
+    tables.setPageResidency(0, ref dag, ref placements)
+    Swag.require(tables.chunkPages[0].toSlice() == [0_u32, 1])
 }
 
 // A decision between the clusters and the classic level of a draw belongs to its instance, and leaves once nothing asks for it.
@@ -812,4 +981,55 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     }
 
     Swag.require(gates.items.count < 4 * ClusterGates.MaxAge)
+}
+
+// A small descriptor may fit camera culling but fail to hold the same buckets
+// replicated for every redrawn shadow view.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var scene = screenCube()
+    scene.nodes.clear()
+    scene.roots.clear()
+    let representative = scene.meshes[0].primitives[0]
+    for _ in 23
+    {
+        scene.meshes[0].primitives.add(representative)
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.retainShadowAtlas = false
+    var world: RenderWorld
+    prepareShadowCulling(ref renderer, ref world, ref scene)
+    discard addGrid(ref world, 0, 0, 2048)
+    var camera: OrbitCamera
+    camera.fit(world.bounds())
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {})
+
+    let culling = ref renderer.viewState.shadowCulling
+    Swag.require(culling.active and culling.buckets.count == 24)
+    let views = culling.pass.constants.viewCount
+    Swag.require(views >= 2)
+    let requested = cast(u64, culling.lists) + cast(u64, views) * culling.entries + renderer.drawTable().tree.scratchWords(views)
+    let bytes = requested * #sizeof(u32)
+    Console.printf("shadow budget: % views, % words per view, % bytes required\n", views, culling.entries, bytes)
+
+    device.featureSet.maxStorageBufferBytes = bytes
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(culling.active and livePasses(ref renderer, "shadow culling") == 1, "an exact-fit list should stay on the GPU")
+
+    device.featureSet.maxStorageBufferBytes = bytes - #sizeof(u32)
+    let first = device.submissions.count
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not culling.active and livePasses(ref renderer, "shadow culling") == 0,
+                 "oversized shadow lists were selected after the binding limit was known")
+    let cpu = shadowDraws(ref device, first)
+    Swag.require(cpu.direct > 0 and cpu.indirect == 0 and livePasses(ref renderer, "instance culling") == 1)
+
+    device.featureSet.maxStorageBufferBytes = bytes
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(culling.active and livePasses(ref renderer, "shadow culling") == 1)
 }

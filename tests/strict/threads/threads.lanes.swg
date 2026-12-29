@@ -19,7 +19,7 @@ func swapped(a, b: *[..] u32)
     deref b = c
 }
 
-func fills(values: [..] u32) { values[0] = 1; }
+func fills(values: [..] u32) { values[0] = 1 }
 
 func first(values: [..] u32)->[..] u32 => values[until 1]
 
@@ -28,8 +28,8 @@ func givesItTwice(pixels: [..] u32)
     var lanes = Swag.lanesOf(pixels, 8, 2)
     let lane  = lanes.take()
     var group: Swag.TaskGroup
-    group.spawn(func|lane|() { lane[0] = 1; })
-    group.spawn(func|lane|() { lane[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|lane|() { lane[0] = 1 })
+    group.spawn(func|lane|() { lane[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -38,7 +38,7 @@ func givesItToEachTask(pixels: [..] u32)
     var lanes = Swag.lanesOf(pixels, 8, 2)
     let lane  = lanes.take()
     var group: Swag.TaskGroup
-    for 2 { group.spawn(func|lane|() { lane[0] = 1; }); }     // swc-expected-error {{strict_err_shared_write}}
+    for _ in 2 { group.spawn(func|lane|() { lane[0] = 1 }) }     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -49,8 +49,8 @@ func takesFromACopy(pixels: [..] u32)
     let a     = lanes.take()
     let b     = other.take()
     var group: Swag.TaskGroup
-    group.spawn(func|a|() { a[0] = 1; })
-    group.spawn(func|b|() { b[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|a|() { a[0] = 1 })
+    group.spawn(func|b|() { b[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -61,8 +61,8 @@ func splitsItForTwoGroups(pixels: [..] u32)
     let a      = lanes.take()
     let b      = others.take()
     var group, second: Swag.TaskGroup
-    group.spawn(func|a|() { a[0] = 1; })
-    second.spawn(func|b|() { b[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|a|() { a[0] = 1 })
+    second.spawn(func|b|() { b[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
     catch second.join()
 }
@@ -70,11 +70,11 @@ func splitsItForTwoGroups(pixels: [..] u32)
 func splitsItAgainEachTime(pixels: [..] u32)
 {
     var group: Swag.TaskGroup
-    for 2
+    for _ in 2
     {
         var lanes = Swag.lanesOf(pixels, 8, 2)     // swc-expected-error {{strict_err_lent_storage}}
         let a     = lanes.take()     // swc-expected-error {{strict_err_lent_storage}}
-        group.spawn(func|a|() { a[0] = 1; })       // swc-expected-error {{strict_err_escaping_view}} {{strict_err_shared_write}}
+        group.spawn(func|a|() { a[0] = 1 })       // swc-expected-error {{strict_err_escaping_view}} {{strict_err_shared_write}}
     }
     catch group.join()
 }
@@ -85,7 +85,7 @@ func takesAndNames(pixels: [..] u32)
     let a     = lanes.take()
     let b     = lanes[0]
     var group: Swag.TaskGroup
-    group.spawn(func|a|() { a[0] = 1; })
+    group.spawn(func|a|() { a[0] = 1 })
     b[0] = 1     // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
 }
@@ -96,7 +96,7 @@ func exchangesTwo(pixels: [..] u32)
     var a     = lanes.take()
     var b     = lanes.take()
     var group: Swag.TaskGroup
-    group.spawn(func|b|() { b[0] = 1; })
+    group.spawn(func|b|() { b[0] = 1 })
     swapped(ref a, ref b)     // swc-expected-error {{strict_err_lent_storage}}
     a[0] = 1     // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
@@ -107,11 +107,11 @@ func keepsTheOneBefore(pixels: [..] u32)
     var lanes = Swag.lanesOf(pixels, 8, 4)
     var old   = lanes.take()
     var group: Swag.TaskGroup
-    for 3
+    for _ in 3
     {
         let lane = lanes.take()
-        group.spawn(func|old|() { old[0] = 1; })       // swc-expected-error {{strict_err_shared_write}}
-        group.spawn(func|lane|() { lane[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+        group.spawn(func|old|() { old[0] = 1 })       // swc-expected-error {{strict_err_shared_write}}
+        group.spawn(func|lane|() { lane[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
         old = lane
     }
     catch group.join()
@@ -122,10 +122,10 @@ func takesSometimes(pixels: [..] u32, isNew: bool)
     var lanes = Swag.lanesOf(pixels, 8, 4)
     var lane  = lanes.take()
     var group: Swag.TaskGroup
-    for 3
+    for _ in 3
     {
-        if isNew { lane = lanes.take(); }
-        group.spawn(func|lane|() { lane[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+        if isNew { lane = lanes.take() }
+        group.spawn(func|lane|() { lane[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
     }
     catch group.join()
 }
@@ -135,7 +135,7 @@ func readsTheStorage(pixels: [..] u32)->u32
     var lanes = Swag.lanesOf(pixels, 8, 2)
     let a     = lanes.take()
     var group: Swag.TaskGroup
-    group.spawn(func|a|() { a[0] = 1; })
+    group.spawn(func|a|() { a[0] = 1 })
     let x = pixels[0]     // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
     return x
@@ -148,8 +148,8 @@ func splitsItInTheSameVariable(pixels: [..] u32)
     lanes = Swag.lanesOf(pixels, 8, 2)
     let b = lanes.take()
     var group: Swag.TaskGroup
-    group.spawn(func|a|() { a[0] = 1; })
-    group.spawn(func|b|() { b[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|a|() { a[0] = 1 })
+    group.spawn(func|b|() { b[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -184,11 +184,11 @@ func startsFromTheSameSplitter(pixels: [..] u32)
 {
     let saved = Swag.lanesOf(pixels, 8, 4)
     var group: Swag.TaskGroup
-    for 2
+    for _ in 2
     {
         var lanes = saved
         let lane  = lanes.take()     // swc-expected-error {{strict_err_lent_storage}}
-        group.spawn(func|lane|() { lane[0] = 1; })     // swc-expected-error {{strict_err_escaping_view}} {{strict_err_shared_write}}
+        group.spawn(func|lane|() { lane[0] = 1 })     // swc-expected-error {{strict_err_escaping_view}} {{strict_err_shared_write}}
     }
     catch group.join()
 }
@@ -199,7 +199,7 @@ func writesItToo(pixels: [..] u32)
     let lane  = lanes.take()
     let same  = lane
     var group: Swag.TaskGroup
-    group.spawn(func|lane|() { lane[0] = 1; })
+    group.spawn(func|lane|() { lane[0] = 1 })
     same[0] = 1     // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
 }
@@ -209,12 +209,12 @@ func throughATable(pixels: [..] u32)
     let none:  [..] u32     = []
     var lanes = Swag.lanesOf(pixels, 8, 4)
     var parts: [4] [..] u32 = [none, none, none, none]
-    for i in 4 { parts[i] = lanes.take(); }
+    for i in 4 { parts[i] = lanes.take() }
     let row  = parts[1]
     let row1 = parts[1]
     var group: Swag.TaskGroup
-    group.spawn(func|row|() { row[0] = 1; })
-    group.spawn(func|row1|() { row1[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|row|() { row[0] = 1 })
+    group.spawn(func|row1|() { row1[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -225,8 +225,8 @@ func throughAStruct(pixels: [..] u32)
     let x     = two.a
     let y     = two.a
     var group: Swag.TaskGroup
-    group.spawn(func|x|() { x[0] = 1; })
-    group.spawn(func|y|() { y[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|x|() { x[0] = 1 })
+    group.spawn(func|y|() { y[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -236,7 +236,7 @@ func givesAFieldToo(pixels: [..] u32)
     let two   = Two{a: lanes.take(), b: lanes.take()}
     let x     = two.a
     var group: Swag.TaskGroup
-    group.spawn(func|x|() { x[0] = 1; })
+    group.spawn(func|x|() { x[0] = 1 })
     fills(two.a)     // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
 }
@@ -248,7 +248,7 @@ func splitsALane(pixels: [..] u32)
     var inner = Swag.lanesOf(a, 8, 2)
     let b     = inner.take()
     var group: Swag.TaskGroup
-    group.spawn(func|b|() { b[0] = 1; })
+    group.spawn(func|b|() { b[0] = 1 })
     a[0] = 1     // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
 }
@@ -259,7 +259,7 @@ func takesAPartOfIt(pixels: [..] u32)
     let a     = lanes.take()
     let b     = first(a)
     var group: Swag.TaskGroup
-    group.spawn(func|b|() { b[0] = 1; })
+    group.spawn(func|b|() { b[0] = 1 })
     fills(a)     // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
 }
@@ -269,8 +269,8 @@ func takesFromAParameter(lanes: *Swag.Lanes!{u32})
     let a = lanes.take()
     let b = lanes.take()
     var group: Swag.TaskGroup
-    group.spawn(func|a|() { a[0] = 1; })
-    group.spawn(func|b|() { b[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|a|() { a[0] = 1 })
+    group.spawn(func|b|() { b[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -282,8 +282,8 @@ func throughAnAddress(pixels: [..] u32)
     deref p = Swag.lanesOf(pixels, 8, 4)
     let b = lanes.take()
     var group: Swag.TaskGroup
-    group.spawn(func|a|() { a[0] = 1; })
-    group.spawn(func|b|() { b[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|a|() { a[0] = 1 })
+    group.spawn(func|b|() { b[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -294,8 +294,8 @@ func oneOfTwo(pixels: [..] u32, isFirst: bool)
     let b     = lanes.take()
     let c     = isFirst ? a : b
     var group: Swag.TaskGroup
-    group.spawn(func|c|() { c[0] = 1; })
-    group.spawn(func|b|() { b[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|c|() { c[0] = 1 })
+    group.spawn(func|b|() { b[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -304,10 +304,10 @@ func aLaneOrAll(pixels: [..] u32)
     var lanes = Swag.lanesOf(pixels, 8, 4)
     let a     = lanes.take()
     var c     = pixels
-    if pixels.count > 100 { c = lanes.take(); }
+    if pixels.count > 100 { c = lanes.take() }
     var group: Swag.TaskGroup
-    group.spawn(func|a|() { a[0] = 1; })
-    group.spawn(func|c|() { c[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|a|() { a[0] = 1 })
+    group.spawn(func|c|() { c[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -317,7 +317,7 @@ func ofAVariable()
     var lanes = Swag.lanesOf(values, 8, 4)
     let a     = lanes.take()
     var group:  Swag.TaskGroup
-    group.spawn(func|a|() { a[0] = 1; })
+    group.spawn(func|a|() { a[0] = 1 })
     values[0] = 1     // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
 }
@@ -327,11 +327,11 @@ func writesTheOneBefore(pixels: [..] u32)
     var lanes = Swag.lanesOf(pixels, 8, 4)
     var group: Swag.TaskGroup
     var last:  [..] u32 = []
-    for 3
+    for _ in 3
     {
         let lane = lanes.take()
-        if last.count != 0 { last[0] = 1; }     // swc-expected-error {{strict_err_lent_storage}}
-        group.spawn(func|lane|() { lane[0] = 1; })
+        if last.count != 0 { last[0] = 1 }     // swc-expected-error {{strict_err_lent_storage}}
+        group.spawn(func|lane|() { lane[0] = 1 })
         last = lane
     }
     catch group.join()
@@ -343,8 +343,9 @@ func twiceInATask(pixels: [..] u32)
     let lane  = lanes.take()
     let same  = lane
     var group: Swag.TaskGroup
-    group.spawn(func|lane, same|() { lane[0] = 1; same[0] = 1; })
-    group.spawn(func|same|() { same[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|lane, same|() { lane[0] = 1
+        same[0] = 1 })
+    group.spawn(func|same|() { same[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -355,8 +356,8 @@ func startsTwiceForOneLane(pixels: [..] u32)
     for i in 3
     {
         let lane = lanes.take()
-        if i == 1 { continue; }
-        for 2 { group.spawn(func|lane|() { lane[0] = 1; }); }     // swc-expected-error {{strict_err_shared_write}}
+        if i == 1 { continue }
+        for _ in 2 { group.spawn(func|lane|() { lane[0] = 1 }) }     // swc-expected-error {{strict_err_shared_write}}
     }
     catch group.join()
 }
@@ -368,8 +369,8 @@ func startsBeforeItTakes(pixels: [..] u32)
     var group: Swag.TaskGroup
     for i in 3
     {
-        group.spawn(func|lane|() { lane[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
-        if i == 1 { continue; }
+        group.spawn(func|lane|() { lane[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
+        if i == 1 { continue }
         lane = lanes.take()
     }
     catch group.join()
@@ -380,10 +381,10 @@ func takesOneEach(pixels: [..] u32)
 {
     var lanes = Swag.lanesOf(pixels, 8, 2)
     var group: Swag.TaskGroup
-    for lanes.count()
+    for _ in lanes.count()
     {
         let lane = lanes.take()
-        group.spawn(func|lane|() { lane[0] = 1; })
+        group.spawn(func|lane|() { lane[0] = 1 })
     }
 
     catch group.join()
@@ -399,7 +400,7 @@ func keepsTheFirst(pixels: [..] u32)
     {
         let lane = lanes.take()
         let y    = lanes.firstRow(i)
-        group.spawn(func|lane, y|() { lane[0] = cast(u32, y); })
+        group.spawn(func|lane, y|() { lane[0] = cast(u32, y) })
     }
 
     mine[0] = 2
@@ -413,8 +414,8 @@ func takesTwo(pixels: [..] u32)
     let a     = lanes.take()
     let b     = lanes.take()
     var group: Swag.TaskGroup
-    group.spawn(func|a|() { a[0] = 1; })
-    group.spawn(func|b|() { b[0] = 1; })
+    group.spawn(func|a|() { a[0] = 1 })
+    group.spawn(func|b|() { b[0] = 1 })
     catch group.join()
 }
 
@@ -424,10 +425,10 @@ func takesForTasksThatFail(pixels: [..] u32) fail
     var lanes = Swag.lanesOf(pixels, 8, 4)
     let mine  = lanes.take()
     var group: Swag.TaskGroup
-    for 1 until lanes.count()
+    for _ in 1 until lanes.count()
     {
         let lane = lanes.take()
-        group.spawn(func|lane|() fail { lane[0] = 1; })
+        group.spawn(func|lane|() fail { lane[0] = 1 })
     }
 
     mine[0] = 2
@@ -451,7 +452,7 @@ func writesItsOwn(pixels: [..] u32)
     let a     = lanes.take()
     let b     = lanes.take()
     var group: Swag.TaskGroup
-    group.spawn(func|a|() { fills(a); })
+    group.spawn(func|a|() { fills(a) })
     fills(b)
     catch group.join()
     pixels[0] = 1
@@ -463,10 +464,10 @@ func keepsTheLastOne(pixels: [..] u32)
     var lanes = Swag.lanesOf(pixels, 8, 4)
     var group: Swag.TaskGroup
     var last:  [..] u32 = []
-    for 3
+    for _ in 3
     {
         let lane = lanes.take()
-        group.spawn(func|lane|() { lane[0] = 1; })
+        group.spawn(func|lane|() { lane[0] = 1 })
         last = lane
     }
     catch group.join()
@@ -481,8 +482,8 @@ func skipsOneLane(pixels: [..] u32, skipped: u64)
     for i in lanes.count()
     {
         let lane = lanes.take()
-        if i == skipped { continue; }
-        group.spawn(func|lane|() { lane[0] = 1; })
+        if i == skipped { continue }
+        group.spawn(func|lane|() { lane[0] = 1 })
     }
     catch group.join()
 }
@@ -495,7 +496,7 @@ func startsForSomeLanes(pixels: [..] u32, skipped: u64)
     for i in lanes.count()
     {
         let lane = lanes.take()
-        if i != skipped { group.spawn(func|lane|() { lane[0] = 1; }); }
+        if i != skipped { group.spawn(func|lane|() { lane[0] = 1 }) }
     }
     catch group.join()
 }
@@ -522,7 +523,7 @@ func givesAStruct(pixels: [..] u32)
     let a     = lanes.take()
     let b     = Held{lane: lanes.take(), first: 1}
     var group: Swag.TaskGroup
-    group.spawn(func|a|() { fills(a); })
+    group.spawn(func|a|() { fills(a) })
     fillsHeld(b)
     catch group.join()
 }

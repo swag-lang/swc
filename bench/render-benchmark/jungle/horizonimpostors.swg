@@ -164,7 +164,7 @@ func showImpostorJunction(device: IDevice, renderer: *Renderer, world: *RenderWo
     // Refine the backdrop once, then let the three representations exchange just this tile.
     let closeCamera = junctionCamera(aim, radius, JunctionRoute[2], JunctionRoute[2], 0)
     var ready       = false
-    for 180
+    for _ in 180
     {
         let cells = try cut.update(closeCamera, options.height, options.horizonError)
         if not cells.missing and cut.nodes[proxy].visible
@@ -223,15 +223,18 @@ func showImpostorJunction(device: IDevice, renderer: *Renderer, world: *RenderWo
             let current  = junctionCamera(aim, radius, from, destination, progress)
             if not complete and junctionTier(current, from.tier) == destination.tier
             {
-                if not cut.stream.isReady(key)
+                var activation: WorldCellActivationBudget
+                if cut.stream.isReady(key, .SecondaryTextureFallbacks) and cut.stream.prepareActivation(key, ref activation)
+                {
+                    complete = cut.stream.advanceDetail(previousKey, child, true, FramePacing.FrameSeconds, 0.16)
+                    if complete and previousKey != proxyKey
+                    {
+                        Swag.require(cut.stream.remove(previousKey))
+                    }
+                }
+                else
                 {
                     waiting += 1
-                }
-
-                complete = cut.stream.advanceDetail(previousKey, child, true, FramePacing.FrameSeconds, 0.16)
-                if complete and previousKey != proxyKey
-                {
-                    Swag.require(cut.stream.remove(previousKey))
                 }
             }
 
@@ -253,8 +256,12 @@ func showImpostorJunction(device: IDevice, renderer: *Renderer, world: *RenderWo
         Swag.require(complete, "the forest did not complete its impostor transition")
         Swag.require(world.instanceCount() == backdrop + (destination.tier == .Canopy ? 1 : positions.count))
         previousKey = key
-        let image = try Prism.readTarget(device, target)
-        try image.save(Format.toString("%-impostor-junction-%.png", output, destination.name))
+        if options.forestCapture
+        {
+            let image = try Prism.readTarget(device, target)
+            try image.save(Format.toString("%-impostor-junction-%.png", output, destination.name))
+        }
+
         let stats = renderer.meshStreamingStats()
         Console.printf("impostor_junction name=% distance_m=% placements=% pending_frames=% triangles=% shadow_triangles=% image_bytes=% peak_image_bytes=%\n",
                        destination.name,

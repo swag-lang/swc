@@ -92,7 +92,7 @@ func crateDecompress(source: [..] const u8, maxBytes: u64, padding: u64 = 0)->Ar
     else
     {
         var at = 1_u64
-        for source[0]
+        for _ in source[0]
         {
             if source.count - at < 4
             {

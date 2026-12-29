@@ -175,7 +175,7 @@ impl IrPackWriter
             deref place = .variable(deref place)
         }
 
-        for 1 + .dice.below(4)
+        for _ in 1 + .dice.below(4)
         {
             .lanes = 2 + .dice.below(3)
             .writeGroup()

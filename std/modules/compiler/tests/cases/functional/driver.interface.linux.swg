@@ -25,31 +25,36 @@ const Provider = """
     var Place: maybe *s32
     private var hidden = 5_s32
 
-    func bump(by = 1_s32)->s32 where ends Place where never allocates { Count += by; return Count }
+    #[Swag.NoInline,]
+    public func bump(by = 1_s32)->s32 where ends Place where never allocates { Count += by
+        return Count }
     func secret()->s32 where ends hidden => hidden
     func refuse(code: s32)->s32 fail
     {
-    if code == 0 { return 7; }
+    if code == 0 { return 7 }
     fail Refused{"refused", code}
     }
     func areaOf(value: const any)->s32
     {
-    if let shape = value is Shape { return shape.area(); }
+    if let shape = value is Shape { return shape.area() }
     return -1
     }
-    func each!{T}(values: [..] const T, call: func||(T)) { for value in values { call(value) }; Count += hidden }
+    func each!{T}(values: [..] const T, call: func||(T)) { for value in values { call(value) }
+        Count += hidden }
     func apply(call: func||(s32)->s32)->s32 => call(20)
     {
     func grouped()->s32 => 3
     }
 
-    #init { Count = 1; Place = ref Count; Swag.print("provider starts\\n") }
+    #init { Count = 1
+        Place = ref Count
+        Swag.print("provider starts\\n") }
     #drop { Swag.print("provider stops ", Count, "\\n") }
     #test { Swag.require(false) }
 
     """
 
-const ProviderSetup = "#run { let cfg = unwrap Swag.compiler().getBuildCfg(); cfg.moduleNamespace = \"Provider\" }\n"
+const ProviderSetup = "#run { let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.moduleNamespace = \"Provider\" }\n"
 
 const Consumer = """
 
@@ -105,7 +110,9 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
     {
         for kind in ["shared-library", "static-library"]
         {
-            discard exportProvider(ref work, kind, configuration)
+            let place = exportProvider(ref work, kind, configuration)
+            let api   = work.text(Path.combine(place, "src/provider.swg"))
+            Swag.require(Utf8.contains(cast([..] const u8, api), "func bump(by = 1_s32)->s32 where ends Place where never allocates\n"), api.toString())
             let options = Format.toString("--module consumer -bc % -od out --import-api-dir api -s", configuration)
             work.require(Format.toString("run %", options), Expected)
             let tested = work.run(Format.toString("test %", options))
@@ -153,14 +160,14 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
 #test
 {
     var work: DriverWorkspace
-    work.add("source/base/module.swg", "#run { let cfg = unwrap Swag.compiler().getBuildCfg(); cfg.moduleNamespace = \"Base\" }\n")
+    work.add("source/base/module.swg", "#run { let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.moduleNamespace = \"Base\" }\n")
     work.add("source/base/src/base.swg", "#global public\nvar Half, Zero: f64\n#init { Half = Swag.sin(Zero) + 0.5 }\n")
     work.add("source/provider/module.swg", String.join("#import(\"base\", location: \"..\")\n", ProviderSetup))
     work.add("source/provider/src/a.swg", "#global public\nfunc first()->s32 => cast(s32, Base.Half * 4)\n")
     work.add("source/provider/src/b.swg", "#global public\nfunc second()->s32\n{\n    let made = 3_s32\n    return made\n}\n")
     let place = exportProvider(ref work, "shared-library", "release")
-    Swag.require(work.text(Format.toString("%/src/a.swg", place)) == "#global public\n#[Swag.Foreign(\"provider\", \"Provider.first\")] func first()->s32;\n")
-    Swag.require(work.text(Format.toString("%/src/b.swg", place)) == "#global public\n#[Swag.Foreign(\"provider\", \"Provider.second\")] func second()->s32;\n")
+    Swag.require(work.text(Format.toString("%/src/a.swg", place)) == "#global public\n#[Swag.Foreign(\"provider\", \"Provider.first\")] func first()->s32\n")
+    Swag.require(work.text(Format.toString("%/src/b.swg", place)) == "#global public\n#[Swag.Foreign(\"provider\", \"Provider.second\")] func second()->s32\n")
 
     work.add("consumer/module.swg", "#import(\"provider\")\n")
     work.add("consumer/src/consumer.swg", "#main { Swag.print(Provider.first(), Provider.second(), \"\\n\") }\n")
@@ -178,7 +185,7 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
         Swag.require(not Utf8.contains(cast([..] const u8, text), gone), gone)
     }
 
-    for kept in ["#[Swag.Foreign(\"provider\", \"Provider.bump\")] func bump(by = 1_s32)->s32 where ends Place where never allocates;", "Count += hidden", "private var hidden"]
+    for kept in ["#[Swag.NoInline, Swag.Foreign(\"provider\", \"Provider.bump\")]\npublic func bump(by = 1_s32)->s32 where ends Place where never allocates\n", "Count += hidden", "private var hidden"]
     {
         Swag.require(Utf8.contains(cast([..] const u8, text), kept), kept)
     }
@@ -195,7 +202,7 @@ const Declarations = """
     func shortSizeOf(box: Box = {})->s32 => box.size
     var Kept: s32
     func keep(box: Box = {}) { Kept += box.size }
-    func bothOf(box: Box = {})->{first, second: s32} { return {box.size, box.size + 1} }
+    func bothOf(box: Box = {})->struct {first, second: s32} { return {box.size, box.size + 1} }
     func pass(box: #fwd Box)->s32 => box.size
 
     namespace First { func same()->s32 => 1 }
@@ -305,7 +312,7 @@ private func makeDeclarations()->DriverWorkspace
 #test
 {
     var work = makeWorkspace()
-    const Cases: [..] const {options, message: string} = [
+    const Cases: [..] const struct {options, message: string} = [
         {options: "--module consumer --import-api-dir none",                                  message: "cannot import module 'provider'"},
         {options: "-f consumer/src/consumer.swg --import-api-file consumer/src/consumer.swg", message: "it belongs to no interface"},
         {options: "-f source/provider/src/provider.swg --import-api-file none.swg",           message: "it belongs to no interface"},

@@ -80,7 +80,7 @@ func shapeCorners(source: string)->Array!{Math.Vector2}
         for word, axis in words
         {
             let digits = Utf8.endsWith(word, "%") ? word[until word.count - 1] : word
-            corner[axis] = (catch StrConv.toF32(digits) { return {} ; }) / 100
+            corner[axis] = (catch StrConv.toF32(digits) { return {} }) / 100
         }
 
         result.add({corner[0], corner[1]})
@@ -184,7 +184,7 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
     var result: #returntype
     var style = Pptx.SlideTheme.defaults()
     style.office = deref theme
-    let shape = catch Pptx.SlideShape.parse(source, ref style) { return result; }
+    let shape = catch Pptx.SlideShape.parse(source, ref style) { return result }
     if shape.hidden
     {
         return result

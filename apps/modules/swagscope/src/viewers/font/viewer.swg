@@ -678,7 +678,10 @@ private impl Panel
         }
 
         var options: FaceOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if not options.face or options.face > .faceCount
         {
             return
@@ -1220,7 +1223,7 @@ impl Panel
 
         let identity = ref .facts.identity
         let strings  = texts()
-        let readings: [8] {label, value: string} = [
+        let readings: [8] struct {label, value: string} = [
             {strings.ui_FullName,         identity.fullName.toString()},
             {strings.ui_PostScriptName,   identity.postScriptName.toString()},
             {strings.ui_UniqueIdentifier, identity.uniqueIdentifier.toString()},

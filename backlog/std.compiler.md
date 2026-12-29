@@ -1020,36 +1020,36 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: the strict checker replaces it, or both cases have the right answer whatever the shape of the callee.
 - Related: design.safety.004, design.safety.008
 
-### std.compiler.131 — Unify shader declarations and intrinsics under Swag.Shader
-
-- Tags: #refactor #design #api #language #compiler #tooling
-- Next: Inventory runtime/attributes.swg, runtime/gpu.swg and all compiler lookups of Swag.Shader,
-  Swag.Gpu and shaderOf. Add resolution tests for the existing Shader attribute colliding with the new
-  namespace and for importing Gpu alongside Swag.Shader.
-- Use Swag.Shader for attributes, shader-only types and intrinsics. Leave IDevice and Canvas in Gpu.
-  Preserve Core.Math.Simd aliases such as F32x3 = #simd [3] f32 without adding built-in types. With using
-  Swag, target #[Shader.Compute(8, 8)] for Shader(.Compute) plus Workgroup, Shader.Vertex, Fragment, Task
-  and Mesh. Preserve explicit group sizes, field locations, interpolation, Position, Flat, StageInput,
-  Specialize and EarlyDepthTest. Verify short names with using Swag.Shader and diagnose ambiguous
-  imports.
-- Move globalInvocationId, barriers, atomics, resource operations and ImageFormat together. Consider
-  Shader.Code, Shader.Stage and Shader.of for reflection. Check collisions before fixing spellings.
-  Migrate by symbol including generated sources, compiler bootstrap, runtime mirrors, Prism variants,
-  Pixel, GUI live compilation, examples and tests. If the names cannot coexist, coordinate the bootstrap
-  and provide an actionable migration diagnostic. Update reference, formatter, VSCode, cache identity and
-  shader documentation.
-- Done when: all 13 compute and six fragment entries of examples/scripts/shaders.swgs compile, generated
-  variants and explicit task/mesh tests pass, old spellings are migrated or diagnosed, and stage, layout
-  and specialization metadata agree before and after the migration.
-- Related: std.compiler.132, design.gpu.012
-
 ### std.compiler.132 — Keep shader types and resource effects through binding and live replacement
 
 - Tags: #feature #test #safety #gpu #api #compiler
-- Next: In std/modules/compiler/src/semantic/shadercode.swg preserve a named entry’s signature until the
-  call is checked. Generate a manifest alongside ShaderCode and its CodeRecord mirror. Test
-  canvas.dispatch(press, push, width, FlowHeight) and canvas.draw(display, push) with valid and invalid
-  arguments.
+- Evidence: named compute shaders over the portable 128-byte push budget can carry a storage
+  variant alongside their original typed record. Compiler fixtures validate nested host padding,
+  dynamic indexing, specialization and strict floating point in both entries with spirv-val.
+  Named dispatch and draw can also check the expected entry stage before compiling a pipeline.
+  Fixtures cover generic entries and diagnostics at the caller's shader argument.
+- `Swag.Shader.link(vertex, fragment)` checks a named pair before recording. It compares assigned
+  locations and emitted numeric family, width, lane count and array length, and diagnoses incompatible
+  fragment interpolation. Field renames and extra vertex outputs are allowed. The typed variant
+  also checks push types. Native and JIT fixtures verify interface mismatches and source locations.
+  The linked pair feeds pipeline descriptions and Canvas draws, including the named fullscreen draw.
+- Preserve the strict floating-point contract through helpers. Release compilation can contract a
+  permissive helper in `semantic/function.swg` before it is inlined into a `Shader.StrictFloat32`
+  entry. `ir/device.swg` applies `NoContraction` after inlining and cannot recover the rounded
+  product. A release fixture should compile strict and permissive entries that both call the same
+  helper containing `a * b + c`. Inspect the SPIR-V for separate operations and `NoContraction`
+  in the strict entry and preserve the permissible contraction in the other entry. Include nested
+  helpers and an explicit `Swag.fusedMulAdd`, which must remain a fused operation.
+- Before enabling transitive strict propagation, preserve the native oracle for existing shaders.
+  A prototype at `ed2d155159` validated its SPIR-V but changed results in ten Pixel placement
+  fixtures. Those cover gray convolution, float/packed/wide grayscale, wide histograms, 16-bit alpha
+  updates and conversion, pixel format conversion and two weighted image paths. Start with Gray8
+  `GaussianBlur3x3Light` at byte 50 of a 7 by 9 image and the RGBA8 full-strength premultiplied
+  grayscale sweep at byte 72. Move required rounding or fusion into explicit shared expressions.
+  Require the existing CPU and GPU parity fixtures to pass with their original expected values,
+  and verify shader cache compatibility before enabling the new optimizer path.
+- Next: extend known-stage checks to typed attachment formats and task and mesh interfaces, and
+  preserve the last working pair through compatible and incompatible graphics reloads.
 - Describe stage, root parameter roles, field offsets, sizes, strides, formats, mutability,
   specialization, capabilities, workgroup and source locations. Infer actual read, write, atomic and
   unknown effects per reachable resource through specialized callees. Produce host packing and SPIR-V
@@ -1063,15 +1063,36 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: wrong stage, missing resource, wrong format and unrelated same-size arguments fail before
   submission. Static calls point to the source argument. Dynamic and hot reload tests exercise both
   compatible and incompatible layouts, including a changed loaded helper.
-- Related: std.compiler.131, design.gpu.014, design.gpu.015
+- Related: design.gpu.014, design.gpu.015
 
 ### std.compiler.133 — Compile an independent parallel loop to native code and SPIR-V
 
 - Tags: #feature #test #safety #concurrency #gpu #language #compiler
-- Next: Start in std/modules/compiler/src/syntax/parser.swg at parseParallelFor and semantic/parallel.swg
-  at lowerParallelFor. Retain the per-iteration body, capture list and domain before lowering to a range
-  closure. Implement the modifiers and failure contract of language.parallelism.019. Start with a
-  captured u32 array filled with 100 + 3*i.
+- Evidence: generated one-dimensional transforms accept one or two contiguous inputs of u32 or
+  strict f32, with a separate output and bounded scalar and local expressions. The runtime
+  checks overlap with each read-only input. Tests compare emitted kernels with native bodies.
+  Forced s32 maps accept one immutable input and an optional scalar, or two immutable inputs.
+  They use signed literals and immutable constants with bitwise operators and explicitly wrapped
+  addition, subtraction and multiplication. Fixtures compare signed extremal values and overflow
+  bits on SoftGpu and Vulkan software and check that the SPIR-V preserves the literal bits.
+  Unsigned SIMD copies and bitwise maps use the existing U32x2, U32x3 and U32x4 aliases with
+  eight-, twelve- and sixteen-byte storage strides. Three-lane buffers use scalar storage with
+  four-byte alignment and limit the active range to `U32.Max / 3` elements. Both engines accept a
+  borrowed const mask or an immutable by-value snapshot, evaluated once in capture order and
+  retained through the synchronous join. Strict F32x2, F32x3 and F32x4 maps accept copy, addition,
+  subtraction and multiplication. Fixtures verify separate rounding, signed zero, adjacent
+  three-lane elements and all three required device controls.
+- Forced scalar `u32` and `f32` maps can call a direct same-file helper with one or two positional
+  arguments and a result of that type. The compiler resolves the normal symbol before expansion,
+  evaluates each argument once in order, and checks one return expression over parameters, literals
+  and up to eight earlier immutable scalar bindings. Initializers and the result share a 32-node
+  expression budget. Tests verify checked and wrapped arithmetic, rejected effects, and one SPIR-V
+  computation for a value read twice. Float arithmetic requires `Swag.StrictFloat` on the helper. Fixtures
+  compare bits for non-fused products, signed zero, subnormals and partial rectangular groups.
+  Same-file scalar helpers can call other verified helpers. The compiler resolves each overload,
+  tracks up to four active callee bodies and allows at most 16 calls per generated kernel.
+  Checks cover forward declarations, arithmetic contracts at each level, call order and cycles.
+  Expand to additional scalar and vector types.
 - Reuse native range scheduling and backend/spirv. Evaluate bounds and captures once. Classify
   specialized calls, mutable aliases and effects. Admit contiguous scalar and vector arrays, immutable
   scalar captures and disjoint indexed updates. Prove or guard overlapping byte ranges with checked
@@ -1091,10 +1112,23 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.134 — Lower logical grids and verify collective participation
 
 - Tags: #feature #safety #concurrency #gpu #language #compiler
-- Next: Extend the 1D lowering to rectangular 2D and 3D domains with typed coordinates and checked
-  extents. Prototype iteration over destination.grid and disjoint elements by reference. Keep shape and
-  border sampling separate. Build fixtures from Fluid.cellOf and Coral.load in
-  examples/scripts/shaders.swgs.
+- Evidence: Swag.grid2 and Swag.grid3 have typed coordinates and a row-major index for CPU and GPU.
+  Volume transforms can read one disjoint u32 or strict f32 input at the same voxel index and
+  use an optional scalar value. A strict f32 volume can also read two immutable inputs at the
+  same index. Tests exercise odd extents on all axes, shared sources, rejected output overlap,
+  and validation of strict floating-point controls. Rectangular transforms
+  can read the center or an immediate neighbor with clamp, wrap, mirror or
+  constant boundaries. Native code accepts general offsets. The generated kernel guards each output
+  coordinate and restricts neighbor reads to the disjoint immutable input. Tests cover partial
+  workgroups, singleton axes and proof-based barrier divergence through helpers. Strict scalar f32
+  transforms support a direct read or immediate clamp, wrap, mirror and constant reads in forced
+  GPU mode. The constant can be a literal or value capture and preserves the sign of zero.
+  Fixtures compare native and SoftGpu bits and verify Vulkan capability rejection. Forced
+  u32 and strict f32 Grid2 maps support two immutable inputs with separate border rules and
+  literal constant fallbacks. Input views may overlap each other. The runtime guards both
+  against overlap with the output and checks extents before probing a device.
+- Next: verify current border fixtures on the physical matrix, extend tested subgroup and masked
+  workgroup collectives, and preserve the numeric contracts when adding reusable stencil tiles.
 - Guard logical output coordinates before access. Support clamped, periodic and constant neighbor views
   without clamping writes. Preserve raw globalInvocationId semantics for explicit shaders. Check barrier
   uniformity through helper calls. For partial groups require all lanes to participate with masked memory
@@ -1103,12 +1137,16 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: coverage counters show one write per cell for odd and exact group extents in each dimension.
   Empty grids launch nothing. CPU and SPIR-V agree on all border modes. Negative tests reject a barrier
   behind a divergent return, including in a helper.
-- Related: std.compiler.133, design.gpu.013, std.pixel.061
+- Related: std.compiler.133, design.gpu.015, std.pixel.061
 
 ### std.compiler.135 — Optimize portable kernels under an explicit numerical contract
 
 - Tags: #optim #validate #memory #gpu #simd #compiler
-- Next: Measure two pointwise Pixel passes and the Coral stencil using design.gpu.016. Fuse adjacent
+- Evidence: the Pixel batch composes adjacent gamma and contrast lookup tables with exact byte
+  parity. The image benchmark compares the same crop, resize, color pair and histogram through
+  resident and eager placement. It reports first-to-output and warm percentiles, validates every
+  resulting pixel and histogram bin, and records the resident transfer counts.
+- Next: collect both physical measurements and compare the Coral stencil using design.gpu.016. Fuse adjacent
   pointwise passes only with identical domains, compatible rounding and no observable intermediate, alias
   conflict, atomic effect or required synchronization.
 - Compare native vectorization against the pool baseline. Try shared tiles with halos for stencils and a

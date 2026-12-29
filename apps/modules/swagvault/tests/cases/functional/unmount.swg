@@ -215,7 +215,7 @@ func releaseAfterNativeClose(thread: *const Threading.Thread)
         var close = SysCommandEvent{kind: .Close}
         window.sendEvent(ref close)
         window.sendEvent(ref close)
-        for 2
+        for _ in 2
         {
             window.operation.task.wait()
             window.finishOperation()

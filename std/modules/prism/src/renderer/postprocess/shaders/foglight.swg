@@ -38,9 +38,15 @@ const FogLocalShadows       = 4_u32           // Local lights read theirs too.
 const FogHistory            = 8_u32           // The cells of the frame before are valid.
 const FogVirtualShadows     = 16_u32          // Directional lights read their pages of the virtual shadow maps.
 const FogPagesMarked        = 32_u32          // `markCells` ran.
-const FogParticleBins       = 64_u32          // The volume buffer also holds dynamic media and bin masks.
+const FogMediumBins         = 64_u32          // The volume buffer includes particles or local edits in its bins.
 const FogParticleShadows    = 128_u32         // Puffs attenuate the dominant direct source.
 const FogParticleTwoSamples = 1_u32 << 16     // Sample particle media twice along the cell depth.
+const FogSceneBins          = 1_u32 << 18     // Local scene volumes have a mask per block.
+const FogLightRejectionShift = 24_u32         // High byte holds the faster history rejection after a light edit.
+
+// Bits above the sixteen particle indices in the medium mask.
+const FogParticleHistory    = 1_u32 << 16     // Current or previous particle media can contribute.
+const FogExtinctionChanged  = 1_u32 << 17     // A local volume's current or previous bounds cover this block.
 
 // A fog volume: the columns that take a point to its space.
 struct FogShape
@@ -198,20 +204,56 @@ impl FogLightPush
         return {ray.origin + ray.toward * depth, ray.toward / ray.stretch, uv * 2 - 1, depth}
     }
 
-    // Returns the extinction that the fog volumes add at `place`.
-    private mtd const volumeExtinction(place: F32x3)->f32
+    // Returns the extinction one shape adds at `point` in homogeneous world coordinates.
+    private func shapeExtinction(shape: FogShape, point: F32x4)->f32
+    {
+        let at       = Swag.abs(cast(F32x3, [Swag.vecDot(point, shape.axisX), Swag.vecDot(point, shape.axisY), Swag.vecDot(point, shape.axisZ)]))
+        let distance = shape.kind < 0.5 ? Swag.max(at.x, Swag.max(at.y, at.z)) : Swag.sqrt(Swag.vecDot(at, at))
+        return distance < 1 ? shape.density * clamp((1 - distance) / Swag.max(shape.edge, 1e-3), 0.0_f32, 1.0_f32) : 0
+    }
+
+    private mtd const blockIndex(cell: U32x3)->u32
+    {
+        let groups = (.gridSize() + 7) / 8
+        let bin    = cell / 8
+        return bin.x + (bin.y + bin.z * groups.y) * groups.x
+    }
+
+    // Returns the scene volume mask, stored after the shapes, particles and optional particle masks.
+    private mtd const sceneMask(cell: U32x3)->u32
+    {
+        var first = ((.slices >> 16) & 255) * 16 + (.slices >> 24) * 12
+        if .has(FogMediumBins)
+        {
+            let groups = (.gridSize() + 7) / 8
+            let blocks = groups.x * groups.y * ((.sliceCount() + 7) / 8)
+            first += (blocks + 3) & ~3_u32
+        }
+
+        return bufferAt!{u32}(.volumes)[first + .blockIndex(cell)]
+    }
+
+    // Returns the extinction that the scene volumes add at `place`.
+    private mtd const volumeExtinction(place: F32x3, cell: U32x3)->f32
     {
         let point  = withAlpha(place, 1)
         let shapes = bufferAt!{FogShape}(.volumes)
         var result = 0.0_f32
-        for i in (.slices >> 16) & 255
+        if .has(FogSceneBins)
         {
-            let shape    = shapes[i]
-            let at       = Swag.abs(cast(F32x3, [Swag.vecDot(point, shape.axisX), Swag.vecDot(point, shape.axisY), Swag.vecDot(point, shape.axisZ)]))
-            let distance = shape.kind < 0.5 ? Swag.max(at.x, Swag.max(at.y, at.z)) : Swag.sqrt(Swag.vecDot(at, at))
-            if distance < 1
+            var active = .sceneMask(cell)
+            while active != 0
             {
-                result += shape.density * clamp((1 - distance) / Swag.max(shape.edge, 1e-3), 0.0_f32, 1.0_f32)
+                let index = Swag.trailingZeros(active)
+                active &= active - 1
+                result += shapeExtinction(shapes[index], point)
+            }
+        }
+        else
+        {
+            for index in (.slices >> 16) & 255
+            {
+                result += shapeExtinction(shapes[index], point)
             }
         }
 
@@ -219,18 +261,15 @@ impl FogLightPush
     }
 
     // Returns the mask of the 8 by 8 by 8 bin that contains the cell.
-    mtd const particleMask(cell: U32x3)->u32
+    mtd const mediumMask(cell: U32x3)->u32
     {
-        if not .has(FogParticleBins)
+        if not .has(FogMediumBins)
         {
             return 0
         }
 
-        let groups = (.gridSize() + 7) / 8
-        let bin    = cell / 8
-        let index  = bin.x + (bin.y + bin.z * groups.y) * groups.x
-        let first  = ((.slices >> 16) & 255) * 4 + (.slices >> 24) * 3
-        return bufferAt!{u32}(.volumes)[4 * first + index]
+        let first = ((.slices >> 16) & 255) * 16 + (.slices >> 24) * 12
+        return bufferAt!{u32}(.volumes)[first + .blockIndex(cell)]
     }
 
     // Returns emitted RGB per meter and extinction of the puffs named by the bin.
@@ -336,10 +375,10 @@ impl FogLightPush
 
     // Returns the extinction of the medium at `place`: its profile with the height and the fog volumes, that two octaves of noise shape. The
     // wind carries the finer one faster.
-    mtd const extinctionAt(place: F32x3)->f32
+    mtd const extinctionAt(place: F32x3, cell: U32x3)->f32
     {
         let profile = .medium.z > 0 ? .medium.x * Swag.exp(-Swag.max(place.y - .medium.y, 0) * .medium.z) : .medium.x
-        let density = profile + .volumeExtinction(place)
+        let density = profile + .volumeExtinction(place, cell)
         if .noise <= 0
         {
             return density
@@ -413,23 +452,24 @@ impl FogLightPush
         }
 
         let atlas = textureAt(.atlas)
-        let f     = fraction(at.xy * cast(F32x2, Swag.Gpu.extent(atlas, 0)) - 0.5)
-        return litWeight(splat4(at.z - 1e-4), Swag.Gpu.gather(atlas, samplerAt(sampler), at.xy), tapWeights(f))
+        let f     = fraction(at.xy * cast(F32x2, Swag.Shader.extent(atlas, 0)) - 0.5)
+        return litWeight(splat4(at.z - 1e-4), Swag.Shader.gather(atlas, samplerAt(sampler), at.xy), tapWeights(f))
     }
 
     // Returns the share of a directional light that reaches a point, from the finest of its cascades that covers it.
     private mtd const cascadeLight(light: *const LightRecord, index, sampler: u32, point: *const FogPoint)->f32
     {
         let count  = light.shadowViewCount()
-        let splits = bufferAt!{LightDataHeader}(.lights)[0].splits[index]
-        if point.depth <= splits[count - 1]
+        let header = bufferAt!{LightDataHeader}(.lights)
+        let end    = header[0].splits[index][count - 1]
+        if point.depth <= end
         {
             for cascade in count
             {
                 let lit = .viewLight(light.shadow + cascade, sampler, point.place)
                 if lit >= 0
                 {
-                    return lit
+                    return fadeCascadeShadow(lit, point.depth, header[0].cascadeFade[index], end)
                 }
             }
         }
@@ -553,7 +593,10 @@ impl FogLightPush
         let index = tile.x + tile.y * counts.x + slice * counts.x * counts.y
         let texel = texels[places.z + index / 2]
         let range = (index & 1) == 0 ? texel.xy : texel.zw
-        for i in Swag.min(range.y, budget)
+        // A cluster lists candidates for a whole tile and a depth slice. A candidate outside
+        // the cell's reach, cone or lit side must leave room for a source that lights the cell.
+        var remaining = budget
+        for i in range.y
         {
             let place    = bufferAt!{u32}(.lights)[places.w * 4 + range.x + i]
             let light    = cast(*const LightRecord, ref texels[places.x + place * 6])
@@ -574,6 +617,11 @@ impl FogLightPush
             let contribution = .scattered(arriving, point.place, toward, point.ray, distance)
             dominant.consider(contribution * .albedo, toward, distance)
             result += contribution
+            remaining -= 1
+            if remaining == 0
+            {
+                break
+            }
         }
 
         return result
@@ -585,8 +633,8 @@ impl FogLightPush
     mtd const probeLight(place: F32x3)->F32x4
     {
         let field = ProbeField{volume: .probes, data: bufferAt!{ProbeConstants}(.probes)[0].atlases.w}
-        let light = field.gather({position: place, normal: [0, 1, 0], diffuse: [0, 1, 0], specular: [0, -1, 0], hasDiffuse: true, hasSpecular: true})
-        return withAlpha((light.irradiance + light.specular + light.sky.xyz) * (0.5 / Pi * .probeShare), light.coverage)
+        let light = field.volumeRadiance(place)
+        return withAlpha(light.xyz * .probeShare, light.w)
     }
 
     // Returns the light of the surroundings that a point scatters: the one of the probes, then the mean radiance of the sky, which is the
@@ -608,8 +656,8 @@ impl FogLightPush
             return 0
         }
 
-        let image  = Swag.Gpu.texture3D(TableSet, TextureTable, .history)
-        let last   = Swag.Gpu.extent(image, 0) - 1
+        let image  = Swag.Shader.texture3D(TableSet, TextureTable, .history)
+        let last   = Swag.Shader.extent(image, 0) - 1
         let across = clip.xy / clip.w * 0.5 + 0.5
         let along  = Swag.log(Swag.max(depth, bounds.x) / bounds.x) / Swag.log(bounds.y / bounds.x)
         let at     = cast(F32x3, [across.x, across.y, along]) * cast(F32x3, last + 1) - 0.5
@@ -627,7 +675,7 @@ impl FogLightPush
             let isRight = (i & 1) != 0
             let isUpper = (i & 2) != 0
             let isFar   = (i & 4) != 0
-            let value   = Swag.Gpu.fetch(image, [isRight ? high.x : low.x, isUpper ? high.y : low.y, isFar ? high.z : low.z])
+            let value   = Swag.Shader.fetch(image, [isRight ? high.x : low.x, isUpper ? high.y : low.y, isFar ? high.z : low.z])
             let share   = (isRight ? part.x : 1 - part.x) * (isUpper ? part.y : 1 - part.y) * (isFar ? part.z : 1 - part.z)
             let weight  = value.w >= 0 ? share : 0.0_f32
             sum   += value * weight
@@ -694,12 +742,12 @@ private func groupReach(first, last: U32x2)->f32
 // `IsDilated` tells that the depths of the columns include those of their neighbors. With `OnlyMarks`, the entry only marks the pages of the
 // virtual shadow maps that the cells will read, before the frame gives them their room, and keeps the extinction for the entry that lights
 // them.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
 {
-    let cell   = Swag.Gpu.globalInvocationId()
-    let local  = Swag.Gpu.localInvocationId().xy
-    let lane   = Swag.Gpu.localInvocationIndex()
+    let cell   = Swag.Shader.globalInvocationId()
+    let local  = Swag.Shader.localInvocationId().xy
+    let lane   = Swag.Shader.localInvocationIndex()
     let view   = screenView(push.view)
     let size   = push.gridSize()
     let count  = push.sliceCount()
@@ -707,7 +755,7 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
     let frame  = cast(u32, view.camera.w)
     let slice  = cast(f32, cell.z)
     let start  = slices.depthOf(slice)
-    let origin = Swag.Gpu.workgroupId().xy * 8
+    let origin = Swag.Shader.workgroupId().xy * 8
 
     // The sequence R2 across the column, and in depth a noise that differs from a cell to the next.
     let across = fraction(cast(F32x2, [0.7548777, 0.5698403]) * cast(f32, frame % 1024) + 0.5)
@@ -724,7 +772,7 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
             i += 64
         }
 
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
     }
 
     // The light of the probes changes little from a cell to the next: the first invocations find it together, once for each block. The point
@@ -764,7 +812,7 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
                 BlockLight[lane] = light
             }
 
-            Swag.Gpu.workgroupBarrier()
+            Swag.Shader.workgroupBarrier()
         }
     }
 
@@ -779,17 +827,17 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
     {
         #static if not OnlyMarks
         {
-            Swag.Gpu.store(Swag.Gpu.image3D(TableSet, ImageTable, push.destination, .Rgba16F), at, [0, 0, 0, -1])
+            Swag.Shader.store(Swag.Shader.image3D(TableSet, ImageTable, push.destination, .Rgba16F), at, [0, 0, 0, -1])
         }
 
         return
     }
 
     let point        = push.pointAt(ref view, cast(F32x2, cell.xy) + across, slices.depthOf(slice + along))
-    let particleMask = push.particleMask(cell)
+    let mediumMask   = push.mediumMask(cell)
     var particles: F32x4
     var densityPlace = point.place
-    if (particleMask & 0xFFFF) != 0
+    if (mediumMask & 0xFFFF) != 0
     {
         let center    = push.pointAt(ref view, cast(F32x2, cell.xy) + 0.5, slices.depthOf(slice + 0.5))
         let spread    = view.isOrthographic() ? 1.0_f32 : center.depth
@@ -802,29 +850,29 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
             let footprint = Swag.max(pixel, thickness * 0.5)
             let first     = push.pointAt(ref view, cast(F32x2, cell.xy) + 0.5, slices.depthOf(slice + 0.25))
             let second    = push.pointAt(ref view, cast(F32x2, cell.xy) + 0.5, slices.depthOf(slice + 0.75))
-            particles = (push.particleMedium(particleMask, first.place, footprint) +
-                         push.particleMedium(particleMask, second.place, footprint)) * 0.5
+            particles = (push.particleMedium(mediumMask, first.place, footprint) +
+                         push.particleMedium(mediumMask, second.place, footprint)) * 0.5
         }
         else
         {
-            particles = push.particleMedium(particleMask, densityPlace, Swag.max(pixel, thickness))
+            particles = push.particleMedium(mediumMask, densityPlace, Swag.max(pixel, thickness))
         }
     }
 
     var extinction: f32
     #static if OnlyMarks
     {
-        extinction = push.extinctionAt(point.place) + particles.w
-        if not push.has(FogParticleBins)
+        extinction = push.extinctionAt(point.place, cell) + particles.w
+        if not push.has(FogMediumBins)
         {
-            Swag.Gpu.store(Swag.Gpu.image3D(TableSet, ImageTable, push.history, .R32F), at, splat4(extinction))
+            Swag.Shader.store(Swag.Shader.image3D(TableSet, ImageTable, push.history, .R32F), at, splat4(extinction))
         }
     }
     else
     {
-        extinction = push.has(FogPagesMarked) and not push.has(FogParticleBins)
-                     ? Swag.Gpu.fetch(Swag.Gpu.texture3D(TableSet, TextureTable, push.volumes), at).x
-                     : push.extinctionAt(point.place) + particles.w
+        extinction = push.has(FogPagesMarked) and not push.has(FogMediumBins)
+                     ? Swag.Shader.fetch(Swag.Shader.texture3D(TableSet, TextureTable, push.volumes), at).x
+                     : push.extinctionAt(point.place, cell) + particles.w
     }
 
     // A cell whose medium is too thin to show, as high over the fog, needs no light.
@@ -867,17 +915,48 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
 
         light += push.ambientLight(hasProbes ? BlockLight[(local.y >> 1) * 4 + (local.x >> 1)] : splat4(0))
         var result = Swag.min(withAlpha(light * (extinction / FogScale) + particles.xyz / FogScale, extinction), splat4(FogMost))
-        if push.has(FogHistory) and (particleMask & 0x10000) == 0
+        if push.has(FogHistory) and (mediumMask & FogParticleHistory) == 0
         {
             var old: F32x4
             let center = push.pointAt(ref view, cast(F32x2, cell.xy) + 0.5, slices.depthOf(slice + 0.5))
             let weight = push.previousCell(ref view, center.place, ref old)
             if weight > 0
             {
-                result = mix(result, old / weight, weight * (1 - Swag.max(push.blend, 1.0_f32 / 32)))
+                let historyShare = weight * (1 - Swag.max(push.blend, 1.0_f32 / 32))
+                if (mediumMask & FogExtinctionChanged) != 0
+                {
+                    // In edited cells use today's extinction. RGB stores light times
+                    // extinction, so renormalize it to keep the light history.
+                    let light = old.w > weight * 1e-5 ? old.xyz * (result.w / old.w) : result.xyz
+                    result = withAlpha(mix(result.xyz, Swag.min(light, splat3(FogMost)), historyShare), result.w)
+                }
+                else
+                {
+                    let history = old / weight
+                    let lightRejection = push.flags >> FogLightRejectionShift
+                    if lightRejection != 0
+                    {
+                        // Compare illumination at the same extinction so that a density change alone keeps its history.
+                        let oldLight = history.xyz * result.w
+                        let newLight = result.xyz * history.w
+                        let signal = Swag.vecReduceMax(Swag.max(oldLight, newLight))
+                        let change = Swag.vecReduceMax(Swag.abs(oldLight - newLight))
+                        let difference = smoothstep(0.4, 0.9, change / Swag.max(signal, 1e-8))
+                        let distance = (slices.depthOf(slice + 1) - start) / Swag.max(facing, 1e-3)
+                        let radiance = change * (distance * FogScale * view.exposure.x) / Swag.max(Swag.max(result.w, history.w), 1e-6)
+                        let refresh = difference * smoothstep(0.0002, 0.0012, radiance)
+                        let faster = Swag.min(historyShare, weight * (1 - cast(f32, lightRejection) / 255))
+                        let radianceShare = mix(historyShare, faster, refresh)
+                        result = withAlpha(mix(result.xyz, history.xyz, radianceShare), mix(result.w, history.w, historyShare))
+                    }
+                    else
+                    {
+                        result = mix(result, history, historyShare)
+                    }
+                }
             }
         }
 
-        Swag.Gpu.store(Swag.Gpu.image3D(TableSet, ImageTable, push.destination, .Rgba16F), at, result)
+        Swag.Shader.store(Swag.Shader.image3D(TableSet, ImageTable, push.destination, .Rgba16F), at, result)
     }
 }

@@ -193,6 +193,46 @@ func frontPlanes()->CullPlanes
     Swag.require(world.refresh(ref scene, unreached) == 0)
 }
 
+// Overlapping requests apply the final parent state once, even when a child is requested first.
+#test
+{
+    var scene = hierarchy()
+    scene.lights.add(Light{kind: .Point, intensity: 1})
+    scene.nodes[1].light = 0
+    var middle: Node
+    middle.children.add(1)
+    scene.nodes[0].children[0] = 4
+    scene.nodes.add(#move middle)
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    let child = world.instanceOf(1)
+    let light = world.lightOf(1)
+
+    scene.nodes[0].translation.x = 4
+    scene.nodes[1].translation.y = 3
+    let updated = world.refresh(ref scene, [1_u32, 3, 0, 1, 0])
+    Swag.require(updated == 1)
+    requireVector(world.transform(child).transformPoint({1, 0, 0}), {3, 3, 0})
+    requireVector(world.lightPosition(light), {4, 3, 0})
+
+    scene.nodes[0].visible = false
+    let removed = world.refresh(ref scene, [1_u32, 0, 2, 1])
+    Swag.require(removed == 2 and world.instanceCount() == 1 and world.lightCount() == 0)
+    Swag.require(not world.contains(child) and not world.containsLight(light))
+
+    scene.nodes[0].visible = true
+    let shown = world.refresh(ref scene, [0_u32, 1, 0])
+    Swag.require(shown == 1 and world.instanceCount() == 2 and world.lightCount() == 1)
+    Swag.require(not world.contains(child) and not world.containsLight(light))
+    requireVector(world.lightPosition(world.lightOf(1)), {4, 3, 0})
+
+    var extracted: RenderWorld
+    extracted.extract(ref scene)
+    requireMatrix(world.transform(world.instanceOf(1)), extracted.transform(extracted.instanceOf(1)))
+    requireVector(world.lightPosition(world.lightOf(1)), extracted.lightPosition(extracted.lightOf(1)))
+}
+
 // A hidden node places no instance, and neither do the nodes under it. Showing it again places
 // new instances where the node is then, and culling keeps them.
 #test
@@ -487,21 +527,63 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     Swag.require(world.changedSlots(cursor, ref slots) and slots.isEmpty())
 
     // The log keeps at least four changes per slot; past that, readers compare every slot.
-    for 1024
+    for index in 1024
     {
-        world.setTransform(added, Matrix4x4.createIdentity())
+        world.setTransform(added, Matrix4x4.createTranslation({cast(f32, index + 1), 0, 0}))
     }
 
     Swag.require(world.changedSlots(cursor, ref slots) and slots.count == 1024)
-    for 1
-    {
-        world.setTransform(added, Matrix4x4.createIdentity())
-    }
+    world.setTransform(added, Matrix4x4.createIdentity())
 
     Swag.require(not world.changedSlots(cursor, ref slots))
+    let expired = cursor
+    cursor = world.changeCursor()
+    world.setTransform(added, Matrix4x4.createTranslation({3, 0, 0}))
+    var expected: Array!{u32}
+    expected.add(added.slot)
+    while world.slotCount() < 257
+    {
+        expected.add(world.add(0, Matrix4x4.createIdentity()).slot)
+    }
+
+    slots.clear()
+    Swag.require(world.changedSlots(cursor, ref slots) and Slice.equals(slots.toSlice(), expected.toSlice()))
+    Swag.require(not world.changedSlots(expired, ref slots))
     cursor = world.changeCursor()
     world.clear()
     Swag.require(not world.changedSlots(cursor, ref slots))
+}
+
+// A read across the ring boundary appends all edits in order, even when a slot repeats.
+#test
+{
+    var scene = hierarchy()
+    var world: RenderWorld
+    world.extract(ref scene)
+    while world.slotCount() < 3
+    {
+        discard world.add(0, Matrix4x4.createIdentity())
+    }
+
+    let mask = world.changeRing.count - 1
+    while (world.changeCursor().serial & mask) != mask - 1
+    {
+        world.logChange(0)
+    }
+
+    let cursor = world.changeCursor()
+    world.logChange(2)
+    let later = world.changeCursor()
+    for slot in [0_u32, 2, 1]
+    {
+        world.logChange(slot)
+    }
+
+    var slots: Array!{u32}
+    slots.add(42)
+    Swag.require(world.changedSlots(cursor, ref slots) and Slice.equals(slots.toSlice(), [42_u32, 2, 0, 2, 1]))
+    slots.clear()
+    Swag.require(world.changedSlots(later, ref slots) and Slice.equals(slots.toSlice(), [0_u32, 2, 1]))
 }
 
 // Instances leaving from the end of the world shrink its slot arrays, new instances fill the
@@ -651,7 +733,12 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     let skinned = world.instanceOf(0)
     let morph   = world.instanceOf(4)
     let posed   = [Matrix4x4.createTranslation({0, 9, 0})]
+    let bindDepth = world.depthRevision
     world.setJointMatrices(skinned, posed)
+    let posedDepth = world.depthRevision
+    Swag.require(posedDepth != bindDepth)
+    world.setJointMatrices(skinned, posed)
+    Swag.require(world.depthRevision == posedDepth)
 
     var cursor = world.changeCursor()
     scene.nodes[1].translation.x = 5
@@ -686,7 +773,7 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     // The parent of the joint moves.
     cursor = world.changeCursor()
     scene.nodes[2].translation.y = 3
-    world.refresh(ref scene, [2_u32])
+    world.refresh(ref scene, [3_u32, 2, 3])
     Swag.require(changedSince(ref world, cursor).toSlice() == [skinned.slot])
     requireExtracted(ref world, ref scene)
 
@@ -697,9 +784,12 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
 
     // Weights change on a node the refresh does not name.
     cursor = world.changeCursor()
+    let placement = world.placementRevision
+    let depth     = world.depthRevision
     scene.nodes[4].weights.add(0.5)
     world.refresh(ref scene, [1_u32])
     Swag.require(changedSince(ref world, cursor).toSlice() == [morph.slot])
+    Swag.require(world.placementRevision != placement and world.depthRevision > depth)
     requireExtracted(ref world, ref scene)
 
     // A skin hidden while its joint moves takes the pose of the joint when shown again.
@@ -710,6 +800,79 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     scene.nodes[0].visible = true
     world.refresh(ref scene, [0_u32])
     requireExtracted(ref world, ref scene)
+}
+
+// An unrelated refresh leaves a million joint dependencies alone. Sparse and dense joint
+// updates both use the same pose for every instance of the shared skin.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Rigs   = 10000_u32
+    const Joints = 100_u32
+    var scene: Scene
+    var mesh = triangles([Vector3.Zero])
+    var influences: SkinInfluences
+    influences.joints.resize(12)
+    let weight = Vector4{1, 0, 0, 0}
+    influences.weights.add([weight, weight, weight])
+    mesh.primitives[0].influences.add(#move influences)
+    scene.meshes.add(#move mesh)
+
+    var skin: Skin
+    scene.nodes.resize(Joints)
+    for joint in Joints
+    {
+        scene.roots.add(joint)
+        skin.joints.add(joint)
+        skin.inverseBindMatrices.add(Matrix4x4.createIdentity())
+    }
+
+    scene.skins.add(#move skin)
+    for index in Rigs
+    {
+        scene.nodes.add(Node{mesh: 0, skin: 0})
+        scene.roots.add(Joints + index)
+    }
+
+    const Unrelated = Joints + Rigs
+    scene.nodes.add({})
+    scene.roots.add(Unrelated)
+    var world: RenderWorld
+    world.extract(ref scene)
+    Swag.require(world.deformJointUsers.count == Rigs * Joints and world.deformedNodes.count == Rigs)
+    let before = world.changeCursor()
+    let placed = world.placementRevision
+    for step in 32
+    {
+        scene.nodes[Unrelated].translation.x = cast(f32, step)
+        world.refresh(ref scene, [Unrelated])
+    }
+
+    Swag.require(changedSince(ref world, before).isEmpty() and world.placementRevision == placed)
+    Swag.require(world.deformQueuedAt[Joints] == 0 and world.deformQueuedAt[Unrelated - 1] == 0)
+    scene.nodes[0].translation.x = 2
+    world.refresh(ref scene, [0_u32])
+    for node in [Joints, Unrelated - 1]
+    {
+        let slot = world.instanceOf(node).slot
+        let first = world.deformationOf(slot).joints
+        Swag.require(world.deformation[first].w == 2 and world.deformQueuedAt[node] == world.refreshes)
+    }
+
+    let dirty = scene.roots.toSlice()[until Joints]
+    for joint in dirty
+    {
+        scene.nodes[joint].translation = {0, 3, 0}
+    }
+
+    world.refresh(ref scene, dirty)
+    for node in [Joints, Unrelated - 1]
+    {
+        let slot = world.instanceOf(node).slot
+        let first = world.deformationOf(slot).joints
+        Swag.require(world.deformation[first].w == 0 and world.deformation[first + 1].w == 3)
+        Swag.require(world.deformation[first + (Joints - 1) * 3 + 1].w == 3)
+    }
 }
 
 // Every placement of a deformed node takes the pose of its node with its own transform, whichever

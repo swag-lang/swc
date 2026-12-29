@@ -5,7 +5,8 @@ using Core, Core.Math
 impl Renderer
 {
     // Copies the geometry, images, samplers and materials of `scene` to the GPU, replacing the
-    // previous scene, and compiles the pipelines its materials need.
+    // previous scene, and compiles the pipelines its materials need. Each view starts its
+    // temporal effects with the new scene.
     //
     // Missing normals are computed from the faces, and missing tangents from the faces and the
     // first texture coordinates. Only the images that materials use are copied, each with its
@@ -61,8 +62,6 @@ impl Renderer
         .brdfRetryAt   = 0
         .studioRetryAt = 0
         .solarRetryAt  = 0
-        .post.resetExposure()
-        try .globalIllumination.cache.clear(.device)
 
         .samplers.reserve(scene.samplers.count)
         .samplerEntries.reserve(scene.samplers.count)
@@ -116,6 +115,14 @@ impl Renderer
                 }
             }
 
+            let cutoffs = uses[index].cookMaskCutoffs()
+            let authoredLevels = index < scene.compressedImages.count and scene.compressedImages[index].levels != 0
+            if not cutoffs.isEmpty() and not authoredLevels and .cooking.textures and .cooking.onDemand
+            {
+                try .uploadCutoutImage(index, image, cutoffs)
+                continue
+            }
+
             var pixels = image.convertedSamplesTo(.RGBA8)
             pixels.flip()
             let pixelBytes = pixels.pixels.toSlice()
@@ -143,6 +150,20 @@ impl Renderer
         .uploadedTextureBytes += .bakedLightVolume.bytes
         try .reflectionCaptureTable.upload(me, scene)
         .uploadedTextureBytes += .reflectionCaptureTable.bytes
+        if .lightingFallbacks and not scene.reflectionCaptures.isEmpty()
+        {
+            .reflectionCaptureSources.placements = scene.reflectionCaptures
+            .reflectionCaptureSources.cubes.resize(scene.reflectionCubes.count)
+            for ref capture in scene.reflectionCaptures where capture.intensity > 0
+            {
+                let source = ref scene.reflectionCubes[capture.cube]
+                let copy   = ref .reflectionCaptureSources.cubes[capture.cube]
+                if copy.pixels.isEmpty() and features.samplesFormat(source.format)
+                {
+                    deref copy = deref source
+                }
+            }
+        }
 
         // Scene materials keep their index; the default material moves after them.
         try .uploadDecals(scene)
@@ -345,7 +366,7 @@ impl Renderer
         .emissiveLighting.restart()
         .refreshCullEligibility()
 
-        .multisample = .settings.samples > 1
+        .drawSamples = Math.max(.settings.samples, 1)
         if let device = .deferredPipelines where .settings.emissiveLights and .rayScene.uploaded
         {
             for pass in cast(u32, EmissiveLighting.PassCount)
@@ -376,16 +397,16 @@ impl Renderer
     // Prime the shared variants used by both the ordinary and visibility-buffer passes.
     mtd queueStreamedBaseMaterials(scene: *const Scene) fail
     {
-        let savedMultisample = .multisample
+        let savedSamples = .drawSamples
         let savedVisibility  = .visibilityInGBuffer
         defer
         {
-            .multisample         = savedMultisample
+            .drawSamples         = savedSamples
             .visibilityInGBuffer = savedVisibility
         }
 
         let screen = .settings.screenSpace.enabled and ScreenSpaceLighting.supports(.device.features())
-        .multisample = .settings.samples > 1
+        .drawSamples = Math.max(.settings.samples, 1)
         let visibility = .supportsVisibilityBuffer()
         .visibilityInGBuffer = screen and visibility and .device.features().maxColorImages >= 4
         var queued: HashSet!{u64}
@@ -526,6 +547,8 @@ impl Renderer
     // Pack meshes use the new materials of the pack. HLOD regions bind to the
     // original scene's material slots and read ordinary file ranges.
     internal mtd appendStreamedMeshes(scene: *const Scene, firstMaterial: u32, materialCount: u64, source: maybe Streaming.ISource, ownedMeshes: [..] Mesh = [])
+        where ends .cullMeshes
+        where ends .cullPrimitives
         where ends .deformation.primitives
         where ends .meshFirst
         where ends .primitives
@@ -551,9 +574,42 @@ impl Renderer
 
         .meshFirst.add(cast(u32, .primitives.count))
         .startMeshStreaming(scene, .streamingProxyBound, firstPrimitive, source, ownedMeshes)
+
+        // Streamed meshes never join the classic GPU instance buckets. Their primitive slots
+        // still need to reach refreshClusterSeeds when a cluster root becomes resident.
+        .cullPrimitives.resize(.primitives.count)
+        .cullMeshes.resize(.meshFirst.count - 1)
+        .cullRevision += 1
         if .rayScene.uploaded
         {
             .rayScene.appendStreamedCatalog(me, scene, firstPrimitive, firstMaterial)
+        }
+    }
+
+    // Rebinds one dormant terrain mesh without changing any renderer table indices.
+    internal mtd replaceTerrainMesh(mesh: u32, part: *Primitive)
+    {
+        let primitive = .meshFirst[mesh]
+        let streaming = unwrap .meshStreaming
+        let entry = ref streaming.meshes[streaming.byPrimitive[primitive]]
+        let material = part.material < .defaultMaterial ? part.material : .defaultMaterial
+        let bounds = part.bounds()
+        let gpu = ref .primitives[primitive]
+        deref gpu = {material: material, center: bounds.center()}
+        .setDeferredStreams(gpu, ref part.deferred)
+        var file = Shared!{PrimitiveFile}.create(#move part.deferred)
+        let data = unwrap file.getMutable()
+        deref entry = {primitive: primitive, file: data, terrainFile: #move file, profileName: #move entry.profileName,
+                       stage: .Dormant, levelRevision: entry.levelRevision + 1, proxyBound: entry.proxyBound}
+
+        if .rayScene.uploaded
+        {
+            .rayScene.rebindStreamedMaterial(primitive, material)
+        }
+
+        if let images = .imageStreaming where primitive < images.texelScales.count
+        {
+            images.texelScales[primitive] = [0, 0, 0, 0]
         }
     }
 
@@ -567,7 +623,7 @@ impl Renderer
     }
 
     // Makes a complete set of vertex streams and indices drawable.
-    internal mtd publishGeometry(index: u32, geometry: GeometryView, buffers: GeometryBuffers)
+    internal mtd publishGeometry(index: u32, geometry: GeometryView, buffers: GeometryBuffers, bounds: maybe *const WorldBox = null)
     {
         let gpu = ref .primitives[index]
         gpu.vertices = buffers.vertices
@@ -577,7 +633,7 @@ impl Renderer
         gpu.indexCount = cast(u32, geometry.indices.count)
         if .device is VulkanDevice
         {
-            gpu.drawBounds = geometry.drawBounds()
+            gpu.drawBounds = bounds ? deref bounds : geometry.drawBounds()
             if not .materials[gpu.material].transparent and (ShaderKey{gpu.key}).alphaMode() == .Opaque
             {
                 gpu.occluder = OccluderSurface.of(geometry)
@@ -586,8 +642,9 @@ impl Renderer
     }
 
     // Creates the buffers of the vertex streams and the indices of `geometry`; further coordinate
-    // sets and colors go to a second stream, only when present.
-    internal mtd createGeometry(geometry: GeometryView, initialize = true)->GeometryBuffers fail
+    // sets and colors go to a second stream, only when present. `written` counts the initial
+    // data of each buffer whose creation succeeds.
+    internal mtd createGeometry(geometry: GeometryView, initialize = true, written: maybe *u64 = null)->GeometryBuffers fail
     {
         var result: #returntype
         defer #fail result.release(.device)
@@ -600,15 +657,40 @@ impl Renderer
         // A visibility-buffer resolve fetches the triangles it shades from storage.
         let storage     = .device.features().storageBuffers ? BufferUsage.Storage : BufferUsage.None
         let vertexUsage = BufferUsage.Vertex | storage
-        result.vertices = try .device.createBuffer({size: Math.max(vertices.count, 4), usage: vertexUsage}, initialize ? vertices : [])
-        result.indices  = try .device.createBuffer({size: Math.max(indices.count, 4), usage: BufferUsage.Index | storage}, initialize ? indices : [])
+        result.vertices = try .createGeometryBuffer({size: Math.max(vertices.count, 4), usage: vertexUsage}, vertices, initialize)
+        if written and initialize
+        {
+            deref written += vertices.count
+        }
+
+        result.indices = try .createGeometryBuffer({size: Math.max(indices.count, 4), usage: BufferUsage.Index | storage}, indices, initialize)
+        if written and initialize
+        {
+            deref written += indices.count
+        }
+
         if extras.count
         {
-            result.extras = try .device.createBuffer({size: extras.count, usage: vertexUsage}, initialize ? extras : [])
+            result.extras = try .createGeometryBuffer({size: extras.count, usage: vertexUsage}, extras, initialize)
+            if written and initialize
+            {
+                deref written += extras.count
+            }
         }
 
         result.bytes = vertices.count + extras.count + indices.count
         return result
+    }
+
+    private mtd createGeometryBuffer(desc: BufferDesc, bytes: [..] const u8, initialize: bool)->BufferHandle fail
+    {
+        // An incremental upload publishes the geometry only after every stream is written.
+        if .device is VulkanDevice as vulkan where not initialize and bytes.count == desc.size
+        {
+            return try vulkan.createStreamDestination(desc)
+        }
+
+        return try .device.createBuffer(desc, initialize ? bytes : [])
     }
 
     // Initializes the layout that early pages must match, even with no classic buffers.
@@ -662,17 +744,20 @@ internal impl Renderer
         .bakedIrradianceTable.release(.device)
         .bakedLightVolume.release(.device)
         .reflectionCaptureTable.release(.device)
+        .reflectionCaptureSources = {}
         .wetnessFields.release(.device)
         .wetnessLayout.clear()
         .wetnessScratch.clear()
         .wetnessReceivers = false
-        .streamTrim       = false
+        .streamTrim        = .None
+        .streamReserveNext = 0
         .thinShadows      = false
         .marks.clear(.device)
         .cullPrimitives.clear()
         .cullMeshes.clear()
         .cullRevision += 1
-        .viewState.resetGeometry(.device)
+        .graph.resetHistories()
+        .viewState.resetScene(.device)
         for slot in .views where slot.state
         {
             slot.state.resetScene(.device)
@@ -688,13 +773,18 @@ internal impl Renderer
             }
 
             .imageStreaming.clear()
+            .imageStreaming.cookGeneration = .cookGeneration
         }
 
         if .meshStreaming
         {
             .meshStreaming.clear()
+            .meshStreaming.cookGeneration = .cookGeneration
         }
 
+        .imageStreaming?.localFiles.reopenAll()
+        .meshStreaming?.localFiles.reopenAll()
+        .streamScheduler?.files.reopenAll()
         if .packFiles
         {
             if let images = .imageStreaming
@@ -733,8 +823,7 @@ internal impl Renderer
         .clusterPages.releaseAll(.device)
         .clusterCutReady.reset()
         .clusterTables.release(.device)
-        .clusterResidencyDirty = false
-        .poolClusterPages      = false
+        .poolClusterPages = false
 
         for texture, index in .colorTextures
         {
@@ -921,6 +1010,26 @@ private impl Renderer
     // frame may still be drawn.
     internal mtd drawTable()->*DrawTable => ref .drawTables[.drawTableSlot]
 
+    // Uploads generated mask levels without regenerating them by a device blit.
+    mtd uploadCutoutImage(index: u64, image: Pixel.Image, cutoffs: MaskCutoffs) fail
+    {
+        var cook = TextureCook.create(false, .Rgba8, linearLight: true)
+        cook.maskCutoffs = cutoffs
+        let cooked = try cook.cook(image)
+        let desc = TextureDesc{width: cooked.width, height: cooked.height, levels: cast(u32, cooked.levels.count), mipmaps: false}
+        let texture = try .createMaterialTexture(desc, [])
+        defer #fail .device.destroyTexture(texture)
+        for ref bytes, level in cooked.levels
+        {
+            try .device.writeTexture({texture, cast(u32, level)}, bytes.toSlice())
+        }
+
+        let entry = try .device.createTextureDescriptor(texture)
+        .colorTextures[index] = texture
+        .colorEntries[index]  = entry
+        .uploadedTextureBytes += textureBytes(desc)
+    }
+
     internal mtd createMaterialTexture(desc: TextureDesc, pixels: [..] const u8)->TextureHandle fail
     {
         if .device is VulkanDevice as vk
@@ -933,7 +1042,8 @@ private impl Renderer
 
     // Writes the records of the instance slots of `world` that changed into the draw table of the
     // last frame ([[Renderer.drawTable]]).
-    internal mtd uploadDrawTable(world: *const RenderWorld, culling = false) fail => try .drawTable().upload(.device, world, culling)
+    internal mtd uploadDrawTable(world: *const RenderWorld, culling = false, profiler: maybe *FrameProfiler = null, parent: ProfileJob = {}) fail
+        => try .drawTable().upload(.device, world, culling, profiler, parent)
 
     // Returns what the passes read for `material`.
     mtd const gpuMaterial(scene: maybe *const Scene, material: Material, imageFirst: u32 = 0, samplerFirst: u32 = 0)->GpuMaterial
@@ -991,12 +1101,100 @@ internal func isColorSlot(slot: u64)->bool
     return (ColorSlots & (1_u64 << slot)) != 0
 }
 
+private enum MaterialMaskAlpha
+{
+    Fixed
+    Animated
+    Spatial
+}
+
+// An animated uniform threshold still tests a single alpha image at any instant.
+// Vertex alpha and decals can vary the test across the surface in the same frame.
+private func materialMaskAlpha(scene: *const Scene)->Array!{MaterialMaskAlpha}
+{
+    var result: #returntype
+    result.resize(scene.materials.count)
+    var hasMask = false
+    for ref material in scene.materials where material.alphaMode == .Mask and material.texture(.BaseColor).isPresent()
+    {
+        hasMask = true
+        break
+    }
+
+    if not hasMask
+    {
+        return result
+    }
+
+    for clip in scene.animations
+    {
+        for channel in clip.channels where channel.target < result.count and (channel.path == .BaseColor or channel.path == .AlphaCutoff)
+        {
+            result[channel.target] = .Animated
+        }
+    }
+
+    for mesh in scene.meshes
+    {
+        for ref primitive in mesh.primitives
+        {
+            let colors = primitive.deferred.isEmpty() ? not primitive.colors.isEmpty() : primitive.deferred.streamLayout().hasColors
+            if not colors
+            {
+                continue
+            }
+
+            let index = primitive.material
+            if index < result.count and (scene.materials[index].vertexColorChannels & .Alpha) != .None
+            {
+                result[index] = .Spatial
+            }
+
+            for variant in primitive.variants where variant.material < result.count and (scene.materials[variant.material].vertexColorChannels & .Alpha) != .None
+            {
+                result[variant.material] = .Spatial
+            }
+        }
+    }
+
+    for decal in scene.decals where decal.material < result.count
+    {
+        result[decal.material] = .Spatial
+    }
+
+    return result
+}
+
+// Gives the first RGBA8 alpha code that passes the shader's cutoff and base factor.
+private func alphaCutoffCode(material: *const Material)->u32
+{
+    let cutoff = material.alphaCutoff
+    let factor = material.baseColor.w
+    if not Math.isFinite(cutoff) or not Math.isFinite(factor) or cutoff <= 0 or cutoff > factor
+    {
+        return 0
+    }
+
+    var code = cast(u32, Math.clamp(Math.ceil(255 * (cutoff / factor)), 1, 255))
+    if code > 1 and (cast(f32, code - 1) / 255) * factor >= cutoff
+    {
+        code -= 1
+    }
+    else if code < 255 and (cast(f32, code) / 255) * factor < cutoff
+    {
+        code += 1
+    }
+
+    return code
+}
+
 // Records the channels and interpretation each material needs from its images.
 private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
 {
     var result: #returntype
     result.resize(scene.images.count)
-    for material in scene.materials
+    let maskAlpha = materialMaskAlpha(scene)
+    for ref material, index in scene.materials
     {
         for reference, slot in material.textures
         {
@@ -1011,7 +1209,10 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
             if isColorSlot(slot)
             {
                 usage.color = true
-                usage.alpha = usage.alpha or (slot == cast(u64, TextureSlot.BaseColor) and material.alphaMode != .Opaque)
+                let baseColor = slot == cast(u64, TextureSlot.BaseColor)
+                usage.alpha = usage.alpha or (baseColor and material.alphaMode != .Opaque)
+                let mask = baseColor and material.alphaMode == .Mask and maskAlpha[index] != .Spatial and not material.texture(.Opacity).isPresent()
+                usage.noteMask(mask ? alphaCutoffCode(material) : 0, animated: mask and maskAlpha[index] == .Animated)
             }
             else
             {
@@ -1026,8 +1227,9 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
         let image = scene.imageOf(binding.map)
         if image < scene.images.count
         {
-            result[image].color  = true
-            result[image].nonRed = true
+            result[image].color      = true
+            result[image].nonRed     = true
+            result[image].varyingMask = true
         }
 
         let direction = scene.imageOf({texture: binding.direction.texture})
@@ -1074,7 +1276,7 @@ private func isRedSlot(slot: u64)->bool
 //
 // Trilinear sampling also filters anisotropically, up to what the device supports: glTF leaves
 // anisotropy to the viewer, and every reference viewer enables it.
-private func samplerDesc(sampler: Sampler)->SamplerDesc
+internal func samplerDesc(sampler: Sampler)->SamplerDesc
 {
     func address(wrap: TextureWrap)->AddressMode
     {

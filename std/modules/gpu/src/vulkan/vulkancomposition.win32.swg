@@ -14,8 +14,60 @@ private func compositionImageInfo(width, height: u32)->VkImageCreateInfo
             sharingMode: .VK_SHARING_MODE_EXCLUSIVE, initialLayout: .VK_IMAGE_LAYOUT_UNDEFINED}
 }
 
+// Creates the D3D11 side of the composition on a worker while the caller creates the Vulkan device.
+//
+// Nothing else uses the D3D11 device before `finish` hands it to the owner thread.
+#[Swag.NoCopy]
+struct WindowsCompositionOpening
+{
+    storage: CompositionStorageDevice
+    failure: Swag.Error
+    work:    Swag.Work
+}
+
+impl WindowsCompositionOpening
+{
+    // The worker writes the other fields, so it ends before they are dropped.
+    mtd opDrop()
+    {
+        .work.wait()
+    }
+
+    mtd start(luid: LUID)
+    {
+        .work.submit(func|opening = me, luid|()
+        {
+            catch
+            {
+                opening.storage = try CompositionStorageDevice.create(luid)
+            }
+                     as error
+            {
+                opening.failure.capture(error)
+            }
+        })
+    }
+
+    // Waits for the worker, then returns what it created or fails with its error.
+    mtd finish()->CompositionStorageDevice fail
+    {
+        .work.wait()
+        try .failure.raise()
+        return #move .storage
+    }
+}
+
 impl VulkanDevice
 {
+    // Returns the adapter that Direct3D must open to share images with the selected device.
+    mtd compositionLuid()->LUID
+    {
+        let adapter = .compositionAdapterId(.physical)
+        var result: #returntype
+        Memory.copy(ref result, adapter.deviceLUID.buffer, #sizeof(LUID))
+        return result
+    }
+
     mtd compositionAdapterId(physical: VkPhysicalDevice)->VkPhysicalDeviceIDProperties
     {
         var result: VkPhysicalDeviceIDProperties
@@ -70,13 +122,8 @@ impl VulkanDevice
     }
 
     // One imported fence is signaled with the actual graphics ticket of each presented frame.
-    mtd openWindowsComposition() fail
+    mtd openWindowsComposition(storage: #move CompositionStorageDevice) fail
     {
-        let adapter = .compositionAdapterId(.physical)
-        var luid: LUID
-        Memory.copy(ref luid, adapter.deviceLUID.buffer, #sizeof(LUID))
-        var storage = try CompositionStorageDevice.create(luid)
-
         let timeline = VkSemaphoreTypeCreateInfo{semaphoreType: .VK_SEMAPHORE_TYPE_TIMELINE}
         let create   = VkSemaphoreCreateInfo{pNext: ref timeline}
         var semaphore: VkSemaphore
@@ -107,6 +154,7 @@ impl VulkanDevice
     // Registers the imported D3D11 image as a color-only window texture.
     mtd importWindowsCompositionTexture(handle: HANDLE, width, height: u32)->TextureHandle fail
         where ends .textures
+        where ends .freeTextures
     {
         var texture  = VulkanTexture{format: .Bgra8, dimension: .Texture2D, renderable: true, windowOwned: true, live: true}
         let external = VkExternalMemoryImageCreateInfo{handleTypes: CompositionMemoryType}
@@ -129,22 +177,27 @@ impl VulkanDevice
         try .memory.checkBudget(requirements.size)
         try check(.vkd.vkAllocateMemory(.device, ref info, null, ref texture.image.allocation.memory), "vkAllocateMemory (DirectComposition buffer)")
         texture.image.allocation.size = requirements.size
-        .memory.accountAllocation(requirements.size)
-        .memory.usedBytes += requirements.size
+        .memory.accountAllocation(ref texture.image.allocation, memoryKind)
+        .memory.accountRange(ref texture.image.allocation)
         try check(.vkd.vkBindImageMemory(.device, texture.image.image, texture.image.allocation.memory, 0), "vkBindImageMemory (DirectComposition buffer)")
 
         texture.image.describe(create, .VK_IMAGE_ASPECT_COLOR_BIT)
         texture.image.presentExternal = true
         texture.passViews.add(try .createView(texture.image, .VK_IMAGE_VIEW_TYPE_2D, 0, 1, 0, 1))
-        let id = allocate(ref .textures, func(t: *const VulkanTexture)->bool => not t.live)
-        .textures[id - 1] = #move texture
+        defer #fail .vkd.vkDestroyImageView(.device, texture.passViews[0], null)
+        let id = try allocate(ref .textures, ref .freeTextures)
+        texture.handleId = id
+        .textures[resourceSlot(id) - 1] = #move texture
         return {id}
     }
 
     // Keep the imported resource alive through its submitted graphics work.
     mtd retireWindowsCompositionTexture(handle: TextureHandle)
     {
-        let texture = catch .texture(handle) { return; }
+        let texture = catch .texture(handle)
+        {
+            return
+        }
         Swag.assert(texture.windowOwned and texture.image.presentExternal)
         texture.windowOwned = false
         let device: IDevice = me
@@ -163,14 +216,11 @@ public impl VulkanDevice
         }
 
         let stores = services ? try services(options) : WindowDeviceServices{}
-        let result = try openWithPresentation(options,
-                                              stores.shaders,
-                                              stores.directory,
-                                              stores.profile,
-                                              pipelineStore: stores.pipelines,
-                                              presentation: cast(maybe *const void, window))
-        defer #fail VulkanDevice.close(result)
-        try result.openWindowsComposition()
-        return result
+        return try openWithPresentation(options,
+                                        stores.shaders,
+                                        stores.directory,
+                                        stores.profile,
+                                        pipelineStore: stores.pipelines,
+                                        presentation: cast(maybe *const void, window))
     }
 }

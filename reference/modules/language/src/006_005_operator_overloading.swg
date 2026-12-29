@@ -111,33 +111,33 @@ impl Struct
     // -------------------------------------------------------------------------
 
     // Called whenever a variable of this struct is about to be destroyed (C++ destructor-like)
-    func opDrop(me) {}
+    mtd opDrop() {}
 
     // Invoked after a raw copy operation has been performed from one value to another
-    func opPostCopy(me) {}
+    mtd opPostCopy() {}
 
     // Called after a move semantic operation has been executed from one value to another
-    func opPostMove(me) {}
+    mtd opPostMove() {}
 
     // -------------------------------------------------------------------------
     // Element & slice access
     // -------------------------------------------------------------------------
 
     // Access a value by slicing with the [low..up] notation. Returns a string or a slice.
-    func opSlice(me, low, up: u64)->string
+    mtd opSlice(low, up: u64)->string
     {
         discard low, up
         return "true"
     }
 
     // Access a value by one or more indices. All index parameters must have the same type.
-    func opIndex(me, index: OneType)->WhateverType
+    mtd opIndex(index: OneType)->WhateverType
     {
         discard index
         return true
     }
 
-    func opIndex(me, row: OneType, column: OneType)->WhateverType
+    mtd opIndex(row: OneType, column: OneType)->WhateverType
     {
         discard row, column
         return true
@@ -146,27 +146,27 @@ impl Struct
     // Return the address of an element instead of its value. Selected in place contexts:
     // a member access or method call on 'v[i]', the address 'ref v[i]', a nested index, or
     // an assignment when no dedicated write operator matches.
-    func opIndexPtr(me, index: OneType)->*AnotherType
+    mtd opIndexPtr(index: OneType)->*AnotherType
     {
         discard index
         return ref me.x
     }
 
     // The 'const' overload serves read-only receivers with a read-only element address.
-    func opIndexPtr(const me, index: OneType)->*const AnotherType
+    mtd const opIndexPtr(index: OneType)->*const AnotherType
     {
         discard index
         return ref me.x
     }
 
     // Called when .count is used (typically in a 'for' block) to return the count of elements
-    func opCount(me)->u64
+    mtd opCount()->u64
     {
         return 0
     }
 
     // Called when .buffer is used; returns a pointer to the underlying data of type WhateverType
-    func opData(me)->maybe *WhateverType
+    mtd opData()->maybe *WhateverType
     {
         return null
     }
@@ -177,12 +177,12 @@ impl Struct
 
     // Custom casting between the struct and another type; can be overloaded with different return types
     // Example: var x = cast(OneType, v)
-    func opCast(me)->OneType
+    mtd opCast()->OneType
     {
         return true
     }
 
-    func opCast(me)->AnotherType
+    mtd opCast()->AnotherType
     {
         return 0
     }
@@ -192,26 +192,26 @@ impl Struct
     // -------------------------------------------------------------------------
 
     // Compare the struct value with another; used in '==' and '!=' operations
-    func opEquals(me, other: OneType)->bool
+    mtd opEquals(other: OneType)->bool
     {
         discard other
         return false
     }
 
-    func opEquals(me, other: AnotherType)->bool
+    mtd opEquals(other: AnotherType)->bool
     {
         discard other
         return false
     }
 
     // Three-way comparison; returns -1, 0, or 1 (used for '<', '>', '<=', '>=', '<=>')
-    func opCompare(me, other: OneType)->s32
+    mtd opCompare(other: OneType)->s32
     {
         discard other
         return 0
     }
 
-    func opCompare(me, other: AnotherType)->s32
+    mtd opCompare(other: AnotherType)->s32
     {
         discard other
         return 0
@@ -222,18 +222,18 @@ impl Struct
     // -------------------------------------------------------------------------
 
     // Direct assignment via '='
-    func opSet(me, other: OneType) { discard other }
-    func opSet(me, other: AnotherType) { discard other }
+    mtd opSet(other: OneType) { discard other }
+    mtd opSet(other: AnotherType) { discard other }
 
     // Assign a literal value with a specific suffix to the struct (generic)
-    func opSetLiteral!{suffix: string}(me, value: OneType) {}
-    func opSetLiteral!{suffix: string}(me, value: AnotherType) {}
+    mtd opSetLiteral!{suffix: string}(value: OneType) {}
+    mtd opSetLiteral!{suffix: string}(value: AnotherType) {}
 
     // Assign to an indexed position via '[?] ='. All index parameters must have the same type.
     // 'opIndexSet' keeps priority over writing through the 'opIndexPtr' element address.
-    func opIndexSet(me, index: OneType, value: OneType) { discard index, value }
-    func opIndexSet(me, row: OneType, column: OneType, value: OneType) { discard row, column, value }
-    func opIndexSet(me, index: OneType, value: AnotherType) { discard index, value }
+    mtd opIndexSet(index: OneType, value: OneType) { discard index, value }
+    mtd opIndexSet(row: OneType, column: OneType, value: OneType) { discard row, column, value }
+    mtd opIndexSet(index: OneType, value: AnotherType) { discard index, value }
 
     // -------------------------------------------------------------------------
     // Operators (binary, unary, compound assignment)
@@ -241,8 +241,8 @@ impl Struct
 
     // Binary operation. 'op' is the 'Swag.Operator' member the compiler asks for:
     // Add, Sub, Mul, Div, Mod, BitOr, BitAnd, BitXor, Shl, Shr
-    func opBinary!{op: Swag.Operator}(me, other: OneType)->Struct
-        where op == .Add or op == .Sub
+    mtd opBinary!{op: Swag.Operator}(other: OneType)->Struct
+        when op == .Add or op == .Sub
     {
         #static switch op
         {
@@ -251,19 +251,19 @@ impl Struct
         }
     }
 
-    func opBinary!{op: Swag.Operator}(me, other: AnotherType)->Struct
+    mtd opBinary!{op: Swag.Operator}(other: AnotherType)->Struct
     {
         return {1, 2}
     }
 
     // Binary operation when this struct is the right operand
     // Examples: OneType + myStruct, AnotherType * myStruct
-    func opBinaryRight!{op: Swag.Operator}(me, other: OneType)->Struct
+    mtd opBinaryRight!{op: Swag.Operator}(other: OneType)->Struct
     {
         return {1, 2}
     }
 
-    func opBinaryRight!{op: Swag.Operator}(me, other: AnotherType)->Struct
+    mtd opBinaryRight!{op: Swag.Operator}(other: AnotherType)->Struct
     {
         return {1, 2}
     }
@@ -271,28 +271,28 @@ impl Struct
     // A commutative opBinary can also be used when the struct is the right operand.
     // Restrict the operators when a generic opBinary also handles non-commutative ones.
     #[Swag.Commutative(.Add, .Mul)]
-    func opBinary!{op: Swag.Operator}(me, other: u32)->Struct
+    mtd opBinary!{op: Swag.Operator}(other: u32)->Struct
     {
         return {1, 2}
     }
 
     // Unary operation. 'op' is one of Not, Pos, Neg, BitNot.
     // Unary '-' arrives as 'Neg', so it never collides with the binary 'Sub'.
-    func opUnary!{op: Swag.Operator}(me)->Struct
+    mtd opUnary!{op: Swag.Operator}()->Struct
     {
         return {1, 2}
     }
 
     // Compound assignment. 'op' is one of AddAssign, SubAssign, MulAssign, DivAssign,
     // ModAssign, BitOrAssign, BitAndAssign, BitXorAssign, ShlAssign, ShrAssign.
-    func opAssign!{op: Swag.Operator}(me, other: OneType) {}
-    func opAssign!{op: Swag.Operator}(me, other: AnotherType) {}
+    mtd opAssign!{op: Swag.Operator}(other: OneType) {}
+    mtd opAssign!{op: Swag.Operator}(other: AnotherType) {}
 
     // Indexed assignment with operator 'op'. All index parameters must have the same type.
     // 'opIndexAssign' keeps priority over writing through the 'opIndexPtr' element address.
-    func opIndexAssign!{op: Swag.Operator}(me, index: OneType, value: OneType) {}
-    func opIndexAssign!{op: Swag.Operator}(me, row: OneType, column: OneType, value: OneType) {}
-    func opIndexAssign!{op: Swag.Operator}(me, index: OneType, value: AnotherType) {}
+    mtd opIndexAssign!{op: Swag.Operator}(index: OneType, value: OneType) {}
+    mtd opIndexAssign!{op: Swag.Operator}(row: OneType, column: OneType, value: OneType) {}
+    mtd opIndexAssign!{op: Swag.Operator}(index: OneType, value: AnotherType) {}
 
     // -------------------------------------------------------------------------
     // Iteration ('for' support)
@@ -302,6 +302,6 @@ impl Struct
     // Alternative traversals are ordinary view types that define their own opVisit.
     #[Swag.Macro]
     {
-        func opVisit!{ptr: bool}(me, stmt: #code) {}
+        mtd opVisit!{ptr: bool}(stmt: #code) {}
     }
 }

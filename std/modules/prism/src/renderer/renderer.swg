@@ -57,6 +57,7 @@ struct Renderer
 
     using viewState:        RenderViewState
     frameJobs:              Threading.TaskGraph      // The frame of several views drawn in turn.
+    viewBatch:              ViewBatch                // The live host or stand-alone batch of views.
     enteredView:            EnteredView              // The view of that frame whose state the renderer holds.
     frameSlots:             [2] FrameSlot            // The frames of the renderer's own view: the last one and the one before.
     frameSlot:              u32                      // Slot of the last frame.
@@ -72,15 +73,16 @@ struct Renderer
     graph:                  RenderGraph     // Shared transient resources and pass recording.
     views:                  Array!{RenderViewSlot}
     activeView:             RenderViewHandle
+    acceptedViewSerial:     u64     // Last draw accepted by renderViews.
     sharedViewFrame:        bool     // A batch without overlays takes one slot in the frame ring.
     compositionPipeline:    PipelineHandle
     targetTextures:         [..] const ViewTexture = []     // Material overrides of the current view.
-    viewOutputs:            HashTable!{u32, u64}
+    viewOutputs:            HashTable!{u64, u64}
     viewHandles:            HashSet!{u32}
     viewSlots:              HashSet!{u64}
-    viewInputTargets:       HashSet!{u32}
-    viewDescriptors:        HashTable!{u32, Descriptor}     // One descriptor per sampled target for the batch.
-    viewCompositionSources: HashTable!{u32, Descriptor}
+    viewInputTargets:       HashSet!{u64}
+    viewDescriptors:        HashTable!{u64, Descriptor}     // One descriptor per sampled target for the batch.
+    viewCompositionSources: HashTable!{u64, Descriptor}
     viewCompositionEntries: Array!{u32}
     alphaCaptures:          Array!{u32}
     batchOverlays:          Array!{IRenderOverlay}
@@ -94,7 +96,7 @@ struct Renderer
     colorLutSize:                        u32
     resolvePipeline:                     PipelineHandle     // Tone-mapped resolve of the multisampled scene color.
     backgroundPipeline:                  PipelineHandle
-    transparentVisibilityPipeline:       PipelineHandle
+    transparentVisibilityPipelines:      [TransparentVisibilityPass.Modes] PipelineHandle
     transparentVisibilityFilterPipeline: PipelineHandle
     glassReflectionPipeline:             PipelineHandle
     glassHistoryPipeline:                PipelineHandle
@@ -130,7 +132,9 @@ struct Renderer
     marks:                               SceneMarks                   // Points and lines of the scene, drawn apart from its triangles.
     animatedMaterials:                   Array!{AnimatedMaterial}     // Materials the clips of the uploaded scene change.
     variant:                             u32  = NoVariant             // Material variant `primitives` show.
+    imagePublication:                    u64                          // Last change of a streamed material binding.
     materialRevision:                    u64                          // Values of the world `animatedMaterials` hold, zero for the authored ones.
+    terrainHeightChanges:                 Swag.AtomicValue!{u64}     // Published changes to streamed terrain height inputs.
     samplers:                            Array!{SamplerHandle}        // Device sampler of each scene sampler.
     colorTextures:                       Array!{TextureHandle}        // sRGB copy of each scene image a material reads as a color.
     dataTextures:                        Array!{TextureHandle}        // Linear copy of each scene image a material reads as data.
@@ -150,17 +154,20 @@ struct Renderer
     bakedIrradianceTable:                BakedIrradianceTable
     bakedLightVolume:                    BakedLightVolumeTable
     reflectionCaptureTable:              ReflectionCaptureTable
+    reflectionCaptureSources:            ReflectionCaptureSources
+    reflectionCaptureBudget:             u64 = Swag.U64.Max
     wetnessFields:                       ElementArray         // Wetness sources of the current view.
     wetnessLayout:                       Array!{Vector4}      // Uploaded rows of the wetness source table.
     wetnessScratch:                      Array!{Vector4}      // Rows assembled for the next view.
     wetnessReceivers:                    bool                 // The material table contains a lit wetness receiver.
-    materialBuffers:                     [2] ElementArray     // `materialTable` on the GPU, read by the forward shaders, by table slot.
+    materialBuffers:                     [2] ElementArray = [{concurrentRead: true}, {concurrentRead: true}] // Raster and probe shaders read the active frame slot.
     materialsDirty:                      [2] DirtyRecords     // Records of `materialTable` that each of `materialBuffers` does not hold yet.
     drawTables:                          [2] DrawTable        // The draw table of the last frame, and the one the frame before may read.
     drawTableSlot:                       u32                  // Which of `drawTables` and `materialBuffers` the last frame wrote.
     cullPrimitives:                      Array!{bool}         // Whether the instance culling pass draws each primitive ([[CullFilter]]).
     cullMeshes:                          Array!{bool}         // Whether it draws every primitive of each mesh.
     cullRevision:                        u64                  // Changes with the two lists above.
+    cullsFixedStreams:                   bool                 // The camera cull can report demand for fixed streamed primitives.
     cullInstancePrimitives:              u64                  // Most primitives the culling pass draws for one instance.
     seedCullRevision:                    u64                  // Last revision of the culling lists of a [[ClusterSeedSet]].
     seedsBefore:                         ClusterSeedSet       // The lists of a set [[Renderer.refreshClusterSeeds]] decides again, to compare.
@@ -168,6 +175,7 @@ struct Renderer
     instanceCullReady:                   Swag.AtomicFlag
     clusterCutReady:                     Swag.AtomicFlag
     instanceCullPipelines:               [2] PipelineHandle          // `renderer/visibility/shaders/instancecull.swg`: reset and culling, created by the first frame that culls on the GPU.
+    compactInstanceDemandPipeline:       PipelineHandle
     occlusionPyramidPipeline:            PipelineHandle              // `renderer/visibility/shaders/hzb.swg` for the occlusion culling of instances, and of the clusters of the mesh stages, created by the first frame that occludes.
     visibilityInGBuffer:                 bool                        // Capture draw and triangle IDs with the opaque surface.
     visibilityFrame:                     bool                        // Whether the frame draws its opaque surfaces into the visibility buffer.
@@ -180,7 +188,7 @@ struct Renderer
     visibilityGroups:                    Array!{u32}                 // Pipelines of the resolve permutations of the frame.
     visibilityRaster:                    VisibilityRaster            // Software rasterization of the small triangles of the visibility buffer.
     visibilityTiles:                     VisibilityTiles             // Classification of the pixels of the visibility buffer by resolve permutation.
-    multisample:                         bool                        // Whether the resolved pipelines of `primitives` assume several samples.
+    drawSamples:                         u32 = 1                     // Effective samples of the pipelines resolved for this view.
     deformation:                         DeformationResources        // Skinning and morphing data of the primitives and of the frame.
     frames:                              FrameRing                   // Frames the GPU may still run, whose slot the overlays index.
     overlayRecorders:                    Array!{OverlayRecorder}     // Recorders of the passes the overlays declared.
@@ -188,7 +196,7 @@ struct Renderer
     overlayScreen:                       OverlayLatePasses           // Draws of the overlays into the display, after the output pass.
     lighting:                            bool                        // Whether the device reads the light grid: frames shade punctual lights.
     lightGrid:                           LightGrid                   // Lights of the current frame, by cluster.
-    retainShadowAtlas:                   bool                        // A View owns the world and invalidates the atlas whenever it poses it.
+    retainShadowAtlas:                   bool                        // Single-view rendering checks caster revisions before reusing atlas tiles.
     punctualOnly:                        bool                        // The frame has only punctual lights and a black environment.
     pointLightsOnly:                     bool                        // The frame has only punctual point lights and does not draw shadow maps.
     thinShadows:                         bool                        // The uploaded scene includes casters that filter direct light.
@@ -197,14 +205,16 @@ struct Renderer
     rayScene:                            RayScene                    // The uploaded scene for the traced passes, on devices with compute.
     cookCache:                           maybe *Cook.Cache           // Where cooked results are kept; null when nothing is.
     internal activity:                   maybe *ViewActivityLog
+    internal cookGeneration:             u64
     cooking:                             CookChoices     // What is cooked into `cookCache`.
-    meshDecodeBudget:                    u64  = Cook.DefaultMemoryBudget
+    assetDecodeBudget:                    u64  = Cook.DefaultMemoryBudget
     deferredPipelines:                   maybe *VulkanDevice     // Builds material permutations off the render thread.
     interactiveAccelerationWarmup:       bool     // The view can present software-traced frames while Vulkan starts its builder.
     streamOnUpload:                      bool = true
     imageStreaming:                      maybe *ImageStreaming     // Images streamed from their files, created by the first upload that has one.
     internal uploadedTextureBytes:       u64
     imageUploadBudget:                   u64  = 16 * 1024 * 1024     // Bytes of streamed image levels a frame writes, beyond its first change.
+    instanceDemand:                      InstanceDemandBatch      // The last batch that measured streamed assets through instance culling.
     meshStreaming:                       maybe *MeshStreaming        // Primitives streamed from their files, created by the first upload that has one.
     fixedFrameSeconds:                   f32     // Duration of every frame, or zero when the clock measures it (FramePacing).
     streamScheduler:                     maybe *StreamingScheduler
@@ -213,8 +223,11 @@ struct Renderer
     streamFailure:                       Swag.Error
     settledStreaming:                    u64     // [[Renderer.streamingState]] that a step without a scheduler left as it was, zero when it changed.
     streamPending:                       bool
+    imageBudgetPending:                  bool     // A changed cap has not reached a published residency plan.
+    meshBudgetPending:                   bool
     streamUploads:                       Array!{StreamingUpload}
-    streamTrim:                          bool     // Base uploads were refused by the device memory ceiling.
+    streamReserveNext:                   u64            // Next visible base for an expired window after a stalled attempt.
+    streamTrim:                          StreamTrim     // Reclamation still owed after a refused base upload.
     streamVisible:                       Array!{DrawItem}     // Camera draws whose bounds the feedback did not occlude.
     streamDepth:                         PipelineHandle
     meshUploadBudget:                    u64  = 16 * 1024 * 1024       // Bytes of streamed geometry a frame writes. A first small upload always fits.
@@ -229,11 +242,10 @@ struct Renderer
     meshClusterDraws:                    Array!{u32}
     meshClusterResident:                 Array!{f32}
     meshClusterDemand:                   Array!{u32}
-    meshClusterKeys:                     Array!{u64}
+    meshClusterPlan:                     ClusterPlanner
     meshClusterUploads:                  Array!{u64}                  // Clusters read and admitted by the upload budget, by mesh then number.
     clusterPages:                        ClusterPagePool              // Geometry of the resident clusters of the cluster hierarchies (std.prism.012).
     clusterTables:                       ClusterCutTables             // Their hierarchies and residency, on the GPU.
-    clusterResidencyDirty:               bool                         // A cluster came or went since the residency was last written.
     poolClusterPages:                    bool                         // Whether a frame of the scene cut on the GPU, so that the GPU keeps the residency.
     eagerMeshBytes:                      u64                          // Geometry bytes uploaded directly with the scene.
     meshLevelBytes:                      u64                          // Geometry bytes of streamed levels and resident clusters.
@@ -242,6 +254,8 @@ struct Renderer
     meshMemoryBudget:                    u64  = 512 * 1024 * 1024     // Geometry budget for streaming decisions, set or derived from `deviceMemory`.
     meshBudgetSet:                       bool                         // Whether [[Prism.Renderer.setMeshMemoryBudget]] chose `meshMemoryBudget`.
     deviceMemory:                        DeviceMemory                 // The memory of the device when the last frame began.
+    deviceStreamingShare:                u64                          // GPU bytes available to streaming detail at the last memory sample.
+    deviceBudgetBase:                    StreamingBudgets             // Whole assets charged within the budgets at that sample.
     fadeDraws:                           Array!{FadeDraw}             // Second draws of the crossfades of the frame, kept between frames.
     casterOffsets:                       bool = true                  // Whether casters move away from the light by the error of their level; off only to measure what it prevents.
     lodEye:                              Vector3                      // Eye of the current frame, for the screen measures of its draws.
@@ -252,8 +266,9 @@ struct Renderer
     drawPipelines:   Array!{DrawPipelines}     // Pipelines of each kept draw, indexed like `drawItems`.
     pickingTarget:   TargetHandle
     pickingMarks:    Array!{MarkDraw}     // Marks under the pixel picked.
-    pickingSize:     {width: u32, height: u32}
+    pickingSize:     struct {width: u32, height: u32}
     drawKeys:        Array!{u64}     // Opaque draws: pipeline, primitive, then index in `drawItems`.
+    opaqueRuns:     Array!{u32}     // Starts of compatible opaque runs and their final end, when planned.
     transparentKeys: Array!{u64}     // Transparent draws: distance, farthest first, then index.
     drawSortScratch, transparentSortScratch: Array!{u64}
     drawOccluders:   Array!{DrawOccluder}
@@ -293,14 +308,14 @@ impl Renderer
             }
         }
 
-        let cooking = CookChoices{options.cook.textures and not thumbnail, options.cook.meshes and not thumbnail,
+        let cooking = CookChoices{options.cook.enabled and options.cook.textures and not thumbnail, options.cook.meshes and not thumbnail,
                                   options.cook.onDemand, options.cook.vulkanBc7 and not thumbnail}
         var result = Renderer{device: device,
                               baker: try EnvironmentBaker.create(device, bakerOptions(device, options, cookCache), allowApproximation: not thumbnail),
                               lightingFallbacks: not thumbnail,
                               cookCache: cookCache,
                               cooking: cooking,
-                              meshDecodeBudget: options.cook.cookMemoryBudget,
+                              assetDecodeBudget: options.cook.cookMemoryBudget,
                               streamOnUpload: options.streamOnUpload,
                               fixedFrameSeconds: fixedFrameSecondsOf(options.pacing),
                               frames: FrameRing.create(2),
@@ -500,7 +515,11 @@ impl Renderer
         .device.destroyPipeline(.transmissionRefreshPipeline)
         .water.release(.device)
         .device.destroyPipeline(.compositionPipeline)
-        .device.destroyPipeline(.transparentVisibilityPipeline)
+        for pipeline in .transparentVisibilityPipelines
+        {
+            .device.destroyPipeline(pipeline)
+        }
+
         .device.destroyPipeline(.transparentVisibilityFilterPipeline)
         .device.destroyPipeline(.glassReflectionPipeline)
         .device.destroyPipeline(.glassHistoryPipeline)
@@ -518,6 +537,8 @@ impl Renderer
         .device.destroyDescriptor(.defaultEntry)
         .device.destroySampler(.defaultSampler)
         .device.destroyPipeline(.streamDepth)
+        .device.destroyPipeline(.compactInstanceDemandPipeline)
+
         for pipeline in .instanceCullPipelines where pipeline.isValid()
         {
             .device.destroyPipeline(pipeline)
@@ -656,7 +677,7 @@ impl Renderer
     // render at, with the current render scale within the bounds of the settings for that target
     // ([[Prism.ResolutionSettings.forTarget]]): at least one pixel each way, and the target's size
     // where the device does not upscale.
-    mtd const renderSize(width, height: u32)->{width: u32, height: u32}
+    mtd const renderSize(width, height: u32)->struct {width: u32, height: u32}
     {
         let scale = .settings.resolution.forTarget(width, height).clampScale(.dynamicResolution.scale)
         return CameraFrame.renderSize(width, height, scale, .supportsUpscaling())
@@ -731,7 +752,7 @@ internal impl Renderer
                         result.add(key)
                     }
 
-                    if isPane or pass == .ShadowFilter
+                    if pass == .Transparent or pass == .ShadowFilter
                     {
                         key.bits |= cast(u64, MaterialFeatures.Transmission) << ShaderKey.FeatureShift
                         result.add(key)
@@ -751,9 +772,10 @@ internal impl Renderer
     // may prepare its own ([[Renderer.recordedDraws]]).
     mtd const capturedDraws()->FrameDraws
     {
+        let previousPose = .deformation.arrays[.deformation.previous].serial
         return {items: .drawItems.toSlice(), pipelines: .drawPipelines.toSlice(), keys: .drawKeys.toSlice(),
-                transparentKeys: .transparentKeys.toSlice(), constants: .forwardConstants(), drawSlots: .drawSlots.entry,
-                deformation: .deformation.captured(), culled: .gpuCulling.captured(),
+                opaqueRuns: .opaqueRuns.toSlice(), transparentKeys: .transparentKeys.toSlice(), constants: .forwardConstants(), drawSlots: .drawSlots.entry,
+                deformation: .deformation.captured(previousPose == .previousPoseUpload), culled: .gpuCulling.captured(),
                 visibilityDraws: .visibilityFrame ? .visibilityDraws.descriptor.index : 0, visibilityGroups: .visibilityGroups.toSlice(),
                 visibilityBlocks: .visibilityFrame ? .visibilityBlocks.descriptor.index : 0,
                 visibilityChunks: .visibilityRaster.chunks.descriptor.index, softwareRaster: .visibilityFrame and .visibilityRaster.active,
@@ -763,7 +785,7 @@ internal impl Renderer
     mtd const forwardConstants()->Shading.ForwardPush
     {
         var result: #returntype
-        result.drawTable     = .drawTables[.drawTableSlot].buffer.descriptor.index
+        result.drawTable     = .drawTables[.drawTableSlot].binding()
         result.materialTable = .materialBuffers[.drawTableSlot].descriptor.index
         if .lighting
         {

@@ -37,14 +37,14 @@ func waitsToo(queue: *Queue) where waits => waitForAll(queue)
 // Right.
 func waitsAtTheEnd(queue: *Queue, count: u32)
     where waits
-    where count != 0
+    when count != 0
 {
     waitForAll(queue)
 }
 
 // Right: the word is an ordinary name in a condition.
 func isTold(waits: bool, count: u32)->u32
-    where waits or count == 0
+    when waits or count == 0
 {
     return count
 }

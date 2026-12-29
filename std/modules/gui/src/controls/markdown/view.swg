@@ -238,7 +238,7 @@ private func textOccurrenceCount(source, text: string)->u64
 
     var result: u64
     var from:   u64
-    while true
+    for
     {
         let match = Utf8.indexOf(source, text, from, .Latin1NoCase)
         if match == Swag.U64.Max
@@ -317,7 +317,7 @@ private impl Source
         let text = block.text.toString()
         var resolved:    String
         var copiedUntil: u64
-        while true
+        for
         {
             let found = Utf8.indexOf(text, Marker, copiedUntil)
             if found == Swag.U64.Max
@@ -595,7 +595,7 @@ private impl View
         }
     }
 
-    mtd documentGeometry()->{ x: f32, width: f32 }
+    mtd documentGeometry()->struct { x: f32, width: f32 }
     {
         let viewport = .scroll.paddedClientRect()
         let width    = Math.min(Math.max(viewport.width - .documentStyle.horizontalInset * 2, 280), .documentStyle.maxContentWidth)
@@ -1640,7 +1640,7 @@ private impl View
     // Every text view competes for the point, and the one whose rectangle the pointer is inside —
     // or vertically nearest to — wins, so a drag that leaves the column keeps extending along the
     // block it is beside rather than snapping to the top of the document.
-    mtd documentPositionAt(surfacePos: Math.Point)->{ view: u64, offset: u64, has: bool }
+    mtd documentPositionAt(surfacePos: Math.Point)->struct { view: u64, offset: u64, has: bool }
     {
         var result: #returntype
         var best = Swag.F32.Max
@@ -1770,7 +1770,7 @@ impl View
     //
     // A host places what belongs beside the text, such as a table of contents, in the margins
     // this leaves.
-    mtd columnGeometry()->{x: f32, width: f32} => .documentGeometry()
+    mtd columnGeometry()->struct {x: f32, width: f32} => .documentGeometry()
 
     // Returns the share of the document above the bottom of the view, from 0 at the top to 1
     // at the end, as a reading progress shows it. A document that fits the view is at its end.
@@ -2633,10 +2633,19 @@ impl View
                 break
             }
 
-            // This is a known document coordinate, not a scrollbar gesture to estimate again.
-            .repositioning = true
-            .scroll.setScrollPos(position.x, top)
-            .repositioning = false
+            // Only travel through nearby, fully laid-out text. A streamed seek needs
+            // the exact location immediately so its loader can replace the right blocks.
+            if not .isStreamed() and Math.abs(top - position.y) <= room
+            {
+                .scroll.smoothScrollTo({position.x, top})
+            }
+            else
+            {
+                .repositioning = true
+                .scroll.setScrollPos(position.x, top)
+                .repositioning = false
+            }
+
             .scheduleMore()
             return true
         }
@@ -2975,7 +2984,7 @@ internal impl View
     }
 
     // Returns the selection normalized to reading order, with `has` false when it is empty.
-    mtd const selectionRange()->{ startView: u64, startOffset: u64, endView: u64, endOffset: u64, has: bool }
+    mtd const selectionRange()->struct { startView: u64, startOffset: u64, endView: u64, endOffset: u64, has: bool }
     {
         var result: #returntype
         if .selectsWhole
@@ -3011,7 +3020,7 @@ internal impl View
 
     // Returns the part of the selection falling inside one text view, in that view's own text
     // coordinates. This is what a view paints its selection from.
-    mtd const selectionInInline(orderIndex: u64)->{ start: u64, end: u64, has: bool }
+    mtd const selectionInInline(orderIndex: u64)->struct { start: u64, end: u64, has: bool }
     {
         var result: #returntype
         let range = .selectionRange()

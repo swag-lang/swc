@@ -35,7 +35,7 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
 {
     const Source = #raw """
 
-        struct Pair { a: s32 = 3; next: maybe *Pair; f: maybe func()->s32; name: maybe string }
+        struct Pair { a: s32 = 3, next: maybe *Pair, f: maybe func()->s32, name: maybe string }
         func seven()->s32 => 7
         var count: s32 = 4
         var part:  maybe [..] s32
@@ -167,7 +167,8 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
         var items: [#run cast(u64, Lib.made())] u8
         #main
         {
-        const Local = #run { let x = Other.sum(); return x + 1 }
+        const Local = #run { let x = Other.sum()
+            return x + 1 }
         #static if #run Lib.made() == 21 { Swag.print("started ") }
         Swag.print(given(), " ", #sizeof(items), " ", Local, " ", Lib.made(), " ", Other.sum(), " ", Other.ran(), "\n")
         }
@@ -204,7 +205,7 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
     work.add("w/modules/lib/src/a.swg", #raw """
 
         #[Swag.Foreign("other.dll")]
-        func other()->s32;
+        func other()->s32
         private var g_Made   = 5
         private var g_Asked  = 6
         private var g_Quiet  = 7
@@ -282,7 +283,7 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
 #test
 {
     var work: DriverWorkspace
-    work.add("lib.swg", "#[Swag.Foreign(\"c\", callconv: .C)] func abs(x: s32)->s32;\nnamespace Mine { public func abs(x: s32)->s32 => x * 2 }\npublic func both(x: s32)->s32 => abs(x) + Mine.abs(x)\n")
+    work.add("lib.swg", "#[Swag.Foreign(\"c\", callconv: .C)] func abs(x: s32)->s32\nnamespace Mine { public func abs(x: s32)->s32 => x * 2 }\npublic func both(x: s32)->s32 => abs(x) + Mine.abs(x)\n")
     let actual = work.run("build -f lib.swg -ak shared-library -od out")
     Swag.require(Utf8.contains(cast([..] const u8, actual), "exit 0\n"), actual.toString())
 }
@@ -294,7 +295,7 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
     var work: DriverWorkspace
     work.add("w/modules/lib/module.swg", Format.toString(Setup, "SharedLibrary", "Lib"))
     work.add("w/modules/app/module.swg", String.join("#import(\"lib\")\n", Format.toString(Setup, "Executable", "App")))
-    work.add("w/modules/lib/src/a.swg", "public func half(x: s32)->s32 { Swag.assert(x & 1 == 0); return x / 2 }\n")
+    work.add("w/modules/lib/src/a.swg", "public func half(x: s32)->s32 { Swag.assert(x & 1 == 0)\n    return x / 2 }\n")
     work.add("w/modules/app/src/a.swg", "#main {}\nfunc check(x: s32) { Swag.assert(x == 1) }\n#test { check(Lib.half(3)) }\n#test { check(Lib.half(4)) }\n")
     let release = work.run("test -w w -m app -bc release -od out")
     Swag.require(Utf8.contains(cast([..] const u8, release), "1 passed, 1 did not pass"), release.toString())

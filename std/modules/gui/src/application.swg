@@ -197,7 +197,7 @@ struct Application
     frameEvents:              Array!{*Wnd}                       // Windows asking for a per-frame event.
     modalSurfaces:            Array!{*Surface}                   // Surface stack of the nested modal loops.
     modalWatch:               maybe func||(*Surface)->String     // Set by a test host: why the modal `surface` must not wait any longer, or nothing.
-    toDelete:                 Array!{{ ptr: maybe *void, type: *const Swag.TypeInfo }}     // Deferred deletions.
+    toDelete:                 Array!{struct { ptr: maybe *void, type: *const Swag.TypeInfo }}     // Deferred deletions.
     retiredThemes:            maybe *ThemeQueue                  // Themes that no style uses any more, released with `toDelete`.
     systemReducedMotion:      bool                               // Platform client-area-animation preference.
     systemPrefersLight:       bool                               // Whether the platform asks applications for a light theme.
@@ -1737,7 +1737,7 @@ impl Application
             .refreshSystemAppearance()
             if .renderer == null and not .vulkanRequested
             {
-                try .useVulkan()
+                try .useVulkan({rayQueries: false})
             }
 
             if .theme == null
@@ -2872,7 +2872,7 @@ impl Application
         .hotKeys.clear()
     }
 
-    internal mtd hotKeyShortcut(modifiers: Input.KeyModifiers, key: Input.Key)->{ id: maybe WndId, wnd: maybe *Wnd }
+    internal mtd hotKeyShortcut(modifiers: Input.KeyModifiers, key: Input.Key)->struct { id: maybe WndId, wnd: maybe *Wnd }
     {
         for c in .hotKeys
         {

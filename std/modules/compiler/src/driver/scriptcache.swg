@@ -182,7 +182,7 @@ impl ScriptCache
             return false
         }
 
-        for reader.count()
+        for _ in reader.count()
         {
             let path  = reader.text()
             let kind  = reader.value!{WatchedKind}()
@@ -265,7 +265,10 @@ func writeCachedParts(path: string, parts: [..] [..] const u8)
     let directory = Path.directoryName(path) orelse ""
     if not Directory.exists(directory)
     {
-        catch Directory.create(directory, recurse: true) { return; }
+        catch Directory.create(directory, recurse: true)
+        {
+            return
+        }
     }
 
     // A lost entry is compiled again: the rename alone keeps a reader from seeing half of one.
@@ -578,7 +581,7 @@ impl CacheReader
         .items(ref code.links)
         .items(ref code.entries)
         .items(ref code.sites)
-        for .count()
+        for _ in .count()
         {
             let name    = .text()
             let library = .text()
@@ -586,7 +589,7 @@ impl CacheReader
         }
 
         .items(ref image.entries)
-        for .count()
+        for _ in .count()
         {
             image.sources.add(.text())
         }

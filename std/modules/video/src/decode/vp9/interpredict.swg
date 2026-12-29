@@ -207,7 +207,7 @@ private func filterColumns!{Average: bool}(destination: [*] u8, stride: u32, sou
             }
 
             var output = destination + group * 16
-            for height
+            for _ in height
             {
                 rows[7] = Simd.load(line)
                 line    += sourceStride
@@ -248,7 +248,7 @@ private func filterColumns!{Average: bool}(destination: [*] u8, stride: u32, sou
     }
 
     var output = destination
-    for height
+    for _ in height
     {
         rows[7] = loadRow(line, width)
         line    += sourceStride

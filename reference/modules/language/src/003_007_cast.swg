@@ -220,7 +220,7 @@ Neither mode extends the lifetime of the boxed value or its pointee.
 ## Compile-Time Compatibility
 
 `Source is Target` tests whether `Source` exposes a view of type `Target` and
-returns a boolean. This relation also works in generic `where` constraints.
+returns a boolean. This relation also works in generic `when` constraints.
 Exact type equality remains `Source == Target`.
 
 Write `where Source is Target` for a generic compatibility constraint.
@@ -330,7 +330,7 @@ A literal and a structure without a name have no meaning of their own, so they n
 #test
 {
     let place: CastPlace   = {x: 1, y: 2}
-    let pair:  {x, y: f32} = place
+    let pair:  struct {x, y: f32} = place
     Swag.require(pair.x == 1 and pair.y == 2)
 }
 

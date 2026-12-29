@@ -2,7 +2,7 @@
 
 using Swag
 
-func scalarCountZeroPositions(bytes: [..] const u8)->{ even: u64, odd: u64 }
+func scalarCountZeroPositions(bytes: [..] const u8)->struct { even: u64, odd: u64 }
 {
     var result: #returntype
     for value, index in bytes where not value
@@ -156,7 +156,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     var utf16Units, utf32Units: Array!{u32}
     for run in runs
     {
-        for run.repeat
+        for _ in run.repeat
         {
             storage.append(run.text)
             utf16Units.add(run.utf16)
@@ -248,7 +248,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
         let text   = String.join(prefix, latin, Extensions)
         var expected: Array!{u8}
         expected.add(cast([..] const u8, prefix))
-        for 4
+        for _ in 4
         {
             expected.add(LatinBytes)
         }
@@ -393,7 +393,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     {
         const Replacement: [3] u8 = [0xEF, 0xBF, 0xBD]
         source.add(bytes)
-        for bytes.count
+        for _ in bytes.count
         {
             expected.add(Replacement)
         }
@@ -655,7 +655,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 
     // "Hello!" repeated, in UTF-16 LE, with one emoji whose surrogate pair straddles a boundary.
     var bytes: Array!{u8}
-    for 5
+    for _ in 5
     {
         for c in "Hello!"
         {
@@ -674,7 +674,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 
     var text: String
     var reads = 0_u32
-    for 64
+    for _ in 64
     {
         let chunk = expect stream.readTextChunk(10, .Utf16Le)
         if chunk.isEmpty()

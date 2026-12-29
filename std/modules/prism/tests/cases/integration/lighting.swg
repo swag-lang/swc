@@ -27,13 +27,13 @@ const StoreCompute = #run testStage("storeTexels", """
         fourth: u32
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(4, 4)]
+    #[Swag.Shader.Compute(4, 4)]
     func storeTexels(push: TestPush)
     {
-        let at    = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+        let at    = cast(S32x2, Swag.Shader.globalInvocationId().xy)
         let place = cast(F32x2, at)
-        Swag.Gpu.store(imageAt!{.Rgba16F}(push.first), at, [place.x * 0.25, place.y * 0.25, 0.5, 1])
-        Swag.Gpu.store(imageAt!{.R32F}(push.second), at, splat4(place.y * 4 + place.x + 100))
+        Swag.Shader.store(imageAt!{.Rgba16F}(push.first), at, [place.x * 0.25, place.y * 0.25, 0.5, 1])
+        Swag.Shader.store(imageAt!{.R32F}(push.second), at, splat4(place.y * 4 + place.x + 100))
     }
     """)
 
@@ -47,7 +47,7 @@ const FetchFragment = #run testStage("fetchOne", """
         fourth: u32
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func fetchOne(push: TestPush)->F32x4 => fetchTexel(push.first, [cast(s32, push.second), cast(s32, push.third)])
     """)
 
@@ -61,10 +61,10 @@ const FillCompute = #run testStage("fillImage", """
         fourth: u32
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    #[Swag.Shader.Compute(8, 8)]
     func fillImage(push: TestPush)
     {
-        Swag.Gpu.store(imageAt!{.Rgba16F}(push.first), cast(S32x2, Swag.Gpu.globalInvocationId().xy), splat4(cast(f32, push.second)))
+        Swag.Shader.store(imageAt!{.Rgba16F}(push.first), cast(S32x2, Swag.Shader.globalInvocationId().xy), splat4(cast(f32, push.second)))
     }
     """)
 
@@ -78,11 +78,11 @@ const CopyCompute = #run testStage("copyTexture", """
         fourth: u32
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    #[Swag.Shader.Compute(8, 8)]
     func copyTexture(push: TestPush)
     {
-        let at = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
-        Swag.Gpu.store(imageAt!{.Rgba16F}(push.first), at, fetchTexel(push.second, at))
+        let at = cast(S32x2, Swag.Shader.globalInvocationId().xy)
+        Swag.Shader.store(imageAt!{.Rgba16F}(push.first), at, fetchTexel(push.second, at))
     }
     """)
 
@@ -94,7 +94,7 @@ const TwoOutputsFragment = #run testStage("paintTwo", """
         extra: F32x4
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func paintTwo()->TwoColors => {[0, 1, 0, 1], [0.25, 0.75, 0, 1]}
     """)
 
@@ -108,7 +108,7 @@ const ResolveFragment = #run testStage("sampleDepth", """
         fourth: u32
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func sampleDepth(push: TestPush)->F32x4
     {
         let extra = sampleTexture(push.first, push.third, [0.5, 0.5])
@@ -126,17 +126,17 @@ const VolumeFragment = #run testStage("sampleSlice", """
         fourth: u32
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func sampleSlice(push: TestPush)->F32x4
     {
         let slice   = cast(f32, push.third)
         let sampler = samplerAt(push.second)
         if push.fourth != 0
         {
-            return Swag.Gpu.sampleLevel(Swag.Gpu.texture2DArray(TableSet, TextureTable, push.first), sampler, cast(F32x3, [0.5, 0.5, slice]), 0)
+            return Swag.Shader.sampleLevel(Swag.Shader.texture2DArray(TableSet, TextureTable, push.first), sampler, cast(F32x3, [0.5, 0.5, slice]), 0)
         }
 
-        return Swag.Gpu.sampleLevel(Swag.Gpu.texture3D(TableSet, TextureTable, push.first), sampler, cast(F32x3, [0.5, 0.5, (slice + 0.5) / 4]), 0)
+        return Swag.Shader.sampleLevel(Swag.Shader.texture3D(TableSet, TextureTable, push.first), sampler, cast(F32x3, [0.5, 0.5, (slice + 0.5) / 4]), 0)
     }
     """)
 
@@ -149,22 +149,22 @@ const TraceCompute = #run testStage("traceTwo", """
         result: u32
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(2)]
+    #[Swag.Shader.Compute(2)]
     func traceTwo(push: RayPush)
     {
-        let ray = Swag.Gpu.globalInvocationId().x
+        let ray = Swag.Shader.globalInvocationId().x
         let origin: F32x3 = ray == 0 ? [0.25, 0.25, -1] : [5, 5, -1]
-        var query: Swag.Gpu.RayQuery
-        Swag.Gpu.startRay(ref query, cast(u64, push.top.x) | (cast(u64, push.top.y) << 32), .Opaque, 0xFF, origin, 0, [0, 0, 1], 100)
-        while Swag.Gpu.nextCandidate(ref query)
+        var query: Swag.Shader.RayQuery
+        Swag.Shader.startRay(ref query, cast(u64, push.top.x) | (cast(u64, push.top.y) << 32), .Opaque, 0xFF, origin, 0, [0, 0, 1], 100)
+        while Swag.Shader.nextCandidate(ref query)
         {
         }
 
         var hit = splat4(-1)
-        if Swag.Gpu.hitKind(ref query, .Committed) == .Triangle
+        if Swag.Shader.hitKind(ref query, .Committed) == .Triangle
         {
-            let weights = Swag.Gpu.hitWeights(ref query, .Committed)
-            hit = [Swag.Gpu.hitDistance(ref query, .Committed), cast(f32, Swag.Gpu.hitCustomIndex(ref query, .Committed)), weights.x, weights.y]
+            let weights = Swag.Shader.hitWeights(ref query, .Committed)
+            hit = [Swag.Shader.hitDistance(ref query, .Committed), cast(f32, Swag.Shader.hitCustomIndex(ref query, .Committed)), weights.x, weights.y]
         }
 
         writableAt!{F32x4}(push.result)[ray] = hit
@@ -314,7 +314,7 @@ func requireNear(actual, expected: Vector4)
     let copy      = expect gpu.createComputePipeline({shaders: {compute: CopyCompute, name: "test.CopyCompute"}, pushConstantBytes: pushBytes})
 
     var stale = 0
-    for 8
+    for _ in 8
     {
         var commands: CommandList
         for value in 1_u32 to 2

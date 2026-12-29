@@ -446,7 +446,7 @@ impl FileSearchTerm
         }
 
         var start: u64
-        while true
+        for
         {
             let at = Utf8.indexOf(path, folderPattern, start, .Latin1NoCase)
             if at == Swag.U64.Max

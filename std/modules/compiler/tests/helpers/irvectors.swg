@@ -149,7 +149,7 @@ impl IrVectorWriter
     private mtd writeBlock(depth: u32)
     {
         let b = ref .builder
-        for 3 + .dice.below(12)
+        for _ in 3 + .dice.below(12)
         {
             switch .dice.below(12)
             {

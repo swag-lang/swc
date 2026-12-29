@@ -12,7 +12,7 @@ struct OverlayContext
         outputViewProjection:  Matrix4x4            // World to clip space without jitter, for output and screen draws.
         eye:                   Vector3              // Camera position in world space.
         nearPlane:             f32                  // Distance of the near clip plane from the camera.
-        farPlane:              f32                  // Distance of the far clip plane from the camera.
+        farPlane:              f32                  // Far clip distance, or the effects distance of an infinite projection.
         exposure:              f32                  // Exposure scale the scene color is stored with.
         width:                 u32                  // Width of the scene color, at the render size, in pixels.
         height:                u32                  // Height of the scene color, at the render size, in pixels.
@@ -29,14 +29,21 @@ impl OverlayContext
 {
     // Reports whether the view keeps sizes at every depth.
     mtd const isOrthographic()->bool => .viewProjection.m[0, 3] == 0 and .viewProjection.m[1, 3] == 0 and .viewProjection.m[2, 3] == 0
+
+    // Reports whether the projection has no far clipping plane.
+    mtd const hasInfiniteFarPlane()->bool
+    {
+        let m = .viewProjection.m
+        return m[0, 3] == m[0, 2] and m[1, 3] == m[1, 2] and m[2, 3] == m[2, 2] and m[3, 3] > m[3, 2]
+    }
 }
 
 // Adds draws to the scene or draws directly into the final display.
 //
 // Overlays are what a caller adds to a frame without the renderer knowing what they are: editor
 // grids, gizmos, debug geometry. Each overlay declares its own passes in the frame's render graph
-// through an [[Prism.OverlayGraph]], with the buffers they read and write, so that the graph
-// orders them, places their barriers and records them in parallel with the other passes. A
+// through an [[Prism.OverlayGraph]], with the textures they sample and the buffers they read or
+// write. The graph orders them, places their barriers and records them in parallel with the other passes. A
 // [[Prism.Renderer]] declares them after the forward pass, overlay after overlay in the order
 // given.
 //
@@ -77,8 +84,7 @@ interface IRenderOverlay
 //
 // Passes are recorded by parallel jobs: `record` may run on a worker thread at the same time as
 // the other passes of the frame, so it reads what `declare` prepared and writes only `commands`.
-// The graph has recorded the barriers of the buffers the pass declared before it: the pass records
-// none for them.
+// The graph has already recorded the barriers for the resources the pass declared.
 interface IOverlayRecorder
 {
     // Records the pass into `commands`. A draw pass records with its target already open.
@@ -96,6 +102,12 @@ struct OverlayPass
 
 // Names a buffer an overlay declared in an [[Prism.OverlayGraph]].
 struct OverlayBuffer
+{
+    id: GraphResource
+}
+
+// Names a sampled texture an overlay declared in an [[Prism.OverlayGraph]].
+struct OverlayTexture
 {
     id: GraphResource
 }
@@ -127,10 +139,60 @@ struct OverlayGraph
 impl OverlayGraph
 {
     // Declares the caller's `buffer`, which enters and leaves the frame readable by every stage.
+    // Repeated declarations of the same handle refer to one shared resource in the graph.
     mtd importBuffer(name: string, buffer: BufferHandle)->OverlayBuffer
         where ends any RenderGraph.resources
+        where ends any RenderGraph.imports
     {
         return {.graph.importBuffer(name, buffer)}
+    }
+
+    // Declares a caller's buffer after the submission named by `ready`. The buffer enters and
+    // leaves the frame in `state`. Repeated declarations share the same state and ticket.
+    //
+    // A producer on another queue must release the whole buffer to graphics with `state` on
+    // both sides of the release barrier. The graph waits on `ready` and acquires the buffer
+    // in `state` before the first live use.
+    // A zero ticket adds no dependency. A backend without
+    // [[Gpu.ISubmissionTicketValidation]] accepts tickets it already reports complete.
+    // Keep the buffer alive until the frame's last use on graphics.
+    //
+    // With `returnToProducer`, give a nonzero producer ticket and a defined state. After
+    // all live uses, graphics releases the whole buffer to `ready.queue` in `state`.
+    // This also completes the round trip when the graph needs no contents from the buffer.
+    // In a successful [[Prism.ViewSubmission]], the graphics ticket covers the release.
+    // On another producer queue, submit the matching acquire from graphics, with `state`
+    // on both sides, and wait on that ticket in the submission. Repeated imports must agree
+    // on the return.
+    mtd importBufferAfter(name: string, buffer: BufferHandle, ready: SubmitTicket, state: ResourceState = .AnyRead, returnToProducer = false)->OverlayBuffer
+        where ends any RenderGraph.resources
+        where ends any RenderGraph.imports
+        where ends any RenderGraph.hostReturns
+    {
+        return {.graph.importBuffer(name, buffer, state, ready, returnToProducer)}
+    }
+
+    // Declares the caller's sampled color `texture`. Every mip and layer enters and leaves
+    // the frame in `state`. Repeated declarations share the same state and ticket.
+    //
+    // A producer on another queue must release the whole texture to graphics, with `state`
+    // on both sides of the release barrier. The first live graphics use waits on `ready`
+    // and acquires the texture before sampling. A zero ticket describes a texture already
+    // available on the first consuming queue. A backend without
+    // [[Gpu.ISubmissionTicketValidation]] accepts tickets it already reports complete.
+    //
+    // With `returnToProducer`, graphics releases every mip and layer to `ready.queue`
+    // in `state`. Use the graphics ticket and the matching whole-texture acquire as
+    // [[Prism.OverlayGraph.importBufferAfter]] describes for buffers.
+    //
+    // Keep the texture and its sampled descriptors alive until the frame's last use.
+    // Declare each pass's access with [[Prism.OverlayGraph.sample]].
+    mtd importTextureAfter(name: string, texture: TextureHandle, ready: SubmitTicket, state: ResourceState = .ShaderRead, returnToProducer = false)->OverlayTexture
+        where ends any RenderGraph.resources
+        where ends any RenderGraph.imports
+        where ends any RenderGraph.hostReturns
+    {
+        return {.graph.importTexture(name, texture, state, ready, returnToProducer)}
     }
 
     // Declares a pass that draws into the scene color, tested against its depth, with `recorder`.
@@ -194,21 +256,33 @@ impl OverlayGraph
         case .UniformRead:      graphUsage = .UniformRead
         }
 
+        .useResource(pass, buffer.id, graphUsage)
+    }
+
+    // Declares that `pass`, the last pass declared, samples `texture`. Bind the caller's
+    // sampled descriptor when recording the pass.
+    mtd sample(pass: OverlayPass, texture: OverlayTexture)
+    {
+        .useResource(pass, texture.id, .Sampled)
+    }
+
+    private mtd useResource(pass: OverlayPass, resource: GraphResource, usage: GraphUsage)
+    {
         if pass.screen
         {
             Swag.assert(pass.screen == .screen.draws.count, "declare the accesses of a screen draw right after the pass")
-            .screen.uses.add({buffer.id, graphUsage})
+            .screen.uses.add({resource, usage})
             .screen.draws.backPtr().useCount += 1
         }
         else if pass.output
         {
             Swag.assert(pass.output == .output.draws.count, "declare the accesses of an output draw right after the pass")
-            .output.uses.add({buffer.id, graphUsage})
+            .output.uses.add({resource, usage})
             .output.draws.backPtr().useCount += 1
         }
         else
         {
-            .graph.use(pass.id, buffer.id, graphUsage)
+            .graph.use(pass.id, resource, usage)
         }
     }
 }

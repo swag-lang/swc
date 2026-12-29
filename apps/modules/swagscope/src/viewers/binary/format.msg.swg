@@ -47,7 +47,7 @@ private impl MsgStorage
     }
 
     // Returns the value of the fixed-size property `id` of type `type`, when the table has it.
-    mtd const fixed(id, type: u32)->{found: bool, value: u64}
+    mtd const fixed(id, type: u32)->struct {found: bool, value: u64}
     {
         var result: #returntype
         let tag = (id << 16) | type
@@ -146,7 +146,7 @@ private impl OutlookMessage
     }
 
     // Returns the stream `__substg1.0_<tag><type>` of a storage, or nothing when it has none.
-    mtd stream(storage: *const MsgStorage, tag, type: string)->{id: u32, found: bool}
+    mtd stream(storage: *const MsgStorage, tag, type: string)->struct {id: u32, found: bool}
     {
         var name = String.from("__substg1.0_")
         name += tag

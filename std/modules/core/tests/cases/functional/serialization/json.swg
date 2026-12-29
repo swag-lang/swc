@@ -613,7 +613,7 @@ func stripJsonFixtureBlanks(input: string)->String
         var expected: String
         for line in Lines
         {
-            for line.depth * width
+            for _ in line.depth * width
             {
                 expected.append(' '_u8)
             }
@@ -863,7 +863,7 @@ func stripJsonFixtureBlanks(input: string)->String
     const Decoded = "/\nA\x00\u00E9\u20AC\uD7FF\uE000\uFFFF\U00010000\U0010FFFF\U0001F642"
     const Tail    = "\u00E9Z"
     var plain: ConcatBuffer
-    for 26
+    for _ in 26
     {
         plain.addBytes("0123456789")
     }
@@ -1097,7 +1097,7 @@ func stripJsonFixtureBlanks(input: string)->String
     values.add([42_u8, 43, 44])
 
     var blanks: String
-    for 65
+    for _ in 65
     {
         blanks.append(" \t\r\n")
     }
@@ -1475,14 +1475,14 @@ func stripJsonFixtureBlanks(input: string)->String
     for levels in [62_u64, 63]
     {
         var input: String = Prefix
-        for levels - 1
+        for _ in levels - 1
         {
             input.append("[")
         }
 
         let leaf = input.count
         input.append("true")
-        for levels
+        for _ in levels
         {
             input.append("]")
         }

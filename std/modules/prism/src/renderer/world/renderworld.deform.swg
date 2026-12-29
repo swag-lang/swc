@@ -78,7 +78,7 @@ impl RenderWorld
         if changed
         {
             .noteMotion(instance.slot)
-            .logChange(instance.slot)
+            .logChange(instance.slot, deformed: true)
         }
     }
 
@@ -139,7 +139,7 @@ internal impl RenderWorld
     mtd const isDeformed(slot: u64)->bool => .jointCounts[slot] != 0 or .weightCounts[slot] != 0
 
     // Returns the element where the joint matrices of `slot` start, then the one of its weights.
-    mtd const deformationOf(slot: u64)->{joints: u32, weights: u32}
+    mtd const deformationOf(slot: u64)->struct {joints: u32, weights: u32}
     {
         let first = .deformFirst[slot]
         return {first, first + .jointCounts[slot] * 3}
@@ -151,6 +151,7 @@ internal impl RenderWorld
     // and the old one stays unused until the world is cleared.
     mtd reserveDeformation(slot: u32, jointCount, weightCount: u32)
         where ends .deformation
+        where ends .deformationSerials
     {
         .jointCounts[slot]  = jointCount
         .jointSkins[slot]   = NoSkin
@@ -161,6 +162,7 @@ internal impl RenderWorld
             return
         }
 
+        .deformationSerials[slot] = 0
         if needed > .deformCapacity[slot]
         {
             let first = .deformation.count
@@ -170,7 +172,7 @@ internal impl RenderWorld
         }
 
         var element = .deformFirst[slot]
-        for jointCount
+        for _ in jointCount
         {
             .deformation[element]     = {1, 0, 0, 0}
             .deformation[element + 1] = {0, 1, 0, 0}
@@ -204,7 +206,7 @@ internal impl RenderWorld
         if changed
         {
             .noteMotion(slot)
-            .logChange(slot)
+            .logChange(slot, deformed: true)
         }
     }
 
@@ -238,13 +240,121 @@ private impl RenderWorld
         }
     }
 
-    // Sets the joint matrices, the weights and the box of the deformed extracted nodes that the
-    // current extraction or refresh reaches, from the node world transforms.
-    mtd deformNodes(scene: *const Scene)
+    // Builds the joint-to-node index once, as the bindings and placement nodes are extracted.
+    mtd indexDeformations(scene: *const Scene)
     {
-        for node in .deformedNodes where .needsDeform(scene, node)
+        if .deformedNodes.isEmpty()
         {
-            .deformNode(scene, node)
+            return
+        }
+
+        if scene.skins.count
+        {
+            .deformJointStarts.resize(scene.nodes.count + 1)
+        }
+
+        for node in .deformedNodes
+        {
+            .deformQueuedAt[node] = 0
+            let mesh = scene.nodes[node].mesh
+            if .targetFirst[mesh] != .targetFirst[mesh + 1]
+            {
+                .morphedNodes.add(node)
+            }
+
+            for joint in deformationJoints(scene, node) where joint < scene.nodes.count
+            {
+                .deformJointStarts[joint + 1] += 1
+            }
+        }
+
+        if .deformJointStarts.isEmpty()
+        {
+            return
+        }
+
+        for index in 1 until .deformJointStarts.count
+        {
+            .deformJointStarts[index] += .deformJointStarts[index - 1]
+        }
+
+        let edges = .deformJointStarts[scene.nodes.count]
+        .deformJointUsers.resize(edges)
+        var next = .deformJointStarts
+        for node in .deformedNodes
+        {
+            for joint in deformationJoints(scene, node) where joint < scene.nodes.count
+            {
+                .deformJointUsers[next[joint]] = node
+                next[joint] += 1
+            }
+        }
+    }
+
+    mtd queueDeformation(node: u32)
+    {
+        if let queued = .deformQueuedAt.tryFind(node) where queued.value != .refreshes
+        {
+            queued.value = .refreshes
+            .deformQueue.add(node)
+        }
+    }
+
+    // Updates each affected rig once, after all node transforms are ready. When most joint
+    // dependencies changed, the scan can stop at the first changed joint of each rig.
+    mtd deformRefreshed(scene: *const Scene)
+    {
+        defer
+        {
+            .deformJoints.clear()
+            .deformQueue.clear()
+        }
+
+        var edges = 0_u64
+        for joint in .deformJoints
+        {
+            edges += .deformJointStarts[joint + 1] - .deformJointStarts[joint]
+        }
+
+        if .deformQueue.count == .deformedNodes.count
+        {
+            for node in .deformQueue
+            {
+                .deformNode(scene, node)
+            }
+        }
+        else if edges > .deformJointUsers.count / 2
+        {
+            for node in .deformedNodes where .needsDeform(scene, node)
+            {
+                .deformNode(scene, node)
+            }
+        }
+        else
+        {
+            for joint in .deformJoints
+            {
+                let first = .deformJointStarts[joint]
+                let last  = .deformJointStarts[joint + 1]
+                for node in .deformJointUsers[first until last]
+                {
+                    .queueDeformation(node)
+                }
+            }
+
+            for node in .morphedNodes where .deformQueuedAt[node] != .refreshes
+            {
+                let first = .firstLivePlacement(.instancesOf(node))
+                if first.isValid() and .morphWeightsChanged(scene, node, first.slot)
+                {
+                    .queueDeformation(node)
+                }
+            }
+
+            for node in .deformQueue
+            {
+                .deformNode(scene, node)
+            }
         }
     }
 
@@ -275,6 +385,11 @@ private impl RenderWorld
             }
         }
 
+        return .morphWeightsChanged(scene, index, slot)
+    }
+
+    mtd const morphWeightsChanged(scene: *const Scene, index, slot: u32)->bool
+    {
         let count = .weightCounts[slot]
         if not count
         {
@@ -371,13 +486,26 @@ private impl RenderWorld
                 if changed
                 {
                     .noteMotion(slot)
-                    .logChange(slot)
+                    .logChange(slot, deformed: true)
                 }
             }
 
             .setLocalBounds(instance, bounds)
         }
     }
+}
+
+// Returns the joints a deformed node reads. A rigid mesh can carry only morph targets.
+private func deformationJoints(scene: *const Scene, index: u32)->[..] const u32
+    where result from scene
+{
+    let node = ref scene.nodes[index]
+    if node.skin >= scene.skins.count or not scene.meshes[node.mesh].isSkinned()
+    {
+        return []
+    }
+
+    return scene.skins[node.skin].joints.toSlice()
 }
 
 // Returns `base` grown by the offsets of morph targets whose position offsets fit in

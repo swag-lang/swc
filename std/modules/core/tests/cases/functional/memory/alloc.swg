@@ -176,7 +176,7 @@ func formatAllocationFailure(operation: string, request: Swag.AllocatorRequest, 
     {
         for alignment in [0_u32, 8, 16, 32, 256]
         {
-            for 2
+            for _ in 2
             {
                 let block = cast([*] u8, Memory.alloc(size, allocator, alignment))
                 if alignment != 0

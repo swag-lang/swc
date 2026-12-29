@@ -19,7 +19,7 @@ private func addMarkers(result: *SoundMarkers, chunk: [..] const u8) fail
     }
 
     var offset = 2_u64
-    for Math.readBigEndian!{u16}(chunk, 0)
+    for _ in Math.readBigEndian!{u16}(chunk, 0)
     {
         if chunk.count - offset < 7 or chunk[offset + 6] > chunk.count - offset - 7
         {

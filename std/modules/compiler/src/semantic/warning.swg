@@ -156,7 +156,7 @@ func noteFallthrough(body: *Body, block: NodeId)
 {
     var node    = lastStatement(body, block)
     var isNoted = false
-    while true
+    for
     {
         let exit = findExit(body, node)
         if exit.node == 0
@@ -264,7 +264,7 @@ private func lastStatement(body: *Body, block: NodeId)->NodeId
 {
     let tree = body.tree()
     var node = block
-    while true
+    for
     {
         switch tree.kindOf(node)
         {

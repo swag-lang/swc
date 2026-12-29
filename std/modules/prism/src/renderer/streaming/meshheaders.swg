@@ -11,6 +11,7 @@ struct MeshPackHeader
     localCook:  bool
     cook:       MeshCook
     indexCount: u32
+    prepareCutBounds: bool
     prefixSize: u64
     pack:       maybe *Streaming.Pack.Source
     clusters:   MeshClusterDag
@@ -29,7 +30,10 @@ impl MeshPackHeader
             return
         }
 
-        let index = catch Streaming.Pack.Index.parse(data) { return; }
+        let index = catch Streaming.Pack.Index.parse(data)
+        {
+            return
+        }
         if index.producer != MeshCook.cooker().producer() or index.key != .cook.key.value64()
         {
             return
@@ -42,6 +46,11 @@ impl MeshPackHeader
             if .clusters.isEmpty()
             {
                 return
+            }
+
+            if .prepareCutBounds
+            {
+                .clusters.prepareCutIndexBounds()
             }
 
             for level in ClusterLevel.levelsOf(.clusters.groups.toSlice(), .clusters.clusters.toSlice())

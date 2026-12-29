@@ -57,7 +57,7 @@ struct NearbyIndex
 
 impl NearbyIndex
 {
-    mtd opDrop() { .releasePart(); }
+    mtd opDrop() { .releasePart() }
 
     private mtd releasePart()
     {
@@ -120,7 +120,7 @@ impl NearbyIndex
     //
     // The counter wraps every 26.5 hours. It says nothing when the clock broke in between, which shows
     // when the distance is far from the expected one.
-    private func follow(node: *const ClockNode, raw: u64, expected: s64)->{ value: s64, isPlausible: bool }
+    private func follow(node: *const ClockNode, raw: u64, expected: s64)->struct { value: s64, isPlausible: bool }
     {
         if not node.isStated
         {
@@ -147,7 +147,7 @@ impl NearbyIndex
         return {node.time + distance, isClose or isUsual}
     }
 
-    private mtd const probe(source: *ByteSource, index: *const StreamIndex, position, end: u64)->{ value: u64, position: u64, isStated: bool } fail
+    private mtd const probe(source: *ByteSource, index: *const StreamIndex, position, end: u64)->struct { value: u64, position: u64, isStated: bool } fail
     {
         let framing = index.framing
         let start   = framing.start + (Math.max(position, framing.start) - framing.start) / framing.stride * framing.stride
@@ -170,7 +170,7 @@ impl NearbyIndex
         return {0, start, false}
     }
 
-    private mtd const lastTime(source: *ByteSource, index: *const StreamIndex, start, end: u64)->{ value: u64, isStated: bool } fail
+    private mtd const lastTime(source: *ByteSource, index: *const StreamIndex, start, end: u64)->struct { value: u64, isStated: bool } fail
     {
         var result: #returntype
         var place = start
@@ -317,7 +317,7 @@ impl NearbyIndex
         var before = pace + PartMargin
         var after  = 2 * pace + PartMargin
         var problem: Swag.Error
-        while true
+        for
         {
             try checkCancelled(cancel)
             let start = place - Math.min(before, place)

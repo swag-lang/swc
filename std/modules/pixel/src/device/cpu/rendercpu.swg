@@ -2249,7 +2249,7 @@ private impl RasterState
 
     // Finds the last circle painted over a sample when both circles have a radius. `inner` and
     // `focus` are in outer radii. Reports false where the cone of circles leaves no coverage.
-    func radialConePosition(point: Vector2, inner: f32, focus: Vector3)->{position: f32, isCovered: bool}
+    func radialConePosition(point: Vector2, inner: f32, focus: Vector3)->struct {position: f32, isCovered: bool}
     {
         let x      = point.x - focus.x
         let y      = point.y - focus.y
@@ -2660,7 +2660,7 @@ private impl RasterState
 
     // Both taps on this row interpolate the same texel when their footprints meet.
     #[Swag.Inline]
-    func msdfRow(atlas: *const GlyphAtlas, y: s32, left, right: FontLinearAxis)->{left, right: Math.Simd.F32x4}
+    func msdfRow(atlas: *const GlyphAtlas, y: s32, left, right: FontLinearAxis)->struct {left, right: Math.Simd.F32x4}
     {
         let row   = atlas.data.storage() + (atlas.height - 1 - cast(u64, y)) * atlas.width
         let first = msdfTexel(row, left.first)
@@ -3815,7 +3815,7 @@ private impl RasterState
 
     // A solid batch with identical vertex colors needs only the greatest coverage.
     // Paint that varies across a batch still needs the first contributing fragment.
-    mtd const solidOverlapColor(batch: *const RasterBatch)->{valid: bool, color: Color}
+    mtd const solidOverlapColor(batch: *const RasterBatch)->struct {valid: bool, color: Color}
     {
         if not batch.solidPaint or
            .stencilWrite or
@@ -6571,7 +6571,7 @@ private impl RenderCpu
             for row in rows.count / stride
             {
                 var pixel = rows.buffer + row * stride + cast(u64, minX) * 4
-                for width / 4
+                for _ in width / 4
                 {
                     if alphaBlend
                     {
@@ -6585,7 +6585,7 @@ private impl RenderCpu
                     pixel += 16
                 }
 
-                for width % 4
+                for _ in width % 4
                 {
                     if alphaBlend
                     {
@@ -8621,7 +8621,7 @@ impl RenderCpu
     }
 
     // Returns the active target size in pixels.
-    internal mtd targetSizeImpl()->{ width, height: s32 }
+    internal mtd targetSizeImpl()->struct { width, height: s32 }
     {
         let image = .currentImage()
         if image

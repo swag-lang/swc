@@ -569,3 +569,27 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
     assertPixel(resized, 0, 0, red)
     assertPixel(resized, 1, 0, red)
 }
+
+// Nine samples of 13 and one of 8 average to 12.5. Rounding each product before
+// accumulation gives 12.499997 after alpha division. Check both axes.
+#test
+{
+    for format in [PixelFormat.RGBA8, .BGRA8]
+    {
+        for width in [1_s32, 10]
+        {
+            var input = Image.create(width, 10 / width, format)
+            for ref byte, index in input.pixels
+            {
+                deref byte = index % 4 == 3 ? 255 : (index < 36 ? 13 : 8)
+            }
+
+            let result = input.resized(1, 1, .Area)
+            for channel in 4
+            {
+                let expected = channel == 3 ? 255_u8 : 13_u8
+                Swag.require(result.pixels[channel] == expected)
+            }
+        }
+    }
+}

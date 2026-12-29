@@ -26,7 +26,7 @@ using Core, Gui, Pixel, Viewers
     window.recentOpened.add(Time.Timestamp.now().ticks)
     window.home.refresh()
 
-    for 2
+    for _ in 2
     {
         Swag.require(window.home.isLocallyVisible() and window.home.rows.count == 1)
         window.home.chosen = 0

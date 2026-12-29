@@ -385,7 +385,7 @@ impl Decoder
             .mod.unset.resize(.mod.template.count)
 
             // A check reads the operands of the last instruction before it knows how many it has.
-            for 4
+            for _ in 4
             {
                 .emit(cast(u32, Ins.Nop))
             }

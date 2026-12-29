@@ -498,7 +498,7 @@ private impl CrateWriter
     mtd listEdit(value: Value, code: u8)->CrateRep fail
     {
         // Lists are stored in this order.
-        const Lists: [6] { bit: CrateListBits, name: string } = [{.HasExplicit, "explicit"},
+        const Lists: [6] struct { bit: CrateListBits, name: string } = [{.HasExplicit, "explicit"},
                                                                  {.HasAdded, "add"},
                                                                  {.HasPrepended, "prepend"},
                                                                  {.HasAppended, "append"},
@@ -658,7 +658,7 @@ private impl CrateWriter
     // Returns the 32 bits that stand for a numeric element, if they can: its own, those of the
     // same number in a narrower type, or a signed byte for each component of a vector or for the
     // diagonal of a matrix that has nothing else.
-    func smallNumber(value: Value, layout: ElementLayout)->{isSmall: bool, payload: u64}
+    func smallNumber(value: Value, layout: ElementLayout)->struct {isSmall: bool, payload: u64}
     {
         let source = value.bytes.storage()
         if value.bytes.count <= 4
@@ -1242,7 +1242,7 @@ private impl CrateWriter
         {
             // Names fill sixteen bytes.
             .bytes.add(section.name)
-            for 16 - section.name.count
+            for _ in 16 - section.name.count
             {
                 .bytes.add(0)
             }

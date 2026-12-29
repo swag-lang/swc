@@ -4,6 +4,10 @@ using Core, Vulkan
 
 // Size of the host-visible chunks that stage uploads and readbacks.
 const VulkanChunkSize = 4_u64 * 1024 * 1024
+const BufferUploadAlignment = 16_u64
+
+// A waiter on one queue checks for loss reported by work on any queue.
+const DeviceLossPollNs = 50_000_000_u64
 
 // A piece of host-visible memory handed out for one submission.
 struct VulkanStaging
@@ -56,6 +60,7 @@ struct VulkanRetirement
 // A buffer and its memory.
 struct VulkanBuffer
 {
+    handleId:   u64
     buffer:     VkBuffer
     allocation: VulkanAllocation
     size:       u64
@@ -65,6 +70,33 @@ struct VulkanBuffer
     state:      ResourceState
     live:       bool
     lastStream: u64
+    streamFirst: u64
+    streamEnd:   u64
+}
+
+impl VulkanBuffer
+{
+    // Covers accesses since this buffer's most recent barrier in the batch. Adjacent
+    // page writes extend the span without a barrier. Gaps within it stay conservative.
+    mtd streamAccess(sequence, offset, size: u64)->bool
+    {
+        let sameBatch = .lastStream == sequence
+        let end = offset + size
+        let overlaps = sameBatch and offset < .streamEnd and .streamFirst < end
+        if not sameBatch or overlaps
+        {
+            .streamFirst = offset
+            .streamEnd   = end
+        }
+        else
+        {
+            .streamFirst = Math.min(.streamFirst, offset)
+            .streamEnd   = Math.max(.streamEnd, end)
+        }
+
+        .lastStream = sequence
+        return overlaps
+    }
 }
 
 // An image, its memory, the view over every subresource, and the state of each subresource.
@@ -114,6 +146,7 @@ impl VulkanImage
 // views of its levels.
 struct VulkanTexture
 {
+    handleId:     u64
     image:        VulkanImage
     format:       TextureFormat
     dimension:    TextureDimension
@@ -121,14 +154,23 @@ struct VulkanTexture
     windowOwned:  bool     // The swapchain owns the image and the window owns its render view.
     passViews:    Array!{VkImageView}
     storageViews: Array!{VkImageView}
+    layerViews:   u32        // Live descriptor-owned layer ranges of this texture.
     prepared:     bool
     lastStream:   u64
     live:         bool
 }
 
+// An exact storage image view, owned by a descriptor or retired with the texture.
+struct VulkanStorageDescriptorView
+{
+    texture: TextureHandle
+    view:    VkImageView
+}
+
 // A heap: one dedicated allocation that placed buffers or images share.
 struct VulkanHeap
 {
+    handleId:   u64
     allocation: VulkanAllocation
     typeIndex:  u32
     kind:       HeapKind
@@ -143,6 +185,15 @@ struct VulkanImageInfo
     aspect:   VkImageAspectFlags
 }
 
+// Image format limits for the usage combinations created by a color target.
+struct VulkanTargetFormatLimits
+{
+    attachment:        VkImageFormatProperties
+    sampledAttachment: VkImageFormatProperties
+    resolved:          VkImageFormatProperties
+    sampledResolved:   VkImageFormatProperties
+}
+
 // Where a placed resource binds: a range of a heap.
 struct VulkanPlacement
 {
@@ -154,6 +205,7 @@ struct VulkanPlacement
 // has several samples, and the depth image.
 struct VulkanTarget
 {
+    handleId:u64
     desc:    TargetDesc
     colors:  [MaxColorImages] VulkanImage
     msaa:    [MaxColorImages] VulkanImage
@@ -166,12 +218,12 @@ struct VulkanTarget
 // its builds read.
 struct VulkanStructure
 {
+    handleId:          u64
     structure:         VkAccelerationStructureKHR
     buffer:            VkBuffer
     allocation:        VulkanAllocation
-    scratch:           VkBuffer
-    scratchAllocation: VulkanAllocation
-    scratchAddress:    u64
+    scratch:           VulkanBuildScratch
+    scratchBytes:      u64
     address:           u64
     storageSize:       u64
     level:             AccelerationLevel
@@ -243,6 +295,7 @@ struct VulkanEntryPoints
 // A pipeline: its shader modules, its layout, and the variants compiled from them.
 struct VulkanPipeline
 {
+    handleId:         u64
     name:             String     // Debug name shared by the attachment variants.
     live:             bool
     cookError:        Swag.Error     // Failure of a pipeline requested asynchronously.
@@ -256,6 +309,7 @@ struct VulkanPipeline
     layout:           VkPipelineLayout      // The layout every pipeline shares; none until the pipeline is built.
     pipeline:         VkPipeline            // The compute pipeline.
     variants:         Array!{VulkanVariant}
+    prebuiltVariant:  VulkanVariant         // First ready variant, fixed before this pipeline is published.
     attributes:       Array!{VertexAttribute}
     cullMode:         CullMode
     frontFace:        FrontFace
@@ -271,9 +325,17 @@ struct VulkanPipeline
     dynamicFrontFace: bool
 }
 
+// A sampler whose native value can outlive its handle while submitted work completes.
+struct VulkanSampler
+{
+    handleId: u64
+    sampler:  VkSampler
+}
+
 // A query pool and its size.
 struct VulkanQueryPool
 {
+    handleId:   u64
     pool:       VkQueryPool
     count:      u32
     statistics: bool
@@ -296,6 +358,7 @@ struct VulkanGarbage
 {
     retirement:    VulkanRetirement
     afterStream:   u64
+    trackedBuffer: u64     // Optional buffer handle tracked by its owner until reclamation.
     buffer:        VkBuffer
     buffers:       Array!{VkBuffer}
     images:        Array!{VkImage}
@@ -310,6 +373,7 @@ struct VulkanGarbage
     tableIndex:    u32
     preparedImage: bool
     afterUploads:  bool     // Released while upload commands that may use it were recorded: retires once they are submitted.
+    streaming:     bool     // Its reclamation contributes to streaming service and to the idle decision.
 }
 
 // Returns the Vulkan format of a texture format.
@@ -356,61 +420,78 @@ func vulkanFormat(format: TextureFormat)->VkFormat
 
 impl VulkanDevice
 {
-    // Returns a free slot of `table`, growing it, and the handle id naming that slot.
-    func allocate!{T}(table: *Array!{T}, isFree: func(*const T)->bool)->u32
+    // Chooses a table slot and a new identity before mutating either array. The caller sets
+    // the record's handleId when it publishes the native resource.
+    func allocate!{T}(table: *Array!{T}, free: *Array!{u32})->u64 fail
         where ends table
+        where ends free
     {
-        for index in table.count where isFree(ref (unwrap table.buffer)[index])
+        let reused = free.count != 0
+        let slot   = reused ? free[free.count - 1] : table.count + 1
+        let id     = try issueResourceId(slot)
+        if reused
         {
-            return cast(u32, index + 1)
+            discard free.popBack()
+        }
+        else
+        {
+            var fresh: T
+            table.add(fresh)
         }
 
-        var fresh: T
-        table.add(fresh)
-        return cast(u32, table.count)
+        return id
+    }
+
+    func findResource!{T}(table: *Array!{T}, id: u64)->maybe *T
+    {
+        let slot = resourceSlot(id)
+        if not slot or slot > table.count
+        {
+            return null
+        }
+
+        let record = ref table[slot - 1]
+        return record.handleId == id ? record : null
     }
 
     mtd buffer(handle: BufferHandle)->*VulkanBuffer fail
     {
-        if not handle.id or handle.id > .buffers.count or not .buffers[handle.id - 1].live
+        if let record = findResource(ref .buffers, handle.id)
         {
-            fail Errors.BadParameterError{"the buffer handle names no buffer of this device"}
+            return record
         }
 
-        return ref .buffers[handle.id - 1]
+        fail Errors.BadParameterError{"the buffer handle names no buffer of this device"}
     }
 
     mtd heap(handle: HeapHandle, kind: HeapKind)->*VulkanHeap fail
     {
-        if not handle.id or
-           handle.id > .heaps.count or
-           not .heaps[handle.id - 1].live or
-           .heaps[handle.id - 1].kind != kind
+        if let record = findResource(ref .heaps, handle.id) where record.kind == kind
         {
-            fail Errors.BadParameterError{"the heap handle names no heap of this kind on this device"}
+            return record
         }
 
-        return ref .heaps[handle.id - 1]
+        fail Errors.BadParameterError{"the heap handle names no heap of this kind on this device"}
     }
 
     mtd texture(handle: TextureHandle)->*VulkanTexture fail
     {
-        if not handle.id or handle.id > .textures.count or not .textures[handle.id - 1].live
+        if let record = findResource(ref .textures, handle.id)
         {
-            fail Errors.BadParameterError{"the texture handle names no texture of this device"}
+            return record
         }
 
-        return ref .textures[handle.id - 1]
+        fail Errors.BadParameterError{"the texture handle names no texture of this device"}
     }
 
     mtd target(handle: TargetHandle)->*VulkanTarget fail
     {
-        if not handle.id or handle.id > .targets.count or not .targets[handle.id - 1].live
+        if let record = findResource(ref .targets, handle.id)
         {
-            fail Errors.BadParameterError{"the target handle names no target of this device"}
+            return record
         }
 
-        return ref .targets[handle.id - 1]
+        fail Errors.BadParameterError{"the target handle names no target of this device"}
     }
 
     // Reports whether the text stage of a known pipeline refused to cook.
@@ -422,37 +503,33 @@ impl VulkanDevice
 
     mtd pipeline(handle: PipelineHandle)->*VulkanPipeline fail
     {
-        if not handle.id or handle.id > .pipelines.count or not .pipelines[handle.id - 1].live
+        if let record = findResource(ref .pipelines, handle.id)
         {
-            fail Errors.BadParameterError{"the pipeline handle names no pipeline of this device"}
+            return record
         }
 
-        return ref .pipelines[handle.id - 1]
+        fail Errors.BadParameterError{"the pipeline handle names no pipeline of this device"}
     }
 
     // Returns the sampler of `handle`.
     mtd sampler(handle: SamplerHandle)->VkSampler fail
     {
-        if not handle.id or
-           handle.id > .samplers.count or
-           .samplers[handle.id - 1] == cast(VkSampler, 0)
+        if let record = findResource(ref .samplers, handle.id)
         {
-            fail Errors.BadParameterError{"the sampler handle names no sampler of this device"}
+            return record.sampler
         }
 
-        return .samplers[handle.id - 1]
+        fail Errors.BadParameterError{"the sampler handle names no sampler of this device"}
     }
 
     mtd queryPool(handle: QueryPoolHandle)->*VulkanQueryPool fail
     {
-        if not handle.id or
-           handle.id > .queryPools.count or
-           .queryPools[handle.id - 1].pool == cast(VkQueryPool, 0)
+        if let record = findResource(ref .queryPools, handle.id)
         {
-            fail Errors.BadParameterError{"the query pool handle names no query pool of this device"}
+            return record
         }
 
-        return ref .queryPools[handle.id - 1]
+        fail Errors.BadParameterError{"the query pool handle names no query pool of this device"}
     }
 
     // Returns the texture of `view` and the size of its level, checking the level, the face and
@@ -577,33 +654,56 @@ impl VulkanDevice
         return result
     }
 
+    // Keeps the cached completion monotonic when the owner and a poller sample the same queue.
+    mtd noteTimeline(index: u32, value: u64)->u64
+    {
+        let completed = ref .queues[index].completed
+        var known = Swag.atomicLoad(completed)
+        while value > known
+        {
+            let previous = Swag.atomicCompareExchange(completed, known, value)
+            if previous == known
+            {
+                return value
+            }
+
+            known = previous
+        }
+
+        return known
+    }
+
     // A failed timeline query leaves its output undefined. Never recycle storage from it.
     mtd sampleTimeline(index: u32)->u64
     {
-        let queue  = ref .queues[index]
+        let queue = ref .queues[index]
+        if .flightLog.lost.isRaised()
+        {
+            return Swag.atomicLoad(ref queue.completed)
+        }
+
         var value: u64
         let status = .vkd.vkGetSemaphoreCounterValue(.device, queue.timeline, ref value)
         if status != .VK_SUCCESS
         {
-            .observeStatus(status, "vkGetSemaphoreCounterValue", index, queue.submitted)
-            return queue.completed
+            .observeStatus(status, "vkGetSemaphoreCounterValue", index, Swag.atomicLoad(ref queue.submitted))
+            return Swag.atomicLoad(ref queue.completed)
         }
 
         // A queue timeline can only advance to a value signaled by one of our submissions.
         // A device about to report loss can return a larger value even with VK_SUCCESS.
-        if value > queue.submitted
+        if .flightLog.lost.isRaised() or value > Swag.atomicLoad(ref queue.submitted)
         {
-            return queue.completed
+            return Swag.atomicLoad(ref queue.completed)
         }
 
-        Swag.atomicStore(ref queue.completed, value)
-        return value
+        return .noteTimeline(index, value)
     }
 
     // Returns whether every queue has completed the values of `retirement`.
     mtd isRetired(retirement: VulkanRetirement, refresh: bool = true)->bool
     {
-        for ref queue, index in .queues where retirement.values[index] > queue.completed
+        for ref queue, index in .queues where retirement.values[index] > Swag.atomicLoad(ref queue.completed)
         {
             if not refresh
             {
@@ -626,9 +726,21 @@ impl VulkanDevice
         var item = garbage
         item.retirement   = .retirement()
         item.afterUploads = .uploads != cast(VkCommandBuffer, 0)
+        item.streaming    = .memory.streaming or .captureTransfers or item.afterStream != 0 or item.preparedImage
+        if item.streaming
+        {
+            .streamGarbage += 1
+        }
+
         for allocation in item.allocations where not allocation.placed
         {
-            .counters.retiringBytes += allocation.size
+            .counters.retiringBytes                      += allocation.size
+            .memory.retiringByHeap[allocation.heapIndex] += allocation.size
+        }
+
+        if item.tableKind
+        {
+            .tableRetiring[item.tableKind - 1] += 1
         }
 
         .garbage.add(#move item)
@@ -664,13 +776,14 @@ impl VulkanDevice
         {
             if not all and
                (.garbage[index].afterUploads or
-                not .streamDone(.garbage[index].afterStream) or
+                .garbage[index].afterStream > .streamRetired or
                 not .isRetired(.garbage[index].retirement, false))
             {
                 index += 1
                 continue
             }
 
+            let streaming = .garbage[index].streaming
             if not all and .garbage[index].preparedImage
             {
                 if .imageRetirements.count >= PendingImageLimit
@@ -684,6 +797,11 @@ impl VulkanDevice
             else
             {
                 .destroyGarbage(ref .garbage[index])
+            }
+
+            if streaming
+            {
+                .streamGarbage -= 1
             }
 
             .garbage.removeAt(index)
@@ -742,13 +860,21 @@ impl VulkanDevice
     {
         for allocation in garbage.allocations where not allocation.placed
         {
-            .counters.retiringBytes -= allocation.size
+            .counters.retiringBytes                      -= allocation.size
+            .memory.retiringByHeap[allocation.heapIndex] -= allocation.size
             .memory.free(allocation)
+        }
+
+        if garbage.trackedBuffer
+        {
+            .trackedRetirements.remove(garbage.trackedBuffer)
         }
 
         if garbage.tableKind
         {
-            .tableFree[garbage.tableKind - 1].add(garbage.tableIndex)
+            let table = garbage.tableKind - 1
+            .tableRetiring[table] -= 1
+            .tableFree[table].add(garbage.tableIndex)
         }
     }
 
@@ -756,6 +882,12 @@ impl VulkanDevice
     // submission retires.
     mtd transient(size, alignment: u64)->VulkanStaging fail
     {
+        // Finish a previously refused batch before assigning staging to a new one.
+        if .uploadsClosed
+        {
+            try .flushUploads()
+        }
+
         for ref chunk in .chunks where chunk.active or not chunk.used
         {
             let offset = (chunk.used + alignment - 1) & ~(alignment - 1)
@@ -785,38 +917,52 @@ impl VulkanDevice
         return {buffer: raw.buffer, allocation: raw.allocation, size: size}
     }
 
-    // Reclaims completed resources before admitting new streamed uploads. An idle staging
-    // buffer may be released after a denial, so a large earlier transfer cannot pin the pool.
-    public mtd beginStreamingUploads()
+    // Reclaims completed resources before admitting new streamed uploads.
+    //
+    // Submits recorded uploads if their completion is needed to reclaim resources. An idle
+    // staging buffer may be released after a budget denial to make space for the next transfer.
+    public mtd beginStreamingUploads() fail
     {
+        try .checkStreamDevice()
+        if .uploads != cast(VkCommandBuffer, 0)
+        {
+            for item in .garbage where item.afterUploads
+            {
+                try .flushUploads()
+                break
+            }
+        }
+
         .collectImagePreparations(false)
-        if .memory.budget
+        if .memory.budget or not .garbage.isEmpty() or not .imageRetirements.isEmpty()
         {
             .collect(false)
-            if .lastStreamingDenials != .memory.budgetDenials
-            {
-                .lastStreamingDenials = .memory.budgetDenials
-                .trimStreamStaging()
-                var index = 0_u64
-                while index < .chunks.count
-                {
-                    let chunk = ref .chunks[index]
-                    if chunk.active or chunk.used
-                    {
-                        index += 1
-                        continue
-                    }
-
-                    .vkd.vkDestroyBuffer(.device, chunk.buffer, null)
-                    .memory.free(chunk.allocation)
-                    .chunks.removeAt(index)
-                }
-            }
         }
         else
         {
             .collectStreamTransfers()
             .collectRetiredProxyRecordings(false)
+        }
+
+        try .checkStreamDevice()
+        if .memory.budget and .lastStreamingDenials != .memory.budgetDenials
+        {
+            .lastStreamingDenials = .memory.budgetDenials
+            .trimStreamStaging()
+            var index = 0_u64
+            while index < .chunks.count
+            {
+                let chunk = ref .chunks[index]
+                if chunk.active or chunk.used
+                {
+                    index += 1
+                    continue
+                }
+
+                .vkd.vkDestroyBuffer(.device, chunk.buffer, null)
+                .memory.free(chunk.allocation)
+                .chunks.removeAt(index)
+            }
         }
 
         .memory.streaming = true
@@ -830,6 +976,11 @@ impl VulkanDevice
     // Returns the command buffer that collects work recorded outside lists, beginning it.
     mtd uploadCommands()->VkCommandBuffer fail
     {
+        if .uploadsClosed
+        {
+            try .flushUploads()
+        }
+
         if .uploads == cast(VkCommandBuffer, 0)
         {
             .uploads = try .beginCommands(ref .queues[0])
@@ -899,9 +1050,27 @@ impl VulkanDevice
             return
         }
 
-        let commands = .uploads
+        if not .uploadsClosed
+        {
+            .uploadsCloseResult = .endCommands(.uploads, true)
+            .uploadsClosed = true
+        }
+
+        // If closing failed, the batch may no longer be executable. Later work must fail too:
+        // it relies on copies and transitions that only this batch records.
+        try check(.uploadsCloseResult, "vkEndCommandBuffer (implicit uploads, device unusable)")
+        .uploadsSubmitted = try .submitCommands(0, [.uploads], [], commandsEnded: true)
         .uploads = cast(VkCommandBuffer, 0)
-        .uploadsSubmitted = try .submitCommands(0, [commands], [])
+        .uploadsClosed = false
+
+        // The implicit upload batch is the only GPU reader of these staging chunks.
+        var stagingRetirement: VulkanRetirement
+        stagingRetirement.values[0] = .uploadsSubmitted
+        for ref chunk in .chunks where chunk.active
+        {
+            chunk.active     = false
+            chunk.retirement = stagingRetirement
+        }
 
         // What was released while the uploads were recorded retires with them.
         let retirement = .retirement()
@@ -912,33 +1081,41 @@ impl VulkanDevice
         }
     }
 
+    // Ends a recording. The last buffer in each submission makes writes visible to host
+    // readbacks without coming between the parts of a pass split over several buffers.
+    mtd endCommands(buffer: VkCommandBuffer, last: bool)->VkResult
+    {
+        if last
+        {
+            with var toHost: VkMemoryBarrier2
+            {
+                .srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                .srcAccessMask = .VK_ACCESS_2_MEMORY_WRITE_BIT
+                .dstStageMask  = .VK_PIPELINE_STAGE_2_HOST_BIT
+                .dstAccessMask = .VK_ACCESS_2_HOST_READ_BIT
+            }
+
+            var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref toHost}
+            .vkd.vkCmdPipelineBarrier2(buffer, ref dependency)
+        }
+
+        return .vkd.vkEndCommandBuffer(buffer)
+    }
+
     // Submits command buffers to a queue after its waits, and signals its next timeline value.
     // A window frame can wait for its swapchain image and signal its presentation semaphore.
-    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [], acquire: VkSemaphore = cast(VkSemaphore, 0), present: VkSemaphore = cast(VkSemaphore, 0), lists: [..] const (*const CommandList) = [], operation: string = "transfer", presentTimeline: bool = false)->u64 fail
+    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [], acquire: VkSemaphore = cast(VkSemaphore, 0), present: VkSemaphore = cast(VkSemaphore, 0), lists: [..] const (*const CommandList) = [], operation: string = "transfer", presentTimeline: bool = false, commandsEnded: bool = false)->u64 fail
     {
         let queue = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBufferSubmitInfo}
         buffers.reserve(commands.count)
         for buffer, index in commands
         {
-            // Every submission ends with its writes visible to the host, for readbacks. The barrier
-            // waits for every earlier command of the queue, so the last buffer alone records it,
-            // and nothing comes between the parts of a pass split over several buffers.
-            if index + 1 == commands.count
+            if not commandsEnded
             {
-                with var toHost: VkMemoryBarrier2
-                {
-                    .srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
-                    .srcAccessMask = .VK_ACCESS_2_MEMORY_WRITE_BIT
-                    .dstStageMask  = .VK_PIPELINE_STAGE_2_HOST_BIT
-                    .dstAccessMask = .VK_ACCESS_2_HOST_READ_BIT
-                }
-
-                var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref toHost}
-                .vkd.vkCmdPipelineBarrier2(buffer, ref dependency)
+                try check(.endCommands(buffer, index + 1 == commands.count), "vkEndCommandBuffer")
             }
 
-            try check(.vkd.vkEndCommandBuffer(buffer), "vkEndCommandBuffer")
             buffers.add(VkCommandBufferSubmitInfo{commandBuffer: buffer})
         }
 
@@ -974,15 +1151,16 @@ impl VulkanDevice
         scope
         {
             Sync.scopedLock(ref .submitLock)
-            if not .streamFailure.isEmpty()
+            if let failure = .streamFailure.value()
             {
-                fail Swag.SystemError{Errors.mkString(.streamFailure)}
+                fail Swag.SystemError{Errors.mkString(Errors.message(failure))}
             }
 
             // The transfer batch ends with a memory barrier on the graphics queue.
-            if queueIndex and .streamSubmitted
+            let streamSubmitted = Swag.atomicLoad(ref .streamSubmitted)
+            if queueIndex and streamSubmitted
             {
-                waitInfos.add(VkSemaphoreSubmitInfo{semaphore: .streamTimeline, value: .streamSubmitted,
+                waitInfos.add(VkSemaphoreSubmitInfo{semaphore: .streamTimeline, value: streamSubmitted,
                                                     stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
             }
 
@@ -999,7 +1177,7 @@ impl VulkanDevice
                 .pSignalSemaphoreInfos    = ref signals[0]
             }
 
-            let status = .vkd.vkQueueSubmit2(queue.queue, 1, ref info, cast(VkFence, 0))
+            let status = .submitWithValidationContext(queue.queue, ref info, lists)
             if status == .VK_ERROR_DEVICE_LOST
             {
                 .flightLog.record(queueIndex, submitted, lists, operation)
@@ -1008,20 +1186,12 @@ impl VulkanDevice
 
             try check(status, "vkQueueSubmit2")
             .flightLog.record(queueIndex, submitted, lists, operation)
-            queue.submitted = submitted
+            Swag.atomicStore(ref queue.submitted, submitted)
         }
 
         for buffer, index in commands
         {
             queue.busy.add(VulkanBusyCommands{buffer, submitted, index < lanes.count ? lanes[index] : 0})
-        }
-
-        // What this submission used is retired with it.
-        let retirement = .retirement()
-        for ref chunk in .chunks where chunk.active
-        {
-            chunk.active     = false
-            chunk.retirement = retirement
         }
 
         return submitted
@@ -1036,7 +1206,7 @@ impl VulkanDevice
     public mtd waitQueueFor(queueIndex: u32, value, timeoutNs: u64)->bool fail
     {
         let queue = ref .queues[queueIndex]
-        if value <= queue.completed
+        if value <= Swag.atomicLoad(ref queue.completed)
         {
             return true
         }
@@ -1048,15 +1218,32 @@ impl VulkanDevice
             .pValues        = ref value
         }
 
-        let status = .vkd.vkWaitSemaphores(.device, ref info, timeoutNs)
+        // Unbounded waits still check for loss observed by the owner of another queue.
+        let unbounded = timeoutNs == Swag.U64.Max
+        let interval  = unbounded ? DeviceLossPollNs : timeoutNs
+        var status = VkResult.VK_TIMEOUT
+        while not .flightLog.lost.isRaised()
+        {
+            status = .vkd.vkWaitSemaphores(.device, ref info, interval)
+            if status != .VK_TIMEOUT or not unbounded
+            {
+                break
+            }
+        }
+
+        .observeStatus(status, "vkWaitSemaphores", queueIndex, value)
+        if .flightLog.lost.isRaised() and status != .VK_ERROR_DEVICE_LOST
+        {
+            fail ResultError{"the Vulkan device was lost before the submission completed", result: .VK_ERROR_DEVICE_LOST}
+        }
+
+        try check(status, "vkWaitSemaphores")
         if status == .VK_TIMEOUT
         {
             return false
         }
 
-        .observeStatus(status, "vkWaitSemaphores", queueIndex, value)
-        try check(status, "vkWaitSemaphores")
-        Swag.atomicStore(ref queue.completed, Math.max(queue.completed, value))
+        discard .noteTimeline(queueIndex, value)
         return true
     }
 
@@ -1064,6 +1251,11 @@ impl VulkanDevice
     // completion and handles errors, so this call never reads or changes queue bookkeeping.
     mtd waitFrameSignal(value: u64)->VkResult
     {
+        if .flightLog.lost.isRaised()
+        {
+            return .VK_ERROR_DEVICE_LOST
+        }
+
         let timeline = ref .queues[0].timeline
         with var info: VkSemaphoreWaitInfo
         {
@@ -1072,7 +1264,8 @@ impl VulkanDevice
             .pValues        = ref value
         }
 
-        return .vkd.vkWaitSemaphores(.device, ref info, 50_000_000)
+        let status = .vkd.vkWaitSemaphores(.device, ref info, DeviceLossPollNs)
+        return .flightLog.lost.isRaised() ? .VK_ERROR_DEVICE_LOST : status
     }
 
     // Submits the work recorded outside lists and waits for every queue.
@@ -1086,7 +1279,7 @@ impl VulkanDevice
     // Copies `data` into `buffer` at `offset` through staging memory, in the upload commands.
     mtd stageBuffer(buffer: VkBuffer, offset: u64, data: [..] const u8) fail
     {
-        let staging = try .transient(data.count, 16)
+        let staging = try .transient(data.count, BufferUploadAlignment)
         Memory.copy(staging.mapped, data.buffer, data.count)
         let commands = try .uploadCommands()
         var region   = VkBufferCopy{srcOffset: staging.offset, dstOffset: offset, size: data.count}
@@ -1130,7 +1323,7 @@ impl VulkanDevice
         let range    = VkImageSubresourceRange{aspectMask: image.aspect, levelCount: image.levels, layerCount: image.faces}
         .vkd.vkCmdClearColorImage(commands, image.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, ref clear, 1, ref range)
         try .settleImage(ref image, .ShaderRead)
-        return .addTexture(image, desc)
+        return try .addTexture(ref image, desc)
     }
 
     // Records into the upload commands the barriers that move every subresource of `image` to

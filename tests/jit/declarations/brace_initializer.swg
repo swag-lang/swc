@@ -5,7 +5,7 @@
 // names a field lands in that field.
 
 struct Point { x, y: s32 }
-struct Box { origin: Point; width, height: s32 }
+struct Box { origin: Point, width, height: s32 }
 struct Depth { x, y, z: s32 = 9 }
 
 #[Swag.NoInline]

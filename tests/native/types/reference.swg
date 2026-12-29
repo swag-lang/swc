@@ -19,7 +19,7 @@ impl RefIndexBuffer
 
 #test
 {
-    func testRead(x: *Vec2)->s32 { return x.x + x.y; }
+    func testRead(x: *Vec2)->s32 { return x.x + x.y }
     var v: Vec2 = Vec2{x: 8, y: 13}
     var sum     = testRead(ref v)
     Swag.require(sum == 21)
@@ -40,7 +40,7 @@ impl RefIndexBuffer
 
 #test
 {
-    func getPtr(x: *s32)->*s32 { return x; }
+    func getPtr(x: *s32)->*s32 { return x }
     func writeThrough(p: *s32)
     {
         deref p = 42
@@ -77,7 +77,7 @@ func writeScalarRef(target: *s32, value: s32)
 
 #test
 {
-    func getPtr(x: *Vec2)->*Vec2 { return x; }
+    func getPtr(x: *Vec2)->*Vec2 { return x }
     func writeThrough(p: *Vec2)
     {
         p.x = -3
@@ -220,7 +220,7 @@ func inspectConstScalar(value: s32, expected: s32)
     Swag.assert(deref ptr == expected)
 }
 
-func sumConstAnon(value: { x: s32, y: s32 })->s32
+func sumConstAnon(value: struct { x: s32, y: s32 })->s32
 {
     return value.x + value.y
 }

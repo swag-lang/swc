@@ -80,7 +80,7 @@ private impl BlockWalker
     // Advances to the next block. Writers disagree on the padding between blocks.
     mtd next()->bool fail
     {
-        for 4
+        for _ in 4
         {
             if .section.count < 12 or isBlockSignature(Math.readBigEndian!{u32}(.section, 0))
             {
@@ -153,7 +153,7 @@ private func readBlend(key: string)->ImageLayerBlend
 }
 
 // Reads a rectangle as its top, left, bottom and right edges.
-private func readBounds(source: [..] const u8)->{ x, y, width, height: s32 } fail
+private func readBounds(source: [..] const u8)->struct { x, y, width, height: s32 } fail
 {
     let top    = cast #bit(s32, Math.readBigEndian!{u32}(source, 0))
     let left   = cast #bit(s32, Math.readBigEndian!{u32}(source, 4))
@@ -241,7 +241,7 @@ func readUnicode(bytes: [..] const u8)->String
 
 // Reads the name and effects at the end of a layer record, and stores its fill opacity in `state`. The Unicode name
 // replaces the short one.
-private func readLayerBlocks(state: *ImageLayerState, extra: [..] const u8, offset: u64, big: bool)->{ name: String, effects: Array!{LayerEffect} } fail
+private func readLayerBlocks(state: *ImageLayerState, extra: [..] const u8, offset: u64, big: bool)->struct { name: String, effects: Array!{LayerEffect} } fail
     where result from extra
 {
     var result: #returntype
@@ -388,7 +388,7 @@ impl Header
                 try options.checkImage(layer.info.width, layer.info.height, format)
             }
 
-            for channels
+            for _ in channels
             {
                 let id = cast #bit(s16, Math.readBigEndian!{u16}(buffer, offset))
                 layer.channels.add({id: id, count: .readSize(buffer, offset + 2)})

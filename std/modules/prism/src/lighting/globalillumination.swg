@@ -43,7 +43,7 @@ struct GlobalIllumination
     hits:             BufferHandle           // Hits of the hardware trace whose light waits for the lighting pass, after its dispatch.
     hitsEntry:        Descriptor
     pipelines:        [7] PipelineHandle     // By ProbeStage.
-    tracePipelines:   [4] PipelineHandle     // Each ProbeTraceVariant is built on its first use.
+    tracePipelines:   [5] PipelineHandle     // Each ProbeTraceVariant is built on its first use.
     lightPipelines:   [2] PipelineHandle     // Lighting of the deferred hits, for the general then the diffuse hardware trace.
     defersLight:      bool     // Whether the trace of the frame leaves the light of its hits to a pass of its own.
     traceVariant:     ProbeTraceVariant
@@ -64,6 +64,7 @@ struct GlobalIllumination
     geometryFrame:    u32            // Last batch, pending a sweep without another arrival.
     placementHash:    u64            // Rigid geometry, instance transforms and material coverage used by the fixed rays.
     placementFrame:   u32            // First frame that can supply a current placement for that geometry.
+    unboundedLightSamples: u32       // Lamp samples per non-fixed probe hit, zero for exhaustive lighting.
 }
 
 enum ProbeTraceVariant
@@ -72,6 +73,7 @@ enum ProbeTraceVariant
     Hardware
     DiffuseSoftware
     DiffuseHardware
+    MaterialFactors
 }
 
 // The compute passes of an update of the probes, in order.
@@ -122,7 +124,8 @@ impl IRenderPass for ProbePass
 
             // The second dispatch is that of the probes that trace their fixed rays only.
             var constants = Shading.ProbeTracePush{scene: probes.scene, volume: push.volume, rays: push.rays, data: push.data,
-                                                   cache: probes.cache.descriptor.index, hits: probes.defersLight ? probes.hitsEntry.index : 0}
+                                                   cache: probes.cache.descriptor.index, hits: probes.defersLight ? probes.hitsEntry.index : 0,
+                                                   unboundedSamples: probes.unboundedLightSamples}
             commands.setPushConstants(constants)
             commands.dispatchIndirect(probes.schedule, 0)
             constants.isFixed = 1
@@ -130,7 +133,8 @@ impl IRenderPass for ProbePass
             commands.dispatchIndirect(probes.schedule, ArgumentBytes)
 
         case .Light:
-            commands.setPushConstants(Shading.ProbeTracePush{scene: probes.scene, volume: push.volume, rays: push.rays, data: push.data, hits: probes.hitsEntry.index})
+            commands.setPushConstants(Shading.ProbeTracePush{scene: probes.scene, volume: push.volume, rays: push.rays, data: push.data,
+                                                           hits: probes.hitsEntry.index, unboundedSamples: probes.unboundedLightSamples})
             commands.dispatchIndirect(probes.hits, 0)
 
         case .Cache:
@@ -257,7 +261,7 @@ impl GlobalIllumination
         .irradianceStore  = {}
         .visibilityStore  = {}
         .pipelines        = [{}, {}, {}, {}, {}, {}, {}]
-        .tracePipelines   = [{}, {}, {}, {}]
+        .tracePipelines   = [{}, {}, {}, {}, {}]
         .lightPipelines   = [{}, {}]
         .defersLight      = false
         .traceVariant     = .Software
@@ -445,11 +449,12 @@ impl GlobalIllumination
 
     // Returns the shaders of the trace of the probes, or with `lights` those of the pass that lights the hits the hardware
     // trace deferred.
-    func traceShaders(rayQuery, diffuse: bool, lights = false)->ShaderSources
+    func traceShaders(rayQuery, diffuse: bool, lights = false, factors = false)->ShaderSources
     {
         const Rich     = Shading.TraceMode.Rigid | .Panes | .Shells | .Sheets
         const Plain    = Shading.TraceMode.Rigid | .Plain
         const Software = #run traceShader("traceProbes", Rich)
+        const Factors  = #run traceShader("traceProbes", Shading.TraceMode.Rigid | .CoverageFactors)
         const Hardware = #run traceShader("traceProbes", Rich | .TopOnly)
         const Lights   = #run traceShader("lightProbeHits", Rich | .TopOnly)
 
@@ -460,6 +465,11 @@ impl GlobalIllumination
         if lights
         {
             return {compute: diffuse ? DiffuseLights : Lights, name: "probelight.comp"}
+        }
+
+        if factors
+        {
+            return {compute: Factors, name: "probetrace.factors.comp"}
         }
 
         let swag = rayQuery ? (diffuse ? DiffuseHardware : Hardware) : (diffuse ? DiffuseSoftware : Software)
@@ -473,6 +483,14 @@ impl GlobalIllumination
     }
 
     private func diffuseTrace(scene: *const RayScene)->bool => not scene.advancedProbeSurfaces and not scene.hasLights()
+
+    // Without maps, transmission, baked light or a panorama, the software walk needs only
+    // coverage and surface factors. Omitting the unused sampling code limits cold driver work.
+    func factorTrace(scene: *const RayScene)->bool
+    {
+        return scene.complexProbeMaterials == 0 and scene.frame.counts.x == 0 and scene.frame.environment.x == 0 and
+               scene.frame.irradiance.x == 0 and scene.frame.irradiance.w == 0
+    }
 
     // Queues the trace selected by the uploaded scene alongside its other frame pipelines.
     internal func prepareTracePipeline(device: *VulkanDevice, scene: *const RayScene, rayQueries: bool)
@@ -502,6 +520,7 @@ impl GlobalIllumination
     // Places the cascades using the scene bounds and eye, then counts the frame.
     mtd beginFrame(settings: GlobalIlluminationSettings, eye: Vector3, bounds: Bounds = {})
     {
+        .unboundedLightSamples = settings.unboundedLightSamples
         .volume.follow(eye, bounds)
         .volume.frame += 1
 
@@ -580,12 +599,13 @@ impl GlobalIllumination
     }
 
     // Prepares the probe trace and stamps the last edit of its geometry or incident light.
-    mtd prepareTrace(device: IDevice, scene: *const RayScene, rayQueries: bool, directMesh: bool, activity: maybe *ViewActivityLog, deferHardware, awaitsTop: bool, interactive: maybe *VulkanDevice)->bool fail
+    mtd prepareTrace(device: IDevice, scene: *RayScene, rayQueries: bool, directMesh: bool, activity: maybe *ViewActivityLog, deferHardware, awaitsTop: bool, interactive: maybe *VulkanDevice)->bool fail
     {
         .traceRayQuery = rayQueries and scene.frame.hasTop()
         let diffuse  = diffuseTrace(scene)
+        let factors  = not diffuse and factorTrace(scene)
         let hardware = diffuse ? ProbeTraceVariant.DiffuseHardware : .Hardware
-        let software = diffuse ? ProbeTraceVariant.DiffuseSoftware : .Software
+        let software = diffuse ? ProbeTraceVariant.DiffuseSoftware : (factors ? .MaterialFactors : .Software)
         if interactive and rayQueries and (.traceRayQuery or awaitsTop)
         {
             let queries = ref .tracePipelines[cast(u32, hardware)]
@@ -600,7 +620,7 @@ impl GlobalIllumination
             if awaitsTop or not queries.isValid()
             {
                 .traceRayQuery = false
-                if not diffuse and not .tracePipelines[cast(u32, software)].isValid()
+                if not diffuse and not factors and not .tracePipelines[cast(u32, software)].isValid()
                 {
                     return false
                 }
@@ -620,7 +640,7 @@ impl GlobalIllumination
         let pipeline = ref .tracePipelines[cast(u32, .traceVariant)]
         if interactive and not pipeline.isValid()
         {
-            deref pipeline = interactive.adoptCompute({shaders: traceShaders(.traceRayQuery, diffuse)})
+            deref pipeline = interactive.adoptCompute({shaders: traceShaders(.traceRayQuery, diffuse, factors: .traceVariant == .MaterialFactors)})
             if not pipeline.isValid()
             {
                 return false
@@ -632,7 +652,7 @@ impl GlobalIllumination
             let started  = beginViewPipeline(activity, .traceRayQuery ? "Probe trace (hardware)" : "Probe trace (software)")
             var compiled = false
             defer endViewPipeline(activity, started, compiled)
-            deref pipeline = try device.createComputePipeline({shaders: traceShaders(.traceRayQuery, diffuse), pushConstantBytes: cast(u32, #sizeof(Shading.ProbeTracePush))})
+            deref pipeline = try device.createComputePipeline({shaders: traceShaders(.traceRayQuery, diffuse, factors: .traceVariant == .MaterialFactors), pushConstantBytes: cast(u32, #sizeof(Shading.ProbeTracePush))})
             compiled       = true
         }
 
@@ -673,12 +693,8 @@ impl GlobalIllumination
         let cube          = scene.environmentShown ? scene.environmentShown.contentKey : 0_u64
         let sky: [2] u64  = [cube, cast(u64, cast #bit (u32, scene.frame.environment.x))]
         let environment   = Swag.makeSlice(cast([*] const u8, ref sky), #sizeof(sky))
+        let placement     = scene.probePlacementHash()
         let geometry      = Swag.makeSlice(cast([*] const u8, ref scene.revision), #sizeof(u64))
-        let instances     = scene.instances.toSlice()
-        let materials     = scene.materials.toSlice()
-        let instanceBytes = Swag.makeSlice(cast([*] const u8, instances.buffer), instances.count * #sizeof(TracedInstance))
-        let materialBytes = Swag.makeSlice(cast([*] const u8, materials.buffer), materials.count * #sizeof(TracedMaterial))
-        let placement     = Hash.xxHash64(instanceBytes, Hash.xxHash64(materialBytes, Hash.xxHash64(geometry)))
         if not .lightingKnown or placement != .placementHash
         {
             .placementHash  = placement

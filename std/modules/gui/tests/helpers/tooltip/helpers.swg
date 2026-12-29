@@ -63,7 +63,7 @@ func showMarkupTip(owner: *Wnd, markup: string)->*Label
 func longAnnotation()->String
 {
     var result: #returntype
-    for 40
+    for _ in 40
     {
         result += "every sentence adds another line to this annotation. "
     }

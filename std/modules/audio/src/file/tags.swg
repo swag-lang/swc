@@ -562,7 +562,7 @@ internal impl SoundTags
 
         let kind = Math.readBigEndian!{u32}(block, 0)
         var at   = 4_u64
-        for 2
+        for _ in 2
         {
             if at + 4 > block.count
             {
@@ -660,7 +660,7 @@ internal impl SoundTags
         let count = Math.readLittleEndian!{u32}(block, offset)
         offset += 4
 
-        for count
+        for _ in count
         {
             if offset + 4 > block.count
             {
@@ -730,7 +730,7 @@ internal impl SoundTags
             }
             else if withPicture and Utf8.compare(key, "METADATA_BLOCK_PICTURE", .Latin1NoCase) == 0
             {
-                let picture = catch Base64.decode(value, TagSizeLimit) { continue; }
+                let picture = catch Base64.decode(value, TagSizeLimit) { continue }
                 discard .decodeFlacPicture(picture.toSlice())
             }
         }

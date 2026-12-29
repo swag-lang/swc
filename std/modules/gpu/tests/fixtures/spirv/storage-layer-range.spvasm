@@ -1,0 +1,60 @@
+; Access local layers zero and one of a storage view of an R32ui 2D array.
+; Local layer zero gains five. Local layer one receives the original value
+; from layer zero, plus the old atomic value and the encoded view extent.
+               OpCapability Shader
+               OpCapability ImageQuery
+               OpCapability RuntimeDescriptorArray
+               OpExtension "SPV_EXT_descriptor_indexing"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %table %push
+               OpExecutionMode %main LocalSize 1 1 1
+               OpDecorate %table DescriptorSet 0
+               OpDecorate %table Binding 3
+               OpDecorate %params Block
+               OpMemberDecorate %params 0 Offset 0
+       %void = OpTypeVoid
+       %func = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+         %u3 = OpTypeVector %uint 3
+         %u4 = OpTypeVector %uint 4
+       %zero = OpConstant %uint 0
+        %one = OpConstant %uint 1
+       %five = OpConstant %uint 5
+        %ten = OpConstant %uint 10
+    %hundred = OpConstant %uint 100
+     %origin = OpConstantComposite %u3 %zero %zero %zero
+     %second = OpConstantComposite %u3 %zero %zero %one
+  %imageType = OpTypeImage %uint 2D 0 1 0 2 R32ui
+ %imageArray = OpTypeRuntimeArray %imageType
+  %ptrImages = OpTypePointer UniformConstant %imageArray
+   %ptrImage = OpTypePointer UniformConstant %imageType
+   %ptrTexel = OpTypePointer Image %uint
+      %table = OpVariable %ptrImages UniformConstant
+     %params = OpTypeStruct %uint
+  %ptrParams = OpTypePointer PushConstant %params
+   %ptrIndex = OpTypePointer PushConstant %uint
+       %push = OpVariable %ptrParams PushConstant
+       %main = OpFunction %void None %func
+      %entry = OpLabel
+       %pIdx = OpAccessChain %ptrIndex %push %zero
+      %index = OpLoad %uint %pIdx
+       %slot = OpAccessChain %ptrImage %table %index
+      %image = OpLoad %imageType %slot
+       %size = OpImageQuerySize %u3 %image
+          %w = OpCompositeExtract %uint %size 0
+          %h = OpCompositeExtract %uint %size 1
+          %l = OpCompositeExtract %uint %size 2
+      %value = OpImageRead %u4 %image %origin
+       %read = OpCompositeExtract %uint %value 0
+         %at = OpImageTexelPointer %ptrTexel %slot %origin %zero
+        %old = OpAtomicIAdd %uint %at %one %zero %five
+        %sum = OpIAdd %uint %old %read
+       %rows = OpIMul %uint %h %ten
+     %layers = OpIMul %uint %l %hundred
+       %area = OpIAdd %uint %w %rows
+     %extent = OpIAdd %uint %area %layers
+    %encoded = OpIAdd %uint %sum %extent
+      %texel = OpCompositeConstruct %u4 %encoded %zero %zero %one
+               OpImageWrite %image %second %texel
+               OpReturn
+               OpFunctionEnd

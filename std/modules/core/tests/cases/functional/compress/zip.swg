@@ -83,7 +83,7 @@ func build(members: [..] const Member)->Array!{u8}
         put32(ref directory, packed.count)
         put32(ref directory, member.content.count)
         put16(ref directory, member.name.count)
-        for 4
+        for _ in 4
         {
             put16(ref directory, 0)
         }
@@ -355,7 +355,7 @@ func build64(name, content: string)->Array!{u8}
     put32(ref result, 0xFFFF_FFFF)
     put16(ref result, name.count)
     put16(ref result, 28)
-    for 3
+    for _ in 3
     {
         put16(ref result, 0)
     }

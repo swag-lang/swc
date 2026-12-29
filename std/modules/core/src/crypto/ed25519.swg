@@ -154,7 +154,7 @@ private func ed25519Double!{UpdateT: bool}(point: Ed25519Point)->Ed25519Point
 private func ed25519DoubleRepeated(point: Ed25519Point, count: u32)->Ed25519Point
 {
     var result = point
-    for count - 1
+    for _ in count - 1
     {
         result = ed25519Double!{false}(result)
     }
@@ -531,7 +531,7 @@ private func ed25519Reduce(digest: [..] const u8)->[32] u8
     ed25519MultiplyWords(scratch.reciprocalProduct[5 until 10], Ed25519Order[until 4], scratch.product)
     discard ed25519SubtractWords(scratch.input[until 5], scratch.product, ref scratch.remainder)
 
-    for 2
+    for _ in 2
     {
         let borrow = ed25519SubtractWords(scratch.remainder, Ed25519Order, ref scratch.difference)
         let keep   = 0_u64 - borrow
@@ -624,7 +624,7 @@ private func ed25519IsPrimeSubgroup(point: Ed25519Point, multiples: [..] const E
     var result = point
     for window in 1 until 2 * Ed25519KeySize
     {
-        for 3
+        for _ in 3
         {
             result = ed25519Double!{false}(result)
         }

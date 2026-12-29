@@ -14,54 +14,54 @@ passes
     P1: 2 draws, 110 triangles
     barriers 1
       shadow atlas ShaderRead->DepthWrite
-  pass 1 "shadow" Graphics, queue Graphics, split 0
+  pass 1 "shadow" Graphics, queue Graphics, split 5
     uses shadow atlas:DepthTarget
     depth pass into shadow atlas, level 0, region 1024,0 128x128, clear 1.0000
+    draws 2 (indexed 2), instances 5, triangles 50
+    push constants 2, bytes 96, sizes 48
+    P1: 2 draws, 50 triangles
     barriers 1
       shadow atlas DepthWrite->DepthWrite
-  pass 2 "shadow" Graphics, queue Graphics, split 6
+  pass 2 "shadow" Graphics, queue Graphics, split 0
     uses shadow atlas:DepthTarget
     depth pass into shadow atlas, level 0, region 1152,0 128x128, clear 1.0000
+    barriers 1
+      shadow atlas DepthWrite->DepthWrite
+  pass 3 "shadow" Graphics, queue Graphics, split 6
+    uses shadow atlas:DepthTarget
+    depth pass into shadow atlas, level 0, region 1024,128 128x128, clear 1.0000
     draws 2 (indexed 2), instances 6, triangles 62
     push constants 2, bytes 96, sizes 48
     P1: 2 draws, 62 triangles
     barriers 1
       shadow atlas DepthWrite->DepthWrite
-  pass 3 "shadow" Graphics, queue Graphics, split 0
-    uses shadow atlas:DepthTarget
-    depth pass into shadow atlas, level 0, region 1024,128 128x128, clear 1.0000
-    barriers 1
-      shadow atlas DepthWrite->DepthWrite
-  pass 4 "shadow" Graphics, queue Graphics, split 10
+  pass 4 "shadow" Graphics, queue Graphics, split 0
     uses shadow atlas:DepthTarget
     depth pass into shadow atlas, level 0, region 1152,128 128x128, clear 1.0000
+    barriers 1
+      shadow atlas DepthWrite->DepthWrite
+  pass 5 "shadow" Graphics, queue Graphics, split 10
+    uses shadow atlas:DepthTarget
+    depth pass into shadow atlas, level 0, region 1280,0 128x128, clear 1.0000
     draws 2 (indexed 2), instances 10, triangles 110
     push constants 2, bytes 96, sizes 48
     P1: 2 draws, 110 triangles
     barriers 1
       shadow atlas DepthWrite->DepthWrite
-  pass 5 "shadow" Graphics, queue Graphics, split 1
+  pass 6 "shadow" Graphics, queue Graphics, split 1
     uses shadow atlas:DepthTarget
-    depth pass into shadow atlas, level 0, region 1280,0 128x128, clear 1.0000
+    depth pass into shadow atlas, level 0, region 1408,0 128x128, clear 1.0000
     draws 1 (indexed 1), instances 1, triangles 2
     push constants 1, bytes 48, sizes 48
     P1: 1 draws, 2 triangles
     barriers 1
       shadow atlas DepthWrite->DepthWrite
-  pass 6 "shadow" Graphics, queue Graphics, split 4
+  pass 7 "shadow" Graphics, queue Graphics, split 4
     uses shadow atlas:DepthTarget
-    depth pass into shadow atlas, level 0, region 1408,0 128x128, clear 1.0000
+    depth pass into shadow atlas, level 0, region 1280,128 128x128, clear 1.0000
     draws 2 (indexed 2), instances 4, triangles 38
     push constants 2, bytes 96, sizes 48
     P1: 2 draws, 38 triangles
-    barriers 1
-      shadow atlas DepthWrite->DepthWrite
-  pass 7 "shadow" Graphics, queue Graphics, split 5
-    uses shadow atlas:DepthTarget
-    depth pass into shadow atlas, level 0, region 1280,128 128x128, clear 1.0000
-    draws 2 (indexed 2), instances 5, triangles 50
-    push constants 2, bytes 96, sizes 48
-    P1: 2 draws, 50 triangles
     barriers 1
       shadow atlas DepthWrite->DepthWrite
   pass 8 "depth prepass" Graphics, queue Graphics, split 10

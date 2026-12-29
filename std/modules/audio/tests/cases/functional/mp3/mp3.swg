@@ -474,7 +474,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
         for width in [0_u32, 9, 24, 7, 1]
         {
             var expected = 0_u32
-            for width
+            for _ in width
             {
                 expected <<= 1
                 if position < payload.count * 8
@@ -513,7 +513,7 @@ private func mp3ChunkTestSound(name: string)->SoundFile
     return expect SoundFile.openPacketStream(path.toString(), .Mp3, source.sampleRateHz(), source.numChannels(), frames, packets.toSlice(), source.decoderConfig.toSlice(), {leadingTrimFrames: 123, trailingTrimFrames: 76})
 }
 
-private func mp3SerialRange(sound: *const SoundFile, firstFrame, frameCount: u64)->{pcm: Array!{s16}, chunks: Array!{u64}}
+private func mp3SerialRange(sound: *const SoundFile, firstFrame, frameCount: u64)->struct {pcm: Array!{s16}, chunks: Array!{u64}}
 {
     let bytes    = expect File.readAllBytes(sound.sourcePath())
     var codec:   Mp3.Codec

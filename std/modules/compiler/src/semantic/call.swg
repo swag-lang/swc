@@ -432,6 +432,11 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     }
 
     noteCall(body, site.calleeNode, info.symbol)
+    if (info.returnType == Native.U32 or info.returnType == Native.F32) and program.quiet == 0 and body.function != NoValue
+    {
+        noteParallelHelper(body, site, index)
+    }
+
     markDanger(body, index, site.node)
     if info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
     {

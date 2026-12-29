@@ -37,7 +37,7 @@ func describeType(program: *Program, type: TypeId)->string
 
 // Returns what an expression that is not a value names, and what this is, for a message. Both are empty when it
 // names nothing.
-func describeName(body: *Body, value: Operand)->{name: String, family: String}
+func describeName(body: *Body, value: Operand)->struct {name: String, family: String}
 {
     let program = body.program
     switch value.kind
@@ -91,7 +91,7 @@ func rejectNotType(body: *Body, value: Operand, node: NodeId)->Operand
 private func makerOf(tree: *const SyntaxTree, node: NodeId)->NodeId
 {
     var inner = insideParens(tree, node)
-    while true
+    for
     {
         switch tree.kindOf(inner)
         {

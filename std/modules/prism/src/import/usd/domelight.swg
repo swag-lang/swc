@@ -158,7 +158,7 @@ impl SceneReader
     private mtd readPanorama(path: string)->Pixel.Image
     {
         let options = ref .builder.options
-        let bytes   = catch .builder.source.read(path) { return {}; }
+        let bytes   = catch .builder.source.read(path) { return {} }
         if bytes.count > options.maxInputBytes
         {
             return {}
@@ -169,7 +169,7 @@ impl SceneReader
         let limits = Pixel.DecodeOptions{maxInputBytes: options.maxInputBytes,
                                          maxPixels: options.maxImagePixels,
                                          maxDecodedBytes: options.maxImageBytes}
-        let decoded = catch Pixel.Image.decode(name, bytes.toSlice(), limits) { return {}; }
+        let decoded = catch Pixel.Image.decode(name, bytes.toSlice(), limits) { return {} }
         if cast(u64, decoded.width) * cast(u64, decoded.height) > options.maxImageBytes / TexelBytes
         {
             return {}

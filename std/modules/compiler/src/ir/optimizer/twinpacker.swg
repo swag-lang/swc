@@ -605,7 +605,7 @@ private impl TwinPacker
     // Leaves apart the twins that cannot do their work at the same time.
     mtd breakCycles(function: *IrFunction)->bool
     {
-        for MaxTries
+        for _ in MaxTries
         {
             if .placeAll(function, isWriting: false)
             {

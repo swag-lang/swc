@@ -13,19 +13,21 @@ struct CapturedBox
 func incrementThroughReturn()->u32
 {
     var box: CapturedBox
-    return callCapture(func|ref box|()->u32 { box.value += 1; return box.value })
+    return callCapture(func|ref box|()->u32 { box.value += 1
+        return box.value })
 }
 
 func incrementThroughLocal()->u32
 {
     var box: CapturedBox
-    let result = callCapture(func|ref box|()->u32 { box.value += 1; return box.value })
+    let result = callCapture(func|ref box|()->u32 { box.value += 1
+        return box.value })
     return result
 }
 
 #test
 {
-    for 4
+    for _ in 4
     {
         Swag.require(incrementThroughReturn() == 1)
         Swag.require(incrementThroughLocal() == 1)

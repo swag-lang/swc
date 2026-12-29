@@ -136,7 +136,10 @@ private func writeLanguageOverride(fileName: string, language: SourceLanguage, s
         return
     }
 
-    catch Directory.create(languageOverrideDirectory(), recurse: true) { return; }
+    catch Directory.create(languageOverrideDirectory(), recurse: true)
+    {
+        return
+    }
     // The choice is a convenience: a failure to keep it is not reported.
     catch File.writeAllTextAtomic(path.toString(),
                                   Format.toString("%\n%\n%\n", LanguageOverrideHeader, identity, languageOverrideName(language, swag)))
@@ -1065,7 +1068,7 @@ impl Panel
     {
         let text = .residentText.toString()
         var scan = 0_u64
-        for line
+        for _ in line
         {
             let feed = Utf8.indexOf(text, '\n'_rune, scan)
             if feed == Swag.U64.Max
@@ -1087,7 +1090,7 @@ impl Panel
     }
 
     // Returns the position being read: the caret while it is on screen, or else the top of the view.
-    mtd readingPlace()->{line, character: u64}
+    mtd readingPlace()->struct {line, character: u64}
     {
         let caret = .editor.cursorLogicalLineIndex()
         let top   = .editor.topLogicalLineNumber()

@@ -386,7 +386,7 @@ impl Tile
                     place += isLow ? 7 : 14
                 }
 
-                for 4
+                for _ in 4
                 {
                     let more = reader.read(highTable + place * 4, 4)
                     value += more

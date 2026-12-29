@@ -399,7 +399,7 @@ private func unpackSonyTiles(bytes: [..] const u8, layout: *const SonySensorLayo
     // Each tile resets JPEG prediction and writes a disjoint region of the output mosaic.
     var runs = tiles.runs(workers)
     var tasks: Swag.TaskGroup
-    for runs.count()
+    for _ in runs.count()
     {
         let run = runs.take()
         tasks.spawn(func|const bytes, layout, run|() fail
@@ -529,7 +529,7 @@ internal func unpackReducedSonySensor(bytes: [..] const u8, sensor: *const SonyS
             let source = first[cast(u64, sourceY + dy) * pitch to]
             try unpackSonyRow(source, samples, pitch, ref curve)
             var sourceX = firstX
-            for width - 1
+            for _ in width - 1
             {
                 output[0] = samples[sourceX]
                 output[1] = samples[sourceX + 1]

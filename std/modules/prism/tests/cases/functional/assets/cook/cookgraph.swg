@@ -34,6 +34,7 @@ struct TestAssets
     mutex:   Mutex
     cooks:   HashTable!{String, u32}
     absent:  bool     // Whether the material cooker is unavailable, as a compiler a shipped program lacks.
+    replacement: string = ""    // Test replacement before the cooker reads the source.
 }
 
 impl TestAssets
@@ -109,6 +110,11 @@ impl Cook.ICooker for TestCooker
 
     mtd impl cook(context: *Cook.CookContext) fail
     {
+        if let assets = .assets where assets.replacement.count
+        {
+            writeCookText(context.recipe().inputs[0].path.toString(), assets.replacement)
+        }
+
         let content        = try context.read(0)
         var result: String = cast(string, content.toSlice())
         switch .kind
@@ -162,7 +168,7 @@ func testHierarchy(assets: *TestAssets, directory: *const CookDirectory)
 }
 
 // Cooks `name` in a new graph and returns the graph's counters.
-func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: Cook.GraphOptions = {})->{stats: Cook.GraphStats, result: Cook.AssetResult}
+func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: Cook.GraphOptions = {})->struct {stats: Cook.GraphStats, result: Cook.AssetResult}
 {
     var graph = Cook.Graph.create(cache, assets, options)
     graph.add(name)
@@ -328,4 +334,35 @@ func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: C
     let failed = graph.result("texture")
     Swag.require(failed.state == .Failed and failed.path.isEmpty() and not failed.error.isEmpty())
     Swag.require(cache.stats().localCacheFull != 0)
+}
+
+// A file replaced after the graph keys the recipe cannot publish under the old bytes' key.
+#test
+{
+    let directory = CookDirectory.create("cookgraphchangedinput")
+    let cachePath = directory.file("cache")
+    let tiers: [1] Cook.Tier = [{path: cachePath}]
+    var cache: Cook.Cache
+    cache.open({tiers: tiers, racyWindow: 0})
+    let input = directory.file("source.txt")
+    writeCookText(input, "original")
+    var assets: TestAssets
+    assets.setup()
+    assets.add("texture", .Texture, input)
+    let texture: Cook.ICooker = ref assets.cookers[0]
+    let cooker = texture.identity()
+    var recipe = Cook.Recipe.create(cooker)
+    recipe.addInput(input)
+    let original = expect cache.keyOf(recipe)
+
+    assets.replacement = "replacement"
+    let changed = cookAsset(ref cache, ref assets, "texture", {concurrent: false})
+    Swag.require(changed.result.state == .Failed, "the graph accepted a replaced source under the previous key")
+    Swag.require(not cache.lookup(cooker, original).isHit())
+    Swag.require(Utf8.contains(changed.result.error, "the cook source changed after it was keyed"))
+
+    assets.replacement = ""
+    let recovered = cookAsset(ref cache, ref assets, "texture", {concurrent: false})
+    Swag.require(recovered.result.state == .Done and recovered.result.cooked and recovered.result.key != original)
+    Swag.require(recovered.result.key == expect cache.keyOf(recipe))
 }

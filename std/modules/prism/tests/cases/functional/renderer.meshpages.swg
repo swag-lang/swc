@@ -11,9 +11,14 @@ func cameraDrawsPage(renderer: *Renderer)->bool => renderer.meshStreamingStats()
 func clusterDemandMet(renderer: *Renderer)->bool
 {
     let streaming = unwrap renderer.meshStreaming
-    for load in streaming.clusterDemand where load.load and not streaming.meshes[load.mesh].clusters.clusters[load.cluster].resident
+    let plan = ref renderer.meshClusterPlan
+    for key in plan.order.toSlice()[0 until plan.kept]
     {
-        return false
+        let load = plan.entries[key & 0xFFFF_FFFF].load
+        if not streaming.meshes[load.mesh].clusters.clusters[load.cluster].resident
+        {
+            return false
+        }
     }
 
     return cameraDrawsPage(renderer)
@@ -24,7 +29,7 @@ func clusterDemandMet(renderer: *Renderer)->bool
 // the demand of the previous frame is met.
 func settleClusters(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)
 {
-    for 100
+    for _ in 100
     {
         drawMeshesUntil(renderer, world, camera, target, ref clusterDemandMet)
         let before = renderer.meshStreamingStats()
@@ -732,7 +737,7 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
     var before, after, holding: Array!{f32}
     var held   = 0_u64
     dag.cut(ref before, clusterViewOf(camera, 64, 1))
-    for 8
+    for _ in 8
     {
         camera.target.x += 0.02
         let next = clusterViewOf(camera, 64, 1)
@@ -917,8 +922,8 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
             expected[number] = cluster.resident
         }
 
-        // A budget short of what the view needs evicts its least needed clusters, never the
-        // children of the root, and the cut still draws.
+        // Shrinking below the old pool chunk keeps classic geometry drawable while the
+        // selected pages move to a smaller allocation.
         let settled = renderer.meshStreamingStats()
         var largest = 0_u64
         for cluster in dag.clusters where cluster.resident and cluster.group != dag.root()
@@ -927,12 +932,14 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
         }
 
         let budget = close.memoryBudget
-        renderer.setMeshMemoryBudget(settled.residentBytes - largest)
+        let payload = settled.residentBytes - largest
+        renderer.setMeshMemoryBudget(payload + cast(u64, ClusterPagePool.SpareWords) * 4)
         expect renderer.render(ref world, near, target, {0, 0, 0, 1})
+        Swag.require(renderer.meshStreamingStats().drawnTriangles > 0)
+        drawMeshesUntil(ref renderer, ref world, near, target, ref cameraDrawsPage)
         let tight = renderer.meshStreamingStats()
-        Swag.require(tight.residentBytes <= settled.residentBytes - largest)
+        Swag.require(tight.residentBytes <= payload and renderer.meshCommittedBytes() <= renderer.meshMemoryBudget)
         Swag.require(tight.residentRegions < settled.residentRegions and tight.releasedRegions > settled.releasedRegions)
-        Swag.require(cameraDrawsPage(ref renderer), "the cut did not draw under a tight budget")
         for cluster in dag.clusters where cluster.group == dag.root()
         {
             Swag.require(cluster.resident, "a tight budget evicted a child of the root")
@@ -963,7 +970,7 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
             let meshes  = unwrap renderer.meshStreaming
             let cluster = ref meshes.meshes[0].clusters.clusters[number]
             Swag.require(not cluster.resident)
-            for 100 where not cluster.request.isValid()
+            for _ in 100 where not cluster.request.isValid()
             {
                 expect renderer.render(world, camera, target, {0, 0, 0, 1})
             }
@@ -1003,7 +1010,7 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
         renderer.setMeshPriority(0, 0)
         for camera in [near, far, near]
         {
-            for 6
+            for _ in 6
             {
                 expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
             }
@@ -1014,7 +1021,7 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
         Swag.require(paused.residentRegions == running.residentRegions and paused.loader.bytesRead == running.loader.bytesRead)
         var elsewhere = near
         elsewhere.target.x = 0.8
-        for 6
+        for _ in 6
         {
             expect renderer.render(ref world, elsewhere, target, {0, 0, 0, 1})
         }
@@ -1300,15 +1307,35 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
 #test
 {
     var planner: ClusterPlanner
-    planner.entries.add({{}, 8, true})
-    planner.entries.add({{}, 8, false})
-    planner.entries.add({{}, 8, true})
-    planner.order.add(2)
-    planner.order.add(1)
-    planner.order.add(0)
+    planner.entries.add({bytes: 8, resident: true, needsDrop: true})
+    planner.entries.add({bytes: 8})
+    planner.entries.add({bytes: 8, resident: true, needsDrop: true})
     planner.select(16)
     Swag.require(planner.kept == 1 and planner.order[0] == 1)
-    Swag.require(planner.drop == 2 and planner.order[planner.drop] == 2)
+    Swag.require(planner.drop == 1 and planner.order.toSlice() == [1, 2])
+}
+
+// A fitting root can start before thousands of rejected cold pages. Those pages hold no
+// reads, uploads or resident memory for the device thread to retire.
+#test
+{
+    const ColdPages = 32_000
+    var planner: ClusterPlanner
+    planner.entries.reserve(ColdPages + 1)
+    for index in ColdPages + 1
+    {
+        planner.entries.add({load: {cluster: cast(u32, index)}, bytes: 8})
+    }
+
+    planner.select(8)
+    Swag.require(planner.kept == 1 and planner.order[0] == 0)
+    Swag.require(planner.drop == planner.order.count, "cold pages delayed the fitting root")
+
+    // Rejected work with a live read or upload must still pass through device retirement.
+    planner.entries[1].needsDrop = true
+    planner.entries[ColdPages].needsDrop = true
+    planner.select(8)
+    Swag.require(planner.drop == 1 and planner.order.toSlice() == [0, 1, ColdPages])
 }
 
 // The cone of a cluster encloses the triangles its page decodes to: snapped to the grid, a thin triangle can face the other way.
@@ -1350,15 +1377,278 @@ private impl Renderer
     for ref cluster, number in dag.clusters
     {
         cluster.slot     = NoLevel
-        cluster.planned  = true
         cluster.resident = number == 70
-        streaming.previousDemand.add({mesh: 0, cluster: cast(u32, number)})
+        if cluster.resident
+        {
+            streaming.trackCluster({mesh: 0, cluster: cast(u32, number)}, cluster)
+        }
     }
 
     renderer.keepPreviousClustersForTest(streaming)
     Swag.require(streaming.clusterDemand.count == 1 and streaming.clusterDemand[0].cluster == 70)
     for cluster, number in dag.clusters
     {
-        Swag.require(cluster.wanted == (number == 70) and cluster.planned == (number == 70))
+        Swag.require(cluster.isWanted(streaming.plans) == (number == 70) and (cluster.liveIndex != 0) == (number == 70))
+    }
+}
+
+// Cold demand has no page to retire. Keep live reads, transfers and resident pages
+// across both a normal admission and a batch that does not reach admission.
+#test
+{
+    const ColdPages = 32_000_u32
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    let streaming = MeshStreaming.create(null, false)
+    defer Memory.delete(streaming)
+    streaming.retention = 8
+    streaming.meshes.resize(1)
+    let mesh = ref streaming.meshes[0]
+    mesh.clusters.clusters.resize(ColdPages + 3)
+    let pages = mesh.clusters.clusters.toSlice()
+    pages[ColdPages].resident = true
+    pages[ColdPages + 1].request = streaming.loader.request({decode: func(_: *Streaming.DecodeContext) {}})
+    pages[ColdPages + 2].uploadSequence = 1
+    for page in ColdPages until ColdPages + 3
+    {
+        streaming.trackCluster({0, page}, ref pages[page])
+    }
+
+    for page in ColdPages + 3
+    {
+        streaming.addClusterDemand([MeshClusterDemand{0, page, 1}])
+    }
+
+    streaming.resetClusterDemand()
+    Swag.require(streaming.liveClusters.count == 3)
+    Swag.require(not pages[0].isWanted(streaming.plans) and pages[0].liveIndex == 0)
+    streaming.wantCluster(0, 0, 0.5)
+    Swag.require(streaming.clusterDemand.count == 1 and pages[0].priority == 0.5)
+
+    streaming.resetClusterDemand()
+    renderer.keepPreviousClusters(streaming)
+    Swag.require(streaming.clusterDemand.count == 3)
+    for load in streaming.clusterDemand
+    {
+        Swag.require(load.cluster >= ColdPages and pages[load.cluster].isWanted(streaming.plans))
+    }
+}
+
+// The retirement cursor continues through old work even when fresh frames keep arriving.
+#test
+{
+    const Pages = 640_u32
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    let streaming = MeshStreaming.create(null, false)
+    defer Memory.delete(streaming)
+    var planner: MeshPlanner
+    streaming.planner = ref planner
+    defer streaming.planner = null
+    streaming.meshes.resize(1)
+    streaming.untimed   = true
+    streaming.retention = 1
+    let mesh = ref streaming.meshes[0]
+    mesh.clusters.clusters.resize(Pages)
+    let pages = mesh.clusters.clusters.toSlice()
+    for ref page, index in pages
+    {
+        page.request = streaming.loader.request({decode: func(_: *Streaming.DecodeContext) {}})
+        streaming.trackCluster({0, cast(u32, index)}, page)
+        streaming.wantCluster(0, cast(u32, index), 1)
+    }
+
+    streaming.resetClusterDemand()
+    for index in Pages
+    {
+        streaming.wantCluster(0, index, 1)
+    }
+
+    renderer.keepPreviousClusters(streaming)
+    Swag.require(not streaming.retirementPending and streaming.retiringCount == 0)
+
+    streaming.resetClusterDemand()
+    renderer.keepPreviousClusters(streaming)
+    Swag.require(streaming.retirementPending and streaming.retiringCount == Pages - 32)
+    Swag.require(not pages[Pages - 32].holdsResources() and pages[Pages - 33].holdsResources())
+
+    // An independent plan can drop one of the pages that the cursor has yet to visit.
+    renderer.dropMeshCluster(streaming, 0, 100)
+    Swag.require(streaming.retiringCount == Pages - 33 and not pages[100].holdsResources())
+
+    for _ in 24
+    {
+        streaming.resetClusterDemand()
+        streaming.wantCluster(0, 0, 1)
+        renderer.keepPreviousClusters(streaming)
+    }
+
+    Swag.require(not streaming.retirementPending)
+    for page, index in pages
+    {
+        Swag.require(page.holdsResources() == (index == 0) and (page.liveIndex != 0) == (index == 0))
+    }
+
+    Swag.require(streaming.clusterDemand.count == 1 and streaming.clusterDemand[0].cluster == 0)
+}
+
+// A queued cluster follows new demand while a classic cut keeps its own priority on the same read.
+#test
+{
+    var source: FakeSource
+    source.add("blocker", "b")
+    source.add("other", "o")
+    var writer = Streaming.Pack.Writer.create(7, 42)
+    writer.addRaw(7, "first", [cast([..] const u8, "a")], [], 1)
+    writer.addRaw(7, "second", [cast([..] const u8, "z")], [], 1)
+    let bytes = writer.finish()
+    source.add("clusters.pack", cast(string, bytes.toSlice()))
+    let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    let streaming = MeshStreaming.create(null, false)
+    defer
+    {
+        streaming.loader.abandon()
+        source.flush()
+        Memory.delete(streaming)
+    }
+
+    streaming.loader = Streaming.Loader.create({manual: true, maxReadsInFlight: 1})
+    streaming.meshes.resize(1)
+    let mesh = ref streaming.meshes[0]
+    mesh.stage = .Levels
+    let pack = Memory.new!{Streaming.Pack.Source}()
+    pack.open(index, "clusters.pack", ref source, localCook: true)
+    mesh.pack = pack
+    mesh.clusters.clusters.add({resource: index.find("first"), bytes: 1, priority: 32})
+    mesh.clusters.clusters.add({resource: index.find("second"), bytes: 1, priority: 1})
+    let first  = ref mesh.clusters.clusters[0]
+    let second = ref mesh.clusters.clusters[1]
+    let loader = ref streaming.loader
+    let blocker = loader.request({source: ref source, resource: "blocker", size: 1})
+    var delivered: Array!{Streaming.Request}
+    loader.pump(ref delivered)
+    Swag.require(loader.state(blocker) == .Reading and source.heldCount() == 1)
+
+    var spent = 0_u64
+    renderer.pumpMeshCluster(streaming, mesh, {0, 0}, ref spent)
+    renderer.pumpMeshCluster(streaming, mesh, {0, 1}, ref spent)
+    let classic = requestMeshCluster(loader, pack, first, MeshStreaming.CoarsePriority + 3, "Classic cut")
+    let other = loader.request({source: ref source, resource: "other", size: 1, priority: MeshStreaming.CoarsePriority + 2})
+    Swag.require(loader.stats().coalesced == 1 and loader.state(first.request) == .Queued and loader.state(second.request) == .Queued)
+
+    let unchanged = first.requested
+    first.priority = 34
+    renderer.pumpMeshCluster(streaming, mesh, {0, 0}, ref spent)
+    Swag.require(first.requested == unchanged)
+
+    first.priority = 1
+    second.priority = 32
+    renderer.pumpMeshCluster(streaming, mesh, {0, 0}, ref spent)
+    renderer.pumpMeshCluster(streaming, mesh, {0, 1}, ref spent)
+    source.advance()
+    loader.pump(ref delivered)
+    Console.printf("cluster read after priority reversal: first %, second %\n", loader.state(first.request), loader.state(second.request))
+    Swag.require(loader.state(second.request) == .Reading and loader.state(first.request) == .Queued)
+
+    source.advance()
+    loader.pump(ref delivered)
+    Swag.require(loader.state(first.request) == .Reading and loader.state(classic) == .Reading and loader.state(other) == .Queued)
+    source.advance()
+    loader.pump(ref delivered)
+    Swag.require(loader.state(first.request) == .Ready and loader.state(classic) == .Ready and loader.state(other) == .Reading)
+}
+
+// A partial root cannot provide coverage. Spend the room on a complete independent root.
+#test
+{
+    const LargePage = 4096_u64
+    const SmallPage = 2048_u64
+    var payload: Array!{u8}
+    payload.resize(LargePage)
+    var writer = Streaming.Pack.Writer.create(7, 42)
+    writer.addRaw(7, "root-left", [payload.toSlice()], [], 1)
+    writer.addRaw(7, "root-right", [payload.toSlice()], [], 1)
+    writer.addRaw(7, "small", [payload.toSlice()[0 until SmallPage]], [], 1)
+    let bytes = writer.finish()
+    let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
+
+    for dependent in [false, true]
+    {
+        var source: FakeSource
+        source.add("roots.pack", cast(string, bytes.toSlice()))
+        var device: RecordingDevice
+        var renderer = expect Renderer.create(ref device, {quality: .Reference})
+        let streaming = MeshStreaming.create(null, false)
+        defer
+        {
+            streaming.loader.abandon()
+            source.flush()
+            Memory.delete(streaming)
+        }
+
+        streaming.meshes.resize(dependent ? 1 : 2)
+        for ref mesh in streaming.meshes
+        {
+            mesh.stage = .Levels
+            mesh.priority = 1
+            let pack = Memory.new!{Streaming.Pack.Source}()
+            pack.open(index, "roots.pack", ref source, localCook: true)
+            mesh.pack = pack
+        }
+
+        let first = ref streaming.meshes[0].clusters
+        if dependent
+        {
+            first.groups.add({firstChild: 2, childCount: 1, poolBytes: SmallPage})
+        }
+
+        first.groups.add({firstChild: 0, childCount: 2, poolBytes: 2 * LargePage})
+        first.clusters.add({resource: index.find("root-left"), bytes: LargePage, group: first.root()})
+        first.clusters.add({resource: index.find("root-right"), bytes: LargePage, group: first.root()})
+        let smallMesh = dependent ? 0_u32 : 1_u32
+        let smallPage = dependent ? 2_u32 : 0_u32
+        let small = ref streaming.meshes[smallMesh].clusters
+        if not dependent
+        {
+            small.groups.add({firstChild: 0, childCount: 1, poolBytes: SmallPage})
+        }
+
+        small.clusters.add({resource: index.find("small"), bytes: SmallPage, group: 0})
+        streaming.wantCluster(0, 0, 10)
+        streaming.wantCluster(0, 1, 10)
+        streaming.wantCluster(smallMesh, smallPage, 1)
+        var spent = 0_u64
+        expect renderer.pumpMeshClusters(streaming, LargePage + SmallPage, ref spent, {})
+        Console.printf("cluster root admission: dependent %, big first %, big second %, small %\n",
+                       dependent, first.clusters[0].request.isValid(), first.clusters[1].request.isValid(),
+                       small.clusters[smallPage].request.isValid())
+        Swag.require(not first.clusters[0].request.isValid() and not first.clusters[1].request.isValid())
+        Swag.require(small.clusters[smallPage].request.isValid() == not dependent)
+    }
+}
+
+// A single oversized root does not spend the remaining space or enable its descendants.
+#test
+{
+    const KiB = 1024_u64
+    for dependent in [false, true]
+    {
+        var planner: ClusterPlanner
+        planner.entries.add({load: {mesh: 0, priority: 2}, bytes: 80 * KiB,
+                             rank: 0, rootPages: 1, needsRoot: true})
+        planner.entries.add({load: {mesh: dependent ? 0_u32 : 1_u32, cluster: 1, priority: 1},
+                             bytes: 16 * KiB, rank: 1, rootPages: dependent ? 0_u32 : 1_u32, needsRoot: true})
+        planner.select(64 * KiB)
+        Swag.require(planner.kept == (dependent ? 0 : 1))
+        if not dependent
+        {
+            Swag.require((planner.order[0] & 0xFFFF_FFFF) == 1)
+        }
+
+        planner.select(96 * KiB)
+        Swag.require(planner.kept == 2)
     }
 }

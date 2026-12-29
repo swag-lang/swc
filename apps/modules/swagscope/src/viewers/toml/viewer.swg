@@ -166,7 +166,10 @@ impl Panel
                                    func|panel = me|(arguments)
                                    {
                                        var options: StructureOptions
-                                       let parsed = catch Commands.parse(ref options, arguments) { return; }
+                                       let parsed = catch Commands.parse(ref options, arguments)
+                                       {
+                                           return
+                                       }
                                        let index  = parsed.isSet(ref options.index) ? (options.index ? options.index - 1 : Swag.U64.Max) :
                                    panel.selected == Swag.U64.Max ? 0 : panel.selected
                                        if index < panel.rows.count

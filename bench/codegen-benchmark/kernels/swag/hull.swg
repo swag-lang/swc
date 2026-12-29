@@ -24,7 +24,7 @@ func sift(first, size: s32)
 {
     var from = first
     let held = g_Points[from]
-    while true
+    for
     {
         var kid = from * 2 + 1
         if kid >= size
@@ -73,12 +73,12 @@ func sort()
 {
     var area    = 0.0_f64
     var corners = 0_s64
-    for Rounds
+    for _ in Rounds
     {
         for i in N
         {
             var x, y: f64
-            while true
+            for
             {
                 x = coordinate()
                 y = coordinate()

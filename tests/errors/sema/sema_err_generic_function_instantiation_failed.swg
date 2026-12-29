@@ -7,7 +7,8 @@ enum CompressionLevel: u32
 }
 
 func minLike!{T}(x, y: T)->T => x
-func minLike(x, y: u32)->u32 { discard y; return x }
+func minLike(x, y: u32)->u32 { discard y
+    return x }
 
 #test
 {
@@ -33,12 +34,13 @@ func ping(value: s32)->s32 => value
 }
 
 func severityLike!{T}(value: T)->u8
-    where T == s32 or T == s64
+    when T == s32 or T == s64
 {
     return 1
 }
 
-func severityLike(value: bool)->u8 { discard value; return 0 }
+func severityLike(value: bool)->u8 { discard value
+    return 0 }
 
 #test
 {

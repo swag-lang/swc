@@ -5,6 +5,18 @@ square tiles, compressed independently for range reads. Every level samples the 
 on a shared lattice. The coarsest tiles cover the longest distances. As finer file ranges become
 resident, Prism selects enough geometry for the current view.
 
+## Place local meshes above the ground
+
+Each terrain region covers a complete square and represents a single ground elevation at each
+horizontal position. Add bridge decks, rock arches and other surfaces above that ground as
+regular meshes in the same [[Prism.RenderWorld]]. Leave enough clearance for the ground at the
+coarsest permitted level and for any near-field relief.
+
+For a passage below the surrounding ground, author that section of ground and the opening as
+scene meshes. End the height-field regions at a boundary outside the opening and align the
+mesh border to the neighboring height-field samples. Terrain regions have no per-tile cutout.
+Use the mesh surface as the scatter receiver inside the opening.
+
 ## Cook regions offline
 
 Define a [[Prism.TerrainSampler]] that reads elevations and linear albedo tints in absolute meters.
@@ -97,11 +109,10 @@ objects that cast distinct silhouettes, use shared meshes and [[Prism.Scatter.ce
 
 ## Subdivide resident terrain on the GPU
 
-Set [[Prism.TerrainStreamingOptions.tessellation]] and call [[Prism.TerrainStreaming.updateView]]
-to refine the nearest tiles of the drawable cut. The device generates a finer lattice and its
-indices from the resident tile. With two subdivisions, each square becomes sixteen squares.
-The subdivision follows the original triangle planes, and initially preserves their heights.
-As the patch comes in, Prism gradually raises small procedural stones. It reverses the morph
+[[Prism.TerrainStreaming.updateView]] refines visible tiles with enough projected relief to
+benefit from a denser mesh. The device generates a finer lattice and its indices from the
+resident tile. The new lattice follows the original triangles and initially preserves their
+heights. As the patch comes in, Prism gradually adds surface relief. It reverses the morph
 before removing a patch or handing that area to another streamed tile. It preserves the
 original edges and skirts, including where adjacent patches use different levels of detail.
 Paint and texture coordinates follow the same interpolation as positions.
@@ -111,18 +122,41 @@ the resident terrain proxy, so the added relief is a bounded vertical approximat
 Choose [[Prism.TerrainTessellationOptions.relief]] at a scale suited to that approximation.
 The normal raster surface can show and shadow finer relief than the probes resolve.
 
-Set [[Prism.TerrainTessellationOptions.maxPatches]] to allocate a bounded near-field pool.
-Its geometry counts toward the renderer's mesh budget. Patch generation uses one asynchronous
+The near-field pool holds up to four patches by default. Change
+[[Prism.TerrainTessellationOptions.maxPatches]] to resize the pool. Its geometry counts toward the
+renderer's mesh budget. Patch generation uses one asynchronous
 submission at a time and publishes completed geometry between frames. If a patch is still
 building, the current tile stays drawable. Devices without compute and storage buffers use
 the regular terrain cut. The same region files and tiled range reads are used with either path.
 
-Set [[Prism.TerrainTessellationOptions.materialHeight]] to drive the relief with the red height
-channel of the layers' metallic-roughness textures. The shader blends these heights with the
-paint and height weights, uses the material projection, and filters at the spacing of the
-generated vertices. Each patch keeps that sampled field through its morph. The bound in
-[[Prism.TerrainTessellationOptions.relief]] still applies. The stored field counts against the
-geometry budget.
+The streamed surface covers relief below half a pixel. Patches use factor two, or factor
+four for relief projected at two pixels or more when the
+[[Prism.TerrainTessellationOptions.subdivisions]] cap and memory budget allow it. The thresholds
+have hysteresis to keep small camera changes from swapping patches. Tiles with greater
+projected relief and steeper slopes get priority. When the factor changes, the patch fades to
+the streamed surface before a replacement blends in. The patch cap and mesh budget count
+buffers awaiting retirement. [[Prism.TerrainStreamingStats.refinedBytes]] includes these bytes.
+
+Layered terrain uses the red height channel of the layers' metallic-roughness textures.
+The shader blends the heights using the terrain paint and material projection. Terrain with
+no layers uses small procedural stones. Each patch keeps its sampled field through the morph,
+and [[Prism.TerrainTessellationOptions.relief]] bounds the added height.
+
+## Anchor ground cover to relief
+
+Cook cell-local placements on the terrain with [[Prism.TerrainRegion.scatterSurface]]. Call
+[[Prism.TerrainStreaming.alignScatterCell]] after each cut update and before changing
+visibility or rendering. Align both the detailed and impostor cells during a handoff.
+Smaller scatter cells can share the terrain grid when their size divides the finest tile width.
+
+Anchors follow the visible terrain triangles at every level. The streamer keeps a CPU height
+lattice for resident tiles in multilevel regions, with one float per base vertex outside the
+skirts. Near-field patches add the published relief. Blends reuse the last sampled height grid,
+with a new readback when the relief is generated or a height mip arrives.
+
+Placements follow the published geomorph. For a dithered transition, they interpolate between
+the two surfaces using the same transition progress. [[Prism.TerrainStreaming.hasCoverage]]
+can also limit the maximum vertical error of the visible terrain at an anchor's cell.
 
 ## Rasterize fine terrain triangles
 
@@ -151,8 +185,8 @@ var terrain = try Prism.TerrainStreaming.create(ref renderer, ref world, {0, 0},
 var prepared = try Prism.TerrainRegion.open("valley.terrain", 64)
 try terrain.mount(ref prepared)
 
-// Between successive frame submissions. Use the actual viewport height in pixels.
-let budget = try terrain.updateView(camera, viewportHeight, elapsedSeconds)
+// Between successive frame submissions. Use the actual viewport size in pixels.
+let budget = try terrain.updateView(camera, viewportHeight, elapsedSeconds, viewportWidth: viewportWidth)
 try renderer.render(ref world, camera, target, {})
 ```
 
@@ -166,12 +200,22 @@ Regular terrain trees derive child indices, tile origins and placements from the
 A contiguous region needs one mesh-base index alongside its geometric errors. Interleaved mounts
 retain one mesh index per tile.
 
+For a bounded route, mount the initial working set and call [[Prism.TerrainStreaming.sealCatalog]]
+to stop additional terrain slots from being registered. Open upcoming terrain files
+on a loading thread. After the camera leaves a mounted region, pass its origin and an opened
+replacement to [[Prism.TerrainStreaming.replaceRegion]] between frames. Keep the current cut
+drawable while a slot retires. A successful replacement reuses the catalog slots. This keeps
+unrelated mesh IDs stable and bounds the catalog by the number of initially mounted regions.
+Reopen an evicted region when visiting it again.
+
 The cook measures each tile's elevation error against its descendants, including displacement.
 The controller estimates that error in pixels using the projection, viewport and distance to the
 tile's bounds. A nearby range keeps finer paint samples even on flat ground. Tune the threshold
 with [[Prism.TerrainStreamingOptions.pixelError]]. The coarsening threshold is lower to keep a
 stable choice while the camera hovers near a boundary. The cut gives the tiles near the eye first
 claim on the budget, then ranks candidates by projected error across the mounted regions.
+When both viewport dimensions are supplied, the view and a margin around it receive priority
+while offscreen tiles remain eligible.
 Existing packs without error data still
 open and use cell distance. Recook them to use camera-dependent selection.
 

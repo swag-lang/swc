@@ -112,7 +112,7 @@ func spawnsInATurn()
     parallel for |ref values| 8
     {
         var group: Swag.TaskGroup
-        group.spawn(func|ref values|() { values[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+        group.spawn(func|ref values|() { values[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
     }
 }
 

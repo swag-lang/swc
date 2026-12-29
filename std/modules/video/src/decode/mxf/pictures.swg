@@ -37,7 +37,7 @@ struct TrackPictures
 
 // Tells which codec the pictures of `track` use, or gives its name when it has no decoder here. `isBare` is that of
 // [[TrackPictures]].
-func identifyPictures(source: *ByteSource, track: *const EssenceTrack)->{ kind: PictureKind, unsupported: String, isBare: bool } fail
+func identifyPictures(source: *ByteSource, track: *const EssenceTrack)->struct { kind: PictureKind, unsupported: String, isBare: bool } fail
 {
     const HeadSize = 64_u64
     let first = track.elements[0]
@@ -474,7 +474,7 @@ private func findDnxhdFrames(source: *ByteSource, element: Element, found: *Arra
         }
 
         let start = at
-        for header.profile.isField ? 2 : 1
+        for _ in header.profile.isField ? 2 : 1
         {
             deref unitSize = try dnxhdUnitSize(source, at, end, deref unitSize)
             at += deref unitSize

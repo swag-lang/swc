@@ -364,7 +364,7 @@ func requireNear(a, b: Vector3) => Swag.require((a - b).length() < 1e-4)
 // Damaged skinning data fails with a message, and never reads out of bounds.
 #test
 {
-    let changes: [9] { from: string, into: string } = [
+    let changes: [9] struct { from: string, into: string } = [
         {"skel:jointIndices = [1, 0, 0",             "skel:jointIndices = [9, 0, 0"},
         {"skel:jointIndices = [1, 0, 0",             "skel:jointIndices = [-1, 0, 0"},
         {"0.1, 0.3] (",                              "0.1] ("},
@@ -397,9 +397,15 @@ func requireNear(a, b: Vector3) => Swag.require((a - b).length() < 1e-4)
 {
     func visit(text: string)
     {
-        let stage = catch Usd.readText(text, "test.usda") { return; }
+        let stage = catch Usd.readText(text, "test.usda")
+        {
+            return
+        }
         var source: MemorySource
-        let scene = catch Usd.buildScene(stage, ref source, {}) { return; }
+        let scene = catch Usd.buildScene(stage, ref source, {})
+        {
+            return
+        }
         for ref node in scene.nodes where node.skin != NoSkin
         {
             for vertex in scene.meshes[node.mesh].primitives[0].positions.count

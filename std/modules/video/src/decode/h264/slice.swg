@@ -339,7 +339,7 @@ impl Slice
                 continue
             }
 
-            while true
+            for
             {
                 let kind = .bits.ue()
                 if kind == 3
@@ -411,7 +411,7 @@ impl Slice
             else if .bits.bit()
             {
                 dec.adaptiveMarking = true
-                while true
+                for
                 {
                     let op = .bits.ue()
                     if op == 0
@@ -571,7 +571,7 @@ impl Slice
     // Skips the adaptive marking operations repeated by a later slice of the same picture.
     private mtd skipRepeatedMarking()
     {
-        while true
+        for
         {
             let op = .bits.ue()
             if op == 0 or .bits.overran

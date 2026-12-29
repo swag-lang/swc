@@ -1,8 +1,22 @@
 #global private
 
+func graphicsTickets(gpu: Gpu.IDevice, tickets: [..] Gpu.SubmitTicket)
+{
+    var list: Gpu.CommandList
+    let lists: [1] *const Gpu.CommandList = [ref list]
+    for ref ticket in tickets
+    {
+        deref ticket = expect gpu.submit({lists: lists})
+    }
+}
+
 // A rendered target belongs to the presenter until its last sampling submission retires.
 #test
 {
+    let device = expect Gpu.CpuDevice.open()
+    defer Gpu.CpuDevice.close(device)
+    var tickets: [9] Gpu.SubmitTicket
+    graphicsTickets(device, tickets)
     var exchange: ViewTargetExchange
     let first  = exchange.reserve(0)
     let second = exchange.reserve(0)
@@ -11,18 +25,23 @@
     Swag.require(not exchange.reserve(0).isValid())
 
     Swag.require(not exchange.publish(first, {1}, {.Compute, 3}, 1))
-    Swag.require(exchange.publish(first, {1}, {.Graphics, 3}, 1))
-    Swag.require(exchange.publish(second, {2}, {.Graphics, 5}, 2))
+    Swag.require(exchange.publish(first, {1}, tickets[2], 1))
+    Swag.require(exchange.publish(second, {2}, tickets[4], 2))
     Swag.require(not exchange.take(2).lease.isValid())
     let earlier = exchange.take(4)
     let latest  = exchange.take(5)
     Swag.require(earlier.serial == 1 and earlier.target.id == 1 and earlier.ready.value == 3)
     Swag.require(latest.serial == 2 and latest.target.id == 2 and latest.ready.value == 5)
 
-    Swag.require(exchange.cancel(third, {.Graphics, 9}))
+    Swag.require(exchange.cancel(third, tickets[8]))
     Swag.require(not exchange.release(earlier.lease, {.Transfer, 8}))
-    Swag.require(not exchange.release(earlier.lease, {.Graphics, 2}))
-    Swag.require(exchange.release(earlier.lease, {.Graphics, 8}))
+    Swag.require(not exchange.release(earlier.lease, tickets[1]))
+    let foreign = expect Gpu.CpuDevice.open()
+    defer Gpu.CpuDevice.close(foreign)
+    var alien: [8] Gpu.SubmitTicket
+    graphicsTickets(foreign, alien)
+    Swag.require(alien[7].value == tickets[7].value and not exchange.release(earlier.lease, alien[7]))
+    Swag.require(exchange.release(earlier.lease, tickets[7]))
     Swag.require(not exchange.reserve(7).isValid())
     let reused = exchange.reserve(8)
     Swag.require(reused.slot == earlier.lease.slot and reused.generation != earlier.lease.generation)
@@ -31,27 +50,59 @@
     Swag.require(exchange.release(latest.lease))
     Swag.require(not exchange.isDrained(8))
     Swag.require(exchange.isDrained(9))
+    let draining = exchange.drainTicket()
+    Swag.require(draining.ready and draining.ticket == tickets[8])
 }
 
 // A later completed frame supersedes unclaimed frames, including a late publication of an older request.
 #test
 {
+    let device = expect Gpu.CpuDevice.open()
+    defer Gpu.CpuDevice.close(device)
+    var tickets: [9] Gpu.SubmitTicket
+    graphicsTickets(device, tickets)
     var exchange: ViewTargetExchange
     let first  = exchange.reserve(0)
     let second = exchange.reserve(0)
     let third  = exchange.reserve(0)
-    Swag.require(exchange.publish(first, {1}, {.Graphics, 1}, 1))
-    Swag.require(exchange.publish(second, {2}, {.Graphics, 2}, 3))
+    Swag.require(exchange.publish(first, {1}, tickets[0], 1))
+    Swag.require(exchange.publish(second, {2}, tickets[1], 3))
     let shown = exchange.take(2)
     Swag.require(shown.serial == 3 and shown.target.id == 2)
-    Swag.require(exchange.publish(third, {3}, {.Graphics, 3}, 2))
+    Swag.require(exchange.publish(third, {3}, tickets[2], 2))
     Swag.require(not exchange.take(3).lease.isValid())
 
     let next = exchange.reserve(3)
     Swag.require(next.slot == first.slot and next.generation != first.generation)
-    Swag.require(exchange.publish(next, {4}, {.Graphics, 4}, 4))
+    Swag.require(exchange.publish(next, {4}, tickets[3], 4))
     exchange.discardReady()
     Swag.require(not exchange.take(4).lease.isValid())
-    Swag.require(exchange.release(shown.lease, {.Graphics, 5}))
+    Swag.require(exchange.release(shown.lease, tickets[4]))
     Swag.require(exchange.isDrained(5))
+}
+
+// Presenters on one device can hold frames from several views. A lease identifies only one view.
+#test
+{
+    let device = expect Gpu.CpuDevice.open()
+    defer Gpu.CpuDevice.close(device)
+    var tickets: [2] Gpu.SubmitTicket
+    graphicsTickets(device, tickets)
+    var first, second: ViewTargetExchange
+    let left = first.reserve(0)
+    let right = second.reserve(0)
+
+    Swag.require(not second.cancel(left), "a lease from another exchange canceled this reservation")
+    Swag.require(not first.publish(right, {2}, tickets[1], 2))
+    Swag.require(first.publish(left, {1}, tickets[0], 1))
+    Swag.require(second.publish(right, {2}, tickets[1], 2))
+    let leftFrame = first.take(tickets[1].value)
+    let rightFrame = second.take(tickets[1].value)
+    Swag.require(leftFrame.target.id == 1 and rightFrame.target.id == 2)
+    Swag.require(not second.release(leftFrame.lease, tickets[1]))
+    Swag.require(not first.release(rightFrame.lease, tickets[1]))
+    Swag.require(not first.isDrained(tickets[1].value) and not second.isDrained(tickets[1].value))
+    Swag.require(first.release(leftFrame.lease, tickets[1]))
+    Swag.require(second.release(rightFrame.lease, tickets[1]))
+    Swag.require(first.isDrained(tickets[1].value) and second.isDrained(tickets[1].value))
 }

@@ -1,5 +1,7 @@
 #global private
 
+using Core, Core.Math
+
 // The lit mode leaves the settings as they are, whatever the quality level.
 #test
 {
@@ -60,4 +62,60 @@
     Swag.require(first.screenSpace.debugView == .AmbientOcclusion and second.screenSpace.debugView == .None)
     Swag.require(second.neutralLighting and not first.neutralLighting)
     Swag.require(settings.screenSpace.debugView == .None and not settings.neutralLighting)
+}
+
+// The overlays mode hides the surfaces and every effect of their lighting, at the same size.
+#test
+{
+    var settings: RenderSettings
+    settings.setQuality(.High)
+    let shown = settings.inMode(.Overlays)
+    Swag.require(shown.hideSurfaces and shown.neutralLighting and not settings.hideSurfaces)
+    Swag.require(shown.resolution.maxPixels == settings.resolution.maxPixels)
+}
+
+// Returns how many draws of meshes the last scene color pass of `device` recorded.
+func meshDraws(device: *RecordingDevice)->u32
+{
+    var count = 0_u32
+    let pass  = device.lastPassInto(.Rgba16Float)
+    for command in pass.commands where command.kind == .DrawIndexed or command.kind == .DrawIndexedIndirect
+    {
+        count += 1
+    }
+
+    return count
+}
+
+// Hidden surfaces draw no mesh, culled on the CPU or on the GPU, and come back with the lit mode.
+#test
+{
+    for culling in [false, true]
+    {
+        var device: RecordingDevice
+        let gpu:    IDevice = ref device
+        var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+        renderer.settings.gpuCulling = culling
+        let target = expect gpu.createTarget({width: 16, height: 16})
+        defer gpu.destroyTarget(target)
+
+        var scene = screenCube()
+        expect renderer.upload(ref scene)
+        var world: RenderWorld
+        world.extract(ref scene)
+        var camera: OrbitCamera
+        camera.fit(scene.bounds())
+
+        let lit = renderer.settings
+        expect renderer.render(ref world, camera, target, {})
+        Swag.require(meshDraws(ref device) != 0)
+
+        renderer.settings = lit.inMode(.Overlays)
+        expect renderer.render(ref world, camera, target, {})
+        Swag.require(meshDraws(ref device) == 0)
+
+        renderer.settings = lit
+        expect renderer.render(ref world, camera, target, {})
+        Swag.require(meshDraws(ref device) != 0)
+    }
 }

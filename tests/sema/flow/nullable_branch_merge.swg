@@ -112,7 +112,7 @@ func nullableBranchMergeLoopBody(flag: bool, left: maybe *NullableBranchMergeIte
     var item = left
     if flag
     {
-        for count
+        for _ in count
         {
             item = right
         }

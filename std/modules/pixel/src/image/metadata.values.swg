@@ -162,9 +162,9 @@ func xmpOf(metadata: [..] const ImageMetadata)->[..] const u8
 // The preview has the orientation of the stored pixels. The result borrows `metadata`.
 func thumbnailOf(metadata: [..] const ImageMetadata)->[..] const u8
 {
-    let layout = catch Tiff.FileLayout.parse(Exif.recordOf(metadata)) { return []; }
-    let second = catch layout.nextDirectory(layout.firstDirectory) { return []; }
-    let table  = catch layout.entries(second) { return []; }
+    let layout = catch Tiff.FileLayout.parse(Exif.recordOf(metadata)) { return [] }
+    let second = catch layout.nextDirectory(layout.firstDirectory) { return [] }
+    let table  = catch layout.entries(second) { return [] }
     var offset, count: u64
     for i in second ? table.count : 0_u64
     {
@@ -183,7 +183,7 @@ func thumbnailOf(metadata: [..] const ImageMetadata)->[..] const u8
         }
     }
 
-    let result = catch layout.view(offset, count) { return []; }
+    let result = catch layout.view(offset, count) { return [] }
     return result.count > 2 and result[0] == 0xFF and result[1] == 0xD8 ? result : []
 }
 
@@ -412,7 +412,7 @@ private
 
         let isPacked = payload[flag + 1] != 0
         var rest     = payload[flag + 3 to]
-        for 2
+        for _ in 2
         {
             let end = Slice.findLinear(rest, 0_u8)
             if end >= rest.count

@@ -217,6 +217,7 @@ public struct InlineView
     hotAtom:         maybe *InlineAtom
     standaloneImage: bool
     horizontalAlignment = StringHorzAlignment.Left
+    searchEmphasis:  f32
     searchStart         = Swag.U64.Max
     searchEnd:       u64
 }
@@ -334,7 +335,7 @@ impl InlineView
         let source = .text()
         var count: u64
         var from:  u64
-        while true
+        for
         {
             let match = Utf8.indexOf(source.toString(), text, from, .Latin1NoCase)
             if match == Swag.U64.Max
@@ -360,7 +361,7 @@ impl InlineView
         let source = .text()
         var match: u64
         var from:  u64
-        for occurrence + 1
+        for _ in occurrence + 1
         {
             match = Utf8.indexOf(source.toString(), text, from, .Latin1NoCase)
             if match == Swag.U64.Max
@@ -388,6 +389,18 @@ impl InlineView
         for ref atom in .atoms where atom.textStart < .searchEnd and atom.textStart + atomTextLength(atom) > .searchStart
         {
             atom.searchHit = true
+        }
+
+        if .isVisible() and not .app().isReducedMotion()
+        {
+            var options: AnimationOptions
+            options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_PanelSeconds)
+            options.easing   = .EaseOut
+            discard .app().animator.animateF32(me, AnimationChannel.from("Gui.Markdown.Match"), 1, 0, func(view, value)
+            {
+                view.searchEmphasis = value
+                view.invalidateRenderCache()
+            }, options)
         }
 
         .invalidateRenderCache()
@@ -1024,7 +1037,7 @@ impl InlineView
     // of a line is what would otherwise absorb the whole stretch and leave the last word short of
     // the edge. The bound is the one Pixel's own justified text uses, so a line the two engines
     // both refuse to stretch is refused for the same reason.
-    private mtd measureJustification(first, last: u64, right, line: f32, wrapped: bool)->{ step: f32, firstInk: u64, lastInk: u64 }
+    private mtd measureJustification(first, last: u64, right, line: f32, wrapped: bool)->struct { step: f32, firstInk: u64, lastInk: u64 }
     {
         var result: #returntype
         result.firstInk = Swag.U64.Max
@@ -1608,6 +1621,10 @@ impl InlineView
         if .searchMatchRectLocal(ref rect)
         {
             painter.fillRect(rect, .themeColors().edit_SelectedBk)
+            if .searchEmphasis > 0
+            {
+                painter.drawRect(rect, .themeColors().arc.withAlphaF32(.searchEmphasis), .themeMetrics().wnd_BorderSize)
+            }
         }
     }
 
@@ -1616,7 +1633,7 @@ impl InlineView
     // `distance` is zero when the point landed inside a rendered atom. A point beside a line
     // answers with that line's nearest atom, so a drag leaving the text keeps selecting the line
     // it travels along rather than jumping to another block.
-    mtd textPositionAt(point: Math.Point)->{ offset: u64, distance: f32 }
+    mtd textPositionAt(point: Math.Point)->struct { offset: u64, distance: f32 }
     {
         var result: #returntype
         result.distance = Swag.F32.Max
@@ -1671,7 +1688,7 @@ impl InlineView
     }
 
     // Returns the run of the view's text one word around `offset` covers.
-    mtd wordRangeAt(offset: u64)->{ start: u64, end: u64 }
+    mtd wordRangeAt(offset: u64)->struct { start: u64, end: u64 }
     {
         var result: #returntype
         let source = .text()

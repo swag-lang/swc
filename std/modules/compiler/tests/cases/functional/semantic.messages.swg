@@ -38,13 +38,13 @@
     let source =
         """
             func f(x: s32)->s32
-                where #sizeof(s32) == 8 { return x }
+                when #sizeof(s32) == 8 { return x }
             #main { Swag.print(f(1)) }
             """
     let expected =
         """
-            3:20 sema_err_function_where_failed: cannot use function 'f' because its 'where' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint
-            2:5 sema_note_generic_where_declared_here: the constraint 'where #sizeof(s32) == 8' is declared here
+            3:20 sema_err_function_where_failed: cannot use function 'f' because its 'when' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint
+            2:5 sema_note_generic_where_declared_here: the constraint 'when #sizeof(s32) == 8' is declared here
             """
     expectMessages(source, expected)
 }
@@ -1302,7 +1302,7 @@
         """
             #main { var a: *s32
              var v = 1
-             while true { a = ref v
+             for { a = ref v
              break }
              Swag.print(deref a) }
             """
@@ -2598,7 +2598,7 @@
         """
             struct H { n: u64 }
             impl H { mtd opDrop() { Swag.print(.n) } }
-            func make(l: [..] const u8)->{levels: [..] const u8, parts: H, count: u64}
+            func make(l: [..] const u8)->struct {levels: [..] const u8, parts: H, count: u64}
             {
                 var result: #returntype
                 result.levels = l

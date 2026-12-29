@@ -65,7 +65,7 @@ using Core, Gui, Gui.Testing, Viewers
     let sheet  = unwrap grid.sheet
     let frame  = host.render(window)
 
-    struct Case {address: Xlsx.Address; color: u32}
+    struct Case {address: Xlsx.Address, color: u32}
     let cases = [Case{{1, 1}, 0xFFA9DFC2}, Case{{1, 2}, 0xFFFFFFFF}, Case{{1, 3}, 0xFFA9DFC2},
                  Case{{4, 0}, 0xFFBFCBFF}, Case{{4, 1}, 0xFFFFFFFF}, Case{{4, 3}, 0xFFBFCBFF},
                  Case{{4, 4}, 0xFFFFD284}, Case{{5, 1}, 0xFFA9DFC2}]

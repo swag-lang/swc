@@ -233,7 +233,7 @@ impl HashSet
 
     // Replaces the content with copies of the keys in `slice`, ignoring duplicates.
     mtd opSet(slice: [..] const K)
-        where Reflection.canCopy(K)
+        when Reflection.canCopy(K)
         where me keeps slice
         where ends .table
         where drops K

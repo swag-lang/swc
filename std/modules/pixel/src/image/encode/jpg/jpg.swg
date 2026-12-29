@@ -369,7 +369,7 @@ impl Writer
         let y     = componentOf(red, green, blue, CoeffYR, CoeffYG, CoeffYB, 32_768) - 128
         let cb    = componentOf(red, green, blue, CoeffCbR, CoeffCbG, CoeffCbB, 32_767)
         let cr    = componentOf(red, green, blue, CoeffCrR, CoeffCrG, CoeffCrB, 32_767)
-        for (HalfHeight ? 4 : 2)
+        for _ in (HalfHeight ? 4 : 2)
         {
             .writeFlatComponent(y, .fdtblY[0], dcy, LumaDcCodes, LumaAcCodes)
         }

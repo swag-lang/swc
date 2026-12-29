@@ -6,7 +6,10 @@
         """
             struct B { d: s32 }
             func go(b: maybe *B) {
-              if not b { return; }
+              if not b
+              {
+                  return
+              }
               var p = b
               if p.d == 0 { p = null }
               Swag.print("x\\n") }
@@ -23,7 +26,10 @@
             struct B { d: s32 }
             struct C { f: maybe *B }
             func go(c: *C, q: maybe *B) {
-              if not c.f { return; }
+              if not c.f
+              {
+                  return
+              }
               var p = c.f
               p = q
               Swag.print("x\\n") }
@@ -39,10 +45,11 @@
     let source =
         """
             func go(b: maybe [*] const u8)->s32 {
-              if b == null { return 0; }
+              if b == null { return 0 }
               var p = b
               var n = 0
-              while deref p { n += 1; p += 1 }
+              while deref p { n += 1
+                  p += 1 }
               return n }
             #main { let v = [1_u8, 2, 0]
              Swag.print(go(ref v[0]), "\\n") }
@@ -56,14 +63,17 @@
         """
             struct B { d: s32 }
             func go(b: maybe *B) {
-              if not b { return; }
+              if not b
+              {
+                  return
+              }
               let r = {b, 1}
               Swag.print(#stringof(#typeof(r)), #stringof(#typeof(b)), "\\n") }
             #main { var b: B
              go(ref b) }
             """
     let expected =
-        """4:15 sema_err_record_needs_field_name: record construction needs a field name; [help] write 'field: value', give the destination a struct type, or use '(...)' for a positional tuple"""
+        """7:15 sema_err_record_needs_field_name: record construction needs a field name; [help] write 'field: value', give the destination a struct type, or use '(...)' for a positional tuple"""
     expectMessages(source, expected)
 }
 
@@ -74,7 +84,10 @@
             struct B { d: s32 }
             func id!{T}(x: T)->T => x
             func go(b: maybe *B) {
-              if not b { return; }
+              if not b
+              {
+                  return
+              }
               let r = id(b)
               let a = [b, b]
               Swag.print(r.d, a[0].d, "\\n") }
@@ -105,7 +118,7 @@
             #[Swag.Macro]
             func call(c: #code->s64)->s64
             {
-                for 3
+                for _ in 3
                 {
                     let result = #inject(c)
                     if result >= 0 { return result }
@@ -124,7 +137,10 @@
         """
             struct B { d: s32 }
             func go(b: maybe *B) {
-              if not b { return; }
+              if not b
+              {
+                  return
+              }
               var p = b
               p = null
               Swag.print(#stringof(#typeof(p)), #stringof(#typeof(b)), "\\n") }
@@ -140,7 +156,10 @@
         """
             struct B { d: s32 }
             func go(b: maybe *B) {
-              if not b { return; }
+              if not b
+              {
+                  return
+              }
               let r = {b, 1}
               var q = r
               q = {null, 1}
@@ -149,7 +168,7 @@
              go(ref b) }
             """
     let expected =
-        """4:15 sema_err_record_needs_field_name: record construction needs a field name; [help] write 'field: value', give the destination a struct type, or use '(...)' for a positional tuple"""
+        """7:15 sema_err_record_needs_field_name: record construction needs a field name; [help] write 'field: value', give the destination a struct type, or use '(...)' for a positional tuple"""
     expectMessages(source, expected)
 }
 
@@ -159,15 +178,18 @@
         """
             struct B { d: s32 }
             func go(b: maybe *B) {
-              if not b { return; }
+              if not b
+              {
+                  return
+              }
               var q = b
-              for 3 { q = null }
+              for _ in 3 { q = null }
               Swag.print(q.d, "\\n") }
             #main { var b: B
              go(ref b) }
             """
     let expected =
-        """6:14 sema_err_nullable_member_access: member access through 'maybe *B' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+        """9:14 sema_err_nullable_member_access: member access through 'maybe *B' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
     expectMessages(source, expected)
 }
 
@@ -177,7 +199,10 @@
         """
             struct B { d: s32, n: maybe *B }
             func go(b: maybe *B) {
-              if not b { return; }
+              if not b
+              {
+                  return
+              }
               var q = b
               while q { Swag.print(q.d)
                q = q.n }
@@ -234,7 +259,10 @@
             struct B { d: s32 }
             func id!{T}(x: T)->T => x
             func go(b: maybe *B) {
-              if not b { return; }
+              if not b
+              {
+                  return
+              }
               let r = id(b)
               let s = b
               Swag.print(#stringof(#typeof(r)), " ", #stringof(#typeof(b)), " ", #stringof(#typeof(s)), "\\n") }
@@ -251,7 +279,10 @@
             struct B { d: s32 }
             func id!{T}(x: T)->T => x
             func go(b: maybe *B) {
-              if not b { return; }
+              if not b
+              {
+                  return
+              }
               Swag.print(id(b).d, "\\n") }
             #main { var b: B
              go(ref b) }
@@ -265,7 +296,10 @@
         """
             struct B { d: s32 }
             func go(b: maybe *B) {
-              if not b { return; }
+              if not b
+              {
+                  return
+              }
               let a = [b, b]
               Swag.print(a[0].d, #stringof(#typeof(a)), "\\n") }
             #main { var b: B
@@ -282,7 +316,10 @@
             struct W!{T} { x: T }
             func mk!{T}(x: T)->W!{T} => {x}
             func go(b: maybe *B) {
-              if not b { return; }
+              if not b
+              {
+                  return
+              }
               let a = mk(b)
               Swag.print(a.x.d, "\\n") }
             #main { var b: B
@@ -298,7 +335,10 @@
             struct B { d: s32 }
             func pick!{T}(x: T, y: T)->T => x.d == 0 ? x : y
             func go(b: maybe *B, c: *B) {
-              if not b { return; }
+              if not b
+              {
+                  return
+              }
               let a = pick(b, c)
               Swag.print(a.d, "\\n") }
             #main { var b: B
@@ -313,7 +353,10 @@
         """
             struct B { d: s32 }
             func go(b: maybe *B, c: *B) {
-              if not b { return; }
+              if not b
+              {
+                  return
+              }
               let a = c.d == 0 ? b : c
               Swag.print(a.d, #stringof(#typeof(a)), "\\n") }
             #main { var b: B
@@ -328,7 +371,10 @@
         """
             struct B { d: s32 }
             func go(b: maybe *B) {
-              if not b { return; }
+              if not b
+              {
+                  return
+              }
               var q = b
               q = b
               let e = #typeof(b) == #type maybe *B
@@ -345,10 +391,11 @@
     let source =
         """
             func go(b: maybe [*] const u8, n: u64)->s32 {
-              if b == null { return 0; }
+              if b == null { return 0 }
               var p = b
               var k = 0
-              for n { p += 1; k += cast(s32, deref p) }
+              for _ in n { p += 1
+                  k += cast(s32, deref p) }
               p -= 1
               return k + cast(s32, deref p) }
             #main { let v = [1_u8, 2, 0]

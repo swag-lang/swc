@@ -2,7 +2,7 @@ using Core, Pixel
 
 impl RichEditCtrl
 {
-    mtd textRangeData(start, end: RichEditCursor)->{ text: Array!{rune}, styles: Array!{u8} }
+    mtd textRangeData(start, end: RichEditCursor)->struct { text: Array!{rune}, styles: Array!{u8} }
     {
         var result: #returntype
 
@@ -284,7 +284,7 @@ impl RichEditCtrl
         else if c == '\t' and .flags.has(.TabToSpaces)
         {
             let line = unwrap .lines[cp.lineIndex]
-            for .effectiveTabSize()
+            for _ in .effectiveTabSize()
             {
                 let posIns = Math.min(cp.charPosInLine, line.length())
                 line.insertRune(posIns, ' ', txtStyle)
@@ -546,7 +546,7 @@ public impl RichEditCtrl
     }
 
     // Returns the complete text and one style reference per rune.
-    mtd textAndStyles()->{ text: Core.Array!{rune}, styles: Core.Array!{u8} }
+    mtd textAndStyles()->struct { text: Core.Array!{rune}, styles: Core.Array!{u8} }
     {
         var sel0: RichEditCursor
         var sel1: RichEditCursor
@@ -682,7 +682,7 @@ public impl RichEditCtrl
     }
 
     // Returns the rune and style at a document cursor.
-    mtd runeAt(cp: RichEditCursor)->{ char: rune, style: RichEditStyleRef }
+    mtd runeAt(cp: RichEditCursor)->struct { char: rune, style: RichEditStyleRef }
     {
         var result: #returntype
         if cp.lineIndex >= .lines.count
@@ -1060,7 +1060,7 @@ public impl RichEditCtrl
     }
 
     // Returns the size the whole document needs, margins and padding included, in logical pixels.
-    mtd evaluateSize()->{ w: f32, h: f32 }
+    mtd evaluateSize()->struct { w: f32, h: f32 }
     {
         var result: #returntype
 

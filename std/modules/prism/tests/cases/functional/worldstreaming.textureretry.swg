@@ -75,7 +75,7 @@ using Core, Core.Math
         {
             Swag.check(not cells.trySetDetail(10, [11], true) and world.contains(proxy))
             let failed = corrupt ? 1_u64 : 2_u64
-            for 3
+            for _ in 3
             {
                 expect renderer.pumpImages()
             }

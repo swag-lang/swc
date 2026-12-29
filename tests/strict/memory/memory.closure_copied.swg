@@ -32,7 +32,7 @@ func copiedStruct()
 {
     var name  = String.from("a")
     let text  = name.toString()
-    let one   = Button{func|ref name|() { name.clear(); }}
+    let one   = Button{func|ref name|() { name.clear() }}
     let two   = one
     let click = unwrap two.onClick
     click()
@@ -43,7 +43,7 @@ func copiedInPlace()
 {
     var name  = String.from("a")
     let text  = name.toString()
-    let one   = Button{func|ref name|() { name.clear(); }}
+    let one   = Button{func|ref name|() { name.clear() }}
     var two: Button
     two = one
     let click = unwrap two.onClick
@@ -56,10 +56,10 @@ func oneOfTwo(isFirst: bool)
     var name  = String.from("a")
     var other = String.from("b")
     let text  = name.toString()
-    let one   = Button{func|ref name|() { name.clear(); }}
-    let two   = Button{func|ref other|() { other.clear(); }}
+    let one   = Button{func|ref name|() { name.clear() }}
+    let two   = Button{func|ref other|() { other.clear() }}
     var last  = two
-    if isFirst { last = one; }
+    if isFirst { last = one }
     let click = unwrap last.onClick
     click()
     discard use(text)     // swc-expected-error {{strict_err_ended_view}}
@@ -68,7 +68,8 @@ func oneOfTwo(isFirst: bool)
 func resultOfACall()
 {
     var name   = String.from("a")
-    let reader = sameReader(Reader{func|ref name|()->u64 { name.clear(); return 0; }})
+    let reader = sameReader(Reader{func|ref name|()->u64 { name.clear()
+        return 0 }})
     let text   = name.toString()
     discard reader.read()
     discard use(text)     // swc-expected-error {{strict_err_ended_view}}

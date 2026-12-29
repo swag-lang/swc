@@ -611,7 +611,7 @@ func readDrawingPaint(scan: *Package.Scanner, theme: *const Package.OfficeTheme)
     return style
 }
 
-private func readChartPointStyle(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->{index: u32, color: u32, explosion: u32, gradient: ChartGradient}
+private func readChartPointStyle(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->struct {index: u32, color: u32, explosion: u32, gradient: ChartGradient}
 {
     var result = {index: MaxChartPoints, color: 0_u32, explosion: Swag.U32.Max, gradient: ChartGradient{}}
     var token: Package.Token
@@ -2508,7 +2508,7 @@ impl WorksheetChart
 
 // The ends of an automatic value axis: the major units around the data, plus, when `margin`
 // is set, room for 5 percent of the data span beyond an end the data does not already clear.
-func chartAutoBounds(minimum, maximum, step: f64, margin: bool)->{low: f64, high: f64}
+func chartAutoBounds(minimum, maximum, step: f64, margin: bool)->struct {low: f64, high: f64}
 {
     var result: #returntype
     result.low  = Math.floor(minimum / step) * step

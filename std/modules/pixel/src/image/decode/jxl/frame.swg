@@ -61,7 +61,7 @@ internal func readFrameEntry(input: *BitInput, image: *const ImageHeader, previe
     try input.align()
     var sizes: Array!{u32}
     sizes.reserve(count)
-    for count
+    for _ in count
     {
         sizes.add(try input.tier(LengthTiers))
     }
@@ -426,7 +426,7 @@ struct LaneParts
 }
 
 // Inclusive range of the smallest shift of the planes that a section holds.
-alias ShiftRange = {low, high: s32}
+alias ShiftRange = struct {low, high: s32}
 
 const LowShifts: ShiftRange = {3, 1000}
 

@@ -53,7 +53,7 @@ func __splitWindowsCommandLine(commandLine: string, storage: *void)->[..] const 
         offset += 1
     }
 
-    while true
+    for
     {
         // Close the argument just read, then look for the next one.
         arguments[count] = Swag.makeString(start, cast(u64, target - start))
@@ -82,7 +82,7 @@ func __splitWindowsCommandLine(commandLine: string, storage: *void)->[..] const 
             }
 
             let atQuote = offset < size and source[offset] == '"'
-            for atQuote ? backslashes / 2 : backslashes
+            for _ in atQuote ? backslashes / 2 : backslashes
             {
                 target[0] = '\\'
                 target    += 1

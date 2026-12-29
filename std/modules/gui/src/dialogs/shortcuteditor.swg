@@ -424,7 +424,7 @@ internal func editKeyboardShortcuts(surface: *Surface, commands: [..] const Shor
     let app   = surface.app
     let text  = strings()
     var draft = app.shortcutOverrides
-    while true
+    for
     {
         let width  = MessageDlg.MinMessageWidth + MessageDlg.MaxMessageWidth * 0.5
         let height = MessageDlg.MaxMessageWidth

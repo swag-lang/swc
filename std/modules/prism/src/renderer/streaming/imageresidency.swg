@@ -24,6 +24,9 @@ internal const PausedDemand = -64_f32
 internal const MinDemand = -8_f32
 internal const MaxDemand = 16_f32
 
+// A visible binding without mip filtering needs the authored base regardless of its footprint.
+internal const BaseLevelDemand = MaxDemand + 1
+
 // Advantage of a resident level in the plan, so that levels do not trade places for a small
 // change of the view: a non-resident level replaces it only when needed twice as much.
 internal const ResidentBonus = 1_f32
@@ -34,9 +37,10 @@ internal struct ImageUse
     image:      u32      // Index of the image.
     slot:       u32      // Material slot that reads it.
     texCoord:   u32      // Coordinate set it reads.
-    scale:      f32      // Scale of its texture transform: texture units per coordinate unit.
+    scale:      f32      // Axis of the transformed footprint that sets the filtered mip.
     indirect:   bool     // A terrain layer owns the binding. This usage contributes demand only.
     projection: f32      // Minimum local density of triplanar coordinates, in texture units per meter.
+    baseOnly:   bool     // The sampler reads the first level of the bound texture.
 }
 
 // One material slot that reads a streamed image.
@@ -61,6 +65,11 @@ internal struct PlannedRaise
     first:     u32     // Its first resident level after the raise.
     partFirst: u32     // First of its parts in `ImageStreaming.parts`, largest level first.
     partCount: u32
+    uploadBytes: u64
+    baseUploadBytes: u64
+    residentBytes: u64      // Logical bytes of the replacement after publication.
+    baseResidentBytes: u64  // Logical bytes when only the coarsest delivery is admitted.
+    fallback: bool     // Used only if the preferred uploads left enough allowance.
 }
 
 // One ready delivery eligible for the upload budget.
@@ -88,6 +97,7 @@ internal impl ImageStreaming
         if let planner = .planner
         {
             planner.demandFrame += 1
+            planner.demanded.clear()
             return
         }
 
@@ -136,9 +146,11 @@ internal impl ImageStreaming
                     // A failed shared source leaves the other copies free to try their own bytes.
                     let kind  = .loader.requestFailure(image.whole).kind
                     let retry = not image.retriedRead and (kind == .Read or kind == .OtherSource)
+                    let repairing = image.repairing
                     .stop(image)
                     if retry
                     {
+                        image.repairing = repairing
                         .requestWhole(image, retry: true)
                     }
                     else
@@ -147,7 +159,8 @@ internal impl ImageStreaming
                     }
                 }
 
-            case .Levels:
+            case .Levels, .Complete:
+                .advancePackRepair(image)
                 .advanceMip0(image)
 
             default:
@@ -191,6 +204,11 @@ internal impl ImageStreaming
     // Reports whether an image holds every level its plan gives it.
     mtd const isSettled(image: *const StreamedImage)->bool
     {
+        if image.repairing
+        {
+            return false
+        }
+
         switch image.stage
         {
         case .Complete, .Failed, .Dormant: return true
@@ -210,21 +228,18 @@ internal impl ImageStreaming
         return false
     }
 
+    mtd const plansLevels(image: *const StreamedImage)->bool
+    {
+        return image.levels.levelCount != 0 and
+               (image.stage == .Levels or image.stage == .Complete or image.stage == .Paused)
+    }
+
     // Reports whether an image can drop its finest resident level: it streams by level and holds
     // levels finer than its tail that its plan no longer gives it. `dropTo` stands for the
     // levels the current frame already dropped.
-    mtd const canDrop(image: *const StreamedImage)->bool
-    {
-        switch image.stage
-        {
-        case .Levels, .Complete, .Paused: return image.levels.levelCount != 0 and image.dropTo < image.target
-        default: return false
-        }
-    }
+    mtd const canDrop(image: *const StreamedImage)->bool => .plansLevels(image) and image.dropTo < image.target
 
-    // Returns the format the levels of an image are expected in until the first ones arrive, for
-    // their size: universal texels as the blocks of the device's texture compression, stored
-    // blocks as 16-byte blocks, other texels as RGBA8, as they are decoded.
+    // Returns the delivery format used to reserve bytes before the levels arrive.
     mtd const expectedFormat(image: *const StreamedImage)->TextureFormat
     {
         if image.formatKnown
@@ -237,31 +252,7 @@ internal impl ImageStreaming
             return image.packFormat
         }
 
-        // Vulkan formats 131 to 184 are the BC, ETC2, EAC and ASTC block formats.
-        let stored = image.levels.vkFormat
-
-        if stored == TextureCook.VkFormatBc4
-        {
-            return .Bc4
-        }
-
-        if stored >= 131 and stored <= 184
-        {
-            return .Bc7
-        }
-
-        if stored != 0
-        {
-            return .Rgba8
-        }
-
-        switch .compression
-        {
-        case .Bc7:     return .Bc7
-        case .Astc4x4: return .Astc4x4
-        case .Etc2:    return .Etc2Rgba
-        default:       return .Rgba8
-        }
+        return image.levels.format
     }
 
     // Returns the GPU bytes of levels `first` until `end` of an image in `format`, over all its
@@ -290,8 +281,12 @@ internal impl ImageStreaming
             bytes = .wholeBytes(image, image.wholeWidth, image.wholeHeight, image.format, image.normalZ.texture.isValid())
         }
 
+        let wasWhole = image.residentWhole ? image.residentBytes : 0
+        let isWhole  = bytes != 0 and not image.levels.levelCount
+        .wholeResidentBytes = .wholeResidentBytes - wasWhole + (isWhole ? bytes : 0)
         .residentBytes      = .residentBytes - image.residentBytes + bytes
         image.residentBytes = bytes
+        image.residentWhole = isWhole
     }
 
     // A whole image holds the full mip chain the device builds.
@@ -330,71 +325,32 @@ internal impl ImageStreaming
     mtd plan(budget: u64)
     {
         var fixed = 0_u64
-        .steps.clear()
+        var tails = 0_u64
         for index in .active.items
         {
             let image = ref .images[index]
-            switch image.stage
+            if .plansLevels(image)
             {
-            case .Idle, .Header:
-                continue
-
-            case .Whole:
+                tails += .rangeBytes(image, .expectedFormat(image), image.tailFirst, image.levels.levelCount)
+                image.target = image.tailFirst
+            }
+            else if image.stage == .Whole
+            {
                 fixed += .wholeDeliveryBytes(image, .loader.data(image.whole))
-                continue
-
-            case .Levels, .Paused, .Complete:
-                if not image.levels.levelCount
-                {
-                    fixed += image.residentBytes
-                    continue
-                }
-
-            default:
+            }
+            else if image.stage != .Idle and image.stage != .Header
+            {
                 fixed += image.residentBytes
-                continue
-            }
-
-            fixed        += .rangeBytes(image, .expectedFormat(image), image.tailFirst, image.levels.levelCount)
-            image.target = image.tailFirst
-            if fixed >= budget
-            {
-                continue
-            }
-
-            for step in image.tailFirst
-            {
-                let level    = image.tailFirst - 1 - step
-                let resident = level >= image.resident
-                if level == 0 and image.pack and not image.mip0Pack and not resident
-                {
-                    break
-                }
-
-                // A paused image reads no detail, even while it reads its tail again.
-                if image.priority <= 0 and not resident
-                {
-                    break
-                }
-
-                let priority = .levelPriority(image, level, 1)
-
-                // Keep spare resident detail when it fits. Read new detail only when a view
-                // needs it, with one finer mip for filtering across a level boundary.
-                if .viewDemandOnly and not resident and (image.demand == UnseenDemand or priority < -1)
-                {
-                    break
-                }
-
-                let ranked = priority + (resident ? ResidentBonus : 0)
-                .steps.add(PlanStep{ranked, cast(u32, index), level})
             }
         }
 
-        // The last tails can consume the space earlier images counted on for detail.
-        if fixed >= budget
+        fixed += tails
+        .tailBytes = tails
+        .minimumResidentBytes = fixed
+        .steps.clear()
+        if fixed < budget
         {
-            .steps.clear()
+            .planDetailSteps()
         }
 
         // Most needed first; among equals, in the order they were listed.
@@ -431,6 +387,42 @@ internal impl ImageStreaming
             if .canDrop(image)
             {
                 .evictable += .rangeBytes(image, image.format, image.resident, image.target)
+            }
+        }
+    }
+
+    // Enumerates detail only when the tails and whole images leave room.
+    mtd planDetailSteps()
+    {
+        for index in .active.items where .plansLevels(ref .images[index])
+        {
+            let image = ref .images[index]
+            for step in image.tailFirst
+            {
+                let level    = image.tailFirst - 1 - step
+                let resident = level >= image.resident
+                if level == 0 and image.pack and not image.mip0Pack and not resident
+                {
+                    break
+                }
+
+                // A paused image reads no detail, even while it reads its tail again.
+                if image.priority <= 0 and not resident
+                {
+                    break
+                }
+
+                let priority = .levelPriority(image, level, 1)
+
+                // Keep spare resident detail when it fits. Read new detail only when a view
+                // needs it, with one finer mip for filtering across a level boundary.
+                if .viewDemandOnly and not resident and image.demand != BaseLevelDemand and (image.demand == UnseenDemand or priority < -1)
+                {
+                    break
+                }
+
+                let ranked = priority + (resident ? ResidentBonus : 0)
+                .steps.add(PlanStep{ranked, cast(u32, index), level})
             }
         }
     }
@@ -541,31 +533,59 @@ internal impl ImageStreaming
             }
         }
 
-        let kept   = .residentBytes - .evictable
-        let room   = memoryBudget > kept ? memoryBudget - kept : 0
-        var upload = 0_u64
-        var gpu    = 0_u64
+        var resident = .residentBytes
+        var upload   = 0_u64
+        var gpu      = 0_u64
+        var fallback: PlannedRaise
+        var fallbackVisits = 0_u32
         while not .ready.isEmpty()
         {
+            if upload >= uploadBudget and not .raises.isEmpty()
+            {
+                if fallback.fallback or fallbackVisits >= 64
+                {
+                    break
+                }
+
+                fallbackVisits += 1
+            }
+
             let delivery = .ready.pop()
             let image    = ref .images[delivery.image]
             let whole    = image.stage == .Whole
             let request  = whole ? image.whole : image.requests[delivery.first]
             let data     = .loader.data(request)
             let mapped   = not whole and image.mapped.count and image.mapped[delivery.first]
-            let payload  = mapped ? data.count : data.count - Math.min(data.count, #sizeof(StreamedLevels))
-            let incoming = payload * copiesOf(image)
-            if upload and upload + incoming > uploadBudget
+            let head = mapped ? StreamedLevels{format: image.packFormat, colorFirst: colorMipFirst(image.cook.splitColor, delivery.first)} : readLevelsHeader(data)
+            let bytes = whole ? .wholeBytes(image, head.width, head.height, head.format, head.normalZ) : .rangeBytes(image, head.format, delivery.first, delivery.end)
+            let payload = mapped ? data.count : data.count - Math.min(data.count, #sizeof(StreamedLevels))
+            let incoming = head.colorFirst != Swag.U32.Max ? bytes : payload * copiesOf(image)
+            let held     = whole ? 0_u64 : image.residentBytes
+            let tail = delivery.end == image.levels.levelCount
+            if upload and incoming > uploadBudget - Math.min(upload, uploadBudget)
+            {
+                // A failed allocation or a pending transfer can leave all of this allowance
+                // unused. Keep one independent base ready to use it, without planning drops
+                // for both alternatives.
+                if not fallback.fallback and (whole or tail) and incoming <= uploadBudget
+                {
+                    fallback = {image: delivery.image, first: delivery.first, uploadBytes: incoming,
+                                residentBytes: held + bytes, baseResidentBytes: held + bytes, fallback: true}
+                }
+
+                continue
+            }
+
+            let kept = resident - .evictable
+            if not whole and not tail and kept + gpu + bytes > memoryBudget
             {
                 continue
             }
 
-            let format = mapped ? image.packFormat : levelsFormat(data)
-            let bytes  = whole ? .wholeDeliveryBytes(image, data) : .rangeBytes(image, format, delivery.first, delivery.end)
-            let tail   = delivery.end == image.levels.levelCount
-            if not whole and not tail and gpu + bytes > room
+            // A whole replacement uploads every level and frees the previous allocation on publication.
+            if whole
             {
-                continue
+                resident -= image.residentBytes
             }
 
             upload += incoming
@@ -574,24 +594,25 @@ internal impl ImageStreaming
             if raise == Swag.U32.Max
             {
                 raise = cast(u32, .raises.count)
-                .raises.add(PlannedRaise{image: delivery.image, first: delivery.first})
+                .raises.add(PlannedRaise{image: delivery.image, first: delivery.first, baseUploadBytes: incoming,
+                                         residentBytes: held, baseResidentBytes: held + bytes})
             }
             else
             {
                 .raises[raise].first = delivery.first
             }
 
-            // The first transfer may exceed the cap. Rebuild the remaining priorities
-            // from the next camera sample instead of draining the heap this frame.
-            if upload >= uploadBudget
-            {
-                break
-            }
-
-            if not whole
+            .raises[raise].uploadBytes   += incoming
+            .raises[raise].residentBytes += bytes
+            if not whole and upload < uploadBudget
             {
                 .queueLevel(delivery.image, delivery.first, raise)
             }
+        }
+
+        if fallback.fallback
+        {
+            .raises.add(fallback)
         }
 
         // Assemble each replacement, largest level first, after the budget has been shared.
@@ -618,7 +639,7 @@ internal impl ImageStreaming
             raise.partCount = cast(u32, .parts.count) - raise.partFirst
         }
 
-        let total = .residentBytes + gpu
+        let total = resident + gpu
         return total > memoryBudget ? total - memoryBudget : 0
     }
 
@@ -730,7 +751,7 @@ internal impl ImageStreaming
         {
             for primitive in mesh.primitives
             {
-                .texelScales.add([coordinateScale(primitive, 0), coordinateScale(primitive, 1)])
+                .texelScales.add(coordinateScales(primitive))
             }
         }
     }
@@ -752,8 +773,9 @@ internal impl ImageStreaming
                 continue
             }
 
-            let scale = Math.sqrt(Math.abs(reference.transform.scale.x * reference.transform.scale.y))
-            .uses.add(ImageUse{image, cast(u32, slot), reference.texCoord, scale > 0 ? scale : 1, indirect, density})
+            let sampler  = samplerDesc(scene.samplerOf(reference))
+            let scale    = sampler.mipFilter == .None ? 0 : reference.transform.mipScale(Math.min(sampler.maxAnisotropy, .maxSamplerAnisotropy))
+            .uses.add(ImageUse{image, cast(u32, slot), reference.texCoord, scale, indirect, density, scale == 0})
             if not indirect
             {
                 .bindingFirst[image + 1] += 1
@@ -848,6 +870,7 @@ impl ImageStreaming
             if sample.frame != planner.demandFrame
             {
                 deref sample = {planner.demandFrame, scale, coverage}
+                planner.demanded.add(index)
             }
             else
             {
@@ -867,20 +890,32 @@ impl ImageStreaming
     }
 }
 
-// Returns how many units of coordinate set `set` one unit of local space spans on `primitive`,
-// as the square root of the ratio of their areas over its triangles; zero when it has no such
-// set or no area.
-internal func coordinateScale(primitive: *const Primitive, set: u32)->f32
+// Measures each uploaded UV set from its triangle area relative to local surface area.
+// Missing and degenerate sets have zero density.
+internal func coordinateScales(primitive: *const Primitive)->[4] f32
 {
-    let coordinates = primitive.texCoords(set)
-    if coordinates.count != primitive.positions.count
+    var result: #returntype
+    let vertices = primitive.positions.count
+    if not vertices
     {
-        return 0
+        return result
     }
 
-    var area     = 0_f64
-    var mapped   = 0_f64
-    let vertices = primitive.positions.count
+    let coordinates = [primitive.texCoords(), primitive.texCoords(1), primitive.texCoords(2), primitive.texCoords(3)]
+    let first       = coordinates[0].count == vertices ? 0_u32 : 1_u32
+    var end         = 1_u32
+    while end < coordinates.count and coordinates[end].count == vertices
+    {
+        end += 1
+    }
+
+    if first == end
+    {
+        return result
+    }
+
+    var area   = 0_f64
+    var mapped = [0_f64, 0, 0, 0]
     for triangle in primitive.triangleCount()
     {
         let a = primitive.indices[triangle * 3]
@@ -893,12 +928,24 @@ internal func coordinateScale(primitive: *const Primitive, set: u32)->f32
 
         let p = primitive.positions[a]
         area += (primitive.positions[b] - p).cross(primitive.positions[c] - p).length()
-        let u = coordinates[b] - coordinates[a]
-        let v = coordinates[c] - coordinates[a]
-        mapped += Math.abs(u.x * v.y - u.y * v.x)
+        for set in first until end
+        {
+            let uv = coordinates[set]
+            let u = uv[b] - uv[a]
+            let v = uv[c] - uv[a]
+            mapped[set] += Math.abs(u.x * v.y - u.y * v.x)
+        }
     }
 
-    return area > 0 and mapped > 0 ? cast(f32, Math.sqrt(mapped / area)) : 0
+    if area > 0
+    {
+        for set in first until end
+        {
+            result[set] = cast(f32, Math.sqrt(mapped[set] / area))
+        }
+    }
+
+    return result
 }
 
 // Bounds affine stretch by the Gram row sums as in visibility/shaders/lod.swg.
@@ -935,12 +982,12 @@ internal func streamedLevelBytes(format: TextureFormat, width, height: u32, norm
     return primary + (normalZ ? TextureFormat.Bc4.byteCount(width, height) : 0)
 }
 
-// Returns the format of the levels a decode delivered.
-internal func levelsFormat(data: [..] const u8)->TextureFormat
+// Returns the metadata of the levels a decode delivered.
+internal func readLevelsHeader(data: [..] const u8)->StreamedLevels
 {
     var head: StreamedLevels
     Memory.copy(ref head, data.buffer, #sizeof(StreamedLevels))
-    return head.format
+    return head
 }
 
 impl Renderer
@@ -951,11 +998,13 @@ impl Renderer
     // share what remains, those the screen needs most first. A level beyond what the budget
     // gives an image stays resident until its memory is needed, then the least needed is dropped
     // first. The budget set holds until [[Prism.Renderer.useDeviceMemoryBudgets]]; until then, it
-    // follows the memory of the device.
+    // follows the memory of the device. [[Prism.Renderer.imageStreamingStats]] reports the
+    // minimum planned bytes and any deficit against this budget.
     mtd setImageMemoryBudget(bytes: u64)
     {
-        .imageMemoryBudget = bytes
-        .imageBudgetSet    = true
+        .imageBudgetPending = .imageBudgetPending or bytes != .imageMemoryBudget
+        .imageMemoryBudget  = bytes
+        .imageBudgetSet     = true
     }
 }
 
@@ -1022,7 +1071,7 @@ internal impl Renderer
             let width    = projection.boxToWorld.transformDirection({0, 0, 2}).length()
             let height   = projection.boxToWorld.transformDirection({0, 2, 0}).length()
             let scale    = pixels * Math.max(width, height) / distance
-            .addMaterialDemand(streaming, projection.material, [1, 1], scale, coverage * weight)
+            .addMaterialDemand(streaming, projection.material, [1, 1, 1, 1], scale, coverage * weight)
         }
     }
 
@@ -1034,7 +1083,7 @@ internal impl Renderer
     // Raises the demand of the streamed images of a material where one
     // local unit covers `scale` screen pixels, and adds `coverage` to the share of the screen they
     // cover, but for the textures the view binds itself.
-    mtd addMaterialDemand(streaming: *ImageStreaming, material: u32, scales: [2] f32, scale, coverage: f32)
+    mtd addMaterialDemand(streaming: *ImageStreaming, material: u32, scales: [4] f32, scale, coverage: f32)
     {
         if material + 1 >= streaming.useFirst.count
         {
@@ -1057,8 +1106,8 @@ internal impl Renderer
                     continue
                 }
 
-                let texels = Math.max(scales[Math.min(use.texCoord, 1)], use.projection) * use.scale
-                let level  = Math.clamp(Math.log2(scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
+                let texels = Math.max(scales[Math.min(use.texCoord, 3)], use.projection) * use.scale
+                let level  = use.baseOnly ? BaseLevelDemand : Math.clamp(Math.log2(scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
                 demand = Math.max(demand, level)
             }
 
@@ -1104,7 +1153,7 @@ internal impl Renderer
                     continue
                 }
 
-                let density = map.set < 2 and primitive < streaming.texelScales.count ? streaming.texelScales[primitive][map.set] : 0
+                let density = map.set < 4 and primitive < streaming.texelScales.count ? streaming.texelScales[primitive][map.set] : 0
                 let texels  = map.scale * (density > 0 ? density : 1)
                 let level   = Math.clamp(Math.log2(view.scale / Math.max(texels, 1e-8)), MinDemand, MaxDemand)
                 demand = Math.max(demand, level)
@@ -1180,7 +1229,7 @@ internal impl Renderer
                         .releaseImageLevels(index, image)
                         image.recovering = image.priority <= 0
                         image.stage      = .Levels
-                        image.requests.resize(image.levels.levelCount)
+                        streaming.openLevelRequests(image)
                         continue
                     }
 
@@ -1198,6 +1247,7 @@ internal impl Renderer
     // `dropTo` on, copied on the GPU: the move of a raise, toward a smaller allocation.
     mtd lowerResidency(streaming: *ImageStreaming, index: u32, image: *StreamedImage)->bool fail
         where ends image.requests
+        where ends image.mapped
     {
         var watch: Time.Stopwatch
         if not streaming.untimed
@@ -1211,7 +1261,7 @@ internal impl Renderer
         let desc  = TextureDesc{width: image.levels.levelWidth(first), height: image.levels.levelHeight(first), format: image.format, levels: count}
         var replacements: [2] ImageReplacement
         defer #fail .releaseImageReplacements(replacements)
-        let completed = try .takeImageTransfer(image, first, true, ref replacements)
+        let completed = try .takeImageTransfer(image, first, true, image.format, image.normalZ.texture.isValid(), ref replacements)
         if not completed and (image.transfer.sequence or not (try streaming.prepareReplacement(image, first, true, desc, image.normalZ.texture.isValid(), ref replacements)))
         {
             return false
@@ -1250,7 +1300,7 @@ internal impl Renderer
         if capturing
         {
             image.transfer = {sequence: streaming.uploads.device!.transferSequence(), from: image.resident,
-                              first: first, dropping: true, textures: replacements}
+                              first: first, dropping: true, format: image.format, textures: replacements}
             return false
         }
 
@@ -1263,7 +1313,7 @@ internal impl Renderer
         if image.stage == .Complete
         {
             image.stage = image.priority > 0 ? .Levels : .Paused
-            image.requests.resize(image.levels.levelCount)
+            streaming.openLevelRequests(image)
         }
 
         return true

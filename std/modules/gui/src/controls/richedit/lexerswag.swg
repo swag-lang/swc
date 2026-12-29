@@ -147,7 +147,7 @@ impl RichEditLexerSwag
             "#static"])
 
         .addWords(.Compiler, [
-            "#cfg", "#command", "#os", "#arch", "#cpu", "#module", "#file", "#line", "#scopename",
+            "#cfg", "#command", "#os", "#arch", "#cpu", "#gpu", "#module", "#file", "#line", "#scopename",
             "#curlocation", "#callerlocation", "#swcversion", "#swcrevision", "#swcbuildnum", "#swagos"])
 
         .addWords(.Intrinsic, [
@@ -159,7 +159,7 @@ impl RichEditLexerSwag
             "Swag.print", "Swag.compilerError", "Swag.compilerWarning", "Swag.breakpoint", "Swag.assert",
             "Swag.require", "Swag.prove", "Swag.check", "Swag.panic", "Swag.safetyPanic", "Swag.init", "Swag.drop",
             "Swag.postMove", "Swag.postCopy", "Swag.kindOf", "Swag.makeSlice", "Swag.makeString",
-            "Swag.makeAny", "Swag.makeInterface", "Swag.tableOf", "Swag.shaderOf", "Swag.args", "Swag.jit",
+            "Swag.makeAny", "Swag.makeInterface", "Swag.tableOf", "Swag.shaderOf", "Swag.__shaderLink", "Swag.args", "Swag.jit",
             "Swag.runtimeFlags", "Swag.processInfo", "Swag.modules",
             "Swag.vecDotAddPairs", "Swag.vecCross", "Swag.vecDot", "Swag.vecLength", "Swag.vecNormalized"])
 
@@ -546,7 +546,7 @@ private func matchesSwagNamespace(line: *RichEditLine, at: u64)->bool
 }
 
 // Scans a quoted run including its closing delimiter, if it appears on this line.
-private func quotedEnd(line: *RichEditLine, start: u64, quote: rune, triple = false, raw = false)->{end: u64, closed: bool}
+private func quotedEnd(line: *RichEditLine, start: u64, quote: rune, triple = false, raw = false)->struct {end: u64, closed: bool}
 {
     var seek = start
     while seek < line.length()

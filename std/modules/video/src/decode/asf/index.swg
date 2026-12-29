@@ -443,7 +443,7 @@ impl Index
         }
 
         let layout = fields.readInteger(1)
-        for layout & 0x3F where not fields.isShort
+        for _ in layout & 0x3F where not fields.isShort
         {
             .readPayload(ref fields, properties, FieldSizes[layout >> 6], at)
         }

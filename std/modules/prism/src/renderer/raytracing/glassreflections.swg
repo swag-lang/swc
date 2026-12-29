@@ -37,7 +37,8 @@ impl GlassReflectionLights
         var indices: Array!{u32}
         for light, index in lights
         {
-            if light.kind == cast(u32, LightKind.Point) or light.kind == cast(u32, LightKind.Spot)
+            let kind = light.kind & Shading.LampKindMask
+            if kind == cast(u32, LightKind.Point) or kind == cast(u32, LightKind.Spot)
             {
                 boxes.add(Bounds{min: light.position, max: light.position})
                 indices.add(cast(u32, index))
@@ -232,7 +233,7 @@ impl GlassReflectionPass
         }
     }
 
-    mtd const resolveHistory(graph: *RenderGraph, pipeline: PipelineHandle, cut: GraphResource, previousOrigin: u32, previous, checkTarget: bool, dispatch: *ScreenDispatch)->{radiance, placements: GraphResource}
+    mtd const resolveHistory(graph: *RenderGraph, pipeline: PipelineHandle, cut: GraphResource, previousOrigin: u32, previous, checkTarget: bool, dispatch: *ScreenDispatch)->struct {radiance, placements: GraphResource}
         where ends graph
     {
         let width      = .extent[0]

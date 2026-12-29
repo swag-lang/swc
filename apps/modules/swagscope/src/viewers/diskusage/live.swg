@@ -168,7 +168,7 @@ impl LiveScan
             return false
         }
 
-        for .volumes.count
+        for _ in .volumes.count
         {
             let index = .next
             .next = (.next + 1) % .volumes.count
@@ -214,7 +214,7 @@ impl LiveScan
         let deadline = Time.monotonicMicroseconds() + 16_000
 
         // Inspect the newest name first so an in-scope rename can keep its existing subtree.
-        for Math.min(.volumes[index].changes.count, limit)
+        for _ in Math.min(.volumes[index].changes.count, limit)
         {
             if Time.monotonicMicroseconds() >= deadline or Swag.isCancelled()
             {

@@ -18,7 +18,8 @@ enum QueueKind
 // A point on the timeline of a queue, reached when the work of one submission is complete.
 //
 // The values of one queue increase with each submission. The zero ticket names no work and is
-// always complete. Vulkan backs a timeline with a timeline semaphore, Direct3D 12 with a fence.
+// always complete. A nonzero ticket belongs to the lifetime of the device that issued it.
+// Vulkan backs a timeline with a timeline semaphore, Direct3D 12 with a fence.
 struct SubmitTicket
 {
     public
@@ -26,12 +27,39 @@ struct SubmitTicket
         queue: QueueKind     // Queue the work ran on.
         value: u64           // Point on the queue's timeline, zero for no work.
     }
+
+    internal issuer: u64
 }
 
 impl SubmitTicket
 {
     // Reports whether the ticket names submitted work.
     mtd const isValid()->bool => .value != 0
+
+    // Compares queue, value and issuer. Zero tickets all compare equal. A backend can
+    // use tickets without an issuer, whose equality compares only their queue and value.
+    // Use [[Gpu.ISubmissionTicketValidation]] to check that a device issued a ticket.
+    mtd const opEquals(other: SubmitTicket)->bool
+        => .value == other.value and (not .value or (.queue == other.queue and .issuer == other.issuer))
+
+    // Reports whether both tickets name work from the same device lifetime.
+    mtd const sameDevice(other: SubmitTicket)->bool
+        => .isValid() and other.isValid() and .issuer != 0 and .issuer == other.issuer
+}
+
+// Optional verification of a ticket whose queue may still be running.
+interface ISubmissionTicketValidation
+{
+    // Reports whether `ticket` is zero or names a submission issued by this device, without waiting.
+    mtd ownsSubmissionTicket(ticket: SubmitTicket)->bool
+}
+
+// Optional nonblocking ticket polling that reports device errors.
+interface ISubmissionTicketPolling
+{
+    // Reports whether `ticket` is complete. Rejects a ticket from a different device and fails
+    // when the device reports an error while the submission is still pending.
+    mtd pollSubmissionTicket(ticket: SubmitTicket)->bool fail
 }
 
 // When the device began and ended translating one command list of a submission into the commands

@@ -17,8 +17,8 @@ struct Reals
 }
 
 // The first write to 'a' is never read: the write to 'b' and its reload are other bytes.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func overwrite(p: *Pair, seed: s64)->s64
 {
     p.a = seed
@@ -29,8 +29,8 @@ func overwrite(p: *Pair, seed: s64)->s64
 }
 
 // 'q' may be 'p': its read sees the first write, which therefore stays.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func overwriteAroundRead(p, q: *Pair, seed: s64)->s64
 {
     p.a = seed
@@ -40,8 +40,8 @@ func overwriteAroundRead(p, q: *Pair, seed: s64)->s64
 }
 
 // 'q' may be 'p': its write lands between the store and the reload of 'p.a'.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func reloadAroundWrite(p, q: *Pair, seed: s64)->s64
 {
     p.a = seed
@@ -51,8 +51,8 @@ func reloadAroundWrite(p, q: *Pair, seed: s64)->s64
 
 // An accumulation through one pointer keeps its running value in a register; the writes to
 // 'y' never touch 'x'.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func accumulate(r: *Reals, step: f64)->f64
 {
     r.x += step
@@ -64,8 +64,8 @@ func accumulate(r: *Reals, step: f64)->f64
 }
 
 // The same accumulation with a second pointer in the way, which may be the first.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func accumulateAround(r, other: *Reals, step: f64)->f64
 {
     r.x     += step
@@ -77,8 +77,8 @@ func accumulateAround(r, other: *Reals, step: f64)->f64
 }
 
 // A narrow store does not cover a wider one that came first.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func narrowOverWide(p: *Pair, low: u32)->s64
 {
     p.a = 0x1122334455667788

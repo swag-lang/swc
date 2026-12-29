@@ -78,23 +78,35 @@ private func resolvedInput!{Key: u64, Options: u64}(draw: *const VisibilityDraw,
 }
 
 // Shades the pixels of the permutation `Key`. The pixels of the others in the same tiles stay as they are.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func resolveSurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->F32x4
 {
     // The bucket or the draw, the instance, the first index of the triangle, then the permutation above the bit of the face seen.
     let push  = ref given
     let key   = SurfaceKey{Key}
-    let at    = Swag.Gpu.fragmentPosition()
+    let at    = Swag.Shader.fragmentPosition()
     let pixel = cast(U32x2, at.xy)
     if Swag.vecAny(pixel >= push.size.xy)
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
-    let seen = bufferAt!{U32x4}(push.visibility.x)[pixel.y * push.size.x + pixel.x]
+    let index = pixel.y * push.size.x + pixel.x
+    let bits  = push.tiles.w
+    var seen: U32x4
+    if bits != 0
+    {
+        let packed = bufferAt!{PackedVisibilityPixel}(push.visibility.x)[index]
+        seen = [packed.key >> bits, packed.instance, packed.firstIndex, packed.key & ((1_u32 << bits) - 1)]
+    }
+    else
+    {
+        seen = bufferAt!{U32x4}(push.visibility.x)[index]
+    }
+
     if (seen.w >> 1) != push.visibility.z
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     // A cluster names the corner address of its first corner in the packed page.
@@ -132,7 +144,7 @@ func resolveSurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->F32x
     let inside  = barycentrics(a.position, b.position, c.position, at.xy / frame.viewport.xy * 2 - 1, frame.viewport.xy, side)
     if largest == 0 or not isFinite(Swag.vecReduceAdd(Swag.abs(face))) or not inside.isValid
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     var input: SurfaceVertex!{Key, Options}

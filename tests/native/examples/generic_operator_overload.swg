@@ -12,8 +12,8 @@ impl Complex
 {
     // Unary +  : identity
     // Unary -  : negate both parts
-    func opUnary!{op: Swag.Operator}(const me)->Complex!{T}
-        where op == .Pos or op == .Neg
+    mtd const opUnary!{op: Swag.Operator}()->Complex!{T}
+        when op == .Pos or op == .Neg
     {
         #static switch op
         {
@@ -30,8 +30,8 @@ impl Complex
     //   (a+bi) + (c+di) = (a+c) + (b+d)i
     //   (a+bi) - (c+di) = (a-c) + (b-d)i
     //   (a+bi) * (c+di) = (ac-bd) + (ad+bc)i
-    func opBinary!{op: Swag.Operator}(const me, other: Complex!{T})->Complex!{T}
-        where op == .Add or op == .Sub or op == .Mul
+    mtd const opBinary!{op: Swag.Operator}(other: Complex!{T})->Complex!{T}
+        when op == .Add or op == .Sub or op == .Mul
     {
         #static switch op
         {
@@ -52,8 +52,8 @@ impl Complex
     //   (a+bi) + s = (a+s) + bi
     //   (a+bi) - s = (a-s) + bi
     //   (a+bi) * s = (a*s) + (b*s)i
-    func opBinary!{op: Swag.Operator}(const me, scalar: T)->Complex!{T}
-        where op == .Add or op == .Sub or op == .Mul
+    mtd const opBinary!{op: Swag.Operator}(scalar: T)->Complex!{T}
+        when op == .Add or op == .Sub or op == .Mul
     {
         #static switch op
         {
@@ -70,13 +70,13 @@ impl Complex
     }
 
     // Conjugate: (a+bi) -> (a-bi)
-    func conjugate(const me)->Complex!{T}
+    mtd const conjugate()->Complex!{T}
     {
         return {re: me.re, im: -me.im}
     }
 
     // Squared magnitude: a*a + b*b
-    func normSq(const me)->T
+    mtd const normSq()->T
     {
         return me.re * me.re + me.im * me.im
     }

@@ -22,11 +22,17 @@ struct Site
 func serve(thread: *const Threading.Thread)
 {
     let site = assume cast(*Site, thread.userParam)
-    for site.requests
+    for _ in site.requests
     {
-        var stream = catch site.listener.accept() { return; }
+        var stream = catch site.listener.accept()
+        {
+            return
+        }
         var request: [4096] u8
-        let count = catch stream.read(request[0 until 4096]) { return; }
+        let count = catch stream.read(request[0 until 4096])
+        {
+            return
+        }
         let text  = cast(string, request[until count])
         let first = Utf8.indexOf(text, ' '_rune) + 1
         let path  = text[first until Utf8.indexOf(text, ' ', first)]
@@ -52,7 +58,10 @@ func serve(thread: *const Threading.Thread)
                                     type,
                                     body.count,
                                     body)
-        catch stream.writeAll(cast([..] const u8, reply.toString())) { return; }
+        catch stream.writeAll(cast([..] const u8, reply.toString()))
+        {
+            return
+        }
     }
 }
 
@@ -87,7 +96,7 @@ func serve(thread: *const Threading.Thread)
         host.pump()
     }
 
-    for 5
+    for _ in 5
     {
         host.fireTimers()
         host.pump()

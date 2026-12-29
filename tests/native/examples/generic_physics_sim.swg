@@ -16,14 +16,14 @@ struct Vec2!{T}
 
 impl Vec2
 {
-    func opUnary!{op: Swag.Operator}(const me)->Vec2
-        where op == .Neg
+    mtd const opUnary!{op: Swag.Operator}()->Vec2
+        when op == .Neg
     {
         return {x: -me.x, y: -me.y}
     }
 
-    func opBinary!{op: Swag.Operator}(const me, other: Vec2)->Vec2
-        where op == .Add or op == .Sub or op == .Mul
+    mtd const opBinary!{op: Swag.Operator}(other: Vec2)->Vec2
+        when op == .Add or op == .Sub or op == .Mul
     {
         #static switch op
         {
@@ -39,8 +39,8 @@ impl Vec2
         }
     }
 
-    func opBinary!{op: Swag.Operator}(const me, scalar: T)->Vec2
-        where op == .Mul or op == .Div
+    mtd const opBinary!{op: Swag.Operator}(scalar: T)->Vec2
+        when op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -58,7 +58,7 @@ impl Vec2
         return a.x * b.x + a.y * b.y
     }
 
-    func lengthSq(const me)->T
+    mtd const lengthSq()->T
     {
         return me.x * me.x + me.y * me.y
     }
@@ -99,33 +99,33 @@ struct AABB!{T}
 
 impl AABB
 {
-    func width(const me)->T  => me.hi.x - me.lo.x
-    func height(const me)->T => me.hi.y - me.lo.y
-    func area(const me)->T   => me.width() * me.height()
+    mtd const width()->T  => me.hi.x - me.lo.x
+    mtd const height()->T => me.hi.y - me.lo.y
+    mtd const area()->T   => me.width() * me.height()
 
-    func center(const me)->Vec2
+    mtd const center()->Vec2
     {
         return {x: (me.lo.x + me.hi.x) / 2, y: (me.lo.y + me.hi.y) / 2}
     }
 
-    func halfExtent(const me)->Vec2
+    mtd const halfExtent()->Vec2
     {
         return {x: me.width() / 2, y: me.height() / 2}
     }
 
-    func contains(const me, point: Vec2)->bool
+    mtd const contains(point: Vec2)->bool
     {
         return point.x >= me.lo.x and point.x <= me.hi.x and
                point.y >= me.lo.y and point.y <= me.hi.y
     }
 
-    func overlaps(const me, other: AABB)->bool
+    mtd const overlaps(other: AABB)->bool
     {
         return me.lo.x <= other.hi.x and me.hi.x >= other.lo.x and
                me.lo.y <= other.hi.y and me.hi.y >= other.lo.y
     }
 
-    func expand(const me, margin: T)->AABB
+    mtd const expand(margin: T)->AABB
     {
         return {lo: {x: me.lo.x - margin, y: me.lo.y - margin},
                 hi: {x: me.hi.x + margin, y: me.hi.y + margin}}
@@ -137,8 +137,8 @@ impl AABB
                 hi: Vec2.max(ref a.hi, ref b.hi)}
     }
 
-    func opBinary!{op: Swag.Operator}(const me, offset: Vec2)->AABB
-        where op == .Add or op == .Sub
+    mtd const opBinary!{op: Swag.Operator}(offset: Vec2)->AABB
+        when op == .Add or op == .Sub
     {
         #static switch op
         {
@@ -151,8 +151,8 @@ impl AABB
         }
     }
 
-    func opBinary!{op: Swag.Operator}(const me, scalar: T)->AABB
-        where op == .Mul
+    mtd const opBinary!{op: Swag.Operator}(scalar: T)->AABB
+        when op == .Mul
     {
         return {lo: me.lo * scalar, hi: me.hi * scalar}
     }
@@ -173,36 +173,36 @@ struct Particle!{T}
 impl Particle
 {
     // Euler step: v += a*dt, p += v*dt
-    func step(const me, dt: T)->Particle
+    mtd const step(dt: T)->Particle
     {
         let newVel = me.vel + me.acc * dt
         let newPos = me.pos + newVel * dt
         return {pos: newPos, vel: newVel, acc: me.acc, mass: me.mass}
     }
 
-    func applyForce(const me, force: Vec2)->Particle
+    mtd const applyForce(force: Vec2)->Particle
     {
         let newAcc = me.acc + force * (1 / me.mass)
         return {pos: me.pos, vel: me.vel, acc: newAcc, mass: me.mass}
     }
 
-    func resetAcceleration(const me)->Particle
+    mtd const resetAcceleration()->Particle
     {
         let zeroAcc: Vec2 = me.acc * 0
         return {pos: me.pos, vel: me.vel, acc: zeroAcc, mass: me.mass}
     }
 
-    func kineticEnergy(const me)->T
+    mtd const kineticEnergy()->T
     {
         return me.vel.lengthSq() * me.mass / 2
     }
 
-    func momentum(const me)->Vec2
+    mtd const momentum()->Vec2
     {
         return me.vel * me.mass
     }
 
-    func bounds(const me, radius: T)->AABB
+    mtd const bounds(radius: T)->AABB
     {
         return {lo: {x: me.pos.x - radius, y: me.pos.y - radius},
                 hi: {x: me.pos.x + radius, y: me.pos.y + radius}}
@@ -223,19 +223,19 @@ struct Spring!{T}
 
 impl Spring
 {
-    func separation(const me)->Vec2
+    mtd const separation()->Vec2
     {
         return me.b.pos - me.a.pos
     }
 
-    func distanceSq(const me)->T
+    mtd const distanceSq()->T
     {
         let sep = me.separation()
         return sep.lengthSq()
     }
 
     // Crude spring force (no sqrt). Pushes both particles.
-    func applySpringForce(const me)->Spring
+    mtd const applySpringForce()->Spring
     {
         let sep    = me.separation()
         let distSq = sep.lengthSq()
@@ -253,7 +253,7 @@ impl Spring
                 restLen: me.restLen}
     }
 
-    func step(const me, dt: T)->Spring
+    mtd const step(dt: T)->Spring
     {
         return {a: me.a.step(dt),
                 b: me.b.step(dt),
@@ -261,17 +261,17 @@ impl Spring
                 restLen: me.restLen}
     }
 
-    func totalKineticEnergy(const me)->T
+    mtd const totalKineticEnergy()->T
     {
         return me.a.kineticEnergy() + me.b.kineticEnergy()
     }
 
-    func totalMomentum(const me)->Vec2
+    mtd const totalMomentum()->Vec2
     {
         return me.a.momentum() + me.b.momentum()
     }
 
-    func systemBounds(const me, radius: T)->AABB
+    mtd const systemBounds(radius: T)->AABB
     {
         let boundsA = me.a.bounds(radius)
         let boundsB = me.b.bounds(radius)

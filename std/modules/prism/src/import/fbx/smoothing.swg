@@ -96,7 +96,7 @@ private impl Smoother
         cornerMasks.reserve(source.corners.count)
         for polygon, index in source.polygons
         {
-            for polygon.count
+            for _ in polygon.count
             {
                 cornerMasks.add(cast(u32, masks[index] & 0xFFFF_FFFF))
             }

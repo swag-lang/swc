@@ -78,7 +78,7 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var large: String
-    for 70 * 1024
+    for _ in 70 * 1024
     {
         large += 'x'
     }

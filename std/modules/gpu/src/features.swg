@@ -14,13 +14,22 @@ struct DeviceFeatures
         name:                              string = ""     // Backend and driver, for diagnostics.
         identity:                          string = ""     // Backend, adapter and driver version, the same in every run on one machine: keys what is cached from the results of the device.
         compute:                           bool            // Compute pipelines and dispatches.
+        maxDispatchGroups:                 [3] u32 = [65535, 65535, 65535]  // Largest direct dispatch grid, in workgroups along each axis.
+        float32Rte:                        bool            // Round-to-nearest-even execution mode for 32-bit shader floats.
+        float32DenormPreserve:             bool            // Preservation of 32-bit shader subnormal values.
+        float32SignedZeroInfNanPreserve:   bool            // Preservation of signed zero, infinities and NaNs in 32-bit shader floats.
+        shaderInt64:                       bool            // 64-bit integer computations in shaders.
+        bufferInt64Atomics:                bool            // 64-bit atomic operations on shader storage buffers.
+        sharedInt64Atomics:                bool            // 64-bit atomic operations in workgroup memory.
         fragmentInt64Atomics:              bool            // 64-bit atomic operations on storage buffers in fragment shaders.
         fragmentStores:                    bool            // Writes and 32-bit atomic operations on storage buffers in fragment shaders.
         primitiveIds:                      bool            // Fragment shaders read the index of their triangle in its draw, `gl_PrimitiveID`.
         maxStorageBufferBytes:             u64             // Largest byte range a storage buffer descriptor can name.
         storageBuffers:                    bool            // Buffers that shaders read and write, and their descriptors.
         indirect:                          bool            // Indirect draws and dispatches.
+        indirectFirstInstance:             bool            // Indirect arguments may name a nonzero first instance.
         indirectCount:                     bool            // Indirect draws of several records whose count a buffer holds, from any first instance.
+        maxIndirectDrawCount:              u32 = Swag.U32.Max  // Largest record count in one indirect draw command.
         timestamps:                        bool            // Timestamp queries.
         calibratedTimestamps:              bool            // GPU timestamps convertible to the CPU's monotonic clock.
         pipelineStatistics:                bool            // Graphics and compute pipeline statistics queries.
@@ -52,6 +61,7 @@ struct DeviceFeatures
         maxTaskWorkGroupInvocations:       u32             // Invocations of one task workgroup at most, with `meshShaders`.
         maxTaskPayloadBytes:               u32             // Bytes of the payload a task workgroup hands to its mesh workgroups, with `meshShaders`.
         maxMeshTaskGroups:                 u32             // Workgroups one task draw, or one task workgroup, launches along X at most, with `meshShaders`.
+        maxSamplerAnisotropy:              f32    = 1      // Largest ratio available to [[Gpu.SamplerDesc.maxAnisotropy]]. One selects isotropic sampling.
     }
 }
 
@@ -67,6 +77,13 @@ enum TextureCompression
 
 impl DeviceFeatures
 {
+    // Reports whether a shader can require all execution modes in [[Swag.Shader.StrictFloat32]].
+    //
+    // These are round-to-nearest-even, subnormal preservation, and preservation of signed
+    // zero, infinities and NaNs. Individual flags remain available for other shader contracts.
+    mtd const supportsStrictFloat32()->bool
+        => .float32Rte and .float32DenormPreserve and .float32SignedZeroInfNanPreserve
+
     // Reports whether the device samples textures of `format`: always for texel formats, and for
     // a block-compressed format with its feature.
     mtd const samplesFormat(format: TextureFormat)->bool

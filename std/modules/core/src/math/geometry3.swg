@@ -72,7 +72,7 @@ impl Plane3
     // Intersects this plane with a ray and returns whether the forward ray has a unique hit.
     //
     // `distance` is the ray parameter, so it is a world distance only for unit directions.
-    mtd const intersect(ray: Ray3)->{ intersects: bool, distance: f32, point: Vector3 }
+    mtd const intersect(ray: Ray3)->struct { intersects: bool, distance: f32, point: Vector3 }
     {
         let denominator = .normal.dot(ray.direction)
         if denominator == 0
@@ -102,6 +102,12 @@ private func frustumPlane(worldToClip: Matrix4x4, axis: u32, side: f32)->Plane3
     }
 
     let normal = Vector3{coefficients[0], coefficients[1], coefficients[2]}
+    // With infinite perspective, W - Z is a positive constant over all finite points.
+    if axis == 2 and side == -1 and normal.isZero() and coefficients[3] > 0
+    {
+        return Plane3{{}, -1}
+    }
+
     let length = normal.length()
     Swag.assert(length > 0)
     return Plane3{normal / length, -coefficients[3] / length}
@@ -346,7 +352,7 @@ impl Bounds3
     //
     // `distance` is the first forward parameter, or the exit parameter when the ray starts inside.
     // A miss returns false.
-    mtd const intersect(ray: Ray3)->{ intersects: bool, distance: f32, point: Vector3 }
+    mtd const intersect(ray: Ray3)->struct { intersects: bool, distance: f32, point: Vector3 }
     {
         if not .isValid()
         {
@@ -374,7 +380,9 @@ impl Bounds3
     }
 }
 
-// A view frustum represented by six inward-facing normalized planes.
+// A view frustum represented by six inward-facing planes.
+// A projection with no far boundary has a zero far normal and a negative far distance.
+// The other planes have unit normals.
 struct Frustum3
 {
     public left, right, bottom, top, near, far: Plane3     // Clip boundary planes; their positive side is inside.
@@ -432,7 +440,7 @@ private func boundsIntersectsPlane(bounds: Bounds3, plane: Plane3)->bool
 // Returns the intersection of a ray and a sphere, or a miss when the ray points away.
 //
 // The returned distance uses the ray parameter and the nearest nonnegative root.
-func intersectRaySphere(ray: Ray3, center: Vector3, radius: f32)->{ intersects: bool, distance: f32, point: Vector3 }
+func intersectRaySphere(ray: Ray3, center: Vector3, radius: f32)->struct { intersects: bool, distance: f32, point: Vector3 }
 {
     Swag.assert(radius >= 0)
     let offset = ray.origin - center
@@ -466,7 +474,7 @@ func intersectRaySphere(ray: Ray3, center: Vector3, radius: f32)->{ intersects: 
 }
 
 // Returns the intersection of a ray with a triangle using a two-sided Möller–Trumbore test.
-func intersectRayTriangle(ray: Ray3, a, b, c: Vector3)->{ intersects: bool, distance: f32, barycentric: Vector3, point: Vector3 }
+func intersectRayTriangle(ray: Ray3, a, b, c: Vector3)->struct { intersects: bool, distance: f32, barycentric: Vector3, point: Vector3 }
 {
     let edge1       = b - a
     let edge2       = c - a

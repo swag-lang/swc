@@ -71,6 +71,14 @@ impl StreamVertex
     mtd const texCoord()->F32x2 => .second.zw
 }
 
+// A decoded pixel when the wide array would exceed the storage binding limit.
+struct PackedVisibilityPixel
+{
+    key:        u32     // Draw record above the permutation and face bits.
+    instance:   u32
+    firstIndex: u32
+}
+
 // What a texel of the visibility buffer names.
 struct VisibilityTexel
 {

@@ -4,13 +4,13 @@
 using Core
 
 // Converts ODF's physical units to reading points, without accepting expressions or URLs.
-func points(value: string)->{value: f64, valid: bool} => parsePoints(value, 1584)
+func points(value: string)->struct {value: f64, valid: bool} => parsePoints(value, 1584)
 
 // Draw and Impress use fitted geometry. Match the upper canvas size of the PowerPoint viewer,
 // whose extent is in EMUs, at 12,700 EMUs per point.
-func canvasPoints(value: string)->{value: f64, valid: bool} => parsePoints(value, 100_000_000.0_f64 / 12_700)
+func canvasPoints(value: string)->struct {value: f64, valid: bool} => parsePoints(value, 100_000_000.0_f64 / 12_700)
 
-private func parsePoints(value: string, limit: f64)->{value: f64, valid: bool}
+private func parsePoints(value: string, limit: f64)->struct {value: f64, valid: bool}
 {
     if value == "0"
     {

@@ -132,7 +132,7 @@ private func drawingBox(first: *const Package.Token, place: DrawingPlace)->Drawi
     let separator = Utf8.lastIndexOf(endCell, '.'_rune)
     if separator != Swag.U64.Max and endX.valid and endY.valid
     {
-        result.last       = catch Xlsx.referenceAddress(endCell[separator + 1 to]) { return result; }
+        result.last       = catch Xlsx.referenceAddress(endCell[separator + 1 to]) { return result }
         result.lastOffset = {endX.pixels, endY.pixels}
         result.spanning   = result.last.row >= place.cell.row and result.last.column >= place.cell.column
         result.valid      = result.valid or result.spanning
@@ -165,8 +165,8 @@ private impl DrawingReader
 
         // The drawing styles of a sheet come before its body, which can be very large.
         let body = Utf8.indexOf(.content, "<office:body")
-        catch .styles.read(.common) { .limited = true; }
-        catch .styles.read(body == Swag.U64.Max ? .content : .content[until body]) { .limited = true; }
+        catch .styles.read(.common) { .limited = true }
+        catch .styles.read(body == Swag.U64.Max ? .content : .content[until body]) { .limited = true }
 
         .styles.typography.finish()
     }
@@ -273,7 +273,7 @@ private impl DrawingReader
                 else if paragraph and token.isElement("s")
                 {
                     let spaces = Math.min(256, catch StrConv.toU32(token.attribute("c") orelse "1") orelse 1)
-                    for spaces
+                    for _ in spaces
                     {
                         shape.text.append(" ")
                     }
@@ -561,7 +561,7 @@ private impl DrawingReader
     // Image addresses may be escaped, but every decoded component still stays inside the ZIP.
     mtd readImage(parts: *const Package.PartReader, target: string)->Image
     {
-        let bytes = catch Net.Url.decodeComponent(target) { return {}; }
+        let bytes = catch Net.Url.decodeComponent(target) { return {} }
         let path  = cast(string, bytes.toSlice())
         if Utf8.contains(path, ":")
         {

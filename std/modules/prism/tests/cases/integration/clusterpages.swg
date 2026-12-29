@@ -53,7 +53,15 @@ func decodePages(gpu: IDevice, pages: [..] const Array!{u8})->Array!{u32}
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    var shape   = clusterPageShape(24)
+    var shape = clusterPageShape(24)
+    for vertex in shape.positions.count
+    {
+        shape.normals[vertex] *= 0.5 + cast(f32, vertex % 7) * 0.25
+        let tangent = shape.tangents[vertex]
+        let axis    = tangent.xyz() * (0.25 + cast(f32, vertex % 5) * 0.5)
+        shape.tangents[vertex] = {axis.x, axis.y, axis.z, tangent.w}
+    }
+
     let streams = GeometryStreams.build(ref shape)
     let view    = streams.view(shape.indices.toSlice())
     let split   = splitClusterPages(geometryHead(ref shape, streams), view, ClusterGrid.of(view, 0))
@@ -67,7 +75,7 @@ func decodePages(gpu: IDevice, pages: [..] const Array!{u8})->Array!{u32}
     let fromCpu    = decodePages(cpu, pages)
     Swag.require(fromVulkan.count == fromCpu.count)
 
-    // Normals and tangents are normalized: the devices may round their last bits apart.
+    // Octahedral directions are normalized before multiplying by their stored lengths.
     func near(a, b: u32)->bool => Math.abs(cast #bit (f32, a) - cast #bit (f32, b)) <= 1e-6
 
     var at        = 0_u64
@@ -117,6 +125,128 @@ func decodePages(gpu: IDevice, pages: [..] const Array!{u8})->Array!{u32}
 
     Console.printf("cluster pages on both devices: % pages, % words, % direction words apart\n", pages.count, at, differing)
     Swag.require(at == fromVulkan.count)
+}
+
+// A wide page with trailing padding for controlled allocations, without changing its decoded geometry.
+func clusterPoolTestPage(bytes: u64)->Array!{u8}
+{
+    var shape = clusterPageShape(24)
+    let streams = GeometryStreams.build(ref shape)
+    let view = streams.view(shape.indices.toSlice())
+    let split = splitClusterPages(geometryHead(ref shape, streams), view, ClusterGrid.of(view, 0))
+    var page = ClusterPage.widened(split.pages[0].toSlice())
+    if page.isEmpty()
+    {
+        page.add(split.pages[0].toSlice())
+    }
+
+    Swag.require(page.count <= bytes)
+    page.resize(bytes)
+    return page
+}
+
+// A chunk whose first staging allocation is refused must yield its device memory after retirement.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const MiB = 1024 * 1024_u64
+    const ChunkBytes = cast(u64, ClusterPagePool.ChunkWords + ClusterPagePool.SpareWords) * 4
+    let device = openTestDevice({validation: true, memoryBudget: 32 * MiB})
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let baseline = device.stats().allocatedBytes
+    let desc = BufferDesc{size: ChunkBytes, usage: .Storage | .Index}
+    let probe = expect gpu.createBuffer(desc, [])
+    let chunkAllocation = device.stats().allocatedBytes - baseline
+    gpu.destroyBuffer(probe)
+    expect device.beginStreamingUploads()
+    device.endStreamingUploads()
+    let available = device.availableMemory()
+    Swag.require(available > 2 * chunkAllocation)
+    let filler = expect gpu.createBuffer({size: available - chunkAllocation, usage: .Storage}, [])
+    defer gpu.destroyBuffer(filler)
+
+    // Padding makes the write larger than Vulkan's reusable staging and allocation blocks.
+    let page = clusterPoolTestPage(5 * MiB)
+    var pool: ClusterPagePool
+    defer pool.releaseAll(gpu)
+    let before = device.stats()
+    discard catch pool.place(gpu, page.toSlice()) as error
+    {
+        Swag.require(error is GpuMemoryBudgetError)
+    }
+    let refused = device.stats()
+    Swag.require(refused.budgetDenials == before.budgetDenials + 1)
+    Swag.require(refused.allocatedBytes - before.allocatedBytes == chunkAllocation, "the chunk must allocate before its write fails")
+
+    var commands: CommandList
+    expect gpu.wait(expect submitList(gpu, ref commands))
+    let retired = device.stats()
+    Console.printf("failed cluster placement: % bytes committed, % bytes left after retirement\n",
+                   chunkAllocation, retired.allocatedBytes - before.allocatedBytes)
+    Swag.require(retired.allocatedBytes == before.allocatedBytes)
+    let replacement = expect gpu.createBuffer(desc, [])
+    gpu.destroyBuffer(replacement)
+}
+
+// A single live page pins the full allocation, even if the free run can be reused.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Chunks = 3
+    const PageBytes = 4096_u64
+    const ChunkBytes = cast(u64, ClusterPagePool.ChunkWords) * 4
+    let device = openTestDevice({validation: true, memoryBudget: (Chunks + 4) * ChunkBytes})
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let small = clusterPoolTestPage(PageBytes)
+    let bulk = clusterPoolTestPage(ChunkBytes - PageBytes)
+    var pool: ClusterPagePool
+    defer pool.releaseAll(gpu)
+    let refused = expect pool.place(gpu, small.toSlice(), room: PageBytes)
+    Swag.require(refused.chunk == ClusterPagePool.NoChunk and not pool.committedBytes)
+    var pages: [Chunks] ClusterPagePlace
+    var fillers: [Chunks] ClusterPagePlace
+    var driverBaseline = 0_u64
+    for index in Chunks
+    {
+        pages[index] = expect pool.place(gpu, small.toSlice())
+        fillers[index] = expect pool.place(gpu, bulk.toSlice())
+        Swag.require(pages[index].chunk == index and fillers[index].chunk == index)
+        var commands: CommandList
+        expect gpu.wait(expect submitList(gpu, ref commands))
+        if not index
+        {
+            // The first upload has allocated the staging buffers that the rest can reuse.
+            driverBaseline = device.stats().allocatedBytes - pool.committedBytes
+        }
+    }
+
+    let committed = pool.committedBytes
+    let request = ChunkBytes + cast(u64, ClusterPagePool.SpareWords) * 4
+    Swag.require(committed == Chunks * (expect gpu.bufferMemory({size: request, usage: .Storage | .Index})).size)
+    Swag.require(pool.payloadBytes == Chunks * ChunkBytes)
+    for filler in fillers
+    {
+        pool.release(gpu, filler)
+    }
+
+    Swag.require(pool.committedBytes == committed and pool.payloadBytes == Chunks * PageBytes)
+    Swag.require(device.stats().allocatedBytes - driverBaseline == committed)
+    let reused = expect pool.place(gpu, small.toSlice(), room: 0)
+    Swag.require(reused.chunk == pages[0].chunk and pool.committedBytes == committed)
+    pool.release(gpu, reused)
+    for page in pages
+    {
+        pool.release(gpu, page)
+    }
+
+    var commands: CommandList
+    expect gpu.wait(expect submitList(gpu, ref commands))
+    Swag.require(not pool.committedBytes and not pool.payloadBytes)
+    Swag.require(device.stats().allocatedBytes == driverBaseline)
+    Console.printf("cluster pool fragmentation: % chunks retained % bytes for % bytes of pages; reuse committed no new bytes\n",
+                   Chunks, committed, Chunks * PageBytes)
 }
 
 // Writes a glTF document of the rippled square of `cells` by `cells` squares, with two texture
@@ -241,7 +371,7 @@ func quantizeAsPages(scene: *Prism.Scene, extras: bool)
 // Draws `count` frames of `world` seen through `camera` into `target`, and reads the last one.
 func drawWorld(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, count: u32)->Pixel.Image
 {
-    for count
+    for _ in count
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }

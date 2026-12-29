@@ -8,7 +8,7 @@ const CoverVertex = #run testStage("coverDepth", """
         depth: f32
     }
 
-    #[Swag.Shader(.Vertex)]
+    #[Swag.Shader.Vertex]
     func coverDepth(push: DepthPush)->ScreenVertex
     {
         let position = coverScreen().position
@@ -17,7 +17,7 @@ const CoverVertex = #run testStage("coverDepth", """
     """)
 
 const EmptyFragment = #run testStage("keepDepth", """
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func keepDepth() {}
     """)
 
@@ -37,11 +37,11 @@ const CompareFragment = #run testStage("compareDepth", """
         sampler:   u32
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func compareDepth(push: ComparePush)->F32x4
     {
-        let at = Swag.Gpu.fragmentPosition().xy / 4
-        return [Swag.Gpu.sampleCompare(textureAt(push.shadowMap), samplerAt(push.sampler), at, at.x), 0, 0, 1]
+        let at = Swag.Shader.fragmentPosition().xy / 4
+        return [Swag.Shader.sampleCompare(textureAt(push.shadowMap), samplerAt(push.sampler), at, at.x), 0, 0, 1]
     }
     """)
 
@@ -808,7 +808,8 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
 // its own offset from the line, which grows with its texels: on lavapipe 0.25 m for the farthest
 // against -0.07 m for the nearer ones. Without a blend, the edge would jump by that whole shift
 // between two rows where a cascade hands over to the next; blended, it moves over several rows,
-// and no step from one row to the next carries half of it.
+// and no step from one row to the next carries half of it. Farther away, its umbra fades
+// to the same illumination as the open ground by the configured cascade distance.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -906,8 +907,12 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
 
     // Per row, the crossing of the level halfway between the shadow at X = -1 and the light at
     // X = 1, in meters along X from the line X = 0, and the cascade that holds the line.
-    var meters:  Array!{f32}
-    var windows: Array!{u32}
+    var meters:   Array!{f32}
+    var windows:  Array!{u32}
+    var fadeRows: u32
+    var litRows:  u32
+    let end       = renderer.settings.shadows.cascadeDistance
+    let fadeStart = Math.lerp(end, camera.depthRange().nearPlane, 0.15)
     for row in Size
     {
         let y     = cast(s32, row)
@@ -917,7 +922,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         if left.y > 0.5 or
            left.x > -1 or
            right.x < 1 or
-           depth > grid.header.splits[0][cascades - 1] * 0.9
+           depth > end * 1.2
         {
             continue
         }
@@ -927,7 +932,25 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         let column   = func|left, perPixel|(x: f32)->f32 => (x - left.x) / perPixel
         let dark     = linearRed(image, cast(s32, Math.round(column(-1))), y)
         let lit      = linearRed(image, cast(s32, Math.round(column(1))), y)
-        Swag.require(lit > 0.1 and dark < 0.5 * lit, "the roof does not shadow the ground")
+        Swag.require(lit > 0.1)
+        if depth > fadeStart
+        {
+            let t = (depth - fadeStart) / (end - fadeStart)
+            if t >= 1
+            {
+                Swag.require(Math.abs(dark - lit) < 0.1 * lit, "the shadow is still visible beyond its distance")
+                litRows += 1
+            }
+            else if t > 0.3 and t < 0.7
+            {
+                Swag.require(dark > 0.5 * lit and dark < 0.9 * lit, "the shadow does not fade to the open ground")
+                fadeRows += 1
+            }
+
+            continue
+        }
+
+        Swag.require(dark < 0.5 * lit, "the roof does not shadow the ground")
         let half     = (dark + lit) * 0.5
         var crossing = -1.0
         for x in cast(s32, Math.floor(column(-1))) until cast(s32, Math.ceil(column(1)))
@@ -977,6 +1000,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     Console.printf("cascade seam: % rows, % boundaries, shift % m, largest step % m\n", meters.count, boundaries, shift, largest)
     Swag.require(meters.count > 60 and boundaries >= 2 and coarseRows > 10 and fineRows > 10)
     Swag.require(largest < Math.max(0.5 * shift, 0.06), "the shadow edge jumps at a cascade boundary")
+    Swag.require(fadeRows >= 2 and litRows >= 2)
 }
 
 // The raster shadow map should carry the tint of a thin pane onto the lit ground. Sample the
@@ -1281,5 +1305,53 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
             let actual   = linearRed(filtered, x, 32)
             Swag.require(expected > 0.04 and actual >= expected * 0.98, "a local shadow darkens its own receiver")
         }
+    }
+}
+
+// The shadow of a single roof crosses from the -Y to the +X face of the lamp's
+// cube map. Its edge continues across the same ground through that join.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    const Size = 224_u32
+    let lamp: [1] Light = [{kind: .Point, intensity: 22, range: 11}]
+    let place: [1] Matrix4x4 = [Matrix4x4.createTranslation({0, 1.8, 0})]
+    var scene = litGround(lamp, place)
+    var roof  = primitiveOf(0)
+    addQuad(ref roof, {0.55, 0.75, 0.81}, {1.70, 0, 0}, {0, 0, -0.54})
+    scene.meshes[0].primitives.add(#move roof)
+
+    let camera = OrbitCamera{target: {1.77, 0, 0.92}, distance: 4.3, pitch: Angle.fromDegrees(78),
+                             sceneRadius: 14, nearClip: 0.08, verticalFov: Angle.fromDegrees(45)}
+    let view = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let maps = ShadowSettings{atlasSize: 1024, localMaxSize: 128, localMinSize: 128, filterRadius: 2}
+    for radius in [0.0_f32, 0.36_f32]
+    {
+        scene.lights[0].radius = radius
+        let open   = expect renderLinear(gpu, ref scene, camera, shadows: false, size: Size)
+        let shaded = expect renderLinear(gpu, ref scene, camera, size: Size, maps: maps)
+        var jump, highest: f32
+        var lowest = 1.0_f32
+        for i in 32
+        {
+            let at = view.transformPoint({1.8, 0, 1.13 + cast(f32, i) * 0.021})
+            let x = cast(s32, (at.x + 1) * 0.5 * Size + 0.5)
+            let y = cast(s32, (1 - at.y) * 0.5 * Size)
+            let openLeft  = linearRed(open, x - 1, y)
+            let openRight = linearRed(open, x, y)
+            Swag.require(openLeft > 0.05 and openRight > 0.05)
+            let left  = linearRed(shaded, x - 1, y) / openLeft
+            let right = linearRed(shaded, x, y) / openRight
+            let visibility = (left + right) * 0.5
+            jump    = Math.max(jump, Math.abs(left - right))
+            lowest  = Math.min(lowest, visibility)
+            highest = Math.max(highest, visibility)
+        }
+
+        Swag.require(lowest < 0.3 and highest > 0.9, "the roof edge does not cross the cube join")
+        Swag.require(jump < 0.14, Format.toString("local shadow visibility jumps by % at the cube join", jump))
     }
 }

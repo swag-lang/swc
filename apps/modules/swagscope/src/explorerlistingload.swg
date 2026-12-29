@@ -15,6 +15,8 @@ struct ExplorerListingLoad
     watcher:         Directory.Watcher
     restartWatch:    bool
     ignoredChange:   String     // The path of the last change the page did not have to reload for.
+    renameFrom:      String     // Follow only the selected entry across a debounced batch.
+    renameTo:        String
     openWrites:      Array!{String}
     catalogRoot:     String
     catalog:         FileStore.Catalog
@@ -60,6 +62,12 @@ impl ExplorerListingLoad
         where .task keeps pool
     {
         let replaceWatch = .restartWatch or .path != path or not .watcher.isOpen()
+        if replaceWatch
+        {
+            .renameFrom.clear()
+            .renameTo.clear()
+        }
+
         .path         = path
         .folder       = folder
         .sortColumn   = sortColumn
@@ -126,7 +134,7 @@ impl ExplorerListingLoad
     }
 
     // Polled only while the listing worker is idle, so the stream has one owner at a time.
-    mtd pollChanges()->bool
+    mtd pollChanges(selected: string = "")->bool
     {
         if .restartWatch
         {
@@ -147,6 +155,14 @@ impl ExplorerListingLoad
             {
                 .ignoredChange = change.path
                 continue
+            }
+
+            if change.kind == .Renamed and selected.count and not explorerTemporaryPeer(change.path) and
+               not explorerTemporaryPeer(change.oldPath) and
+               (change.oldPath == selected or (.renameFrom == selected and change.oldPath == .renameTo))
+            {
+                .renameFrom = selected
+                .renameTo = change.path
             }
 
             #static if WINDOWS

@@ -38,10 +38,10 @@ impl ReloadWriter
 
         .hash = .b.value(.I64)
         .b.copy(.hash, 3)
-        for 2
+        for _ in 2
         {
             .loaded.clear()
-            for 16 + .dice.below(24)
+            for _ in 16 + .dice.below(24)
             {
                 .loaded.add(.load())
                 .disturb(4)
@@ -61,7 +61,7 @@ impl ReloadWriter
     }
 
     // Returns an address in the memory, and sometimes hides where it is.
-    mtd address()->{base: u32, offset: u64}
+    mtd address()->struct {base: u32, offset: u64}
     {
         let offset = .dice.below(MemoryBytes / 8 - 1) * 8
         switch .dice.below(3)
@@ -136,7 +136,7 @@ impl ReloadWriter
         .b.copy(turn, .b.constant(.I64, 0))
         .b.jump(body)
         .b.enter(body)
-        for 6
+        for _ in 6
         {
             .use(.dice.pick(.loaded.toSlice()))
         }

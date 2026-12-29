@@ -170,14 +170,14 @@ impl Parser
                 return false
             }
 
-            var path = catch parser.filePath(uri, "resource") { return false; }
+            var path = catch parser.filePath(uri, "resource") { return false }
             Path.normalize(ref path)
             if seen.contains(path)
             {
                 return false
             }
 
-            let info = catch File.info(path) { return false; }
+            let info = catch File.info(path) { return false }
             if info.size > deref remaining
             {
                 return true
@@ -358,7 +358,7 @@ impl Parser
         where ends .bufferLoaded
         where ends .buffers
     {
-        for .document.buffers.count
+        for _ in .document.buffers.count
         {
             .buffers.add("")
         }
@@ -485,7 +485,7 @@ impl Parser
             }
         }
 
-        for .document.bufferViews.count
+        for _ in .document.bufferViews.count
         {
             .views.add("")
         }
@@ -1593,7 +1593,7 @@ impl Parser
         // Pair each compressed attribute identifier with the accessor it fills.
         var requests:  Array!{AttributeRequest}
         var accessors: Array!{u32}
-        let semantics: [16] {id: u32, accessor: u32} = [
+        let semantics: [16] struct {id: u32, accessor: u32} = [
             {compressed.attributes.position,  primitive.attributes.position},
             {compressed.attributes.normal,    primitive.attributes.normal},
             {compressed.attributes.tangent,   primitive.attributes.tangent},
@@ -2468,7 +2468,7 @@ func blockImage(bytes: [..] const u8, compression: TextureCompression, options: 
     var readOptions = options
     readOptions.transcodeTarget = transcodeTargetOf(compression)
 
-    let reader = catch Pixel.ImageReader.decode(name, bytes, readOptions) { return {}; }
+    let reader = catch Pixel.ImageReader.decode(name, bytes, readOptions) { return {} }
     var blocks: Array!{u8}
     var format = TextureFormat.Bc7
     for frame, level in reader.info.frames
@@ -2486,7 +2486,7 @@ func blockImage(bytes: [..] const u8, compression: TextureCompression, options: 
             return {}
         }
 
-        var source      = catch reader.readCompressedTexture(cast(u32, level)) { return {}; }
+        var source      = catch reader.readCompressedTexture(cast(u32, level)) { return {} }
         let levelFormat = blockFormatOf(source.format)
 
         if not source.turnTopDown() or (level and levelFormat != format)

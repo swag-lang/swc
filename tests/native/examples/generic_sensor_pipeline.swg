@@ -9,14 +9,14 @@ struct PercentHumidity {}
 struct Kilopascal {}
 
 struct SafeBand!{T}
-    where T == f32 or T == f64
+    when T == f32 or T == f64
 {
     low:  T
     high: T
 }
 
 func clampToBand!{T}(value: T, band: SafeBand!{T})->T
-    where T == f32 or T == f64
+    when T == f32 or T == f64
 {
     if value < band.low
     {
@@ -30,15 +30,15 @@ func clampToBand!{T}(value: T, band: SafeBand!{T})->T
 }
 
 func interpolate!{T, U = T}(a: T, b: U, ratio: T)->T
-    where T == U
-    where T == f32 or T == f64
+    when T == U
+    when T == f32 or T == f64
 {
     return a + (b - a) * ratio
 }
 
 struct TelemetrySeries!{Unit, T, Count: s32}
-    where Count >= 2
-    where T == f32 or T == f64
+    when Count >= 2
+    when T == f32 or T == f64
 {
     name:    string
     scale:   T
@@ -51,7 +51,7 @@ struct TelemetrySeries!{Unit, T, Count: s32}
 
 impl TelemetrySeries
 {
-    func ingest(me, raw: T)->T
+    mtd ingest(raw: T)->T
     {
         let calibrated = clampToBand(raw * .scale + .offset, .band)
         .samples[.next] = calibrated
@@ -63,15 +63,15 @@ impl TelemetrySeries
         return calibrated
     }
 
-    func sample!{Index: s32}(const me)->T
-        where Index >= 0
-        where Index < Count
+    mtd const sample!{Index: s32}()->T
+        when Index >= 0
+        when Index < Count
     {
         return .samples[Index]
     }
 
-    func average(const me)->T
-        where Count >= 2
+    mtd const average()->T
+        when Count >= 2
     {
         var total: T = 0
         for var i = 0; i < .filled; i += 1
@@ -81,28 +81,28 @@ impl TelemetrySeries
         return total / cast(T, .filled)
     }
 
-    func movingMidpoint(const me)->T
-        where Count >= 3
+    mtd const movingMidpoint()->T
+        when Count >= 3
     {
         let oldestIndex = .next % Count
         let newestIndex = (.next + Count - 1) % Count
         return interpolate!{T}(.samples[oldestIndex], .samples[newestIndex], cast(T, 0.5))
     }
 
-    func sameUnit!{U = Unit}(const me, other: U)->bool
-        where Unit == U
+    mtd const sameUnit!{U = Unit}(other: U)->bool
+        when Unit == U
     {
         return true
     }
 
-    func drift!{U = T}(const me, baseline: U)->T
-        where T == U
+    mtd const drift!{U = T}(baseline: U)->T
+        when T == U
     {
         return .average() - baseline
     }
 
-    func midpoint!{U = T}(const me, left: U, right: U)->T
-        where T == U
+    mtd const midpoint!{U = T}(left: U, right: U)->T
+        when T == U
     {
         return interpolate!{T}(left, right, cast(T, 0.5))
     }

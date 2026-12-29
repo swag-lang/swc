@@ -128,7 +128,7 @@ func decodeOwned(input: [..] const u8, preset: string, size: u64)->Array!{u8}
     {
         discard encode(input.toSlice(), args[2])
         let start = Time.monotonicTicks()
-        for rounds
+        for _ in rounds
         {
             result = encode(input.toSlice(), args[2])
         }
@@ -142,7 +142,7 @@ func decodeOwned(input: [..] const u8, preset: string, size: u64)->Array!{u8}
             result = decodeOwned(input.toSlice(), args[2], size)
             Swag.require(result.count == size)
             let start = Time.monotonicTicks()
-            for rounds
+            for _ in rounds
             {
                 result = decodeOwned(input.toSlice(), args[2], size)
                 Swag.require(result.count == size)
@@ -156,7 +156,7 @@ func decodeOwned(input: [..] const u8, preset: string, size: u64)->Array!{u8}
             result.resize(size)
             decode(input.toSlice(), result.toSlice(), args[2])
             let start = Time.monotonicTicks()
-            for rounds
+            for _ in rounds
             {
                 decode(input.toSlice(), result.toSlice(), args[2])
             }

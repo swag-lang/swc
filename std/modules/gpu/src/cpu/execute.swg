@@ -6,7 +6,7 @@ using Core, Core.Math
 struct CpuVertexSlot
 {
     bound:  bool
-    buffer: u32     // Id of the handle of the buffer.
+    buffer: u64     // Id of the handle of the buffer.
     offset: u64
     stride: u32
 }
@@ -56,7 +56,7 @@ impl SoftGpu.IAttachment for CpuAttachment
 struct CpuPass
 {
     active:     bool
-    target:     u32     // Id of the handle of the target a multisampled pass resolves, zero for none.
+    target:     u64     // Id of the handle of the target a multisampled pass resolves, zero for none.
     width:      u32     // Size of the images drawn into.
     height:     u32
     samples:    u32
@@ -383,7 +383,7 @@ struct CpuEncoder
     pass:         CpuPass
     pipeline:     maybe *CpuPipeline
     slots:        [MaxVertexSlots] CpuVertexSlot
-    indexBuffer:  u32
+    indexBuffer:  u64
     indexOffset:  u64
     indexFormat:  IndexFormat
     push:         [MaxPushConstantBytes] u8
@@ -1404,6 +1404,7 @@ impl CpuEncoder
     // Runs the compute stage of the bound pipeline on a grid of work groups.
     mtd dispatch(groups: [3] u32) fail
     {
+        try checkDispatchGroupCounts(groups, .device.caps.maxDispatchGroups)
         try .requireOutsidePass("a dispatch runs inside a pass")
         if not .pipeline or not .pipeline.compute
         {
@@ -1450,7 +1451,7 @@ impl CpuEncoder
 // Reads `count` little-endian 32-bit words from byte `offset` of `buffer`.
 func readWords(buffer: *const CpuBuffer, offset: u64, count: u32)->[5] u32 fail
 {
-    if offset + cast(u64, count) * 4 > buffer.desc.size
+    if offset > buffer.desc.size or cast(u64, count) * 4 > buffer.desc.size - offset
     {
         fail Errors.BadParameterError{"indirect arguments reach past their buffer"}
     }

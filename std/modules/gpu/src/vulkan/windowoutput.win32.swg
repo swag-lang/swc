@@ -17,8 +17,8 @@ private struct CompositionWindowImage
 // Open the application device for the first native window. Use the same device and graphics
 // queue for each window. Close the output before closing the HWND or the device, on the owning
 // thread.
-#[Swag.NoCopy]
-#[Swag.Opaque]
+#[Swag.NoCopy,
+  Swag.Opaque]
 struct VulkanWindow
 {
     gpu:           maybe *VulkanDevice
@@ -105,6 +105,7 @@ impl VulkanWindow
             fail Errors.BadParameterError{"presenting a window needs an acquired frame"}
         }
 
+        try gpu.checkWaits(waits)
         defer #fail
         {
             .acquired = 0
@@ -168,7 +169,7 @@ private impl VulkanWindow
         var replacement: Array!{CompositionWindowImage}
         replacement.reserve(WindowBufferCount)
         defer #fail .retireImages(gpu, ref replacement)
-        for WindowBufferCount
+        for _ in WindowBufferCount
         {
             var storage = try .native.createBuffer(width, height)
             let texture = try gpu.importWindowsCompositionTexture(storage.memoryHandle, width, height)

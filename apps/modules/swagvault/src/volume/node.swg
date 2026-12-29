@@ -32,7 +32,7 @@ impl Node
 
     // Returns the index of the first mapping that ends after `logical`, and whether that mapping
     // contains it. When it does not, `index` is where a mapping for `logical` would be inserted.
-    mtd blockSearch(logical: u64)->{found: bool, index: u64}
+    mtd blockSearch(logical: u64)->struct {found: bool, index: u64}
     {
         var low  = 0_u64
         var high = .blocks.count
@@ -247,7 +247,7 @@ impl Node
 
         var mapped = 0_u64
         var previousLogical = 0_u64
-        for runCount
+        for _ in runCount
         {
             let logical  = try reader.readLittleEndian!{u64}()
             let physical = try reader.readLittleEndian!{u64}()

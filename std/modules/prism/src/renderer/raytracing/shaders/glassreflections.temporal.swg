@@ -63,7 +63,7 @@ private func glassHistory(push: *const GlassHistoryPush, cell, size: S32x2, moti
         }
 
         let old   = push.previous.fetch(tap)
-        let guide = Swag.Gpu.unpackHalf2x16(bitsOf(old.w))
+        let guide = Swag.Shader.unpackHalf2x16(bitsOf(old.w))
         if old.w >= 0 or Swag.abs(decodeGuideDepth(guide.x) - expected) > 0.03 * expected
         {
             continue
@@ -130,10 +130,10 @@ private func glassHistory(push: *const GlassHistoryPush, cell, size: S32x2, moti
 }
 
 // Accumulates the glossy reflections of the panes of glass over the frames.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func accumulateGlassReflections(push: GlassHistoryPush)
 {
-    let cell = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    let cell = cast(S32x2, Swag.Shader.globalInvocationId().xy)
     let size = push.samples.extent()
     if Swag.vecAny(cell >= size)
     {
@@ -147,10 +147,10 @@ func accumulateGlassReflections(push: GlassHistoryPush)
         // The negative upper half tags glossy samples and keeps even zero coverage in a normal float. RGB stays premultiplied so the
         // missing share can take the fallback.
         let signal = glassHistory(ref push, cell, size, motion, glossySignal(value), decodeGuideDepth(-value.w))
-        let guide  = Swag.Gpu.packHalf2x16([-value.w, -1 - signal.w])
+        let guide  = Swag.Shader.packHalf2x16([-value.w, -1 - signal.w])
         value = [signal.x, signal.y, signal.z, cast #bit (f32, guide)]
     }
 
-    Swag.Gpu.store(push.destination.image(), cell, value)
-    Swag.Gpu.store(push.placements.image(), cell, splat4(motion.w))
+    Swag.Shader.store(push.destination.image(), cell, value)
+    Swag.Shader.store(push.placements.image(), cell, splat4(motion.w))
 }

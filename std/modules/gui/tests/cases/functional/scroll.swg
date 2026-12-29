@@ -254,7 +254,7 @@ impl IWnd for ResponsiveScrollView
     {
         host.moveMouse(point)
         host.finishAnimations()
-        for 3
+        for _ in 3
         {
             host.moveMouse(point)
         }
@@ -264,6 +264,73 @@ impl IWnd for ResponsiveScrollView
         Swag.require(scroll.barExpansionV == (index == 1 ? 1 : 0))
         Swag.require(scroll.barExpansionH == (index == 2 ? 1 : 0))
     }
+}
+
+// Exercise dispatch with motion enabled, including a reversal before the first frame.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(260, 260)
+    host.setReducedMotion(false)
+    let scroll = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 200, 200})
+    scroll.createView!{Wnd}()
+    scroll.setScrollSize(2000, 2000)
+    scroll.setScrollPos(200, 200)
+    host.mouseWheel({80, 80}, -1)
+    host.mouseWheel({80, 80}, -1)
+    Swag.require(scroll.scrollPosition().y == 200)
+    Swag.require(scroll.scrollTarget().y == 200 + 2 * scroll.verticalScrollStep)
+    host.mouseWheel({80, 80}, 1)
+    host.mouseWheel({80, 80}, -1, .Shift)
+    Swag.require(scroll.scrollTarget() == Math.Point{200 + scroll.horizontalScrollStep, 200 - scroll.verticalScrollStep})
+    host.advanceAnimations(0.04)
+    Swag.require(scroll.scrollPosition().y < 200 and scroll.scrollPosition().x > 200)
+    scroll.setScrollPos(10, 20)
+    host.finishAnimations()
+    Swag.require(scroll.scrollPosition() == Math.Point{10, 20})
+    host.setReducedMotion(true)
+    host.mouseWheel({80, 80}, -1)
+    Swag.require(scroll.scrollPosition().y == 20 + scroll.verticalScrollStep)
+}
+
+// Sampling frequency cannot change the destination, and taking hold of the
+// thumb must stop the glide even before the first drag event.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(260, 260)
+    defer host.shutdown()
+    host.setReducedMotion(false)
+    let scroll = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 200, 200})
+    scroll.createView!{Wnd}()
+    scroll.setScrollSize(200, 5000)
+    for hz in [60, 120, 144]
+    {
+        scroll.setScrollPos(0, 0)
+        host.mouseWheel({80, 80}, -3)
+        var last = 0_f32
+        for _ in hz
+        {
+            host.advanceAnimations(1.0_f32 / cast(f32, hz))
+            let y = scroll.scrollPosition().y
+            Swag.require(y >= last and y <= 3 * scroll.verticalScrollStep)
+            last = y
+        }
+
+        Swag.require(last == 3 * scroll.verticalScrollStep and not host.app.animator.isActive(scroll.scrollAnimation))
+    }
+
+    host.mouseWheel({80, 80}, -5)
+    host.advanceAnimations(0.04)
+    let thumb = scroll.localToSurface(scroll.verticalThumbRect().center())
+    host.mouseDown(thumb)
+    let held = scroll.scrollPosition()
+    host.finishAnimations()
+    Swag.require(scroll.mouseCapture() == scroll and scroll.scrollPosition() == held)
+    host.mouseUp(thumb)
+    scroll.wheelStep(-0.5, false)
+    Swag.require(scroll.scrollPosition().y == held.y + scroll.verticalScrollStep * 0.5)
+    Swag.require(not host.app.animator.isActive(scroll.scrollAnimation))
 }
 
 // Repeated wheel destinations preserve speed instead of kicking a fresh ease-out each time.
@@ -479,7 +546,8 @@ struct ScrollHeadlessViewport
     Swag.require(scroll.barPresence == 0)
 
     host.mouseWheel({80, 80}, -1)
-    Swag.require(scroll.scrollPosition().y > 0)
+    host.advanceAnimations(0.04)
+    Swag.require(scroll.scrollPosition().y > 0 and scroll.scrollPosition().y < scroll.scrollTarget().y)
     scroll.setScrollPos({100, 100})
     host.finishAnimations()
     Swag.require(scroll.scrollPosition() == Math.Point{100, 100})

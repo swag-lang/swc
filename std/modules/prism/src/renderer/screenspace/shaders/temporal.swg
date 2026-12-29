@@ -134,7 +134,8 @@ func hitAgreement(center, other: f32)->f32
 private func nearestCell(position: F32x2)->S32x2 => cast(S32x2, Swag.floor(position + 0.5))
 
 // The state of a history: its length, in samples a clipping may cut, then for a visibility whether it left the box of the frame,
-// for a light its noise. The gather adds its signed change and its recent motion.
+// for a light its noise. Reflections store a signed change in [-1, 1], or a recent reactive weight above that range.
+// The gather adds its signed change and its recent motion.
 private alias HistoryState = F32x4
 
 // The history of a surface.
@@ -150,7 +151,7 @@ private struct SurfaceHistory
 // Drop bilinear taps across depth boundaries before interpolating radiance or coverage.
 private func surfaceHistory(push: *const TemporalPush, view: *const ScreenView, uv: F32x2, depth: f32)->SurfaceHistory
 {
-    let errors    = Swag.abs(Swag.Gpu.gather(push.previousDepth.texture(), view.nearest().sampler(), uv).wzxy - depth)
+    let errors    = Swag.abs(Swag.Shader.gather(push.previousDepth.texture(), view.nearest().sampler(), uv).wzxy - depth)
     let tolerance = push.depthTolerance * view.reach(depth)
     if Swag.vecAll(errors <= tolerance)
     {
@@ -185,7 +186,7 @@ private func surfaceHistory(push: *const TemporalPush, view: *const ScreenView, 
 }
 
 // The offsets of the four taps of the gather, which a quarter turn takes from one to the next.
-private struct GatherTaps
+struct GatherTaps
 {
     offset:  S32x2
     tangent: S32x2     // Pixels along an entering edge, when the taps keep one pair on the receiver.
@@ -193,21 +194,39 @@ private struct GatherTaps
     weight:  f32
 }
 
+// A new gather has no history to average out tile noise, even on a still camera.
+// Retire the compact stratified pattern over the confidence ramp of historyConfidence.
+func gatherWarmup(age: u32)->f32 => 1 - smoothstep(3, 14, cast(f32, age))
+
+// Each of the nine signal texels in the reconstruction kernel samples a different
+// quadrant offset. A quarter turn preserves its distance and Gaussian weight.
+func stationaryGatherTaps(cell: S32x2, coverage, warmup: f32)->GatherTaps
+{
+    let isAxial = ((cell.x ^ cell.y) & 1) == 0
+    var result  = GatherTaps{offset: [isAxial ? 0 : -12, -12], weight: (isAxial ? 1.5_f32 : 1.0_f32) * mix(1.0_f32, 0.15, smoothstep(0.25, 0.9, coverage))}
+    if warmup > 0
+    {
+        // Reach the neighboring tiles without spreading a contact shadow as far as a pan.
+        let phase: S32x2 = [cell.x % 3, cell.y % 3]
+        let compact      = cast(F32x2, phase * 6 + 4)
+        result.weight = mix(result.weight, 4 * Swag.exp2(-Swag.vecDot(compact, compact) / 192), warmup)
+        let tap = mix(cast(F32x2, Swag.abs(result.offset)), compact, warmup)
+        result.offset = cast(S32x2, tap * 0.5 + 0.5) * 2
+    }
+
+    return result
+}
+
 // Returns the taps of a signal texel that stands for the pixel around `p`, for a motion of `travel` pixels.
 private func gatherTaps(push: *const TemporalPush, view: *const ScreenView, cell: S32x2, p, travel: F32x2, coverage, facing, moving: f32)->GatherTaps
 {
-    // At rest alternate axes and diagonals. A well covered surface keeps its local detail while the history averages independent
-    // samples.
-    let isAxial = ((cell.x ^ cell.y) & 1) == 0
-    var result  = GatherTaps{offset: [isAxial ? 0 : -12, -12], weight: (isAxial ? 1.5_f32 : 1.0_f32) * mix(1.0_f32, 0.15, smoothstep(0.25, 0.9, coverage))}
+    var result = stationaryGatherTaps(cell, coverage, gatherWarmup(push.probeAge))
     if moving <= 0
     {
         return result
     }
 
-    // In motion the nine signal texels reconstructed together can all see the same probe. Distribute their four taps over a 6 by
-    // 6 grid instead. Rotating a quadrant preserves the radius, so each lane computes one Gaussian weight. The plane test still
-    // rejects other surfaces.
+    // In motion spread the same four taps per texel over a wider grid.
     let phase: S32x2 = [cell.x % 3, cell.y % 3]
     let quadrant     = cast(F32x2, phase * 12 + 6)
 
@@ -220,7 +239,7 @@ private func gatherTaps(push: *const TemporalPush, view: *const ScreenView, cell
 
     // Keep taps on the signal grid as the camera starts or stops.
     let tap = mix(cast(F32x2, Swag.abs(result.offset)), quadrant, moving)
-    result.offset = cast(S32x2, Swag.Gpu.roundEven(tap / cast(f32, push.scale))) * cast(s32, push.scale)
+    result.offset = cast(S32x2, Swag.Shader.roundEven(tap / cast(f32, push.scale))) * cast(s32, push.scale)
 
     // A narrow receiver entering the view can lose all four taps: two are off screen and the others land across a depth edge.
     // Keep one pair on the receiver and move the other pair inward.
@@ -264,7 +283,7 @@ private func gatherNeighborhood(push: *const TemporalPush, view: *const ScreenVi
     let texelScale = 2 * view.viewport.zw / view.projection.xy
     let pixel      = view.signalPixel(cell, push.scale, view.signalOffset(push.scale))
     let p          = cast(F32x2, pixel) + 0.5
-    let across     = view.isOrthographic() ? splat2(0) : (p * view.viewport.zw * 2 - 1 - view.jitter.xy) / view.projection.xy
+    let across     = view.isOrthographic() ? splat2(0) : (view.opticalClip(p * view.viewport.zw) - view.jitter.xy) / view.projection.xy
     let footprint  = Swag.max(Swag.abs(texelScale.y) * view.spread(center.depth), 1e-6)
     let motion     = push.motion.fetch(pixel).xyz
     let travel     = motion.xy * view.viewport.xy
@@ -412,11 +431,11 @@ private func storeState!{Signal: TemporalSignal}(push: *const TemporalPush, pixe
 {
     if Signal == .Gather
     {
-        Swag.Gpu.store(imageAt!{.Rgba16F}(push.historyLengthOutput), pixel, state)
+        Swag.Shader.store(imageAt!{.Rgba16F}(push.historyLengthOutput), pixel, state)
     }
     else
     {
-        Swag.Gpu.store(imageAt!{.Rg32F}(push.historyLengthOutput), pixel, state)
+        Swag.Shader.store(imageAt!{.Rg32F}(push.historyLengthOutput), pixel, state)
     }
 }
 
@@ -464,7 +483,7 @@ private func loadTile!{Signal: TemporalSignal}(push: *const TemporalPush, view: 
                 continue
             }
 
-            discard Swag.Gpu.atomicOr(ref IsTileTraced, 1)
+            discard Swag.Shader.atomicOr(ref IsTileTraced, 1)
         }
 
         // YCoCg is linear. Transform once per shared texel and reuse its first moment for both the spatial estimate and the history
@@ -565,7 +584,8 @@ private func measureNeighborhood!{Signal: TemporalSignal}(push: *const TemporalP
             }
 
             // A diffuse receiver of the gather integrates every distance. The plane and normal tests already reject a different receiver.
-            var distanceWeight = HasHits ? hitAgreement(centerHit, Swag.abs(tileHits!{Signal}()[place])) : 1.0_f32
+            let tapHit = HasHits ? tileHits!{Signal}()[place] : 0.0_f32
+            var distanceWeight = HasHits ? hitAgreement(centerHit, Swag.abs(tapHit)) : 1.0_f32
             let delta = cast(F32x2, cell) - position
             var spatial: f32
             if Signal == .Reflections
@@ -573,9 +593,13 @@ private func measureNeighborhood!{Signal: TemporalSignal}(push: *const TemporalP
                 // Reconstruct the lobe on a newly visible surface before it has history. A rough reflection can legitimately include both
                 // nearby and distant hits.
                 let tent = Swag.max(1 - Swag.abs(delta), 0.0_f32)
-                spatial        = Swag.max(Swag.abs(x), Swag.abs(y)) > 1 ? 0.0_f32 : tent.x * tent.y + 0.01
-                spatial        = mix(spatial, Swag.exp(-0.5 * Swag.vecDot(delta, delta) / cast(f32, radius)), broadness)
-                distanceWeight = mix(distanceWeight, 1, broadness)
+                spatial  = tent.x * tent.y + 0.01
+                if radius > 1
+                {
+                    spatial        = Swag.max(Swag.abs(x), Swag.abs(y)) > 1 ? 0.0_f32 : spatial
+                    spatial        = mix(spatial, Swag.exp(-0.25 * Swag.vecDot(delta, delta)), broadness)
+                    distanceWeight = mix(distanceWeight, 1, broadness)
+                }
 
                 // Coplanar parts of a patterned surface can reflect very different lobes.
                 let ratio = (Swag.min(surface.roughness, TileRoughness[place]) + 0.02) / (Swag.max(surface.roughness, TileRoughness[place]) + 0.02)
@@ -606,10 +630,7 @@ private func measureNeighborhood!{Signal: TemporalSignal}(push: *const TemporalP
             m2 += value * value * moment
             if Signal == .Reflections
             {
-                if BroadTileHits[place] < 0
-                {
-                    changing += moment
-                }
+                changing += tapHit < 0 ? moment : 0.0_f32
             }
 
             result.momentTotal += moment
@@ -768,6 +789,10 @@ private func blendGather(push: *const TemporalPush, current, history: F32x4, sta
     return {mix(history, current, alpha), [length, rectified.noise, mix(state.z, evidence, 0.20), motionTrace]}
 }
 
+// A reactive reflection uses its history to follow the changing source. Keep that evidence in the second channel
+// until it fades, then resume tracking the signed discrepancy that adapts an ordinary reflection's history.
+private func reflectionState(reactive, signal: f32)->f32 => reactive > 0.04 ? 1 + 2 * reactive : signal
+
 // Blends the light of the reflections with its history.
 private func blendReflections(push: *const TemporalPush, current, history: F32x4, state: HistoryState, around: *const Neighborhood, rectified: *const RectifiedHistory, lobe: ReflectionLobe, speed: f32)->TemporalResult
 {
@@ -785,13 +810,24 @@ private func blendReflections(push: *const TemporalPush, current, history: F32x4
     let spread = Swag.max(around.deviation.x, 0.1 * Swag.abs(around.mean.x))
     let signal = clamp(delta / Swag.max(spread * history.w * current.w, 1e-5), -1, 1)
     let rate   = mix(0.16_f32, 0.25, smoothstep(0.5, 2, lobe.parallax))
-    let change = smoothstep(0.35, 0.75, Swag.abs(state.y)) * lobe.broadness
+    let previousReactive = Swag.max(state.y - 1, 0) * 0.5
+    let previousSignal   = state.y > 1 ? 0.0_f32 : state.y
+    let change = smoothstep(0.35, 0.75, Swag.abs(previousSignal)) * lobe.broadness
     length = mix(length, Swag.min(length, 4), change)
 
-    // A stationary receiver can reflect a display that changes every frame. Shorten only the history supported by those hits.
-    let reactive = smoothstep(0, 0.5, around.reactive)
+    // A display's luminance marks its reflection. When it turns black, the marker vanishes too. Let the recent marker
+    // release this history when the current samples agree that the lobe is darker.
+    var reactive = smoothstep(0, 0.5, around.reactive)
+    if previousReactive > 0.04 and lobe.broadness > 0 and delta < 0
+    {
+        let loss    = (-delta - 2 * around.deviation.x * history.w * current.w) / Swag.max(history.x * current.w, 1e-4)
+        let release = lobe.broadness * smoothstep(0.04, 0.35, previousReactive) * smoothstep(0.35, 0.85, loss)
+        reactive = Swag.max(reactive, release)
+    }
+
     length      = mix(length, 1, reactive)
     motionBlend = Swag.max(motionBlend, reactive)
+    let recent  = Swag.max(around.reactive, previousReactive * 0.75)
 
     // A pixel of parallax can move a mirror image completely, but scarcely changes a broad lobe. Use the same projected width as the
     // clipping and travel tests instead of restarting the moving blend at one pixel on every advancing frame.
@@ -799,7 +835,7 @@ private func blendReflections(push: *const TemporalPush, current, history: F32x4
     let confidence = mix(around.confidence, 1, lobe.broadness)
     let steady     = mix(1 / MaxHistoryLength, push.blend, moving)
     let alpha      = clamp(Swag.max(frameWeight(steady, length, confidence), motionBlend), 0, 1)
-    return {mix(history, current, alpha), [length, mix(state.y, signal, rate), 0, 0]}
+    return {mix(history, current, alpha), [length, reflectionState(recent, mix(previousSignal, signal, rate)), 0, 0]}
 }
 
 // Blends an occlusion or a diffuse light with its history.
@@ -860,14 +896,23 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
     // next signal cell.
     const Radius       = Signal == .Reflections ? 2_s32 : 1_s32
     const Group: S32x2 = [GroupWidth, GroupHeight]
-    let p      = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    let p      = cast(S32x2, Swag.Shader.globalInvocationId().xy)
     let view   = screenView(push.view)
     let size   = view.viewport.xy
     let scale  = push.scale
     let offset = view.signalOffset(scale)
-    let first  = cast(S32x2, Swag.Gpu.workgroupId().xy) * Group
-    let tile   = SignalTile{nearestCell(cast(F32x2, first - offset) / cast(f32, scale)) - Radius, (scale == 1 ? Group : Group / 2 + 1) + 2 * Radius}
-    let local  = Swag.Gpu.localInvocationId()
+    let first  = cast(S32x2, Swag.Shader.workgroupId().xy) * Group
+    var tile   = SignalTile{nearestCell(cast(F32x2, first - offset) / cast(f32, scale)) - Radius, (scale == 1 ? Group : Group / 2 + 1) + 2 * Radius}
+    var position = cast(F32x2, p - offset) / cast(f32, scale)
+    if Signal == .Occlusion and scale == FractionalSignalScale
+    {
+        let grid = view.fractionalSignalGrid(push.signalSize)
+        let low  = nearestCell((cast(F32x2, first) - grid.offset) / grid.step)
+        let high = nearestCell((cast(F32x2, first + Group - 1) - grid.offset) / grid.step)
+        tile     = {low - Radius, high - low + 1 + 2 * Radius}
+        position = (cast(F32x2, p) - grid.offset) / grid.step
+    }
+    let local  = Swag.Shader.localInvocationId()
     let lane   = local.y * cast(u32, GroupWidth) + local.x
     if Signal == .Reflections
     {
@@ -876,11 +921,11 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
             IsTileTraced = 0
         }
 
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
     }
 
     loadTile!{Signal}(push, ref view, tile, lane, cast(u32, GroupWidth * GroupHeight))
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if Swag.vecAny(p >= cast(S32x2, size))
     {
         return
@@ -890,7 +935,7 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
     let stored      = push.depth.fetch(p).x
     if stored >= 1 or (Signal == .Reflections and IsTileTraced == 0)
     {
-        Swag.Gpu.store(destination, p, [0, 0, 0, IsColor ? 0.0_f32 : 1.0_f32])
+        Swag.Shader.store(destination, p, [0, 0, 0, IsColor ? 0.0_f32 : 1.0_f32])
         storeState!{Signal}(push, p, splat4(0))
         return
     }
@@ -906,9 +951,9 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
     if Signal == .Gather
     {
         // Nearby texels often share the same rays. Their spread underestimates the true variance, particularly on a flat wall during a
-        // pan. In motion each phase of the 3 by 3 kernel carries a different stratum. Equal phase weights avoid imprinting that pattern.
+        // pan. Give the nine strata equal weight during warmup or motion to avoid imprinting the sampling pattern.
         clip   = 0.005
-        phased = smoothstep(0.35, 1.8, speed)
+        phased = mix(gatherWarmup(push.probeAge), 1.0_f32, smoothstep(0.35, 1.8, speed))
     }
 
     if Signal == .Reflections
@@ -917,7 +962,7 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
         clip = Swag.max(1 - lobe.broadness, smoothstep(0.5, 3 + lobe.width, lobe.parallax))
     }
 
-    let around  = measureNeighborhood!{Signal}(push, tile, cast(F32x2, p - offset) / cast(f32, scale), ref surface, depth, phased, lobe.broadness)
+    let around  = measureNeighborhood!{Signal}(push, tile, position, ref surface, depth, phased, lobe.broadness)
     var current = around.mean
     if IsColor
     {
@@ -948,7 +993,8 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
         }
     }
 
-    var result = TemporalResult{current, [length, 0, 0, 0]}
+    let initialSignal = Signal == .Reflections ? reflectionState(around.reactive, 0) : 0.0_f32
+    var result = TemporalResult{current, [length, initialSignal, 0, 0]}
     if isValid and Swag.vecAll(previous >= 0) and Swag.vecAll(previous < 1)
     {
         var history = surfaceHistory(push, ref view, previous, Swag.exp2(motion.z))
@@ -1012,19 +1058,19 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
         value = [light.x, light.y, light.z, value.w]
     }
 
-    Swag.Gpu.store(destination, p, value)
+    Swag.Shader.store(destination, p, value)
     storeState!{Signal}(push, p, result.state)
 }
 
 // Accumulates an occlusion, or the light of screen-space rays.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func accumulateSignal!{Signal: TemporalSignal}(push: TemporalPush)
 {
     accumulate!{Signal, 8}(ref push)
 }
 
 // Accumulates the light of the final gather.
-#[Swag.Shader(.Compute), Swag.Workgroup(16, 8)]
+#[Swag.Shader.Compute(16, 8)]
 func accumulateGather(push: TemporalPush)
 {
     accumulate!{.Gather, 16}(ref push)

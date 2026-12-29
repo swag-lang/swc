@@ -117,7 +117,7 @@
     let source =
         """
             #[ConstExpr]
-            func pt(a: s32)->typeinfo { return a == 1 ? #typeof(s32) : #typeof(string); }
+            func pt(a: s32)->typeinfo { return a == 1 ? #typeof(s32) : #typeof(string) }
             #main { let v: #decltype(pt(1)) = 4
              Swag.print(v) }
             """
@@ -348,7 +348,7 @@
             impl B
             {
                 mtd a()->s32 => 1
-                mtd c(l, r: T)->s32 where ok(T) { return l <=> r }
+                mtd c(l, r: T)->s32 when ok(T) { return l <=> r }
             }
             #main { let i = cast(*const Swag.TypeInfoStruct, #typeof(B!{func||()->s32}))
              for ref m in i.methods { Swag.print(m.name, m.value == null, " ") } }

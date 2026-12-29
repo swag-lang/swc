@@ -143,8 +143,10 @@ func clearGuardBinding(slot: *maybe *s32)->bool
 #test
 {
     // A boxed zero is a present 'any' value, not a null 'any'.
-    let direct:   any = 0; discard direct
-    let preboxed: any = cast(any, 0); discard preboxed
+    let direct:   any = 0
+    discard direct
+    let preboxed: any = cast(any, 0)
+    discard preboxed
 
     // Boxing a typed null pointer also creates a present 'any' value.
     let nullPointer:  maybe *NonNullCannotCastItem = null

@@ -1,0 +1,174 @@
+#global private
+
+using Core, Core.Math, Core.Threading
+
+struct HostGraphOverlay
+{
+    graph:       *TaskGraph
+    device:      u64
+    declares:    u32
+    recordings: u32
+    cancel:      bool
+}
+
+impl IRenderOverlay for HostGraphOverlay
+{
+    mtd impl declare(_: IDevice, _: *const OverlayContext, overlay: *OverlayGraph) fail
+    {
+        .device = Env.Process.currentThreadId()
+        .declares += 1
+        discard overlay.addScreenDraw("host graph checkpoint", me)
+    }
+
+    mtd impl release(_: IDevice)
+    {
+    }
+}
+
+impl IOverlayRecorder for HostGraphOverlay
+{
+    mtd impl record(_: *CommandList)
+    {
+        .recordings += 1
+        if .cancel
+        {
+            .graph.cancel()
+        }
+    }
+}
+
+struct HostPhysicsFailure
+{
+    step: u32
+}
+
+// Host work can already occupy every pool worker. The caller that joins the
+// graph still helps with its recording jobs while the separate executor submits.
+func runWithOccupiedWorkers(graph: *TaskGraph)
+{
+    let count = Swag.workerCount()
+    if Swag.jit() or not count
+    {
+        expect graph.run()
+        return
+    }
+
+    var workers: Array!{*Swag.Work}
+    var occupied: Swag.AtomicValue!{u32}
+    var release: Sync.Event
+    release.init(manual: true)
+    var allBusy = Sync.Event.create()
+    defer
+    {
+        release.signal()
+        for work in workers
+        {
+            work.wait()
+            Memory.delete(work)
+        }
+    }
+
+    for _ in count
+    {
+        let work = Memory.new!{Swag.Work}()
+        workers.add(work)
+        work.submit(func|ref occupied, ref allBusy, ref release, count|()
+        {
+            if occupied.add(1) + 1 == count
+            {
+                allBusy.signal()
+            }
+
+            release.wait()
+        })
+    }
+
+    allBusy.wait()
+    expect graph.run()
+}
+
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var scene = screenCube()
+    scene.lights.add(Light{kind: .Directional, intensity: 3})
+    scene.nodes.add(Node{light: 0})
+    scene.roots.add(1)
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    let second = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(second)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    var world: RenderWorld
+    var graph: TaskGraph
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+    let caller = Env.Process.currentThreadId()
+    var overlay = HostGraphOverlay{graph: ref graph}
+    let overlays: [1] IRenderOverlay = [ref overlay]
+    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    var views: [2] RenderView = [
+        {view: renderer.createView(), camera: camera, target: target, settings: settings, overlays: overlays},
+        {view: renderer.createView(), camera: camera, target: second, settings: settings}]
+    var reports: [2] ViewSubmission
+    let animation = graph.add(func|ref world, ref scene|(_) { world.extract(ref scene) })
+    let physics = graph.add(func|ref world|(_)
+    {
+        world.setTransform(world.instanceOf(0), Matrix4x4.createTranslation({0.05, 0, 0}))
+    })
+    graph.precede(animation, physics)
+    let drawn = expect renderer.scheduleViews(ref graph, ref world, views, reports, [physics], workers: 1, executor: ref executor)
+    let rendererPtr = ref renderer
+    var observed = false
+    let consume = graph.addCaller(func|rendererPtr, ref reports, ref observed, gpu|(_) fail
+    {
+        Swag.require(try reports[0].pollReady(gpu) and try reports[1].pollReady(gpu))
+        Swag.require(reports[0].serial + 1 == reports[1].serial and reports[0].serial != 0)
+        Swag.require(rendererPtr.recordedDraws.items.count != 0)
+        observed = true
+    })
+    graph.precede(drawn, consume)
+    expect graph.run()
+    Swag.require(observed and overlay.declares == 1 and overlay.recordings == 1 and overlay.device != caller)
+
+    graph.reset()
+    overlay.cancel = true
+    views[0].settings.neutralLighting = false
+    views[0].settings.shadows.enabled = true
+    views[0].settings.shadows.softShadows = false
+    views[0].settings.shadows.virtual.enabled = true
+    views[0].settings.shadows.virtual.poolSize = 512
+    discard expect renderer.scheduleViews(ref graph, ref world, views, reports, workers: 1, executor: ref executor)
+    runWithOccupiedWorkers(ref graph)
+    Swag.require(overlay.declares == 2 and overlay.recordings == 2)
+    Swag.require(reports[0].status == .Failed and reports[0].serial != 0)
+    Swag.require(reports[1].status == .Skipped and reports[1].serial == 0)
+    Swag.require(not renderer.enteredView.state and not renderer.viewBatch.owner.isValid())
+    Swag.require(not renderer.graph.profiler and renderer.settings.samples == 4)
+    let state = unwrap renderer.stateOf(views[0].view)
+    Swag.require(state.shadows.virtual.frames.count > 0 and state.shadows.virtual.clearState)
+    for frame in state.shadows.virtual.frames
+    {
+        Swag.require(not frame.pending)
+    }
+
+    views[0].settings = settings
+
+    graph.reset()
+    overlay.cancel = false
+    let failed = graph.add(func(_) fail { fail HostPhysicsFailure{3} })
+    discard expect renderer.scheduleViews(ref graph, ref world, views, reports, [failed])
+    requireError(try graph.run(), HostPhysicsFailure)
+    Swag.require(reports[0].status == .Skipped and reports[1].status == .Skipped)
+    Swag.require(overlay.declares == 2 and overlay.recordings == 2)
+
+    expect renderer.renderViews(ref world, views, reports)
+    Swag.require(overlay.declares == 3 and overlay.recordings == 3 and overlay.device == caller)
+    Swag.require(reports[0].status == .Submitted and reports[1].status == .Submitted)
+}

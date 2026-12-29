@@ -35,7 +35,8 @@ func usesBeforeTheEnd()->u64 fail
 {
     var sum: u64
     var task: Swag.Task!{Totals}
-    task.submit(func|ref sum|()->Totals { sum += 1; return {[sum, 0, 0, 0]}; })
+    task.submit(func|ref sum|()->Totals { sum += 1
+        return {[sum, 0, 0, 0]} })
     sum += 1     // swc-expected-error {{strict_err_lent_storage}}
     let totals = try task.take()
     return totals.counts[0] + sum
@@ -46,7 +47,8 @@ func usesAfterTheEnd()->u64 fail
 {
     var sum: u64
     var task: Swag.Task!{Totals}
-    task.submit(func|ref sum|()->Totals { sum += 1; return {[sum, 0, 0, 0]}; })
+    task.submit(func|ref sum|()->Totals { sum += 1
+        return {[sum, 0, 0, 0]} })
     let totals = try task.take()
     sum += 1
     return totals.counts[0] + sum

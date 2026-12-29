@@ -21,7 +21,8 @@ impl ElementArray
     const SnapshotHeadroom = 4 * 1024 * 1024 / #sizeof(Vector4)
 
     // Copies `elements` to the GPU, creating the storage or growing it when it is too small.
-    mtd write(device: IDevice, elements: [..] const Vector4) fail
+    // A growing array can reserve extra elements within the binding range and memory budget.
+    mtd write(device: IDevice, elements: [..] const Vector4, headroom = 0_u64) fail
     {
         if not elements.count
         {
@@ -31,7 +32,8 @@ impl ElementArray
         let bytes = Swag.makeSlice(cast([*] const u8, elements.buffer), elements.count * #sizeof(Vector4))
         if elements.count > .count
         {
-            try .replace(device, elements.count, bytes)
+            let extra = Math.min(headroom, elements.count / 4)
+            try .replace(device, elements.count + extra, bytes, minimumCapacity: elements.count)
             return
         }
 
@@ -39,8 +41,8 @@ impl ElementArray
     }
 
     // Copies `elements` to the GPU, of which the storage already holds the first `kept`: writes the
-    // others in place, or grows the storage to at least twice its size. Vulkan copies the
-    // preserved prefix on the GPU and stages only the new elements from the CPU.
+    // others in place or grows the storage, reserving room for future appends where possible.
+    // Vulkan copies the preserved prefix on the GPU and stages only the new elements.
     mtd writeGrowing(device: IDevice, elements: [..] const Vector4, kept: u64) fail
     {
         if elements.count <= .count
@@ -58,7 +60,7 @@ impl ElementArray
         {
             var replacement = ElementArray{concurrentRead: .concurrentRead}
             defer #fail replacement.release(device)
-            try replacement.replace(device, capacity, [])
+            try replacement.replace(device, capacity, [], minimumCapacity: elements.count)
             try replacement.writeAfterCopy(vulkan, .buffer, elements, kept)
             .release(device)
             deref me = replacement
@@ -66,7 +68,7 @@ impl ElementArray
         }
 
         let bytes = Swag.makeSlice(cast([*] const u8, elements.buffer), elements.count * #sizeof(Vector4))
-        try .replace(device, capacity, bytes)
+        try .replace(device, capacity, bytes, minimumCapacity: elements.count)
     }
 
     // Appends past the published prefix when there is room. Otherwise fills a replacement,
@@ -108,7 +110,7 @@ impl ElementArray
     }
 
     // Creates the storage. Extra room for future appends may be dropped under memory pressure.
-    func allocate(device: IDevice, capacity: u64, bytes: [..] const u8, minimumCapacity: u64, concurrentRead: bool = false)->{buffer: BufferHandle, capacity: u64} fail
+    func allocate(device: IDevice, capacity: u64, bytes: [..] const u8, minimumCapacity: u64, concurrentRead: bool = false)->struct {buffer: BufferHandle, capacity: u64} fail
     {
         var desc = BufferDesc{size: capacity * #sizeof(Vector4), usage: .Storage}
         catch
@@ -139,7 +141,15 @@ impl ElementArray
     // Keeps the current storage valid until the replacement and its descriptor are ready.
     mtd replace(device: IDevice, capacity: u64, bytes: [..] const u8, minimumCapacity: u64 = 0) fail
     {
-        let {buffer: buffer, capacity: reserved} = try ElementArray.allocate(device, capacity, bytes, minimumCapacity, .concurrentRead)
+        let range    = device.features().maxStorageBufferBytes
+        let limit    = (range ? range : Swag.U64.Max) / #sizeof(Vector4)
+        let required = minimumCapacity ? minimumCapacity : capacity
+        if required > limit
+        {
+            fail Errors.OverflowError{Errors.mkString(Format.toString("the storage array requires % elements, exceeding the binding limit of %", required, limit))}
+        }
+
+        let {buffer: buffer, capacity: reserved} = try ElementArray.allocate(device, Math.min(capacity, limit), bytes, minimumCapacity, .concurrentRead)
         defer #fail device.destroyBuffer(buffer)
         let descriptor = try device.createBufferDescriptor(buffer, 0, 0)
         .release(device)
@@ -213,7 +223,7 @@ impl DirtyRecords
     // Writes the changed records of `elements`, each `stride` elements long, to `array`: every
     // run of consecutive marked records as one range, or the whole array when it was marked
     // whole or does not hold `elements` yet. Clears the marks.
-    mtd write(device: IDevice, array: *ElementArray, elements: [..] const Vector4, stride: u64) fail
+    mtd write(device: IDevice, array: *ElementArray, elements: [..] const Vector4, stride: u64, headroom = 0_u64) fail
         where ends .runs
     {
         if .isClean()
@@ -223,13 +233,16 @@ impl DirtyRecords
 
         if .whole or elements.count > array.count
         {
-            try array.write(device, elements)
+            try array.write(device, elements, headroom)
             .whole = false
             .indices.clear()
             return
         }
 
-        Slice.sort(.indices.toSlice())
+        if not Slice.isSorted(.indices.toSlice())
+        {
+            Slice.sort(.indices.toSlice())
+        }
         .runs.clear()
         var index = 0_u64
         while index < .indices.count
@@ -300,6 +313,7 @@ struct DeformationResources
     arrays:     [3] DeformationArray       // The frame arrays, written in turn.
     current:    u32                        // Array of the last upload.
     previous:   u32 = 1                    // Array of the upload before.
+    uploadSerial: u64                      // Identifies uploads independently of the array they reuse.
 
     // Joint poses the palette pass completes.
     inverseBinds:    ElementArray        // Inverse bind matrices of every skin of the uploaded scene, three elements each.
@@ -319,6 +333,7 @@ struct DeformationArray
     count:    u64              // Elements the last upload wrote.
     origin:   u64              // Change log of the world the last upload read.
     pending:  u32              // Records the palette pass completes after the last upload.
+    serial:   u64              // Upload stored in this array.
 }
 
 // The deformation of one frame as its passes read it, captured once its upload was done, so that
@@ -536,9 +551,11 @@ impl DeformationResources
 
         let data  = world.deformationData()
         let array = ref .arrays[next]
+        .uploadSerial += 1
         array.count   = data.count
         array.origin  = world.changeCursor().origin
         array.pending = 0
+        array.serial  = .uploadSerial
         .listPalettes(world)
         if .palettes.isEmpty()
         {
@@ -567,8 +584,9 @@ impl DeformationResources
     // Returns the array of the last upload.
     mtd const frameArray()->*const DeformationArray => ref .arrays[.current]
 
-    // Returns the arrays the passes of the frame of the last upload read.
-    mtd const captured()->DeformationFrame
+    // Returns the arrays the passes read. Use the current pose for both samples of a
+    // view whose last draw did not read this previous upload.
+    mtd const captured(keepPrevious = true)->DeformationFrame
     {
         let frame    = ref .arrays[.current]
         let previous = ref .arrays[.previous]
@@ -576,7 +594,7 @@ impl DeformationResources
 
         // A world only appends ranges until it is cleared, which starts another change log.
         let grown = previous.origin == frame.origin and previous.count < frame.count
-        let kept  = previous.elements.descriptor.isValid() and (previous.count == frame.count or grown)
+        let kept  = keepPrevious and previous.elements.descriptor.isValid() and (previous.count == frame.count or grown)
         var result: #returntype
         result.buffer   = frame.elements.buffer
         result.frame    = entry

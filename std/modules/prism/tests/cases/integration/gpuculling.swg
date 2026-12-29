@@ -78,7 +78,7 @@ func addCrowd(world: *Prism.RenderWorld)->Array!{Prism.InstanceHandle}
 
 // Returns the draws `renderer` culled on the GPU in its last frame, read back from its culled
 // buffer: one identifier per instance and primitive ([[Prism.DrawItem.id]]), in increasing order.
-func gpuCulled(gpu: Prism.IDevice, renderer: *Prism.Renderer)->Array!{u64}
+internal func gpuCulled(gpu: Prism.IDevice, renderer: *Prism.Renderer)->Array!{u64}
 {
     let culled   = renderer.gpuCulling.captured()
     let size     = renderer.gpuCulling.buffers[renderer.gpuCulling.current].outputCapacity * 4
@@ -142,7 +142,7 @@ func cullingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, screenSpace, gpuCu
 }
 
 // Returns how many pixels of `a` and `b` differ.
-func differingPixels(a, b: Pixel.Image)->u32
+internal func differingPixels(a, b: Pixel.Image)->u32
 {
     Swag.require(a.width == b.width and a.height == b.height)
     var result = 0_u32
@@ -252,6 +252,183 @@ func compareCulling(gpu: Prism.IDevice, screenSpace: bool, visibility = false)
     defer closeTestDevice(device)
     compareCulling(device, false)
     compareCulling(device, true)
+}
+
+// An arriving slot is drawn alongside slots from the old hierarchy. Moving a slot of the old
+// tree into view invalidates that prefix, and every visible slot survives the replacement.
+func compareGrowingTree(gpu: Prism.IDevice, occlusion: bool)
+{
+    var scene    = cullingScene()
+    var renderer = cullingRenderer(gpu, ref scene, false, true)
+    renderer.settings.gpuOcclusion = occlusion
+    renderer.settings.samples = 1
+    let target   = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(target)
+    let camera   = Prism.OrbitCamera{distance: 8, sceneRadius: 30}
+    let clear    = Vector4{0.02, 0.02, 0.03, 1}
+
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let offscreen = Matrix4x4.createTranslation({5000, 0, 0})
+    let established = world.add(0, Matrix4x4.createTranslation({1.5, 0, 0}))
+    let moved = world.add(0, offscreen)
+    for _ in Prism.DrawTable.BackgroundTreeSlots
+    {
+        discard world.add(0, offscreen)
+    }
+
+    expect renderer.render(ref world, camera, target, clear)
+    (unwrap renderer.drawTable().treeBuild).work.wait()
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(renderer.drawTable().hasHierarchy())
+    let previous = gpuCulled(gpu, ref renderer)
+    let oldDraw  = Prism.DrawItem{instance: established.slot, primitive: 0}.id()
+    Swag.require(previous.count == 1 and previous[0] == oldDraw)
+
+    let prefix   = world.slotCount()
+    let arrival  = world.add(0, Matrix4x4.createIdentity())
+    let newDraw  = Prism.DrawItem{instance: arrival.slot, primitive: 0}.id()
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(renderer.drawTable().hasHierarchy() and renderer.gpuCulling.pass.firstFlat == prefix)
+    Swag.require(renderer.gpuCulling.instanceSecond == occlusion)
+    if occlusion
+    {
+        Swag.require(renderer.gpuCulling.secondPass.firstFlat == prefix)
+    }
+
+    let partial = gpuCulled(gpu, ref renderer)
+    Swag.require(partial.count == 2 and partial[0] == oldDraw and partial[1] == newDraw)
+
+    // Grow the slot history past its old boundary while the tree still covers the same prefix.
+    (unwrap renderer.drawTable().treeBuild).work.wait()
+    for _ in Prism.DrawTable.DenseCullChanges
+    {
+        discard world.add(0, offscreen)
+    }
+
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(renderer.drawTable().hasHierarchy() and renderer.gpuCulling.pass.firstFlat == prefix)
+    Swag.require(renderer.gpuCulling.pass.constants.history == 0)
+    let grown = gpuCulled(gpu, ref renderer)
+    Swag.require(Slice.equals(grown.toSlice(), partial.toSlice()))
+
+    // Once a slot of the old tree moves into view it needs the complete flat pass.
+    world.setTransform(moved, Matrix4x4.createTranslation({-1.5, 0, 0}))
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(not renderer.drawTable().hasHierarchy())
+    let movedDraw = Prism.DrawItem{instance: moved.slot, primitive: 0}.id()
+    let flat = gpuCulled(gpu, ref renderer)
+    Swag.require(flat.count == 3 and flat[0] == oldDraw and flat[1] == movedDraw and flat[2] == newDraw)
+
+    (unwrap renderer.drawTable().treeBuild).work.wait()
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(renderer.drawTable().hasHierarchy() and renderer.drawTable().firstFlatSlot() == world.slotCount())
+    let hierarchical = gpuCulled(gpu, ref renderer)
+    Swag.require(Slice.equals(hierarchical.toSlice(), flat.toSlice()))
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    compareGrowingTree(device, false)
+    compareGrowingTree(device, true)
+}
+
+// Growing the device tables preserves the unchanged prefix and uploads a changed old
+// slot and the new slots before a later GPU submission reads them.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var table: Prism.DrawTable
+    defer table.release(gpu)
+    var scene = cullingScene()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let original = Matrix4x4.createTranslation({5000, 0, 0})
+    for _ in 34000
+    {
+        discard world.add(0, original)
+    }
+
+    let moved = world.add(0, original)
+    for _ in 1999
+    {
+        discard world.add(0, original)
+    }
+
+    expect table.upload(gpu, ref world, true)
+    let drawBuffer = table.buffer.buffer
+    let cullBuffer = table.cullBuffer.buffer
+    world.setTransform(moved, Matrix4x4.createTranslation({1, 2, 3}))
+    for _ in 10000
+    {
+        discard world.add(1, Matrix4x4.createTranslation({0, 10, 0}))
+    }
+
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.buffer.buffer != drawBuffer and table.cullBuffer.buffer != cullBuffer)
+    const DrawBytes = #sizeof(Prism.Shading.DrawConstants)
+    const CullBytes = #sizeof(Prism.CullRecord)
+    for slot in [0_u32, moved.slot, cast(u32, world.slotCount() - 1)]
+    {
+        let draw = readFloats(gpu, table.buffer.buffer, cast(u64, slot) * DrawBytes, DrawBytes / #sizeof(f32))
+        let cull = readFloats(gpu, table.cullBuffer.buffer, cast(u64, slot) * CullBytes, CullBytes / #sizeof(f32))
+        Swag.require(Memory.compare(draw.storage(), ref table.records[slot], DrawBytes) == 0)
+        Swag.require(Memory.compare(cull.storage(), ref table.cullRecords[slot], CullBytes) == 0)
+    }
+}
+
+// Vulkan copies the old primitive bounds and mesh offsets when a catalog append outgrows
+// either GPU buffer. Read back the prefix and every appended row after several such mounts.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var table: Prism.DrawTable
+    defer table.release(gpu)
+    let scene = screenCube()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    expect table.upload(gpu, ref world, true)
+    let oldBoxes = table.primitiveBoxes.buffer
+    let oldMeshes = table.meshPrimitives.buffer
+    let draws = table.buffer.buffer
+    let culls = table.cullBuffer.buffer
+
+    var region = scene
+    for _ in 12
+    {
+        for ref position in region.meshes[0].primitives[0].positions
+        {
+            position.y *= 1.25
+        }
+
+        world.appendMeshCatalog(ref region)
+        expect table.upload(gpu, ref world, true)
+    }
+
+    Swag.require(table.primitiveBoxes.buffer != oldBoxes and table.meshPrimitives.buffer != oldMeshes)
+    Swag.require(table.buffer.buffer == draws and table.cullBuffer.buffer == culls)
+    let boxes = readFloats(gpu, table.primitiveBoxes.buffer, 0, world.primitiveBoxes.count * 8)
+    for box, index in world.primitiveBoxes
+    {
+        let expected: [8] f32 = [box.center.x, box.center.y, box.center.z, 0, box.extent.x, box.extent.y, box.extent.z, 0]
+        Swag.require(boxes.toSlice()[index * 8 until index * 8 + 8] == expected)
+    }
+
+    let words = readFloats(gpu, table.meshPrimitives.buffer, 0, (world.meshFirst.count + 3) & ~3_u64)
+    Swag.require(Memory.compare(words.storage(), world.meshFirst.storage(), world.meshFirst.count * #sizeof(u32)) == 0)
+    for i in world.meshFirst.count until words.count
+    {
+        Swag.require(words[i] == 0)
+    }
 }
 
 // Returns the casters of each shadow view `renderer` drew in its last frame, one identifier per
@@ -480,6 +657,13 @@ func compareShadowCulling(gpu: Prism.IDevice, screenSpace: bool)
     defer gpu.destroyTarget(target)
     let camera = Prism.OrbitCamera{distance: 8, pitch: Angle.fromDegrees(60), sceneRadius: 8}
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.viewState.shadowCulling.pass.levels == 0)
+
+    // The first frame starts the tree build and scans the current slots. Check folding once
+    // the next frame publishes the tree.
+    (unwrap renderer.drawTable().treeBuild).work.wait()
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.drawTable().hasHierarchy())
 
     let culling = ref renderer.viewState.shadowCulling
     Swag.require(renderer.shadows.viewCount == Views and culling.pass.constants.viewCount == Views)

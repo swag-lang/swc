@@ -15,7 +15,7 @@ func qualityGolden(name: string, quality: RenderQuality)
     var settings = RenderSettings{}
     settings.setQuality(quality)
     settings.resolution.maxPixels = 0
-    discard expect graphGolden(name, ref scene, settings, {size: 96, frames: 3, dump: {barriers: false}, primitiveIds: true, int64: true})
+    discard expect graphGolden(name, ref scene, settings, {size: 96, frames: 3, dump: {barriers: false}, primitiveIds: true, int64: true, indirectFirstInstance: true})
 }
 
 #[Swag.TestTag("golden")]

@@ -12,6 +12,7 @@ impl ModelCommands
     const RenderMode      = "scope.model.setRenderMode"     // Shows the quality level or the picture `mode:` names.
     const Reset           = "scope.model.resetOptions"
     const Recenter        = "scope.model.resetCamera"
+    const ViewLayout      = "scope.model.setViewLayout"       // Splits the frame between cameras as `layout:` names.
     const Grid            = "scope.model.grid"
     const SelectCamera    = "scope.model.camera.select"
     const ReadCameras     = "scope.model.camera.get"
@@ -34,7 +35,7 @@ impl ModelCommands
     const TextureSky            = "scope.model.environment.texture"
     const DisableSky            = "scope.model.environment.off"
 
-    const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic, RenderMode, SelectCamera, SelectVariant]
+    const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic, RenderMode, SelectCamera, SelectVariant, ViewLayout]
     const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Wireframe, .Bounds, .Normals]
 
     func switchFor(id: WndId)->maybe *const ViewSwitch
@@ -158,8 +159,14 @@ impl IActionUI for ModelCommands
             case .RenderMode:
                 evt.name         = "Set Render Mode"
                 evt.help         = "Show the model at a quality level, or as one picture with no lighting but its own."
-                evt.argumentHelp = "Use mode: with low, medium, high, ultra, neutral, wireframe, or ao."
+                evt.argumentHelp = "Use mode: with low, medium, high, ultra, neutral, wireframe, wireframe-only, or ao."
                 evt.argumentType = RenderModeRequest
+
+            case .ViewLayout:
+                evt.name         = "Set View Layout"
+                evt.help         = "Show the model through one camera or through several views at once."
+                evt.argumentHelp = "Use layout: with single, split, quad, or study."
+                evt.argumentType = ViewLayoutRequest
 
             case .Diagnostic:
                 evt.name         = "Set Model Diagnostic"
@@ -242,6 +249,7 @@ impl IActionUI for ModelCommands
         case .Diagnostic:                                                              catch view.setDiagnosticCommand(cxt.arguments) { return true }
         case .Reset, .LoadSky, .ResetSky, .ForgetSkies:                                catch view.runViewCommand(cxt.id, cxt.arguments) { return true }
         case .RenderMode:                                                              catch view.setRenderModeCommand(cxt.arguments) { return true }
+        case .ViewLayout:                                                              catch view.setViewLayoutCommand(cxt.arguments) { return true }
         case .Options:                                                                 view.showOptions()
         case .RenderModes:                                                             view.showRenderModeMenu()
         case .Recenter:                                                                view.resetCamera()

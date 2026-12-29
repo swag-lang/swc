@@ -35,7 +35,7 @@ private func traceExit!{Mode: TraceMode}(push: *const GlassRefractionPush, pixel
     let size      = cast(F32x2, push.size)
     let at        = cast(F32x2, pixel) + 0.5
     var origin    = frame.unproject(at, size, -1)
-    let direction = normalize(frame.unproject(at, size, 1) - origin)
+    let direction = frame.rayDirection(at, size, origin)
     var reach     = Far
     if paneDepth < 1
     {
@@ -54,8 +54,9 @@ private func traceExit!{Mode: TraceMode}(push: *const GlassRefractionPush, pixel
         return splat4(0)
     }
 
-    let info = push.scene.instance(entry.instance).info
-    if (push.scene.materialFlags(push.scene.primitive(info.x).z) & MaterialClosedGlass) == 0 or cast #bit (f32, info.z) > 0
+    let info     = push.scene.instance(entry.instance).info
+    let mediumId = push.scene.primitive(info.x).z
+    if (push.scene.materialFlags(mediumId) & MaterialClosedGlass) == 0 or cast #bit (f32, info.z) > 0
     {
         return splat4(0)
     }
@@ -77,12 +78,23 @@ private func traceExit!{Mode: TraceMode}(push: *const GlassRefractionPush, pixel
     var position = surface.position
     var normal   = surface.geometric
     var distance = 0.0_f32
-    for 2
+    for _ in 2
     {
         let hit = tracer.closest(traceOffset(position, normal, inside), inside, Far)
         if hit.instance != entry.instance
         {
-            return splat4(0)
+            if not hit.isFound() or info.y == 0
+            {
+                return splat4(0)
+            }
+
+            // Closed glass uses the coverage-seed word for its placement. Require the same
+            // material and exact geometry at the next wall of that shell.
+            let exit = push.scene.instance(hit.instance).info
+            if exit.y != info.y or cast #bit (f32, exit.z) > 0 or push.scene.primitive(exit.x).z != mediumId
+            {
+                return splat4(0)
+            }
         }
 
         let wall = push.scene.surface!{.None}(hit, inside)
@@ -122,12 +134,12 @@ private func traceExit!{Mode: TraceMode}(push: *const GlassRefractionPush, pixel
 }
 
 // Follows the ray of each pixel into a closed glass, up to two walls inside, and out to the surroundings.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func traceGlassRefraction!{Mode: TraceMode}(push: GlassRefractionPush)
 {
-    let local       = Swag.Gpu.globalInvocationId().xy
+    let local       = Swag.Shader.globalInvocationId().xy
     let destination = push.destination.image()
-    if Swag.vecAny(local >= cast(U32x2, Swag.Gpu.extent(destination)))
+    if Swag.vecAny(local >= cast(U32x2, Swag.Shader.extent(destination)))
     {
         return
     }
@@ -145,5 +157,5 @@ func traceGlassRefraction!{Mode: TraceMode}(push: GlassRefractionPush)
         result = traceExit!{Mode}(ref push, pixel, paneDepth)
     }
 
-    Swag.Gpu.store(destination, cast(S32x2, local), result)
+    Swag.Shader.store(destination, cast(S32x2, local), result)
 }

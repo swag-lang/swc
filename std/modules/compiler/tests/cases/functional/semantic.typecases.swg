@@ -104,7 +104,7 @@ using Core
         """
             struct R { v: s32 }
             impl R { mtd opDrop() { Swag.print("d", .v, " ") } }
-            func mk(v: s32)->R { return R{v}; }
+            func mk(v: s32)->R { return R{v} }
             #main { for i in 5 {
              switch { case let r = mk(1) where i == 0: Swag.print("a", r.v)
               fallthrough
@@ -204,8 +204,8 @@ using Core
 {
     let source =
         """
-            interface IShape { mtd const area()->s32; }
-            interface INamed { mtd const name()->string; }
+            interface IShape { mtd const area()->s32, }
+            interface INamed { mtd const name()->string, }
             struct Square { side: s32 }
             struct Circle { radius: s32 }
             impl IShape for Square { mtd const area()->s32 => .side * .side }
@@ -240,8 +240,21 @@ using Core
                 let named: INamed = square
                 let round: const IShape = circle
                 let none: maybe IShape = null
-                tell(square); tell(shape); tell(named); tell(none); tell(circle); tell(5); tell(null)
-                read(square); read(shape); read(named); read(round); read(none); read(ref circle); read(5); read(null)
+                tell(square)
+                tell(shape)
+                tell(named)
+                tell(none)
+                tell(circle)
+                tell(5)
+                tell(null)
+                read(square)
+                read(shape)
+                read(named)
+                read(round)
+                read(none)
+                read(ref circle)
+                read(5)
+                read(null)
             }
             """
     const Object = "square 3 named square area 9 \n"

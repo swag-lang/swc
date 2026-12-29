@@ -71,7 +71,7 @@ private func readControl(unit: [..] const u8)->Control fail
     var result: #returntype
     let size     = Math.min(word(unit, 0), unit.count)
     var sequence = word(unit, 2)
-    while true
+    for
     {
         if sequence < 4 or sequence > size or size - sequence < 4
         {

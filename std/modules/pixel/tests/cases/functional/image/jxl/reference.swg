@@ -109,10 +109,10 @@ func checkReference(name: string, frames: u32 = 1, tolerance: s32 = 1)
 {
     let bytes = expect File.readAllBytes(getTestFixturePath("libjxl-jpeg-420.jxl"))
     var state = 1_u32
-    for 400
+    for _ in 400
     {
         var damaged = bytes
-        for 2
+        for _ in 2
         {
             state = state * #wrap 1664525 + #wrap 1013904223
             damaged[bytes.count / 2 + (state >> 8) % (bytes.count / 2)] = cast(u8, state >> 24)

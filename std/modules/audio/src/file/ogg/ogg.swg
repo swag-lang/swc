@@ -122,7 +122,7 @@ internal func pageChecksum(page: [..] const u8)->u32
         crc = (crc << 8) ^ ChecksumTable[0, (crc >> 24) ^ page[index]]
     }
 
-    for beforeChecksum until afterChecksum
+    for _ in beforeChecksum until afterChecksum
     {
         crc = (crc << 8) ^ ChecksumTable[0, crc >> 24]
     }
@@ -164,7 +164,7 @@ private func buildChecksumTable()->[8, 256] u32
     for index in 256
     {
         var value = cast(u32, index) << 24
-        for 8
+        for _ in 8
         {
             value = value & 0x80000000 ? (value << 1) ^ ChecksumPolynomial : value << 1
         }
@@ -704,7 +704,7 @@ private func skipHeaders(walker: *Walker, info: *StreamInfo)->HeaderEnd fail
 }
 
 // Reads the FLAC setup and identifies where audio starts on a page shared with metadata.
-func flacSetup(config: [..] const u8)->{streamInfo: [..] const u8, serial: u32, firstAudioSequence: u32, headerPacketsOnAudioPage: u32} fail
+func flacSetup(config: [..] const u8)->struct {streamInfo: [..] const u8, serial: u32, firstAudioSequence: u32, headerPacketsOnAudioPage: u32} fail
 {
     var walker: Walker
     walker.source = ByteSource.openMemory(config)

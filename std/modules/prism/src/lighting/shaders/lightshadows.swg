@@ -30,6 +30,17 @@ struct ShadowMap
     limits:   F32x4     // One over the size, the size, the filter radius and the widest soft filter, in texels.
 }
 
+// Brings the classic shadow back to full light as its configured distance runs out.
+func fadeCascadeShadow!{T}(lit: T, depth, start, end: f32)->T
+{
+    if start > 0 and depth > start
+    {
+        return lit + (1 - lit) * smoothstep(start, end, depth)
+    }
+
+    return lit
+}
+
 // A surface that receives a shadow.
 struct ShadowSurface
 {
@@ -86,14 +97,14 @@ impl ShadowMap
     // Returns the depths of the four texels from `first` on.
     //
     // The coordinates name the corner that they share, so that the rounding of the sampler cannot choose other ones than their weights.
-    mtd const gather(first: F32x2)->F32x4 => Swag.Gpu.gather(textureAt(.depths), samplerAt(.sampler), (first + 1) / .limits.y)
+    mtd const gather(first: F32x2)->F32x4 => Swag.Shader.gather(textureAt(.depths), samplerAt(.sampler), (first + 1) / .limits.y)
 
     // Returns the share of the light that passes at `uv`, where each of the four texels around has the depth of the plane of the receiver.
     mtd const compare(uv: F32x2, receiver: F32x3, slope: F32x2)->f32
     {
         if Swag.vecAll(slope == 0)
         {
-            return Swag.Gpu.sampleCompare(textureAt(.depths), samplerAt(.comparer), uv, receiver.z)
+            return Swag.Shader.sampleCompare(textureAt(.depths), samplerAt(.comparer), uv, receiver.z)
         }
 
         let position = uv * .limits.y - 0.5
@@ -149,8 +160,8 @@ impl ShadowMap
         let high     = (center + 1 + f / far) * .limits.x
         let atlas    = textureAt(.depths)
         let comparer = samplerAt(.comparer)
-        let lower    = near.x * Swag.Gpu.sampleCompare(atlas, comparer, low, receiver.z) + far.x * Swag.Gpu.sampleCompare(atlas, comparer, [high.x, low.y], receiver.z)
-        let upper    = near.x * Swag.Gpu.sampleCompare(atlas, comparer, [low.x, high.y], receiver.z) + far.x * Swag.Gpu.sampleCompare(atlas, comparer, high, receiver.z)
+        let lower    = near.x * Swag.Shader.sampleCompare(atlas, comparer, low, receiver.z) + far.x * Swag.Shader.sampleCompare(atlas, comparer, [high.x, low.y], receiver.z)
+        let upper    = near.x * Swag.Shader.sampleCompare(atlas, comparer, [low.x, high.y], receiver.z) + far.x * Swag.Shader.sampleCompare(atlas, comparer, high, receiver.z)
         return (lower * near.y + upper * far.y) / 9
     }
 }
@@ -418,9 +429,10 @@ impl SceneLights
     // next ones where it ends.
     private mtd const cascadeVisibility!{IsPunctual: bool, HasFilters: bool}(light: *const LightRecord, surface: *const ShadowSurface, radius: f32)->F32x3
     {
-        let splits = .header().splits[light.shadows.y]
+        let header = .header()
         let count  = light.shadowViewCount()
-        if surface.depth > splits[count - 1]
+        let end    = header.splits[light.shadows.y][count - 1]
+        if surface.depth > end
         {
             return splat3(1)
         }
@@ -441,30 +453,73 @@ impl SceneLights
             remaining  *= 1 - coverage
         }
 
-        return visibility + remaining
+        return fadeCascadeShadow(visibility + remaining, surface.depth, header.cascadeFade[light.shadows.y], end)
     }
 
     // Returns the light of a local light that passes its casters. All but a spot have a view for each face of a cube that they light.
     private mtd const localVisibility!{IsPunctual: bool, HasFilters: bool}(light: *const LightRecord, surface: *const ShadowSurface, radius: f32)->F32x3
     {
         let away = surface.place - light.position.xyz
-        var view = light.shadow
-        if light.shape() != .Spot
+        let size = Swag.abs(away)
+        let spot = light.shape() == .Spot
+        let mask = spot ? 1_u32 : light.shadows.y
+        var faces = 1_u32
+        var major, start: f32
+        if not spot
         {
-            let size = Swag.abs(away)
-            let face = size.x >= size.y and size.x >= size.z ? (away.x > 0 ? 0_u32 : 1) : size.y >= size.z ? (away.y > 0 ? 2_u32 : 3) : (away.z > 0 ? 4_u32 : 5)
-            let bit  = 1_u32 << face
-            if (light.shadows.y & bit) == 0
+            let axis = size.x >= size.y and size.x >= size.z ? 0_u32 : size.y >= size.z ? 1 : 2
+            let face = axis * 2 + cast(u32, away[axis] <= 0)
+            faces = 1_u32 << face
+            if (mask & faces) == 0
             {
                 return splat3(1)
             }
 
-            view += Swag.countOnes(light.shadows.y & (bit - 1))
+            major = size[axis]
+            let minor = axis == 0 ? Swag.max(size.y, size.z) : axis == 1 ? Swag.max(size.x, size.z) : Swag.max(size.x, size.y)
+
+            // The projections overlap in their filter guards. Blend only the
+            // nearest texels around a join, including both neighbors at a corner.
+            if minor > major * 0.95
+            {
+                let view  = light.shadow + Swag.countOnes(mask & (faces - 1))
+                let width = major * Swag.min(1.5 * .shadowView(view).texelSize, 0.05)
+                start = major - width
+                for other in 3_u32 where other != axis and size[other] > start
+                {
+                    let adjacent = other * 2 + cast(u32, away[other] <= 0)
+                    faces |= mask & (1_u32 << adjacent)
+                }
+            }
         }
 
-        var lit: F32x3
-        let coverage = .viewVisibility!{false, IsPunctual, HasFilters}(view, surface, Swag.sqrt(Swag.vecDot(away, away)), radius, 0, ref lit)
-        return coverage > 0 ? lit : splat3(1)
+        let single   = (faces & (faces - 1)) == 0
+        let distance = Swag.sqrt(Swag.vecDot(away, away))
+        var result: F32x3
+        var weight: f32
+        while faces != 0
+        {
+            let face = Swag.trailingZeros(faces)
+            let bit  = 1_u32 << face
+            let view = light.shadow + Swag.countOnes(mask & (bit - 1))
+            var lit: F32x3
+            let coverage = .viewVisibility!{false, IsPunctual, HasFilters}(view, surface, distance, radius, 0, ref lit)
+            if single
+            {
+                return coverage > 0 ? lit : splat3(1)
+            }
+
+            if coverage > 0
+            {
+                let share = smoothstep(start, major, size[face / 2])
+                result += lit * share
+                weight += share
+            }
+
+            faces ^= bit
+        }
+
+        return weight > 0 ? result / weight : splat3(1)
     }
 
     // Samples opaque directional casters at a projected light entry point. The
@@ -484,7 +539,14 @@ impl SceneLights
         }
 
         let count = directional.z
-        if count == 0 or Swag.vecDot(withAlpha(place, 1), header.viewDepth) > header.splits[slot][count - 1]
+        if count == 0
+        {
+            return 1
+        }
+
+        let depth = Swag.vecDot(withAlpha(place, 1), header.viewDepth)
+        let end   = header.splits[slot][count - 1]
+        if depth > end
         {
             return 1
         }
@@ -506,8 +568,9 @@ impl SceneLights
                 continue
             }
 
-            let uv = clamp(at.xy, view.rect.xy + 0.5 * texel, view.rect.zw - 0.5 * texel)
-            return Swag.Gpu.sampleCompare(textureAt(header.textures.x), samplerAt(header.textures.z), uv, at.z)
+            let uv  = clamp(at.xy, view.rect.xy + 0.5 * texel, view.rect.zw - 0.5 * texel)
+            let lit = Swag.Shader.sampleCompare(textureAt(header.textures.x), samplerAt(header.textures.z), uv, at.z)
+            return fadeCascadeShadow(lit, depth, header.cascadeFade[slot], end)
         }
 
         return 1

@@ -107,27 +107,43 @@ union Numbers
 {
     whole: u64
     point: Point
-    pair:  {first: u32, last: u32}
+    pair:  struct {first: u32, last: u32}
     parts: [2] u32
     real:  f64
 }
 
-func ofPointer(n: u64)->s32 { let r = Shown{address: n}; return deref r.shown }                   // swc-expected-error {{strict_err_untrusted_operation}}
-func ofText(n: u64)->u8 { let r = Text{address: [n, n]}; return r.shown[0] }                      // swc-expected-error {{strict_err_untrusted_operation}}
-func ofInterface(n: u64)->u32 { let r = Talk{address: [n, n]}; return r.shown.talk() }            // swc-expected-error {{strict_err_untrusted_operation}}
-func ofDynamic(n: u64)->bool { let r = Dynamic{address: [n, n]}; return r.shown is s32 }          // swc-expected-error {{strict_err_untrusted_operation}}
-func ofCode(n: u64)->s32 { let r = Run{address: n}; var x = 3_s32; return r.code(ref x) }         // swc-expected-error {{strict_err_untrusted_operation}}
-func ofFlag(n: u32)->bool { let r = Small{number: n}; return r.flag }                             // swc-expected-error {{strict_err_untrusted_operation}}
-func ofKind(n: u32)->Kind { let r = Small{number: n}; return r.kind }                             // swc-expected-error {{strict_err_untrusted_operation}}
-func ofLetter(n: u32)->rune { let r = Small{number: n}; return r.letter }                         // swc-expected-error {{strict_err_untrusted_operation}}
-func ofInner(n: u64)->s32 { let r = Deep{address: n}; return deref r.inner.shown }                // swc-expected-error {{strict_err_untrusted_operation}}
-func ofReadOnly(n: u64)->Kept { let r = Forged{number: n}; return r.kept }                        // swc-expected-error {{strict_err_untrusted_operation}}
-func ofPrivate(n: u64)->Hidden { let r = Forged{number: n}; return r.hidden }                     // swc-expected-error {{strict_err_untrusted_operation}}
-func ofList(n: u64)->Kept { let r = Forged{number: n}; return r.list[0] }                         // swc-expected-error {{strict_err_untrusted_operation}}
+func ofPointer(n: u64)->s32 { let r = Shown{address: n}
+    return deref r.shown }                   // swc-expected-error {{strict_err_untrusted_operation}}
+func ofText(n: u64)->u8 { let r = Text{address: [n, n]}
+    return r.shown[0] }                      // swc-expected-error {{strict_err_untrusted_operation}}
+func ofInterface(n: u64)->u32 { let r = Talk{address: [n, n]}
+    return r.shown.talk() }            // swc-expected-error {{strict_err_untrusted_operation}}
+func ofDynamic(n: u64)->bool { let r = Dynamic{address: [n, n]}
+    return r.shown is s32 }          // swc-expected-error {{strict_err_untrusted_operation}}
+func ofCode(n: u64)->s32 { let r = Run{address: n}
+    var x = 3_s32
+    return r.code(ref x) }         // swc-expected-error {{strict_err_untrusted_operation}}
+func ofFlag(n: u32)->bool { let r = Small{number: n}
+    return r.flag }                             // swc-expected-error {{strict_err_untrusted_operation}}
+func ofKind(n: u32)->Kind { let r = Small{number: n}
+    return r.kind }                             // swc-expected-error {{strict_err_untrusted_operation}}
+func ofLetter(n: u32)->rune { let r = Small{number: n}
+    return r.letter }                         // swc-expected-error {{strict_err_untrusted_operation}}
+func ofInner(n: u64)->s32 { let r = Deep{address: n}
+    return deref r.inner.shown }                // swc-expected-error {{strict_err_untrusted_operation}}
+func ofReadOnly(n: u64)->Kept { let r = Forged{number: n}
+    return r.kept }                        // swc-expected-error {{strict_err_untrusted_operation}}
+func ofPrivate(n: u64)->Hidden { let r = Forged{number: n}
+    return r.hidden }                     // swc-expected-error {{strict_err_untrusted_operation}}
+func ofList(n: u64)->Kept { let r = Forged{number: n}
+    return r.list[0] }                         // swc-expected-error {{strict_err_untrusted_operation}}
 func ofLent(r: *Lent)->s32 => deref r.shown     // swc-expected-error {{strict_err_untrusted_operation}}
 func byWith(r: *Shown)->s32 { with r { return deref .shown } }                                    // swc-expected-error {{strict_err_untrusted_operation}}
-func byAddress(r: *Shown)->s32 { let p = ref r.shown; return deref deref p }                      // swc-expected-error {{strict_err_untrusted_operation}}
-func byParts(r: Shown)->s32 { let {address, shown} = r; discard address; return deref shown }     // swc-expected-error {{strict_err_untrusted_operation}}
+func byAddress(r: *Shown)->s32 { let p = ref r.shown     // swc-expected-error {{strict_err_untrusted_operation}}
+    return deref deref p }
+func byParts(r: Shown)->s32 { let {address, shown} = r     // swc-expected-error {{strict_err_untrusted_operation}}
+    discard address
+    return deref shown }
 
 // Right: the numbers, whichever was written.
 func readsNumbers(r: *Numbers)->f32

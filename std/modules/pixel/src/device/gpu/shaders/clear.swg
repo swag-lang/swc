@@ -9,5 +9,5 @@ struct ClearPush
     color: F32x4
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func clearFragment(push: ClearPush)->F32x4 => push.color

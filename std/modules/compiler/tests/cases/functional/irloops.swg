@@ -80,3 +80,74 @@ private func buildTest(module: *IrModule, operand: Operand)
         Swag.require(isInLoop == (operand == .Constant or operand == .Used), Format.toString("%", operand).toString())
     }
 }
+
+// Both parts of a mask can first leave a short loop. Reassociating the
+// final AND then needs both definitions before the enclosing long loop.
+#test
+{
+    var source: IrModule
+    var b = IrWriter.start(ref source, "mask", .I64, [.I64, .I64, .I64, .I64])
+    let index = b.value(.I64)
+    let round = b.value(.I64)
+    let sum   = b.value(.I64)
+    let zero  = b.integer(.I64, 0)
+    let one   = b.integer(.I64, 1)
+    let limit = b.integer(.I64, 3)
+    let outer = b.addBlock()
+    let inner = b.addBlock()
+    let next  = b.addBlock()
+    let done  = b.addBlock()
+    b.copy(round, zero)
+    b.copy(sum, zero)
+    b.jump(outer)
+    b.begin(outer)
+    // Keep the outer loop above the device's register-pressure threshold.
+    for _ in 130
+    {
+        b.copy(sum, b.op(.Add, .I64, sum, one))
+    }
+
+    b.copy(index, zero)
+    b.jump(inner)
+    b.begin(inner)
+    let bits  = b.op(.Xor, .I64, 0, 1)
+    let mask  = b.op(.Mul, .I64, bits, 2)
+    let value = b.op(.Add, .I64, index, one)
+    let part  = b.op(.And, .I64, value, mask)
+    b.copy(sum, b.op(.Add, .I64, sum, b.op(.And, .I64, part, 3)))
+    b.copy(index, value)
+    b.branch(b.op(.LtU, .I64, index, limit), inner, next)
+    b.begin(next)
+    b.copy(round, b.op(.Add, .I64, round, one))
+    b.branch(b.op(.LtU, .I64, round, limit), outer, done)
+    b.begin(done)
+    b.ret(sum)
+
+    Swag.require(verifyModule(ref source).isValid())
+    var module   = source
+    let function = ref module.functions[0]
+    var graph: FlowGraph
+    graph.build(function)
+    graph.findLoops()
+    var mover = LoopInvariantMover{isForDevice: true}
+    Swag.require(mover.run(function, [], ref graph))
+    Swag.require(verifyModule(ref module).isValid())
+    graph.forgetValues()
+    graph.build(function)
+    graph.findLoops()
+    var seen: [2] u32
+    for ref block, i in function.blocks
+    {
+        for at in block.first until block.first + block.count
+        {
+            let inst = function.code[at]
+            if writesValue(ref inst) and (inst.dst == bits or inst.dst == mask)
+            {
+                Swag.require(graph.loopOf[i] == NoValue)
+                seen[inst.dst == bits ? 0 : 1] += 1
+            }
+        }
+    }
+
+    Swag.require(seen[0] == 1 and seen[1] == 1 and checkModule(ref module, ref source))
+}

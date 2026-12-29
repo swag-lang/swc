@@ -170,7 +170,7 @@ private impl IndirectResolver
     {
         var at     = value
         var offset = 0_s64
-        for MaxAddressDepth
+        for _ in MaxAddressDepth
         {
             if .writes[at] != 1 or .at[at] == NoValue
             {
@@ -397,7 +397,7 @@ private impl IndirectResolver
         reset(ref .isDerived, callee.values.count, false)
         .isDerived[index] = true
         var isStable: bool
-        for MaxRounds
+        for _ in MaxRounds
         {
             isStable = true
             for ref inst in callee.code

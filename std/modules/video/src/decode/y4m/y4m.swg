@@ -249,7 +249,7 @@ private func framePayloadSize(width, height: s32, chromaMode: ChromaMode)->u64
 }
 
 #[Swag.Inline]
-private func convertRgb!{T, Full: bool}(y, u, v: T)->{r: T, g: T, b: T}
+private func convertRgb!{T, Full: bool}(y, u, v: T)->struct {r: T, g: T, b: T}
 {
     #static if Full
     {
@@ -816,7 +816,7 @@ private impl Decoder
         }
 
         var size = ShortMarkerSize
-        while true
+        for
         {
             let value = try source.readByte()
             size += 1
@@ -858,7 +858,7 @@ private impl Decoder
         where source.window apart from me
     {
         try source.seek(.firstMarker)
-        for frameCount
+        for _ in frameCount
         {
             if try .readMarker(source) != .markerSize
             {

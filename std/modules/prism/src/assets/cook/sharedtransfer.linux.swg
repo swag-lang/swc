@@ -11,12 +11,14 @@ private func posix_fallocate(fd: s32, offset, length: s64)->s32
 struct SharedTransfer
 {
     block: maybe *SharedTransferBlock
+    state: maybe *SharedTransferState
+    size:  u64
     name:  String
 }
 
 impl SharedTransfer
 {
-    func open(id: string, create: bool)->SharedTransfer fail
+    func open(id: string, create: bool, progressOnly = false)->SharedTransfer fail
     {
         let name = Format.toString("/%", id)
         let flags = Linux.O_RDWR | Linux.O_CLOEXEC | (create ? Linux.O_CREAT | Linux.O_EXCL : 0)
@@ -28,12 +30,13 @@ impl SharedTransfer
         defer discard Linux.close(fd)
 
         var result: #returntype
+        result.size = progressOnly ? #sizeof(SharedTransferState) : #sizeof(SharedTransferBlock)
         if create
         {
             result.name = name
             // Reserve the pages now so a full memory filesystem fails before either process
             // can fault on a mapped page.
-            let error = posix_fallocate(fd, 0, #sizeof(SharedTransferBlock))
+            let error = posix_fallocate(fd, 0, cast(s64, result.size))
             if error
             {
                 try Errors.failLinuxError(error)
@@ -46,7 +49,7 @@ impl SharedTransfer
             {
                 try Errors.failLinuxError(Linux.errno())
             }
-            if info.st_size != #sizeof(SharedTransferBlock)
+            if info.st_size != cast(s64, result.size)
             {
                 fail Errors.InvalidFormatError{}
             }
@@ -56,12 +59,16 @@ impl SharedTransfer
             discard Linux.shm_unlink(name.storage())
         }
 
-        let view = Linux.mmap(null, #sizeof(SharedTransferBlock), Linux.PROT_READ | Linux.PROT_WRITE, Linux.MAP_SHARED, fd, 0)
+        let view = Linux.mmap(null, result.size, Linux.PROT_READ | Linux.PROT_WRITE, Linux.MAP_SHARED, fd, 0)
         if not view or cast(s64, view) == -1
         {
             try Errors.failLinuxError(Linux.errno())
         }
-        result.block = assume cast(*SharedTransferBlock, view)
+        result.state = assume cast(*SharedTransferState, view)
+        if not progressOnly
+        {
+            result.block = assume cast(*SharedTransferBlock, view)
+        }
         return #move result
     }
 
@@ -83,9 +90,9 @@ impl SharedTransfer
 
     mtd opDrop()
     {
-        if .block
+        if .state
         {
-            discard Linux.munmap(.block, #sizeof(SharedTransferBlock))
+            discard Linux.munmap(.state, .size)
         }
         if not .name.isEmpty()
         {

@@ -43,7 +43,7 @@ struct InstanceCullPush
     frustum:      u32     // Word of the input of the planes of the frustum, then of the transform to clip and of the eye.
     visibility:   Elements!{u32}     // Descriptor of the visibility of each slot, with occlusion.
     phase:        InstanceCullPhase
-    history:      u32     // Whether the visibility is that of the frame before. Without it, the first phase keeps everything.
+    history:      u32     // Valid previous visibility and optional occlusion measurement flags.
     pyramid:      u32     // Depth pyramid, for the second phase,
     sampler:      u32     // and its sampler.
     levels:       u32
@@ -61,7 +61,7 @@ struct InstanceCullPush
     cutFrame:     u32                     // whose frame starts at this word.
     tree:         u32 = NoCullTree        // Descriptor of the tree of boxes over the slots.
     scratch:      u32 = NoCullCounter     // Word of the output of the counts of the tests, then of the lists of the tree.
-    step:         u32                     // Level of the nodes whose children the dispatch tests. For the reset, one empties the counts, and more folds a level.
+    step:         u32                     // Tree level or first slot of a flat dispatch. For the reset, one empties the counts, and more folds a level.
 }
 
 enum InstanceCullPhase: u32
@@ -89,6 +89,8 @@ impl InstanceCullPush
 const NoCullDemand  = 0xFFFFFFFF_u32
 const NoCullTree    = 0xFFFFFFFF_u32
 const NoCullCounter = 0xFFFFFFFF_u32
+const CullHistoryValid = 1_u32
+const CullMeasureHidden = 2_u32
 
 // What the input has in place of the bucket of a primitive, besides `CutNone`.
 const DemandOnly = 0xFFFFFFFE_u32     // It is only measured.
@@ -113,9 +115,11 @@ const FoldLevel = 2_u32
 private const TreeHeader = 4_u32
 private const HiddenBit  = 0x80000000_u32
 
-// Words of the demand of a primitive, and units of the share of the screen.
+// Words of the demand of a primitive, and fixed-point units per screen of coverage.
+// With 24 fractional bits, small boxes survive rounding before the two-word sum.
 const DemandWords  = 3_u32
-const CoverageUnit = 65536.0_f32
+const CompactDemandWords = 4_u32
+const CoverageUnit = 16_777_216.0_f32
 
 // The planes of a view in the input: normal, then distance.
 struct CullPlanes
@@ -158,10 +162,10 @@ private struct IndexedDraw
 
 // Copies the indirect draws of the buckets, without an instance, from the input of the frame, and empties the demand, the counts and the
 // dispatches of the tree. Or folds the count of a level of the tree into rows of workgroups.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func resetInstances(push: InstanceCullPush)
 {
-    let word   = Swag.Gpu.globalInvocationId().x
+    let word   = Swag.Shader.globalInvocationId().x
     let output = push.output.items()
     if push.step >= FoldLevel
     {
@@ -189,6 +193,11 @@ func resetInstances(push: InstanceCullPush)
     if push.scratch == NoCullCounter
     {
         return
+    }
+
+    if word == 0 and push.history & CullMeasureHidden != 0
+    {
+        output[push.scratch - 1] = 0
     }
 
     if word < TreeCounts and push.step == 1
@@ -254,7 +263,13 @@ private impl InstanceCullPush
         }
 
         let pyramid = DepthPyramid{.pyramid, cast(s32, .levels), cast(S32x2, .viewSize), cast(S32x2, .pyramidSize)}
-        return pyramid.hides(ref box)
+        let hidden = pyramid.hides(ref box)
+        if hidden and .history & CullMeasureHidden != 0
+        {
+            discard Swag.Shader.atomicOr(ref .output[.scratch - 1], 1)
+        }
+
+        return hidden
     }
 
     // Raises the demand of a primitive with a placed box, as [[Prism.Renderer.screenMeasure]] measures a draw.
@@ -277,14 +292,14 @@ private impl InstanceCullPush
         let coverage       = Swag.min(Pi * span * span / area, 1)
         let output         = .output.items()
         let word           = .demand + primitive * DemandWords
-        discard Swag.Gpu.atomicMax(ref output[word], cast #bit (u32, scale))
+        discard Swag.Shader.atomicMax(ref output[word], cast #bit (u32, scale))
 
         // Only the invocation that passes 32 bits carries into the high word.
         let units = cast(u32, coverage * CoverageUnit + 0.5)
-        let prior = Swag.Gpu.atomicAdd(ref output[word + 1], units)
+        let prior = Swag.Shader.atomicAdd(ref output[word + 1], units)
         if prior + #wrap units < prior
         {
-            discard Swag.Gpu.atomicAdd(ref output[word + 2], 1)
+            discard Swag.Shader.atomicAdd(ref output[word + 2], 1)
         }
     }
 
@@ -310,8 +325,10 @@ private impl InstanceCullPush
         if view != 0
         {
             let shadow = recordAt!{CutShadow}(cut, frame.shadows + (view - 1) * cast(u32, #sizeof(CutShadow) / 4))
-            let model  = bufferAt!{F32x4}(.drawTable)
-            let scale  = lodStretch(model[slot * 9].xyz, model[slot * 9 + 1].xyz, model[slot * 9 + 2].xyz)
+            let location = drawRecordLocation(.drawTable, slot)
+            let model    = bufferAt!{F32x4}(location.x)
+            let vector   = location.y * DrawRecordVectors
+            let scale    = lodStretch(model[vector].xyz, model[vector + 1].xyz, model[vector + 2].xyz)
             bucket = shadow.classic + gate.classic
 
             // A level of a virtual shadow map is orthographic. Even here, use its usual tolerance: it then needs no draw of the finest
@@ -335,16 +352,16 @@ private impl InstanceCullPush
         // The count of these instances fits in 31 bits, and the last one tells that a shadow lacks room: a camera that does must not drop
         // the cache of the shadows.
         const Unseeded = 9_u32
-        discard Swag.Gpu.atomicAdd(ref output[Unseeded], 1)
+        discard Swag.Shader.atomicAdd(ref output[Unseeded], 1)
         if view != 0
         {
             // Mark the primitive even when its draw does not fit, so that the CPU drops only the pages that it covers.
-            discard Swag.Gpu.atomicAdd(ref recordTo!{CutFeedback}(output, gate.feedback).overflow, 1)
-            discard Swag.Gpu.atomicOr(ref output[Unseeded], 0x80000000)
+            discard Swag.Shader.atomicAdd(ref recordTo!{CutFeedback}(output, gate.feedback).overflow, 1)
+            discard Swag.Shader.atomicOr(ref output[Unseeded], 0x80000000)
         }
 
         let target = recordAt!{CutBucket}(cut, frame.buckets + (bucket + level) * 4)
-        let draw   = Swag.Gpu.atomicAdd(ref output[target.count], 1)
+        let draw   = Swag.Shader.atomicAdd(ref output[target.count], 1)
         if draw >= target.capacity
         {
             return
@@ -367,11 +384,11 @@ private impl InstanceCullPush
         let frame   = recordAt!{CutFrame}(cut, .cutFrame)
         let seeding = recordAt!{CutPrimitive}(cut, frame.primitives + primitive * cast(u32, #sizeof(CutPrimitive) / 4))
         let work    = recordTo!{CutWork}(output, .seedBase)
-        var hasRoom = seeding.gates[view == 0 ? 1 : 0] == CutNone or Swag.Gpu.atomicAdd(ref work.gatedSeeds, 1) < frame.gatedSeeds
+        var hasRoom = seeding.gates[view == 0 ? 1 : 0] == CutNone or Swag.Shader.atomicAdd(ref work.gatedSeeds, 1) < frame.gatedSeeds
         var seed    = 0_u32
         if hasRoom
         {
-            seed    = Swag.Gpu.atomicAdd(ref work.seeds, 1)
+            seed    = Swag.Shader.atomicAdd(ref work.seeds, 1)
             hasRoom = seed < .seedCapacity
         }
 
@@ -383,10 +400,10 @@ private impl InstanceCullPush
 
         deref recordTo!{CutSeed}(output, .seedBase + cast(u32, #sizeof(CutWork) / 4) + seed * 3) = {slot, primitive * 2 + mirrored, view}
         let groups = (.cutViews + seed + 64) / 64
-        discard Swag.Gpu.atomicMax(ref work.setup[0], Swag.min(groups, GroupRow))
+        discard Swag.Shader.atomicMax(ref work.setup[0], Swag.min(groups, GroupRow))
         if groups > GroupRow
         {
-            discard Swag.Gpu.atomicMax(ref work.setup[1], (groups + GroupRow - 1) / GroupRow)
+            discard Swag.Shader.atomicMax(ref work.setup[1], (groups + GroupRow - 1) / GroupRow)
         }
     }
 
@@ -409,12 +426,14 @@ private impl InstanceCullPush
         var windReach: f32
         if hasTests or hasDemand
         {
-            let draws    = bufferAt!{F32x4}(.drawTable)
-            let response = draws[slot * 9 + 8]
+            let location = drawRecordLocation(.drawTable, slot)
+            let draws    = bufferAt!{F32x4}(location.x)
+            let first    = location.y * DrawRecordVectors
+            let response = draws[first + 8]
             windReach = windReachOf(response)
             for i in 4_u32
             {
-                model[i] = draws[slot * 9 + i]
+                model[i] = draws[first + i]
             }
         }
 
@@ -458,12 +477,12 @@ private impl InstanceCullPush
             }
 
             let list  = view * .bucketCount + bucket
-            let place = Swag.Gpu.atomicAdd(ref output[.base + list * 5 + 1], 1)
+            let place = Swag.Shader.atomicAdd(ref output[.base + list * 5 + 1], 1)
             output[input[lists + list] + place] = slot
             if isLate
             {
                 let second = list + .bucketCount
-                let entry  = Swag.Gpu.atomicAdd(ref output[.base + second * 5 + 1], 1)
+                let entry  = Swag.Shader.atomicAdd(ref output[.base + second * 5 + 1], 1)
                 output[input[lists + second] + entry] = slot
             }
         }
@@ -480,11 +499,12 @@ private impl InstanceCullPush
 
         if .scratch != NoCullCounter
         {
-            discard Swag.Gpu.atomicAdd(ref .output[.scratch], 1)
+            discard Swag.Shader.atomicAdd(ref .output[.scratch], 1)
         }
 
-        let box         = bufferAt!{F32x4}(.cullTable)[slot * 2]
-        let extent      = bufferAt!{F32x4}(.cullTable)[slot * 2 + 1]
+        let record      = cullRecordAt(.cullTable, slot)
+        let box         = record.center
+        let extent      = record.extent
         let mesh        = cast #bit (u32, box.w)
         let flags       = cast #bit (u32, extent.w)
         let isShadow    = .phase == .ShadowViews
@@ -495,7 +515,7 @@ private impl InstanceCullPush
         let key     = (flags & SlotGeneration) | 1
         let isFirst = .phase == .FrustumOnly or
                       isShadow or
-                      .history == 0 or
+                      .history & CullHistoryValid == 0 or
                       (.visibility[slot] == key and not wasHidden)
         if .phase == .Second
         {
@@ -513,13 +533,13 @@ private impl InstanceCullPush
     }
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func cullInstances(push: InstanceCullPush)
 {
     if push.tree == NoCullTree
     {
-        let place = Swag.Gpu.globalInvocationId()
-        push.testSlot(push.phase == .ShadowViews ? place.y : 0, place.x, false)
+        let place = Swag.Shader.globalInvocationId()
+        push.testSlot(push.phase == .ShadowViews ? place.y : 0, push.step + place.x, false)
         return
     }
 
@@ -527,7 +547,7 @@ func cullInstances(push: InstanceCullPush)
     let output    = push.output.items()
     let words     = bufferAt!{u32}(push.tree)
     let nodes     = bufferAt!{F32x4}(push.tree)
-    let group     = Swag.Gpu.workgroupId()
+    let group     = Swag.Shader.workgroupId()
     let level     = push.step
     let levels    = push.scratch + TreeCounts
     let lists     = levels + TreeLevels * 4
@@ -551,7 +571,7 @@ func cullInstances(push: InstanceCullPush)
     }
 
     let node  = nodes[TreeHeader + parent * 2]
-    let child = Swag.Gpu.localInvocationId().x
+    let child = Swag.Shader.localInvocationId().x
     if child >= cast #bit (u32, nodes[TreeHeader + parent * 2 + 1].w)
     {
         return
@@ -569,7 +589,7 @@ func cullInstances(push: InstanceCullPush)
 
     // A node of the level below stays when the view has it and, in the second phase, when it is not hidden. That phase writes its visibility for
     // the next frame after it reads the one of the frame before.
-    discard Swag.Gpu.atomicAdd(ref output[push.scratch + 1], 1)
+    discard Swag.Shader.atomicAdd(ref output[push.scratch + 1], 1)
     let center = nodes[TreeHeader + tested * 2].xyz
     let extent = nodes[TreeHeader + tested * 2 + 1].xyz
     var isKept = push.classify(planes, center, extent) != .Outside
@@ -593,8 +613,51 @@ func cullInstances(push: InstanceCullPush)
     }
 
     let below = level - 1
-    let place = Swag.Gpu.atomicAdd(ref output[levels + below * 4], 1)
+    let place = Swag.Shader.atomicAdd(ref output[levels + below * 4], 1)
     let list  = lists + words[4 + below] * share + place * 2
     output[list]     = tested | (wasHidden ? HiddenBit : 0)
     output[list + 1] = view
+}
+
+struct CompactInstanceDemand
+{
+    source:     ConstElements!{u32}
+    target:     Elements!{u32}
+    first:      u32
+    primitives: u32
+}
+
+// Writes the measured IDs and their accumulated demand to mapped readback memory.
+#[Swag.Shader.Compute(64)]
+func compactInstanceDemand(push: CompactInstanceDemand)
+{
+    let invocation = Swag.Shader.globalInvocationId()
+    let target     = push.target.items()
+    if not push.primitives
+    {
+        if invocation.x == 0
+        {
+            target[0] = 0
+        }
+
+        return
+    }
+
+    let primitive = invocation.x + invocation.y * GroupRow * 64
+    if primitive >= push.primitives
+    {
+        return
+    }
+
+    let source = push.source.items()
+    let first  = push.first + primitive * DemandWords
+    let scale  = source[first]
+    if scale
+    {
+        let record = 1 + Swag.Shader.atomicAdd(ref target[0], 1) * CompactDemandWords
+        target[record]     = primitive
+        target[record + 1] = scale
+        target[record + 2] = source[first + 1]
+        target[record + 3] = source[first + 2]
+    }
 }

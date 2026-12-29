@@ -29,8 +29,8 @@ public struct Event
 //
 // The player must stay where it is and outlive the sounds and voices made from it. One voice reads
 // it at a time; its methods may be called from another thread meanwhile.
-#[Swag.NoCopy]
-#[Swag.Opaque]
+#[Swag.NoCopy,
+  Swag.Opaque]
 public struct SequencePlayer
 {
     internal

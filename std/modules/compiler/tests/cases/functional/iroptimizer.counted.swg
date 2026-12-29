@@ -32,7 +32,7 @@ private func isUnrolled(first, step, limit: s64, size = 1_u32, isBranched = fals
     b.copy(counter, b.integer(type, first))
     b.jump(header)
     b.begin(header)
-    for size
+    for _ in size
     {
         b.copy(sum, b.op(.Xor, .I64, b.op(.Mul, .I64, sum, 1), b.op(.ExtendS, .I64, counter)))
     }

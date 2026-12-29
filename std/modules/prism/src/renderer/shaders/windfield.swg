@@ -1,10 +1,13 @@
 #global internal
 #global namespace Shading
 
+const LeafWindSpatialX = 1.503671_f32     // Flutter radians per metre along the absolute grid.
+const LeafWindSpatialZ = 1.993911_f32
+
 struct WindSample
 {
     mean:      #simd [4] f32     // Mean world velocity in XYZ, gust amplitude in W.
-    direction: #simd [4] f32     // Unit flow in XYZ, leaf flutter phase in W.
+    direction: #simd [4] f32     // Unit flow in XYZ, leaf time minus the phase of the current origin in W.
     along:     #simd [4] f32     // Wave vector in radians per meter, phase at the origin in W.
     across:    #simd [4] f32
 }

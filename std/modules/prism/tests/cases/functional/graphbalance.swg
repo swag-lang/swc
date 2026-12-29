@@ -26,7 +26,7 @@ impl IRenderPass for UnevenPass
         {
             if index >= .heavyFrom
             {
-                for 4
+                for _ in 4
                 {
                     commands.setPushConstants(BalancedDraw{value: 0xFFFF_FFFF})
                 }
@@ -42,7 +42,7 @@ impl IRenderPass for UnevenPass
 
 // Returns the draw index of every draw of the device's submissions, in order, and the number of
 // draws of each submission.
-func submittedDraws(device: *const RecordingDevice)->{draws: Array!{u32}, perList: Array!{u32}}
+func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32}, perList: Array!{u32}}
 {
     var result: #returntype
     for submission in device.submissions
@@ -89,6 +89,53 @@ func submittedDraws(device: *const RecordingDevice)->{draws: Array!{u32}, perLis
     Swag.require(balance.keys[1] == first and balance.keys[2] == second and balance.keys[3] == third)
 }
 
+// Every declaration takes an ordinal, including dead passes, and expiration keeps the retained costs.
+#test
+{
+    const Count = 1024
+    var passes: Array!{GraphPassEntry}
+    var expected: Array!{u64}
+    passes.reserve(Count)
+    expected.resize(Count)
+    for index in Count
+    {
+        passes.add({name: index & 1 ? "shadow" : "opaque", live: index % 3 != 0})
+    }
+
+    var balance: GraphBalance
+    balance.begin(passes.toSlice())
+    let opaque = Hash.xxHash64(cast([..] const u8, "opaque"))
+    let shadow = Hash.xxHash64(cast([..] const u8, "shadow"))
+    expected[0] = opaque
+    expected[1] = shadow
+    for index in Count
+    {
+        if index >= 2
+        {
+            expected[index] = expected[index - 2] * #wrap 0x9E37_79B9_7F4A_7C15 + #wrap 1
+        }
+
+        Swag.require(balance.keys[index] == expected[index])
+        if passes[index].live
+        {
+            let cost = balance.costOf(expected[index])
+            balance.costs[cost].frames = cast(u32, index + 1)
+        }
+    }
+
+    balance.begin([])
+    let last = expected[Count - 2]
+    let retained = balance.costOf(last)
+    Swag.require(balance.costs[retained].frames == Count - 1)
+    balance.frame += GraphBalance.ForgetFrames - 1
+    balance.begin(passes.toSlice())
+    Swag.require(balance.costs.count == 1)
+    Swag.require(balance.costOf(last) == 0 and balance.costs[0].frames == Count - 1)
+    let expired = balance.costOf(expected[1])
+    Swag.require(expired == 1 and balance.costs[expired].frames == 0)
+    Swag.require(balance.keys.toSlice() == expected.toSlice())
+}
+
 // A measured pass is cut where its commands are evenly shared: a slice of the item range whose
 // items record three times the commands receives a third of the items in a part.
 #test
@@ -131,7 +178,7 @@ func submittedDraws(device: *const RecordingDevice)->{draws: Array!{u32}, perLis
 
     func run(tuner: *GraphTuner, random: *Random.Generator, best: f64, frames: u32)
     {
-        for frames
+        for _ in frames
         {
             let distance = tuner.level - best
             let noise    = 1 + 0.1 * (random.nextF64() - 0.5)
@@ -145,6 +192,50 @@ func submittedDraws(device: *const RecordingDevice)->{draws: Array!{u32}, perLis
     run(ref tuner, ref random, 2, 3000)
     Swag.require(Math.abs(tuner.kept - 2) <= 0.5)
     Swag.require(tuner.kept >= GraphTuner.Lowest and tuner.kept <= GraphTuner.Highest)
+}
+
+// Learning pauses while the host uses another allowance. Changes in worker
+// availability cannot be accepted as a faster probe.
+#test
+{
+    if not Swag.workerCount()
+    {
+        return
+    }
+
+    var balance: GraphBalance
+    balance.minPartTicks = 1
+    let epoch = GraphTuner.Settle + GraphTuner.Epoch
+    for _ in epoch - 3
+    {
+        discard balance.partTicks(10000, 1)
+        balance.measure(200)
+    }
+
+    for _ in epoch * 2
+    {
+        discard balance.partTicks(10000)
+        balance.measure(50)
+    }
+
+    if Swag.workerCount() > 1
+    {
+        discard balance.partTicks(10000, 2)
+        Swag.require(balance.activeTuner().frames == 0)
+        balance.measure(100)
+    }
+
+    let before = balance.partTicks(10000, 1)
+    Swag.require(balance.activeTuner().frames == epoch - 3 and not balance.activeTuner().probing)
+    for _ in 3
+    {
+        balance.measure(200)
+    }
+
+    Swag.require(balance.activeTuner().probing and balance.activeTuner().reference == 200)
+    Swag.require(balance.partTicks(10000, 1) < before)
+    discard balance.partTicks(10000, Swag.workerCount() + 2)
+    Swag.require(balance.activeTuner() == ref balance.tuner and balance.tuner.reference == 50)
 }
 
 // A graph that balances its split passes cuts a measured pass by its commands: the parts of the

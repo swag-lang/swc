@@ -101,6 +101,9 @@ impl StagingArena
         }
     }
 
+    // Returns the space a staging block for `size` bytes will occupy.
+    func capacityFor(size: u64)->u64 => capacityOf(classOf(Math.max(size, 1)))
+
     // Returns the class of a block of `size` bytes: one page each up to four pages, then four
     // classes per doubling.
     func classOf(size: u64)->u64

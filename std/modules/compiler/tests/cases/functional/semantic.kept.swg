@@ -5,7 +5,7 @@
     let source =
         """
             struct M { x: s32 }
-            interface I { mtd answer()->s32; }
+            interface I { mtd answer()->s32, }
             impl I for M { mtd impl answer()->s32 => 42 }
             #[Swag.Strict]
             alias AI = I
@@ -91,7 +91,14 @@
             func all(b: any)
             {
                 Swag.print(b is AI, b is AP, b is AC, b is AS, b is AL, b is AF, b is AR, b is AN, "  ")
-                tI(b); tP(b); tC(b); tS(b); tL(b); tF(b); tR(b); tN(b)
+                tI(b)
+                tP(b)
+                tC(b)
+                tS(b)
+                tL(b)
+                tF(b)
+                tR(b)
+                tN(b)
                 Swag.print("\\n")
             }
             #main
@@ -106,12 +113,25 @@
                 var s = "abc"
                 var k: func()->s32 = ref f
                 var r: [2] s32 = [1, 2]
-                all(m); all(i); all(p); all(s); all(k); all(r); all(n)
-                var ai = cast(AI, i); all(ai)
-                var ap = cast(AP, p); all(ap)
-                mp = p; if n == 9 { mi = null; ms = null }
-                all(Swag.makeAny(ref mp, #typeof(mp))); all(Swag.makeAny(ref mi, #typeof(mi))); all(Swag.makeAny(ref ms, #typeof(ms)))
-                var at = cast(AS, s); all(at)
+                all(m)
+                all(i)
+                all(p)
+                all(s)
+                all(k)
+                all(r)
+                all(n)
+                var ai = cast(AI, i)
+                all(ai)
+                var ap = cast(AP, p)
+                all(ap)
+                mp = p
+                if n == 9 { mi = null
+                    ms = null }
+                all(Swag.makeAny(ref mp, #typeof(mp)))
+                all(Swag.makeAny(ref mi, #typeof(mi)))
+                all(Swag.makeAny(ref ms, #typeof(ms)))
+                var at = cast(AS, s)
+                all(at)
             }
             """
     expectOutput(source, "truefalsefalsefalsefalsefalsefalsefalse  I:yes P:no  C:no  S:no  L:no  F:no  R:no  N:no  \ntruefalsefalsefalsefalsefalsefalsefalse  I:yes P:no  C:no  S:no  L:no  F:no  R:no  N:no  \nfalsefalsefalsefalsefalsefalsefalsefalse  I:no  P:yes C:yes S:no  L:no  F:no  R:no  N:no  \nfalsefalsefalsefalsefalsefalsefalsefalse  I:no  P:no  C:no  S:no  L:no  F:no  R:no  N:no  \nfalsefalsefalsefalsefalsefalsefalsefalse  I:no  P:no  C:no  S:no  L:no  F:no  R:no  N:no  \nfalsefalsefalsefalsefalsefalsefalsefalse  I:no  P:no  C:no  S:no  L:no  F:no  R:no  N:no  \nfalsefalsefalsefalsefalsefalsefalsefalse  I:no  P:yes C:yes S:no  L:no  F:no  R:no  N:no  \ntruefalsefalsefalsefalsefalsefalsefalse  I:yes P:no  C:no  S:no  L:no  F:no  R:no  N:no  \nfalsetruefalsefalsefalsefalsefalsefalse  I:no  P:yes C:no  S:no  L:no  F:no  R:no  N:no  \nfalsefalsefalsefalsefalsefalsefalsefalse  I:no  P:yes C:yes S:no  L:no  F:no  R:no  N:no  \ntruefalsefalsefalsefalsefalsefalsefalse  I:yes P:no  C:no  S:no  L:no  F:no  R:no  N:no  \nfalsefalsefalsefalsefalsefalsefalsefalse  I:no  P:no  C:no  S:no  L:no  F:no  R:no  N:no  \nfalsefalsefalsetruefalsefalsefalsefalse  I:no  P:no  C:no  S:yes L:no  F:no  R:no  N:no  \n")
@@ -121,7 +141,7 @@
 {
     let source =
         """
-            interface IM { mtd answer()->u32; }
+            interface IM { mtd answer()->u32, }
             struct M { x: u32 }
             impl IM for M { mtd impl answer()->u32 => 42 }
             #[Swag.Strict]
@@ -130,7 +150,10 @@
             #main
             {
                 var value = cast(maybe MA, metadata(#typeof(M)))
-                if not value { return; }
+                if not value
+                {
+                    return
+                }
                 let boxed = Swag.makeAny(ref value, #typeof(value))
                 Swag.print(#typeof(value).name, "|", boxed is MA, "|", boxed is IM, "\\n")
                 let e = assume cast (MA, boxed)

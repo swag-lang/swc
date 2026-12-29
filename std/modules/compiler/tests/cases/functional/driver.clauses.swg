@@ -5,8 +5,8 @@ using Core
 const Lines = """
     using Core
 
-    struct Node { name: String; next: maybe *Node }
-    struct Bag  { items: Array!{Node}; shown: maybe *Node; total: u64 }
+    struct Node { name: String, next: maybe *Node }
+    struct Bag  { items: Array!{Node}, shown: maybe *Node, total: u64 }
 
     interface Shape
     {
@@ -24,7 +24,8 @@ const Lines = """
 
     impl Shape for Bag
     {
-        mtd impl reset(node: *Node) { .items.clear(); node.next = null }
+        mtd impl reset(node: *Node) { .items.clear()
+            node.next = null }
     }
 
     func longest(a, b: string)->string
@@ -53,7 +54,9 @@ const Lines = """
         return next.next ? next : node
     }
 
-    func swapThem!{T}(x, y: *T) { let z = deref x; deref x = deref y; deref y = z }
+    func swapThem!{T}(x, y: *T) { let z = deref x
+        deref x = deref y
+        deref y = z }
 
     #main
     {
@@ -72,7 +75,7 @@ const Expected = [
     "mtd count(value: *const u64) { .total += deref value }\n",
     "->*const Node\n        where result from me or other => useOther",
     "private mtd hidden() { .items.clear() }\n",
-    "mtd impl reset(node: *Node) { .items.clear(); node.next = null }\n",
+    "mtd impl reset(node: *Node) { .items.clear()\n        node.next = null }\n",
     "func longest(a, b: string)->string\n    where result from a or b\n{\n",
     "func constant(a, b: string)->string\n    where result from nothing => a == b",
     "func nodeAfter(bag: *const Bag, next: *Node)->*Node\n    where result keeps next\n{",
@@ -110,7 +113,7 @@ const Expected = [
     const Row = """
         using Core
 
-        struct Row { count: u64; values: [8] u64 }
+        struct Row { count: u64, values: [8] u64 }
 
         func isFull(row: *const Row)->bool => countOf(row) == 8
         func countOf(row: *const Row)->u64 => row.count
@@ -185,8 +188,11 @@ const Expected = [
             where ends any Timer
         {}
 
-        func three(app: *App) { Memory.delete(app.window); Memory.delete(app.theme); Memory.delete(app.timer) }
-        func two(app: *App) { Memory.delete(app.window); Memory.delete(app.theme) }
+        func three(app: *App) { Memory.delete(app.window)
+            Memory.delete(app.theme)
+            Memory.delete(app.timer) }
+        func two(app: *App) { Memory.delete(app.window)
+            Memory.delete(app.theme) }
         func hasOne(app: *App)
             where ends any Window
         {
@@ -228,9 +234,9 @@ const Expected = [
     const Desk = """
         using Core
 
-        struct Node { name: String; next: maybe *Node; text: string }
+        struct Node { name: String, next: maybe *Node, text: string }
         struct Ref  { node: maybe *Node }
-        struct Bag  { items: Array!{Node}; shown: maybe *Node; label: string }
+        struct Bag  { items: Array!{Node}, shown: maybe *Node, label: string }
 
         impl Bag
         {

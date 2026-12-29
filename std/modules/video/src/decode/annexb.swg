@@ -163,7 +163,7 @@ impl AnnexBScanner
 
     // Finds the next start code across read windows. The position returned excludes the
     // preceding zero run even when some of it was in the previous window.
-    private mtd findBoundary(source: *ByteSource)->{ end: u64, hasCode: bool } fail
+    private mtd findBoundary(source: *ByteSource)->struct { end: u64, hasCode: bool } fail
     {
         var precedingZeros = 0_u64
         while not source.isAtEnd()

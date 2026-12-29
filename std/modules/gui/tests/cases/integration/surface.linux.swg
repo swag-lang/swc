@@ -15,7 +15,7 @@ using Core, Pixel
     surface.setTitle("Native GUI — é")
     discard PushButton.create(surface.wnd.view, "Native button", {24, 72, 160, 36})
     surface.show()
-    for 8
+    for _ in 8
     {
         app.runFrame()
     }
@@ -103,7 +103,7 @@ using Core, Pixel
 
     let sent = Surface.sendCustomMessage("linux-native-gui", 71, 0x12345678ABCDEF01)
     Swag.require(sent)
-    for 8
+    for _ in 8
     {
         app.runFrame()
     }
@@ -112,7 +112,7 @@ using Core, Pixel
     surface.wnd.view.hookOnEvent = null
 
     surface.hide()
-    for 4
+    for _ in 4
     {
         app.runFrame()
     }
@@ -124,7 +124,7 @@ using Core, Pixel
     surface.setPosition({90, 80, width, height})
     Swag.require(not surface.presentedFrame)
     Swag.require(not (expect Testing.verifyNativePresentation(surface)))
-    for 8
+    for _ in 8
     {
         app.runFrame()
     }
@@ -139,13 +139,13 @@ using Core, Pixel
     Cursor.activate(Cursor.from(.Arrow))
     let second = expect app.createSurface(500, 80, 180, 160, surfaceId: "linux-native-secondary")
     second.show()
-    for 4
+    for _ in 4
     {
         app.runFrame()
     }
 
     second.destroy()
-    for 4
+    for _ in 4
     {
         app.runFrame()
     }
@@ -173,7 +173,7 @@ struct NativeInputProbe
     app.setMotionPreference(.Reduced)
     let surface = expect app.createSurface(60, 50, 320, 240, surfaceId: "linux-native-input")
     surface.show()
-    for 4
+    for _ in 4
     {
         app.runFrame()
     }
@@ -248,14 +248,15 @@ struct NativeInputProbe
     let id     = Format.toString("%", surface.windowId)
     var peer   = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString(), id.toString()],
                                                        standardOutput: .Pipe, standardError: .Pipe})
-    defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
+    defer { discard catch peer.kill()
+        discard catch peer.waitForExit() }
     Threading.waitUntil("the input peer to end", func|ref app, ref peer|()->bool
     {
         app.runFrame()
         return expect peer.tryWaitForExit(5_ms)
     })
 
-    for 8
+    for _ in 8
     {
         app.runFrame()
     }
@@ -292,7 +293,7 @@ struct NativeInputProbe
     let surface = expect app.createSurface(40, 40, 200, 120, surfaceId: "linux-native-grab-lifecycle")
     let target  = Wnd.create!{Wnd}(surface.wnd.view, {12, 12, 100, 50})
     surface.show()
-    for 3
+    for _ in 3
     {
         app.runFrame()
     }

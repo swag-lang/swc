@@ -561,7 +561,7 @@ func pageNumberText(style: string, number: u64)->String
         }
 
         let letter = cast(u8, (number - 1) % 26) + (style == "A" ? 'A'_u8 : 'a'_u8)
-        for (number - 1) / 26 + 1
+        for _ in (number - 1) / 26 + 1
         {
             result += cast(rune, letter)
         }

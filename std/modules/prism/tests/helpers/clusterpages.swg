@@ -121,10 +121,10 @@ private const PageDecodeSource = """
 
     struct PageDecode { pages, output, page, count: u32 }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+    #[Swag.Shader.Compute(64)]
     func decodePage(push: PageDecode)
     {
-        let item     = Swag.Gpu.globalInvocationId().x
+        let item     = Swag.Shader.globalInvocationId().x
         let output   = writableAt!{f32}(push.output)
         let page     = ClusterPageView{bufferAt!{u32}(push.pages), push.page}
         let counts   = page.head().counts

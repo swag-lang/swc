@@ -4,9 +4,84 @@ using Core
 
 struct ClusterPlanEntry
 {
-    load:     MeshClusterLoad
-    bytes:    u64
-    resident: bool
+    load:      MeshClusterLoad
+    chunk:     u32 = ClusterPagePool.NoChunk
+    bytes:     u64
+    resident:  bool
+    needsDrop: bool     // A resident page, pending read or submitted upload.
+    needsRoot: bool
+    rank:      u32
+    rootPages: u32      // Number of pages in the root group, or zero for a detail page.
+}
+
+struct ClusterRootPlan
+{
+    bytes:   u64
+    needed:  u32
+    present: u32
+    fresh:   bool
+    tried:   bool
+    kept:    bool
+}
+
+impl ClusterRootPlan
+{
+    mtd admit(remaining: *u64)->bool
+    {
+        if not .tried
+        {
+            .tried = true
+            .kept  = .present == .needed and .bytes != Swag.U64.Max and .bytes <= deref remaining
+            if .kept
+            {
+                deref remaining -= .bytes
+            }
+        }
+
+        return .kept
+    }
+}
+
+struct ClusterChunkPlan
+{
+    bytes: u64
+    tried: bool
+    kept:  bool
+}
+
+impl ClusterChunkPlan
+{
+    mtd keepIfFits(room: *u64)->bool
+    {
+        if not .tried
+        {
+            .tried = true
+            .kept  = .bytes <= deref room
+            if .kept
+            {
+                deref room -= .bytes
+            }
+        }
+
+        return .kept
+    }
+}
+
+func eligibleCluster(mesh: *const StreamedMesh, cluster: *const MeshCluster)->bool
+{
+    return mesh.stage != .Dormant and mesh.pack and not mesh.clustersFailed and
+           (mesh.priority > 0 or cluster.resident)
+}
+
+func captureCluster(load: MeshClusterLoad, mesh: *const StreamedMesh, cluster: *const MeshCluster)->ClusterPlanEntry
+{
+    let dag = ref mesh.clusters
+    let needsRoot = not dag.isEmpty()
+    let rootPages = needsRoot and cluster.group == dag.root() ? dag.groups[cluster.group].childCount : 0_u32
+    let eligible = eligibleCluster(mesh, cluster)
+    return {load: load, chunk: cluster.place.chunk, bytes: eligible ? cluster.poolBytes() : Swag.U64.Max, resident: cluster.resident,
+            needsDrop: cluster.holdsResources(), needsRoot: needsRoot,
+            rank: eligible ? ~orderedBits(load.priority) : Swag.U32.Max, rootPages: rootPages}
 }
 
 #[Swag.NoCopy]
@@ -15,64 +90,291 @@ struct ClusterPlanner
     work:     Swag.Work
     entries:  Array!{ClusterPlanEntry}
     order:    Array!{u64}
+    roots:    HashTable!{u32, ClusterRootPlan}
+    retired:  Array!{u64}
+    chunks:   Array!{ClusterChunkPlan}
+    poolLimit: u64
+    poolCommitted: u64
     revision: u64
+    room:     u64
+    budget:   u64
+    used:     u64
     running:  bool
     kept:     u64
     drop:     u64
     raise:    u64
+
+    // Capture belongs to the device thread. Rollover gives an unfinished capture
+    // ownership of its old demand before the next frame can alter it.
+    captureCount:    u64
+    captureBatch:    u32
+    captureActivity: u64
+    captureSerial:   u32
+    captureDirty:    bool
+    capturedBytes:   u64
+    frozenDemand:    Array!{MeshClusterLoad}
 }
 
 impl ClusterPlanner
 {
+    const CapturePages      = 8192_u64
+    const SmallCapturePages = 1024_u64
+
+    mtd pending(revision: u64)->bool
+    {
+        return .captureCount != 0 or
+               (.running and .revision == revision and
+                (.work.isPending() or .drop != .order.count or .raise < .kept))
+    }
+
+    mtd freezeDemand(demand: *Array!{MeshClusterLoad}, batch: u32)
+        where ends demand
+        where ends .frozenDemand
+    {
+        if .captureCount and .captureBatch == batch and .frozenDemand.isEmpty()
+        {
+            swap(demand, ref .frozenDemand)
+        }
+    }
+
+    mtd clearCapture()
+    {
+        .frozenDemand.clear()
+        .captureCount  = 0
+        .captureDirty  = false
+        .capturedBytes = 0
+    }
+
+    mtd retireCaptured(cluster: *MeshCluster)
+    {
+        if not .captureCount or cluster.captureSerial != .captureSerial
+        {
+            return
+        }
+
+        // A retirement between capture slices changes both the candidate costs
+        // and the share of the renderer's memory that belongs to the captured cut.
+        if cluster.resident or cluster.uploadSequence
+        {
+            .capturedBytes -= cluster.place.bytes
+        }
+
+        let entry = ref .entries[cluster.captureIndex]
+        entry.chunk     = ClusterPagePool.NoChunk
+        entry.bytes     = Swag.U64.Max
+        entry.rank      = Swag.U32.Max
+        entry.resident  = false
+        entry.needsDrop = false
+        cluster.captureSerial = 0
+    }
+
+    mtd capture(streaming: *MeshStreaming, frame: StreamingFrameBudget)
+    {
+        let demands = .frozenDemand.isEmpty() ? streaming.clusterDemand.toSlice() : .frozenDemand.toSlice()
+        let stop = Math.min(.captureCount, .entries.count + CapturePages)
+        let small = .captureCount <= SmallCapturePages
+        var clock: Time.Stopwatch
+        if not streaming.untimed
+        {
+            clock.start()
+        }
+
+        while .entries.count < stop and (small or (frame.hasRoom() and clock.elapsedMicroseconds() < 600))
+        {
+            // Check the deadline between short ranges to keep clock reads out of the hot loop.
+            let first = .entries.count
+            let last = Math.min(stop, first + 64)
+            .entries.resize(last)
+            for index in first until last
+            {
+                let load = demands[index]
+                let mesh = ref streaming.meshes[load.mesh]
+                let cluster = ref mesh.clusters.clusters[load.cluster]
+                if cluster.resident or cluster.uploadSequence
+                {
+                    .capturedBytes += cluster.place.bytes
+                }
+
+                let entry = captureCluster(load, mesh, cluster)
+                if entry.needsDrop
+                {
+                    cluster.captureSerial = .captureSerial
+                    cluster.captureIndex  = cast(u32, index)
+                }
+
+                .entries[index] = entry
+            }
+        }
+    }
+
+    mtd capturePool(pool: *const ClusterPagePool, limit: u64)
+    {
+        .poolLimit     = limit
+        .poolCommitted = pool.committedBytes
+        .chunks.clear()
+        if limit and pool.committedBytes > limit
+        {
+            .chunks.reserve(pool.chunks.count)
+            for chunk in pool.chunks
+            {
+                .chunks.add({bytes: chunk.bytes})
+            }
+        }
+    }
+
     mtd select(room: u64)
     {
+        .order.resize(.entries.count)
+        .roots.clear()
+        var freshRoots = 0_u64
+        for ref key, index in .order
+        {
+            let entry = ref .entries[index]
+            deref key = (cast(u64, entry.rank) << 32) | index
+            if not entry.rootPages
+            {
+                continue
+            }
+
+            let root = ref .roots.findOrAdd(entry.load.mesh).value
+            root.needed = entry.rootPages
+            if entry.load.priority > 0 and not root.fresh
+            {
+                root.fresh = true
+                freshRoots += 1
+            }
+
+            if entry.bytes != Swag.U64.Max
+            {
+                root.present += 1
+                root.bytes = Cook.addWorkingBytes(root.bytes, 1, entry.bytes)
+            }
+        }
+
         Slice.sort(.order.toSlice())
+
+        // Reserve complete roots of the current views first. A rejected root does
+        // not block a smaller root of another mesh.
         var remaining = room
-        .kept = 0
-        .drop = 0
         for key in .order
         {
-            let entry = .entries[key & 0xFFFF_FFFF]
-            let bytes = entry.bytes
-            if bytes > remaining
+            if not freshRoots
             {
                 break
             }
 
-            remaining -= bytes
-            .drop     += 1
-
-            // The budget includes resident pages. The device only needs to service
-            // missing ones. Compact the prefix without changing the eviction suffix.
-            if not entry.resident
+            let entry = ref .entries[key & 0xFFFF_FFFF]
+            if entry.rootPages and entry.load.priority > 0
             {
-                .order[.kept] = key
-                .kept         += 1
+                let root = ref (unwrap .roots.tryFind(entry.load.mesh)).value
+                if not root.tried
+                {
+                    discard root.admit(ref remaining)
+                    freshRoots -= 1
+                }
             }
         }
 
+        var detailFull = false
+        var chunkRoom = .poolLimit
+        .kept = 0
+        .retired.clear()
+        for key in .order
+        {
+            let entry = ref .entries[key & 0xFFFF_FFFF]
+            var chosen = false
+            if entry.rootPages
+            {
+                let root = ref (unwrap .roots.tryFind(entry.load.mesh)).value
+                chosen = root.admit(ref remaining)
+
+                // Retention visits live pages in bounded passes. A partially
+                // observed retained root can keep its existing pages if they fit.
+                if not chosen and root.present < root.needed and entry.resident and
+                   entry.load.priority <= 0 and entry.bytes != Swag.U64.Max and entry.bytes <= remaining
+                {
+                    remaining -= entry.bytes
+                    chosen = true
+                }
+            }
+            else if not detailFull and entry.bytes != Swag.U64.Max
+            {
+                let root = entry.needsRoot ? .roots.tryFind(entry.load.mesh) : null
+                if not entry.needsRoot or (root and root.value.admit(ref remaining))
+                {
+                    // The refinement stays a prefix so a rejected ancestor cannot
+                    // be replaced by one of its descendants.
+                    detailFull = entry.bytes > remaining
+                    if not detailFull
+                    {
+                        remaining -= entry.bytes
+                        chosen = true
+                    }
+                }
+            }
+
+            // Under physical pressure, charge each retained buffer once. Selected pages
+            // on a buffer that cannot stay are requested again after its old runs retire.
+            let move = chosen and not .chunks.isEmpty() and entry.chunk != ClusterPagePool.NoChunk and
+                       not .chunks[entry.chunk].keepIfFits(ref chunkRoom)
+            if chosen and (not entry.resident or move)
+            {
+                .order[.kept] = key
+                .kept += 1
+            }
+
+            if entry.needsDrop and (not chosen or move)
+            {
+                .retired.add(key)
+            }
+        }
+
+        .order.resize(.kept)
+        .order.add(.retired.toSlice())
+        .drop  = .kept
         .raise = 0
     }
 }
 
 impl Renderer
 {
-    mtd pumpClusterPlan(streaming: *MeshStreaming, planner: *ClusterPlanner, scheduler: *StreamingScheduler, room: u64, spent: *u64) fail
+    mtd pumpClusterPlan(streaming: *MeshStreaming, planner: *ClusterPlanner, scheduler: *StreamingScheduler, room: u64, spent: *u64,
+                        frame: StreamingFrameBudget = {}, poolBudget = Swag.U64.Max) fail
     {
         if planner.work.isPending()
         {
             return
         }
 
-        if planner.running and planner.revision == streaming.clusterRevision
+        // The worker can finish after a trim, a budget edit or another geometry
+        // admission. Apply its retirements and uploads only to the same budget.
+        let poolLimit = .clusterPoolLimit(poolBudget)
+        if planner.running and planner.revision == streaming.clusterRevision and
+           planner.room == room and planner.budget == .meshMemoryBudget and planner.used == .meshAdmissionBytes() and
+           planner.poolLimit == poolLimit and planner.poolCommitted == .clusterPages.committedBytes
         {
+            // A stable dense cut should not stay busy recapturing the same settled pages.
+            if planner.order.isEmpty() and planner.captureActivity == streaming.clusterActivity and
+               streaming.matchedClusterCapture == planner.captureSerial and
+               streaming.matchingClusterDemand == planner.entries.count and
+               streaming.matchingClusterDemand == streaming.clusterDemand.count
+            {
+                streaming.clusterFeedbackPending = false
+                return
+            }
+
+            defer
+            {
+                planner.used = .meshAdmissionBytes()
+                planner.poolCommitted = .clusterPages.committedBytes
+            }
             var clock: Time.Stopwatch
             if not streaming.untimed
             {
                 clock.start()
             }
 
-            for 32
+            for _ in 32
             {
                 if planner.drop == planner.order.count or clock.elapsedMicroseconds() >= 750
                 {
@@ -81,8 +383,7 @@ impl Renderer
 
                 let load = planner.entries[planner.order[planner.drop] & 0xFFFF_FFFF].load
                 planner.drop += 1
-                let mesh = ref streaming.meshes[load.mesh]
-                .dropMeshCluster(streaming, ref mesh.clusters, load.cluster)
+                .dropMeshCluster(streaming, load.mesh, load.cluster)
             }
 
             if planner.drop != planner.order.count
@@ -108,24 +409,22 @@ impl Renderer
 
                 if cluster.uploadSequence
                 {
-                    try .writeMeshCluster(streaming, mesh, load.cluster)
+                    try .writeMeshCluster(streaming, load.mesh, load.cluster, poolBudget)
                     continue
                 }
 
-                let resident = .meshResidentBytes()
-                let fits     = resident < .meshMemoryBudget and cluster.poolBytes() <= .meshMemoryBudget - resident
                 if room and
-                   fits and
+                   .meshUploadFits(cluster.poolBytes()) and
                    mesh.pack and
                    not mesh.clustersFailed and
                    mesh.priority > 0 and
-                   cluster.wanted
+                   cluster.isWanted(streaming.plans)
                 {
                     .meshClusterUploads.clear()
                     .pumpMeshCluster(streaming, mesh, load, spent)
                     if not .meshClusterUploads.isEmpty()
                     {
-                        try .writeMeshCluster(streaming, mesh, load.cluster)
+                        try .writeMeshCluster(streaming, load.mesh, load.cluster, poolBudget)
                     }
                 }
             }
@@ -137,37 +436,68 @@ impl Renderer
         }
 
         planner.running = false
-        if streaming.clusterDemand.isEmpty()
+        if planner.captureCount and (planner.revision != streaming.clusterRevision or planner.captureActivity != streaming.clusterActivity)
+        {
+            planner.clearCapture()
+        }
+
+        if not planner.captureCount or planner.captureDirty
+        {
+            if planner.frozenDemand.isEmpty()
+            {
+                if streaming.clusterDemand.count > ClusterPlanner.SmallCapturePages and not frame.hasRoom()
+                {
+                    return
+                }
+
+                streaming.clusterFeedbackPending = false
+                planner.captureBatch = streaming.plans
+                planner.captureCount = streaming.clusterDemand.count
+                if not planner.captureCount
+                {
+                    return
+                }
+            }
+            else
+            {
+                planner.captureCount = planner.frozenDemand.count
+            }
+
+            planner.revision        = streaming.clusterRevision
+            planner.captureActivity = streaming.clusterActivity
+            planner.captureDirty    = false
+            planner.capturedBytes   = 0
+            planner.captureSerial   += 1
+            planner.entries.clear()
+        }
+
+        let count = planner.captureCount
+        if planner.entries.capacity < count
+        {
+            if count > ClusterPlanner.CapturePages
+            {
+                scheduler.submit(ref planner.work, func|planner, count|() { planner.entries.reserve(count) })
+                return
+            }
+
+            planner.entries.reserve(count)
+        }
+
+        planner.capture(streaming, frame)
+        if planner.entries.count != count
         {
             return
         }
 
-        var resident = 0_u64
-        planner.entries.clear()
-        planner.order.clear()
-        for load in streaming.clusterDemand
-        {
-            let mesh    = ref streaming.meshes[load.mesh]
-            let cluster = ref mesh.clusters.clusters[load.cluster]
-            if cluster.resident
-            {
-                resident += cluster.place.bytes
-            }
-
-            // Inactive or failed pages go after the last eligible page and are retired.
-            let eligible = mesh.stage != .Dormant and
-                           mesh.pack and
-                           not mesh.clustersFailed and
-                           (mesh.priority > 0 or cluster.resident)
-            let key      = eligible ? ~orderedBits(cluster.priority) : Swag.U32.Max
-            planner.order.add((cast(u64, key) << 32) | planner.entries.count)
-            planner.entries.add({load, eligible ? cluster.poolBytes() : Swag.U64.Max, cluster.resident})
-        }
-
-        let classic  = .meshResidentBytes() - resident
-        let capacity = classic < .meshMemoryBudget ? Math.min(room, .meshMemoryBudget - classic) : 0
-        planner.revision = streaming.clusterRevision
-        planner.running  = true
+        planner.room   = room
+        planner.budget = .meshMemoryBudget
+        planner.used   = .meshAdmissionBytes()
+        let alreadyUsed = planner.used - planner.capturedBytes
+        let payload = ClusterPagePool.payloadLimit(poolLimit)
+        let capacity = alreadyUsed < planner.budget ? Math.min(Math.min(room, payload), planner.budget - alreadyUsed) : 0
+        planner.capturePool(ref .clusterPages, poolLimit)
+        planner.clearCapture()
+        planner.running = true
         scheduler.submit(ref planner.work, func|planner, scheduler, capacity|()
         {
             let span = scheduler.beginWork("Plan mesh cluster residency")

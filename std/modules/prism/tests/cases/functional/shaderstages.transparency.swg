@@ -21,40 +21,67 @@ private func isLightClose(left, right: f32, isReflected: bool)->bool
     return Swag.vecAll(Swag.abs(a - b) <= Swag.max(Swag.max(Swag.abs(a), Swag.abs(b)), 0.2) * 0.07)
 }
 
-// The visibility of the two blended surfaces that each cell sees first.
+// The visibility of the two blended surfaces that each cell sees first, in each shader mode.
 #test
 {
     let device = TracedTrial.open(true)
     defer CpuDevice.close(device)
-    let traced = TracedTrial.create(device, .Stacks)
-    for kind in 2_u32
+    var traced = TracedTrial.create(device, .Stacks)
+    let scene = ref traced.renderer.rayScene
+    for mode in [Shading.TransparentVisibilityMode.Emissive, .Metallic, .Diffuse]
     {
-        var trial: StageTrial
-        trial.device = device
-        trial.addImage(2 * Width, Height, .Rgba32Float)
-        let push = Shading.TransparentVisibilityPush{scene: traced.trace, reach: 0.8, low: 1 | (2 << 16), high: Width | ((Height - 1) << 16), size: [Width, Height], frame: 7, flags: kind == 0 ? 0_u32 : 3}
-        trial.run!{Shading.TransparentVisibilityPush}(TransparentVisibilityPass.pipelineDesc().shaders, push, func(push: *Shading.TransparentVisibilityPush, tables: [..] const u32)
+        if mode == .Metallic
         {
-            push.destination = tables[0]
-        }, [Width / 8, Height / 8, 1])
+            scene.frame.counts.x = 0
+            expect scene.writeFrame(device, scene.frame.top)
+        }
+        else if mode == .Diffuse
+        {
+            for index in scene.materials.count
+            {
+                var material = scene.materials[index]
+                if material.flags & RayScene.BlendedFlag and material.surface.x >= 1
+                {
+                    material.surface.x = 0
+                    scene.replaceTracedMaterial(cast(u32, index), material)
+                }
+            }
 
-        let cells = cast([*] const Shading.F32x4, trial.results[0].toSlice().buffer)
-        var fronts, rears, metals, lit, partial: u32
-        for i in 2 * Width * Height
-        {
-            let a           = cells[i]
-            let isReflected = a.x < 0
-            let isRear      = i % (2 * Width) >= Width
-            let visibility  = isReflected ? -1 - a.x : a.x
-            fronts  += a.y > 0 and not isRear ? 1 : 0
-            rears   += a.y > 0 and isRear ? 1 : 0
-            metals  += isReflected ? 1 : 0
-            lit     += isReflected and decodeLight(cast #bit (u32, a.w), true).x > 0.05 ? 1 : 0
-            partial += visibility > 0.02 and visibility < 0.98 ? 1 : 0
+            expect scene.writeMaterials(device)
         }
 
-        let seen = Format.toString("% fronts, % rears, % metals, % with an emitter, % between", fronts, rears, metals, lit, partial)
-        Swag.require(fronts > 500 and rears > 100 and metals > 100 and lit > 20 and partial > 50, seen)
+        Swag.require(TransparentVisibilityPass.modeOf(scene) == mode)
+        for kind in 2_u32
+        {
+            var trial: StageTrial
+            trial.device = device
+            trial.addImage(2 * Width, Height, .Rgba32Float)
+            let push = Shading.TransparentVisibilityPush{scene: traced.trace, reach: 0.8, low: 1 | (2 << 16), high: Width | ((Height - 1) << 16), size: [Width, Height], frame: 7, flags: kind == 0 ? 0_u32 : 3}
+            trial.run!{Shading.TransparentVisibilityPush}(TransparentVisibilityPass.pipelineDesc(mode).shaders, push, func(push: *Shading.TransparentVisibilityPush, tables: [..] const u32)
+            {
+                push.destination = tables[0]
+            }, [Width / 8, Height / 8, 1])
+
+            let cells = cast([*] const Shading.F32x4, trial.results[0].toSlice().buffer)
+            var fronts, rears, metals, lit, partial: u32
+            for i in 2 * Width * Height
+            {
+                let a           = cells[i]
+                let isReflected = a.x < 0
+                let isRear      = i % (2 * Width) >= Width
+                let visibility  = isReflected ? -1 - a.x : a.x
+                fronts  += a.y > 0 and not isRear ? 1 : 0
+                rears   += a.y > 0 and isRear ? 1 : 0
+                metals  += isReflected ? 1 : 0
+                lit     += isReflected and decodeLight(cast #bit (u32, a.w), true).x > 0.05 ? 1 : 0
+                partial += visibility > 0.02 and visibility < 0.98 ? 1 : 0
+            }
+
+            let seen = Format.toString("% fronts, % rears, % metals, % with an emitter, % between", fronts, rears, metals, lit, partial)
+            Swag.require(fronts > 500 and rears > 100 and partial > 50, seen)
+            Swag.require(mode == .Diffuse ? metals == 0 : metals > 100, seen)
+            Swag.require(mode == .Emissive ? lit > 20 : lit == 0, seen)
+        }
     }
 }
 
@@ -139,5 +166,64 @@ private func isLightClose(left, right: f32, isReflected: bool)->bool
         }
 
         Swag.require(seen > 2000 and reflections > 1000, Format.toString("% of % receivers, with % reflections", seen, 2 * Width * Height, reflections))
+    }
+}
+
+// A smaller previous grid still covers the picture. A larger previous grid
+// stores the rightmost receiver in a cell outside the current grid's index range.
+#test
+{
+    const Receiver = 42.0_f32
+    const NewReceiver = 43.0_f32
+    const PreviousSignal = cast #bit (f32, 0x4000007F_u32)
+    const CurrentGuide = cast #bit (f32, 0x01000000_u32)
+    for grow in [true, false]
+    {
+        let width  = grow ? 4_u32 : 3_u32
+        let height = grow ? 3_u32 : 2_u32
+        let oldWidth  = grow ? 3_u32 : 7_u32
+        let oldHeight = grow ? 2_u32 : 5_u32
+        var source, previous: Array!{Shading.F32x4}
+        var names: Array!{Shading.F32x2}
+        for y in height
+        {
+            for x in 2 * width
+            {
+                let name = x == 0 and y == 0 ? NewReceiver : Receiver
+                source.add(x < width ? cast(Shading.F32x4, [0.5, 2, name, CurrentGuide]) : cast(Shading.F32x4, [1, 0, 0, 0]))
+            }
+        }
+
+        for _ in oldHeight
+        {
+            for x in oldWidth
+            {
+                let signal = x >= oldWidth - 2 ? PreviousSignal : cast #bit (f32, 0x40000000_u32)
+                previous.add([signal, 2, 0, 0])
+                names.add([Receiver, 0])
+            }
+        }
+
+        var trial: StageTrial
+        trial.addTexture(2 * width, height, .Rgba32Float, source.toSlice())
+        trial.addTexture(oldWidth, oldHeight, .Rgba32Float, previous.toSlice())
+        trial.addTexture(oldWidth, oldHeight, .Rg32Float, names.toSlice())
+        trial.addImage(width, height, .Rgba32Float)
+        trial.addImage(width, height, .Rg32Float)
+        let push = Shading.TransparentFilterPush{clipToPrevious: columnsOf(Matrix4x4.createIdentity()), depthScale: 1, reach: 0.3}
+        trial.run!{Shading.TransparentFilterPush}(TransparentVisibilityPass.filterDesc().shaders, push, func(push: *Shading.TransparentFilterPush, tables: [..] const u32)
+        {
+            push.source             = tables[0]
+            push.previous           = tables[1]
+            push.previousPlacements = tables[2]
+            push.destination        = tables[3]
+            push.placements         = tables[4]
+        })
+
+        let result = cast([*] const Shading.F32x4, trial.results[0].toSlice().buffer)
+        let existing = decodeLight(cast #bit (u32, result[width - 1].x), false)
+        let newlySeen = decodeLight(cast #bit (u32, result[0].x), false)
+        Swag.require(existing.x > 0.8 and newlySeen.x == 0)
+        Swag.require(result[width - 1].y == 2 and result[0].y == 2)
     }
 }

@@ -18,7 +18,7 @@ struct HtmlEntity
 private func htmlNamedEntity(name: string)->HtmlEntity
 {
     var slot = htmlNamedRefSlot(name)
-    while true
+    for
     {
         let index = HtmlPackedNamedRefs.slots[slot]
         if not index

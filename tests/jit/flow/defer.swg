@@ -27,7 +27,7 @@ var DropCount: u32 = 0
 
 impl DeferDropTracker
 {
-    func opDrop(me)
+    mtd opDrop()
     {
         DropCount += 1
     }
@@ -57,7 +57,7 @@ func deferBreakToScopeAndDrop()->DeferDropInfo
     {
         var x: DeferDropTracker
         defer result.count += 1
-        for 1
+        for _ in 1
         {
             var y: DeferDropTracker
             defer result.count += 1
@@ -357,7 +357,7 @@ func deferReturnDropInfo()->DeferDropInfo
     func deferNestedLoopControl()->s32
     {
         var count = 0
-        for 10
+        for _ in 10
         {
             defer count -= 1
             scope

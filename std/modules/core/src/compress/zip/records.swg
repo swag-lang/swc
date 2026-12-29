@@ -207,7 +207,7 @@ func findDirectory(tail: [..] const u8, fileSize: u64, read: ReadAt)->Directory 
 // Decodes the record at `at` of the central directory held in `data`, and returns its length.
 //
 // The name of the entry borrows `data`.
-func readEntry(data: [..] const u8, at: u64, directoryOffset: u64)->{entry: Entry, length: u64} fail
+func readEntry(data: [..] const u8, at: u64, directoryOffset: u64)->struct {entry: Entry, length: u64} fail
 {
     var result: #returntype
     if at > data.count or 46 > data.count - at

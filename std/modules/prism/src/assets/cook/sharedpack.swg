@@ -14,6 +14,7 @@ public enum SharedCompression: u32
 }
 
 internal const SharedBlockBytes = 4 * 1024 * 1024
+private const SharedReadBytes = 1024 * 1024_u64
 private const LegacySharedPackMagic = "PRSMCK01"
 private const SharedPackMagic = "PRSMCK02"
 private const SharedPackHeaderBytes = SharedPackMagic.count + #sizeof(u32) + #sizeof(u64)
@@ -181,7 +182,7 @@ internal impl SharedPackReader
 
     // Existing envelopes have independently compressed blocks. Discover their
     // offsets by reading the length fields, without reading skipped payloads.
-    mtd readRange(offset: u64, output: [..] u8) fail
+    mtd readRange(offset: u64, output: [..] u8, progress: maybe *AtomicValue!{u64} = null) fail
     {
         if offset > .size or output.count > .size - offset
         {
@@ -190,11 +191,8 @@ internal impl SharedPackReader
 
         if .codec == .None
         {
-            if not try .file.readExactAt(offset, output)
-            {
-                fail Errors.InvalidFormatError{}
-            }
-
+            try .file.seek(.Begin, offset)
+            try readSharedBytes(ref .file, output, progress)
             return
         }
 
@@ -211,7 +209,7 @@ internal impl SharedPackReader
                 .storedRemaining = .length - position
                 .decoded.resizeUninitialized(Math.min(.remaining, SharedBlockBytes))
                 try .file.seek(.Begin, position)
-                try .readBlock(.decoded.toSlice())
+                try .readBlock(.decoded.toSlice(), progress)
                 .decodedBlock = block
             }
 
@@ -266,11 +264,11 @@ internal impl SharedPackReader
         return .offsets[block]
     }
 
-    mtd readBlock(output: [..] u8) fail
+    mtd readBlock(output: [..] u8, progress: maybe *AtomicValue!{u64} = null) fail
     {
         if .codec == .None
         {
-            try readSharedBytes(ref .file, output)
+            try readSharedBytes(ref .file, output, progress)
             .remaining -= output.count
             return
         }
@@ -280,7 +278,7 @@ internal impl SharedPackReader
         {
             fail Errors.InvalidFormatError{}
         }
-        try readSharedBytes(ref .file, header)
+        try readSharedBytes(ref .file, header, progress)
         .storedRemaining -= header.count
         let stored = cast(u64, Math.readLittleEndian!{u32}(header, 0))
         if not stored or stored > output.count or stored > .storedRemaining
@@ -290,12 +288,12 @@ internal impl SharedPackReader
 
         if stored == output.count
         {
-            try readSharedBytes(ref .file, output)
+            try readSharedBytes(ref .file, output, progress)
         }
         else
         {
             .encoded.resizeUninitialized(stored)
-            try readSharedBytes(ref .file, .encoded.toSlice())
+            try readSharedBytes(ref .file, .encoded.toSlice(), progress)
             switch .codec
             {
             case .None:
@@ -319,10 +317,30 @@ internal impl SharedPackReader
     }
 }
 
-private func readSharedBytes(file: *File.FileStream, bytes: [..] u8) fail
+private func readSharedBytes(file: *File.FileStream, bytes: [..] u8, progress: maybe *AtomicValue!{u64} = null) fail
 {
-    if not try file.readExact(bytes)
+    if not progress
     {
-        fail Errors.InvalidFormatError{}
+        if not try file.readExact(bytes)
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        return
+    }
+
+    // Report completed reads before the transport block is ready to copy or decode.
+    var offset = 0_u64
+    while offset < bytes.count
+    {
+        let end = offset + Math.min(bytes.count - offset, SharedReadBytes)
+        let count = try file.read(bytes[offset until end])
+        if not count
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        offset += count
+        discard progress.add(count)
     }
 }

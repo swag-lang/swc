@@ -13,7 +13,7 @@ struct LinuxEventProbe
 func linuxEventWaiter(thread: *const Threading.Thread)
 {
     let probe = cast(*LinuxEventProbe, unwrap thread.userParam)
-    for probe.rounds
+    for _ in probe.rounds
     {
         probe.event.wait()
         if probe.rounds == 2
@@ -101,7 +101,7 @@ func waitForEventCompletion(probe: *LinuxEventProbe, count: u32)
 #[Swag.TestTag("integration.thread")]
 #test
 {
-    for 8
+    for _ in 8
     {
         var probe: LinuxEventProbe
         probe.event.init(manual: true)
@@ -144,7 +144,7 @@ func waitForEventCompletion(probe: *LinuxEventProbe, count: u32)
         waitForEventCompletion(ref probe, i + 1)
     }
 
-    for 3
+    for _ in 3
     {
         probe.event.signal()
     }

@@ -278,7 +278,7 @@ impl Decoder
         var offset   = 5_u64
         let spsCount = cast(u64, (record[offset] & 0x1F))
         offset += 1
-        for spsCount
+        for _ in spsCount
         {
             offset = try .configureSet(record, offset)
         }
@@ -290,7 +290,7 @@ impl Decoder
 
         let ppsCount = cast(u64, record[offset])
         offset += 1
-        for ppsCount
+        for _ in ppsCount
         {
             offset = try .configureSet(record, offset)
         }
@@ -501,7 +501,7 @@ impl Decoder
             }
 
             var size = 0_u64
-            for .nalLengthSize
+            for _ in .nalLengthSize
             {
                 size   = (size << 8) | cast(u64, sample[offset])
                 offset += 1
@@ -744,7 +744,7 @@ impl Decoder
             }
 
             var size = 0_u64
-            for .nalLengthSize
+            for _ in .nalLengthSize
             {
                 size   = (size << 8) | cast(u64, sample[offset])
                 offset += 1
@@ -1019,7 +1019,7 @@ impl Decoder
             }
 
             var size = 0_u64
-            for .nalLengthSize
+            for _ in .nalLengthSize
             {
                 size   = (size << 8) | cast(u64, sample[offset])
                 offset += 1
@@ -1083,7 +1083,7 @@ impl Decoder
             }
 
             var size = 0_u64
-            for .nalLengthSize
+            for _ in .nalLengthSize
             {
                 size   = (size << 8) | cast(u64, sample[offset])
                 offset += 1
@@ -1123,7 +1123,7 @@ impl Decoder
         while offset + .nalLengthSize < sample.count
         {
             var size = 0_u64
-            for .nalLengthSize
+            for _ in .nalLengthSize
             {
                 size   = (size << 8) | cast(u64, sample[offset])
                 offset += 1
@@ -1301,7 +1301,7 @@ impl Decoder
         while .nalLengthSize and offset + .nalLengthSize < sample.count
         {
             var size = 0_u64
-            for .nalLengthSize
+            for _ in .nalLengthSize
             {
                 size   = (size << 8) | cast(u64, sample[offset])
                 offset += 1
@@ -1558,7 +1558,7 @@ impl Decoder
     // Reads a parameter set from either a container packet or an Annex B index scan.
     //
     // Returns its identifier, and whether its definition differs from the one in force.
-    mtd readParameterSet(nal: [..] const u8, readVuiTiming = false)->{ id: u32, isNew: bool } fail
+    mtd readParameterSet(nal: [..] const u8, readVuiTiming = false)->struct { id: u32, isNew: bool } fail
         where ends .ppsSet
         where ends .spsSet
     {

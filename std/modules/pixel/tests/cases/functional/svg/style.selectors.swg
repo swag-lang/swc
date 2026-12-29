@@ -345,7 +345,7 @@ func requireRow(source: string, colors: [..] const Argb)
         """
     let drawing = expect Svg.Drawing.parse(Source)
     let image   = drawing.rasterize(200, 60)
-    const Marks: [?] {x, y: s32, color: u32, alpha: s32} = [{1, 15, 0xFE0001, 254}, {198, 15, 0x0100FE, 128}, {1, 45, 0x04FE00, 255}, {100, 45, 0xFFA500, 255}, {198, 45, 0x018080, 255}]
+    const Marks: [?] struct {x, y: s32, color: u32, alpha: s32} = [{1, 15, 0xFE0001, 254}, {198, 15, 0x0100FE, 128}, {1, 45, 0x04FE00, 255}, {100, 45, 0xFFA500, 255}, {198, 45, 0x018080, 255}]
     for mark in Marks
     {
         let color = image.pixelColor(mark.x, mark.y)
@@ -361,7 +361,7 @@ func requireRow(source: string, colors: [..] const Argb)
 #test
 {
     var source: String = "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><style>.a ~ .b ~ rect { fill: red }</style>"
-    for 40_000
+    for _ in 40_000
     {
         source.append("<rect class='b' width='1' height='1'/>")
     }

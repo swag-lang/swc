@@ -7,6 +7,6 @@ func takesType!{T}()->bool
 
 func semaTest001()
 {
-    Swag.assert(takesType!{{ buf: [..] const u8, seek: u64 }}())
-    Swag.assert(takesType!{{ compressed: bool, tmpBuf: *u8 }}())
+    Swag.assert(takesType!{struct { buf: [..] const u8, seek: u64 }}())
+    Swag.assert(takesType!{struct { compressed: bool, tmpBuf: *u8 }}())
 }

@@ -8,7 +8,7 @@ private func checksumPower(bits, degree, polynomial: u32)->u64
     let top     = 1_u64 << degree
     let divisor = top | polynomial
     var value   = 1_u64
-    for bits
+    for _ in bits
     {
         value <<= 1
         if value & top

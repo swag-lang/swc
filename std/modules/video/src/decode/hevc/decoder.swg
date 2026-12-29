@@ -325,7 +325,7 @@ impl Decoder
     }
 
     // Leaves out the pictures decoded so far, which belong to another sequence than the next one.
-    mtd forgetReferences() { .releaseReferenceState(); }
+    mtd forgetReferences() { .releaseReferenceState() }
 
     // Releases the frame storage borrowed by this lane's logical decoded-picture buffer.
     private mtd releaseReferenceState()
@@ -376,7 +376,7 @@ impl Decoder
 
     // Reads one sequence or picture parameter set, and activates nothing: activation happens at
     // the first slice. `isNew` is false when the set repeats the definition already in force.
-    mtd readParameterSet(nalType: u32, payload: [..] const u8)->{ id: u32, isNew: bool } fail
+    mtd readParameterSet(nalType: u32, payload: [..] const u8)->struct { id: u32, isNew: bool } fail
     {
         unescapeRbsp(ref .rbsp, payload)
         var reader: BitReader

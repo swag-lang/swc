@@ -72,6 +72,80 @@ func frameEqualitySettings()->Prism.RenderSettings
     Swag.require(view.takeActivity() == .None)
 }
 
+// Present a cold streamed scene while requests continue through the readback path. Its
+// opening settles during the request stream, and never before the host presents a frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    func settled(view: *View)->u64
+    {
+        Sync.scopedLock(ref view.snapshot.mutex)
+        return view.snapshot.opening[cast(u64, OpeningStage.StreamingSettled)]
+    }
+
+    let path = writeLevelsFile()
+    defer catch File.delete(path.toString())
+    let view = expect View.open(shaderFallbacks: false)
+    defer View.close(view)
+    view.setRenderSettings(frameEqualitySettings())
+    var scene = texturedSquare({})
+    addImageFile(ref scene, path)
+    let camera = OrbitCamera{distance: 0.55, sceneRadius: 2, nearClip: 0.1}
+    view.recordOpening(.Requested, Time.monotonicTicks())
+    view.setScene(#move scene)
+    view.recordOpening(.Imported, Time.monotonicTicks())
+
+    var frames = 0_u32
+    let draw = func|view, camera = ref camera, ref frames|()->bool
+    {
+        discard view.request(deref camera, 64, 64, {0, 0, 0, 1})
+        var serial: u64
+        let image = view.takeFrame(ref serial)
+        if not image.width
+        {
+            return false
+        }
+
+        frames += 1
+        if frames == 2
+        {
+            Swag.require(settled(view) == 0)
+            view.setPresentedFrame(serial)
+            view.recordOpening(.Presented, Time.monotonicTicks())
+        }
+
+        return frames >= 40 or settled(view) != 0
+    }
+
+    Threading.waitUntil("the requested readback frames reach opening settlement", draw)
+    Swag.require(view.frameFailure().isEmpty())
+    Swag.require(view.memoryReport().imageResident != 0)
+    Swag.require(settled(view) != 0, "continuous frame requests did not record opening settlement")
+
+    // Present once and stop making requests. The existing idle pump still records settlement.
+    view.recordOpening(.Requested, Time.monotonicTicks())
+    var next = texturedSquare({})
+    addImageFile(ref next, path)
+    view.setScene(#move next)
+    view.recordOpening(.Imported, Time.monotonicTicks())
+    let first = view.request(camera, 64, 64, {0, 0, 0, 1})
+    Threading.waitUntil("the second opening has a readback", func|view, first|()->bool
+    {
+        var serial: u64
+        let image = view.takeFrame(ref serial)
+        return image.width != 0 and serial == first
+    })
+
+    Swag.require(settled(view) == 0)
+    view.setPresentedFrame(first)
+    view.recordOpening(.Presented, Time.monotonicTicks())
+    Threading.waitUntil("the idle view records opening settlement", func|view|()->bool => settled(view) != 0)
+    let idle = settled(view)
+    // Memory readings belong to rendered frames. Observe the idle upload on the next one.
+    discard expect view.render(camera, 64, 64, {0, 0, 0, 1})
+    Swag.require(view.memoryReport().imageResident != 0 and settled(view) == idle)
+}
+
 // Requests return at once with increasing serials, and only the frame of the latest one is
 // collected. A view without a scene shows its background, and an empty size is one pixel.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -126,7 +200,7 @@ func frameEqualitySettings()->Prism.RenderSettings
 
     // The measures of a frame come back with a later one.
     var threads: [4] u64     // Of the upload, the bake, the extraction and the submission.
-    for 4 where threads[0] == 0
+    for _ in 4 where threads[0] == 0
     {
         for job in view.frameStats().jobs where not job.parent
         {
@@ -287,7 +361,7 @@ func differentPixels(a, b: Pixel.Image)->u32
 
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    for 1000
+    for _ in 1000
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
     }
@@ -440,7 +514,7 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
 
         var seen   = 1_f32
         var frames = 0_u32
-        while true
+        for
         {
             let finished = Swag.atomicLoad(ref row.done) != 0
             let depth    = rowDepth(view, camera)
@@ -472,4 +546,202 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
         Memory.delete(row)
         Swag.require(Math.abs(rowDepth(view, camera)) < 0.002)
     }
+}
+
+// A deferred pick reads the placements of the requested frame until its world slot is reused.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    func display(view: *View, camera: OrbitCamera, borrowed: bool, width = 48_u32, height = 36_u32)->u64
+    {
+        let serial = view.request(camera, width, height, {0, 0, 0, 1})
+        Threading.waitUntil("the requested placement frame completes", func|view, serial, borrowed|()->bool
+        {
+            if borrowed
+            {
+                discard expect view.drawBorrowedRequest()
+            }
+
+            return view.status().completedFrame == serial
+        })
+
+        let failure = view.frameFailure()
+        Swag.require(failure.isEmpty(), failure)
+        return serial
+    }
+
+    func pick(view: *View, frame: u64, borrowed: bool, deferCopy = false)->ViewPick
+    {
+        let request = view.requestPick(24, 18, frame)
+        var result: ViewPick
+        if deferCopy
+        {
+            discard expect view.drawBorrowedRequest()
+            Swag.require(not view.takePick(request, ref result), "the owner step waited for the pick copy")
+        }
+
+        Threading.waitUntil("the deferred pick completes", func|view, request, borrowed, ref result|()->bool
+        {
+            if borrowed
+            {
+                discard expect view.drawBorrowedRequest()
+            }
+
+            return view.takePick(request, ref result)
+        })
+
+        return result
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    for borrowed in [false, true]
+    {
+        var scene = triangleScene()
+        var camera: OrbitCamera
+        camera.fit(scene.bounds())
+        scene.nodes[0].translation.x = -10
+        scene.nodes.add(Node{mesh: 0, translation: {0, 0, -0.5}})
+        scene.roots.add(1)
+
+        var world: RenderWorld
+        world.extract(ref scene)
+        let front = world.instanceOf(0)
+        let rear  = world.instanceOf(1)
+        var handoff: WorldHandoff
+        let view = borrowed ? expect View.openBorrowed(device) : expect View.open(shaderFallbacks: false)
+        defer View.close(view)
+        view.setRenderSettings(frameEqualitySettings())
+        view.setScene(#move scene)
+        world.setTransform(front, Matrix4x4.createIdentity())
+        Swag.require(handoff.publish(ref world))
+        view.attachWorld(ref handoff)
+
+        let first = display(view, camera, borrowed)
+        view.setPresentedFrame(first)
+        if borrowed
+        {
+            let uncached = view.pickFrame(24, 18, first)
+            Swag.require(not uncached.available and uncached.frameRequest == first)
+            let gpu: IDevice = device
+            expect gpu.wait(device.graphicsTicket())
+        }
+
+        Swag.require(pick(view, first, borrowed, deferCopy: borrowed).surface.instance == front)
+        world.setTransform(front, Matrix4x4.createTranslation({10, 0, 0}))
+        Swag.require(handoff.publish(ref world))
+        let second = display(view, camera, borrowed)
+        Swag.require(pick(view, second, borrowed).surface.instance == rear)
+
+        let retained = pick(view, first, borrowed)
+        Swag.require(retained.frameRequest == first and retained.hit and retained.surface.instance == front,
+                     "the retained pick used the moved placements")
+        view.detachWorld()
+        Swag.require(pick(view, first, borrowed).surface.instance == front, "detaching changed the presented placements")
+        let detached = display(view, camera, borrowed)
+        Swag.require(pick(view, detached, borrowed).surface.instance == rear)
+        let expired = pick(view, first, borrowed)
+        Swag.require(expired.frameRequest == first and not expired.available and not expired.hit)
+
+        if borrowed
+        {
+            // The readback belongs to the old frame even after a resize and a slot reuse.
+            let request = view.requestPick(24, 18, detached)
+            let gpu: IDevice = device
+            expect gpu.wait(device.graphicsTicket())
+            discard expect view.drawBorrowedRequest()
+            let shown = view.takeBorrowedFrame()
+            Swag.require(shown.serial == detached and shown.lease.isValid())
+            defer Swag.require(view.releaseBorrowedFrame(shown.lease))
+            var delayed: ViewPick
+            Swag.require(not view.takePick(request, ref delayed))
+
+            world.remove(rear)
+            let recycled = world.add(0, Matrix4x4.createTranslation({0, 0, -0.5}))
+            Swag.require(recycled.slot == rear.slot and recycled.generation != rear.generation)
+            Swag.require(handoff.publish(ref world))
+            view.attachWorld(ref handoff)
+            let resized = display(view, camera, true, width: 64, height: 48)
+            Threading.waitUntil("the borrowed pick finishes across resize", func|view, request, ref delayed|()->bool
+            {
+                discard expect view.drawBorrowedRequest()
+                return view.takePick(request, ref delayed)
+            })
+
+            Swag.require(delayed.frameRequest == detached and delayed.width == 48 and delayed.height == 36)
+            Swag.require(delayed.hit and delayed.surface.instance == rear)
+
+            let afterResize = view.requestPick(32, 24, resized)
+            var replacement: ViewPick
+            Threading.waitUntil("the replacement placement is picked", func|view, afterResize, ref replacement|()->bool
+            {
+                discard expect view.drawBorrowedRequest()
+                return view.takePick(afterResize, ref replacement)
+            })
+
+            Swag.require(replacement.hit and replacement.surface.instance == recycled)
+        }
+    }
+}
+
+// A deferred pick uses the camera pane of the frame that was presented, even after the
+// camera moved to the other half of a later split frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    func displayPanes(view: *View, camera: OrbitCamera, panes: [..] const ViewPane)->u64
+    {
+        view.setPanes(panes)
+        let serial = view.request(camera, 48, 36, {0, 0, 0, 1})
+        Threading.waitUntil("the requested pane layout is published", func|view, serial|()->bool
+        {
+            return view.status().completedFrame == serial
+        })
+
+        let failure = view.frameFailure()
+        Swag.require(failure.isEmpty(), failure)
+        return serial
+    }
+
+    var scene = triangleScene()
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let view = expect View.open(shaderFallbacks: false)
+    defer View.close(view)
+    view.setRenderSettings(frameEqualitySettings())
+    view.setScene(#move scene)
+
+    let left  = Vector4{0,   0, 0.5, 1}
+    let right = Vector4{0.5, 0, 0.5, 1}
+    let first = displayPanes(view, camera, [{left, .Camera}, {right, .Top}])
+    view.setPresentedFrame(first)
+    let before = view.pickFrame(12, 18, first)
+    Swag.require(before.hit and before.inBounds and before.frameRequest == first)
+
+    let second = displayPanes(view, camera, [{left, .Top}, {right, .Camera}])
+    let retained = view.pickFrame(12, 18, first)
+    Swag.require(retained.hit and retained.inBounds and retained.frameRequest == first,
+                 "the retained pick used the newer camera pane")
+    Swag.require(retained.surface.instance == before.surface.instance and retained.surface.position == before.surface.position)
+
+    let otherPane = view.pickFrame(12, 18, second)
+    Swag.require(otherPane.available and not otherPane.inBounds and not otherPane.hit)
+    Swag.require(view.pickFrame(36, 18, second).hit)
+
+    // The notifier also retires consecutive pick copies when no new frame is requested.
+    let queued = [view.requestPick(36, 18, second), view.requestPick(37, 18, second)]
+    for serial in queued
+    {
+        var hit: ViewPick
+        Threading.waitUntil("the queued pane pick completes", func|view, serial, ref hit|()->bool
+        {
+            return view.takePick(serial, ref hit)
+        })
+
+        Swag.require(hit.hit and hit.frameRequest == second)
+    }
+
+    let orthographic = displayPanes(view, camera, [{left, .Top}, {right, .Front}])
+    let noCamera = view.pickFrame(24, 18, orthographic)
+    Swag.require(noCamera.available and not noCamera.inBounds and not noCamera.hit)
 }

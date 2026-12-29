@@ -24,9 +24,9 @@ func upsample(dst: [*] u8, luma: [*] const u8, units: u64)
     var d = dst
     var y = luma
     var c = luma + 2 * 64
-    for units
+    for _ in units
     {
-        for 2
+        for _ in 2
         {
             d[0] = y[0]
             d[1] = c[0]
@@ -45,9 +45,9 @@ func referenceUpsample(dst: [*] u8, luma: [*] const u8, units: u64)
     var d: u64
     var y: u64
     var c: u64 = 2 * 64
-    for units
+    for _ in units
     {
-        for 2
+        for _ in 2
         {
             dst[d]     = luma[y]
             dst[d + 1] = luma[c]

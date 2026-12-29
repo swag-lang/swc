@@ -111,7 +111,7 @@ public func packetEncodingNeedsConfig(encoding: SoundFileEncoding)->bool
 //
 // `byteSize` includes the header and `sampleFrames` counts frames across all channels.
 // An invalid or unsupported header fails. The frame payload need not be present.
-public func mp3FrameInfo(header: [..] const u8)->{byteSize: u32, sampleFrames: u32, sampleRate: u32, channels: u32} fail
+public func mp3FrameInfo(header: [..] const u8)->struct {byteSize: u32, sampleFrames: u32, sampleRate: u32, channels: u32} fail
 {
     let frame = try Mp3.readHeader(header)
     return {cast(u32, frame.frameBytes), frame.frameSamples, frame.sampleRate, frame.channels}
@@ -592,7 +592,7 @@ func destroyCodec(codec: IPacketCodec)
 // Returns the samples of type `T` that the bytes of a buffer hold, without the rest that is no whole sample.
 #[Swag.Inline]
 func samplesOf!{T}(bytes: [..] u8)->[..] T
-    where T == s16 or T == u16 or T == s32 or T == f32
+    when T == s16 or T == u16 or T == s32 or T == f32
     where result from bytes
     where never writes
 {

@@ -34,7 +34,7 @@ private impl PacketBits
     mtd field(count: u32)->u32 fail
     {
         var result: u32
-        for count
+        for _ in count
         {
             result = (result << 1) | (try .read())
         }
@@ -101,7 +101,7 @@ private impl TagTree
         var w = width
         var h = height
         var size: u32
-        while true
+        for
         {
             .start[.depth]  = size
             .stride[.depth] = w
@@ -430,7 +430,7 @@ private func readFirstHtSegment(block: *CodeBlock, bits: *PacketBits, passes: u3
     }
 
     // Any other length covers all the passes, as for an arithmetic-coded segment.
-    for floorLog2(passes) - floorLog2(part)
+    for _ in floorLog2(passes) - floorLog2(part)
     {
         count = (count << 1) | (try bits.read())
     }

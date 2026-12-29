@@ -66,7 +66,7 @@ impl Document
         reader.keepsText = true
         .text = cast(string, text)
         var open: Array!{u32}
-        while true
+        for
         {
             let event = try reader.next()
             if not open.isEmpty() and not reader.texts.isEmpty()
@@ -368,7 +368,7 @@ impl Document
         var result: #returntype
         let text   = .content(element)
         var offset = 0_u64
-        while true
+        for
         {
             while offset < text.count and isBlankByte(text[offset])
             {
@@ -428,7 +428,7 @@ impl Document
     {
         let text   = .content(element)
         var offset = 0_u64
-        while true
+        for
         {
             while offset < text.count and isBlankByte(text[offset])
             {

@@ -143,7 +143,7 @@ func checkCookedLevels(subdivisions: u32)
     // Closer, finer levels: each frame draws its finest resident level within the error allowed.
     var previous = cast(u64, coarsest)
     var camera   = far
-    for 10
+    for _ in 10
     {
         camera.distance    *= 0.5
         camera.sceneRadius = camera.distance
@@ -165,6 +165,103 @@ func checkCookedLevels(subdivisions: u32)
 {
     checkCookedLevels(3)
     checkCookedLevels(4)
+}
+
+// A mesh rebuilds evicted classic detail from its source when budget room returns. The pack
+// either disappeared after a successful cook or never fit in the cache in the first place.
+func checkPacklessDetail(cacheBudget: u64)
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 1, 3)
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let scene = expect Scene.load(path, {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, localBudget: cacheBudget, racyWindow: 0}})
+    renderer.settings.shadows.enabled = false
+    renderer.setMeshLevelFade(0)
+    expect renderer.upload(ref scene)
+    let streaming = unwrap renderer.meshStreaming
+    let mesh  = ref streaming.meshes[0]
+    let cache = unwrap renderer.cookCache
+    let allLevels = func(renderer: *Renderer)->bool
+    {
+        let mesh = streamedMesh(renderer, 0)
+        return mesh.levels.count >= 4 and mesh.resident == 0
+    }
+    var far = camera
+    far.distance = 1000
+    far.sceneRadius = 1000
+    drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
+    cache.waitPublications()
+    if cacheBudget
+    {
+        drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => streamedMesh(renderer, 0).packless)
+        Swag.require(cache.stats().localCacheFull > 0 and not mesh.limitedCook, "cache pressure disabled an in-memory rebuild")
+    }
+
+    renderer.setMeshLevelError(0)
+    drawMeshesUntil(ref renderer, ref world, camera, target, allLevels)
+    if not cacheBudget
+    {
+        drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool
+        {
+            let mesh = streamedMesh(renderer, 0)
+            return mesh.pack != null and mesh.stage == .Levels
+        })
+        Swag.require(mesh.localCook and File.exists(mesh.cookPath))
+    }
+
+    let pack = mesh.cookPath
+    expect renderer.render(ref world, camera, target, {})
+    let expected = renderer.meshStreamingStats().drawnTriangles
+    let before   = renderer.meshLevelBytes
+    var minimum  = 0_u64
+    for level in mesh.proxy until mesh.levels.count
+    {
+        minimum += mesh.levels[level].bytes
+    }
+
+    renderer.setMeshMemoryBudget(minimum)
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool
+    {
+        let mesh = streamedMesh(renderer, 0)
+        return mesh.resident == mesh.proxy
+    })
+    Swag.require(renderer.meshLevelBytes == minimum and minimum < before)
+    Swag.require(renderer.meshStreamingStats().drawnTriangles > 0)
+    if not cacheBudget
+    {
+        expect File.delete(pack)
+        streaming.source.reopen(pack)
+    }
+
+    let beforeRecovery = cache.stats()
+    renderer.setMeshMemoryBudget(before + minimum)
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => streamedMesh(renderer, 0).packless)
+    Swag.require(not mesh.limitedCook, "cache eviction permanently disabled recovery from the source")
+    drawMeshesUntil(ref renderer, ref world, camera, target, allLevels)
+    expect renderer.render(ref world, camera, target, {})
+    let recovered = renderer.meshStreamingStats().drawnTriangles
+    Console.printf("packless classic levels: cache budget %, % bytes after trim, restored % bytes and % triangles\n",
+                   cacheBudget, minimum, renderer.meshLevelBytes, recovered)
+    Swag.require(recovered == expected and recovered * 3 == scene.meshes[0].primitives[0].deferred.indexCount)
+    let afterRecovery = cache.stats()
+    Swag.require(renderer.meshLevelBytes == before and (pack.isEmpty() or not File.exists(pack)))
+    Swag.require(afterRecovery.published == beforeRecovery.published and afterRecovery.localCacheFull == beforeRecovery.localCacheFull)
+}
+
+#test
+{
+    checkPacklessDetail(0)
+    checkPacklessDetail(4096)
 }
 
 // A coplanar classic mesh can lose triangles at exactly zero position error.
@@ -240,7 +337,7 @@ func checkCookedLevels(subdivisions: u32)
     mesh.stage = .Resident
     renderer.setMeshPriority(0, 0)
     renderer.setMeshLevelError(0)
-    for 8
+    for _ in 8
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -318,7 +415,15 @@ func checkCookedLevels(subdivisions: u32)
     var camera = OrbitCamera{distance: 4, sceneRadius: 20}
     expect renderer.render(ref world, camera, target, {})
     Swag.require(streamedMesh(ref renderer, 0).whole and streaming.ready.count == 5)
-    Swag.require(streaming.ready[0].mesh == 1 and streaming.ready[1].mesh == 2)
+
+    // Put the off-screen mesh first regardless of the order the loader completes the reads.
+    for delivery, index in streaming.ready where delivery.mesh == 1
+    {
+        streaming.ready.swap(0, index)
+        break
+    }
+
+    Swag.require(streaming.ready[0].mesh == 1)
 
     let eye = camera.position()
     camera.yaw    = Angle.fromDegrees(180)
@@ -479,7 +584,7 @@ func checkCookedLevels(subdivisions: u32)
                  "the allocation refusal dropped the drawable classic level")
     Swag.require(renderer.meshLevels[held.levelFirst + held.levelResident].indices == fallback.indices)
     Swag.require(streaming.ready.count == 1 and mesh.levels[0].request == request)
-    streaming.resetCameraDemand(ref renderer.clusterTables, renderer.primitives.toSlice())
+    streaming.resetCameraDemand(renderer.primitives.toSlice())
     Swag.require(streaming.visible == 1 and streaming.missing == 0)
 
     device.bufferQuota = Swag.U32.Max
@@ -488,7 +593,8 @@ func checkCookedLevels(subdivisions: u32)
     Swag.require(streaming.ready.isEmpty() and not mesh.levels[0].request.isValid())
 }
 
-// Beginning an incremental recook upload keeps the previous classic draw until the new base is complete.
+// A recook keeps the classic draw until the new base is complete, and the traced proxy until
+// the replacement hierarchy is ready to publish.
 #test
 {
     var files    = documentFiles()
@@ -499,6 +605,7 @@ func checkCookedLevels(subdivisions: u32)
     var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
     const UploadBudget = 128 * 1024_u64
     renderer.setMeshUploadBudget(UploadBudget)
+    renderer.settings.globalIllumination.enabled = true
     expect renderer.upload(ref scene)
 
     let streaming  = unwrap renderer.meshStreaming
@@ -508,8 +615,14 @@ func checkCookedLevels(subdivisions: u32)
     let oldView    = oldStreams.view(fallback.indices.toSlice())
     mesh.levels.add({bytes: oldView.byteCount(), indexCount: cast(u32, oldView.indices.count)})
     mesh.resident = 1
+    mesh.proxy    = 0
     let buffers = expect renderer.createGeometry(oldView)
     renderer.publishMeshLevel(mesh, 0, oldView, geometryHead(ref fallback, oldStreams), buffers)
+    let traced = ref renderer.rayScene
+    traced.awaitStaged()
+    Swag.require(expect traced.update(ref device))
+    let firstTriangle = traced.primitives[0].firstTriangle
+    Swag.require(traced.primitives[0].triangleCount == oldView.indices.count / 3)
 
     let replacement = spherePrimitive(4)
     let streams     = GeometryStreams.build(ref replacement)
@@ -538,7 +651,7 @@ func checkCookedLevels(subdivisions: u32)
     Swag.check(renderer.primitives[0].indexCount == oldView.indices.count and mesh.resident == 0)
     Swag.check(renderer.meshStreamingStats().residentBytes == oldView.byteCount())
 
-    for 16
+    for _ in 16
     {
         if not mesh.request.isValid()
         {
@@ -557,6 +670,29 @@ func checkCookedLevels(subdivisions: u32)
     Swag.check(renderer.primitives[0].indexCount == view.indices.count and mesh.resident == 0)
     Swag.check(renderer.meshStreamingStats().residentBytes == view.byteCount())
 
+    // Let the raster base finish before releasing the replacement's proxy worker.
+    traced.awaitStaged()
+    scope
+    {
+        var executor: Swag.Executor
+        executor.start()
+        defer executor.close()
+        var gate = Sync.Event.create()
+        let pending = traced.staged[0]
+        pending.work.submit(func|ref gate|() { gate.wait() }, executor: ref executor)
+        defer
+        {
+            gate.signal()
+            pending.work.wait()
+        }
+
+        Swag.require(not expect traced.update(ref device), "publishing the raster base withdrew its still-needed traced proxy")
+        Swag.require(traced.primitives[0].firstTriangle == firstTriangle and traced.primitives[0].triangleCount == oldView.indices.count / 3)
+    }
+
+    Swag.require(expect traced.update(ref device))
+    Swag.require(traced.primitives[0].triangleCount == view.indices.count / 3 and traced.stats().proxies == 1)
+
     // A denied recook leaves the currently drawn mesh in place until the retry can publish.
     let retry = streaming.loader.request({source: ref source, resource: "recooked", size: bytes.count})
     mesh.request = retry
@@ -571,7 +707,7 @@ func checkCookedLevels(subdivisions: u32)
     Swag.check(mesh.request == retry and not streaming.transfer.request.isValid())
 
     device.bufferQuota = Swag.U32.Max
-    for 16
+    for _ in 16
     {
         if not mesh.request.isValid()
         {
@@ -795,4 +931,246 @@ func checkCookedLevels(subdivisions: u32)
         Swag.require(output[0] == 9 and output[1] == 8 and output[2] == 7)
         Swag.require(output.toSlice()[3 to ] == bytes)
     }
+}
+
+// A base arriving during a partial refinement should take the next upload allowance.
+#test
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 2, 0)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    let streaming = unwrap renderer.meshStreaming
+    let detail = ref streaming.meshes[0]
+    let base   = ref streaming.meshes[1]
+    for index in 2_u32
+    {
+        let mesh = ref streaming.meshes[index]
+        mesh.stage    = .Levels
+        mesh.seen     = true
+        mesh.coverage = 0.1
+        mesh.scale    = 16
+        mesh.proxy    = index == 0 ? 1 : 0
+        mesh.levels.resize(index == 0 ? 2 : 1)
+        mesh.resident = cast(u32, mesh.levels.count)
+    }
+
+    streaming.active.add(0)
+    let coarsePrimitive = spherePrimitive(0)
+    let coarseStreams   = GeometryStreams.build(ref coarsePrimitive)
+    let coarse          = coarseStreams.view(coarsePrimitive.indices.toSlice())
+    detail.levels[1].error = 1
+    renderer.publishMeshLevel(detail, 1, coarse, geometryHead(ref coarsePrimitive, coarseStreams), expect renderer.createGeometry(coarse))
+
+    const Allowance = MeshStreaming.MinUploadBytes
+    renderer.setMeshUploadBudget(Allowance)
+    let finePrimitive = spherePrimitive(5)
+    let fineStreams   = GeometryStreams.build(ref finePrimitive)
+    let fine          = fineStreams.view(finePrimitive.indices.toSlice())
+    var fineBytes: Array!{u8}
+    encodeGeometry(ref fineBytes, geometryHead(ref finePrimitive, fineStreams), fine)
+    Swag.require(fine.byteCount() > Allowance * 4)
+    let fineData = fineBytes.toSlice()
+    let fineRequest = streaming.loader.request({decode: func|fineData|(context: *Streaming.DecodeContext) { context.output.add(fineData) }})
+    detail.levels[0].request = fineRequest
+    streaming.owners.add(fineRequest.id(), 0)
+    streaming.loader.waitFor(fineRequest)
+    expect renderer.pumpStreaming(null, streaming, capped: true)
+    Swag.require(streaming.transfer.request == fineRequest and streaming.transfer.progress == Allowance)
+    Swag.require(detail.resident == 1 and renderer.primitives[0].indexCount != 0)
+
+    let basePrimitive = spherePrimitive(4)
+    let baseStreams   = GeometryStreams.build(ref basePrimitive)
+    let baseGeometry  = baseStreams.view(basePrimitive.indices.toSlice())
+    var baseBytes: Array!{u8}
+    encodeGeometry(ref baseBytes, geometryHead(ref basePrimitive, baseStreams), baseGeometry)
+    Swag.require(baseGeometry.byteCount() > Allowance and baseGeometry.byteCount() <= Allowance * 2)
+    let baseData = baseBytes.toSlice()
+    let baseRequest = streaming.loader.request({decode: func|baseData|(context: *Streaming.DecodeContext) { context.output.add(baseData) }})
+    streaming.active.add(1)
+    base.levels[0].request = baseRequest
+    streaming.owners.add(baseRequest.id(), 1)
+    streaming.loader.waitFor(baseRequest)
+
+    expect renderer.pumpStreaming(null, streaming, capped: true)
+    Swag.require(renderer.primitives[1].indexCount == 0, "a partial base must stay hidden")
+    expect renderer.pumpStreaming(null, streaming, capped: true)
+    Swag.require(renderer.primitives[1].indexCount == basePrimitive.indices.count,
+                 "the visible base waited behind a partial refinement")
+    Swag.require(detail.resident == 1 and not base.levels[0].request.isValid())
+    Swag.require(streaming.transfer.request == fineRequest and streaming.transfer.progress >= Allowance)
+
+    for _ in (fine.byteCount() + Allowance - 1) / Allowance
+    {
+        expect renderer.pumpStreaming(null, streaming, capped: true)
+    }
+
+    Swag.require(detail.resident == 0 and not streaming.transfer.request.isValid())
+    Swag.require(renderer.meshAdmissionBytes() == renderer.meshResidentBytes())
+}
+
+// A refused base should spend only its recorded copies and leave room for a smaller base.
+#test
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 3, 0)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let largePrimitive = spherePrimitive(4)
+    let smallPrimitive = spherePrimitive(2)
+    let largeStreams = GeometryStreams.build(ref largePrimitive)
+    let smallStreams = GeometryStreams.build(ref smallPrimitive)
+    let large = largeStreams.view(largePrimitive.indices.toSlice())
+    let small = smallStreams.view(smallPrimitive.indices.toSlice())
+    var largeBytes, smallBytes: Array!{u8}
+    encodeGeometry(ref largeBytes, geometryHead(ref largePrimitive, largeStreams), large)
+    encodeGeometry(ref smallBytes, geometryHead(ref smallPrimitive, smallStreams), small)
+    let vertexBytes = large.streams()[0].count
+    let indexBytes  = large.streams()[2].count
+    Swag.require(large.byteCount() >= MeshStreaming.MinUploadBytes and vertexBytes + small.byteCount() <= large.byteCount())
+    Swag.require(small.streams()[0].count < Math.min(vertexBytes, indexBytes) and small.streams()[2].count < indexBytes)
+
+    for deniedSize, attempt in [vertexBytes, indexBytes, vertexBytes, MeshStreaming.MinUploadBytes]
+    {
+        var device: RecordingDevice
+        var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+        let partial = attempt == 3
+        renderer.setMeshUploadBudget(partial ? deniedSize : large.byteCount())
+        expect renderer.upload(ref scene)
+        let streaming = unwrap renderer.meshStreaming
+        let payloads  = [largeBytes.toSlice(), smallBytes.toSlice(), smallBytes.toSlice()]
+        let coverages: [3] f32 = [1, 0.1, 0.05]
+        let expired   = attempt == 2
+        for index in (expired ? 3_u32 : 2_u32)
+        {
+            let mesh = ref streaming.meshes[index]
+            let data = payloads[index]
+            let load = streaming.loader.request({decode: func|data|(context: *Streaming.DecodeContext) { context.output.add(data) }})
+            streaming.active.add(index)
+            streaming.owners.add(load.id(), index)
+            mesh.request  = load
+            mesh.stage    = .Whole
+            mesh.seen     = true
+            mesh.coverage = coverages[index]
+            streaming.loader.waitFor(load)
+        }
+
+        if partial
+        {
+            device.refusedWriteSize = Math.min(deniedSize, vertexBytes)
+        }
+        else
+        {
+            device.refusedBufferSize = deniedSize
+        }
+        device.bufferBudgetDenial = true
+        let budget = StreamingFrameBudget.start(expired, 33)
+        if expired
+        {
+            Threading.Thread.sleep(5_ms)
+            Swag.require(not budget.hasRoom())
+        }
+
+        expect renderer.pumpStreaming(null, streaming, capped: true, budget: budget)
+        if expired
+        {
+            // The first reserved turn tried the higher-ranked base and wrote nothing.
+            Swag.require(renderer.primitives[1].indexCount == 0 and streaming.bytes == 0)
+            expect renderer.pumpStreaming(null, streaming, capped: true, budget: budget)
+        }
+
+        Swag.require(renderer.primitives[0].indexCount == 0 and not streaming.meshes[0].whole)
+        Swag.require(renderer.primitives[1].indexCount == smallPrimitive.indices.count and streaming.meshes[1].whole,
+                     "the refused base left no upload room for the smaller base")
+        let abandoned = not partial and deniedSize == indexBytes ? vertexBytes : 0_u64
+        Swag.require(streaming.bytes == abandoned + small.byteCount(), "the pass must count the copies it recorded")
+        Swag.require(renderer.meshResidentBytes() == small.byteCount())
+        Swag.require(renderer.meshAdmissionBytes() == small.byteCount(), "a refused first copy retained its destination")
+
+        if expired
+        {
+            Swag.require(renderer.primitives[2].indexCount == 0, "one expired pass may publish only one base")
+            // A successful reserved turn restores the usual priority order for the next one.
+            expect renderer.pumpStreaming(null, streaming, capped: true, budget: budget)
+            Swag.require(renderer.primitives[2].indexCount == 0)
+            expect renderer.pumpStreaming(null, streaming, capped: true, budget: budget)
+            Swag.require(renderer.primitives[2].indexCount == smallPrimitive.indices.count)
+        }
+    }
+}
+
+// Allocation pressure on a large completed decode must not stop smaller mesh reads.
+#test
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 2, 4)
+    let asset = expect Scene.load(path.toString())
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let largePrimitive = ref asset.meshes[0].primitives[0]
+    let largeStreams   = GeometryStreams.build(largePrimitive)
+    let large          = largeStreams.view(largePrimitive.indices.toSlice())
+
+    let smallPrimitive = spherePrimitive(0)
+    let smallStreams   = GeometryStreams.build(ref smallPrimitive)
+    let small          = smallStreams.view(smallPrimitive.indices.toSlice())
+    var encoded: Array!{u8}
+    encodeGeometry(ref encoded, geometryHead(ref smallPrimitive, smallStreams), small)
+    var source: Streaming.MemorySource
+    source.add("small", encoded.toSlice())
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    renderer.setMeshUploadBudget(large.byteCount())
+    expect renderer.upload(ref scene)
+    let streaming = unwrap renderer.meshStreaming
+    Swag.require(streaming.loader.isIdle())
+    streaming.loader.stop()
+    let stagingBudget = encoded.count * 2
+    streaming.loader = Streaming.Loader.create({stagingBudget: stagingBudget})
+    streaming.active.add(0)
+    let blocked = ref streaming.meshes[0]
+    blocked.seen     = true
+    blocked.coverage = 1
+    streaming.loadWhole(0, false)
+    let first = blocked.request
+    streaming.loader.waitFor(first)
+    Swag.require(streaming.loader.state(first) == .Ready and streaming.loader.stats().stagingBytes > stagingBudget)
+
+    device.refusedBufferSize  = large.streams()[0].count
+    device.bufferBudgetDenial = true
+    let fitting = ref streaming.meshes[1]
+    let second  = streaming.loader.request({source: ref source, resource: "small", size: encoded.count})
+    streaming.active.add(1)
+    streaming.owners.add(second.id(), 1)
+    fitting.request  = second
+    fitting.stage    = .Whole
+    fitting.seen     = true
+    fitting.coverage = 0.1
+    Swag.require(streaming.loader.state(second) == .Queued)
+
+    expect renderer.pumpStreaming(null, streaming, capped: true)
+    let staged = streaming.loader.stats()
+    Console.printf("mesh staging: % of % bytes held after the refusal, % reads queued, % in flight\n",
+                   staged.stagingBytes, stagingBudget, staged.queued, staged.reading)
+    Swag.require(staged.stagingBytes <= stagingBudget, "the refused base left the staging budget occupied")
+    Threading.waitUntil("the smaller mesh streams behind the refused base", func|renderer = ref renderer, fitting|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return fitting.whole
+    })
+
+    Swag.require(not blocked.whole and streaming.loader.stats().stagingBytes == 0)
+
+    device.refusedBufferSize = 0
+    renderer.setMeshMemoryBudget(renderer.meshMemoryBudget + large.byteCount())
+    Threading.waitUntil("the formerly refused base recovers", func|renderer = ref renderer, blocked|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return blocked.whole
+    })
+
+    Swag.require(renderer.primitives[0].indexCount == largePrimitive.indices.count)
+    Swag.require(renderer.primitives[1].indexCount == smallPrimitive.indices.count)
+    Swag.require(streaming.loader.stats().stagingBytes == 0)
 }

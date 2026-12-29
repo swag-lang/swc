@@ -29,7 +29,7 @@ enum SampleStorage: u8
 
 impl SampleStorage
 {
-    func byteCount(me)->u64
+    mtd byteCount()->u64
     {
         switch #complete me
         {

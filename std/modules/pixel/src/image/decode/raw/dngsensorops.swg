@@ -200,7 +200,7 @@ internal func readDngStage3Operations(field: DngSensorField)->Array!{DngStage3Op
     }
 
     var offset = 4_u64
-    for count
+    for _ in count
     {
         if bytes.count - offset < 16
         {

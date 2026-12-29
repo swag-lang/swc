@@ -176,7 +176,7 @@ impl FrameLanes
     }
 
     // Drops the oldest queued picture and frees its lane. The frame, if any, is left to release.
-    mtd dropOldest()->{ lane: u32, frame: maybe *F }
+    mtd dropOldest()->struct { lane: u32, frame: maybe *F }
     {
         let lane = .popOldest().lane
         var frame: maybe *F

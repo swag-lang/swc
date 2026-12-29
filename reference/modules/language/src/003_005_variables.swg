@@ -35,11 +35,12 @@ Swag allows declaring multiple variables of the same type on a single line.
 }
 
 /**
-Multiple variables of different types can also be declared on one line.
+Each declaration has one type. Use separate declarations for variables of different types.
 */
 #test
 {
-    let a: u32 = 12, b: f32 = 1.5
+    let a: u32 = 12
+    let b: f32 = 1.5
     Swag.require(a == 12)
     Swag.require(b == 1.5)
 }
@@ -114,7 +115,8 @@ Type inference also applies when declaring multiple variables simultaneously.
     #assert(#typeof(a) == #typeof(true))
     #assert(#typeof(b) == #typeof(a))
 
-    let c = 1.5, d = "string"
+    let c = 1.5
+    let d = "string"
     Swag.require(c == 1.5)
     Swag.require(d == "string")
     #assert(#typeof(c) == f32)
@@ -164,6 +166,8 @@ groupshared var Shared: [4] u32
 
 /**
 ## Global Variables
+
+Write a visibility modifier before a storage modifier, as in `public global var count: u32`.
 
 A local variable can be marked with `global` to make it global within
 its function’s scope. It behaves similarly to 'static' variables in C/C++,

@@ -89,7 +89,7 @@ func givesNothing(_: #move Swag.Promise!{u32})
 func roundALoop(count: u64)
 {
     var giver: Swag.Promise!{u32}
-    for count
+    for _ in count
     {
         var (next, _) = Swag.promise!{u32}()
         giver = #move next     // swc-expected-error {{strict_err_lock_order}}
@@ -174,7 +174,7 @@ func inACallback()->u32
 {
     var (giver, receiver) = Swag.promise!{u32}()
     var value = 0_u32
-    calls(func|ref receiver, ref value|() { value = catch receiver.wait() orelse 0; })     // swc-expected-error {{strict_err_lock_order}}
+    calls(func|ref receiver, ref value|() { value = catch receiver.wait() orelse 0 })     // swc-expected-error {{strict_err_lock_order}}
     giver.give(1)
     return value
 }
@@ -193,7 +193,7 @@ func mayFail() fail
 func inAClosure(giver: #move Swag.Promise!{u32})->Swag.MovedFunc!{func||()}
 {
     // The type of a closure does not say what it captured.
-    return func|#move giver|() { giver.give(1); }     // swc-expected-error {{strict_err_not_sendable}} {{strict_err_stored_capture}}
+    return func|#move giver|() { giver.give(1) }     // swc-expected-error {{strict_err_not_sendable}} {{strict_err_stored_capture}}
 }
 
 // Right: its end gives the value on each path.
@@ -208,7 +208,7 @@ func givenByAChild()->u32 fail
 {
     let (giver, receiver) = Swag.promise!{u32}()
     var group: Swag.TaskGroup
-    group.spawn(func|#move giver|() { giver.give(1); })
+    group.spawn(func|#move giver|() { giver.give(1) })
     let value = catch receiver.wait() orelse 0
     try group.join()
     return value
@@ -297,7 +297,7 @@ func assigned()->u32
 func inTurns(count: u64)->u32
 {
     var sum: u32
-    for count
+    for _ in count
     {
         let (giver, receiver) = Swag.promise!{u32}()
         giver.give(1)
@@ -312,7 +312,7 @@ func byAnExecutor()->u32
 {
     let (giver, receiver) = Swag.promise!{u32}()
     var task: Swag.Task
-    task.submit(func|#move giver|() { giver.give(1); }, executor: ref g_Work)
+    task.submit(func|#move giver|() { giver.give(1) }, executor: ref g_Work)
     return catch receiver.wait() orelse 0
 }
 

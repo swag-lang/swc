@@ -34,7 +34,7 @@ func scatter(bytes: [..] const u8)->Array!{u8}
     var offset = 0_u64
     while offset < bytes.count
     {
-        for Gap
+        for _ in Gap
         {
             result.add(0xFF)
         }

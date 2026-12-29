@@ -19,37 +19,6 @@
     requireFormat(Source, Expected, "brace-style = allman")
 }
 
-// One statement per line.
-#test
-{
-    const Source = """
-        func foo()
-        {
-            var first = 1;var second = 2
-            first += 1; second += 2
-        }
-
-        """
-
-    const Expected = """
-        func foo()
-        {
-            var first = 1
-            var second = 2
-            first += 1
-            second += 2
-        }
-
-        """
-
-    const Style = """
-        one-statement-per-line = true
-        remove-redundant-semicolons = true
-
-        """
-    requireFormat(Source, Expected, Style)
-}
-
 // Tagged union case stays on one line.
 #test
 {
@@ -57,7 +26,7 @@
         union U(Kind)
         {
             case .A: a: s32
-            case .B, .C: b: {w, h: f32}
+            case .B, .C: b: struct {w, h: f32}
         }
 
         """
@@ -162,8 +131,8 @@
     const Source = """
         func foo(flag: bool)
         {
-            if flag { return; }
-            while flag { return; }
+            if flag { discard flag }
+            while flag { discard flag }
         }
 
         """
@@ -172,10 +141,10 @@
         func foo(flag: bool)
         {
             if flag {
-                return;
+                discard flag
             }
             while flag {
-                return;
+                discard flag
             }
         }
 
@@ -445,8 +414,8 @@
         struct MultiNameStruct { const Before = 1
             x, y: s32,
             z: s32 }
-        var inlineTuple: { x: s32, y: s32 }
-        func inline() { first(); second() }
+        var inlineTuple: struct { x: s32, y: s32 }
+        func inline() { first() }
         func block()
         { first() }
 
@@ -462,17 +431,17 @@
         struct InlineStruct { x: s32, longer: s32 }
         struct BlockStruct
         {
-            x: s32
+            x: s32,
             longer: s32
         }
         struct MultiNameStruct
         {
             const Before = 1
-            x, y: s32
+            x, y: s32,
             z: s32
         }
-        var inlineTuple: { x: s32, y: s32 }
-        func inline() { first(); second() }
+        var inlineTuple: struct { x: s32, y: s32 }
+        func inline() { first() }
         func block()
         {
             first()
@@ -487,8 +456,6 @@
         allow-short-functions-on-single-line = source
         one-enum-value-per-line = true
         one-struct-field-per-line = true
-        one-statement-per-line = true
-        remove-redundant-semicolons = true
 
         """
     requireFormat(Source, Expected, Style)
@@ -1043,12 +1010,12 @@
 #test
 {
     const Source = """
-        func foo()->{ x: f32, y: f32 }
+        func foo()->struct { x: f32, y: f32 }
         {
             var result: #returntype
             return result
         }
-        var g: { a: s32, b: s32 }
+        var g: struct { a: s32, b: s32 }
 
         """
 
@@ -1062,7 +1029,8 @@
 
     const Expected = """
         struct Point {
-            x: f32, y: f32
+            x: f32,
+            y: f32
         }
 
         """
@@ -1130,38 +1098,23 @@
     requireUnchanged(Source, "allow-short-functions-on-single-line = inline")
 }
 
-// Remove redundant semicolons.
+// Formatting keeps the separators in a C-style loop.
 #test
 {
     const Source = """
-        interface IFoo
-        {
-            mtd one();
-            mtd two()->bool fail;
-        }
         func foo()
         {
-            a = 1;
-            b = 2; c = 3;
+            for var i = 0;
+                i < 3;
+                i += 1
+            {
+                discard i
+            }
         }
 
         """
 
-    const Expected = """
-        interface IFoo
-        {
-            mtd one()
-            mtd two()->bool fail
-        }
-        func foo()
-        {
-            a = 1
-            b = 2; c = 3
-        }
-
-        """
-
-    requireFormat(Source, Expected, "remove-redundant-semicolons = true")
+    requireUnchanged(Source, "brace-style = allman")
 }
 
 // Remove condition parentheses.
@@ -1200,7 +1153,7 @@
 #test
 {
     const Source = """
-        func foo!{T}(x: T) where T == s32
+        func foo!{T}(x: T) when T == s32
         {
             return
         }
@@ -1209,7 +1162,7 @@
 
     const Expected = """
         func foo!{T}(x: T)
-            where T == s32
+            when T == s32
         {
             return
         }
@@ -1348,7 +1301,7 @@
         func qux()
         {
             call(one,
-        two);
+        two)
         }
 
         """
@@ -1365,7 +1318,6 @@
     const Style = """
         indent-style = spaces
         indent-width = 4
-        remove-redundant-semicolons = true
         bin-pack-arguments = one-per-line
         argument-list-layout = hanging-align
 
@@ -1378,13 +1330,13 @@
 #test
 {
     const Source = """
-        var id: HashTable!{string, Array!{{ count: u32,
+        var id: HashTable!{string, Array!{struct { count: u32,
         name: string }}}
 
         """
 
     const Expected = """
-        var id: HashTable!{string, Array!{{ count: u32,
+        var id: HashTable!{string, Array!{struct { count: u32,
             name: string }}}
 
         """
@@ -1425,4 +1377,36 @@
         """
 
     requireFormat(Source, Expected, "break-before-where = true")
+}
+
+// Methods declare their receiver in the keyword, including when another parameter follows.
+#test
+{
+    const Source = "impl Item {\n    func read!{N: u32}(const me, bias: u32) => N + bias\n    func reset(me) {}\n}\n"
+    const Expected = "impl Item {\n    mtd const read!{N: u32}(bias: u32) => N + bias\n    mtd reset() {}\n}\n"
+    requireFormat(Source, Expected, "")
+}
+
+// An anonymous type has a struct keyword. Its brace initializer is already valid.
+#test
+{
+    const Source = "var size: {w, h: f32} = {1, 2}\n"
+    const Expected = "var size: struct {w, h: f32} = {1, 2}\n"
+    requireFormat(Source, Expected, "")
+}
+
+// Unconditional iteration uses for even when the literal condition was grouped.
+#test
+{
+    const Source = "func idle()\n{\n    while((true))\n    {\n        break\n    }\n}\n"
+    const Expected = "func idle()\n{\n    for\n    {\n        break\n    }\n}\n"
+    requireFormat(Source, Expected, "")
+}
+
+// An iteration without a value to name uses the discard binding.
+#test
+{
+    const Source = "func iterate()\n{\n    for(3)\n    {\n        break\n    }\n}\n"
+    const Expected = "func iterate()\n{\n    for _ in (3)\n    {\n        break\n    }\n}\n"
+    requireFormat(Source, Expected, "")
 }

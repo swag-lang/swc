@@ -35,7 +35,8 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)
     var peer   = expect Env.startProcess(Env.StartInfo{fileName: "python3",
                                                        arguments: [script.toString(), temporary.toString()],
                                                        standardOutput: .Pipe, standardError: .Pipe})
-    defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
+    defer { discard catch peer.kill()
+        discard catch peer.waitForExit() }
     let ready = Path.combine(temporary, "ready")
     Threading.waitUntil("the XSETTINGS peer to be ready", func|ready = ready.toString(), ref peer|()->bool
     {
@@ -50,7 +51,7 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)
     surface.show()
     app.refreshSystemAppearance()
     app.setAppearance(.System)
-    for 8
+    for _ in 8
     {
         app.runFrame()
     }
@@ -74,7 +75,7 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)
     let ack     = Path.combine(temporary, "ack")
     discard expect File.writeAllText(command, "dark")
     waitForNativeTheme(ref app, ack.toString(), "dark", false)
-    for 4
+    for _ in 4
     {
         app.runFrame()
     }
@@ -86,7 +87,7 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)
 
     discard expect File.writeAllText(command, "light")
     waitForNativeTheme(ref app, ack.toString(), "light", true)
-    for 4
+    for _ in 4
     {
         app.runFrame()
     }
@@ -136,7 +137,7 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)
         return app.usesLightTheme() and not app.isReducedMotion()
     })
     Swag.require(themeChanges > changesBeforeExit, "XSettings owner loss did not notify the theme change")
-    for 4
+    for _ in 4
     {
         app.runFrame()
     }
@@ -156,7 +157,7 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)
         return not app.usesLightTheme() and app.isReducedMotion()
     })
     Swag.require(themeChanges > changesBeforeHandoff, "new XSettings owner did not notify the theme change")
-    for 4
+    for _ in 4
     {
         app.runFrame()
     }

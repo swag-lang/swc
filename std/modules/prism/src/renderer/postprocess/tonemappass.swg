@@ -22,21 +22,21 @@ func packToneAndGrain(mapper: ToneMapper, strength: f32 = 0, frame: u64 = 0)->u3
     return Math.make32(cast(u16, frame & 0xFFFF), Math.make16(amount, curve))
 }
 
-// Packs the vignette coefficient, the corner displacement and the display dither mode in one word.
+// Packs the vignette coefficient, the corner displacement and the format of the display in one word.
 func displayEffects(format: TextureFormat, vignetteStops: f32, chromaticAberration: f32 = 0)->u32
 {
-    var dither: u16
+    var optics: u16
     switch format
     {
-    case .Rgba8, .Rgba8Srgb: dither = 1
-    case .Rgb10A2: dither = 2
-    default:       dither = 0
+    case .Rgba8:     optics = 1
+    case .Rgb10A2:   optics = 2
+    case .Rgba8Srgb: optics = 3
+    default:       optics = 0
     }
 
-    var optics = dither
     if Math.isFinite(chromaticAberration) and chromaticAberration > 0
     {
-        // The low two bits select dither. The rest of the low half holds displacement in 1/256 pixel steps.
+        // The low two bits select the format. The rest of the low half holds displacement in 1/256 pixel steps.
         let pixels = Math.min(chromaticAberration, MaxChromaticAberration)
         optics |= cast(u16, Math.round(pixels * 256)) << 2
     }
@@ -70,6 +70,36 @@ struct ToneMapPass
     sampler:       u32               // Sampler table entry the scene color is read with.
     background:    Vector4           // Display color shown where nothing was drawn.
     constants:     Shading.TonemapPush
+}
+
+impl ToneMapPass
+{
+    // Packs the grade even in views that use a fixed exposure.
+    mtd setGrade(look: AutoExposure)
+    {
+        let gain  = look.colorGain
+        let power = look.colorPower
+        let film  = look.filmCurve
+        .constants.grade[7] = packPair(film.z, look.localContrast.z)
+        .constants.toneAndGrain &= ~Shading.TonemapGradeBit
+        if gain == Vector3.One and power == Vector3.One and look.saturation == 1 and look.shadowRange <= 0 and film.x <= 0
+        {
+            return
+        }
+
+        let dark  = look.shadowGain
+        let curve = look.shadowPower
+        .constants.toneAndGrain |= Shading.TonemapGradeBit
+        .constants.shadowRange   = look.shadowRange
+        .constants.post.w        = look.saturation - 1
+        .constants.grade[0]      = packPair(gain.x, power.x)
+        .constants.grade[1]      = packPair(gain.y, power.y)
+        .constants.grade[2]      = packPair(gain.z, power.z)
+        .constants.grade[3]      = packPair(dark.x, curve.x)
+        .constants.grade[4]      = packPair(dark.y, curve.y)
+        .constants.grade[5]      = packPair(dark.z, curve.z)
+        .constants.grade[6]      = packPair(film.x, film.y)
+    }
 }
 
 impl IRenderPass for ToneMapPass

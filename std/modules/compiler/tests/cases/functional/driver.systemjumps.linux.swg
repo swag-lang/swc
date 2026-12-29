@@ -7,7 +7,7 @@ using Core
 private const Source = """
 
     #[Swag.Foreign(module: "libc.so.6", callconv: .C)]
-    func qsort(base: *void, count, size: u64, compare: *const void);
+    func qsort(base: *void, count, size: u64, compare: *const void)
 
     #[Swag.CallingConvention(.C)]
     func compare(a, b: *const s32)->s32
@@ -34,7 +34,7 @@ private const Source = """
 
     #main
     {
-    for 2
+    for _ in 2
     {
     let caught = Swag.catchPanic(func() { sort() })
     Swag.print(caught.raised, " ", caught.message(), "\\n")

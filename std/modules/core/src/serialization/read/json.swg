@@ -229,11 +229,11 @@ private func jsonScalarWidth(bytes: [..] const u8, start: u64)->u64
 
 // Consumes the valid Boolean values and their commas that start at `start`. A nonzero count means
 // the entire array was Boolean; otherwise the ordinary scanner resumes at the next value.
-private func scanBooleanPrefix(bytes: [..] const u8, start: u64)->{next, count: u64}
+private func scanBooleanPrefix(bytes: [..] const u8, start: u64)->struct {next, count: u64}
 {
     var next  = start
     var count = 0_u64
-    while true
+    for
     {
         let width = StrConv.booleanLiteralWidth(bytes[next until])
         if not width
@@ -745,7 +745,7 @@ public impl Json
         }
 
         var booleanCount: u64
-        var properties:   {first: u64, count: u64}
+        var properties:   struct {first: u64, count: u64}
         .stream.advance()
         if opening == '{'
         {
@@ -790,7 +790,7 @@ public impl Json
             }
         }
 
-        while true
+        for
         {
             let width = depth < 64 ? jsonScalarWidth(bytes, next) : 0
             if width
@@ -891,7 +891,7 @@ public impl Json
 
     // Validates the object whose opening brace has been read and appends its properties,
     // contiguous, to the property list. Returns where they are in that list.
-    private mtd scanObject(depth: u32)->{first: u64, count: u64} fail
+    private mtd scanObject(depth: u32)->struct {first: u64, count: u64} fail
     {
         // Common tokens are scanned in place. Anything else goes through the ordinary readers
         // from the same position, which report the same errors.
@@ -905,7 +905,7 @@ public impl Json
 
         // Nested objects push and pop their own properties above this object's.
         let base = .pendingProperties.count
-        while true
+        for
         {
             var key: string
             let keyWidth = next < bytes.count and bytes[next] == '"' ? jsonScalarWidth(bytes, next) : 0
@@ -1445,7 +1445,7 @@ public impl Json
     // Completes a value.
     mtd endValue() fail {}
 
-    private mtd readIntegerMagnitude(positiveMax, negativeMax: u64, message: string)->{value: u64, negative: bool} fail
+    private mtd readIntegerMagnitude(positiveMax, negativeMax: u64, message: string)->struct {value: u64, negative: bool} fail
     {
         let token = scanDecimalInteger(.bytes(), .stream.position(), positiveMax, negativeMax, true)
         if not token.end

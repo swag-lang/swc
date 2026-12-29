@@ -94,7 +94,7 @@ private func resizeSeparator(model: *Model, piece: u32)
     let used  = text[2] == ' ' ? 3_u32 : 2_u32
     let start = model.textEnd()
     discard model.addText(used == 3 ? "// " : "//")
-    for Math.max(model.options.sectionSeparatorWidth, used + 1) - used
+    for _ in Math.max(model.options.sectionSeparatorWidth, used + 1) - used
     {
         model.addByte(byte)
     }
@@ -189,7 +189,7 @@ private func splitWords(model: *Model, run: [..] const u32, limit: u32, lines: *
     {
         let source = model.pieces[piece].text
         var at     = 3_u32
-        while true
+        for
         {
             while at < source.length and isBlankByte(model.byteAt(source, at))
             {

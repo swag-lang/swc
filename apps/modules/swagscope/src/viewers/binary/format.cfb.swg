@@ -22,7 +22,7 @@ func isCompoundFile(image: *BinaryImage)->bool => image.matches(0, CfbMagic)
 
 // MSI packs pairs of characters from its 64-character alphabet starting at U+3800,
 // single characters at U+4800, and prefixes table names with U+4840.
-func msiDirectoryAlias(name: string)->{name: String, table: bool}
+func msiDirectoryAlias(name: string)->struct {name: String, table: bool}
 {
     var result: #returntype
     result.table = Utf8.startsWith(name, CfbMsiTablePrefix)
@@ -113,7 +113,7 @@ impl CfbDirectory
         var slots = cast(u64, CfbInlineFatLimit)
         var next  = .image.u32At(68)
         var slot  = 0_u64
-        for cast(u64, fatCount)
+        for _ in cast(u64, fatCount)
         {
             if slot == slots
             {

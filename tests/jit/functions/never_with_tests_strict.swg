@@ -86,7 +86,7 @@ func counts(count: s32)->s32
     where never touches process
 {
     var result = 0_s32
-    for count
+    for _ in count
     {
         result += #wrap 1
     }

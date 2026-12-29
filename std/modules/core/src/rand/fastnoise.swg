@@ -42,9 +42,13 @@ impl FastNoise
 {
     private mtd const validateFractalParameters()
     {
-        Swag.assert(.octaves > 0)
-        Swag.assert(.lacunarity > 0)
-        Swag.assert(.gain >= 0)
+        // Device callers validate the generator before dispatch.
+        #static if #arch != Swag.TargetArch.SpirV
+        {
+            Swag.assert(.octaves > 0)
+            Swag.assert(.lacunarity > 0)
+            Swag.assert(.gain >= 0)
+        }
     }
 
     mtd const fractalBounding()->f32
@@ -57,7 +61,7 @@ impl FastNoise
         var amp        = .gain
         var ampFractal = 1.0
 
-        for .octaves - 1
+        for _ in .octaves - 1
         {
             ampFractal += amp
             amp        *= .gain
@@ -76,7 +80,7 @@ impl FastNoise
         var sum = layer!{Kind}(xi, yi, .seed)
         var amp = 1.0
 
-        for .octaves - 1
+        for _ in .octaves - 1
         {
             xi, yi *= .lacunarity
             amp    *= .gain
@@ -138,7 +142,10 @@ impl FastNoise
     public mtd const sample(x, y: f32)->f32
     {
         .validateFractalParameters()
-        Swag.assert(.frequency >= 0)
+        #static if #arch != Swag.TargetArch.SpirV
+        {
+            Swag.assert(.frequency >= 0)
+        }
 
         var result: f32
 

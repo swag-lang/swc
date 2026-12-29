@@ -169,21 +169,26 @@ func screenCube()->Scene
     return result
 }
 
-// Renders `frames` frames of a cube on the recording device into a `width` by `height` target
-// with `settings`, and returns the renderer.
-func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, width, height: u32)
+// Renders `frames` frames of a cube at the requested size. Callers testing history across
+// target or setting changes keep the same extracted `world` across calls.
+func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, width, height: u32, world: maybe *RenderWorld = null)
 {
     let gpu: IDevice = device
     let scene        = screenCube()
-    expect renderer.upload(ref scene)
-    var world: RenderWorld
-    world.extract(ref scene)
+    var temporary: RenderWorld
+    let current = world orelse ref temporary
+    if not current.lifetime
+    {
+        expect renderer.upload(ref scene)
+        current.extract(ref scene)
+    }
+
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     let target = expect gpu.createTarget({width: width, height: height})
     defer gpu.destroyTarget(target)
-    for frames
+    for _ in frames
     {
-        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        expect renderer.render(current, camera, target, {0, 0, 0, 1})
     }
 }

@@ -31,6 +31,7 @@ impl VulkanDevice
     // Registers an image owned by the swapchain as a renderable texture. Only the view is owned.
     mtd registerPresentTexture(image: VkImage, extent: VkExtent2D, format: TextureFormat)->TextureHandle fail
         where ends .textures
+        where ends .freeTextures
     {
         let info = VkImageCreateInfo{format: vulkanFormat(format), extent: {extent.width, extent.height, 1},
                                      mipLevels: 1, arrayLayers: 1, samples: .VK_SAMPLE_COUNT_1_BIT,
@@ -39,18 +40,25 @@ impl VulkanDevice
         texture.image.image = image
         texture.image.describe(info, .VK_IMAGE_ASPECT_COLOR_BIT)
         texture.passViews.add(try .createView(texture.image, .VK_IMAGE_VIEW_TYPE_2D, 0, 1, 0, 1))
-        let id = allocate(ref .textures, func(t: *const VulkanTexture)->bool => not t.live)
-        .textures[id - 1] = #move texture
+        defer #fail .vkd.vkDestroyImageView(.device, texture.passViews[0], null)
+        let id = try allocate(ref .textures, ref .freeTextures)
+        texture.handleId = id
+        .textures[resourceSlot(id) - 1] = #move texture
         return {id}
     }
 
     mtd releasePresentTexture(handle: TextureHandle)
         where ends .textures
+        where ends .freeTextures
     {
-        let texture = catch .texture(handle) { return; }
+        let texture = catch .texture(handle)
+        {
+            return
+        }
         Swag.assert(texture.windowOwned)
         .vkd.vkDestroyImageView(.device, texture.passViews[0], null)
         deref texture = {}
+        .freeTextures.add(resourceSlot(handle.id))
     }
 }
 

@@ -31,10 +31,10 @@ func splat3(x: f32)->F32x3 => [x, x, x]
 func splat4(x: f32)->F32x4 => [x, x, x, x]
 
 
-func bufferAt!{T}(descriptor: u32)->[*] const T => Swag.Gpu.readBuffer!{T}(TableSet, BufferTable, descriptor)
+func bufferAt!{T}(descriptor: u32)->[*] const T => Swag.Shader.readBuffer!{T}(TableSet, BufferTable, descriptor)
 
 
-func writableAt!{T}(descriptor: u32)->[*] T => Swag.Gpu.buffer!{T}(TableSet, BufferTable, descriptor)
+func writableAt!{T}(descriptor: u32)->[*] T => Swag.Shader.buffer!{T}(TableSet, BufferTable, descriptor)
 
 
 
@@ -55,27 +55,27 @@ const Pi = 3.14159265358979_f32
 const Luminance: F32x3 = [0.2126, 0.7152, 0.0722]
 
 
-func fetchTexel(texture: u32, at: S32x2, level = 0_s32)->F32x4 => Swag.Gpu.fetch(Swag.Gpu.texture2D(TableSet, TextureTable, texture), at, level)
+func fetchTexel(texture: u32, at: S32x2, level = 0_s32)->F32x4 => Swag.Shader.fetch(Swag.Shader.texture2D(TableSet, TextureTable, texture), at, level)
 
 
 func clamp!{T}(x, low, high: T)->T => Swag.min(Swag.max(x, low), high)
 
 
-func textureAt(descriptor: u32)->*const Swag.Gpu.Texture2D => Swag.Gpu.texture2D(TableSet, TextureTable, descriptor)
+func textureAt(descriptor: u32)->*const Swag.Shader.Texture2D => Swag.Shader.texture2D(TableSet, TextureTable, descriptor)
 
 
-func samplerAt(descriptor: u32)->*const Swag.Gpu.Sampler => Swag.Gpu.sampler(TableSet, SamplerTable, descriptor)
+func samplerAt(descriptor: u32)->*const Swag.Shader.Sampler => Swag.Shader.sampler(TableSet, SamplerTable, descriptor)
 
 
 func sampleTexture(texture, sampler: u32, at: F32x2, level = 0.0_f32)->F32x4
 {
-return Swag.Gpu.sampleLevel(textureAt(texture), samplerAt(sampler), at, level)
+return Swag.Shader.sampleLevel(textureAt(texture), samplerAt(sampler), at, level)
 }
 
 
 func sampleCube(texture, sampler: u32, direction: F32x3, level = 0.0_f32)->F32x4
 {
-return Swag.Gpu.sampleLevel(Swag.Gpu.textureCube(TableSet, TextureTable, texture), samplerAt(sampler), direction, level)
+return Swag.Shader.sampleLevel(Swag.Shader.textureCube(TableSet, TextureTable, texture), samplerAt(sampler), direction, level)
 }
 
 
@@ -101,7 +101,7 @@ func mix!{T}(a, b: T, t: f32)->T => a + (b - a) * t
 const ImageTable = 3_u32
 
 
-func imageAt!{Format: Swag.Gpu.ImageFormat}(descriptor: u32)->*Swag.Gpu.Image2D => Swag.Gpu.image2D(TableSet, ImageTable, descriptor, Format)
+func imageAt!{Format: Swag.Shader.ImageFormat}(descriptor: u32)->*Swag.Shader.Image2D => Swag.Shader.image2D(TableSet, ImageTable, descriptor, Format)
 
 
 func withAlpha(color: F32x3, alpha: f32)->F32x4 => [color.x, color.y, color.z, alpha]
@@ -204,10 +204,10 @@ let nearest = view.samplers.x
 let texels  = view.viewport.zw
 let low     = cast(F32x2, center) * texels
 let high    = cast(F32x2, center + 1) * texels
-let a       = Swag.Gpu.gather(textureAt(texture), samplerAt(nearest), low)
-let b       = Swag.Gpu.gather(textureAt(texture), samplerAt(nearest), [high.x, low.y])
-let c       = Swag.Gpu.gather(textureAt(texture), samplerAt(nearest), [low.x, high.y])
-let d       = Swag.Gpu.gather(textureAt(texture), samplerAt(nearest), high)
+let a       = Swag.Shader.gather(textureAt(texture), samplerAt(nearest), low)
+let b       = Swag.Shader.gather(textureAt(texture), samplerAt(nearest), [high.x, low.y])
+let c       = Swag.Shader.gather(textureAt(texture), samplerAt(nearest), [low.x, high.y])
+let d       = Swag.Shader.gather(textureAt(texture), samplerAt(nearest), high)
 .consider(a.w, center + cast(S32x2, [-1, -1]))
 .consider(a.z, center + cast(S32x2, [0, -1]))
 .consider(b.z, center + cast(S32x2, [1, -1]))
@@ -254,7 +254,7 @@ return [kept.x, kept.y, kept.z, result.w]
 }
 
 
-func textureExtent(texture: u32, level = 0_s32)->S32x2 => Swag.Gpu.extent(textureAt(texture), level)
+func textureExtent(texture: u32, level = 0_s32)->S32x2 => Swag.Shader.extent(textureAt(texture), level)
 
 
 func texelCenter(p: S32x2, size: F32x2)->F32x2 => (cast(F32x2, p) + 0.5) / size
@@ -409,7 +409,7 @@ return Swag.vecAll(Swag.abs(previous - inside) <= 2 * edge) ? inside : previous
 
 mtd const visibleSupport(depthTexture: u32, uv, motion: F32x2, expected, tolerance: f32)->f32
 {
-let depths  = Swag.Gpu.gather(textureAt(depthTexture), samplerAt(.samplers.x), uv).wzxy
+let depths  = Swag.Shader.gather(textureAt(depthTexture), samplerAt(.samplers.x), uv).wzxy
 var visible = Swag.vecSelect(depths >= expected * (1 - tolerance), splat4(1), splat4(0))
 if Swag.vecAll(visible == 1)
 {
@@ -1291,10 +1291,10 @@ if n.z < 0
 p = (1 - Swag.abs(p.yx)) * cast(F32x2, [p.x >= 0 ? 1.0_f32 : -1.0_f32, p.y >= 0 ? 1.0_f32 : -1.0_f32])
 }
 
-return Swag.Gpu.packSnorm2x16(p)
+return Swag.Shader.packSnorm2x16(p)
 }
 
-func unpackDirection(packed: u32)->F32x3 => unfoldDirection(Swag.Gpu.unpackSnorm2x16(packed))
+func unpackDirection(packed: u32)->F32x3 => unfoldDirection(Swag.Shader.unpackSnorm2x16(packed))
 
 
 func packLight(light: F32x3, rounding: f32)->u32
@@ -1921,17 +1921,17 @@ return Swag.vecCross(.scene.position(triangle.y) - a, .scene.position(triangle.z
 }
 
 
-mtd const isCandidateGuarded(query: *const Swag.Gpu.RayQuery, direction: F32x3)->bool
+mtd const isCandidateGuarded(query: *const Swag.Shader.RayQuery, direction: F32x3)->bool
 {
-if .guard.w <= 0 or (Swag.Gpu.hitTableOffset(query, .Candidate) & TopSimplified) == 0
+if .guard.w <= 0 or (Swag.Shader.hitTableOffset(query, .Candidate) & TopSimplified) == 0
 {
 return false
 }
 
-let record = .scene.instance(Swag.Gpu.hitCustomIndex(query, .Candidate))
+let record = .scene.instance(Swag.Shader.hitCustomIndex(query, .Candidate))
 let info   = record.info
 let offset = cast #bit (f32, info.z)
-let height = Swag.Gpu.hitDistance(query, .Candidate) * Swag.vecDot(direction, .guard.xyz)
+let height = Swag.Shader.hitDistance(query, .Candidate) * Swag.vecDot(direction, .guard.xyz)
 
 
 if offset <= 0 or height >= offset
@@ -1939,21 +1939,21 @@ if offset <= 0 or height >= offset
 return false
 }
 
-let triangle = .scene.triangle(.scene.primitive(info.x).y + Swag.Gpu.hitPrimitive(query, .Candidate))
+let triangle = .scene.triangle(.scene.primitive(info.x).y + Swag.Shader.hitPrimitive(query, .Candidate))
 let toObject = record.toObject
 return .isGuarded(ref toObject, .candidateNormal(triangle), height, offset)
 }
 
 
-private mtd isCandidateRejected!{IsAny: bool}(query: *const Swag.Gpu.RayQuery, ray: *const TraceRay)->bool
+private mtd isCandidateRejected!{IsAny: bool}(query: *const Swag.Shader.RayQuery, ray: *const TraceRay)->bool
 {
 if (Mode & .Plain) != .None
 {
 return false
 }
 
-let instance = Swag.Gpu.hitCustomIndex(query, .Candidate)
-let flags    = Swag.Gpu.hitTableOffset(query, .Candidate) & (TopSimplified - 1)
+let instance = Swag.Shader.hitCustomIndex(query, .Candidate)
+let flags    = Swag.Shader.hitTableOffset(query, .Candidate) & (TopSimplified - 1)
 if IsAny and (flags & MaterialShadowless) != 0
 {
 return true
@@ -1963,8 +1963,8 @@ return true
 if IsAny and (flags & MaterialFrontShadow) != 0
 {
 let first    = .scene.primitive(.scene.instance(instance).info.x).y
-let triangle = .scene.triangle(first + Swag.Gpu.hitPrimitive(query, .Candidate))
-if Swag.vecDot(.candidateNormal(triangle), Swag.Gpu.hitObjectDirection(query, .Candidate)) < 0
+let triangle = .scene.triangle(first + Swag.Shader.hitPrimitive(query, .Candidate))
+if Swag.vecDot(.candidateNormal(triangle), Swag.Shader.hitObjectDirection(query, .Candidate)) < 0
 {
 return true
 }
@@ -1981,8 +1981,8 @@ return true
 if .films.isReceiver and (flags & MaterialDoubleSided) == 0
 {
 let first    = .scene.primitive(.scene.instance(instance).info.x).y
-let triangle = .scene.triangle(first + Swag.Gpu.hitPrimitive(query, .Candidate))
-if Swag.vecDot(.candidateNormal(triangle), Swag.Gpu.hitObjectDirection(query, .Candidate)) >= 0
+let triangle = .scene.triangle(first + Swag.Shader.hitPrimitive(query, .Candidate))
+if Swag.vecDot(.candidateNormal(triangle), Swag.Shader.hitObjectDirection(query, .Candidate)) >= 0
 {
 return true
 }
@@ -1999,11 +1999,11 @@ return false
 
 let info      = .scene.instance(instance).info
 let primitive = .scene.primitive(info.x)
-let index     = primitive.y + Swag.Gpu.hitPrimitive(query, .Candidate)
-let weights   = Swag.Gpu.hitWeights(query, .Candidate)
+let index     = primitive.y + Swag.Shader.hitPrimitive(query, .Candidate)
+let weights   = Swag.Shader.hitWeights(query, .Candidate)
 if (Mode & .Films) != .None and not IsAny and .isThroughPanes and isFilmMaterial(flags)
 {
-return .rememberFilm(ray, {Swag.Gpu.hitDistance(query, .Candidate), instance, index, weights}, primitive, flags)
+return .rememberFilm(ray, {Swag.Shader.hitDistance(query, .Candidate), instance, index, weights}, primitive, flags)
 }
 
 if hasAlpha and .isUncovered!{IsAny}(ray, info, primitive, flags, .scene.triangle(index), weights)
@@ -2013,13 +2013,13 @@ return true
 
 if isPane
 {
-let isFull = .rememberPane({Swag.Gpu.hitDistance(query, .Candidate), instance, index, weights})
+let isFull = .rememberPane({Swag.Shader.hitDistance(query, .Candidate), instance, index, weights})
 return not IsAny or not isFull
 }
 
 if isSheet
 {
-.rememberSheet({Swag.Gpu.hitDistance(query, .Candidate), instance, index, weights})
+.rememberSheet({Swag.Shader.hitDistance(query, .Candidate), instance, index, weights})
 }
 
 return isSheet
@@ -2034,30 +2034,30 @@ private const RayMask: u32 = (Mode & .Rigid) != .None ? 1_u32 : 3_u32
 private mtd walkTop!{IsAny: bool}(ray: *const TraceRay, reach: f32)->TraceHit
 {
 
-var query: Swag.Gpu.RayQuery
-let flags = IsAny ? Swag.Gpu.RayFlags.FirstHit : Swag.Gpu.RayFlags.None
-let every = (Mode & .Films) != .None and .films.isReceiver ? Swag.Gpu.RayFlags.NotOpaque : Swag.Gpu.RayFlags.None
-Swag.Gpu.startRay(ref query, .scene.frame().top, flags | every, RayMask, ray.origin, Swag.min(reach, 1e-6), ray.direction, reach)
-while Swag.Gpu.nextCandidate(ref query)
+var query: Swag.Shader.RayQuery
+let flags = IsAny ? Swag.Shader.RayFlags.FirstHit : Swag.Shader.RayFlags.None
+let every = (Mode & .Films) != .None and .films.isReceiver ? Swag.Shader.RayFlags.NotOpaque : Swag.Shader.RayFlags.None
+Swag.Shader.startRay(ref query, .scene.frame().top, flags | every, RayMask, ray.origin, Swag.min(reach, 1e-6), ray.direction, reach)
+while Swag.Shader.nextCandidate(ref query)
 {
 if not .isCandidateGuarded(ref query, ray.direction) and not .isCandidateRejected!{IsAny}(ref query, ray)
 {
-Swag.Gpu.acceptCandidate(ref query)
+Swag.Shader.acceptCandidate(ref query)
 }
 }
 
-if Swag.Gpu.hitKind(ref query, .Committed) != .Triangle
+if Swag.Shader.hitKind(ref query, .Committed) != .Triangle
 {
 return TraceHit.none(reach)
 }
 
-let instance = Swag.Gpu.hitCustomIndex(ref query, .Committed)
+let instance = Swag.Shader.hitCustomIndex(ref query, .Committed)
 let first    = .scene.primitive(.scene.instance(instance).info.x).y
 return {
-Swag.Gpu.hitDistance(ref query, .Committed),
+Swag.Shader.hitDistance(ref query, .Committed),
 instance,
-first + Swag.Gpu.hitPrimitive(ref query, .Committed),
-Swag.Gpu.hitWeights(ref query, .Committed)}
+first + Swag.Shader.hitPrimitive(ref query, .Committed),
+Swag.Shader.hitWeights(ref query, .Committed)}
 }
 
 private mtd trace!{IsAny: bool}(origin, direction: F32x3, reach: f32)->TraceHit
@@ -2376,10 +2376,10 @@ toward:      F32x4
 
 
 
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func traceShadow!{Mode: TraceMode}(push: TracedShadowPush)
 {
-let cell = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+let cell = cast(S32x2, Swag.Shader.globalInvocationId().xy)
 if Swag.vecAny(cast(U32x2, cell) >= cast(U32x2, [push.size & 0xFFFF, push.size >> 16]))
 {
 return
@@ -2395,7 +2395,7 @@ let stored      = fetchTexel(push.depth, pixel).x
 let destination = imageAt!{.Rgba16F}(push.destination)
 if stored >= 1
 {
-Swag.Gpu.store(destination, cell, [0, 0, 0, 1])
+Swag.Shader.store(destination, cell, [0, 0, 0, 1])
 return
 }
 
@@ -2425,6 +2425,6 @@ visibility += (pane.x + pane.y + pane.z) / 3
 }
 }
 
-Swag.Gpu.store(destination, cell, [encodeGuideDepth(depth), 0, 0, visibility / cast(f32, rays)])
+Swag.Shader.store(destination, cell, [encodeGuideDepth(depth), 0, 0, visibility / cast(f32, rays)])
 }
 

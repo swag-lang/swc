@@ -19,7 +19,7 @@ using Core
                 Swag.print(v.items[1], "\\n")
                 let p = ref v
                 Swag.print(p.count, "\\n")
-                for v { Swag.print("x") }
+                for _ in v { Swag.print("x") }
             }
             """
     expectOutput(source, " 3\n4\n3\nxxx")
@@ -52,8 +52,10 @@ using Core
             struct P { x, y: s32 }
             struct V { items: [5] P }
             impl V {
-                mtd const opIndex(i: u64)->P { Swag.print("r"); return .items[i]; }
-                mtd opIndexPtr(i: u64)->*P { Swag.print("p"); return ref .items[i]; }
+                mtd const opIndex(i: u64)->P { Swag.print("r")
+                    return .items[i] }
+                mtd opIndexPtr(i: u64)->*P { Swag.print("p")
+                    return ref .items[i] }
             }
             #main {
                 var v: V
@@ -83,7 +85,8 @@ using Core
                 mtd const opIndexPtr(i: u64)->*const s32 => ref .items[i]
             }
             var turns: u64
-            func next()->u64 { turns += 1; return turns; }
+            func next()->u64 { turns += 1
+                return turns }
             func see(v: *const V) {
                 let item = ref v[next()]
                 Swag.print(deref item, " ", turns, "\\n")
@@ -138,7 +141,8 @@ using Core
             struct V { items: [5] s32 }
             impl V {
                 mtd const opIndex(i: u64)->s32 => .items[i]
-                mtd opIndexSet(i: u64, value: s32) { Swag.print("set", i, "\\n"); .items[i] = value; }
+                mtd opIndexSet(i: u64, value: s32) { Swag.print("set", i, "\\n")
+                    .items[i] = value }
                 mtd opIndexAssign!{op: Swag.Operator}(i: u64, value: s32) {
                     #static if op == .AddAssign {
                         .items[i] += value
@@ -188,7 +192,8 @@ using Core
             struct V { items: [6] s32 }
             impl V {
                 mtd const opCount()->u64 => 6
-                mtd const opSlice(low, up: u64)->[..] const s32 { Swag.print(low, "-", up, " "); return .items[low to up]; }
+                mtd const opSlice(low, up: u64)->[..] const s32 { Swag.print(low, "-", up, " ")
+                    return .items[low to up] }
             }
             #main {
                 var v: V
@@ -225,13 +230,13 @@ using Core
             #main {
                 var v: V
                 v.items = [1, 2, 3, 4]
-                for ref x in v { deref x *= 2; }
-                for x in v { Swag.print(x, ","); }
-                for x, i in v { Swag.print(x, ":", i, ","); }
-                for x in v where x > 4 { Swag.print("[", x, "]"); }
+                for ref x in v { deref x *= 2 }
+                for x in v { Swag.print(x, ",") }
+                for x, i in v { Swag.print(x, ":", i, ",") }
+                for x in v where x > 4 { Swag.print("[", x, "]") }
                 for x in v {
-                    if x == 4 { continue; }
-                    if x == 8 { break; }
+                    if x == 4 { continue }
+                    if x == 8 { break }
                     Swag.print("<", x, ">")
                 }
             }
@@ -247,11 +252,11 @@ using Core
             impl V {
                 #[Swag.Macro]
                 mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) {
-                    for i in 4 { #inject(stmt, item = .items[i], index = i); }
+                    for i in 4 { #inject(stmt, item = .items[i], index = i) }
                 }
             }
             func find(v: V, n: s32)->u64 {
-                for x, i in v where x == n { return i; }
+                for x, i in v where x == n { return i }
                 return 99
             }
             #main {
@@ -260,7 +265,7 @@ using Core
                 Swag.print(find(v, 3), " ", find(v, 9), "\\n")
                 var sum = 0
                 for x in v {
-                    for y in v { sum += x * y; }
+                    for y in v { sum += x * y }
                 }
                 Swag.print(sum, "\\n")
             }
@@ -478,8 +483,8 @@ using Core
     let source =
         """
             struct R { n: s32 }
-            impl R { mtd opDrop() { Swag.print("d", .n, " "); }
-             mtd opPostCopy() { .n += 100; } }
+            impl R { mtd opDrop() { Swag.print("d", .n, " ") }
+             mtd opPostCopy() { .n += 100 } }
             struct L { items: [2] R }
             impl L {
                 mtd const opIndex(i: u64)->R => .items[i]
@@ -638,12 +643,13 @@ using Core
     let source =
         """
             struct C { hits: s32 }
-            impl C { mtd bump()->s32 { .hits += 1; return .hits; } }
+            impl C { mtd bump()->s32 { .hits += 1
+                return .hits } }
             func make()->C => {4}
             #main { Swag.print(make().bump()) }
             """
     let expected =
-        """4:20 sema_err_cannot_cast_const: 'bump' needs a receiver of type '*C', but it is called on 'C'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"""
+        """5:20 sema_err_cannot_cast_const: 'bump' needs a receiver of type '*C', but it is called on 'C'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"""
     expectMessages(source, expected)
 }
 
@@ -652,11 +658,12 @@ using Core
     let source =
         """
             struct C { hits: s32 }
-            impl C { mtd bump()->s32 { .hits += 1; return .hits; } }
+            impl C { mtd bump()->s32 { .hits += 1
+                return .hits } }
             #main { Swag.print(C{5}.bump()) }
             """
     let expected =
-        """3:20 sema_err_cannot_cast_const: 'bump' needs a receiver of type '*C', but it is called on '*const C'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"""
+        """4:20 sema_err_cannot_cast_const: 'bump' needs a receiver of type '*C', but it is called on '*const C'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"""
     expectMessages(source, expected)
 }
 
@@ -665,7 +672,8 @@ using Core
     let source =
         """
             struct C { hits: s32 }
-            impl C { mtd bump()->s32 { .hits += 1; return .hits; }
+            impl C { mtd bump()->s32 { .hits += 1
+                return .hits }
              mtd opDrop() {} }
             func make()->C => {4}
             #main { Swag.print(make().bump()) }
@@ -679,12 +687,13 @@ using Core
         """
             struct C { hits: s32 }
             struct D { c: C }
-            impl C { mtd bump()->s32 { .hits += 1; return .hits; } }
+            impl C { mtd bump()->s32 { .hits += 1
+                return .hits } }
             func make()->D => {{4}}
             #main { Swag.print(make().c.bump()) }
             """
     let expected =
-        """5:20 sema_err_cannot_cast_const: 'bump' needs a receiver of type '*C', but it is called on 'C'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"""
+        """6:20 sema_err_cannot_cast_const: 'bump' needs a receiver of type '*C', but it is called on 'C'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"""
     expectMessages(source, expected)
 }
 
@@ -693,7 +702,8 @@ using Core
     let source =
         """
             struct C { hits: s32 }
-            impl C { func bump(c: *C)->s32 { c.hits += 1; return c.hits; } }
+            impl C { func bump(c: *C)->s32 { c.hits += 1
+                return c.hits } }
             func make()->C => {4}
             #main { Swag.print(make().bump()) }
             """
@@ -705,12 +715,13 @@ using Core
     let source =
         """
             struct C { hits: s32 }
-            impl C { #[Swag.Inline] mtd bump()->s32 { .hits += 1; return .hits; } }
+            impl C { #[Swag.Inline] mtd bump()->s32 { .hits += 1
+                return .hits } }
             func make()->C => {4}
             #main { Swag.print(make().bump()) }
             """
     let expected =
-        """4:20 sema_err_cannot_cast_const: 'bump' needs a receiver of type '*C', but it is called on 'C'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"""
+        """5:20 sema_err_cannot_cast_const: 'bump' needs a receiver of type '*C', but it is called on 'C'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"""
     expectMessages(source, expected)
 }
 
@@ -773,8 +784,8 @@ using Core
                 var sum = 0_u64
                 for x in v where x != 10 {
                     for y, j in v {
-                        if j == 2 { continue; }
-                        if x == 30 { break; }
+                        if j == 2 { continue }
+                        if x == 30 { break }
                         sum += x + y
                     }
                 }
@@ -809,7 +820,7 @@ using Core
             impl V { mtd const opCount()->u64 => .n }
             #main {
                 let v = V{3}
-                for i in v { Swag.print(i, ","); }
+                for i in v { Swag.print(i, ",") }
             }
             """
     let expected =
@@ -1279,7 +1290,7 @@ using Core
         """
             struct V { x: s32 }
             impl V {
-                mtd const opBinary!{op: Swag.Operator}(o: V)->V where op == .Add => {.x + o.x}
+                mtd const opBinary!{op: Swag.Operator}(o: V)->V when op == .Add => {.x + o.x}
             }
             #main {
                 let a = V{1}
@@ -1412,7 +1423,8 @@ using Core
             struct V { x, n: s32 }
             impl V {
                 #[Swag.Implicit]
-                mtd opSet(k: s32) { .x = k; .n += 1 }
+                mtd opSet(k: s32) { .x = k
+                    .n += 1 }
                 #[Swag.Implicit]
                 mtd const opCast()->s32 => .x + 100
             }
@@ -1431,7 +1443,8 @@ using Core
     let source =
         """
             struct V { x, n: s32 }
-            impl V { mtd opSet(k: s32) { .x = k; .n += 1 } }
+            impl V { mtd opSet(k: s32) { .x = k
+                .n += 1 } }
             #main {
                 var a = V{1, 0}
                 let b = V{2, 5}
@@ -1518,7 +1531,7 @@ using Core
         """
             struct V { x: s32 }
             impl V {
-                mtd const opBinary!{op: Swag.Operator}(k: s32)->V where op == .Shl or op == .Shr
+                mtd const opBinary!{op: Swag.Operator}(k: s32)->V when op == .Shl or op == .Shr
                 {
                     #static if op == .Shl {
                         return {.x << cast(u32, k)}
@@ -1663,8 +1676,11 @@ using Core
             impl Arr { mtd opIndex(i: u64)->T => .b[i]
              mtd opIndexSet(i: u64, v: T) { .b[i] = v }
              mtd opIndexPtr(i: u64)->*T => ref .b[i] }
-            struct D { a: Arr!{u8}; n: u32 }
-            #main { var d: D; let b = d.n == 0; let i = 1_u64; let j = -1_s32
+            struct D { a: Arr!{u8}, n: u32 }
+            #main { var d: D
+                let b = d.n == 0
+                let i = 1_u64
+                let j = -1_s32
              d.a[i] = b ? 7 : 0
              d.a[0] = j >= 0 and not b ? 1 : 2
              Swag.print(d.a[0], d.a[1], d.a[2]) }
@@ -1709,18 +1725,21 @@ using Core
     const Types = """
         struct C { hits: s32 }
         struct D { part: C }
-        impl C { mtd look()->s32 => .hits; mtd bump()->s32 { .hits += 1; return .hits; } }
-        impl D { mtd copy()->C => {.part.hits}; func start()->C => {5} }
+        impl C { mtd look()->s32 => .hits
+            mtd bump()->s32 { .hits += 1
+            return .hits } }
+        impl D { mtd copy()->C => {.part.hits}
+            func start()->C => {5} }
         func make()->C => {4}
 
         """
-    let accepted = Format.toString("%#main { var d = D{{6}}; Swag.print(d.copy().look(), (d.copy()).look(), make().look(), D.start().look()) }", Types)
+    let accepted = Format.toString("%#main { var d = D{{6}}\n    Swag.print(d.copy().look(), (d.copy()).look(), make().look(), D.start().look()) }", Types)
     expectOutput(accepted.toString(), "6645")
-    const Refused = "6:36 sema_err_cannot_cast_const: '%' needs a receiver of type '*C', but it is called on 'C'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"
-    let written  = Format.toString("%#main { var d = D{{6}};    discard d.copy().bump() }", Types)
+    const Refused = "% sema_err_cannot_cast_const: '%' needs a receiver of type '*C', but it is called on 'C'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"
+    let written  = Format.toString("%#main { var d = D{{6}}\n                       discard d.copy().bump() }", Types)
     let function = Format.toString("%#main {                    discard make().bump() }", Types)
-    expectMessages(written.toString(), Format.toString(Refused, "bump").toString())
-    expectMessages(function.toString(), Format.toString(Refused, "bump").toString())
+    expectMessages(written.toString(), Format.toString(Refused, "10:32", "bump").toString())
+    expectMessages(function.toString(), Format.toString(Refused, "9:36", "bump").toString())
 }
 
 // An assignment through a pointer to a struct uses the operator of the struct.
@@ -1731,7 +1750,8 @@ using Core
             struct T { s: string = "", n: s32 }
             impl T
             {
-            mtd opAssign!{op: Swag.Operator}(v: string) { .s = v; .n += 1; }
+            mtd opAssign!{op: Swag.Operator}(v: string) { .s = v
+                .n += 1 }
             }
             #main
             {
@@ -1749,7 +1769,7 @@ using Core
 {
     let source =
         #raw """
-            struct G { w: s32 = 32; b: u8 = 1; q: s64 = 1 }
+            struct G { w: s32 = 32, b: u8 = 1, q: s64 = 1 }
             #main
             {
             var g: G
@@ -1781,10 +1801,16 @@ using Core
             struct S { n: s32 }
             impl S
             {
-                mtd opAssign!{op: Swag.Operator}(v: [..] const string) where op == .AddAssign { discard v; .n = 1; }
-                mtd opAssign!{op: Swag.Operator}(v: [..] const u8) where op == .AddAssign { discard v; .n = 3; }
+                mtd opAssign!{op: Swag.Operator}(v: [..] const string) when op == .AddAssign { discard v
+                    .n = 1 }
+                mtd opAssign!{op: Swag.Operator}(v: [..] const u8) when op == .AddAssign { discard v
+                    .n = 3 }
             }
-            #main { var s: S; s += [1, 2]; Swag.print(s.n); s += ["a"]; Swag.print(s.n) }
+            #main { var s: S
+                s += [1, 2]
+                Swag.print(s.n)
+                s += ["a"]
+                Swag.print(s.n) }
             """
     expectOutput(source, "31")
 }
@@ -1807,8 +1833,8 @@ using Core
              Swag.print(a == r) }
             """
     expectOutput(source, "truetruefalsefalsetruetruetruefalse")
-    expectMessages("#main { var a: [3] u8 = [97, 98, 99]; let s = \"abc\"; Swag.print(a == s) }",
-                   "1:67 sema_err_compare_operand_type: cannot compare '[3] u8' with 'string' using '=='\n1:65 sema_note_operand_has_type: operand has type '[3] u8'")
+    expectMessages("#main { var a: [3] u8 = [97, 98, 99]\n    let s = \"abc\"\n    Swag.print(a == s) }",
+                   "3:18 sema_err_compare_operand_type: cannot compare '[3] u8' with 'string' using '=='\n3:16 sema_note_operand_has_type: operand has type '[3] u8'")
 }
 
 // Braces around the only expression of a `catch` whose result is ignored change nothing.
@@ -1817,8 +1843,10 @@ using Core
     let source =
         #raw """
             struct MyErr { n: s32 }
-            func f(k: s32) fail { if k == 1 { fail MyErr{k}; }; Swag.print("f", k, " ") }
-            func g(k: s32)->s32 fail { if k == 1 { fail MyErr{k}; }; return 7 }
+            func f(k: s32) fail { if k == 1 { fail MyErr{k} }
+                Swag.print("f", k, " ") }
+            func g(k: s32)->s32 fail { if k == 1 { fail MyErr{k} }
+                return 7 }
             #main
             {
             var failure: Swag.Error
@@ -1843,16 +1871,16 @@ using Core
             struct Long { x, y, z: s32 }
             struct Def { x: s32 = 3, y: s32 = 4 }
             struct Txt { s: string, n: u8 }
-            func one(p: {x, y: s32})->s32 => p.x * 10 + p.y
+            func one(p: struct {x, y: s32})->s32 => p.x * 10 + p.y
             func pos(p: (s32, s32))->s32 => p.item0 * 10 + p.item1
-            func txt(p: {s: string, n: u8})->string => p.s
+            func txt(p: struct {s: string, n: u8})->string => p.s
             #main
             {
             let w = W{1, 2}
             Swag.print(one(w), " ")
             Swag.print(one(Def{}), " ")
             Swag.print(txt(Txt{"ab", 3}), " ")
-            var r: {x, y: s32} = w
+            var r: struct {x, y: s32} = w
             r = Def{}
             Swag.print(r.x, r.y, "\n")
             }
@@ -1862,7 +1890,7 @@ using Core
         """
             struct A { x, z: s32 }
             struct B { x, y, z: s32 }
-            func f(p: {x, y: s32})->s32 => p.x
+            func f(p: struct {x, y: s32})->s32 => p.x
             #main { Swag.print(f(A{1, 2}), f(B{1, 2, 3})) }
             """
     expectMessages(wrong,
@@ -1879,12 +1907,16 @@ using Core
     let source =
         #raw """
             struct Res { n: s32 }
-            impl Res { mtd opDrop() { if .n != 0 { Swag.print("d", .n, " ") } }; mtd opPostCopy() { Swag.print("c ") } }
+            impl Res { mtd opDrop() { if .n != 0 { Swag.print("d", .n, " ") } }
+                mtd opPostCopy() { Swag.print("c ") } }
             struct Tab { v: Res, k: s32 }
             impl Tab
             {
-            mtd opIndexPtr(k: s32)->*Res { Swag.print("ptr", k, " "); return ref .v }
-            mtd opIndexSet(k: s32, val: Res) { Swag.print("set", k, " "); .v = val; .k = k }
+            mtd opIndexPtr(k: s32)->*Res { Swag.print("ptr", k, " ")
+                return ref .v }
+            mtd opIndexSet(k: s32, val: Res) { Swag.print("set", k, " ")
+                .v = val
+                .k = k }
             }
             struct Box { t: Tab }
             #main
@@ -1903,17 +1935,24 @@ using Core
     let taken =
         """
             struct Res { n: s32 }
-            impl Res { mtd opDrop() { if .n != 0 { Swag.print("d", .n, " ") } }; mtd opPostCopy() { Swag.print("c ") } }
+            impl Res { mtd opDrop() { if .n != 0 { Swag.print("d", .n, " ") } }
+                mtd opPostCopy() { Swag.print("c ") } }
             struct Tab { v: Res, k: s32 }
             impl Tab
             {
-                mtd opIndexSet(k: s32, val: Res) { Swag.print("set", k, " "); .v = val; .k = k }
+                mtd opIndexSet(k: s32, val: Res) { Swag.print("set", k, " ")
+                    .v = val
+                    .k = k }
             }
             struct Rab { v: Res, k: s32 }
             impl Rab
             {
-                mtd opIndexSet(k: s32, val: Res) { Swag.print("copy", k, " "); .v = val; .k = k }
-                mtd opIndexSet(k: s32, val: #move Res) { Swag.print("move", k, " "); .v = #move val; .k = k }
+                mtd opIndexSet(k: s32, val: Res) { Swag.print("copy", k, " ")
+                    .v = val
+                    .k = k }
+                mtd opIndexSet(k: s32, val: #move Res) { Swag.print("move", k, " ")
+                    .v = #move val
+                    .k = k }
             }
             #main
             {
@@ -1935,7 +1974,8 @@ using Core
     let source =
         #raw """
             struct Str { n: s32 }
-            impl Str { mtd opDrop() {}; mtd opPostCopy() {} }
+            impl Str { mtd opDrop() {}
+                mtd opPostCopy() {} }
             struct Pod { n: s32 }
             #[Swag.NoInline] func show(v: ...) { for x in v { Swag.print(x is *const Str or x is *Str or x is *Pod ? "P" : "v", " ") } }
             #[Swag.NoInline] func param(p: *const Str, m: *Str) { show(p, m) }
@@ -1951,11 +1991,17 @@ using Core
             show(p, q, n)
             param(p, p)
             Swag.print("|")
-            for i in list { show(i); break }
-            for ref i in list { show(i); break }
-            for ref i in pods { show(i); break }
-            for ref i in pods { show(i, deref i, ref i); break }
-            for i in list { let j = i; show(j); break }
+            for i in list { show(i)
+                break }
+            for ref i in list { show(i)
+                break }
+            for ref i in pods { show(i)
+                break }
+            for ref i in pods { show(i, deref i, ref i)
+                break }
+            for i in list { let j = i
+                show(j)
+                break }
             let o = Own{list[0]}
             value(list[0], ref o)
             with o { show(.s) }
@@ -1967,7 +2013,8 @@ using Core
         #raw """
             struct Str { n: s32 }
             impl Str { mtd const own() { show(me) } }
-            #[Swag.NoInline] func show(v: ...) { for x in v { Swag.print(x is *const void ? "V" : x is *const s32 ? "S" : x is [*] const Str ? "B" : x is *const Str ? "P" : x is Str ? "v" : x is s32 ? "s" : "?") }; Swag.print(" ") }
+            #[Swag.NoInline] func show(v: ...) { for x in v { Swag.print(x is *const void ? "V" : x is *const s32 ? "S" : x is [*] const Str ? "B" : x is *const Str ? "P" : x is Str ? "v" : x is s32 ? "s" : "?") }
+                Swag.print(" ") }
             #[Swag.NoInline] func pick(s: *const Str)->maybe *const Str => s
             #main
             {
@@ -1992,7 +2039,7 @@ using Core
     let source =
         """
             struct Point { x: s32 }
-            impl Point { func opUnary!{op: Swag.Operator}(me)->Point => {-me.x} }
+            impl Point { mtd opUnary!{op: Swag.Operator}()->Point => {-me.x} }
             #main { let a = Point{4}
              Swag.print(a.x) }
             """
@@ -2003,21 +2050,21 @@ using Core
 // own, and goes both ways.
 #test
 {
-    let types = "struct A { x, y: f32 }\nstruct B { x, y: f32 }\nstruct C { x, y: f32 }\nimpl C { mtd opSet(v: f32) { .x = v; .y = v; } }\nfunc f(b: B)->f32 => b.y\n"
+    let types = "struct A { x, y: f32 }\nstruct B { x, y: f32 }\nstruct C { x, y: f32 }\nimpl C { mtd opSet(v: f32) { .x = v\n    .y = v } }\nfunc f(b: B)->f32 => b.y\n"
     expectOutput(String.join(types,
                              """
                     #main
                     {
                         let a = A{1, 2}
                         let c = cast(C, a)
-                        let r: {x, y: f32} = a
+                        let r: struct {x, y: f32} = a
                         let b: B = r
                         Swag.print(f(cast(B, a)), " ", c.y, " ", b.x, " ", f({3, 4}), "\\n")
                     }
                     """).toString(),
                  "2.0 2.0 1.0 4.0\n")
     let start = String.join(types, "#main\n{\nlet a = A{1, 2}\nvar b: B\nvar c: C\ndiscard (b, c)\n")
-    let wrong = ["b = a", "c = a", "let d: B = a; discard d", "discard f(a)", "let e: [2] B = [a, b]; discard e"]
+    let wrong = ["b = a", "c = a", "let d: B = a\ndiscard d", "discard f(a)", "let e: [2] B = [a, b]\ndiscard e"]
     let texts = ["cannot cast from 'A' to 'B'",
                  "cannot cast from 'A' to 'C'",
                  "'d' needs 'B', but its initial value has type 'A'",
@@ -2026,8 +2073,8 @@ using Core
     let columns = [5, 5, 12, 11, 17]
     for line, i in wrong
     {
-        let note = i == 3 ? "\n5:8 sema_note_parameter_declared_here: parameter 'b' of 'f' is declared here" : ""
+        let note = i == 3 ? "\n6:8 sema_note_parameter_declared_here: parameter 'b' of 'f' is declared here" : ""
         expectMessages(String.join(start, line, "\n}\n").toString(),
-                       Format.toString("12:% sema_err_cannot_cast: %\n12:% sema_note_cast_explicit: consider an explicit cast if this conversion is intentional%\n", columns[i], texts[i], columns[i], note).toString())
+                       Format.toString("13:% sema_err_cannot_cast: %\n13:% sema_note_cast_explicit: consider an explicit cast if this conversion is intentional%\n", columns[i], texts[i], columns[i], note).toString())
     }
 }

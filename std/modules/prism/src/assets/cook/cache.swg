@@ -123,7 +123,7 @@ impl Lookup
     }
 }
 
-// The lookup of a streamed mesh also identifies each range it will read on a miss.
+// A streamed lookup that also carries the digests of the verified inputs.
 internal struct StreamedLookup
 {
     lookup:  Lookup
@@ -136,7 +136,7 @@ internal impl StreamedLookup
     {
         var reader = ByteReader{bytes: data}
         var result: #returntype
-        for try reader.value!{u32}()
+        for _ in try reader.value!{u32}()
         {
             result.digests.add(try reader.value!{Hash.Md5.Digest}())
         }
@@ -245,8 +245,8 @@ internal struct LocalPromotion
     source: String
 }
 
-#[Swag.NoDoc]
-#[Swag.NoCopy]
+#[Swag.NoDoc,
+  Swag.NoCopy]
 struct CacheTier
 {
     path:       String
@@ -486,8 +486,8 @@ enum TierJobKind
 }
 
 // One operation on a shared tier, owned by its waiter until it gives up, then by the tier.
-#[Swag.NoDoc]
-#[Swag.NoCopy]
+#[Swag.NoDoc,
+  Swag.NoCopy]
 struct TierJob
 {
     kind:      TierJobKind
@@ -497,7 +497,7 @@ struct TierJob
     whole:     bool           // Whether a find reads and checks the whole file, to copy it.
     bytes:     Array!{u8}     // The file a find read whole.
     upload:    Shared!{SharedPackPayload}
-    progress:  u64           // Continued progress of an admitted download, under mutex.
+    progress:  u64           // Last confirmed progress of a shared lookup, under mutex.
     charge:    u64            // Bytes reserved for a streaming write in the shared tier.
     cache:     maybe *Cache   // Owns the budget for a compressed download.
     downloadMemory: Shared!{MemoryCharge}
@@ -727,7 +727,7 @@ impl Cache
 
     // Finds the result of `cooker` under `key` in the tiers, in order.
     //
-    // A shared tier is waited for at most [[Prism.Cook.CacheOptions.sharedTimeout]].
+    // A shared lookup times out after [[Prism.Cook.CacheOptions.sharedTimeout]] without progress.
     mtd lookup(cooker: Cooker, key: Key)->Lookup
         => .lookup(cooker, key, null)
 
@@ -784,7 +784,9 @@ impl Cache
     {
         for tier in .tiers where tier.access != .Read
         {
-            return .writes.enqueue(me, fileName(cooker, key), writer, context)
+            var publication = .writes.enqueue(me, fileName(cooker, key), writer, context)
+            publication.key = key
+            return publication
         }
 
         return {}
@@ -933,7 +935,7 @@ impl Cache
     // Returns the manifest of the result of `cooker` whose source key is `sourceKey`.
     //
     // `found` is false when no tier holds a valid one.
-    mtd readManifest(cooker: Cooker, sourceKey: Key)->{found: bool, manifest: Manifest}
+    mtd readManifest(cooker: Cooker, sourceKey: Key)->struct {found: bool, manifest: Manifest}
     {
         var result: #returntype
         let name  = resultName(cooker.name, sourceKey, ManifestExtension)
@@ -1117,12 +1119,13 @@ impl Cache
         where ends loader
             => .requestLookup(loader, source, recipe, priority, "", .Unspecified, coalesceTouch: false)
 
-    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStamps = null, packedResource: string = "", fileRanges = false, allowEncodedShared = false)->Streaming.Request
+    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStampRequests = null, packedResource: string = "", fileRanges = false, allowEncodedShared = false)->Streaming.Request
         where ends loader
     {
         Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
         let cache  = me
-        var own: SourceStamps
+        var direct: SourceStamps
+        var own: SourceStampRequests
         let shared = stamps orelse ref own
 
         // The parameters of the lookup: the cooker, the parameters, then each input's digest or
@@ -1136,12 +1139,22 @@ impl Cache
         appendValue(ref parameters, cast(u32, recipe.inputs.count))
 
         var hashes: Array!{Streaming.Request}
-        let hashedAt = cast(u64, Time.Timestamp.utcNow().ticks)
-        let packed   = packedResource.count != 0
+        let hashedAt  = fileRanges ? 0 : cast(u64, Time.Timestamp.utcNow().ticks)
+        let packed    = packedResource.count != 0
+        let stampFile = not fileRanges and source is Streaming.FileSource
         for input in recipe.inputs
         {
+            if fileRanges
+            {
+                let observed = shared.requestOf(loader, input.path, priority, asset, assetType)
+                appendValue(ref parameters, cast(u8, 0))
+                appendValue(ref parameters, cast(u32, hashes.count))
+                hashes.add(.requestFileDigest(loader, input, observed, priority, asset, assetType))
+                continue
+            }
+
             // A pack range addresses decoded resource bytes, so it has no ordinary file stamp.
-            let stamp = packed ? SourceStamp{} : shared.stampOf(input.path)
+            let stamp = packed ? SourceStamp{} : direct.stampOf(input.path)
             if not packed and not .options.verifySources
             {
                 let known = .sources.find(deref input, stamp)
@@ -1166,6 +1179,9 @@ impl Cache
 
             if packed
             {
+                // The resource name and range can repeat in separate mounts. Their source
+                // interfaces distinguish the in-flight work, not the persisted recipe key.
+                appendValue(ref identity, source)
                 let resource = packedResource
                 let offset = input.offset
                 let hash = func|cache, source, resource, offset, size|(context: *Streaming.DecodeContext) fail
@@ -1211,7 +1227,7 @@ impl Cache
             appendValue(ref job, input.offset)
             appendValue(ref job, input.size)
             job.add(input.path.toSlice())
-            let hash = func|cache, fileRanges|(context: *Streaming.DecodeContext) fail
+            let hash = func|cache, stampFile|(context: *Streaming.DecodeContext) fail
             {
                 var reader = ByteReader{bytes: context.parameters}
                 let stamp  = try reader.value!{SourceStamp}()
@@ -1220,21 +1236,18 @@ impl Cache
                 input.offset = try reader.value!{u64}()
                 input.size   = try reader.value!{u64}()
                 input.path   = String.from(cast(string, context.parameters[reader.offset to]))
-                let digest = fileRanges ? try cache.sources.digestFile(input, stamp, when) :
-                                           cache.sources.digestRead(input, stamp, context.input, when)
-                context.output.add(digest)
+                let observed = stampFile ? context.fileStamp() : stamp
+                if stampFile and observed.modified and input.size == Swag.U64.Max and
+                   (input.offset > observed.size or context.input.count != observed.size - input.offset)
+                {
+                    fail Errors.InvalidFormatError{"the source size changed before its range was read"}
+                }
+
+                context.output.add(cache.sources.digestRead(input, observed, context.input, when))
             }
 
             appendValue(ref parameters, cast(u8, 0))
             appendValue(ref parameters, cast(u32, hashes.count))
-            if fileRanges
-            {
-                hashes.add(loader.request({priority: priority, key: Hash.xxHash64(identity.toSlice()),
-                                           decode: hash, parameters: job.toSlice(), profileAsset: asset,
-                                           profileStage: "Hash asset source", profileType: assetType}))
-                continue
-            }
-
             hashes.add(loader.request({source: source,
                                        resource: input.path.toString(),
                                        offset: input.offset,
@@ -1242,6 +1255,7 @@ impl Cache
                                        priority: priority,
                                        key: Hash.xxHash64(identity.toSlice()),
                                        decode: hash,
+                                       stampFile: stampFile,
                                        parameters: job.toSlice(),
                                        profileAsset: asset,
                                        profileStage: "Hash asset source",
@@ -1261,6 +1275,40 @@ impl Cache
         }
 
         return result
+    }
+
+    // Ranges share work only within the observed generation. A fresh activation has a
+    // new observation ticket even if a lookup for this path is already in flight.
+    private mtd requestFileDigest(loader: *Streaming.Loader, range: *const Input, observed: Streaming.Request, priority: f32, asset: string, assetType: ProfileAssetType)->Streaming.Request
+    {
+        let identity: [3] u64 = [observed.id(), range.offset, range.size]
+        let bytes = Swag.makeSlice(cast([*] const u8, identity.buffer), #sizeof(identity))
+        let key   = Hash.xxHash64(bytes)
+        let cache = me
+        let hash = func|cache|(context: *Streaming.DecodeContext) fail
+        {
+            var reader = ByteReader{bytes: context.parameters}
+            var input: Input
+            input.offset = try reader.value!{u64}()
+            input.size   = try reader.value!{u64}()
+            var metadata = ByteReader{bytes: context.dependency(0)}
+            let captured = try metadata.value!{SourceObservation}()
+            input.path   = String.from(cast(string, metadata.bytes[metadata.offset to]))
+            if not cache.options.verifySources
+            {
+                let known = cache.sources.find(input, captured.stamp)
+                if known.found
+                {
+                    context.output.add(known.digest)
+                    return
+                }
+            }
+
+            context.output.add(try cache.sources.digestFile(input, captured.at, captured.stamp))
+        }
+
+        return loader.request({priority: priority, key: key, after: [observed], decode: hash, parameters: bytes[#sizeof(u64) to],
+                               profileAsset: asset, profileStage: "Hash asset source", profileType: assetType})
     }
 }
 
@@ -1305,7 +1353,7 @@ internal impl Cache
         recipe.parameters.add(try reader.take(try reader.value!{u64}()))
 
         var digests: Array!{Hash.Md5.Digest}
-        for try reader.value!{u32}()
+        for _ in try reader.value!{u32}()
         {
             if try reader.value!{u8}()
             {
@@ -1325,7 +1373,7 @@ internal impl Cache
         }
 
         // The recipe carries no inputs: only their digests enter the key.
-        for digests.count
+        for _ in digests.count
         {
             recipe.inputs.add(Input{})
         }
@@ -1351,7 +1399,7 @@ internal impl Cache
     // Finds the file `name` in the readable tiers, in order; a pack is checked against `producer`
     // and `key` (zero for another kind of file). Copies a file found in a shared tier to the first
     // writable local one when the options ask for it.
-    mtd find(name: string, producer, key: u64, profile: maybe *StreamingPhases = null, coalesceTouch = false, copyShared = true, allowEncodedShared = false)->{tier: u32, path: String, data: Array!{u8}}
+    mtd find(name: string, producer, key: u64, profile: maybe *StreamingPhases = null, coalesceTouch = false, copyShared = true, allowEncodedShared = false)->struct {tier: u32, path: String, data: Array!{u8}}
         where ends profile.entries
     {
         var result: #returntype
@@ -1952,8 +2000,8 @@ internal impl Cache
         return otherBytes <= room
     }
 
-    // Asks a shared tier for the file `path` and waits at most the shared timeout; returns the
-    // finished job, which the caller deletes, or null when the tier is skipped or did not answer.
+    // Asks a shared tier for the file `path`. Gives up after the shared timeout without progress.
+    // The caller owns a returned job. A skipped or stalled tier returns null.
     mtd askShared(tier: *CacheTier, path: string, producer, key: u64, whole: bool)->maybe *TierJob
     {
         if tier.isOffline()
@@ -2251,7 +2299,7 @@ impl CacheTier
 impl TierJob
 {
     // Performs synchronous filesystem work in the process that owns the job.
-    mtd run(requireRemote: bool, directory: string = "", journal: string = "")
+    mtd run(requireRemote: bool, directory: string = "", journal: string = "", progress: maybe *AtomicValue!{u64} = null)
     {
         if .kind == .Write
         {
@@ -2306,7 +2354,10 @@ impl TierJob
 
         if not .whole
         {
-            let match = catch matchesSharedPack(.path, .producer, .key) { return; }
+            let match = catch matchesSharedPack(.path, .producer, .key, progress)
+            {
+                return
+            }
             .found = match.found
             .compressed = match.compressed
             return
@@ -2353,7 +2404,7 @@ impl TierJob
         {
             // A read can fall back to the share without evicting the current
             // scene's local data. Check staging headroom before holding a pack.
-            let volume = catch Directory.volumeSpace(local.path) { return false; }
+            let volume = catch Directory.volumeSpace(local.path) { return false }
             let reserve = cache.options.localFreeSpaceReserve
             if size > volume.available - Math.min(volume.available, reserve)
             {

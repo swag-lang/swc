@@ -59,14 +59,15 @@ impl Exposure
 // The frame is blurred by a chain of halvings and widening upsamples (Jimenez 2014, the bloom of
 // Call of Duty: Advanced Warfare), every level of which keeps the average of its source, and the
 // result replaces `intensity` of the frame: energy moves from bright pixels to their surroundings
-// and none is added. Zero in `Reference`, as in the reference glTF renderers; every other level
+// and none is added. The spread set at 1080 lines is preserved as the view approaches 2160 lines.
+// Zero in `Reference`, as in the reference glTF renderers; every other level
 // sets a subtle 0.025.
 struct BloomSettings
 {
     public
     {
         intensity: f32         // Share of the frame replaced by its blur, from 0 (off) to 1; about 0.04 looks like a clean lens.
-        levels:    u32 = 6     // Levels of the blur chain from half resolution down; each one doubles the glow's reach.
+        levels:    u32 = 6     // Levels from half resolution down at 1080 lines. Each additional level doubles the glow's reach.
     }
 }
 
@@ -127,8 +128,9 @@ struct MotionBlurSettings
 // the profile lets through, up to `maxDistance` toward the light; the light it scatters does not
 // reach them, so a uniform medium, which no height bounds, darkens them.
 //
-// Past `maxDistance`, the medium goes on as its height profile to each surface, or to `horizon`
-// for the sky, lit by the directional lights without their shadows, the headlight and the sky.
+// Past `maxDistance`, the medium goes on as its height profile up to each surface or to the
+// `horizon`, whichever is nearer. The directional lights, headlight and sky light it there without
+// shadows. A horizon inside the volume leaves the fog of the volume intact.
 //
 // [[Prism.FogVolume]] regions of a world add their density to the height profile, the nearest
 // [[Prism.MaxFogVolumes]] that reach `maxDistance`.
@@ -144,10 +146,11 @@ struct VolumetricFogSettings
         anisotropy:           f32     = 0.65              // Henyey-Greenstein bias toward light, from -0.95 to 0.95.
         ambient:              f32     = 1                 // Scale of the surrounding light the medium scatters, from the probes or the sky.
         maxDistance:          f32     = 120               // Depth of the far end of the volume, in world units.
-        horizon:              f32     = 4000              // Distance to which the medium goes on past `maxDistance`, unshadowed and without noise; zero ends it there.
+        horizon:              f32     = 4000              // Ray distance where the fog beyond the volume ends, in world units. Zero ends the fog at the volume.
         dimsSunlight:         bool                        // Whether directional light reaching surfaces is dimmed by the height profile it crosses, as the medium's own light is.
-        tileSize:             u32     = 16                // Scene pixels per cell column along each axis, from 4 to 32.
+        tileSize:             u32     = 16                // Requested scene pixels per cell column, from 4 to 32. The grid budget can coarsen it.
         slices:               u32     = 64                // Cells along the depth of each column, from 16 to 128.
+        gridMemoryBudget:     u64     = 256 * 1024 * 1024  // Logical bytes for one view's fog textures, including optional extinction. Keeps at least one column.
         temporalBlend:        f32     = 0.08              // Minimum current-frame share after reprojection, from 0 to 1.
         noiseStrength:        f32     = 0.35              // Density variation from world-space detail noise, from 0 to 1; zero skips the noise.
         wind:                 Vector3 = {0.6, 0, 0.3}     // World units per second the noise drifts by.
@@ -193,7 +196,8 @@ struct FogInscattering
 // clamped and compensated, then approached at `adaptationSpeed`. The manual
 // [[Prism.RenderSettings.exposure]] still scales radiance before it is stored, so it should stay
 // within a few stops of the result. Every level but `Reference` meters it: the frames of a still
-// scene then depend on the frames before them.
+// scene then depend on the frames before them. Color gain, power, saturation, shadow grading and
+// the film curve also apply to manually exposed frames.
 struct AutoExposure
 {
     public
@@ -206,7 +210,7 @@ struct AutoExposure
         lowPercentile:   f32     = 0.1           // Share of the darkest pixels left out of the average.
         highPercentile:  f32     = 0.9           // Share of pixels, from the darkest, beyond which the brightest are left out.
         saturation:      f32     = 1             // Linear color saturation before tone mapping. Zero gives gray.
-        colorGain:       Vector3 = {1, 1, 1}     // Linear RGB gains after metering and before tone mapping.
+        colorGain:       Vector3 = {1, 1, 1}     // Linear RGB gains after exposure and before tone mapping.
         colorPower:      Vector3 = {1, 1, 1}     // Positive RGB exponents applied before the gains.
         shadowPower:     Vector3 = {1, 1, 1}     // RGB exponents at black, blended into the main correction.
         shadowGain:      Vector3 = {1, 1, 1}     // RGB gains of the shadow correction.
@@ -363,7 +367,7 @@ struct RenderSettings
         #[Gui.Properties.Category("Camera")]
         exposure:   Exposure           // Camera exposure applied to scene radiance.
         toneMapper: ToneMapper = .PbrNeutral     // Curve from exposed radiance to display range.
-        samples:    u32        = 4     // Samples per pixel of the scene color, for anti-aliasing.
+        samples:    u32        = 4     // Requested samples per pixel for anti-aliasing, limited by the scene attachments.
         depthOfField: DepthOfFieldSettings     // Optional optical defocus using the camera's opaque depth.
         motionBlur:   MotionBlurSettings       // Optional shutter blur of camera and surface motion.
         vignetteStops: f32                      // Optical falloff at the sensor corners in stops, from 0 to 4. Zero disables it.
@@ -375,6 +379,7 @@ struct RenderSettings
         environmentRotation:  Angle       // Counter-clockwise turn of the environment about +Y, seen from above.
         headlight:            f32         // Irradiance of the headlight on a surface facing it; zero for none.
         neutralLighting:      bool        // Inspects base colors with a bright, shadow-free camera light, independent of the scene and exposure.
+        hideSurfaces:         bool        // Leaves the meshes and the water of the scene out of the picture, whose background, points, lines, particles and overlays still draw. A picking frame then finds no surface.
         #[Gui.Properties.Category("Lighting")]
         shadows:            ShadowSettings                 // Shadows of the scene's punctual lights.
         globalIllumination: GlobalIlluminationSettings     // Diffuse indirect light from ray-traced probe volumes.
@@ -395,7 +400,7 @@ struct RenderSettings
         aliasTransients:   bool = true     // Whether the transient targets, textures and buffers of a frame whose lifetimes do not overlap share memory, leaving a transient undefined after its last pass; see [[Prism.TransientMemoryStats]].
         gpuLightClusters:  bool            // Whether a compute pass lists the lights of each cluster on a device with compute, instead of the CPU; the lists are the same, but for a light that touches a cluster to within a rounding.
         gpuCulling:        bool            // Whether a compute pass culls the camera's opaque instances drawn at full detail against the view, on a device with compute and indirect draws, and the opaque passes draw them with one indirect draw per primitive, the shadow casters too with `gpuShadowCulling`; deformed, transparent and detail-level draws and picking stay on the CPU. While images stream, the pass also measures the instances it keeps for their streaming, read back a few frames later.
-        gpuOcclusion:      bool = true     // Whether `gpuCulling` also culls in two phases against the depth the frame draws first: the instances visible the frame before are drawn, their depth reduced to a pyramid, then every other instance in the frustum is tested against it and drawn when it may show. The image is that of the frustum test alone. Only where the pyramid can read the depth the shading is drawn against: in the forward path, a scene whose sample count `DeviceFeatures.sampledDepthSamples` holds, in the screen-space path, a single-sampled scene.
+        gpuOcclusion:      bool = true     // Enables two-phase culling against the initial scene depth. A large, stable classic view that measures no hidden geometry uses the frustum pass until it changes or probes again. Both paths preserve current visible coverage. The pyramid needs readable, single-sampled screen-space depth or a supported scene depth sample count in the forward path.
         gpuShadowCulling:  bool = true     // Whether `gpuCulling` also culls the casters of the shadow views: one compute pass tests the instances against every shadow view that is drawn again, and each view draws the primitives the camera culls on the GPU with one indirect draw per primitive. The shadow maps are those of the CPU culling: the casters are those the view's frustum keeps; the thin casters that filter light stay on the CPU.
         visibilityBuffer:  bool            // Whether a single-sampled scene shades its opaque and masked draws that are not skinned or morphed from a buffer of their draw and triangle at each pixel, once per pixel, instead of drawing them again in the forward pass. Needs `DeviceFeatures.primitiveIds`; a frame without it, or with several samples, draws through the forward pass. With `gpuCulling`, the instances culled on the GPU are drawn into the buffer, in both phases of `gpuOcclusion`, and resolved like the others, and so are the clusters of streamed meshes the GPU cuts.
         softwareRaster:    bool            // Whether a frame through the `visibilityBuffer` rasterizes the groups of small triangles of its opaque and alpha-masked, undeformed draws in a compute pass into a 64-bit buffer of depth and triangle per pixel, testing a masked material's alpha at each pixel center, and draws the groups of larger triangles and the triangles that cross the view's edge through the hardware. A masked draw with vertex colors or a second set of coordinates stays on the hardware. Needs `DeviceFeatures.fragmentInt64Atomics`, `compute` and `indirect`; a frame without them draws every triangle through the hardware, and the images are those of the visibility buffer. With `gpuCulling`, the first lists of the instances and clusters the GPU culls or cuts are rasterized the same way, through an indirect dispatch.

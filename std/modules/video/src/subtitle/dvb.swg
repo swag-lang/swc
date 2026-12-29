@@ -217,7 +217,7 @@ private impl PixelReader
     mtd bits(count: u32)->u32
     {
         var result = 0_u32
-        for count
+        for _ in count
         {
             let byte = .offset / 8 < .bytes.count ? .bytes[.offset / 8] : 0_u8
             result  = (result << 1) | ((byte >> (7 - (.offset & 7))) & 1)
@@ -231,7 +231,7 @@ private impl PixelReader
     mtd align() { .offset = (.offset + 7) & ~7_u64 }
 
     // Reads the next run of a 2-bit string. A run of zero pixels ends the string.
-    mtd run2()->{ count, value: u32 }
+    mtd run2()->struct { count, value: u32 }
     {
         let value = .bits(2)
         if value
@@ -268,7 +268,7 @@ private impl PixelReader
         }
     }
 
-    mtd run4()->{ count, value: u32 }
+    mtd run4()->struct { count, value: u32 }
     {
         let value = .bits(4)
         if value
@@ -306,7 +306,7 @@ private impl PixelReader
         }
     }
 
-    mtd run8()->{ count, value: u32 }
+    mtd run8()->struct { count, value: u32 }
     {
         let value = .bits(8)
         if value

@@ -43,8 +43,8 @@ private const DesktopLoopTimerId = 1_u64
 private const DesktopLoopTimerPeriod = 10_u32
 
 // Windows storage embedded by `Surface`.
-#[Swag.Opaque]
-#[Swag.NoCopy]
+#[Swag.Opaque,
+  Swag.NoCopy]
 internal struct NativeSurface
 {
     public

@@ -2,6 +2,69 @@
 
 using Core, Core.Math, Vulkan
 
+private struct VulkanStateChange
+{
+    state:    *ResourceState
+    previous: ResourceState
+}
+
+// Records the state to restore if the device refuses the submission. The resource slots and
+// their subresources stay in place from recording through submission on the device owner.
+struct VulkanSubmissionState
+{
+    private states: Array!{VulkanStateChange}
+    private builds: Array!{*bool}
+    mismatches:     u32
+}
+
+impl VulkanSubmissionState
+{
+    mtd transition(state: *ResourceState, before, after: ResourceState, transfer: bool)
+    {
+        let previous = deref state
+        if previous != before and not transfer
+        {
+            .mismatches += 1
+        }
+
+        if previous != after
+        {
+            .states.add({state, previous})
+            deref state = after
+        }
+    }
+
+    mtd markBuilt(built: *bool)
+    {
+        if not deref built
+        {
+            .builds.add(built)
+            deref built = true
+        }
+    }
+
+    mtd rollback()
+    {
+        // A submission may transition one resource through several states.
+        for change in .states.reversed()
+        {
+            deref change.state = change.previous
+        }
+
+        for built in .builds
+        {
+            deref built = false
+        }
+    }
+
+    mtd clear()
+    {
+        .states.clear()
+        .builds.clear()
+        .mismatches = 0
+    }
+}
+
 // Shader stages of every stage mask that names shaders.
 const VulkanShaderStages = VkPipelineStageFlagBits2.VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
                            .VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
@@ -54,6 +117,7 @@ func stateInfo(state: ResourceState, stages: ShaderStages, meshShaders: bool)->V
     {
     case .Undefined: result = {.VK_PIPELINE_STAGE_2_NONE, .VK_ACCESS_2_NONE, .VK_IMAGE_LAYOUT_UNDEFINED}
     case .Present:   result = {.VK_PIPELINE_STAGE_2_NONE, .VK_ACCESS_2_NONE, .VK_IMAGE_LAYOUT_PRESENT_SRC_KHR}
+    case .HostRead:  result = {.VK_PIPELINE_STAGE_2_HOST_BIT, .VK_ACCESS_2_HOST_READ_BIT, .VK_IMAGE_LAYOUT_GENERAL}
 
     case .VertexInput: result = {.VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT | .VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
                                  .VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | .VK_ACCESS_2_INDEX_READ_BIT,
@@ -214,7 +278,8 @@ impl VulkanDevice
                     fail Errors.BadParameterError{"an update names an acceleration structure that was not created with allowUpdate, or never built"}
                 }
 
-                structure.built = true
+                try .ensureBuildScratch(structure)
+                .submissionState.markBuilt(ref structure.built)
 
             default:
                 break
@@ -233,12 +298,7 @@ impl VulkanDevice
         {
         case .Buffer:
             let buffer = try .buffer(barrier.buffer)
-            if buffer.state != barrier.before and not transfer
-            {
-                .counters.stateMismatches += 1
-            }
-
-            buffer.state = barrier.after
+            .submissionState.transition(ref buffer.state, barrier.before, barrier.after, transfer)
 
         case .Texture:
             let texture = try .texture(barrier.texture)
@@ -257,12 +317,7 @@ impl VulkanDevice
                 for faceIndex in face until face + faces
                 {
                     let slot = levelIndex * image.faces + faceIndex
-                    if image.states[slot] != barrier.before and not transfer
-                    {
-                        .counters.stateMismatches += 1
-                    }
-
-                    image.states[slot] = barrier.after
+                    .submissionState.transition(ref image.states[slot], barrier.before, barrier.after, transfer)
                 }
             }
 
@@ -272,29 +327,18 @@ impl VulkanDevice
             for index in count
             {
                 let image = barrier.aspect == .Color ? ref target.colors[index] : ref target.depth
-                if image.states[0] != barrier.before and not transfer
-                {
-                    .counters.stateMismatches += 1
-                }
-
-                image.states[0] = barrier.after
+                .submissionState.transition(ref image.states[0], barrier.before, barrier.after, transfer)
             }
 
         case .AccelerationStructure:
             let structure = try .structure(barrier.structure)
-            if structure.state != barrier.before and not transfer
-            {
-                .counters.stateMismatches += 1
-            }
-
-            structure.state = barrier.after
+            .submissionState.transition(ref structure.state, barrier.before, barrier.after, transfer)
         }
     }
 
-    // Adds what an encoder recorded to the counters of the device.
-    mtd addCounts(counts: VulkanDeviceStats)
+    // Adds what an encoder or a group of encoders recorded.
+    func addCounts(counters: *VulkanDeviceStats, counts: VulkanDeviceStats)
     {
-        let counters = ref .counters
         counters.draws              += counts.draws
         counters.drawnInstances     += counts.drawnInstances
         counters.pipelineBinds      += counts.pipelineBinds
@@ -681,9 +725,14 @@ impl VulkanEncoder
             vkd.vkCmdDrawIndexed(.commands, command.count, instances, command.first, command.baseVertex, 0)
 
         case .DrawIndirect, .DrawIndexedIndirect:
+            if not command.count
+            {
+                return
+            }
+
+            let buffer = try .indirectDrawArguments(ref command)
             try .prepareDraw()
             .counts.draws += 1
-            let buffer = try device.buffer(command.buffer)
             if command.kind == .DrawIndirect
             {
                 vkd.vkCmdDrawIndirect(.commands, buffer.buffer, command.offset, command.count, command.stride)
@@ -717,10 +766,15 @@ impl VulkanEncoder
             }
 
         case .DrawIndexedIndirectCount:
+            if not command.count
+            {
+                return
+            }
+
+            let buffer = try .indirectDrawArguments(ref command)
+            let counts = try .indirectBuffer(command.destination, command.countOffset, #sizeof(u32))
             try .prepareDraw()
             .counts.draws += 1
-            let buffer = try device.buffer(command.buffer)
-            let counts = try device.buffer(command.destination)
             vkd.vkCmdDrawIndexedIndirectCount(.commands, buffer.buffer, command.offset, counts.buffer, command.countOffset, command.count, command.stride)
 
         case .Dispatch, .DispatchIndirect:
@@ -734,6 +788,7 @@ impl VulkanEncoder
             .pushConstants()
             if command.kind == .Dispatch
             {
+                try checkDispatchGroupCounts(command.groups, device.limits.maxComputeWorkGroupCount)
                 vkd.vkCmdDispatch(.commands, command.groups[0], command.groups[1], command.groups[2])
             }
             else
@@ -1042,7 +1097,8 @@ impl VulkanEncoder
             // A custom resolve of color image zero runs once the last part of the pass ends.
             if multisampled and (color != 0 or not target.desc.resolve.isValid())
             {
-                colors[color].resolveMode        = .VK_RESOLVE_MODE_AVERAGE_BIT
+                let integer = target.desc.colorFormat(color).isInteger()
+                colors[color].resolveMode        = integer ? .VK_RESOLVE_MODE_SAMPLE_ZERO_BIT : .VK_RESOLVE_MODE_AVERAGE_BIT
                 colors[color].resolveImageView   = target.colors[color].view
                 colors[color].resolveImageLayout = .VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
             }
@@ -1367,7 +1423,7 @@ impl VulkanEncoder
                 fail Errors.BadParameterError{"a texture pass with borrowed depth requires a pipeline with depth writes disabled"}
             }
 
-            let variant = try device.lockedVariant(pipeline, .passFormats, .passSamples, .passDepth)
+            let variant = try device.drawVariant(pipeline, .passFormats, .passSamples, .passDepth)
             if variant != .bound
             {
                 device.vkd.vkCmdBindPipeline(.commands, .VK_PIPELINE_BIND_POINT_GRAPHICS, variant)
@@ -1573,6 +1629,60 @@ impl VulkanEncoder
         device.emitBarriers(.commands, images.toSlice(), buffers.toSlice(), .graphics)
     }
 
+    mtd const indirectDrawArguments(command: *const Command)->*const VulkanBuffer fail
+        where result from me
+    {
+        let device = .device
+        let counted = command.kind == .DrawIndexedIndirectCount
+        if counted and not device.indirectCount
+        {
+            fail Errors.BadParameterError{"the Vulkan device has no counted indexed indirect draws"}
+        }
+
+        if command.count > 1 and not device.multiDrawIndirect
+        {
+            fail Errors.BadParameterError{"the Vulkan device accepts one draw record per indirect command"}
+        }
+
+        if command.count > device.limits.maxDrawIndirectCount
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("the indirect draw requests % records, exceeding the device limit of %",
+                                                                          command.count, device.limits.maxDrawIndirectCount))}
+        }
+
+        let recordBytes = command.kind == .DrawIndirect ? #sizeof(VkDrawIndirectCommand) : #sizeof(VkDrawIndexedIndirectCommand)
+        if (counted or command.count > 1) and (command.stride < recordBytes or command.stride % #sizeof(u32))
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("the indirect draw stride of % bytes needs at least % bytes and alignment to four bytes",
+                                                                          command.stride, recordBytes))}
+        }
+
+        let bytes = cast(u64, command.count - 1) * command.stride + recordBytes
+        return try .indirectBuffer(command.buffer, command.offset, bytes)
+    }
+
+    mtd const indirectBuffer(handle: BufferHandle, offset, bytes: u64)->*const VulkanBuffer fail
+        where result from me
+    {
+        let buffer = try .device.buffer(handle)
+        if not buffer.usage.has(.Indirect)
+        {
+            fail Errors.BadParameterError{"the indirect argument buffer was created without indirect usage"}
+        }
+
+        if offset % #sizeof(u32)
+        {
+            fail Errors.BadParameterError{"the indirect argument offset needs four-byte alignment"}
+        }
+
+        if offset > buffer.size or bytes > buffer.size - offset
+        {
+            fail Errors.BadParameterError{"the indirect arguments reach past their buffer"}
+        }
+
+        return buffer
+    }
+
     // Builds every level of a texture from its first one by blits; every level is in `CopyDest`
     // before and after.
     mtd generateMipmaps(handle: TextureHandle) fail
@@ -1622,8 +1732,16 @@ impl VulkanDevice
 
     // Returns the variant of `pipeline` for a pass of these formats, for a translation that may run
     // beside others.
-    mtd lockedVariant(pipeline: *VulkanPipeline, colors: VulkanPassFormats, samples: u32, depth: bool)->VkPipeline fail
+    mtd drawVariant(pipeline: *VulkanPipeline, colors: VulkanPassFormats, samples: u32, depth: bool)->VkPipeline fail
     {
+        // The prebuilt entry remains valid while the submitted lists record. Other formats
+        // can grow the variant array, so their lookup and creation still share the lock.
+        let ready = ref pipeline.prebuiltVariant
+        if ready.pipeline != cast(VkPipeline, 0) and ready.samples == samples and ready.depth == depth and ready.colors == colors
+        {
+            return ready.pipeline
+        }
+
         Sync.scopedLock(ref .encodeLock)
         return try .variant(pipeline, colors, samples, depth)
     }

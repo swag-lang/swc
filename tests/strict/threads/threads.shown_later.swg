@@ -21,7 +21,7 @@ struct Box
 func givesItBackToTheNextLoop(a, b: [..] u32)
 {
     var holder = Holder{a}
-    for 2
+    for _ in 2
     {
         parallel for |const holder, b| i in b.count
         {
@@ -36,9 +36,9 @@ func givesItBackThroughTwoLoops(a, b: [..] u32)
 {
     var holder = Holder{a}
     var other  = Holder{a}
-    for 3
+    for _ in 3
     {
-        for 2
+        for _ in 2
         {
             parallel for |const holder, b| i in b.count
             {
@@ -95,7 +95,7 @@ func storesBeforeTheJoin(a, b: [..] u32)
 {
     var holder = Holder{a}
     var group: Swag.TaskGroup
-    group.spawn(func|const holder|() { discard holder.values[0]; })
+    group.spawn(func|const holder|() { discard holder.values[0] })
     holder.values = b     // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
 }
@@ -129,7 +129,7 @@ func joinsOnOneWayOnly(a, b: [..] u32, isShort: bool)
 {
     var holder = Holder{a}
     var group: Swag.TaskGroup
-    group.spawn(func|const holder|() { discard holder.values[0]; })
+    group.spawn(func|const holder|() { discard holder.values[0] })
     if isShort
     {
         catch group.join()
@@ -154,7 +154,7 @@ func storesAfterTheLoop(a, b: [..] u32)
 // Right. The value of another turn never comes back.
 func startsAgainEachTime(a, b: [..] u32)
 {
-    for 2
+    for _ in 2
     {
         var holder = Holder{a}
         parallel for |const holder, b| i in b.count
@@ -172,7 +172,7 @@ func storesAfterTheJoin(a, b: [..] u32)
 {
     var holder = Holder{a}
     var group: Swag.TaskGroup
-    group.spawn(func|const holder, b|() { b[0] = holder.values[0]; })
+    group.spawn(func|const holder, b|() { b[0] = holder.values[0] })
     catch group.join()
     holder.values = b
     holder.values[0] = 1

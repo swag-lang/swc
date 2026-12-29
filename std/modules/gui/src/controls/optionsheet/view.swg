@@ -88,6 +88,7 @@ struct View
     slideProgress:  f32 = 1     // Progress of the page change, from zero to one.
     slideDirection: f32 = 1     // One when going deeper, minus one when coming back.
     openProgress:   f32 = 1     // Progress of the arrival of a sheet presented over a veil.
+    glide:          RowGlide
     slideHandle:    AnimationHandle
     heightHandle:   AnimationHandle
     pendingTimer:   maybe *Timer       // Delay that lets a choice show its check before the sheet moves on.
@@ -290,7 +291,7 @@ impl IWnd for View
             }
 
         case .Wheel:
-            .scrollBy(-evt.delta.y * .themeMetrics().optionSheet_RowHeight)
+            .scrollBy(-evt.delta.y * .themeMetrics().optionSheet_RowHeight, Math.trunc(evt.delta.y) == evt.delta.y)
 
         default:
             break
@@ -686,6 +687,7 @@ private impl View
     // Describes the page on screen again through its builder.
     mtd rebuild()
     {
+        .app().animator.cancel(.glide.motion)
         let level = .levels.backPtr()
         var page: Page
         page.title = level.title
@@ -1012,6 +1014,7 @@ private impl View
     // Brings every running motion to its end, so input acts on the page as it will settle.
     mtd finishMotion()
     {
+        .app().animator.cancel(.glide.motion)
         .app().animator.cancel(.slideHandle)
         .app().animator.cancel(.heightHandle)
         .slideProgress = 1
@@ -1092,11 +1095,14 @@ private impl View
 
     mtd leavingScroll()->f32 => .slideDirection > 0 and .levels.count > 1 ? .levels[.levels.count - 2].scroll : 0
 
-    mtd scrollBy(delta: f32)
+    mtd scrollBy(delta: f32, smooth = false)
     {
-        .levels.backPtr().scroll += delta
-        .clampScroll()
-        .invalidate()
+        let limit = Math.max(.contentHeight(ref .page, .levels.count) - .bodyHeight, 0)
+        .glide.step(me, .levels.back().scroll, delta, limit, smooth, func(view, value)
+        {
+            view.levels.backPtr().scroll = value
+            view.clampScroll()
+        })
     }
 
     mtd clampScroll()
@@ -1121,6 +1127,7 @@ private impl View
     // Reveals the focused row in the viewport the page is moving toward, not only its old height.
     mtd revealFocus(bodyHeight: f32)
     {
+        .app().animator.cancel(.glide.motion)
         if .focusRow < 0
         {
             .levels.backPtr().scroll = 0
@@ -1224,7 +1231,7 @@ private impl View
     }
 
     // Lays out the two step buttons and the value between them at the trailing end of a row.
-    internal mtd stepperParts(rect: Math.Rectangle)->{decrease: Math.Rectangle, value: Math.Rectangle, increase: Math.Rectangle}
+    internal mtd stepperParts(rect: Math.Rectangle)->struct {decrease: Math.Rectangle, value: Math.Rectangle, increase: Math.Rectangle}
     {
         let metrics = .themeMetrics()
         let side    = Math.round(rect.height * 0.75)

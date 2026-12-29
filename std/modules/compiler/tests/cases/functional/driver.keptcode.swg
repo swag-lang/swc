@@ -10,13 +10,13 @@ const Start = """
     const Names = ["one", "two", "three"]
     const Table: [6] s32 = [1, 2, 3, 5, 8, 13]
     var g_Left, g_Right: s32
-    struct Point { x, y: s32; }
-    struct Setting { width: s32 = 640; height: s32 = 480; ratio: f32 = 1.5; name: string = "first"; }
+    struct Point { x, y: s32, }
+    struct Setting { width: s32 = 640, height: s32 = 480, ratio: f32 = 1.5, name: string = "first", }
     func small(p: *Point)->s32 => p.x + p.y
     func large(p: *Point, k: s32)->s32
     {
     var sum: s32
-    for i in k { sum += Table[i] * small(p); }
+    for i in k { sum += Table[i] * small(p) }
     // What can stop the program keeps its place in the sources.
     return sum / p.y
     }
@@ -28,11 +28,12 @@ const Start = """
     #[Swag.NoInline]
     func find(text: string)->s32
     {
-    for name, i in Names { if name == text { return cast(s32, i); } }
+    for name, i in Names { if name == text { return cast(s32, i) } }
     return -1
     }
     func area(it: *const Setting)->s32 => it.width * it.height
-    func left(n: s32) { g_Left += n; g_Right -= n; }
+    func left(n: s32) { g_Left += n
+        g_Right -= n }
 
     """
 
@@ -88,7 +89,7 @@ func replaced(text, from, by: string)->String
     requireSame(ref work, Start, End)
     let kept = expect Directory.enumerateFiles(Path.combine(work.directory, "cache/imports"), ".code")
     Swag.require(kept.count == 1)
-    let changes: [..] const {from, by: string} = [
+    let changes: [..] const struct {from, by: string} = [
         {"const Names", "\n\nconst Names"},             // The place of every function
         {"\"two\"", "\"twenty\""},                      // The place of the data
         {"\"three\"", "\"seven\""},                     // A text that only an address in the data leads to
@@ -100,7 +101,7 @@ func replaced(text, from, by: string)->String
         {"p.x + p.y", "p.x * p.y"},     // A function that is copied
         {"n < 2 ? n", "n < 2 ? 1"},     // One that is computed
         {"? true", "? false"},          // One of a cycle
-        {"g_Left += n; g_Right -= n", "g_Right += n; g_Left -= n"},     // The same code with other variables
+        {"g_Left += n\n    g_Right -= n", "g_Right += n\n    g_Left -= n"},     // The same code with other variables
         {"call(n) + call", "call(n) - call"},
         {"func small(", "func more(n: s32)->s32 => n * fibonacci(n)\nfunc small("}]
     for change in changes
@@ -118,15 +119,16 @@ func replaced(text, from, by: string)->String
 {
     const Types = """
 
-        struct Text { items: [64] u64; count: u64; }
+        struct Text { items: [64] u64, count: u64, }
         impl Text
         {
-        mtd add(value: u64) { .items[.count] = value; .count += 1; }
-        mtd opDrop() { .count = 0; }
+        mtd add(value: u64) { .items[.count] = value
+            .count += 1 }
+        mtd opDrop() { .count = 0 }
         }
-        struct Inner { first: u64; }
-        struct Names { count: u64; }
-        struct Holder { inner: Inner; names: Names; }
+        struct Inner { first: u64, }
+        struct Names { count: u64, }
+        struct Holder { inner: Inner, names: Names, }
         impl Inner
         {
         mtd const walk(text: *Text, n: u32, names: *const Names, holder: *const Holder)
@@ -172,12 +174,12 @@ func replaced(text, from, by: string)->String
     work.add("app/module.swg", "#run {}\n")
     work.options.cacheDirectory = Path.combine(work.directory, "cache")
     work.options.compiler       = Path.combine(work.directory, "compiler")
-    for 3
+    for _ in 3
     {
         requireSame(ref work, Types, Main)
     }
 
-    requireSame(ref work, replaced(Types, "first: u64;", "first: u64; more: u64;"), Main)
+    requireSame(ref work, replaced(Types, "first: u64,", "first: u64, more: u64,"), Main)
 }
 
 // The machine code is also kept without the optimizer, and a damaged file is only a file with less in it.
@@ -250,7 +252,7 @@ func countWritten(work: *const DriverWorkspace, text: string, isMerged = false)-
     // The first function is always written.
     Swag.require(countWritten(ref work, text) <= 2)
     Swag.require(countWritten(ref work, replaced(text, "p.x + p.y", "p.x * p.y")) <= 4)
-    Swag.require(countWritten(ref work, String.join(text, "func added(n: s32)->s32 => fibonacci(n) + 1\n#init { g_Left = added(3); }\n")) <= 6)
+    Swag.require(countWritten(ref work, String.join(text, "func added(n: s32)->s32 => fibonacci(n) + 1\n#init { g_Left = added(3) }\n")) <= 6)
 }
 
 // What can overlap depends on where the variables start and end.
@@ -266,7 +268,7 @@ func countWritten(work: *const DriverWorkspace, text: string, isMerged = false)-
         return value + g_Second[1]
         }
         func other(n: u64)->u64 => n * 3
-        #main { Swag.print(change(1) + other(2), "\\n"); }
+        #main { Swag.print(change(1) + other(2), "\\n") }
 
         """
     var work: DriverWorkspace
@@ -277,7 +279,7 @@ func countWritten(work: *const DriverWorkspace, text: string, isMerged = false)-
 }
 
 // Optimizes a source with what is kept in a file, and returns the functions that were optimized and those that were not.
-func countReused(work: *const DriverWorkspace, text: string)->{made, reused: u64}
+func countReused(work: *const DriverWorkspace, text: string)->struct {made, reused: u64}
 {
     let file = SourceFile.fromText("test.swg", text)
     var unit: SyntaxUnit
@@ -312,7 +314,7 @@ func countReused(work: *const DriverWorkspace, text: string)->{made, reused: u64
     Swag.require(countReused(ref work, replaced(text, "\" \", fibonacci(10)", "\"  \", fibonacci(10)")).made == 1)
 
     // Only the caller that copies the function is optimized again, and not the one that calls this caller.
-    Swag.require(countReused(ref work, replaced(text, "g_Left += n;", "g_Left += n * 2;")).made == 2)
+    Swag.require(countReused(ref work, replaced(text, "g_Left += n", "g_Left += n * 2")).made == 2)
     Swag.require(countReused(ref work, replaced(text, "p.x + p.y", "p.x * p.y")).made == 2)
 }
 
@@ -327,7 +329,7 @@ func countReused(work: *const DriverWorkspace, text: string)->{made, reused: u64
         text += Format.toString("    g_Values[%] = n ^ %\n", i, i * 3 + 1)
     }
 
-    text += "}\n#main { fill(7); }\n"
+    text += "}\n#main { fill(7) }\n"
     let next = replaced(text, "g_Values[7] = n ^ 22", "g_Values[7] = n ^ 23")
     discard countReused(ref work, text)
     discard countWritten(ref work, text)

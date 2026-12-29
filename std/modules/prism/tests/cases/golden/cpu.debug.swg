@@ -119,6 +119,22 @@ func record(image, plain: *Pixel.Image, least: u32, name: string)
     let hidden = overlaid(ref rig, ref world, camera, overlay)
     Swag.require(countDifferent(hidden, plain) == 0, "a hidden batch is drawn")
 
+    // The edges of the cube alone: without its surfaces, those at the back show too.
+    let primitive = ref scene.meshes[0].primitives[0]
+    let edges     = overlay.registerShape(primitive.positions.toSlice(), primitive.indices.toSlice())
+    let lit       = rig.renderer.settings
+    frame  = overlay.begin()
+    writer = frame.writer()
+    writer.shape(edges, Matrix4x4.createIdentity(), {0.85, 0.85, 0.85, 1}, .Wire, 1)
+    overlay.publish()
+    let over = overlaid(ref rig, ref world, camera, overlay)
+    rig.renderer.settings = lit.inMode(.Overlays)
+    var empty = expect rig.twice(ref world, camera, Size, Size)
+    var alone = overlaid(ref rig, ref world, camera, overlay)
+    rig.renderer.settings = lit
+    requireDifferent(over, alone, 100, "the surfaces are hidden")
+    record(ref alone, ref empty, 100, "wireframe-only")
+
     // The infinite grid under the cube, with its axes and major lines.
     let grid = Memory.new!{DebugDraw.Grid}()
     let gridDrawn: IRenderOverlay = grid

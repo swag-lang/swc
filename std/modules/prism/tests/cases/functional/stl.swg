@@ -359,7 +359,7 @@ const FacetText = "facet normal 0 0 1 outer loop vertex 0 0 0 vertex 1 0 0 verte
 // Malformed text fails with the line of the fault, whatever ends the lines.
 #test
 {
-    let cases: [?] { text, message: string } = [
+    let cases: [?] struct { text, message: string } = [
         {"solid s\nfacet normal 0 0 1\nouter loop\nvertex 0 0 x\n",                                   "STL line 4 has an invalid coordinate \"x\""},
         {"solid s\rfacet normal 0 0 1\router loop\r\rvertex 0 0 nan\r",                               "STL line 5 has an invalid coordinate \"nan\""},
         {"solid s\r\nfacet normal 0 0 1\r\nouter loop\r\nvertex 0 1e39 0\r\n",                        "STL line 4 has an invalid coordinate \"1e39\""},

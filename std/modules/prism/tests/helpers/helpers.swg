@@ -194,9 +194,9 @@ func failsToSubmit(device: Prism.IDevice, commands: *const Prism.CommandList)->b
 // and compiling shaders at once rather than drawing with a fallback, so that every frame read back
 // is exact.
 //
-// The devices of a process take turns on one native device and keep its pipelines, which are most
-// of the cost of a test: see [[Gpu.Vulkan.SharedGpu]]. A test of the opening, the closing or the shader
-// cache of a device calls [[Prism.VulkanDevice.open]].
+// Fixtures with the default adapter and ray-query options share a native device and its
+// compiled pipelines. Fixtures with a different native profile open an independent device.
+// A test of the device lifecycle or shader cache calls [[Prism.VulkanDevice.open]].
 func openTestDevice(options: Prism.VulkanDeviceOptions = {validation: true, shaderFallbacks: false})->*Prism.VulkanDevice
 {
     var opened    = options
@@ -206,7 +206,8 @@ func openTestDevice(options: Prism.VulkanDeviceOptions = {validation: true, shad
         opened.cacheDirectory = directory
     }
 
-    return expect openObservedVulkanDevice(opened, null, loader: sharedGpuLoader())
+    let loader = opened.rayQueries and not opened.requireHardwareCompute ? sharedGpuLoader() : null
+    return expect openObservedVulkanDevice(opened, null, loader: loader)
 }
 
 var g_TestShaderDirectory: String
@@ -304,6 +305,29 @@ func gridView()->LightView
     return result
 }
 
+// Wide lights cover every tile. A short-range lamp between them in slot order reaches only
+// part of the view, so the build needs both shared and regular depth slices.
+func wideAndCompactLights(world: *RenderWorld, count: u32)->struct {view: LightView, small: LightHandle}
+{
+    let at = Matrix4x4.createIdentity()
+    let wide = Light{kind: .Point, intensity: 1}
+    for _ in count / 2
+    {
+        discard world.addLight(wide, at)
+    }
+
+    let small = world.addLight({kind: .Point, intensity: 1, range: 0.1},
+                               Matrix4x4.createTranslation({0, 0, -4}))
+    for _ in count - count / 2
+    {
+        discard world.addLight(wide, at)
+    }
+
+    var view = gridView()
+    view.view = at
+    return {view, small}
+}
+
 // Returns the lights that reach cluster (`x`, `y`, `slice`), testing every light against the
 // cluster box, in GPU order.
 func bruteCluster(grid: *const LightGrid, x, y, slice: u32)->Array!{u32}
@@ -363,17 +387,17 @@ func requireClustersWithin(grid: *const LightGrid)
 }
 
 // Returns `count` floats of `buffer` from byte `offset`, copied through readback memory once
-// the GPU is idle. The buffer rests in the `AnyRead` state, as the render graph leaves it.
-func readFloats(gpu: Prism.IDevice, buffer: Prism.BufferHandle, offset, count: u64)->Array!{f32}
+// the GPU is idle. The buffer rests in `state` before and after the copy.
+func readFloats(gpu: Prism.IDevice, buffer: Prism.BufferHandle, offset, count: u64, state: Prism.ResourceState = .AnyRead)->Array!{f32}
 {
     let size     = count * #sizeof(f32)
     let readback = expect gpu.createBuffer(Prism.BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
     defer gpu.destroyBuffer(readback)
 
     var commands: Prism.CommandList
-    commands.barrier(Prism.Barrier.ofBuffer(buffer, .AnyRead, .CopySource))
+    commands.barrier(Prism.Barrier.ofBuffer(buffer, state, .CopySource))
     commands.copyBuffer(buffer, offset, readback, 0, size)
-    commands.barrier(Prism.Barrier.ofBuffer(buffer, .CopySource, .AnyRead))
+    commands.barrier(Prism.Barrier.ofBuffer(buffer, .CopySource, state))
     let lists: [1] *const Prism.CommandList = [ref commands]
     expect gpu.wait(expect gpu.submit(Prism.SubmitDesc{lists: lists}))
 

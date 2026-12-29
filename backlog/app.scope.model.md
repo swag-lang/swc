@@ -85,6 +85,8 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   Options. Settings the viewer drives from its light and inspection controls are hidden there,
   and a setting read on upload waits for the next model instead of reloading the scene. The
   Vulkan tests of the viewer run on Linux under lavapipe.
+  The render modes show the wireframe over the surfaces (`wireframe`) or alone on a plain dark
+  ground (`wireframe-only`), through `Prism.RenderMode.Overlays` and `RenderSettings.hideSurfaces`.
 - Next: draw the views with the palette roles of the active theme instead of fixed colors, make
   the normals and wireframe follow a playing animation, build the batches on the import worker
   for very large scenes, and add unlit base color, normals as colors and a UV checker.

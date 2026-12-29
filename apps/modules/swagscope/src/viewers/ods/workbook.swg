@@ -718,7 +718,7 @@ private impl Reader
                                 else if token.isElement("s")
                                 {
                                     let count = try repeatCount(ref token, "c", 8192)
-                                    for count
+                                    for _ in count
                                     {
                                         .cellText += " "
                                     }

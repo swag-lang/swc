@@ -7,6 +7,11 @@ struct DiagnosticRequest
     view: String
 }
 
+struct ViewLayoutRequest
+{
+    layout: String
+}
+
 struct RenderModeRequest
 {
     mode: String
@@ -240,6 +245,19 @@ impl ModelView
         }
 
         .setAnimationPlaying(input.playing)
+    }
+
+    mtd setViewLayoutCommand(arguments: [..] const string) fail
+    {
+        var input: ViewLayoutRequest
+        discard try Commands.parse(ref input, arguments)
+        for choice in ViewArrangements where input.layout == choice.name
+        {
+            .setArrangement(choice.arrangement)
+            return
+        }
+
+        fail BadParameterError{"Unknown view layout"}
     }
 
     mtd setRenderModeCommand(arguments: [..] const string) fail

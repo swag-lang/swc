@@ -241,7 +241,7 @@ impl FlatWriter
         let count = 2 + .dice.below(5)
         var steps: Array!{u32}
         steps.add(head)
-        for count
+        for _ in count
         {
             steps.add(b.addBlock())
         }
@@ -276,7 +276,7 @@ impl FlatWriter
             }
 
             let size = .pool.count
-            for .dice.below(3)
+            for _ in .dice.below(3)
             {
                 .compute()
             }

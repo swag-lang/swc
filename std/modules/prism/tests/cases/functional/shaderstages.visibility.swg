@@ -30,12 +30,13 @@ impl TileScene
     {
         var result: TileScene
         var random: Random.Generator
+        random.seedU32(5417)
         for i in CpuDraws
         {
             let triangles = 1 + random.nextU32() % 200
             let first     = cast(u32, result.chunks.count)
             result.draws.add({instance: random.nextU32() % 1000, group: i % 6 == 0 ? 0 : 1 + random.nextU32() % Groups, firstChunk: first, triangles: triangles, firstIndex: random.nextU32() % 5000})
-            for (triangles + 63) / 64
+            for _ in (triangles + 63) / 64
             {
                 result.chunks.add(i)
             }
@@ -89,7 +90,8 @@ impl TileScene
     {
         var result: #returntype
         var random: Random.Generator
-        for Width * Height
+        random.seedU32(7513)
+        for _ in Width * Height
         {
             let kind     = random.nextU32() % 8
             let position = kind < 3 ? random.nextU32() % CpuDraws : CpuDraws + random.nextU32() % (2 * .entries + 10)
@@ -105,7 +107,8 @@ impl TileScene
     {
         var result: #returntype
         var random: Random.Generator
-        for Width * Height
+        random.seedU32(9653)
+        for _ in Width * Height
         {
             let kind    = random.nextU32() % 8
             let chunk   = kind < 3 ? random.nextU32() % .first : random.nextU32() % .last
@@ -119,7 +122,8 @@ impl TileScene
 }
 
 // Runs a pass of the classification, and returns what it wrote.
-private func runTiles(scene: *const TileScene, pass: u32, hasTexels, hasBuckets: bool, masks, arguments: [..] const u32)->Array!{Array!{u8}}
+private func runTiles(scene: *const TileScene, pass: u32, hasTexels, hasBuckets: bool,
+                      masks, arguments: [..] const u32, packedBits = 0_u32)->Array!{Array!{u8}}
 {
     let drawn  = scene.drawn()
     let texels = scene.texels()
@@ -130,7 +134,7 @@ private func runTiles(scene: *const TileScene, pass: u32, hasTexels, hasBuckets:
     trial.add(scene.draws.toSlice())
     trial.add(scene.culled.toSlice())
     trial.add(scene.blocks.toSlice())
-    trial.addEmpty(cast(u64, TileScene.Width) * TileScene.Height * 16)
+    trial.addEmpty(cast(u64, TileScene.Width) * TileScene.Height * (packedBits ? 12 : 16))
     trial.add(masks)
     trial.addEmpty(cast(u64, TileScene.Across) * TileScene.Down * TileScene.Groups * 4)
     trial.add(arguments)
@@ -146,6 +150,7 @@ private func runTiles(scene: *const TileScene, pass: u32, hasTexels, hasBuckets:
                                           tiles: TileScene.Across * TileScene.Down,
                                           maskWords: TileScene.Words,
                                           groups: TileScene.Groups,
+                                          packedBits: packedBits,
                                           texels: hasTexels ? 1 : 0}
     let groups: [3] u32 = pass == 1 ? [TileScene.Across, TileScene.Down, 1] : [4, 1, 1]
     trial.run!{Shading.VisibilityTilePush}(VisibilityTiles.desc(pass).shaders, push, func(push: *Shading.VisibilityTilePush, tables: [..] const u32)
@@ -184,6 +189,40 @@ private func runTiles(scene: *const TileScene, pass: u32, hasTexels, hasBuckets:
         let marked   = runTiles(ref scene, 1, hasTexels, hasBuckets, words(ref cleared[7]), words(ref cleared[9]))
         let counters = words(ref marked[10])
         Swag.require(counters[0] > 500 and counters[1] > 0 and counters[2] > 0, Format.toString("% resolved, % forward, % rejected", counters[0], counters[1], counters[2]))
+
+        const PackedBits = 8_u32     // Seven permutation bits for the 90 groups, then one face bit.
+        let packed = runTiles(ref scene, 1, hasTexels, hasBuckets, words(ref cleared[7]), words(ref cleared[9]), PackedBits)
+        Swag.require(Slice.equals(packed[7].toSlice(), marked[7].toSlice()))
+        Swag.require(Slice.equals(packed[10].toSlice(), marked[10].toSlice()))
+        let wideWords = words(ref marked[6])
+        let packedWords = words(ref packed[6])
+        Swag.require(wideWords.count == cast(u64, TileScene.Width) * TileScene.Height * 4)
+        Swag.require(packedWords.count == cast(u64, TileScene.Width) * TileScene.Height * 3)
+        for pixel in cast(u64, TileScene.Width) * TileScene.Height
+        {
+            let key = packedWords[pixel * 3]
+            Swag.require(key >> PackedBits == wideWords[pixel * 4])
+            Swag.require((key & ((1_u32 << PackedBits) - 1)) == wideWords[pixel * 4 + 3])
+            Swag.require(packedWords[pixel * 3 + 1] == wideWords[pixel * 4 + 1])
+            Swag.require(packedWords[pixel * 3 + 2] == wideWords[pixel * 4 + 2])
+        }
+
         discard runTiles(ref scene, 2, hasTexels, hasBuckets, words(ref marked[7]), words(ref cleared[9]))
     }
+}
+
+// A layout checks the independent size of the lists and both decoded pixel encodings.
+#test
+{
+    const Limit = 128_u64 * 1024 * 1024
+    let uhd = VisibilityTiles.layout(3840, 2160, 258, 256, Limit)
+    Swag.require(uhd.bytes == 3840_u64 * 2160 * 16 and uhd.packedBits == 0)
+    Swag.require(VisibilityTiles.layout(3840, 2160, 259, 256, Limit).bytes == 0)
+
+    let dci = VisibilityTiles.layout(4096, 2160, 242, 256, Limit)
+    Swag.require(dci.bytes == 4096_u64 * 2160 * 12 and dci.packedBits == 9)
+    Swag.require(VisibilityTiles.layout(4096, 2160, 243, 256, Limit).bytes == 0)
+    Swag.require(VisibilityTiles.layout(4096, 2160, 242, 1_u64 << 23, Limit).bytes == dci.bytes)
+    Swag.require(VisibilityTiles.layout(4096, 2160, 242, (1_u64 << 23) + 1, Limit).bytes == 0)
+    Swag.require(VisibilityTiles.layout(4096, 2160, 242, 256, dci.bytes - 1).bytes == 0)
 }

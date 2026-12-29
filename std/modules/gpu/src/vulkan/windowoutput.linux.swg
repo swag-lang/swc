@@ -20,8 +20,8 @@ private struct WindowAcquisition
 // Use the graphics queue and call on the device's owning thread. Close the output before closing
 // the window or the device. Opening the device for the first drawable also selects a present
 // queue. Each additional drawable must support presentation on that queue.
-#[Swag.NoCopy]
-#[Swag.Opaque]
+#[Swag.NoCopy,
+  Swag.Opaque]
 struct VulkanWindow
 {
     gpu:            maybe *VulkanDevice
@@ -146,6 +146,7 @@ impl VulkanWindow
         }
 
         let gpu: *VulkanDevice = .gpu
+        try gpu.checkWaits(waits)
         let index              = .acquired - 1
         let image              = .images[index]
         let fence              = try .presentFence()

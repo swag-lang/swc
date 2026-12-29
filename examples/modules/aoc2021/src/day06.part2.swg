@@ -21,7 +21,7 @@ func day6B()
     }
 
     var total: u64
-    for 256
+    for _ in 256
     {
         var oldState = state
         Memory.clear(ref state[0], #sizeof(state))

@@ -23,7 +23,7 @@ struct Stage
 func sends(sender: *Swag.Sender!{u32})
     where waits
 {
-    catch { try sender.send(1); }
+    catch { try sender.send(1) }
 }
 
 func receives(receiver: *Swag.Receiver!{u32})->u32
@@ -35,7 +35,7 @@ func receives(receiver: *Swag.Receiver!{u32})->u32
 func bothEnds()
 {
     var (sender, receiver) = Swag.channel!{u32}(1)
-    catch { try sender.send(1); }     // swc-expected-error {{strict_err_lock_order}}
+    catch { try sender.send(1) }     // swc-expected-error {{strict_err_lock_order}}
     discard catch receiver.receive() orelse 0     // swc-expected-error {{strict_err_lock_order}}
 }
 
@@ -45,7 +45,7 @@ func twoChannels(requests: #move Swag.Sender!{u32}, answers: #move Swag.Receiver
     // The other task can wait for a place in 'answers' while this one waits for a place in 'requests'.
     var asked = #move requests
     var known = #move answers
-    catch { try asked.send(1); }     // swc-expected-error {{strict_err_lock_order}}
+    catch { try asked.send(1) }     // swc-expected-error {{strict_err_lock_order}}
     discard catch known.receive() orelse 0     // swc-expected-error {{strict_err_lock_order}}
 }
 
@@ -114,20 +114,20 @@ func goesBack(_: #move Swag.Sender!{u32})
 func sendsAView(sender: *Swag.Sender!{string}, text: string)
     where waits
 {
-    catch { try sender.send(text); }     // swc-expected-error {{strict_err_not_sendable}}
+    catch { try sender.send(text) }     // swc-expected-error {{strict_err_not_sendable}}
 }
 
 func sendsAnEnd(sender: *Swag.Sender!{Swag.Sender!{u32}})
     where waits
 {
     var (inner, _) = Swag.channel!{u32}(1)
-    catch { try sender.send(#move inner); }     // swc-expected-error {{strict_err_not_sendable}}
+    catch { try sender.send(#move inner) }     // swc-expected-error {{strict_err_not_sendable}}
 }
 
 func usedAfter(sender: #move Swag.Sender!{u32}) fail
 {
     var group: Swag.TaskGroup
-    group.spawn(func|#move sender|() { discard sender.isReady(); })
+    group.spawn(func|#move sender|() { discard sender.isReady() })
     discard sender.isReady()     // swc-expected-error {{strict_err_moved_value}}
     try group.join()
 }
@@ -158,7 +158,7 @@ func receivesAll(receiver: #move Swag.Receiver!{u32})->u32
 {
     var own = #move receiver
     var sum = 0_u32
-    for 4
+    for _ in 4
     {
         sum += catch own.receive() orelse 0
     }
@@ -171,7 +171,7 @@ func fromAChild()->bool fail
 {
     var (sender, receiver) = Swag.channel!{u32}(1)
     var group: Swag.TaskGroup
-    group.spawn(func|#move sender|() { discard sender.isReady(); })
+    group.spawn(func|#move sender|() { discard sender.isReady() })
     let value = catch receiver.receive() orelse 7
     try group.join()
     return value == 7
@@ -196,5 +196,5 @@ func sendsUnderNoLock(sender: *Swag.Sender!{String}, text: string)
     where waits
 {
     var copy = String.from(text)
-    catch { try sender.send(#move copy); }
+    catch { try sender.send(#move copy) }
 }

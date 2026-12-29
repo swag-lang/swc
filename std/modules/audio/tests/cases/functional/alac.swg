@@ -72,11 +72,11 @@ private func openAlac(item: AlacCase)->SoundFile fail
         // Damaged packets decode to something else or fail, within their buffers.
         var random: Random.Generator!{Random.MersenneTwister64}
         random.seedU64(29)
-        for 40
+        for _ in 40
         {
             var damaged: Array!{u8}
             damaged.add(bytes.toSlice())
-            for 3
+            for _ in 3
             {
                 damaged[random.nextU64() % damaged.count] ^= cast(u8, 1 + random.nextU64() % 255)
             }

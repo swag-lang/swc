@@ -517,7 +517,7 @@ impl SceneWriter
                 }
                 else
                 {
-                    for count
+                    for _ in count
                     {
                         weights.add(0)
                     }

@@ -319,7 +319,7 @@ impl GridView
     }
 
     // Bytes the viewport shows.
-    mtd visibleRange()->{first, count: u64}
+    mtd visibleRange()->struct {first, count: u64}
     {
         let first = Math.min(.topRow * .bytesPerRow, .lastOffset())
         return {first, Math.min(.visibleRows() * .bytesPerRow, .doc.fileSize - first)}
@@ -556,7 +556,7 @@ impl GridView
 
         // Publishing the virtual extent can make a scrollbar appear and resize this view while
         // this method is protected from reentrance. Recompute against that final viewport here.
-        for 3
+        for _ in 3
         {
             let oldClient = .clientRect()
             .computeMetrics()
@@ -1198,7 +1198,10 @@ impl GridView
         }
 
         var options: OffsetCommandOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if parsed.isSet(ref options.position) and
            not parsed.isSet(ref options.offset) and
            not parsed.isSet(ref options.length) and

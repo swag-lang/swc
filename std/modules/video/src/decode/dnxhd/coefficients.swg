@@ -159,7 +159,7 @@ impl BlockReader
         let weights  = .weights.buffer + kind * 64
         let half     = 1_u32 << (.divisor - 1)
         var position = 1_u32
-        while true
+        for
         {
             // One window holds an amplitude, its sign, its index and its run.
             window = bits.window()

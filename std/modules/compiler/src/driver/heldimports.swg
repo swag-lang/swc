@@ -351,7 +351,10 @@ private impl HeldImports
 
     mtd readUse()
     {
-        let bytes  = catch File.readAllBytes(.file("use")) { return; }
+        let bytes  = catch File.readAllBytes(.file("use"))
+        {
+            return
+        }
         var reader = CacheReader{}
         if not reader.open(bytes.toSlice()) or reader.value!{u64}() != .state
         {
@@ -364,7 +367,7 @@ private impl HeldImports
         {
             let count = reader.count()
             list.reserve(count)
-            for count
+            for _ in count
             {
                 list.add(reader.value!{u64}())
             }
@@ -381,7 +384,10 @@ private impl HeldImports
         var latest    = Time.Timestamp.utcNow()
         latest.addHours(-UnfinishedHours)
         deleteUnfinished(directory, latest.toDateTime())
-        var entries = catch Directory.enumerate(directory, {wantDirectories: false}) { return; }
+        var entries = catch Directory.enumerate(directory, {wantDirectories: false})
+        {
+            return
+        }
         var total   = 0_u64
         for ref entry in entries
         {
@@ -427,7 +433,10 @@ func deleteUnfinished(directory: string, latest: Time.DateTime)
         return text.count != 0
     }
 
-    let entries = catch Directory.enumerate(directory, {wantDirectories: false}) { return; }
+    let entries = catch Directory.enumerate(directory, {wantDirectories: false})
+    {
+        return
+    }
     for ref entry in entries where entry.lastWriteTime < latest
     {
         let kind = Path.extension(entry.fullName) orelse ""

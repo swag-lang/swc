@@ -9,11 +9,11 @@ const TextureBinding = 0_u32
 const SamplerBinding = 1_u32
 const BufferBinding  = 2_u32
 
-func textureAt(descriptor: u32)->*const Swag.Gpu.Texture2D => Swag.Gpu.texture2D(DescriptorSet, TextureBinding, descriptor)
+func textureAt(descriptor: u32)->*const Swag.Shader.Texture2D => Swag.Shader.texture2D(DescriptorSet, TextureBinding, descriptor)
 
 func sampleTexture(texture, sampler: u32, at: F32x2)->F32x4
 {
-    return Swag.Gpu.sample(textureAt(texture), Swag.Gpu.sampler(DescriptorSet, SamplerBinding, sampler), at)
+    return Swag.Shader.sample(textureAt(texture), Swag.Shader.sampler(DescriptorSet, SamplerBinding, sampler), at)
 }
 
 func saturateColor(value: F32x3)->F32x3
@@ -32,18 +32,18 @@ func blendTexels(a, b, c, d: F32x4, fraction: F32x2)->F32x4
     return top + (bottom - top) * fraction.y
 }
 
-private func fetchChroma(blue, red: *const Swag.Gpu.Texture2D, place: S32x2)->F32x2
+private func fetchChroma(blue, red: *const Swag.Shader.Texture2D, place: S32x2)->F32x2
 {
-    return [Swag.Gpu.fetch(blue, place).r, Swag.Gpu.fetch(red, place).r]
+    return [Swag.Shader.fetch(blue, place).r, Swag.Shader.fetch(red, place).r]
 }
 
-func chromaAt(blue, red: *const Swag.Gpu.Texture2D, place: S32x2, halfAxes: u32)->F32x2
+func chromaAt(blue, red: *const Swag.Shader.Texture2D, place: S32x2, halfAxes: u32)->F32x2
 {
     let halfWidth   = (halfAxes & 1) != 0
     let halfHeight  = (halfAxes & 2) != 0
     let near: S32x2 = [halfWidth ? place.x >> 1 : place.x, halfHeight ? place.y >> 1 : place.y]
     const Zero: S32x2 = [0, 0]
-    let far         = Swag.min(Swag.max(near + (place & 1) * 2 - 1, Zero), Swag.Gpu.extent(blue) - 1)
+    let far         = Swag.min(Swag.max(near + (place & 1) * 2 - 1, Zero), Swag.Shader.extent(blue) - 1)
     let side: S32x2 = [halfWidth ? far.x : near.x, halfHeight ? far.y : near.y]
 
     // The nearest sample holds three quarters of the weight along each halved axis.

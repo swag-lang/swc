@@ -164,7 +164,7 @@ func isInvalid(bytes: [..] const u8)->bool
         properties += Format.toString("property float p%\n", index)
     }
 
-    for 1100
+    for _ in 1100
     {
         comments += "comment TextureFile a.png\n"
     }
@@ -581,7 +581,7 @@ const SquareCorners = "end_header\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n"
     }
 
     var text = String.from("element vertex 1\nproperty float x\nproperty float y\nproperty float z\nelement extra 300000\nproperty list uchar uchar a\nend_header\n0 0 0\n")
-    for 300000
+    for _ in 300000
     {
         text += "0\n"
     }

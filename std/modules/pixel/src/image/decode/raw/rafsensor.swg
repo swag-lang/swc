@@ -56,7 +56,7 @@ internal func readRafGeometry(bytes: [..] const u8, rawWidth, rawHeight: u32)->R
     var result: #returntype
     var offset = 4_u64
     var origin, full, crop: bool
-    for count
+    for _ in count
     {
         if bytes.count - offset < 4
         {

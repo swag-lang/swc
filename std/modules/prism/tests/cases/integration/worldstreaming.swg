@@ -342,6 +342,13 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     for pack, step in packs
     {
         let mount = expect cells.mountPack(pack)
+        if not step
+        {
+            // The color payload exceeds this shared window. Its read and the mesh
+            // still have to complete while the filler blocks its GPU upload.
+            (unwrap renderer.streamScheduler).stagingBudget.limit = 2 * MiB
+        }
+
         Swag.require(mount.firstMesh == step and mount.meshCount == 1)
         if step
         {
@@ -359,10 +366,10 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
             let denied = func|renderer = ref renderer, world = ref world, camera = ref camera, target, device, initialDenials|()->bool
             {
                 expect renderer.render(world, deref camera, target, {})
-                return device.stats().budgetDenials > initialDenials
+                return device.stats().budgetDenials > initialDenials and renderer.meshStreamingStats().resident == 1
             }
 
-            Threading.waitUntil("the filler denies the replacement its memory", denied)
+            Threading.waitUntil("the mesh base arrives while the filler denies the texture", denied)
             Swag.require(not cells.isReady(step))
             Swag.require(device.stats().peakAllocatedBytes <= Budget)
             expect gpu.writeBuffer(filler, 0, [1_u8, 2, 3, 4])
@@ -394,8 +401,14 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     cells.clear()
     expect renderer.render(ref world, camera, target, {})
     discard expect Prism.readTarget(gpu, target)
+    renderer.finishFrames()
+    let reclaimed = func|renderer = ref renderer, device|()->bool
+    {
+        return not (expect renderer.serviceStreaming()) and device.stats().retiringBytes == 0
+    }
+    Threading.waitUntil("the removed world's allocations retire", reclaimed)
     let stats = device.stats()
-    Swag.require(stats.retiringBytes == 0 and stats.peakAllocatedBytes <= Budget)
+    Swag.require(stats.peakAllocatedBytes <= Budget)
     var commands: Commands.Catalog
     expect cells.registerCommands(ref commands, "world", "Test World")
     expect commands.run("world", WorldStreaming.MemoryStats.name, [], func|peak = stats.peakAllocatedBytes, denials = stats.budgetDenials|(value) fail
@@ -407,6 +420,10 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
         }
     })
     Swag.require(renderer.imageStreamingStats().resident == 0 and renderer.meshStreamingStats().residentBytes == 0)
+    let meshStaging  = (unwrap renderer.meshStreaming).loader.stats().stagingCapacity
+    let imageStaging = (unwrap renderer.imageStreaming).loader.stats().stagingCapacity
+    Console.printf("unmounted world staging: % mesh bytes, % image bytes\n", meshStaging, imageStaging)
+    Swag.require(meshStaging == 0 and imageStaging == 0, "inactive streamers kept their staging arenas")
     Console.printf("world packs: % byte budget, % byte peak, % denied commitments\n", Budget, stats.peakAllocatedBytes, stats.budgetDenials)
 }
 
@@ -482,7 +499,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     Threading.waitUntil("the withdrawn replacement retires", retired)
 }
 
-// Moving the grid origin while a frame is in flight updates culling and draw transforms.
+// Moving the terrain and scatter grids while a frame is in flight updates both sets of draws.
 // Returning to the original cell must restore exactly the same pixels.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -501,22 +518,28 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
-    var cells = expect WorldStreaming.create(ref renderer, ref world)
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
-    let home = WorldCell{2_000_000_000, -2_000_000_000}
-    let placements: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
-    expect cells.setGridOrigin(home, 128)
-    expect cells.prefetchCell(home, placements)
-    cells.setVisible(home.id(), true)
+    let home = WorldCell{134_217_726, -134_217_728}
+    let scatterHome = WorldCell{home.x * 16, Swag.S32.Min}
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, home, 128, 1)
+    var scatter = expect WorldStreaming.create(ref renderer, ref world)
+    let grids: [1] TerrainOriginGrid = [{ref scatter, 8}]
+    expect terrain.setGridOrigin(home, grids)
+    let half = Matrix4x4.createScale({0.5, 0.5, 0.5})
+    let land: [1] StreamCellPlacement = [{0, half.multiplied(Matrix4x4.createTranslation({-0.4, 0, 0}))}]
+    let detail: [1] StreamCellPlacement = [{0, half.multiplied(Matrix4x4.createTranslation({0.4, 0, 0}))}]
+    expect terrain.cells.prefetchCell(home, land)
+    expect scatter.prefetchCell(scatterHome, detail)
+    Swag.require(terrain.cells.setVisible(home.id(), true) and scatter.setVisible(scatterHome.id(), true))
     expect renderer.render(ref world, camera, target, {})
     let reference = expect Prism.readTarget(gpu, target)
     expect renderer.render(ref world, camera, target, {})
-    expect cells.setGridOrigin({home.x + 1, home.z}, 128)
+    expect terrain.setGridOrigin({home.x + 1, home.z}, grids)
     expect renderer.render(ref world, camera, target, {})
     let away = expect Prism.readTarget(gpu, target)
     Swag.require(away.pixels.toSlice() != reference.pixels.toSlice())
-    expect cells.setGridOrigin(home, 128)
+    expect terrain.setGridOrigin(home, grids)
     expect renderer.render(ref world, camera, target, {})
     let restored = expect Prism.readTarget(gpu, target)
     Swag.require(restored.pixels.toSlice() == reference.pixels.toSlice())
@@ -735,7 +758,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     let blocks = expect cells.mountHlodStep(ref region, budget)
     Swag.require(blocks.count == 2)
     Swag.require(renderer.meshStreamingStats().active == 0 and world.instanceCount() == 1)
-    for 2
+    for _ in 2
     {
         expect cells.prefetchHlod(0, ref blocks[0])
         Swag.require(not cells.advanceDetail(0, [1], false, 0.125))
@@ -753,4 +776,56 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
         cells.remove(0)
         drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().active == 0, expectedMeshBytes: ref baseBytes, waitForLoader: false)
     }
+}
+
+// A hidden replacement can publish its first drawable data even when every upload window
+// has expired. The proxy continues to cover the view until the replacement is ready.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var files = documentFiles()
+    let packed = expect WorldPack.open(writeWorldPack(ref files, "hidden.swagpack", 128, 40).toString())
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    var scene = texturedSquares(1, {})
+    scene.materials[0].setTexture(.BaseColor, {})
+    scene.nodes.clear()
+    scene.roots.clear()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    expect cells.prefetch(0, [StreamCellPlacement{0, Matrix4x4.createIdentity()}])
+    Swag.require(cells.setVisible(0, true))
+    let proxy = (unwrap cells.cells.tryFind(0)).value.instances[0]
+    let mounted = expect cells.mountPack(ref packed)
+    expect cells.prefetch(1, [StreamCellPlacement{mounted.firstMesh, Matrix4x4.createIdentity()}])
+    Swag.require(world.instanceCount() == 1 and not cells.isReady(1))
+
+    let geometry = unwrap renderer.meshStreaming
+    var deadline = StreamingFrameBudget.start(true, 33)
+    Threading.Thread.sleep(5_ms)
+    Swag.require(not deadline.hasRoom())
+    Threading.waitUntil("the hidden geometry is prepared without publishing it", func|renderer = ref renderer, geometry, ref deadline|()->bool
+    {
+        expect renderer.admitStreaming(renderer.imageStreaming, geometry, capped: true, viewDemandOnly: true, budget: deadline)
+        return not geometry.ready.isEmpty()
+    })
+    Swag.require(not cells.advanceDetail(0, [1], true, 0.125))
+    Swag.require(world.instanceCount() == 1 and not cells.isReady(1))
+
+    Swag.require(cells.setHandoffPriority(1, true))
+    var passes = 0_u32
+    Threading.waitUntil("the hidden replacement becomes drawable with an expired budget", func|renderer = ref renderer, geometry, ref deadline, cells = ref cells, world = ref world, proxy, ref passes|()->bool
+    {
+        expect renderer.admitStreaming(renderer.imageStreaming, geometry, capped: true, viewDemandOnly: true, budget: deadline)
+        passes += 1
+        Swag.require(world.instanceCount() == 1 and world.contains(proxy))
+        return cells.isReady(1)
+    })
+    Console.printf("hidden handoff: ready in % expired pass(es), % live proxy instance\n", passes, world.instanceCount())
+    Swag.require(not cells.advanceDetail(0, [1], true, 0.125) and world.instanceCount() == 2 and world.contains(proxy))
+    Swag.require(cells.advanceDetail(0, [1], true, 0.125) and world.instanceCount() == 1 and not world.contains(proxy))
 }

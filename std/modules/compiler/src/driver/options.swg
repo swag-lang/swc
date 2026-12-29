@@ -287,8 +287,8 @@ private const Specs: [?] OptionSpec = [
     {"--config-file",           "-cf",  .ConfigFile,      "",                                                                 "!new",                                      "Read options from a file of 'name = value' lines before those of the command line; its paths start from its own directory"},
     {"--show-config",           "",     .ShowConfig,      "",                                                                 "!suite, clean, new, fix, info",             "Show the value of the options, and do nothing else"},
     {"--show-checks",           "",     .ShowChecks,      "",                                                                 "build",                                     "Show how many tests of each kind the written code makes while it runs, such as those of the indices, and how many of them are in a loop"},
-    {"--shaders-dir",           "",     .ShadersDir,      "",                                                                 "sema, build",                               "Write the SPIR-V module of each function with Swag.Shader in this directory, as '<function>.spv'"},
-    {"--shader-stats",          "",     .ShowShaders,     "",                                                                 "sema, build",                               "Show how many instructions the module of each function with Swag.Shader has, and what makes a device slower: buffers read as words, vectors taken apart, scopes left early"},
+    {"--shaders-dir",           "",     .ShadersDir,      "",                                                                 "sema, build",                               "Write the SPIR-V module of each function with a shader stage attribute in this directory, as '<function>.spv'"},
+    {"--shader-stats",          "",     .ShowShaders,     "",                                                                 "sema, build",                               "Show how many instructions the module of each function with a shader stage attribute has, and what makes a device slower: buffers read as words, vectors taken apart, scopes left early"},
     {"--shader",                "",     .Shader,          "",                                                                 "sema",                                      "Compile this shader alone, without the rest of the program, and write a line that describes it; add ':' and the bits of its generic arguments, as 'trace:4,1', and repeat the option for others"},
     {"--dump-config",           "",     .DumpConfig,      "",                                                                 "format",                                    "Show the layout that the first source or directory gets, as a complete '.swc-format' file, and do nothing else"},
     {"--verbose-verify",        "-vv",  .VerboseVerify,   "",                                                                 "test",                                      "Write the messages that the sources expect too, which are no failure"},
@@ -640,7 +640,7 @@ private impl ArgumentReader
         .config = path
         defer .place.clear()
         var entries = Formatting.ConfigReader{rest: Swag.makeString(bytes.buffer, bytes.count)}
-        while true
+        for
         {
             let isFound = catch entries.next() as failure
             {

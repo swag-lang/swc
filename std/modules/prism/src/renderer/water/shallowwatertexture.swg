@@ -16,18 +16,19 @@ struct ShallowWaterFrame
     domain:             Vector4     // Minimum world XZ followed by reciprocal extent.
     cells:              Vector2     // Reciprocal grid dimensions.
     wetness:            SurfaceWetnessField
+    elevationDatum:     f32               // World elevation represented by zero in both textures.
     elevationTexels:    [..] const u16 = [] // Borrows the fixed-size CPU upload buffer.
 }
 
 internal impl ShallowWaterFrame
 {
-    // Bounds bilinear heights over a small, fully simulated patch. A patch
-    // touching the spectral blend or spanning many cells is left to the GPU.
-    mtd const elevationRange(center: Vector2, radius: f32)->{low, high: f32, known: bool}
+    // Bounds bilinear heights over a small, fully simulated patch and checks whether
+    // every contributing cell is dry. Leave the spectral blend and large patches to the GPU.
+    mtd const elevationRange(center: Vector2, radius: f32)->struct {low, high: f32, known, dry: bool}
     {
         if not .elevationTexels.count
         {
-            return {0, 0, false}
+            return {0, 0, false, false}
         }
 
         let scale = Vector2{.domain.z / .cells.x, .domain.w / .cells.y}
@@ -36,10 +37,12 @@ internal impl ShallowWaterFrame
         let lower = at - reach
         let upper = at + reach
         let size  = Vector2{Math.round(1 / .cells.x), Math.round(1 / .cells.y)}
-        if lower.x < 2.2 or lower.y < 2.2 or upper.x > size.x - 2.2 or upper.y > size.y - 2.2 or
+        let border = Vector2{Math.max(scale.x * Shading.ShallowBlendWidth, 0.5),
+                             Math.max(scale.y * Shading.ShallowBlendWidth, 0.5)}
+        if lower.x < border.x or lower.y < border.y or upper.x > size.x - border.x or upper.y > size.y - border.y or
            reach.x > 5 or reach.y > 5
         {
-            return {0, 0, false}
+            return {0, 0, false, false}
         }
 
         let x0    = cast(u64, Math.floor(lower.x - 0.5))
@@ -49,17 +52,34 @@ internal impl ShallowWaterFrame
         let width = cast(u64, size.x)
         var low   = Swag.F32.Max
         var high  = -Swag.F32.Max
+        var dry   = true
         for z in z0 to z1
         {
             for x in x0 to x1
             {
-                let height = Gpu.halfToFloat(.elevationTexels[(z * width + x) * 4])
+                let texel  = (z * width + x) * 4
+                let height = Gpu.halfToFloat(.elevationTexels[texel])
+                dry  = dry and .elevationTexels[texel + 1] == 0
                 low  = Math.min(low, height)
                 high = Math.max(high, height)
             }
         }
 
-        return {low, high, true}
+        return {low + .elevationDatum, high + .elevationDatum, true, dry}
+    }
+}
+
+// CPU durations and logical transfer size of [[Prism.ShallowWaterTexture.updateTimed]].
+struct ShallowWaterTextureTiming
+{
+    public
+    {
+        interpolationUs: u64     // Time blending two solved states, in microseconds.
+        stateUs:         u64     // Time packing elevation, wet depth, foam and velocity, in microseconds.
+        curvatureUs:     u64     // Time computing and packing curvature, in microseconds.
+        wetnessUs:       u64     // Time packing residual wetness, in microseconds.
+        uploadUs:        u64     // CPU time inside device texture writes, in microseconds.
+        uploadBytes:     u64     // Source bytes supplied to the device.
     }
 }
 
@@ -77,11 +97,12 @@ struct ShallowWaterTexture
     texels:   Array!{u16}
     flow:     Array!{u16}
     wet:      Array!{u16}
+    blended:  Array!{Vector4}
 }
 
 impl ShallowWaterTexture
 {
-    // Allocates a texture on the device and uploads the current simulation state.
+    // Allocates a texture on the device and uploads the surface at [[Prism.ShallowWater.displayTime]].
     // Fails if the device cannot allocate or upload the texture.
     func create(device: IDevice, simulation: *const ShallowWater)->ShallowWaterTexture fail
     {
@@ -90,7 +111,8 @@ impl ShallowWaterTexture
         result.width    = grid.width
         result.height   = grid.height
         result.origin   = grid.origin
-        result.cellSize = grid.cellSize
+        result.cellSize             = grid.cellSize
+        result.frame.elevationDatum = grid.level
         result.texels.resize(simulation.cells.count * 4)
         result.flow.resize(simulation.cells.count * 4)
         if simulation.wetness.count
@@ -99,7 +121,7 @@ impl ShallowWaterTexture
             result.frame.wetness.elevation = grid.level
         }
 
-        result.writeTexels(simulation)
+        result.packSurface(simulation)
         result.frame.texture            = try device.createTexture({grid.width, grid.height, format: .Rgba16Float, mipmaps: false}, bytes(result.texels.toSlice()))
         result.frame.descriptor         = try device.createTextureDescriptor(result.frame.texture)
         result.frame.velocity           = try device.createTexture({grid.width, grid.height, format: .Rgba16Float, mipmaps: false}, bytes(result.flow.toSlice()))
@@ -116,9 +138,23 @@ impl ShallowWaterTexture
         return result
     }
 
-    // Replaces the texture with the current simulation state before the next draw.
+    // Replaces the texture with the surface at [[Prism.ShallowWater.displayTime]].
+    // Depth, discharge and transported foam interpolate between the last two
+    // completed states. Residual wet marks use the last physical wetness sample.
     // The grid origin, dimensions, cell size and whether wetness is stored must match creation.
-    mtd update(simulation: *const ShallowWater) fail
+    mtd update(simulation: *const ShallowWater) fail => try .updateSurface(simulation, null)
+
+    // Updates the texture as in [[Prism.ShallowWaterTexture.update]] and measures the
+    // interpolation, packing and device-write phases. Durations include any blocking inside
+    // device writes. An asynchronous transfer can still be in flight when this method returns.
+    mtd updateTimed(simulation: *const ShallowWater)->ShallowWaterTextureTiming fail
+    {
+        var timing: ShallowWaterTextureTiming
+        try .updateSurface(simulation, ref timing)
+        return timing
+    }
+
+    private mtd updateSurface(simulation: *const ShallowWater, timing: maybe *ShallowWaterTextureTiming) fail
     {
         let grid = simulation.desc
         if not .frame.texture.isValid() or
@@ -135,13 +171,54 @@ impl ShallowWaterTexture
             fail Errors.BadParameterError{"shallow-water texture needs its original wetness configuration"}
         }
 
-        .writeTexels(simulation)
+        .packSurface(simulation, timing)
+        var clock: Time.Stopwatch
+        if timing
+        {
+            clock.start()
+        }
+
         try .device.writeTexture({.frame.texture}, bytes(.texels.toSlice()))
         try .device.writeTexture({.frame.velocity}, bytes(.flow.toSlice()))
         if .frame.wetness.texture.isValid()
         {
             try .device.writeTexture({.frame.wetness.texture}, bytes(.wet.toSlice()))
         }
+
+        if let measured = timing
+        {
+            measured.uploadUs    = clock.elapsedMicroseconds()
+            measured.uploadBytes = (.texels.count + .flow.count + .wet.count) * #sizeof(u16)
+        }
+    }
+
+    private mtd packSurface(simulation: *const ShallowWater, timing: maybe *ShallowWaterTextureTiming = null)
+    {
+        let blend = cast(f32, simulation.displayFraction())
+        var cells: [..] const Vector4 = simulation.cells.toSlice()
+        if blend < 1
+        {
+            var clock: Time.Stopwatch
+            if timing
+            {
+                clock.start()
+            }
+
+            let previous = simulation.next.toSlice()
+            .blended.resize(cells.count)
+            for ref state, i in .blended
+            {
+                deref state = previous[i] + (cells[i] - previous[i]) * blend
+            }
+
+            cells = .blended.toSlice()
+            if let measured = timing
+            {
+                measured.interpolationUs = clock.elapsedMicroseconds()
+            }
+        }
+
+        .writeTexels(simulation, cells, timing)
     }
 
     // Borrows the latest uploaded surface for a [[Prism.WaterSurface]].
@@ -177,16 +254,23 @@ impl ShallowWaterTexture
         }
     }
 
-    private mtd writeTexels(simulation: *const ShallowWater)
+    private mtd writeTexels(simulation: *const ShallowWater, cells: [..] const Vector4, timing: maybe *ShallowWaterTextureTiming = null)
     {
+        var clock: Time.Stopwatch
+        if timing
+        {
+            clock.start()
+        }
+
         let grid = simulation.desc
+        let datum = .frame.elevationDatum
         .frame.domain = {grid.origin.x, grid.origin.y, 1 / (cast(f32, grid.width) * grid.cellSize),
                          1 / (cast(f32, grid.height) * grid.cellSize)}
-        for cell, i in simulation.cells
+        for cell, i in cells
         {
             let at     = i * 4
-            let bed    = simulation.bed[i]
-            let height = cell.x > 0.003 ? bed + cell.x : dryElevation(simulation, i)
+            let bed    = simulation.bed[i] - datum
+            let height = cell.x > 0.003 ? bed + cell.x : dryElevation(simulation, cells, i, datum)
             let flow   = Vector2{cell.y, cell.z} / Math.max(cell.x, 0.018)
             .flow[at]       = half(flow.x)
             .flow[at + 1]   = half(flow.y)
@@ -198,7 +282,16 @@ impl ShallowWaterTexture
             .texels[at + 3]  = 0
         }
 
-        .writeCurvature(simulation)
+        if let measured = timing
+        {
+            measured.stateUs = clock.elapsedMicroseconds()
+        }
+
+        .writeCurvature(simulation, cells)
+        if let measured = timing
+        {
+            measured.curvatureUs = clock.elapsedMicroseconds() - measured.stateUs
+        }
 
         let shift = grid.level - .frame.wetness.elevation
         for mark, i in simulation.wetness
@@ -211,17 +304,21 @@ impl ShallowWaterTexture
             .wet[at + 2] = .texels[at]         // Current elevation, with the same filtering as the water.
             .wet[at + 3] = .texels[at + 1]     // Current wet depth.
         }
+
+        if let measured = timing where .wet.count > 0
+        {
+            measured.wetnessUs = clock.elapsedMicroseconds() - measured.stateUs - measured.curvatureUs
+        }
     }
 
     // Bake the symmetric derivative of the surface normal in the unused state
     // channel and the two spare flow channels. Weight it before interpolation
     // so a continuation of the mesh into dry ground cannot focus the sun.
-    private mtd writeCurvature(simulation: *const ShallowWater)
+    private mtd writeCurvature(simulation: *const ShallowWater, cells: [..] const Vector4)
     {
         let grid        = simulation.desc
         let inverseCell = 1 / (grid.cellSize * grid.cellSize)
         let width       = cast(u64, grid.width)
-        let cells       = simulation.cells.toSlice()
         let bed         = simulation.bed.toSlice()
         for z in 1 until grid.height - 1
         {
@@ -238,12 +335,14 @@ impl ShallowWaterTexture
                     continue
                 }
 
-                let twice     = 2 * (bed[at] + cells[at].x)
-                let across    = bed[at - 1] + cells[at - 1].x + bed[at + 1] + cells[at + 1].x
-                let along     = bed[at - width] + cells[at - width].x +
-                                bed[at + width] + cells[at + width].x
-                let diagonal  = bed[at - width - 1] + cells[at - width - 1].x +
-                                bed[at + width + 1] + cells[at + width + 1].x
+                let datum     = bed[at]
+                let twice     = 2 * cells[at].x
+                let across    = ((bed[at - 1] - datum) + cells[at - 1].x) +
+                                ((bed[at + 1] - datum) + cells[at + 1].x)
+                let along     = ((bed[at - width] - datum) + cells[at - width].x) +
+                                ((bed[at + width] - datum) + cells[at + width].x)
+                let diagonal  = ((bed[at - width - 1] - datum) + cells[at - width - 1].x) +
+                                ((bed[at + width + 1] - datum) + cells[at + width + 1].x)
                 let weight    = -Math.smoothstep(0.012, 0.08, wet)
                 let mixed     = 0.5 * (diagonal + twice - across - along) * inverseCell
                 .texels[at * 4 + 3] = half(Math.clamp((across - twice) * inverseCell, -2, 2) * weight)
@@ -255,24 +354,24 @@ impl ShallowWaterTexture
 
     // Extend the height of the wet surface just into dry cells. Interpolating
     // against the tops of obstacles would pull the water mesh up their walls.
-    private func dryElevation(simulation: *const ShallowWater, i: u64)->f32
+    private func dryElevation(simulation: *const ShallowWater, cells: [..] const Vector4, i: u64, datum: f32)->f32
     {
         let width  = cast(u64, simulation.desc.width)
         let x      = i % width
         let west   = x > 0 ? i - 1 : i
         let east   = x + 1 < width ? i + 1 : i
         let north  = i >= width ? i - width : i
-        let south  = i + width < simulation.cells.count ? i + width : i
+        let south  = i + width < cells.count ? i + width : i
         var height = 0.0_f32
         var count  = 0_u32
-        for at in [west, east, north, south] where simulation.cells[at].x > 0.003
+        for at in [west, east, north, south] where cells[at].x > 0.003
         {
-            height += simulation.bed[at] + simulation.cells[at].x
+            height += (simulation.bed[at] - datum) + cells[at].x
             count  += 1
         }
 
-        let surface = count > 0 ? height / cast(f32, count) : simulation.desc.level
-        return Math.min(surface, simulation.bed[i])
+        let surface = count > 0 ? height / cast(f32, count) : simulation.desc.level - datum
+        return Math.min(surface, simulation.bed[i] - datum)
     }
 
     private func bytes(texels: [..] const u16)->[..] const u8

@@ -523,7 +523,7 @@ private impl MathParser
         return node
     }
 
-    mtd readRune()->{ value: rune, start: u64 } fail
+    mtd readRune()->struct { value: rune, start: u64 } fail
     {
         var result: #returntype
         result.start = .pos
@@ -962,7 +962,7 @@ private impl MathParser
         matrix.atomClass = .Inner
         var columnsInRow = 0_u32
 
-        while true
+        for
         {
             var cell = try .parseRow(.Matrix)
             matrix.children.add(#move cell)
@@ -1265,7 +1265,7 @@ private impl MathParser
         var hasSub, hasSup: bool
         var limitsMode = MathLimitsMode.Automatic
 
-        while true
+        for
         {
             .skipMathSpaces()
             if try .consumeControlWord("limits")

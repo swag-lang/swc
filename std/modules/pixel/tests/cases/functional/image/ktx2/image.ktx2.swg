@@ -38,18 +38,18 @@ func ktx2BcFixture(vkFormat: u32, blocks: [..] const u8, premultiplied = false, 
 
     // The decoder consumes the descriptor length and alpha-association flag.
     ktx2AddU32(ref result, 28)
-    for 11
+    for _ in 11
     {
         result.addNative(0_u8)
     }
 
     result.addNative(premultiplied ? 1_u8 : 0_u8)
-    for 12
+    for _ in 12
     {
         result.addNative(0_u8)
     }
 
-    for 4
+    for _ in 4
     {
         result.addNative(0_u8)
     }

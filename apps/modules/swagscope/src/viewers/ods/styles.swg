@@ -480,7 +480,7 @@ impl Styles
     private mtd const conditionStyle(name: string)->u64
     {
         var next = name
-        for 64
+        for _ in 64
         {
             let entry = .index.tryFind(key(next, "table-cell"))
             if not entry
@@ -501,7 +501,7 @@ impl Styles
     }
 
     // What a conditional style changes in the cell it applies to. `name` is saved or shown by Calc.
-    mtd const differential(name: string)->{style: Xlsx.DifferentialStyle, found: bool}
+    mtd const differential(name: string)->struct {style: Xlsx.DifferentialStyle, found: bool}
     {
         func flag(value: Docx.FormatSwitch)->s8 => value == .On ? 1 : value == .Off ? 0 : -1
 

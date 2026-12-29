@@ -110,7 +110,7 @@ impl Mdct
         const Reverse = cast(Simd.U32x4, [3_u32, 2, 1, 0])
 
         #[Swag.Inline]
-        func rotate(spectrum, cos, sin: [..] const f32, half, k: u32)->{re, im: Simd.F32x4}
+        func rotate(spectrum, cos, sin: [..] const f32, half, k: u32)->struct {re, im: Simd.F32x4}
         {
             let front  = spectrum[2 * k to]
             let back   = spectrum[(half - 2 * k - 8) to]

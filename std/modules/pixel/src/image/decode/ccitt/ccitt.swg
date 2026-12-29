@@ -135,7 +135,7 @@ private impl Bits
 private func readRun(bits: *Bits, table: [..] const u16)->s32 fail
 {
     var result = 0_s32
-    for 64
+    for _ in 64
     {
         let index  = bits.peek(LookupBits)
         let entry  = table[index]
@@ -239,7 +239,7 @@ private func decodeLine1D(bits: *Bits, current: *Array!{s32}, columns: s32, whit
 
     // A zero-length run is legal and says the line opens with the other colour, so the loop needs
     // a bound of its own rather than trusting the position to advance.
-    for 2 * cast(u64, columns) + 64
+    for _ in 2 * cast(u64, columns) + 64
     {
         if at >= columns
         {
@@ -263,7 +263,7 @@ private func decodeLine2D(bits: *Bits, reference: [..] const s32, current: *Arra
     var firstChange = 0_u64
     var color       = 0_u32
 
-    for 2 * cast(u64, columns) + 64
+    for _ in 2 * cast(u64, columns) + 64
     {
         if a0 >= columns
         {
@@ -503,7 +503,7 @@ public func decodeMmrRows(data: [..] const u8, width, height: u32, planeBytes: m
     var reference: Array!{s32}
     var current:   Array!{s32}
     result.reserve(stride * height)
-    for height
+    for _ in height
     {
         current.clear()
         let complete = try decodeLine2D(ref bits, reference.toSlice(), ref current, columns, WhiteRuns, BlackRuns)
@@ -523,7 +523,7 @@ public func decodeMmrRows(data: [..] const u8, width, height: u32, planeBytes: m
             fail InvalidFormatError{"JBIG2 MMR plane end marker is truncated"}
         }
 
-        for 2
+        for _ in 2
         {
             if bits.peek(EndOfLineBits) != 1
             {

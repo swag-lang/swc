@@ -160,13 +160,13 @@ func heCalibratedNefFixture(validBalance = true)->Array!{u8}
     writeBigTiffEntry(ref writer, 0x0051, 7, 12, ProfileOffset)
     writer.writeBigEndian(0_u32)
     writer.writeBigEndian(validBalance ? 1_u32 : 0_u32)
-    for 7
+    for _ in 7
     {
         writer.writeBigEndian(1_u32)
     }
 
     writer.writeBytes(cast([..] const u8, Control))
-    for 4
+    for _ in 4
     {
         writer.writeBigEndian(1008_u16)
     }

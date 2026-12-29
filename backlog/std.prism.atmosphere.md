@@ -164,5 +164,5 @@ lives in [post-processing](std.prism.postprocess.md).
 - Done when: Measure sky luminance, diffuse response, lag and reflected energy for a white card,
   rough sphere, glass pane and lake. Clear, broken and overcast lighting match the reference
   within published tolerances. Two cameras share weather without sharing view-dependent history.
-- Related: std.prism.atmosphere.002, std.prism.atmosphere.011, std.prism.gi.116,
+- Related: std.prism.atmosphere.002, std.prism.atmosphere.011,
   std.prism.validation.028

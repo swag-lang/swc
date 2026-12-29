@@ -3,16 +3,16 @@ using Core
 const BenchmarkRounds     = 7
 const BenchmarkIterations = 80
 
-#[Serialization.TagBinTypeId("e75d4d11-2a54-4b6f-8e10-f1a8b7ce0d31")]
-#[Serialization.Version(1)]
+#[Serialization.TagBinTypeId("e75d4d11-2a54-4b6f-8e10-f1a8b7ce0d31"),
+  Serialization.Version(1)]
 struct BenchCorpus
 {
     #[Serialization.TagBinFieldId(1)]
     rows: Array!{BenchRow}
 }
 
-#[Serialization.Version(1)]
-#[Serialization.TagBinTypeId("095eef32-48a1-4d7e-9dc1-ae8f644fc209")]
+#[Serialization.Version(1),
+  Serialization.TagBinTypeId("095eef32-48a1-4d7e-9dc1-ae8f644fc209")]
 struct BenchRow
 {
     #[Serialization.TagBinFieldId(1)]
@@ -315,11 +315,11 @@ func runBenchmark() fail
     Swag.require(sameCorpus(source, jsonDecoded), "JSON round trip must preserve every static corpus field")
 
     var tagBinEncodeSamples: Array!{u64}
-    for BenchmarkRounds
+    for _ in BenchmarkRounds
     {
         var stopwatch: Time.Stopwatch
         stopwatch.start()
-        for BenchmarkIterations
+        for _ in BenchmarkIterations
         {
             let sample = try Serialization.TagBin.encode(ref tagBinRoot)
         }
@@ -329,11 +329,11 @@ func runBenchmark() fail
     }
 
     var tagBinDecodeSamples: Array!{u64}
-    for BenchmarkRounds
+    for _ in BenchmarkRounds
     {
         var stopwatch: Time.Stopwatch
         stopwatch.start()
-        for BenchmarkIterations
+        for _ in BenchmarkIterations
         {
             let sample = try Serialization.TagBin.decode(tagBinEncoded.toSlice())
         }
@@ -343,11 +343,11 @@ func runBenchmark() fail
     }
 
     var tagBinRichEncodeSamples: Array!{u64}
-    for BenchmarkRounds
+    for _ in BenchmarkRounds
     {
         var stopwatch: Time.Stopwatch
         stopwatch.start()
-        for BenchmarkIterations
+        for _ in BenchmarkIterations
         {
             let sample = try Serialization.TagBin.encode(ref richValue)
         }
@@ -357,11 +357,11 @@ func runBenchmark() fail
     }
 
     var tagBinRichDecodeSamples: Array!{u64}
-    for BenchmarkRounds
+    for _ in BenchmarkRounds
     {
         var stopwatch: Time.Stopwatch
         stopwatch.start()
-        for BenchmarkIterations
+        for _ in BenchmarkIterations
         {
             let sample = try Serialization.TagBin.decode(richBytes.toSlice())
         }
@@ -371,11 +371,11 @@ func runBenchmark() fail
     }
 
     var tagBinTypedEncodeSamples: Array!{u64}
-    for BenchmarkRounds
+    for _ in BenchmarkRounds
     {
         var stopwatch: Time.Stopwatch
         stopwatch.start()
-        for BenchmarkIterations
+        for _ in BenchmarkIterations
         {
             let sample = try encodeTagBinTyped(source)
         }
@@ -385,11 +385,11 @@ func runBenchmark() fail
     }
 
     var tagBinTypedDecodeSamples: Array!{u64}
-    for BenchmarkRounds
+    for _ in BenchmarkRounds
     {
         var stopwatch: Time.Stopwatch
         stopwatch.start()
-        for BenchmarkIterations
+        for _ in BenchmarkIterations
         {
             var sample: BenchCorpus
             try Serialization.TagBin.decodeTyped(tagBinTypedEncoded.toSlice(), ref sample, #typeof(BenchCorpus))
@@ -400,11 +400,11 @@ func runBenchmark() fail
     }
 
     var tagBinDirectEncodeSamples: Array!{u64}
-    for BenchmarkRounds
+    for _ in BenchmarkRounds
     {
         var stopwatch: Time.Stopwatch
         stopwatch.start()
-        for BenchmarkIterations
+        for _ in BenchmarkIterations
         {
             let sample = try encodeTagBinDirect(source)
         }
@@ -414,11 +414,11 @@ func runBenchmark() fail
     }
 
     var tagBinDirectDecodeSamples: Array!{u64}
-    for BenchmarkRounds
+    for _ in BenchmarkRounds
     {
         var stopwatch: Time.Stopwatch
         stopwatch.start()
-        for BenchmarkIterations
+        for _ in BenchmarkIterations
         {
             let sample = try decodeTagBinDirect(tagBinDirectEncoded.toSlice())
             Memory.delete(sample)
@@ -429,11 +429,11 @@ func runBenchmark() fail
     }
 
     var tagBinGraphBuildSamples: Array!{u64}
-    for BenchmarkRounds
+    for _ in BenchmarkRounds
     {
         var stopwatch: Time.Stopwatch
         stopwatch.start()
-        for BenchmarkIterations
+        for _ in BenchmarkIterations
         {
             let sample = try buildTagBinValue(source, rootTypeId, rowTypeId)
         }
@@ -443,11 +443,11 @@ func runBenchmark() fail
     }
 
     var jsonEncodeSamples: Array!{u64}
-    for BenchmarkRounds
+    for _ in BenchmarkRounds
     {
         var stopwatch: Time.Stopwatch
         stopwatch.start()
-        for BenchmarkIterations
+        for _ in BenchmarkIterations
         {
             let sample = try encodeJson(source)
         }
@@ -457,11 +457,11 @@ func runBenchmark() fail
     }
 
     var jsonDecodeSamples: Array!{u64}
-    for BenchmarkRounds
+    for _ in BenchmarkRounds
     {
         var stopwatch: Time.Stopwatch
         stopwatch.start()
-        for BenchmarkIterations
+        for _ in BenchmarkIterations
         {
             var decoder: Serialization.Decoder!{Serialization.Read.Json}
             let sample = try decoder.readAll!{BenchCorpus}(jsonEncoded.toSlice())

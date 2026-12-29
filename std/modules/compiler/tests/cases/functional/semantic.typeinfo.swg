@@ -88,7 +88,8 @@ using Core
                 x = 20
                 Swag.print(assume cast(s32, a), " ")
                 let w = catch cast(string, a) { Swag.print("no string\\n")
-                 return; }
+                 return
+                 }
                 Swag.print(w)
             }
             """

@@ -1931,7 +1931,7 @@ private impl ThreadEffects
         let isOne = .opened.back() == function
         let whole = isOne ? item.effect : .of(program, function)
         .items[function].isAlone = isOne and not item.isCircle
-        while true
+        for
         {
             let last  = .opened.popBack()
             let known = .items.opIndexPtr(last)
@@ -2109,7 +2109,7 @@ private func functionIn(program: *const Program, offset: u64)->u32
 private const SharedTypes = ["AtomicValue", "AtomicFlag", "Mutex", "RWLock", "Condition", "Semaphore", "Barrier", "Once", "Executor"]
 
 // The end of an error only gives back memory here: what its value runs is judged where a function fails, by `checkErrors`.
-private const CallNames: [..] const {type: string, name: string, call: ThreadCall} = [
+private const CallNames: [..] const struct {type: string, name: string, call: ThreadCall} = [
     {"Mutex",     "lock",                    .Lock},
     {"Mutex",     "unlock",                  .Unlock},
     {"Mutex",     "waitUntil",               .WaitUntil},

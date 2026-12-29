@@ -27,10 +27,10 @@ private func requireSafe(bytes: [..] const u8)->Metafile.Omission
         }
 
         var state = 0x51F1_5EED_u32
-        for 60
+        for _ in 60
         {
             var damaged = bytes
-            for 4
+            for _ in 4
             {
                 let at = 40 + nextRandom(ref state) % cast(u32, bytes.count - 44)
                 damaged[at]     = cast(u8, nextRandom(ref state) & 255)
@@ -69,7 +69,7 @@ private func requireSafe(bytes: [..] const u8)->Metafile.Omission
 #test
 {
     var file = MetafileWriter.wmf()
-    for 800_000
+    for _ in 800_000
     {
         file.words(0x0418, [96, 96, 0, 0])
     }

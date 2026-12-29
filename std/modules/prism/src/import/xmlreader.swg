@@ -99,7 +99,7 @@ private func isNameEnd(value: u8)->bool
        value == '\''
 
 // Splits a qualified name at its colon. The prefix is empty when there is none.
-private func splitName(qualified: string)->{prefix: string, name: string}
+private func splitName(qualified: string)->struct {prefix: string, name: string}
 {
     let colon = Utf8.indexOf(qualified, ':')
     if colon == Swag.U64.Max
@@ -179,7 +179,7 @@ impl XmlReader
     mtd nextChild(parentDepth: u64)->bool fail
         where ends .texts
     {
-        while true
+        for
         {
             switch try .next()
             {
@@ -237,7 +237,7 @@ impl XmlReader
             return .End
         }
 
-        while true
+        for
         {
             let start     = .offset
             var hasEntity = false
@@ -410,7 +410,7 @@ private impl XmlReader
         .attributes.clear()
 
         // Until the whole tag is read, attributes keep their qualified name and encoded value.
-        while true
+        for
         {
             let start = .offset
             .skipSpaces()

@@ -232,7 +232,7 @@ func assertRecycledMatchesFresh(reused: *Pixel.Poly2Tri.Tessellate, pts: [..] Ve
         Math.Vector2{20, 20}, Math.Vector2{20, 60}, Math.Vector2{0, 60}]
 
     var reused: Pixel.Poly2Tri.Tessellate
-    for 3
+    for _ in 3
     {
         assertRecycledMatchesFresh(ref reused, ngon[to])
         assertRecycledMatchesFresh(ref reused, dart)

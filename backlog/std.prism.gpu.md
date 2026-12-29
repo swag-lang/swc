@@ -1,0 +1,285 @@
+# Prism graphics backend and GPU abstraction
+
+Device contracts, native execution, resource lifetime and presentation for a game host.
+
+[Prism backlog](std.prism.md)
+
+### std.prism.gpu.005 — Select legal indirect draws for reduced device profiles
+
+- Tags: #test #conformance #robustness #gpu #rendering
+- Evidence: Vulkan validates zero and single draws, multi-draw support, argument and count
+  ranges, and the maximum record count. A native test reads a GPU count above the recorded
+  maximum. GPU-produced arguments can still carry nonzero firstInstance on single draws.
+- Progress: DeviceFeatures reports the enabled first-instance feature independently of counted
+  draws. Virtual shadow pages take their casters from the CPU lists when indirect arguments
+  cannot name a nonzero first instance. Native tests keep the GPU page buckets when only counted
+  draws are disabled. They compare the reduced profile with CPU caster lists pixel for pixel.
+  A Lavapipe replay with the Vulkan feature disabled at device creation also keeps regular shadow
+  buckets and camera culling working.
+- Progress: Gated page commands split compatible runs at the device's indirect record limit.
+  Vulkan validation renders an eight-record run at a two-record limit and matches the unbounded
+  image pixel for pixel. The recording test checks offsets for a run with a one-record remainder.
+- Next: Exercise GPU-produced counted cluster buckets above the physical limit and validate
+  visibility and picking identifiers at the split or fallback boundary.
+- Done when: Devices without the first-instance feature either select a legal producer or reject
+  incompatible workloads before submission. Split only where draw IDs, instance offsets and
+  visibility IDs survive. Compare shadow and picking results with direct draws.
+- Related: std.prism.gpu.008, std.prism.geometry.001
+
+### std.prism.gpu.006 — Match shader variant requirements to enabled device features
+
+- Tags: #test #conformance #gpu #rendering
+- Next: Reflect capabilities and descriptor access from the final SPIR-V for baked and runtime
+  variants. Start with divergent storage buffer indices in adjacent fragments. Mask storage
+  buffer nonuniform indexing independently of sampled image support.
+- Evidence: Vulkan device creation enables shaderStorageBufferArrayNonUniformIndexing
+  conditionally.
+- Done when: Compatible variants render distinct per-lane sentinels. An incompatible module
+  selects a verified equivalent or names the missing feature before pipeline creation. Include
+  enabled features in variant admission on warm cache hits and after device changes.
+- Related: std.prism.030, std.prism.gpu.009, std.prism.shaders.096, std.prism.shaders.101
+
+### std.prism.gpu.008 — Let the host choose a compatible adapter and inspect the negotiated profile
+
+- Tags: #feature #design #gpu #api
+- Next: Separate adapter enumeration from openDevice. Return a stable identity where available,
+  presentation compatibility, queue families, features enabled versus available, limits and
+  rejection reasons. Accept a host selection and a required versus optional profile.
+- Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
+  rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip
+  control constrain admission.
+- Done when: Test reordered adapters, integrated only, headless, mismatched surface and missing
+  feature cases. An explicit choice never silently changes adapter. Identify the first unmet
+  requirement and report the active paths and shared physical queues to the game.
+- Related: std.prism.frame.001, std.prism.gpu.007
+
+### std.prism.gpu.009 — Remove concrete Vulkan type checks from portable Prism decisions
+
+- Tags: #refactor #test #gpu #rendering #api
+- Progress: Render targets negotiate sample counts and custom resolves through an
+  optional device interface. CPU and Vulkan devices offer their existing target policies.
+  Camera preparation and scene target creation both use the same capability. A recording
+  device exercises a sampled-depth limit of one sample under a four-sample request.
+  The camera and graph agree on the effective count. A Vulkan fixture compares the
+  capability's result with the target created under format-specific limits.
+- Next: Wrap the same IDevice in a forwarding implementation including its optional services.
+  Compare pipeline state, streaming, preparation, screen space, visibility, particles and traced
+  scenes. Inventory every concrete cast and move dynamic front face, depth bias and other
+  backend operations behind focused capabilities.
+- Evidence: Prism branches on VulkanDevice even when callers supply an IDevice. Wrapping a
+  supported device can change path selection.
+- Done when: Direct and wrapped runs select identical passes, uploads, draws and images. Disable
+  services one at a time and verify named fallback or rejection. Restrict native casts to
+  explicit adapters and diagnostics, with a source check for new dependencies.
+- Related: std.prism.011, std.prism.gpu.006, std.prism.gpu.008
+
+### std.prism.gpu.010 — Serialize game and Prism submissions on each shared native queue
+
+- Tags: #feature #test #concurrency #gpu #api
+- Next: Give the game a shared IDevice with a single submission owner or an explicit delegation
+  per native queue. Define who may enqueue, transition, wait, signal, present, drain and
+  destroy. Route streaming, GUI and host calls through the same ordering mechanism.
+- Evidence: Private Vulkan locks cannot serialize independent external queue calls. Sharing an
+  IDevice does not imply support for adopting arbitrary native handles.
+- Done when: Run upload, compute, two views and HUD concurrently on distinct queues and on
+  aliased queues. Trace one owner per transition, monotone signals and final states returned to
+  the host. Reject incompatible native imports. Stop with work outstanding without destroying
+  borrowed objects or requiring another frame.
+- Related: std.prism.frame.001, std.prism.frame.005, std.prism.frame.018, std.prism.gpu.002
+
+### std.prism.gpu.012 — Expose and budget usable bindless capacity per table
+
+- Tags: #feature #test #memory #gpu #api
+- Progress: `VulkanDevice.descriptorStats` reports the aggregate and per-type limits, reserved
+  zero, live, retiring, free and peak occupied entries without polling. A table constrained by its
+  per-type limit leaves the rest of its share to the other tables. With aggregate 65,536 and five
+  tables capped at 16,384, limiting samplers to 1,024 raises each other table from 13,107 to 16,128
+  entries. The lavapipe test fills 4,096 buffer indices, observes the retired index while its reader
+  is held, and reuses it with a new identity after completion. A graph record batch now reports the
+  descriptor shortage before allocating its buffer. A two-slot request with one free index keeps
+  that index free and the peak at 16,382. The next one-slot request succeeds. A batch that would
+  exceed the free and retiring entries together makes no timeline query.
+- Next: Compare with quotas derived from declared graph, material and host needs. Extend batch
+  admission to material bindings and exercise a host reserve. Four simultaneous sets of 1,024
+  parts at four descriptors per part need 16,384 usable entries in one table.
+- Done when: Test three to five tables with tiny and real limits and delayed readers. At
+  capacity and one past it, admission either succeeds completely or returns a specific pressure
+  result without partial publication, overwriting live entries or consuming the host reserve.
+- Related: std.prism.frame.014, std.prism.streaming.178
+
+### std.prism.gpu.013 — Batch descriptor reservation, collection and native writes
+
+- Tags: #optim #test #memory #concurrency #gpu
+- Progress: An allocation polls for retired entries only when the requested table has indices
+  awaiting retirement and no free index. It keeps immediate reuse once the queue reaches the last
+  reader. A full table refuses a new descriptor while the reader is outstanding.
+- Validation: 64 paired native samples per build on Lavapipe reserve 4,096 buffer descriptors
+  with 4,096 timeline polls before the change and zero after it. The fresh median falls from
+  374 to 212 microseconds. With 512 unrelated sampler indices held by a diagnostic timeline
+  delay, the median falls from 10.35 to 0.20 ms and p95 from 12.42 to
+  0.94 ms. Recycled indices take 119 to 123 microseconds at the median with zero polls.
+- Next: Measure batches with pending entries in the same table and group compatible native
+  writes. Inject failure mid-batch and measure 1 to 4 real views.
+- Evidence: With no recycled indices, 1,024 parts times four fresh descriptors can trigger 4,096
+  collections and 12,288 timeline reads on three queues. These are conditional counts.
+- Done when: Compare cold, recycled and saturated runs with 1 to 4 views. Without pressure,
+  reads scale with batches and queues. Show fewer driver calls and lower p99 CPU cost. Failed
+  batches release unpublished slots and no descriptor changes under an outstanding reader.
+- Related: std.prism.gpu.012, std.prism.frame.014
+
+### std.prism.gpu.014 — Measure native command translation and remove avoidable lock contention
+
+- Tags: #optim #concurrency #gpu
+- Progress: A pipeline publishes its first prebuilt attachment variant with its shader
+  modules. The matching color formats, sample count and depth mode can bind without
+  taking the encoder lock. Other formats still share one lookup and creation and carry
+  through shader replacement and retirement.
+- Validation: A Lavapipe replay alternates pipeline bindings across one to sixteen lists
+  at 1,023, 1,024, 1,025 and 8,192 commands. In 240 warmed samples per build at each
+  setting, median submit time at 8,192 commands fell from 338 to 283 µs for four lists and
+  from 346 to 301 µs for eight. Their p95 fell from 965 to 754 µs and 800 to 677 µs.
+  Near the parallel threshold, median changes ranged from −9 to +5 µs. A Vulkan test
+  shares an initially missing attachment variant among concurrent lists and checks both
+  formats after cold creation and reuse.
+- Next: Measure pass-view lookup and creation, native translation and pool resets during
+  a representative frame replay with competing game workers and physical Vulkan hardware.
+- Done when: Compare pre-resolved views and indexed variants with the baseline, and per-worker
+  versus per-list pools. Select the policy by end-to-end p95/p99 and retained memory. Check
+  ordering, single creation per key, failure cleanup and matching captures at every boundary.
+- Related: std.prism.014, std.prism.021, std.prism.frame.012, std.prism.streaming.145
+
+### std.prism.gpu.015 — Narrow Vulkan waits and visibility barriers where dependencies allow
+
+- Tags: #optim #test #concurrency #gpu
+- Next: Trace submitStream and graphics, compute and transfer handoffs to the first real
+  consumer. Classify ALL_COMMANDS waits, ownership transfers and final host visibility barriers
+  separately from CPU waits. Test precise stage and access masks with a conservative fallback
+  for unknown imports.
+- Evidence: Broad waits can serialize independent work. A GPU barrier for host visibility alone
+  does not prove a CPU stall.
+- Done when: Verify write to indirect, texture sampling, readback and alias reuse with
+  synchronization validation on shared and separate queue families. Compare overlap, bubbles,
+  total GPU time and host frame p99. Keep narrower scopes only when correct and useful under
+  simulation load.
+- Related: std.prism.044, std.prism.streaming.109, std.prism.frame.005
+
+### std.prism.gpu.016 — Retire resources after their actual final queue uses
+
+- Tags: #optim #test #memory #concurrency #gpu
+- Progress: An implicit upload's staging retires at the graphics submission that copies it.
+  The chunk stays occupied through a refused or incomplete graphics submission. A Vulkan
+  test holds graphics behind a semaphore and keeps an unrelated queue timeline incomplete.
+  The staging is held while graphics waits, and the next 8 MiB upload reuses the same chunk
+  once graphics completes. Previously the incomplete unrelated queue pinned the first chunk
+  and forced a second 8 MiB chunk. The copied bytes match after reuse.
+- Next: Delay an unrelated queue and compare current retirement against per-resource last-use
+  values. Include indirect references through bindless tables, shared allocations, staging,
+  views and commands recorded but not submitted.
+- Evidence: Vulkan retirement snapshots submitted queue values conservatively. An unrelated long
+  compute dispatch can extend resource lifetimes.
+- Done when: Measure pinned bytes, retirement age, tracking CPU cost and peak heap usage.
+  Require all real readers to finish, including on cancellation and partial submission. Retain a
+  conservative path for untracked uses and demonstrate bounded reclamation with no subsequent
+  render.
+- Related: std.prism.streaming.166
+
+### std.prism.gpu.017 — Choose dynamic buffer placement by actual upload and reuse cost
+
+- Tags: #optim #memory #gpu #streaming
+- Next: Replay transform, skinning and material updates on unified and discrete memory. Compare
+  direct mapped reads, staging to local memory and a ticketed ring across small sparse edits,
+  full rewrites and repeated reads by multiple views.
+- Evidence: A cheaper CPU write can increase GPU fetch traffic or keep upload pages busy longer.
+- Done when: Report dirty and copied bytes, flush alignment, ring occupancy, stalls, heap
+  pressure and GPU consumption time. Check noncoherent flushes, wraparound and delayed readers.
+  Select a measured crossover per memory class or document why one policy suffices.
+- Related: std.prism.streaming.168, std.prism.streaming.171, std.prism.gpu.016
+
+### std.prism.gpu.018 — Keep editor views and game composition on the GPU
+
+- Tags: #optim #test #gpu #rendering #api #image
+- Next: Trace target export through HUD, editor preview and capture. Compare sampled targets
+  with explicit asynchronous region and full-frame copies. Bound the readback ring and define
+  skip or backpressure behavior with a slow consumer.
+- Evidence: One tightly packed UHD RGBA8 copy carries 31.64 MiB per frame or 1.85 GiB/s at 60 Hz
+  before padding and conversion.
+- Done when: Normal GPU composition issues no host pixel copy. Opt-in copies preserve view,
+  serial, row pitch, orientation and color across resize, cancellation and reuse. Report bytes,
+  CPU wait and delivery latency at 60 and 120 Hz, with no overwrite of a leased slot.
+- Related: std.prism.frame.017, std.prism.058, std.prism.gpu.010
+
+### std.prism.gpu.019 — Verify output encoding on every presentation path
+
+- Tags: #test #validate #gpu #rendering #linux #windows #image
+- Next: Follow a linear ramp, saturated patches, alpha edges and a mid-gray HUD through Linux
+  XCB FIFO UNORM with nonlinear sRGB color space and Windows shared BGRA8 DirectComposition.
+  Capture before export and at the compositor where observable.
+- Evidence: An HDR intermediate does not establish HDR display output. The Windows D3D11
+  composition bridge is distinct from a D3D12 renderer.
+- Done when: Record actual format, transfer function, channel order, alpha convention and
+  conversion owner. Verify one output transform within declared quantization tolerance, also
+  after monitor change and resize. Report SDR fallback explicitly unless HDR negotiation,
+  metadata and measured output are verified.
+- Related: std.prism.postprocess.042, std.prism.gpu.007, std.prism.058
+
+### std.prism.gpu.020 — Retain raw Vulkan validation diagnostics
+
+- Tags: #test #validate #robustness #gpu
+- Progress: `VulkanDevice.validationReport` owns copies of the latest 64 messenger warnings and
+  errors, including message IDs, severity, type, object names and the layer version. Counts include
+  waived messages and those no longer retained. Both aliases of VUID 06192 and loader diagnostics
+  reach the callback fixture. The split-pass waiver matches the issuing thread, queue and exact
+  resumed command buffer, and expires at layer 1.4.329.
+- Evidence: The encoding suite on lavapipe reproduces eight known reports with layer 1.4.309 and
+  none with 1.4.363. The four-part serial and parallel encodings match the unsplit pass pixel for
+  pixel. At 1.4.363 the GPU and Prism encoding suites also pass synchronization validation.
+  The GPU-assisted split-pass probe retains two `WARNING-Setting-Limit-Adjusted` startup
+  diagnostics and sees no additional messages while rendering or reading back.
+- Next: Make a repeatable GPU-assisted test lane that checks the expected setup diagnostics and
+  fails on any new diagnostic. Keep timing runs separate from instrumented runs.
+- Related: std.prism.030, std.prism.057
+
+### std.prism.gpu.021 — Prove backend paths contribute to the rendered result
+
+- Tags: #test #validate #gpu #rendering #image
+- Next: Pair CPU reference scenes with Vulkan output and add a negative control for each
+  optional path. Start with a visible ray occluder, change its transform, disable tracing and
+  compare the affected pixels, hit IDs and intermediate output before temporal filtering.
+- Evidence: A historical Arc run reported hardware ray work but an image identical to GI off.
+  Dispatch and timing alone cannot establish visible contribution.
+- Done when: Detect an intentionally disconnected output. Record selected path and fallback,
+  exact IDs and coverage, depth and linear color tolerances and moving sequences. Use a hardware
+  reference for unsupported CPU features and separate concurrency validation from deterministic
+  image checks.
+- Related: std.prism.validation.006, std.prism.gpu.009, std.softgpu.020
+
+### std.prism.gpu.022 — Establish reproducible backend budgets under game load
+
+- Tags: #optim #test #gpu #rendering #linux #windows #3d
+- Next: Extend the minimal game loop with fixed camera and simulation inputs. Alternate A/B/B/A
+  at 1080p and UHD with 1, 2 and 4 views, offscreen and presented, dedicated and collapsed
+  queues. Isolate first use and streaming bursts from steady state with 120 warmup and at least
+  600 measured frames per variant.
+- Evidence: A shorter GPU pass can coincide with a longer frame when submission or simulation
+  becomes critical.
+- Done when: Publish p50/p95/p99 CPU critical path, locks, driver calls, whole GPU span,
+  committed memory, presentation latency and slow frame traces. Record driver, clocks, thermals,
+  enabled paths and unavailable counters. Set regression budgets from repeated runs on
+  integrated and discrete hardware with equal image quality. Mark missing vendor and OS coverage
+  explicitly.
+- Related: std.prism.026, std.prism.044, std.prism.frame.018, std.prism.gpu.021
+
+### std.prism.gpu.023 — Check the portability contract against Metal before expanding the API
+
+- Tags: #design #investigate #gpu #rendering #api
+- Next: Map one indexed textured pass, compute upload and aliased temporary to Metal argument
+  buffers, residency declarations, command buffers, shared events, heaps and tile load/store
+  actions. Compare with Vulkan portability enumeration and the D3D12 contract.
+- Evidence: Portable lists still depend on conventions for bindings, shader translation,
+  coordinates and synchronization.
+- Done when: Document a decision per required operation with evidence from a minimal prototype
+  on a named device family. Check shader reflection, constant layout, depth, orientation and
+  image parity. Identify unsupported features and fallback costs without promising a production
+  Metal backend.
+- Related: std.prism.011, std.prism.030, std.prism.gpu.009, std.prism.shaders.102,
+  std.prism.shaders.104

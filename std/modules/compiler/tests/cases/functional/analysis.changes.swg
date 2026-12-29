@@ -21,7 +21,9 @@ private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsVal
         request.size    = room * 4
         if data { (unwrap Swag.getContext().allocator).free(ref request) }
         }
-        mtd reset() { .release(.data, .room); .data = null; .count, .room = 0 }
+        mtd reset() { .release(.data, .room)
+            .data = null
+            .count, .room = 0 }
         mtd add(value: s32)
         {
         if .count == .room
@@ -74,18 +76,38 @@ private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsVal
 
 #test
 {
-    expectChanges("""#main { var list: List; list.add(1); let view = list.view(); list.add(2); discard keep(view[0]) }     //!""", [.SanityErrBorrowInvalidated])
     expectChanges("""
-        func last(list: *List)->s32 { let view = list.view(); list.reset(); return view[0] }     //!
-        #main { var list: List; discard last(ref list) }
+        #main { var list: List     //!
+            list.add(1)     //!
+            let view = list.view()     //!
+            list.add(2)     //!
+            discard keep(view[0]) }     //!
+        """, [.SanityErrBorrowInvalidated])
+    expectChanges("""
+        func last(list: *List)->s32 { let view = list.view()     //!
+            list.reset()     //!
+            return view[0] }     //!
+        #main { var list: List
+            discard last(ref list) }
         """, [.SanityErrBorrowInvalidated])
 
     // Through a field, a method of a method, and a loop.
     expectChanges("""
-        impl Pair { mtd refill() { .first.reset(); .first.add(1) } }
-        #main { var pair: Pair; pair.first.add(1); let view = pair.first.view(); pair.refill(); discard keep(view[0]) }     //!
+        impl Pair { mtd refill() { .first.reset()
+            .first.add(1) } }
+        #main { var pair: Pair     //!
+            pair.first.add(1)     //!
+            let view = pair.first.view()     //!
+            pair.refill()     //!
+            discard keep(view[0]) }     //!
         """, [.SanityErrBorrowInvalidated])
-    expectChanges("""#main { var list: List; list.add(1); let view = list.view(); for i in 3 { discard keep(view[0]); list.add(cast(s32, i)) } }     //!""", [.SanityErrBorrowInvalidated])
+    expectChanges("""
+        #main { var list: List     //!
+            list.add(1)     //!
+            let view = list.view()     //!
+            for i in 3 { discard keep(view[0])     //!
+            list.add(cast(s32, i)) } }     //!
+        """, [.SanityErrBorrowInvalidated])
     expectChanges("""
         func sum(list: *List)->s32
         {
@@ -98,7 +120,8 @@ private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsVal
         }
         return total
         }
-        #main { var list: List; discard keep(sum(ref list)) }
+        #main { var list: List
+            discard keep(sum(ref list)) }
         """, [.SanityErrBorrowInvalidated])
 }
 
@@ -106,21 +129,56 @@ private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsVal
 #test
 {
     // The view is read before, taken again, or shows something else.
-    expectChanges("""#main { var list: List; list.add(1); let view = list.view(); discard keep(view[0]); list.add(2) }""", [])
-    expectChanges("""#main { var list: List; list.add(1); var view = list.view(); list.add(2); view = list.view(); discard keep(view[0]) }""", [])
-    expectChanges("""#main { var pair: Pair; pair.first.add(1); let view = pair.first.view(); pair.second.add(2); discard keep(view[0]) }""", [])
-    expectChanges("""#main { var list: List; list.add(1); let view = list.view(); list.set(0, 2); discard keep(view[0]) }""", [])
+    expectChanges("""
+        #main { var list: List
+            list.add(1)
+            let view = list.view()
+            discard keep(view[0])
+            list.add(2) }
+        """, [])
+    expectChanges("""
+        #main { var list: List
+            list.add(1)
+            var view = list.view()
+            list.add(2)
+            view = list.view()
+            discard keep(view[0]) }
+        """, [])
+    expectChanges("""
+        #main { var pair: Pair
+            pair.first.add(1)
+            let view = pair.first.view()
+            pair.second.add(2)
+            discard keep(view[0]) }
+        """, [])
+    expectChanges("""
+        #main { var list: List
+            list.add(1)
+            let view = list.view()
+            list.set(0, 2)
+            discard keep(view[0]) }
+        """, [])
 
     // Only one of the values that a call returns together shows the list.
     expectChanges("""
         #[Swag.NoInline]
-        func resolve(list: *List, path: string)->{parent: *s32, name: string} => {ref list.slice()[0], path}
-        #main { var list: List; list.add(1); let {parent, name} = resolve(ref list, "ab"); discard keep(deref parent); list.add(2); discard keep(cast(s32, name.count)) }
+        func resolve(list: *List, path: string)->struct {parent: *s32, name: string} => {ref list.slice()[0], path}
+        #main { var list: List
+            list.add(1)
+            let {parent, name} = resolve(ref list, "ab")
+            discard keep(deref parent)
+            list.add(2)
+            discard keep(cast(s32, name.count)) }
         """, [])
     expectChanges("""
         #[Swag.NoInline]
-        func resolve(list: *List, path: string)->{parent: *s32, name: string} => {ref list.slice()[0], path}
-        #main { var list: List; list.add(1); let {parent, name} = resolve(ref list, "ab"); discard keep(cast(s32, name.count)); list.add(2); discard keep(deref parent) }     //!
+        func resolve(list: *List, path: string)->struct {parent: *s32, name: string} => {ref list.slice()[0], path}
+        #main { var list: List     //!
+            list.add(1)     //!
+            let {parent, name} = resolve(ref list, "ab")     //!
+            discard keep(cast(s32, name.count))     //!
+            list.add(2)     //!
+            discard keep(deref parent) }     //!
         """, [.SanityErrBorrowInvalidated])
 
     // The list was moved away with what it held.
@@ -129,16 +187,23 @@ private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsVal
         {
         let old = #move deref list
         var total: s32
-        for ref item in old.view() { list.add(deref item); total += deref item }
+        for ref item in old.view() { list.add(deref item)
+            total += deref item }
         return total
         }
-        #main { var list: List; list.add(1); discard keep(refill(ref list)) }
+        #main { var list: List
+            list.add(1)
+            discard keep(refill(ref list)) }
         """, [])
 
     // The method changes what its receiver only points to.
     expectChanges("""
         impl Pair { mtd change() { if .other { .other.add(1) } } }
-        #main { var pair: Pair; pair.first.add(1); let view = pair.first.view(); pair.change(); discard keep(view[0]) }
+        #main { var pair: Pair
+            pair.first.add(1)
+            let view = pair.first.view()
+            pair.change()
+            discard keep(view[0]) }
         """, [])
 
     // The view is null where the list changes.
@@ -150,7 +215,8 @@ private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsVal
         if item == null { list.add(1) }
         return item == null ? 0 : deref item
         }
-        #main { var list: List; discard keep(test(ref list, false)) }
+        #main { var list: List
+            discard keep(test(ref list, false)) }
         """, [])
 }
 
@@ -158,7 +224,7 @@ private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsVal
 #test
 {
     expectChanges("""
-        struct Shown { items: [..] const s32; count: s32 }
+        struct Shown { items: [..] const s32, count: s32 }
         #[Swag.NoInline]
         func total(shown: Shown)->s32 => shown.count
         func work(list: *List)->s32
@@ -169,28 +235,58 @@ private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsVal
         shown.items = list.view()
         return total(shown)
         }
-        #main { var list: List; discard work(ref list) }
+        #main { var list: List
+            discard work(ref list) }
         """, [], guardsValues: true)
 }
 
 // A list that changes while a loop visits it.
 #test
 {
-    expectChanges("""#main { var list: List; list.add(1); for item in list { list.add(item) } }     //!""", [.SanityErrCollectionMutated])
-    expectChanges("""#main { var list: List; for item in list { if item == 1 { list.reset(); continue } } }     //!""", [.SanityErrCollectionMutated])
-    expectChanges("""#main { var list: List; for item in list { if item == 1 { list.reset(); break } } }""", [])
-    expectChanges("""#main { var list: List; for item in list { for 2 { list.add(item) }; return; } }""", [])
+    expectChanges("""
+        #main { var list: List     //!
+            list.add(1)     //!
+            for item in list { list.add(item) } }     //!
+        """, [.SanityErrCollectionMutated])
+    expectChanges("""
+        #main { var list: List     //!
+            for item in list { if item == 1 { list.reset()     //!
+            continue } } }     //!
+        """, [.SanityErrCollectionMutated])
+    expectChanges("""
+        #main { var list: List
+            for item in list { if item == 1 { list.reset()
+            break } } }
+        """, [])
+    expectChanges("""
+        #main { var list: List
+            for item in list { for _ in 2 { list.add(item) }
+            return
+        } }
+        """, [])
 
     // The cleanup of what can fail calls others after the method.
     expectChanges("""
-        impl List { mtd grow() fail { if .count > 5 { fail 1 }; .add(1) } }
-        func fill(list: *List) fail { var other: List; defer other.add(1); for item in list { discard keep(item); try list.grow() } }     //!
-        #main { var list: List; catch fill(ref list) }
+        impl List { mtd grow() fail { if .count > 5 { fail 1 }
+            .add(1) } }
+        func fill(list: *List) fail { var other: List     //!
+            defer other.add(1)     //!
+            for item in list { discard keep(item)     //!
+            try list.grow() } }     //!
+        #main { var list: List
+            catch fill(ref list) }
         """, [.SanityErrCollectionMutated])
 
     // One that gives a view, or that changes an element, keeps the structure.
-    expectChanges("""#main { var list: List; for item in list { list.set(0, item); discard keep(list.slice()[0]) } }""", [])
-    expectChanges("""#main { var pair: Pair; for item in pair.first { pair.second.add(item) } }""", [])
+    expectChanges("""
+        #main { var list: List
+            for item in list { list.set(0, item)
+            discard keep(list.slice()[0]) } }
+        """, [])
+    expectChanges("""
+        #main { var pair: Pair
+            for item in pair.first { pair.second.add(item) } }
+        """, [])
 }
 
 // The payload of a tagged union ends with its case, also in code that `if false` never runs.
@@ -206,9 +302,18 @@ private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsVal
         case .Box: box: struct{ w, h: s32 }
         } = .Dot{x: 1}
         }
-        #main { var shape: Shape; shape.form = .Dot{x: 1}; let view = ref shape.dot; shape.form = .Box{w: 1, h: 2}; discard keep(view.x) }     //!
+        #main { var shape: Shape     //!
+            shape.form = .Dot{x: 1}     //!
+            let view = ref shape.dot     //!
+            shape.form = .Box{w: 1, h: 2}     //!
+            discard keep(view.x) }     //!
         """, [.SanityErrBorrowInvalidated])
-    expectChanges("""#main { if false { var list: List; let view = list.view(); list.add(1); discard keep(view[0]) } }     //!""", [.SanityErrBorrowInvalidated])
+    expectChanges("""
+        #main { if false { var list: List     //!
+            let view = list.view()     //!
+            list.add(1)     //!
+            discard keep(view[0]) } }     //!
+        """, [.SanityErrBorrowInvalidated])
 }
 
 // What a function creates leads to what it was given, and its caller cannot return it.
@@ -226,8 +331,11 @@ private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsVal
         box.target = target
         return box
         }
-        func give()->*Box { var v = 1; return create(ref v) }     //!
+        func give()->*Box { var v = 1     //!
+            return create(ref v) }     //!
         func pass(v: *s32)->*Box => create(v)
-        #main { var v = 1; discard give(); discard pass(ref v) }
+        #main { var v = 1
+            discard give()
+            discard pass(ref v) }
         """, [.SanityErrBorrowEscape])
 }

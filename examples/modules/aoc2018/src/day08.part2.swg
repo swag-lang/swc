@@ -28,7 +28,7 @@ func day8B()
     let values = Tokenize.split(text, ' '_u8)
     let nums   = Slice.map(values.toSlice(), func(v) => expect StrConv.toU32(v))
 
-    func read(n: Array!{u32}, s: u32)->{ nStart, sum: u32 }
+    func read(n: Array!{u32}, s: u32)->struct { nStart, sum: u32 }
     {
         var start    = s
         let (nc, nm) = (n[start], n[start + 1])
@@ -46,7 +46,7 @@ func day8B()
         }
 
         var children: Array!{u32}
-        for nc
+        for _ in nc
         {
             var sum: u32
             {nStart: start, sum} = read(n, start)

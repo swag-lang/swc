@@ -106,7 +106,7 @@ impl Writer
         var index = 0
         for length in 1 to 16
         {
-            for counts[length]
+            for _ in counts[length]
             {
                 let symbol   = symbols[index]
                 let category = ac ? symbol & 15 : symbol

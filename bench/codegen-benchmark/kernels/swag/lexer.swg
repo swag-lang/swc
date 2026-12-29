@@ -81,7 +81,7 @@ func write()
         }
         else if kind < 10
         {
-            for 1 + next() % 6
+            for _ in 1 + next() % 6
             {
                 g_Source[at] = cast(u8, 48 + next() % 10)
                 at += 1
@@ -166,7 +166,7 @@ func count(hash: u32, first, size: s32)
     var lines   = 0_s64
     var at      = 0_s32
     var numbers = 0_u64
-    while true
+    for
     {
         let c = g_Source[at]
         if c == 0

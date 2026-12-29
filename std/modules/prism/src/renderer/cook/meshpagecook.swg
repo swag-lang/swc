@@ -77,7 +77,7 @@ namespace MeshPageCook
     const ClusterTriangles = 192_u64
     const NoGroup          = Swag.U32.Max
     const SharedPosition   = NoGroup - 1     // Owner of a position several groups of a pass hold: it is locked.
-    const LayoutVersion    = 8_u32           // Normal cones enclose the triangles that the pages decode to.
+    const LayoutVersion    = 9_u32           // Pages can keep the lengths of shading frame vectors.
 
     // Clusters a group merges: enough to reduce across inner boundaries, few enough to stay local.
     const GroupClusters    = 8_u64
@@ -210,7 +210,7 @@ namespace MeshPageCook
         var members: Array!{Array!{u32}}
         var owners:  Array!{u32}
         owners.resize(primitive.positions.count)
-        for MaxPasses
+        for _ in MaxPasses
         {
             if context and context.isCancelled()
             {
@@ -1070,7 +1070,7 @@ namespace MeshPageCook
     func normalCone(source: GeometryView, indices: [..] const u32, grid: ClusterGrid)->Vector4
     {
         // Returns the unit normal of the triangle from `indices[first]`, zero without area.
-        func normalOf(source: GeometryView, indices: [..] const u32, grid: ClusterGrid, first: u64)->{x: f64, y: f64, z: f64}
+        func normalOf(source: GeometryView, indices: [..] const u32, grid: ClusterGrid, first: u64)->struct {x: f64, y: f64, z: f64}
         {
             let a      = grid.position(source.vertices[indices[first]].position)
             let b      = grid.position(source.vertices[indices[first + 1]].position)

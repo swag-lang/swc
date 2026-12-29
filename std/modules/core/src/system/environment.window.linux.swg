@@ -270,7 +270,7 @@ impl Window
                                    [cast(u32, width), cast(u32, height)])
     }
 
-    internal mtd clientSizeNative()->{width, height: s32} fail
+    internal mtd clientSizeNative()->struct {width, height: s32} fail
     {
         let window  = try .x11State()
         let context = unwrap window.context
@@ -423,7 +423,7 @@ public func processWindowMessages()->bool
 
     let context = catch LinuxDesktop.ensure() { return false }
     catch LinuxDesktop.requireUiThread(context) { return false }
-    for 4096
+    for _ in 4096
     {
         if context.stopRequested
         {

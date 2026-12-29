@@ -2,6 +2,62 @@
 
 using Core, Core.Math
 
+// Infinite perspective keeps a finite sky sample behind every surface depth.
+#test
+{
+    var record: Shading.ScreenView
+    record.projection = [2, 2, -1, -0.5]
+    Swag.require(record.linearDepth(0) == 0.25 and record.linearDepth(0.75) == 1)
+    let last  = record.linearDepth(cast #bit (f32, 0x3F7F_FFFF_u32))
+    let clear = record.linearDepth(1)
+    Swag.require(Math.isFinite(clear) and clear > last)
+}
+
+// The stored view reconstructs the same position as the jittered projection, including its lens shift.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var screen: ScreenSpaceLighting
+    expect screen.prepare(gpu)
+    defer screen.release(gpu)
+
+    let view   = Matrix4x4.createIdentity()
+    let point  = Vector3{2, -1.5, -7}
+    let jitter = Vector2{0.023, -0.017}
+    for kind in [CameraKind.Perspective, .Orthographic]
+    {
+        let camera = Camera{kind: kind, aspect: 1.5, xMagnify: 5, yMagnify: 3, nearPlane: 0.1, farPlane: 80,
+                            xShift: 0.45, yShift: -0.2}
+        let projection = camera.projectionMatrix(1.5)
+        let raster     = TemporalState.jittered(projection, jitter)
+        let lens       = kind == .Orthographic ? Vector2{camera.nearPlane, camera.farPlane - camera.nearPlane} : Vector2{}
+        var temporal: TemporalState
+        let shift = projectionShift(projection)
+        let empty: RenderWorld
+        temporal.beginProjected(projection, 96, 64, 96, 64, 1, {}, 8, lens, shift)
+        temporal.finish(ref empty)
+        temporal.beginProjected(projection, 96, 64, 96, 64, 1, jitter, 8, lens, shift)
+        expect screen.writeView(gpu, ref temporal, raster, view, projection, {})
+        let bytes = device.contents[screen.views.id - 1].toSlice()
+        var record: Shading.ScreenView
+        Memory.copy(ref record, bytes.buffer, #sizeof(Shading.ScreenView))
+        Swag.require(record.isEyeStill())
+
+        let projected = raster.transformPoint(point) * 0.5 + Vector3{0.5, 0.5, 0.5}
+        let texel: Shading.F32x2 = [projected.x, projected.y]
+        let space = record.viewPosition(texel, projected.z)
+        let world = record.worldFromLinearDepth(texel, -point.z)
+        requireVector({space.x, space.y, space.z}, point)
+        requireVector({world.x, world.y, world.z}, point)
+
+        let uv: Shading.F32x2 = [projected.x - jitter.x * 0.5, projected.y - jitter.y * 0.5]
+        let ray = Shading.FogRay.through(ref record, uv)
+        let sample = ray.origin + ray.toward * -point.z
+        requireVector({sample.x, sample.y, sample.z}, point)
+    }
+}
+
 // A stationary hybrid view spends less on routine updates, a moving one less still. A new grid,
 // a lighting edit or a moved blocker restores the full configured budget.
 #test
@@ -280,7 +336,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     discard state.begin(viewProjectionAt({0, 0, 5}), 320, 180, 640, 360, 1, true)
     Swag.require(state.jitterPhases == 32)
     let first = state.jitter
-    for 31
+    for _ in 31
     {
         state.finish(ref world)
         discard state.begin(viewProjectionAt({0, 0, 5}), 320, 180, 640, 360, 1, true)
@@ -337,6 +393,131 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     requireMatrix(state.previousTransform(ref world, replacement.slot), before, 0)
 }
 
+// A view releases its dense snapshot when only high-numbered instances remain.
+#test
+{
+    var world = oneMeshWorld()
+    let identity = Matrix4x4.createIdentity()
+    let projection = viewProjectionAt({0, 0, 5})
+    var slots: [4096] InstanceHandle
+    for ref slot in slots
+    {
+        deref slot = world.add(0, identity)
+    }
+
+    var state: TemporalState
+    discard state.begin(projection, 8, 8, 8, 8, 1, false)
+    state.finish(ref world)
+    Swag.require(state.previousTransforms.count == slots.count)
+
+    let high = slots[slots.count - 1]
+    for slot in slots[1 until slots.count - 1]
+    {
+        world.remove(slot)
+    }
+
+    var moved = Matrix4x4.createTranslation({1, 2, 0})
+    world.setTransform(high, moved)
+    discard state.begin(projection, 8, 8, 8, 8, 1, false)
+    requireMatrix(state.previousTransform(ref world, high.slot), identity, 0)
+    state.finish(ref world)
+    Swag.require(state.previousTransforms.capacity == 0 and state.previousGenerations.capacity == 0)
+    Swag.require(state.sparseTransforms.count == 2)
+
+    let prior = moved
+    let low = slots[0]
+    world.remove(low)
+    let reused = world.add(0, moved)
+    Swag.require(reused.slot == low.slot and reused.generation != low.generation)
+    moved = Matrix4x4.createTranslation({2, 3, 0})
+    world.setTransform(high, moved)
+    discard state.begin(projection, 8, 8, 8, 8, 1, false)
+    Swag.require(not state.hadInstance(ref world, reused.slot))
+    requireMatrix(state.previousTransform(ref world, reused.slot), prior, 0)
+    requireMatrix(state.previousTransform(ref world, high.slot), prior, 0)
+    state.finish(ref world)
+
+    // Losing the journal rebuilds the same sparse snapshot from the current world.
+    world.restartChanges()
+    let latest = Matrix4x4.createTranslation({3, 4, 0})
+    world.setTransform(high, latest)
+    state.finish(ref world)
+    discard state.begin(projection, 8, 8, 8, 8, 1, false)
+    Swag.require(state.hadInstance(ref world, reused.slot))
+    requireMatrix(state.previousTransform(ref world, high.slot), latest, 0)
+
+    // Growing above the sparse exit threshold restores the dense representation.
+    for _ in slots.count / 8
+    {
+        discard world.add(0, identity)
+    }
+
+    state.finish(ref world)
+    Swag.require(state.sparseTransforms.capacity == 0 and state.previousTransforms.count == slots.count)
+    world.setTransform(high, moved)
+    discard state.begin(projection, 8, 8, 8, 8, 1, false)
+    requireMatrix(state.previousTransform(ref world, high.slot), latest, 0)
+
+    while world.slotCount()
+    {
+        let slot = cast(u32, world.slotCount() - 1)
+        world.remove({slot, world.generations[slot]})
+    }
+
+    state.finish(ref world)
+    Swag.require(state.previousTransforms.capacity == 0 and state.previousGenerations.capacity == 0)
+}
+
+// Large temporal updates keep each slot's latest transform and generation across repeated edits,
+// reuse and growth. A later update starts with no marks from the earlier one.
+#test
+{
+    var world = oneMeshWorld()
+    var instances: [2049] InstanceHandle
+    for ref instance, index in instances
+    {
+        deref instance = world.add(0, Matrix4x4.createTranslation({cast(f32, index), 0, 0}))
+    }
+
+    var state: TemporalState
+    state.finish(ref world)
+    let cursor = world.changeCursor()
+    let previousSlots = world.slotCount()
+    for edit in 1024
+    {
+        let slot = 2048 - ((edit % 256) * 8)
+        world.setTransform(instances[slot], Matrix4x4.createTranslation({1, cast(f32, edit + 1), 0}))
+    }
+
+    let removed = instances[63]
+    let oldModel = world.transforms[removed.slot]
+    world.remove(removed)
+    let replacement = world.add(0, oldModel)
+    Swag.require(replacement.slot == removed.slot and replacement.generation != removed.generation)
+    let appended = world.add(0, Matrix4x4.createTranslation({4, 5, 6}))
+    Swag.require(appended.slot == previousSlots and world.changeCursor().serial - cursor.serial > 512)
+
+    state.finish(ref world)
+    Swag.require(state.previousTransforms.count == world.slotCount())
+    for slot in world.slotCount()
+    {
+        requireMatrix(state.previousTransforms[slot], world.transforms[slot], 0)
+        Swag.require(state.previousGenerations[slot] == world.generations[slot])
+    }
+
+    for edit in 1024
+    {
+        world.setTransform(instances[64], Matrix4x4.createTranslation({cast(f32, edit), 0, 2}))
+    }
+
+    state.finish(ref world)
+    let editedSlot = instances[64].slot
+    let untouchedSlot = instances[2048].slot
+    requireMatrix(state.previousTransforms[editedSlot], world.transforms[editedSlot], 0)
+    requireMatrix(state.previousTransforms[untouchedSlot], world.transforms[untouchedSlot], 0)
+    Swag.require(state.previousCursor.serial == world.changeCursor().serial)
+}
+
 // The hierarchical depth starts at half the next power of two, halves exactly, and ends at one
 // texel along the longer axis.
 #test
@@ -388,6 +569,48 @@ func sliceVisibility(angle, low, high: f32)->f32
     Swag.require(Math.isEqualEpsilon(sliceVisibility(0.3, 0.3 - halfPi, 0.3 + halfPi), open, 1e-5))
 }
 
+// The sky fills a missing gather. Dark, supported samples behind a roof limit
+// this fill, independently of exposure, coverage premultiplication and GI gain.
+#test
+{
+    let white = Shading.splat3(1)
+    Swag.require(Shading.gatheredSkyVisibility([0, 0, 0, 0], white, 1) == 1)
+    Swag.require(Shading.gatheredSkyVisibility([0, 0, 0, 1], white, 0) == 1)
+    Swag.require(Shading.gatheredSkyVisibility([0, 0, 0, 1], Shading.splat3(0), 1) == 1)
+    Swag.require(Shading.gatheredSkyVisibility([0, 0, 0, 0.125], white, 1) == 0.5)
+    Swag.require(Shading.gatheredSkyVisibility([0, 0, 0, 0.25], white, 1) == 0)
+
+    for exposure in [0.0625_f32, 1, 16]
+    {
+        let sky: Shading.F32x3 = [0.25, 0.5, 1]
+        for gain in [0.125_f32, 1, 4]
+        {
+            for coverage in [0.25_f32, 0.5, 0.75, 1]
+            {
+                var previous = 0.0_f32
+                for step in 65
+                {
+                    let light = cast(f32, step) / 32
+                    let rgb = sky * (exposure * gain * coverage * light)
+                    let sample: Shading.F32x4 = [rgb.x, rgb.y, rgb.z, coverage]
+                    let visible = Shading.gatheredSkyVisibility(sample, sky * exposure, gain)
+                    Swag.require(visible >= previous and visible <= 1)
+                    if light <= 0.25
+                    {
+                        Swag.require(Math.isEqualEpsilon(visible, light, 1e-5))
+                    }
+                    else if light >= 0.5
+                    {
+                        Swag.require(visible == 1)
+                    }
+
+                    previous = visible
+                }
+            }
+        }
+    }
+}
+
 // Multiple bounces add light back in proportion to the albedo, never past full visibility.
 #test
 {
@@ -436,6 +659,34 @@ func sliceVisibility(angle, low, high: f32)->f32
     Swag.require(large.columns >= 853 and large.rows == 480)
 }
 
+// Occlusion interpolates between the integer grid rates. Crossing the half-rate threshold
+// on either axis does not add work. The other screen-space signals keep their own rates.
+#test
+{
+    let full = occlusionSignalSize(.Full, 1919, 958)
+    Swag.require(full.scale == 1 and full.width == 1919 and full.height == 958)
+    let small = occlusionSignalSize(.Half, 479, 478)
+    Swag.require(small.scale == 1 and small.width == 479 and small.height == 478)
+
+    let below = occlusionSignalSize(.Half, 1919, 958)
+    let above = occlusionSignalSize(.Half, 1919, 959)
+    Swag.require(below.scale == Shading.FractionalSignalScale and above.scale == 2)
+    Swag.require(below.width == 960 and below.height == 480)
+    Swag.require(below.width == above.width and below.height == above.height)
+    let reflection = reflectionSignalSize(.Half, 1919, 958)
+    Swag.require(reflection.width == 960 and reflection.height == 479 and reflection.scale == 2)
+
+    var previous = occlusionSignalSize(.Half, 915, 450)
+    for short in 451 to 1024
+    {
+        let wide = occlusionSignalSize(.Half, 915, short)
+        let tall = occlusionSignalSize(.Half, short, 915)
+        Swag.require(wide.width == previous.width and wide.height >= previous.height)
+        Swag.require(wide.width == tall.height and wide.height == tall.width)
+        previous = wide
+    }
+}
+
 // The first frame with screen-space lighting draws the G-buffer, the linear depth,
 // the shared guide at the frame size, the ambient
 // occlusion and its history, which blurs it, and copies the lit scene; reflections,
@@ -447,8 +698,9 @@ func sliceVisibility(angle, low, high: f32)->f32
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+    var world: RenderWorld
     renderer.settings.screenSpace.enabled = true
-    renderScreenSpace(ref device, ref renderer, 1, 32, 24)
+    renderScreenSpace(ref device, ref renderer, 1, 32, 24, ref world)
 
     Swag.require(livePasses(ref renderer, "g-buffer") == 1)
     Swag.require(livePasses(ref renderer, "linear depth") == 1)
@@ -477,7 +729,7 @@ func sliceVisibility(angle, low, high: f32)->f32
     Swag.require(gbuffers == 1)
 
     renderer.settings.screenSpace.diffuse.enabled = true
-    renderScreenSpace(ref device, ref renderer, 2, 32, 24)
+    renderScreenSpace(ref device, ref renderer, 2, 32, 24, ref world)
     Swag.require(renderer.temporal.valid)
     Swag.require(livePasses(ref renderer, "reflection trace") == 1)
     Swag.require(livePasses(ref renderer, "reflection resolve") == 1)
@@ -530,17 +782,18 @@ func sliceVisibility(angle, low, high: f32)->f32
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .High})
+    var world: RenderWorld
     Swag.require(renderer.settings.screenSpace.diffuse.finalGather == .Adaptive)
     renderer.settings.screenSpace.reflections.enabled = false
 
-    renderScreenSpace(ref device, ref renderer, 1, 33, 25)
+    renderScreenSpace(ref device, ref renderer, 1, 33, 25, ref world)
     Swag.require(livePasses(ref renderer, "adaptive final gather") == 1)
     Swag.require(livePasses(ref renderer, "gather history") == 1)
     Swag.require(livePasses(ref renderer, "lit scene copy") == 0)
     Swag.require(livePasses(ref renderer, "diffuse trace") == 0)
 
     renderer.settings.globalIllumination.enabled = false
-    renderScreenSpace(ref device, ref renderer, 2, 33, 25)
+    renderScreenSpace(ref device, ref renderer, 2, 33, 25, ref world)
     Swag.require(livePasses(ref renderer, "adaptive final gather") == 0)
     Swag.require(livePasses(ref renderer, "diffuse trace") == 1)
 }
@@ -556,17 +809,21 @@ func sliceVisibility(angle, low, high: f32)->f32
         var device: RecordingDevice
         let gpu:    IDevice = ref device
         var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+        var world: RenderWorld
         renderer.settings.screenSpace.enabled = true
         renderer.settings.samples = samples
-        renderScreenSpace(ref device, ref renderer, 1, 32, 24)
+        renderScreenSpace(ref device, ref renderer, 1, 32, 24, ref world)
         Swag.require(livePasses(ref renderer, "g-buffer") == 1)
         Swag.require(livePasses(ref renderer, "depth copy") == (samples == 1 ? 1 : 0))
         Swag.require(livePasses(ref renderer, "depth prepass") == (samples == 1 ? 0 : 1))
         Swag.require((renderer.screenSpace.depthCopyPipeline.id != 0) == (samples == 1))
         Swag.require(renderer.screenSpace.debugPipeline.id == 0)
+        Swag.require(livePasses(ref renderer, "output") == 1)
         renderer.settings.screenSpace.debugView = .MotionVectors
-        renderScreenSpace(ref device, ref renderer, 1, 32, 24)
+        renderScreenSpace(ref device, ref renderer, 1, 32, 24, ref world)
         Swag.require(renderer.screenSpace.debugPipeline.id != 0)
+        Swag.require(livePasses(ref renderer, "screen-space debug view") == 1)
+        Swag.require(livePasses(ref renderer, "output") == 0)
     }
 }
 
@@ -580,10 +837,11 @@ func sliceVisibility(angle, low, high: f32)->f32
         var device: RecordingDevice
         let gpu:    IDevice = ref device
         var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+        var world: RenderWorld
         renderer.settings.screenSpace.enabled = true
         renderer.settings.screenSpace.antiAliasing.enabled = true
         renderer.settings.samples = samples
-        renderScreenSpace(ref device, ref renderer, 2, 32, 24)
+        renderScreenSpace(ref device, ref renderer, 2, 32, 24, ref world)
         Swag.require(livePasses(ref renderer, "anti-aliasing") == 1)
         Swag.require(renderer.temporal.jitter.x != 0 or renderer.temporal.jitter.y != 0)
 
@@ -598,7 +856,7 @@ func sliceVisibility(angle, low, high: f32)->f32
 
         Swag.require(resolved, "the output reads the anti-aliased scene")
         renderer.settings.screenSpace.antiAliasing.enabled = false
-        renderScreenSpace(ref device, ref renderer, 1, 32, 24)
+        renderScreenSpace(ref device, ref renderer, 1, 32, 24, ref world)
         Swag.require(livePasses(ref renderer, "anti-aliasing") == 0)
         Swag.require(renderer.temporal.jitter.x == 0 and renderer.temporal.jitter.y == 0)
     }
@@ -641,7 +899,7 @@ func sliceVisibility(angle, low, high: f32)->f32
         camera.fit(scene.bounds())
         let target = expect gpu.createTarget({width: 32, height: 24})
         defer gpu.destroyTarget(target)
-        for 2
+        for _ in 2
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -713,15 +971,16 @@ func sliceVisibility(angle, low, high: f32)->f32
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+    var world: RenderWorld
     renderer.settings.screenSpace.enabled = true
-    renderScreenSpace(ref device, ref renderer, 2, 32, 24)
+    renderScreenSpace(ref device, ref renderer, 2, 32, 24, ref world)
     Swag.require(livePasses(ref renderer, "reflection trace") == 1)
-    renderScreenSpace(ref device, ref renderer, 1, 40, 30)
+    renderScreenSpace(ref device, ref renderer, 1, 40, 30, ref world)
     Swag.require(not renderer.temporal.valid)
     Swag.require(livePasses(ref renderer, "reflection trace") == 0)
     Swag.require(livePasses(ref renderer, "linear depth") == 1)
     Swag.require(livePasses(ref renderer, "hierarchical depth") == 0)
-    renderScreenSpace(ref device, ref renderer, 1, 40, 30)
+    renderScreenSpace(ref device, ref renderer, 1, 40, 30, ref world)
     Swag.require(livePasses(ref renderer, "hierarchical depth") == 2)
 }
 
@@ -732,11 +991,12 @@ func sliceVisibility(angle, low, high: f32)->f32
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+    var world: RenderWorld
     renderer.settings.screenSpace.enabled = true
     renderer.settings.screenSpace.antiAliasing.enabled = true
     renderer.settings.screenSpace.reflections.enabled  = false
     renderer.settings.screenSpace.occlusion.enabled    = false
-    renderScreenSpace(ref device, ref renderer, 2, 97, 73)
+    renderScreenSpace(ref device, ref renderer, 2, 97, 73, ref world)
 
     // The anti-aliased scene, the count of the frames it holds, and the linear depth.
     Swag.require(renderer.graph.historyCount() == 3)
@@ -752,20 +1012,20 @@ func sliceVisibility(angle, low, high: f32)->f32
     }
 
     renderer.settings.screenSpace.reflections.enabled = true
-    renderScreenSpace(ref device, ref renderer, 2, 97, 73)
+    renderScreenSpace(ref device, ref renderer, 2, 97, 73, ref world)
     Swag.require(livePasses(ref renderer, "reflection trace") == 1)
     Swag.require(renderer.screenSpace.guidePipeline.id != 0)
     let trace = renderer.screenSpace.tracePipelines[0].id
     Swag.require(trace != 0)
     renderer.settings.screenSpace.reflections.enabled = false
-    renderScreenSpace(ref device, ref renderer, 1, 97, 73)
+    renderScreenSpace(ref device, ref renderer, 1, 97, 73, ref world)
     Swag.require(livePasses(ref renderer, "lit scene copy") == 0)
     renderer.settings.screenSpace.reflections.enabled = true
-    renderScreenSpace(ref device, ref renderer, 1, 97, 73)
+    renderScreenSpace(ref device, ref renderer, 1, 97, 73, ref world)
     Swag.require(renderer.screenSpace.tracePipelines[0].id == trace)
     Swag.require(renderer.temporal.valid and livePasses(ref renderer, "lit scene copy") == 1)
     Swag.require(livePasses(ref renderer, "reflection trace") == 0)
-    renderScreenSpace(ref device, ref renderer, 1, 97, 73)
+    renderScreenSpace(ref device, ref renderer, 1, 97, 73, ref world)
     Swag.require(livePasses(ref renderer, "reflection trace") == 1)
 }
 
@@ -824,7 +1084,7 @@ func occlusionReach(device: *RecordingDevice, renderer: *Renderer, world: *const
     expect renderer.render(world, camera, target, {0, 0, 0, 1})
     for ref submission in device.submissions.toSlice()[start until device.submissions.count]
     {
-        var pipeline = 0_u32
+        var pipeline = 0_u64
         for command in submission.commands
         {
             if command.kind == .SetPipeline

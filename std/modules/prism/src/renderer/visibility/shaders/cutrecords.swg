@@ -61,6 +61,7 @@ impl CutView
     const Draw     = 4_u32      // It draws into the buckets rather than into the list,
     const Measure  = 8_u32      // or only counts its wanted indices.
     const Cone     = 16_u32     // It leaves out the clusters that face away: its passes cull back faces.
+    const ClipRoundoff = 32.0_f32 / 16777216.0_f32    // Allows for both evaluations of a clip plane, including placement, projection and normalization.
 }
 
 // A seeded shadow view.
@@ -170,6 +171,7 @@ struct CutWork
     decided:      u32         // Gated views that hid groups and that the bounds decided,
     undecided:    u32         // and those left undecided.
     end:          u32
+    lateTests:    [3] u32     // Dispatch over the cluster tests listed by the first phase.
 }
 
 // Returns the four floats that start at a word of a buffer.
@@ -235,8 +237,8 @@ impl DepthPyramid
         let first = Swag.min(Swag.max(cast(S32x2, Swag.floor((box.low * 0.5 + 0.5) * size)) - 1, 0), last)
         let end   = Swag.min(Swag.max(cast(S32x2, Swag.floor((box.high * 0.5 + 0.5) * size)) + 1, 0), last)
 
-        // Take the finest level where the pixels are in at most two texels along each axis. Texel `c` of level `l` has the pixels from
-        // `c * 2^(l + 1)`. The last level has one texel.
+        // Take the finest level where the pixels are in at most two texels along each axis. Texel `c` of level `l` starts at
+        // `c * 2^(l + 1)`. The last texel of a compact level can cover extra edge pixels, which clamp to that texel here.
         var level = 0_s32
         while level + 1 < .levels and Swag.vecAny((end >> (level + 1)) - (first >> (level + 1)) > 1)
         {

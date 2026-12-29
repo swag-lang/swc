@@ -107,7 +107,7 @@ impl Curve
     }
 
     // Returns the control point that `source` gives to number `part` of key `index`, or `fallback`.
-    private func controlOf(source: *const Source, index, part, width: u64, fallback: Vector2)->{point: Vector2, isGiven: bool}
+    private func controlOf(source: *const Source, index, part, width: u64, fallback: Vector2)->struct {point: Vector2, isGiven: bool}
     {
         if index >= source.count
         {
@@ -212,7 +212,7 @@ private func placeAt(target, first, second: f32)->f32
     let b    = Math.saturate(second)
     var low  = 0_f32
     var high = 1_f32
-    for Steps
+    for _ in Steps
     {
         let middle = (low + high) / 2
         let rest   = 1 - middle

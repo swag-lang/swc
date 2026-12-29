@@ -15,16 +15,25 @@ struct ScriptedSite
 func serveSite(thread: *const Threading.Thread)
 {
     let site = assume cast(*ScriptedSite, thread.userParam)
-    for site.count
+    for _ in site.count
     {
-        var stream = catch site.listener.accept() { return; }
+        var stream = catch site.listener.accept()
+        {
+            return
+        }
         var request: [4096] u8
-        let count = catch stream.read(request[0 until 4096]) { return; }
+        let count = catch stream.read(request[0 until 4096])
+        {
+            return
+        }
         let text  = cast(string, request[until count])
         let first = Utf8.indexOf(text, ' '_rune) + 1
         let path  = text[first until Utf8.indexOf(text, ' ', first)]
         let reply = Format.toString("HTTP/1.1 200 OK\r\nContent-Length: %\r\nConnection: close\r\n\r\n%", path.count, path)
-        catch stream.writeAll(cast([..] const u8, reply.toString())) { return; }
+        catch stream.writeAll(cast([..] const u8, reply.toString()))
+        {
+            return
+        }
     }
 }
 

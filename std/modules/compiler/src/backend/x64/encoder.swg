@@ -278,7 +278,7 @@ impl Assembler
             // Each prefix adds a byte to the longest form, `nop word [rax + rax + 0]`.
             let size = Math.min(count, Longest)
             count -= size
-            for size > 9 ? size - 9 : 0
+            for _ in size > 9 ? size - 9 : 0
             {
                 .byte(0x66)
             }

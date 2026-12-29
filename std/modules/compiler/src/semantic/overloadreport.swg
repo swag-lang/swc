@@ -358,7 +358,7 @@ private func genericReason(item: *const FailedCandidate)->String
     }
 
     var arguments: String
-    var constraint = "its 'where' constraint"
+    var constraint = "its 'when' constraint"
     for ref note in item.messages
     {
         if note.id == .SemaNoteGenericInstantiatedWith
@@ -374,8 +374,8 @@ private func genericReason(item: *const FailedCandidate)->String
 
     switch error.id
     {
-    case .SemaErrFunctionWhereNotBool:  return Format.toString("its 'where' constraint has type '%' instead of 'bool'%", error.valueOf("type"), arguments)
-    case .SemaErrFunctionWhereNotConst: return Format.toString("its 'where' constraint is not a compile-time constant%", arguments)
+    case .SemaErrFunctionWhereNotBool:  return Format.toString("its 'when' constraint has type '%' instead of 'bool'%", error.valueOf("type"), arguments)
+    case .SemaErrFunctionWhereNotConst: return Format.toString("its 'when' constraint is not a compile-time constant%", arguments)
     default: return Format.toString("its constraint '%' evaluated to false%", constraint, arguments)
     }
 }

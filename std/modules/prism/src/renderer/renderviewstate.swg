@@ -23,6 +23,7 @@ struct RenderViewState
     depthOfField:               DepthOfField           // Optical defocus of the resolved color.
     motionBlur:                 MotionBlur             // Shutter blur of the resolved color.
     dynamicResolution:          DynamicResolution      // Render scale of the frames to come.
+    fogTile:                    u32                    // Tile of the last planned fog grid, for its resolution hysteresis.
     measuredFrame:              u64                    // Profiler frame whose time the render scale last took.
     fixedPacing:                bool                   // Whether the time the frames took is ignored ([[Prism.FramePacing]]).
     culling:                    ViewCulling            // Slot-ordered camera visibility for the current frame.
@@ -43,7 +44,9 @@ struct RenderViewState
     post:                       PostProcess                // Bloom and metered exposure, created by the first frame that asks for them.
     emissiveLighting:           EmissiveLighting           // Light of the emissive triangles in the raster frame, created by its first frame.
     frameProfiler:              FrameProfiler              // Measures the jobs and passes of each frame.
+    worldLifetime:              u64                        // World that supplied the view's histories.
     temporal:                   TemporalState              // The previous frame, for the screen-space passes.
+    previousPoseUpload:         u64                        // Pose upload read by the last submitted frame of this view.
     previousTransforms:         PreviousTransformTable     // Transform of each instance slot in that frame, on the GPU, for the G-buffer pass.
     transparentVisibilityFrame: u64                        // Last temporal frame that wrote transparent visibility.
     glassHistoryFrame:          u64                        // Last temporal frame that wrote reflected radiance for glass.
@@ -63,33 +66,44 @@ impl RenderViewState
 {
     func create()->RenderViewState => {frameProfiler: FrameProfiler.create()}
 
-    // Makes everything that advances with time in this view take `seconds` per frame, or read the
-    // clock for zero.
-    mtd setFixedFrame(seconds: f32)
+    // Sets the clocks for the view independently of its resolution and streaming pacing.
+    mtd setFixedFrame(seconds: f32, timing: maybe *const RenderViewTiming = null)
     {
-        .fixedPacing            = seconds > 0
-        .levelFades.fixedFrame  = seconds
-        .post.fixedFrame        = seconds
-        .screenSpace.fixedFrame = seconds
+        .fixedPacing = seconds > 0
+        let elapsed  = .fixedPacing ? seconds : -1
+        .levelFades.frameSeconds = timing ? timing.displaySeconds : elapsed
+        .post.frameSeconds       = .levelFades.frameSeconds
+        .screenSpace.fogSeconds  = timing ? timing.simulationSeconds : elapsed
     }
 
-    mtd restart()
+    mtd restart(preserveExposure = false)
     {
         .histories.reset()
         .gpuParticleStatsAvailable = false
         .temporal.reset()
+        .previousPoseUpload = 0
         .emissiveLighting.restart()
-        .post.resetExposure()
+        if not preserveExposure
+        {
+            .post.resetExposure()
+        }
+
         .levelFades.clear()
         .shadows.resetCascadeEye()
         .occlusion.reset()
         .gpuCulling.history = false
+        .gpuCulling.occlusionPolicy.reset()
+        .gpuCulling.resetDemandView()
     }
 
     mtd resetScene(device: IDevice)
     {
         .restart()
-        .screenSpace.forgetSurfaces(device)
+        .temporal                   = {}
+        .transparentVisibilityFrame = 0
+        .glassHistoryFrame          = 0
+        .fogTile                    = 0
+        .screenSpace.resetScene(device)
         .shadows.release(device)
         .globalIllumination.release(device)
         .occlusion.release(device)
@@ -98,22 +112,6 @@ impl RenderViewState
         .gpuCulling.release(device)
         .meshClusters.release(device)
         .shadowCulling.release(device)
-    }
-
-    mtd resetGeometry(device: IDevice)
-    {
-        .drawSlots.release(device)
-        .previousTransforms.release(device)
-        .gpuCulling.release(device)
-        .meshClusters.release(device)
-        .shadowCulling.release(device)
-        for ref view in .shadows.views where view.filterTarget.isValid()
-        {
-            view.releaseFilter(device)
-        }
-
-        .levelFades.clear()
-        .shadows.resetCascadeEye()
     }
 
     mtd release(device: IDevice)

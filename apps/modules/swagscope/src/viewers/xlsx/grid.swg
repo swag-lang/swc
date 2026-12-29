@@ -124,7 +124,7 @@ impl Grid
         .estimatedRows.clear()
         var fits: Array!{f32}
         var wrappedRows = 0_u64
-        for sheet.rowFits.count
+        for _ in sheet.rowFits.count
         {
             fits.add(-1)
         }
@@ -460,7 +460,7 @@ impl Grid
     }
 
     // The pane under a client point.
-    mtd paneAt(point: Math.Point)->{right: bool, bottom: bool}
+    mtd paneAt(point: Math.Point)->struct {right: bool, bottom: bool}
     {
         var result: #returntype
         result.right  = .splitX() <= 0 or point.x >= .headerWidth() + .splitX()
@@ -1136,7 +1136,7 @@ impl Grid
         }
     }
 
-    mtd addressAt(point: Math.Point)->{address: Address, found: bool}
+    mtd addressAt(point: Math.Point)->struct {address: Address, found: bool}
     {
         if point.x < .headerWidth() or point.y < .headerHeight() or .rowOffsets.isEmpty()
         {
@@ -1491,7 +1491,7 @@ impl Grid
                 indent = Math.min(indent, Math.max(innerWidth - hashWidth, 0))
                 width  = innerWidth - indent
                 let hashes = Math.max(cast(u32, Math.floor(width / hashWidth)), 1)
-                for hashes
+                for _ in hashes
                 {
                     .scratch.append("#")
                 }

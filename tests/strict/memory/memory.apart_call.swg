@@ -32,7 +32,7 @@ struct Holder
 
 interface ITarget
 {
-    mtd put(value: u8);
+    mtd put(value: u8),
 }
 
 struct Sink
@@ -160,7 +160,7 @@ func laterSame(count: u32)->u64
     var first, second: Page
     var at = ref second
     var result: u64
-    for count
+    for _ in count
     {
         result += write(ref first, at)     // swc-expected-error {{strict_err_shared_argument}}
         at     =  ref first

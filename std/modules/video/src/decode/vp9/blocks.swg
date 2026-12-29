@@ -156,7 +156,7 @@ impl BlockGrid
     {
         let first = row * .columns + column
         var line  = .owners.storage() + first
-        for rows
+        for _ in rows
         {
             for index in columns
             {

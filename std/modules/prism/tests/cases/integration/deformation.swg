@@ -2,6 +2,73 @@
 
 using Core, Core.Math, Gpu.Vulkan
 
+// A full storage descriptor can cover every draw row at the 128 MiB boundary.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    const Limit = 128_u64 * 1024 * 1024
+    let previousLimit = gpu.features().maxStorageBufferBytes
+    if previousLimit < Limit
+    {
+        reportSkippedCase()
+        return
+    }
+
+    Gpu.Diagnostics.setStorageBufferLimit(device, Limit)
+    defer Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
+    const Rows = Limit / #sizeof(Shading.DrawConstants)
+    const Required = Rows * (#sizeof(Shading.DrawConstants) / #sizeof(Vector4))
+    const TooLarge = Required + (#sizeof(Shading.DrawConstants) / #sizeof(Vector4))
+    var table: ElementArray
+    defer table.release(gpu)
+    expect table.replace(gpu, Required + 256, [], minimumCapacity: Required)
+    Swag.require(table.count == Limit / #sizeof(Vector4))
+
+    let first = [Vector4{1, 2, 3, 4}]
+    let last = [Vector4{5, 6, 7, 8}]
+    expect table.writeAt(gpu, 0, first)
+    expect table.writeAt(gpu, Required - 1, last)
+    let lower = readFloats(gpu, table.buffer, 0, 4)
+    let upper = readFloats(gpu, table.buffer, (Required - 1) * #sizeof(Vector4), 4)
+    Swag.require(lower[0] == 1 and lower[3] == 4 and upper[0] == 5 and upper[3] == 8)
+
+    let retained = table.buffer
+    let descriptor = table.descriptor
+    requireError(try table.replace(gpu, TooLarge + 256, [], minimumCapacity: TooLarge), Errors.OverflowError)
+    Swag.require(table.buffer == retained and table.descriptor == descriptor)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+// A growing Vulkan array copies its retained prefix even when its headroom is trimmed.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let previousLimit = gpu.features().maxStorageBufferBytes
+    Gpu.Diagnostics.setStorageBufferLimit(device, 5 * #sizeof(Vector4))
+    defer Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
+
+    var buffer: ElementArray
+    defer buffer.release(gpu)
+    let first = [Vector4{1, 2, 3, 4}, Vector4{5, 6, 7, 8}, Vector4{9, 10, 11, 12}]
+    expect buffer.write(gpu, first)
+    let expanded = [Vector4{}, Vector4{}, Vector4{}, Vector4{13, 14, 15, 16}, Vector4{17, 18, 19, 20}]
+    expect buffer.writeGrowing(gpu, expanded, first.count)
+    Swag.require(buffer.count == expanded.count)
+    let contents = readFloats(gpu, buffer.buffer, 0, expanded.count * 4)
+    for index in contents.count
+    {
+        Swag.require(contents[index] == cast(f32, index + 1))
+    }
+
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // The offset every variant of the test cube ends up at.
 const CubeOffset = Vector3{1.5, 0.5, 0}
 
@@ -51,7 +118,7 @@ func renderFixed(gpu: Prism.IDevice, scene: *const Prism.Scene)->Pixel.Image fai
 
 // Returns the largest channel difference between two images of the same size, and the number
 // of pixels that are not black in `a`.
-func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
+func compare(a, b: Pixel.Image)->struct {difference: s32, covered: u32}
 {
     var result: #returntype
     for y in a.height
@@ -89,7 +156,7 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
     // Skinned: every vertex follows joint node 1, which carries the offset.
     var skinned = offsetCube()
     var influences: Prism.SkinInfluences
-    for skinned.meshes[0].primitives[0].positions.count
+    for _ in skinned.meshes[0].primitives[0].positions.count
     {
         let joints: [4] u16 = [0, 0, 0, 0]
         influences.joints.add(joints)
@@ -112,7 +179,7 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
     // Morphed: one target offsets every vertex, at full weight by default.
     var morphed = offsetCube()
     var target: Prism.MorphTarget
-    for morphed.meshes[0].primitives[0].positions.count
+    for _ in morphed.meshes[0].primitives[0].positions.count
     {
         target.positions.add(CubeOffset)
     }
@@ -424,7 +491,7 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     let views: [2] Prism.RenderView = [
         {view: renderer.createView(), camera: camera, target: first,  settings: renderer.settings, background: {0, 0, 0, 1}},
         {view: renderer.createView(), camera: camera, target: second, settings: renderer.settings, background: {0, 0, 0, 1}}]
-    for 3
+    for _ in 3
     {
         expect renderer.renderViews(ref world, views)
         Swag.require(renderer.deformation.palettes.count != 0)

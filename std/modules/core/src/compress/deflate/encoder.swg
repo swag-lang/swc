@@ -256,7 +256,7 @@ internal
             }
             else
             {
-                for .repeats
+                for _ in .repeats
                 {
                     .put(.previous)
                 }
@@ -277,7 +277,7 @@ internal
             }
             else
             {
-                for .zeros
+                for _ in .zeros
                 {
                     .put(0)
                 }
@@ -802,7 +802,8 @@ impl Deflate
             Slice.clear(d.huffCodeSizes[tableNum][0 until])
             Slice.clear(d.huffCodes[tableNum][0 until])
 
-            for var i = 1, j = numUsedSyms; i <= codeSizeLimit; i += 1
+            var j = numUsedSyms
+            for var i = 1; i <= codeSizeLimit; i += 1
             {
                 for var l = numCodes[i]; l > 0; l -= 1
                 {
@@ -1463,7 +1464,7 @@ impl Deflate
 
                 // A tag rules out a collision without reading the candidate bytes.
                 // Always check the distance and bytes, including after a position wrap.
-                for 2
+                for _ in 2
                 {
                     let head         = cast(u16, heads & 0xFFFF)
                     let candidateTag = tags & TagMask

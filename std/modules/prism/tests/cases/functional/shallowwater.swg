@@ -126,36 +126,39 @@ using Core, Core.Math
         deref height = -0.60
     }
 
-    var simulation = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.18, drag: 0, foamLifetime: 3,
-                                                 west: {open: true, inwardSpeed: Speed}, east: {open: true, transmissive: true}},
-                                                bed)
-    var originalFoam   = 0.0_f32
-    var originalMoment = 0.0_f32
-    for ref cell, i in simulation.cells
+    for quality in [RenderQuality.High, RenderQuality.Reference]
     {
-        cell.y = Speed * cell.x
-        let x = i % Width
-        if x >= 18 and x < 24
+        var simulation = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.18, drag: 0, foamLifetime: 3,
+                                                     west: {open: true, inwardSpeed: Speed}, east: {open: true, transmissive: true}},
+                                                    bed, quality)
+        var originalFoam   = 0.0_f32
+        var originalMoment = 0.0_f32
+        for ref cell, i in simulation.cells
         {
-            cell.w         = 0.65 * cell.x
-            originalFoam   += cell.w
-            originalMoment += cast(f32, x) * cell.w
+            cell.y = Speed * cell.x
+            let x = i % Width
+            if x >= 18 and x < 24
+            {
+                cell.w         = 0.65 * cell.x
+                originalFoam   += cell.w
+                originalMoment += cast(f32, x) * cell.w
+            }
         }
-    }
 
-    expect simulation.advance(1.05)
-    var foam   = 0.0_f32
-    var moment = 0.0_f32
-    for cell, i in simulation.cells
-    {
-        foam   += cell.w
-        moment += cast(f32, i % Width) * cell.w
-    }
+        expect simulation.advance(1.05)
+        var foam   = 0.0_f32
+        var moment = 0.0_f32
+        for cell, i in simulation.cells
+        {
+            foam   += cell.w
+            moment += cast(f32, i % Width) * cell.w
+        }
 
-    // One-dimensional uniform flow has an exact tracer centroid and decay.
-    let travel = (moment / foam - originalMoment / originalFoam) * 0.18
-    Swag.require(Math.abs(travel - Speed * 1.05) < 0.025)
-    Swag.require(Math.abs(foam / originalFoam - Math.exp(-1.05_f32 / 3)) < 0.002)
+        // One-dimensional uniform flow has an exact tracer centroid and decay.
+        let travel = (moment / foam - originalMoment / originalFoam) * 0.18
+        Swag.require(Math.abs(travel - Speed * 1.05) < 0.025)
+        Swag.require(Math.abs(foam / originalFoam - Math.exp(-1.05_f32 / 3)) < 0.002)
+    }
 }
 
 #test
@@ -428,4 +431,150 @@ using Core, Core.Math
 
     expect particles.advance(1, {}, 1.65, {0, -9.80665, 0})
     Swag.require(particles.sprites().count == 0)
+}
+
+// A half-float upload preserves the same small waves after translating the grid in world Y.
+#test
+{
+    const Side      = 44_u32
+    const ProbeSide = 32_u32
+    const Padding   = (Side - ProbeSide) / 2
+    const Samples   = ProbeSide * ProbeSide
+    const Dry       = Padding * Side + Padding - 1
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    let levels       = [0_f32, 100, -500, 500, -1000, 1000, -2000, 2000]
+
+    for level in levels
+    {
+        var bed: [Side * Side] f32
+        for ref height in bed
+        {
+            deref height = level - 0.75
+        }
+
+        bed[Dry] = level + 0.5
+        let grid = ShallowWaterDesc{width: Side, height: Side, cellSize: 0.5,
+                                    origin: {-17, -13}, level: level, dryingTime: 8}
+        var simulation = expect ShallowWater.create(grid, bed)
+        var waves: [Samples] f32
+        for ref height, index in waves
+        {
+            let phase = ConstF32.Pi * 2 * cast(f32, index) / Samples
+            let x     = cast(u32, index % ProbeSide) + Padding
+            let z     = cast(u32, index / ProbeSide) + Padding
+            deref height = 0.1 * Math.sin(phase)
+            simulation.cells[z * Side + x].x += deref height
+        }
+
+        var texture = expect ShallowWaterTexture.create(gpu, ref simulation)
+        let surface = texture.surface()
+        let dryAt   = grid.origin + Vector2{cast(f32, Padding) - 0.5, cast(f32, Padding) + 0.5} * grid.cellSize
+        let dry     = surface.elevationRange(dryAt, 0)
+        Swag.require(dry.known and dry.dry and Math.abs(dry.low - level) < 0.001)
+        let blended = surface.elevationRange({grid.origin.x + 1.5, dryAt.y}, 0)
+        Swag.require(not blended.known)
+
+        let wetness     = expect gpu.readTextureTexels({surface.wetness.texture})
+        var squareError = 0.0_f64
+        var slopeError  = 0.0_f32
+        var previous    = 0.0_f32
+        var crossings   = 0_u32
+        var lowest      = Swag.F32.Max
+        var highest     = -Swag.F32.Max
+        for wave, index in waves
+        {
+            let point = Vector2{cast(f32, index % ProbeSide) + Padding + 0.5,
+                                cast(f32, index / ProbeSide) + Padding + 0.5}
+            let range = surface.elevationRange(grid.origin + point * grid.cellSize, 0)
+            Swag.require(range.known and not range.dry and range.low == range.high)
+            let height = range.low - level
+            let error  = cast(f64, height - wave)
+            squareError += error * error
+            lowest      = Math.min(lowest, height)
+            highest     = Math.max(highest, height)
+            if index % ProbeSide != 0
+            {
+                let expectedSlope = (wave - waves[index - 1]) / grid.cellSize
+                let slope         = (height - previous) / grid.cellSize
+                slopeError = Math.max(slopeError, Math.abs(slope - expectedSlope))
+            }
+
+            // Avoid an exact zero, whose sign can change at the quantization threshold.
+            if (height > 0.0075) != (wave > 0.0075)
+            {
+                crossings += 1
+            }
+
+            let x          = cast(u32, index % ProbeSide) + Padding
+            let z          = cast(u32, index / ProbeSide) + Padding
+            let texel      = Gpu.readTexel(wetness.format, wetness.bytes.storage(), z * Side + x)
+            let filmHeight = (surface.wetness.elevation - level) + texel[2]
+            Swag.require(Math.abs(filmHeight - height) < 0.0002)
+            previous = height
+        }
+
+        let rms = Math.sqrt(squareError / Samples)
+        Swag.check(rms < 0.001 and Math.abs(highest - lowest - 0.2) < 0.001,
+                   Format.toString("At % m the RMS error is % m and the wave height is % m",
+                                   level,
+                                   rms,
+                                   highest - lowest))
+        Swag.check(slopeError < 0.001 and crossings == 0,
+                   Format.toString("At % m the slope error is % and % phases cross the wrong side",
+                                   level,
+                                   slopeError,
+                                   crossings))
+    }
+}
+
+// A periodic inlet has the same local waveform at both short and long elapsed times.
+#test
+{
+    const Width  = 12_u32
+    const Height = 8_u32
+    const Step   = 1.0_f64 / 60
+    var bed: [Width * Height] f32
+    for ref level in bed
+    {
+        deref level = -0.5
+    }
+
+    var grid = ShallowWaterDesc{width: Width, height: Height, cellSize: 0.25, origin: {-12, -9}, drag: 0,
+                                west: {open: true, amplitude: 0.08, period: 4, wavenumber: 0.37}}
+    for seconds in [86400_f64, 262144_f64, 604800_f64]
+    {
+        var first = expect ShallowWater.create(grid, bed)
+        var aged  = expect ShallowWater.create(grid, bed)
+        aged.clock = seconds
+        var difference = 0.0_f32
+        for _ in 61
+        {
+            expect first.advance(Step)
+            expect aged.advance(Step)
+            for cell, index in first.cells
+            {
+                difference = Math.max(difference, (aged.cells[index] - cell).length())
+            }
+        }
+
+        Swag.check(difference < 0.000002,
+                   Format.toString("After % s the inlet changed the local result by %", seconds, difference))
+    }
+
+    // Different grid origins sample the same absolute phase on their overlapping inlet cells.
+    var first = expect ShallowWater.create(grid, bed)
+    grid.origin.y -= 2 * grid.cellSize
+    var shifted = expect ShallowWater.create(grid, bed)
+    first.clock   = 604800.125
+    shifted.clock = first.clock
+    expect first.advance(Step)
+    expect shifted.advance(Step)
+    for z in Height - 2
+    {
+        let a = first.cells[z * Width]
+        let b = shifted.cells[(z + 2) * Width]
+        Swag.require((a - b).length() < 0.000002)
+    }
 }

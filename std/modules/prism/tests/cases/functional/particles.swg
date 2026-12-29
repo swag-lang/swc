@@ -56,6 +56,40 @@ using Core, Core.Math, Core.Errors
     Swag.require(particles.volumes().count == 0)
 }
 
+// Expiring and newly emitted sprites cannot borrow another sprite's pose after compaction.
+#test
+{
+    var particles = expect ParticleSystem.create(2)
+    Swag.require(expect particles.emit({velocity: {4, 0, 0}, lifetime: 0.5, radiusScale: 2}))
+    Swag.require(expect particles.emit({sprite: {position: {0, 3, 0}}, velocity: {2, 0, 0}, lifetime: 2}))
+    expect particles.advanceInterpolated(1, {}, 0, {})
+    Swag.require(expect particles.emit({sprite: {position: {6, 0, 0}}, lifetime: 2}))
+
+    var displayed: Array!{ParticleSprite}
+    expect particles.sampleSprites(0.25, ref displayed)
+    Swag.require(displayed.count == 2)
+    Swag.require(displayed[0].position == Vector3{1, 0, 0} and displayed[0].color.w == 0.5)
+    Swag.require(Math.abs(displayed[0].radius - 0.15) < 1e-6)
+    Swag.require(displayed[1].position == Vector3{0.5, 3, 0} and displayed[1].color.w == 0.875)
+
+    expect particles.sampleSprites(0.50, ref displayed)
+    Swag.require(displayed.count == 1 and displayed[0].position == Vector3{1, 3, 0})
+    expect particles.advanceInterpolated(0, {}, 0, {})
+    expect particles.sampleSprites(1.0_f64 - 1e-12, ref displayed)
+    Swag.require(displayed.count == 1 and displayed[0].position == Vector3{2, 3, 0})
+    expect particles.sampleSprites(1, ref displayed)
+    Swag.require(displayed.count == 2 and displayed[1].position == Vector3{6, 0, 0})
+    requireError(try particles.sampleSprites(-0.1, ref displayed), BadParameterError)
+    Swag.require(displayed.count == 2)
+
+    expect particles.advance(0.25, {}, 0, {})
+    expect particles.sampleSprites(0, ref displayed)
+    Swag.require(displayed.count == 2 and displayed[0].position == Vector3{2.5, 3, 0})
+    particles.clear()
+    expect particles.sampleSprites(0, ref displayed)
+    Swag.require(displayed.isEmpty())
+}
+
 // The sorted and the captured raster paths compile.
 #test
 {
@@ -74,14 +108,14 @@ using Core, Core.Math, Core.Errors
     let view       = camera.viewMatrix()
     let projection = view.multiplied(camera.projectionMatrix(1))
     let frame      = CameraFrame{view: view, viewProjection: projection, planes: CullPlanes.from(projection)}
-    let grid       = ParticleFogGrid{32, 32, 24, 1, 16}
+    let grid       = FogVolumeGrid{32, 32, 24, 1, 16}
     var words: [48] u32
-    grid.mark(words, ref frame, {0, 0, 0, 0.1}, 1 | ParticleFogGrid.History)
-    grid.mark(words, ref frame, {-0.9, 0, 0, 0.1}, ParticleFogGrid.History)
+    grid.mark(words, ref frame, {0, 0, 0, 0.1}, 1 | Shading.FogParticleHistory)
+    grid.mark(words, ref frame, {-0.9, 0, 0, 0.1}, Shading.FogParticleHistory)
     Swag.require(words[0] == 0)
-    Swag.require((words[26] & 1) != 0 and (words[26] & ParticleFogGrid.History) != 0)
+    Swag.require((words[26] & 1) != 0 and (words[26] & Shading.FogParticleHistory) != 0)
     var historic = false
-    for value in words where value == ParticleFogGrid.History
+    for value in words where value == Shading.FogParticleHistory
     {
         historic = true
     }
@@ -197,5 +231,59 @@ using Core, Core.Math, Core.Errors
     for mask, i in expected
     {
         Swag.require(masks[i] == mask)
+    }
+}
+
+// A froxel bin must contain every sample inside its projected local box, including when
+// the fog extends past the camera's far plane or the box crosses its near plane.
+#test
+{
+    var frame: CameraFrame
+    frame.view = Matrix4x4.createLookAt({0, 0, 6}, {}, {1, 1, 0})
+    let grid = FogVolumeGrid{columns: 81, rows: 57, slices: 37, near: 0.25, far: 40}
+    for kind in [CameraKind.Perspective, .Orthographic]
+    {
+        let authored = Camera{kind: kind, nearPlane: 0.25, farPlane: 12, xShift: 0.4, yShift: -0.3}
+        frame.viewProjection = frame.view.multiplied(authored.projectionMatrix(1.5))
+        for depth in [0.35_f32, 2, 8, 24]
+        {
+            var toWorld = Matrix4x4.createScale({0.6, 0.4, 0.3})
+            toWorld.m[1, 0] = 0.21
+            toWorld.m[3, 2] = 6 - depth
+            let world = WorldBox{{}, {1, 1, 1}}.transformed(toWorld)
+            let view  = world.transformed(frame.view)
+            var masks: Core.Array!{u32}
+            masks.resize(grid.length())
+            grid.markBounds(masks.toSlice(), frame.viewProjection, world, -view.center.z - view.extent.z,
+                            -view.center.z + view.extent.z, 1)
+            for x in 7
+            {
+                for y in 7
+                {
+                    for z in 7
+                    {
+                        let local = Vector3{cast(f32, x) / 4 - 0.75, cast(f32, y) / 4 - 0.75, cast(f32, z) / 4 - 0.75}
+                        let point = toWorld.transformPoint(local)
+                        let depth = -frame.view.transformPoint(point).z
+                        if depth < grid.near or depth >= grid.far
+                        {
+                            continue
+                        }
+
+                        let ndc = frame.viewProjection.transformPoint(point)
+                        if ndc.x <= -1 or ndc.x >= 1 or ndc.y <= -1 or ndc.y >= 1
+                        {
+                            continue
+                        }
+
+                        let column = cast(u32, (ndc.x * 0.5 + 0.5) * grid.columns)
+                        let row    = cast(u32, (ndc.y * 0.5 + 0.5) * grid.rows)
+                        let slice  = cast(u32, Math.log(depth / grid.near) / Math.log(grid.far / grid.near) * grid.slices)
+                        let block  = column / 8 + (row / 8 + slice / 8 * grid.height()) * grid.width()
+                        Swag.require(masks[block] == 1, "a visible fog sample is absent from its bin")
+                    }
+                }
+            }
+        }
     }
 }

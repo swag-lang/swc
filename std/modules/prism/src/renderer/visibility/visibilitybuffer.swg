@@ -188,7 +188,7 @@ func recordVisibilityResolve(renderer: *const Renderer,
     var constants = Shading.VisibilityResolvePush{forward: draws.constants}
     constants.forward.frame = frameRecord
     constants.visibility    = [graph.bufferDescriptor(tiles.decoded).index, draws.visibilityDraws, 0, 0]
-    constants.tiles         = [graph.bufferDescriptor(tiles.lists).index, tiles.tiles, tiles.tilesPerRow, 0]
+    constants.tiles         = [graph.bufferDescriptor(tiles.lists).index, tiles.tiles, tiles.tilesPerRow, tiles.packedBits]
     constants.size          = [tiles.width, tiles.height, 0, 0]
     if materialBuffer.isValid()
     {
@@ -368,7 +368,7 @@ impl Renderer
                VisibilityRaster.rasterizes(.pipelines.key(bucket.resolve))
             {
                 let clusters = bucket.chunk != ClusterPagePool.NoChunk
-                let classic  = bucket.level != NoLevel
+                let classic  = bucket.seededClassic
                 if clusters
                 {
                     draw.triangles = cast(u32, MeshPageCook.ClusterTriangles)
@@ -440,7 +440,7 @@ impl Renderer
             blocks.add(0)
         }
 
-        if not VisibilityTiles.fits(width, height, .visibilityGroups.count, range) or
+        if not VisibilityTiles.layout(width, height, .visibilityGroups.count, .visibilityRecords.count, range).bytes or
            .visibilityRecords.count > range / #sizeof(VisibilityDraw) or
            blocks.count > range / #sizeof(u32)
         {

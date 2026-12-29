@@ -79,7 +79,7 @@ func unpackTemporalUnit(bytes: [..] const u8, target: *Array!{u8}) fail
 }
 
 // Returns the kind and full size of the unit that `head` begins, which must state its size.
-private func measureUnit(head: [..] const u8)->{ kind: u32, size: u64 } fail
+private func measureUnit(head: [..] const u8)->struct { kind: u32, size: u64 } fail
 {
     var bits = BitReader{bytes: head}
     if try bits.flag()

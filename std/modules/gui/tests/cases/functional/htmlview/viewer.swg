@@ -15,7 +15,7 @@ using Core, Pixel
     let fileName = Testing.tempFilePath("html-continuous-scroll-", ".html")
     defer discard catch File.delete(fileName)
     var source: String = "<html><body><pre><code>"
-    for 40_000
+    for _ in 40_000
     {
         source += "A source line keeps a continuous scroll covered while the next window is prepared.\n"
     }
@@ -37,7 +37,7 @@ using Core, Pixel
         view.scroll.setScrollPos(0, forward ? end - viewport.height * 9 : start + viewport.height * 8)
         view.virtualPendingSeek = false
         let previousStart = view.virtualWindowStart
-        for 20 where not view.virtualPendingSeek
+        for _ in 20 where not view.virtualPendingSeek
         {
             view.scroll.setScrollPos(0, view.scroll.scrollPosition().y + viewport.height * (forward ? 0.25 : -0.25))
         }
@@ -45,7 +45,7 @@ using Core, Pixel
         Swag.require(view.virtualPendingSeek)
         Swag.require(view.scroll.scrollPosition().y > start + viewport.height * 3)
         Swag.require(view.scroll.scrollPosition().y + viewport.height < end - viewport.height * 3)
-        for 32
+        for _ in 32
         {
             view.scroll.setScrollPos(0, view.scroll.scrollPosition().y + viewport.height * (forward ? 0.25 : -0.25))
             Swag.require(view.scroll.scrollPosition().y >= view.virtualOrigin - 1)
@@ -275,7 +275,7 @@ func findClass(document: *const HtmlDocument, name: string)->u32
 }
 
 // Returns the position of the first laid-out text item matching `text` inside a box.
-func findItemPos(view: *HtmlView, box: u32, text: string)->{ x: f32, y: f32, found: bool }
+func findItemPos(view: *HtmlView, box: u32, text: string)->struct { x: f32, y: f32, found: bool }
 {
     var result: #returntype
     for item in view.layout.constBox(box).items
@@ -640,7 +640,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     host.setup(400, 400)
 
     var source: String = "<style>body { margin: 0; font-size: 16px }</style><p id=\"p\">"
-    for 400
+    for _ in 400
     {
         source += "word "
     }
@@ -1234,7 +1234,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     host.setup(640, 360)
 
     var source: String = "<p id='words'>"
-    for 2_000
+    for _ in 2_000
     {
         source += "repeat "
     }
@@ -1380,7 +1380,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     host.setup(640, 240)
 
     var source: String = "<main>"
-    for 60
+    for _ in 60
     {
         source += "<p>A paragraph with enough content to occupy another line.</p>"
     }
@@ -2114,7 +2114,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     // Windows-1252 declared by its meta tag, with the first accent far beyond the probe: only
     // the declaration can answer, because everything the heuristic sees is plain ASCII.
     var declared: String = "<html><head><meta charset=\"windows-1252\"></head><body>"
-    for 200
+    for _ in 200
     {
         declared += "<p>ascii filler paragraph</p>"
     }

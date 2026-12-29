@@ -131,7 +131,7 @@ func waitManyThreads(threads: [..] Threading.Thread)
 #test
 {
     var thread: Threading.Thread
-    for 2
+    for _ in 2
     {
         expect thread.init(ref idleThread, priority: .Highest)
         let priority = expect GetThreadPriority(cast(HANDLE, thread.handle))

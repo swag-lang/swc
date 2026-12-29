@@ -248,7 +248,7 @@ impl Primitive
             }
         }
 
-        for options.subdivisions
+        for _ in options.subdivisions
         {
             displacementSubdivide(ref result)
             if result.positions.count > MaxVertices

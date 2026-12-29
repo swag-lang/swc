@@ -14,7 +14,7 @@ struct EmptyBlockWriter
 impl EmptyBlockWriter
 {
     // Begins a loop, and returns its counter and its first block.
-    mtd startLoop()->{i, head: u32}
+    mtd startLoop()->struct {i, head: u32}
     {
         let b = ref .builder
         let i = b.value(.I64)
@@ -65,7 +65,7 @@ impl EmptyBlockWriter
         let count = 3 + .dice.below(10)
         let after = b.addBlock()
         var cases: Array!{u32}
-        for count + 1
+        for _ in count + 1
         {
             cases.add(b.addBlock())
         }
@@ -214,7 +214,7 @@ impl EmptyBlockWriter
                 var place  = 0_u64
                 let target = cast(u64, ref place)
                 var wanted = 5_u64
-                for Math.min(i + 1, Count)
+                for _ in Math.min(i + 1, Count)
                 {
                     wanted = (wanted * #wrap 31 + #wrap target) * #wrap 31 + #wrap 7
                 }

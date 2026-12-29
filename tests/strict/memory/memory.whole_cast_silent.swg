@@ -35,7 +35,10 @@ func clearsSilently(part: *SilentPart)
 func clearsWrongly(part: *SilentPart)
     where ends part
 {
-    let whole = catch cast(*SilentLater, part) { return; }
+    let whole = catch cast(*SilentLater, part)
+    {
+        return
+    }
     whole.names.clear()     // swc-expected-error {{strict_err_missing_clause}}
 }
 

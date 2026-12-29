@@ -9,15 +9,18 @@
 
         func sum(a, b, c: f64)->f64        => a * b + c
         func right(a, b, c: f64)->f64      => c + a * b
-        func opposite(a, b, c: f64)->f64   { let n = -c; return n - a * b; }
-        func difference(a, b, c: f64)->f64 { let n = -c; return a * b - n; }
-        func products(a, b, c: f64)->f64   { let n = -c; return a * b - n * 1.0; }
+        func opposite(a, b, c: f64)->f64   { let n = -c
+            return n - a * b }
+        func difference(a, b, c: f64)->f64 { let n = -c
+            return a * b - n }
+        func products(a, b, c: f64)->f64   { let n = -c
+            return a * b - n * 1.0 }
 
         func turning(a, b, c: f64)->f64
         {
         var result: f64
         let n = -c
-        for 2 { result = a * b - n * 1.0; }
+        for _ in 2 { result = a * b - n * 1.0 }
         return result
         }
 
@@ -47,14 +50,14 @@
         func later(a, b, c: f64)->f64
         {
         let product = a * b
-        if c > 0 { return 1; }
+        if c > 0 { return 1 }
         return product + c
         }
 
         func total(a, b, c: f64)->f64
         {
         var result = c
-        for 1 { result += a * b; }
+        for _ in 1 { result += a * b }
         return result
         }
 
@@ -74,21 +77,21 @@
         func chained(a, b, c: f64)->f64
         {
         var result = c
-        for 1 { result = result * 1.0 + a * b; }
+        for _ in 1 { result = result * 1.0 + a * b }
         return result
         }
 
         func apart(a, b, c: f64)->f64
         {
         var result = c
-        for 1 { result = result + a * b + c * 0.0; }
+        for _ in 1 { result = result + a * b + c * 0.0 }
         return result
         }
 
         func powers(a, b, c: f64)->f64
         {
         var result = a
-        for 1 { result = result * b + c; }
+        for _ in 1 { result = result * b + c }
         return result
         }
 
@@ -133,8 +136,10 @@
 
         func sum(a, b, c: Lanes)->Lanes        => a * b + c
         func right(a, b, c: Lanes)->Lanes      => c + a * b
-        func opposite(a, b, c: Lanes)->Lanes   { let n = Swag.vecSplat(0.0_f32) - c; return n - a * b; }
-        func difference(a, b, c: Lanes)->Lanes { let n = Swag.vecSplat(0.0_f32) - c; return a * b - n; }
+        func opposite(a, b, c: Lanes)->Lanes   { let n = Swag.vecSplat(0.0_f32) - c
+            return n - a * b }
+        func difference(a, b, c: Lanes)->Lanes { let n = Swag.vecSplat(0.0_f32) - c
+            return a * b - n }
         func products(a, b, c: Lanes)->Lanes   => c * Swag.vecSplat(1.0_f32) + a * b
 
         func changed(a, b, c: Lanes)->Lanes
@@ -158,7 +163,7 @@
         func total(a, b, c: Lanes)->Lanes
         {
         var result = c
-        for 1 { result += a * b; }
+        for _ in 1 { result += a * b }
         return result
         }
 
@@ -167,7 +172,7 @@
         #[Swag.StrictFloat]
         func strict(a, b, c: Lanes)->Lanes => a * b + c
 
-        func show(value: Lanes) { Swag.print(value[0] != 0 and value[3] == value[0], " "); }
+        func show(value: Lanes) { Swag.print(value[0] != 0 and value[3] == value[0], " ") }
 
         var g_X = 1.0_f32 + 1.0 / 4096.0
         var g_Y = -1.0_f32 - 1.0 / 2048.0
@@ -176,9 +181,16 @@
         {
         let x = Swag.vecSplat(g_X)
         let y = Swag.vecSplat(g_Y)
-        show(sum(x, x, y)); show(right(x, x, y)); show(opposite(x, x, y)); show(difference(x, x, y))
-        show(products(x, x, y)); show(changed(x, x, y)); show(twice(x, x, y)); show(total(x, x, y))
-        show(marked(x, x, y)); show(strict(x, x, y))
+        show(sum(x, x, y))
+        show(right(x, x, y))
+        show(opposite(x, x, y))
+        show(difference(x, x, y))
+        show(products(x, x, y))
+        show(changed(x, x, y))
+        show(twice(x, x, y))
+        show(total(x, x, y))
+        show(marked(x, x, y))
+        show(strict(x, x, y))
         }
 
         """

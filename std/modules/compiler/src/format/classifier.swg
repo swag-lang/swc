@@ -235,7 +235,7 @@ private impl Classifier
 
         case .FunctionExpr, .ClosureExpr:
             var i = first
-            for 64 where i != NoPiece
+            for _ in 64 where i != NoPiece
             {
                 if .isKind(i, .KwdFunc)
                 {
@@ -384,7 +384,7 @@ private impl Classifier
     mtd const openOfHeader(first: u32)->u32
     {
         var i = first
-        for 256
+        for _ in 256
         {
             i = .model.next(i)
             if i == NoPiece
@@ -438,7 +438,7 @@ private impl Classifier
     mtd const withClosers(span: NodeSpan)->u32
     {
         var last = span.last
-        while true
+        for
         {
             let next = .model.nextCode(last)
             if next == NoPiece

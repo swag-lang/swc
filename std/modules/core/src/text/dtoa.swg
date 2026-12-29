@@ -190,7 +190,7 @@ func fmtE(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, prec: s64, 
             dst.addBytes(d.d[1 until written])
         }
 
-        for Math.max(written, 1) until prec + 1
+        for _ in Math.max(written, 1) until prec + 1
         {
             dst.addNative('0'_u8)
         }
@@ -223,7 +223,7 @@ func fmtF(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, prec: s64, 
     {
         let written = Math.min(d.nd, d.dp)
         dst.addBytes(d.d[until written])
-        for written until d.dp
+        for _ in written until d.dp
         {
             dst.addNative('0'_u8)
         }

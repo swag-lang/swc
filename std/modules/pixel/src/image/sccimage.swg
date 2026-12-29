@@ -85,7 +85,7 @@ public func add(writer: *Scc.Writer, image: *const Image, options: Scc.ChunkOpti
     return try writer.addChunk(encoded.toSlice(), info)
 }
 
-private func readDescriptor(reader: *Scc.Reader, id: Guid128, maxBytes: u64)->{descriptor: Descriptor, image: Image} fail
+private func readDescriptor(reader: *Scc.Reader, id: Guid128, maxBytes: u64)->struct {descriptor: Descriptor, image: Image} fail
 {
     let info = reader.findChunk(id)
     if not info or

@@ -12,7 +12,11 @@
     let original = expect File.version(fileName)
     let again    = expect File.version(fileName)
     Swag.require(original.size() == 3 and original.sameVersion(again))
+    let info = expect File.info(fileName)
+    let modified = original.lastWriteTime()
+    Swag.require(modified.isValid() and Time.Timestamp.fromDateTime(modified) == Time.Timestamp.fromDateTime(info.lastWriteTime))
     Swag.require(not original.token().isEmpty() and original.token() == again.token())
+    Swag.require(original.fingerprint() == again.fingerprint())
 
     discard expect File.writeAllText(fileName, "longer")
     let edited = expect File.version(fileName)
@@ -22,7 +26,7 @@
     expect File.move(fileName, replacement)
     let replaced = expect File.version(fileName)
     Swag.require(replaced.size() == edited.size() and not edited.sameFile(replaced))
-    Swag.require(replaced.token() != edited.token())
+    Swag.require(replaced.token() != edited.token() and replaced.fingerprint() != edited.fingerprint())
 
     expect File.delete(fileName)
     requireError(try File.version(fileName), Errors.FileNotFoundError)

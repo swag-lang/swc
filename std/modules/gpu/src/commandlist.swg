@@ -109,6 +109,7 @@ struct CommandList
     resumed:         bool                    // Whether the first pass of the list continues the last pass of the previous list.
     suspended:       bool                    // Whether the next list continues the last pass of the list.
     builds:          u32                     // Acceleration structure builds and updates, which a backend checks in list order with the barriers.
+    dispatchGroups:  [3] u32                 // Per-axis maxima across direct dispatches for submission validation.
 
     statisticsPool:  QueryPoolHandle
     statisticsIndex: u32
@@ -130,9 +131,10 @@ impl CommandList
         .data.clear()
         .barrierData.clear()
         .viewData.clear()
-        .resumed   = false
-        .suspended = false
-        .builds    = 0
+        .resumed        = false
+        .suspended      = false
+        .builds         = 0
+        .dispatchGroups = [0, 0, 0]
 
         .statisticsPool  = {}
         .statisticsIndex = 0
@@ -172,7 +174,7 @@ impl CommandList
     }
 
     // Returns the query this list writes. The zero pool means it records no pipeline statistics.
-    mtd const pipelineStatisticsQuery()->{pool: QueryPoolHandle, index: u32}
+    mtd const pipelineStatisticsQuery()->struct {pool: QueryPoolHandle, index: u32}
     {
         return {.statisticsPool, .statisticsIndex}
     }
@@ -400,8 +402,9 @@ impl CommandList
         .barrierData.add(barrier)
     }
 
-    // Records every barrier of `barriers`, in order.
-    mtd barriers(barriers: [..] const Barrier)
+    // Records every barrier of `barriers` in one batch. Set `separate` when this batch
+    // must follow the preceding barriers, such as a state change after an ownership acquire.
+    mtd barriers(barriers: [..] const Barrier, separate = false)
         where ends .barrierData
         where ends .commands
     {
@@ -410,13 +413,22 @@ impl CommandList
             return
         }
 
-        .extendBarrierBatch(cast(u32, barriers.count))
+        .extendBarrierBatch(cast(u32, barriers.count), separate)
         .barrierData.add(barriers)
     }
 
-    private mtd extendBarrierBatch(count: u32)
+    // Starts a new batch for a transition that depends on one in the preceding batch.
+    internal mtd separateBarrier(barrier: Barrier)
+        where ends .barrierData
+        where ends .commands
     {
-        if .commands.count and .commands.backPtr().kind == .Barrier
+        .extendBarrierBatch(1, true)
+        .barrierData.add(barrier)
+    }
+
+    private mtd extendBarrierBatch(count: u32, separate = false)
+    {
+        if not separate and .commands.count and .commands.backPtr().kind == .Barrier
         {
             .commands.backPtr().count += count
         }
@@ -429,11 +441,17 @@ impl CommandList
     // Runs the compute pipeline bound by [[Gpu.CommandList.setPipeline]] on a grid of
     // `groupsX` by `groupsY` by `groupsZ` work groups.
     //
-    // Recorded outside a pass.
+    // Recorded outside a pass. Submission fails when a count exceeds [[Gpu.DeviceFeatures.maxDispatchGroups]].
     mtd dispatch(groupsX: u32, groupsY: u32 = 1, groupsZ: u32 = 1)
         where ends .commands
     {
-        .commands.add(Command{kind: .Dispatch, groups: [groupsX, groupsY, groupsZ]})
+        let groups: [3] u32 = [groupsX, groupsY, groupsZ]
+        for group, axis in groups
+        {
+            .dispatchGroups[axis] = Math.max(.dispatchGroups[axis], group)
+        }
+
+        .commands.add(Command{kind: .Dispatch, groups: groups})
     }
 
     // Runs the bound compute pipeline, made from `shader`, on enough work groups to cover `width` by
@@ -445,16 +463,15 @@ impl CommandList
     mtd dispatchInvocations(shader: *const Swag.ShaderCode, width: u32, height: u32 = 1, depth: u32 = 1)
         where ends .commands
     {
-        #[Swag.Inline]
-        func groupsOf(invocations, size: u32)->u32 => invocations / size + (invocations % size ? 1 : 0)
-
-        Swag.assert(shader.stage == .Compute, "a dispatch runs a compute shader")
         let size = shader.workgroup
-        .dispatch(groupsOf(width, size[0]), groupsOf(height, size[1]), groupsOf(depth, size[2]))
+        Swag.require(shader.stage == .Compute and size[0] and size[1] and size[2], "a dispatch needs a compute shader with nonzero workgroup sizes")
+        let groups = computeGroups([width, height, depth], size)
+        .dispatch(groups[0], groups[1], groups[2])
     }
 
     // Runs the bound compute pipeline on the grid whose three `u32` sizes are at byte `offset` of
-    // `buffer`, in the `IndirectArgument` state.
+    // `buffer`, in the `IndirectArgument` state. The producer must keep those counts within
+    // [[Gpu.DeviceFeatures.maxDispatchGroups]].
     mtd dispatchIndirect(buffer: BufferHandle, offset: u64 = 0)
         where ends .commands
     {
@@ -612,7 +629,7 @@ private impl CommandList
     }
 }
 
-internal func textureCopyArea(format: TextureFormat, width, height: u32, region: PassRegion, offset, capacity: u64)->{area: PassRegion, bytes: u64} fail
+internal func textureCopyArea(format: TextureFormat, width, height: u32, region: PassRegion, offset, capacity: u64)->struct {area: PassRegion, bytes: u64} fail
 {
     var area = region
     if not area.width and not area.height

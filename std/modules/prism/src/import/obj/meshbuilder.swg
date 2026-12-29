@@ -260,7 +260,7 @@ impl MeshBuilder
 
         let head  = .keyHeads[corner.position]
         var index = head
-        for MaxPositionEntries
+        for _ in MaxPositionEntries
         {
             if index == NoIndex
             {
@@ -357,7 +357,7 @@ impl MeshBuilder
     {
         let head  = .smoothHeads[position]
         var index = head
-        for MaxPositionEntries
+        for _ in MaxPositionEntries
         {
             if index == NoIndex
             {
@@ -421,7 +421,7 @@ impl MeshBuilder
 }
 
 #[Swag.Inline]
-private func offsetFrom(origin, position: Vector3)->{x: f64, y: f64, z: f64}
+private func offsetFrom(origin, position: Vector3)->struct {x: f64, y: f64, z: f64}
 {
     return {cast(f64, position.x) - origin.x, cast(f64, position.y) - origin.y, cast(f64, position.z) - origin.z}
 }

@@ -316,7 +316,7 @@ private func packRows(work: *const PackWork, output: [..]u8, step: func(*const P
         let part  = parts.take()
         let first = parts.firstRow(lane)
         let last  = parts.firstRow(lane + 1)
-        jobs.spawn(func|work, part, step, first, last|() { packLane(work, part, step, first, last); })
+        jobs.spawn(func|work, part, step, first, last|() { packLane(work, part, step, first, last) })
     }
 
     packLane(work, mine, step, 0, parts.firstRow(1))

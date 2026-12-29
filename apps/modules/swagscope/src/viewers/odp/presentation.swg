@@ -25,10 +25,10 @@ func polygonClipPath(pointsText, viewBoxText: string)->String
         return {}
     }
 
-    let left   = catch StrConv.toF64(viewBox[0]) { return {}; }
-    let top    = catch StrConv.toF64(viewBox[1]) { return {}; }
-    let width  = catch StrConv.toF64(viewBox[2]) { return {}; }
-    let height = catch StrConv.toF64(viewBox[3]) { return {}; }
+    let left   = catch StrConv.toF64(viewBox[0]) { return {} }
+    let top    = catch StrConv.toF64(viewBox[1]) { return {} }
+    let width  = catch StrConv.toF64(viewBox[2]) { return {} }
+    let height = catch StrConv.toF64(viewBox[3]) { return {} }
     if not Math.isFinite(left) or
        not Math.isFinite(top) or
        not Math.isFinite(width) or
@@ -51,8 +51,8 @@ func polygonClipPath(pointsText, viewBoxText: string)->String
             return {}
         }
 
-        let x = catch StrConv.toF64(coordinates[0]) { return {}; }
-        let y = catch StrConv.toF64(coordinates[1]) { return {}; }
+        let x = catch StrConv.toF64(coordinates[0]) { return {} }
+        let y = catch StrConv.toF64(coordinates[1]) { return {} }
         if not Math.isFinite(x) or
            not Math.isFinite(y) or
            x < left or
@@ -160,14 +160,14 @@ private impl Reader
         markup += "\">"
         markup += shape.html
         markup += "</div></body></html>"
-        var image = catch HtmlView.renderFixedImage(markup, {.width, .height}, {0, 0, bounds.width, bounds.height}, 2, paper: Color{}) { return false; }
+        var image = catch HtmlView.renderFixedImage(markup, {.width, .height}, {0, 0, bounds.width, bounds.height}, 2, paper: Color{}) { return false }
         if not image.isValid()
         {
             return false
         }
 
         image.rotate(shape.rotation > 0 ? .Clockwise90 : .Clockwise270)
-        let bytes = catch Png.encodeToBytes(image) { return false; }
+        let bytes = catch Png.encodeToBytes(image) { return false }
         if .encodedBytes + bytes.count > 8 * 1024 * 1024
         {
             return false
@@ -278,7 +278,7 @@ private impl Reader
                 return false
             }
 
-            let picture = catch drawChart(ref chart, {shape.bounds.width, shape.bounds.height}) { return false; }
+            let picture = catch drawChart(ref chart, {shape.bounds.width, shape.bounds.height}) { return false }
             if .encodedBytes + picture.bytes > 8 * 1024 * 1024
             {
                 return false
@@ -1482,7 +1482,7 @@ private impl Reader
         var shapeDepth       = Swag.U64.Max
         var masterPageNumber = false
         var notesAt          = Swag.U64.Max
-        while true
+        for
         {
             let at = scan.offset
             if not scan.next(ref token)

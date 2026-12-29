@@ -181,7 +181,7 @@ func decodeFails(source: [..] const u8, encoding: Meshopt.Encoding)->bool
 }
 
 // Returns the compressed bytes and encoding of the first generated view that uses `mode`.
-func cubeView(mode: Meshopt.Mode, loc = #callerlocation)->{bytes: Array!{u8}, encoding: Meshopt.Encoding}
+func cubeView(mode: Meshopt.Mode, loc = #callerlocation)->struct {bytes: Array!{u8}, encoding: Meshopt.Encoding}
 {
     let json       = readFixture("meshopt-cube.gltf", loc)
     let compressed = readFixture("meshopt-cube-compressed.bin", loc)
@@ -238,10 +238,10 @@ func cubeView(mode: Meshopt.Mode, loc = #callerlocation)->{bytes: Array!{u8}, en
     for mode in [Meshopt.Mode.Attributes, .Triangles, .Indices]
     {
         let view = cubeView(mode)
-        for 2000
+        for _ in 2000
         {
             var corrupted = view.bytes
-            for 1 + random.nextU32() % 4
+            for _ in 1 + random.nextU32() % 4
             {
                 let at = 1 + cast(u64, random.nextU32()) % (corrupted.count - 1)
                 corrupted[at] = cast(u8, random.nextU32() & 0xFF)
@@ -324,7 +324,7 @@ func cubeView(mode: Meshopt.Mode, loc = #callerlocation)->{bytes: Array!{u8}, en
 // from none to every lane, so each group width meets each sentinel pattern. The deltas are known
 // before they are packed, which makes the expected elements independent of the decoder.
 #[Swag.Safety(.Overflow, false)]
-func encodeDeltas(count, stride: u64, version: u32, random: *Random.Generator)->{stream: Array!{u8}, expected: Array!{u8}}
+func encodeDeltas(count, stride: u64, version: u32, random: *Random.Generator)->struct {stream: Array!{u8}, expected: Array!{u8}}
 {
     const BitsV0: [4] u8 = [0, 2, 4, 8]
     const BitsV1: [5] u8 = [0, 1, 2, 4, 8]
@@ -362,7 +362,7 @@ func encodeDeltas(count, stride: u64, version: u32, random: *Random.Generator)->
         {
             let control = version ? (controls[k / 4] >> cast(u8, (k % 4) * 2)) & 3 : 0_u8
             let header  = result.stream.count
-            for (groups + 3) / 4
+            for _ in (groups + 3) / 4
             {
                 result.stream.add(0)
             }
@@ -391,7 +391,7 @@ func encodeDeltas(count, stride: u64, version: u32, random: *Random.Generator)->
                 default:
                     let sentinel = cast(u8, (1 << bits) - 1)
                     let codes    = result.stream.count
-                    for bits * 2
+                    for _ in bits * 2
                     {
                         result.stream.add(0)
                     }
@@ -438,13 +438,13 @@ func encodeDeltas(count, stride: u64, version: u32, random: *Random.Generator)->
 
     // The tail: padding, the baseline element, then channel mode 0 for every channel in version 1.
     let tailSize = stride + (version ? stride / 4 : 0)
-    for Math.max(tailSize, version ? 24_u64 : 32_u64) - tailSize
+    for _ in Math.max(tailSize, version ? 24_u64 : 32_u64) - tailSize
     {
         result.stream.add(0)
     }
 
     result.stream.add(baseline[until stride])
-    for version ? stride / 4 : 0
+    for _ in version ? stride / 4 : 0
     {
         result.stream.add(0)
     }

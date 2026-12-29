@@ -65,7 +65,7 @@ private func readNotes(source: string)->Array!{WorksheetNote}
                     continue
                 }
 
-                note.address = catch Address.parse(token.attribute("ref") orelse "") { continue; }
+                note.address = catch Address.parse(token.attribute("ref") orelse "") { continue }
                 authorIndex  = catch StrConv.toU64(token.attribute("authorId") orelse "") orelse Swag.U64.Max
                 validNote    = true
             }

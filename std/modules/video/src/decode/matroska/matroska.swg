@@ -207,7 +207,7 @@ private impl Track
     // A track states the two sizes separately, and their ratio is what matters: a display size
     // equal to the stored one, or missing, means square samples. Unit 0 states pixels and unit 3
     // states a bare ratio; the physical units are not something a window can act on.
-    internal mtd const displaySize(width, height: s32)->{ width, height: s32 }
+    internal mtd const displaySize(width, height: s32)->struct { width, height: s32 }
     {
         if .displayUnit != 0 and .displayUnit != 3
         {
@@ -973,7 +973,7 @@ private impl Layout
 
         let target   = Math.min(cast(f64, timestampNanoseconds), duration)
         var fraction = target / duration - ClusterSearchLead
-        for ClusterSearchAttempts
+        for _ in ClusterSearchAttempts
         {
             if fraction <= 0
             {
@@ -1104,7 +1104,7 @@ private impl Layout
     }
 
     // Returns the first cluster at or after `from`, within [[ClusterSearchWindow]], with its timestamp.
-    mtd nextClusterFrom(bytes: [..] const u8, from, end: u64)->{offset: u64, timestamp: u64}
+    mtd nextClusterFrom(bytes: [..] const u8, from, end: u64)->struct {offset: u64, timestamp: u64}
     {
         let limit    = Math.min(end, from + ClusterSearchWindow)
         var position = from
@@ -2346,7 +2346,7 @@ private func addWebVttCue(track: *Subtitle.Track, start, end: f64, payload, extr
 }
 
 // Returns the first line of `text`, without its end, and what follows it.
-private func splitLine(text: string)->{ line, rest: string }
+private func splitLine(text: string)->struct { line, rest: string }
 {
     let length = text.count
     for index in length where text[index] == '\n'
@@ -3021,7 +3021,7 @@ private impl Decoder
         // Writers also list the pictures that start a gradual refresh. The one before the position is
         // only a start when its refresh is complete there, and otherwise an earlier one is.
         var cueLimit = target
-        while true
+        for
         {
             let cue = target >= 0 ? layout.cueAtOrBefore(cast(u64, cueLimit)) : null
             if cue
@@ -3262,7 +3262,7 @@ private impl Decoder
     mtd ensureFrames(index: u64) fail
     {
         // A seek that fails leaves a window that has no rank, and the next one replaces it.
-        defer #fail { .keyWindow = true; }
+        defer #fail { .keyWindow = true }
         if .memoryComplete
         {
             if index >= .info.frameCount
@@ -3530,7 +3530,7 @@ public enum TrackSupport
 // The probe never decodes packets and returns `.Unknown` when the prefix is inconclusive.
 public func probeTrackSupport(bytes: [..] const u8)->TrackSupport
 {
-    return catch trackSupportInPrefix(bytes[until Math.min(bytes.count, 4096)]) { return .Unknown; }
+    return catch trackSupportInPrefix(bytes[until Math.min(bytes.count, 4096)]) { return .Unknown }
 }
 
 // Reads track support when a file's track table was outside the probed prefix.
@@ -3842,7 +3842,7 @@ impl IDecoder for Decoder
         let layout    = unwrap fileIndex.progressive
         let bytes     = fileIndex.region.bytes()
         var reach     = .streamPacketCount
-        while true
+        for
         {
             let samples = layout.tracks[layout.selectedVideo].videoSamples.toSlice()
             while .syncScanAt < samples.count
@@ -3997,7 +3997,7 @@ impl IKeyPictureDecoder for Decoder
 
         // A cue names a cluster that opens on a clean picture; a few clusters of slack cover a
         // writer that put it a little further in.
-        for KeyPictureClusters
+        for _ in KeyPictureClusters
         {
             if layout.indexComplete
             {

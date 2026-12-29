@@ -192,8 +192,8 @@ struct HtmlChildren
 impl HtmlChildren
 {
     #[Macro]
-    func opVisit!{ptr: bool}(const me, stmt: #code(item, index: u64))
-        where not ptr
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
+        when not ptr
     {
         var node  = .first
         var visit = 0_u64
@@ -1053,7 +1053,7 @@ impl HtmlDocument
     // Returns the index of `child` among its parent's element children, and how many there are.
     //
     // Structural pseudo-classes count elements, so text nodes never take a position.
-    mtd const elementPosition(child: u32)->{ index: u32, count: u32 }
+    mtd const elementPosition(child: u32)->struct { index: u32, count: u32 }
     {
         var result: #returntype
         let parent = .nodes[child].parent

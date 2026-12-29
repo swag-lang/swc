@@ -3569,8 +3569,14 @@ private impl Reader
 
             if token.isElement("extent") and not .imageWidth and not .imageHeight
             {
-                let cx = catch StrConv.toU64(token.attribute("cx") orelse "") { return; }
-                let cy = catch StrConv.toU64(token.attribute("cy") orelse "") { return; }
+                let cx = catch StrConv.toU64(token.attribute("cx") orelse "")
+                {
+                    return
+                }
+                let cy = catch StrConv.toU64(token.attribute("cy") orelse "")
+                {
+                    return
+                }
 
                 // A straight line has no width or no height.
                 if (cx >= 9525 or cy >= 9525) and cx <= 39_014_400 and cy <= 39_014_400

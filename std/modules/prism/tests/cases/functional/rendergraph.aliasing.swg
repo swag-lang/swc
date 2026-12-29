@@ -123,6 +123,57 @@ func aliasingBarrier(graph: *const RenderGraph, pass: GraphPass, texture: Textur
                  separate.heapBytes == 0)
 }
 
+// A short range can reuse a low offset after a larger resource dies, even when
+// the resource placed before it is still live at a higher offset. Later ranges
+// must see both placements and fit into the remaining gap.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let result = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(result)
+    var graph: RenderGraph
+    graph.aliasing = true
+    defer graph.release(gpu)
+    graph.begin()
+
+    let initial = graph.createBuffer("initial", {size: 1536, usage: .Storage})
+    let shared  = graph.createBuffer("shared", {size: 1024, usage: .Storage})
+    let reused  = graph.createBuffer("reused", {size: 768, usage: .Storage})
+    let scratch = graph.createBuffer("scratch", {size: 512, usage: .Storage})
+    let final   = graph.createBuffer("final", {size: 256, usage: .Storage})
+    let output  = graph.importBuffer("output", result)
+
+    let prepare = graph.addPass("prepare", .Compute)
+    graph.write(prepare, initial)
+    let derive = graph.addPass("derive", .Compute)
+    graph.read(derive, initial)
+    graph.write(derive, shared)
+    let work = graph.addPass("work", .Compute)
+    graph.write(work, reused)
+    graph.write(work, scratch)
+    let finish = graph.addPass("finish", .Compute)
+    graph.read(finish, shared)
+    graph.read(finish, scratch)
+    graph.write(finish, final)
+    let show = graph.addPass("show", .Compute)
+    graph.read(show, reused)
+    graph.read(show, final)
+    graph.write(show, output)
+
+    var recorder: GraphBarrierPass
+    let recorders: [5] IRenderPass = [ref recorder, ref recorder, ref recorder, ref recorder, ref recorder]
+    expect graph.execute(gpu, recorders)
+    let resources = [initial, shared, reused, scratch, final]
+    let offsets: [resources.count] u64 = [0, 1536, 0, 768, 1280]
+    for resource, index in resources
+    {
+        let placed = unwrap device.placementOf(graph.buffer(resource).id)
+        Swag.require(placed.offset == offsets[index])
+    }
+    Swag.require(graph.memoryStats().transientBytes == 2560)
+}
+
 // A frame that outgrows the heap gets a larger one, and the old heap goes with the last resource
 // placed in it, once frames have stopped using them.
 #test
@@ -139,7 +190,7 @@ func aliasingBarrier(graph: *const RenderGraph, pass: GraphPass, texture: Textur
     Swag.require(graph.heapCount() == 1)
     discard aliasingChain(ref graph, gpu, display, 512)
     Swag.require(graph.heapCount() == 2 and device.heaps.count == 2)
-    for 3
+    for _ in 3
     {
         discard aliasingChain(ref graph, gpu, display, 512)
     }
@@ -183,4 +234,43 @@ func aliasingBarrier(graph: *const RenderGraph, pass: GraphPass, texture: Textur
     let memory = graph.memoryStats()
     Swag.require(memory.resources == 2 and memory.placed == 1 and graph.heapCount() == 1)
     Swag.require(device.placementOf(graph.texture(local).id) != null and device.placementOf(graph.texture(shared).id) == null)
+}
+
+// Peak memory spans passes that do not use a resource and includes a transient used just once.
+// A culled producer contributes nothing, and repeated accesses in one pass count once.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let outputBuffer = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(outputBuffer)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.begin()
+
+    let heldDesc = BufferDesc{size: 256, usage: .Storage}
+    let scratchDesc = BufferDesc{size: 512, usage: .Storage}
+    let held = graph.createBuffer("held across passes", heldDesc)
+    let scratch = graph.createBuffer("scratch for a single pass", scratchDesc)
+    let unused = graph.createBuffer("unused", {size: 8192, usage: .Storage})
+    let output = graph.importBuffer("result", outputBuffer)
+    let prepare = graph.addPass("prepare held state", .Compute)
+    graph.write(prepare, held)
+    let work = graph.addPass("independent work", .Compute)
+    graph.write(work, scratch)
+    graph.read(work, scratch)
+    graph.write(work, output)
+    let dead = graph.addPass("unused work", .Compute)
+    graph.write(dead, unused)
+    let consume = graph.addPass("consume held state", .Compute)
+    graph.read(consume, held)
+    graph.write(consume, output)
+
+    var recorder: GraphBarrierPass
+    let recorders: [4] IRenderPass = [ref recorder, ref recorder, ref recorder, ref recorder]
+    expect graph.execute(gpu, recorders)
+    Swag.require(not graph.isLive(dead))
+    let bytes = (expect gpu.bufferMemory(heldDesc)).size + (expect gpu.bufferMemory(scratchDesc)).size
+    let memory = graph.memoryStats()
+    Swag.require(memory.resources == 2 and memory.resourceBytes == bytes and memory.peakBytes == bytes)
 }

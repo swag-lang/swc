@@ -95,19 +95,21 @@ enum CpuEntrySource
 // entry whose resource is gone reads as the null entry.
 struct CpuEntry
 {
-    source: CpuEntrySource
-    id:     u32     // Id of the handle of the resource.
-    index:  u32     // Color image of a target, or level of a storage texture.
-    offset: u64     // First byte of a buffer range.
-    size:   u64     // Bytes of a buffer range; zero reaches the end of the buffer.
+    source:   CpuEntrySource
+    id:       u64     // Id of the handle of the resource.
+    index:    u32     // Color image of a target, or level of a storage texture.
+    firstLayer: u32   // First layer of a restricted storage image.
+    layerCount: u32   // Zero means the full mip.
+    offset:   u64     // First byte of a buffer range.
+    size:     u64     // Bytes of a buffer range; zero reaches the end of the buffer.
+    identity: u64     // Identity of a public descriptor allocation, zero for internal entries.
 }
 
 // A buffer of a [[Gpu.CpuDevice]]: plain memory.
 struct CpuBuffer
 {
     live:       bool
-    generation: u32
-    slot:       u32
+    handleId:   u64
     desc:       BufferDesc
     data:       Array!{u8}
     address:    u64     // First address of its fake device address range, zero without `deviceAddress`.
@@ -117,8 +119,7 @@ struct CpuBuffer
 struct CpuTexture
 {
     live:       bool
-    generation: u32
-    slot:       u32
+    handleId:   u64
     desc:       TextureDesc
     levels:     u32
     images:     u32     // Images of each level: six faces, the layers of an array, or one; a 3D level has `depth >> level` slices.
@@ -130,8 +131,7 @@ struct CpuTexture
 struct CpuTarget
 {
     live:       bool
-    generation: u32
-    slot:       u32
+    handleId:   u64
     desc:       TargetDesc     // With the sample count the device chose.
     colors:     [MaxColorImages] SoftGpu.Image.Texture
     samples:    [MaxColorImages] SoftGpu.Image.Texture
@@ -143,8 +143,7 @@ struct CpuTarget
 struct CpuSampler
 {
     live:       bool
-    generation: u32
-    slot:       u32
+    handleId:   u64
     desc:       SamplerDesc
     sampler:    SoftGpu.Image.Sampler
 }
@@ -154,8 +153,7 @@ struct CpuSampler
 struct CpuHeap
 {
     live:       bool
-    generation: u32
-    slot:       u32
+    handleId:   u64
     kind:       HeapKind
     size:       u64
 }
@@ -164,8 +162,7 @@ struct CpuHeap
 struct CpuQueryPool
 {
     live:       bool
-    generation: u32
-    slot:       u32
+    handleId:   u64
     statistics: bool
     values:     Array!{u64}
 }
@@ -175,15 +172,11 @@ struct CpuAddressRange
 {
     first: u64
     size:  u64
-    id:    u32     // Id of the handle of the buffer.
+    id:    u64     // Id of the handle of the buffer.
 }
 
-// The records of one kind of resource of a [[Gpu.CpuDevice]].
-//
-// A handle id holds the slot of its record in its low 20 bits, plus one, and the generation of the
-// slot in the 12 bits above: a handle that outlives its resource names a record with another
-// generation, whoever reuses the slot. Slots are reused last released first, so ids do not depend
-// on anything but the calls made.
+// The records of one kind of resource of a [[Gpu.CpuDevice]]. Slots are reused last released
+// first. A new identity distinguishes each occupant, even across device lifetimes.
 struct CpuSlots!{T}
 {
     items: Array!{*T}
@@ -193,58 +186,46 @@ struct CpuSlots!{T}
 internal impl CpuSlots
 {
     // Takes a record, a new one or a released one, reset to its defaults and live.
-    mtd take()->*T
+    mtd take()->*T fail
     {
+        let reused = .free.count != 0
+        let slot = reused ? .free[.free.count - 1] : .items.count
+        let id   = try issueResourceId(slot + 1)
         var record: *T
-        if .free.count
+        if reused
         {
-            let slot = .free.popBack()
+            discard .free.popBack()
             record = .items[slot]
-            let generation = record.generation
-            deref record      = {}
-            record.generation = generation
-            record.slot       = slot
         }
         else
         {
-            record      = Memory.new!{T}()
-            record.slot = cast(u32, .items.count)
+            record = Memory.new!{T}()
             .items.add(record)
         }
 
-        record.live = true
+        record.handleId = id
+        record.live     = true
         return record
     }
 
-    // Returns the id of the handle that names `record`.
-    mtd idOf(record: *const T)->u32 => ((record.generation & 0xFFF) << 20) | (record.slot + 1)
-
     // Returns the live record `id` names, or null.
-    mtd find(id: u32)->maybe *T
+    mtd find(id: u64)->maybe *T
     {
-        let slot = id & 0xFFFFF
+        let slot = resourceSlot(id)
         if not slot or slot > .items.count
         {
             return null
         }
 
         let record = .items[slot - 1]
-        if not record.live or (record.generation & 0xFFF) != (id >> 20)
-        {
-            return null
-        }
-
-        return record
+        return record.handleId == id ? record : null
     }
 
-    // Releases a record: its content is dropped and its slot comes back with another generation.
+    // Releases a record and makes its slot available for a new identity.
     mtd release(record: *T)
     {
-        let generation = record.generation + 1
-        let slot       = record.slot
-        deref record      = {}
-        record.generation = generation
-        record.slot       = slot
+        let slot = resourceSlot(record.handleId) - 1
+        deref record = {}
         .free.add(slot)
     }
 
@@ -310,7 +291,8 @@ struct CpuDevice
 
         addresses:   Array!{CpuAddressRange}     // Fake device address ranges, by increasing address.
         nextAddress: u64
-        queueValues: [3] u64     // Last ticket value given on each queue.
+        ticketIssuer: u64        // Identity of this device lifetime.
+        queueValues:  [3] u64     // Completion value of the shared CPU queue.
         clock:       u64         // Nanoseconds of the timestamp clock.
 
         shaderCache:  maybe IShaderStore
@@ -342,6 +324,7 @@ impl CpuDevice
         result.checkShaders  = options.checkShaders
         result.caps.rayQuery = options.rayQuery
         result.shaderCache   = shaderCache
+        result.ticketIssuer  = try issueResourceId(0)
         try result.createDefaults()
         result.describe()
         if options.meshShaders
@@ -455,12 +438,22 @@ internal impl CpuDevice
             .name                              = "SoftGpu CPU"
             .identity                          = me.identity
             .compute                           = true
+            .float32Rte                        = hostFloatAdd(0x3F800000, 0x33800000) == 0x3F800000 and
+                                                 hostFloatAdd(0x3F800001, 0x33800000) == 0x3F800002
+            .float32DenormPreserve             = hostFloatAdd(1, 1) == 2 and hostFloatMultiply(0x00800000, 0x3F000000) == 0x00400000
+            .float32SignedZeroInfNanPreserve   = hostFloatAdd(0x80000000, 0x80000000) == 0x80000000 and
+                                                 hostFloatAdd(0x7F800000, 0x3F800000) == 0x7F800000 and
+                                                 (hostFloatAdd(0x7FC00000, 0x3F800000) & 0x7FFFFFFF) > 0x7F800000
+            .shaderInt64                       = true
+            .bufferInt64Atomics                = true
+            .sharedInt64Atomics                = true
             .fragmentInt64Atomics              = true
             .fragmentStores                    = true
             .primitiveIds                      = true
             .storageBuffers                    = true
             .maxStorageBufferBytes             = cast(u64, Swag.U32.Max)
             .indirect                          = true
+            .indirectFirstInstance             = true
             .indirectCount                     = true
             .timestamps                        = true
             .calibratedTimestamps              = true
@@ -469,6 +462,7 @@ internal impl CpuDevice
             .maxPushConstantBytes              = MaxPushConstantBytes
             .maxBindlessTextures               = CpuTableEntries
             .maxBindlessSamplers               = CpuSamplerEntries
+            .maxSamplerAnisotropy              = SoftGpu.Image.MaxSamplerAnisotropy
             .maxBindlessBuffers                = CpuTableEntries
             .maxBindlessStorageTextures        = CpuTableEntries
             .storageTextures                   = true
@@ -573,6 +567,15 @@ internal impl CpuDevice
         return result
     }
 
+    // Associates a CPU identity with a shader-visible table entry handed to a caller.
+    mtd takeDescriptor(kind: DescriptorKind, entry: CpuEntry)->Descriptor fail
+    {
+        var owned = entry
+        owned.identity = try issueResourceId(0)
+        let index = try .takeIndex(kind, owned)
+        return {kind, index, owned.identity}
+    }
+
     // Takes a free index of a table, or fails when it is full.
     mtd takeIndex(kind: DescriptorKind, entry: CpuEntry)->u32 fail
     {
@@ -599,7 +602,7 @@ internal impl CpuDevice
     {
         let size = (buffer.desc.size + 255) & ~255_u64
         buffer.address = .nextAddress
-        .addresses.add(CpuAddressRange{.nextAddress, buffer.desc.size, .buffers.idOf(buffer)})
+        .addresses.add(CpuAddressRange{.nextAddress, buffer.desc.size, buffer.handleId})
         .nextAddress += size
     }
 }
@@ -608,4 +611,18 @@ impl CpuDevice
 {
     // Opens the software device using shader code compiled with the program.
     func open(options: CpuDeviceOptions = {})->*CpuDevice fail => try open(options, null)
+}
+
+
+// Probe the runtime arithmetic used by the SPIR-V interpreter with actual operands.
+#[Swag.NoInline]
+private func hostFloatAdd(left, right: u32)->u32
+{
+    return cast #bit(u32, cast #bit(f32, left) + cast #bit(f32, right))
+}
+
+#[Swag.NoInline]
+private func hostFloatMultiply(left, right: u32)->u32
+{
+    return cast #bit(u32, cast #bit(f32, left) * cast #bit(f32, right))
 }

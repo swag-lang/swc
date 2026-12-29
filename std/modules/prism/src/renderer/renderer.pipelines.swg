@@ -4,12 +4,9 @@ using Core, Core.Math
 
 impl Renderer
 {
-    // Starts building the pipelines of every fixed pass the device runs on its shared task pool,
-    // whatever the settings of the frames select: the passes of the renderer, of its environment
-    // baker, screen-space lighting and its final gather, upscaling, post-processing, probe updates,
-    // joint palettes and virtual shadow pages.
-    // Material permutations, the probe trace variant and scene-dependent transmission or
-    // emissive passes wait for the scene that needs them.
+    // Starts building common fixed pipelines on the device's background pipeline lanes.
+    // Material permutations, scene-dependent passes and the optional bloom and exposure
+    // pipelines are requested by the scenes and views that use them.
     internal func preparePipelines(device: *VulkanDevice)
         where ends any DebugDraw.Hud.groups
         where ends device
@@ -45,11 +42,6 @@ impl Renderer
         if features.compute and features.storageBuffers
         {
             device.prepareComputePipeline({shaders: DeformationResources.PaletteShaders})
-        }
-
-        if PostProcess.isSupported(device)
-        {
-            PostProcess.preparePipelines(device)
         }
 
         if ScreenSpaceLighting.supports(features)
@@ -90,7 +82,7 @@ internal impl Renderer
     // Returns the description of the output pass, which tone maps the scene color.
     func toneMapDesc()->PipelineDesc
     {
-        return {shaders: {vertex: CoverScreenSwag, fragment: ToneMapSwag, name: "tonemap.frag"},
+        return {shaders: {vertex: CoverOutputSwag, fragment: ToneMapSwag, name: "tonemap.frag"},
                 cullMode: .None,
                 depthTest: false,
                 pushConstantBytes: cast(u32, #sizeof(Shading.TonemapPush))}
@@ -163,7 +155,9 @@ internal impl Renderer
             bits |= ShaderKey.DoubleSidedBit
         }
 
-        var key = ShaderKey.forPass(bits, pass, mirrored, .multisample)
+        let samples = .deferredPipelines?.supportedSamples(.drawSamples) orelse .drawSamples
+        var key = ShaderKey.forPass(bits, pass, mirrored, samples > 1)
+        key.drawPages = .viewPreparation.drawPages
         if integratedCapture
         {
             key.bits |= ShaderKey.VisibilityBit
@@ -229,10 +223,13 @@ internal impl Renderer
             }
         }
 
-        if let device = .deferredPipelines where pass != .Picking
+        if .deferredPipelines and pass != .Picking
         {
-            let samples = pass == .Shadow or pass == .ShadowFilter or pass == .GBuffer or pass == .Visibility ? 1 : device.supportedSamples(.settings.samples)
-            key.bits |= ShaderKey.samplesBits(samples)
+            let singleSample = pass == .Shadow or pass == .ShadowFilter or
+                               pass == .GBuffer or pass == .Visibility or
+                               pass == .TransmissionDepth or pass == .AlphaCapture
+            let passSamples = singleSample ? 1 : samples
+            key.bits |= ShaderKey.samplesBits(passSamples)
         }
 
         // Keep persistent views' caster variants separate for backends that bake the bias.
@@ -243,13 +240,13 @@ internal impl Renderer
         }
 
         let previous = gpu.pipelines[slot]
-        if previous != PipelineCache.Missing and .pipelines.key(previous).bits == key.bits
+        if previous != PipelineCache.Missing and .pipelines.key(previous).matches(key)
         {
             return try .drawableMaterial(ref .pipelines, key, previous, baseOnly)
         }
 
         let index = try .drawableMaterial(ref .pipelines, key, .pipelines.find(key), baseOnly)
-        if .pipelines.key(index).bits == key.bits
+        if .pipelines.key(index).matches(key)
         {
             gpu.pipelines[slot] = index
         }
@@ -266,7 +263,7 @@ internal impl Renderer
         if key.has(ShaderKey.MirroredBit) and .device is VulkanDevice
         {
             // Use the canonical material and its fallback readiness. The draw index still encodes winding.
-            let normal   = ShaderKey{key.bits & ~ShaderKey.MirroredBit}
+            let normal   = ShaderKey{key.bits & ~ShaderKey.MirroredBit, key.drawPages}
             let original = exact == missing ? cache.find(normal) : cache.canonicalIndex(exact)
             let drawable = try .drawableMaterial(cache, normal, original, baseOnly)
             return exact != missing and drawable == original ? exact : cache.mirroredIndex(drawable)
@@ -291,11 +288,11 @@ internal impl Renderer
         // Use the same entry before and after the image becomes resident.
         // Its shader reads coverage through the material table, so a new
         // sampled texture does not invalidate this already drawable pipeline.
-        let neutral  = ShaderKey{shader.bits | (key.bits & state)}
+        let neutral  = ShaderKey{shader.bits | (key.bits & state), key.drawPages}
         var fallback = cache.find(neutral)
         if fallback == missing
         {
-            let pipeline = ShaderKey{neutral.bits | ShaderKey.NeutralBit}
+            let pipeline = ShaderKey{neutral.bits | ShaderKey.NeutralBit, neutral.drawPages}
             fallback = cache.add(neutral, try .compile(pipeline, essential: true))
         }
 
@@ -325,7 +322,7 @@ internal impl Renderer
     // can draw from a baked neutral shader pair ([[ShaderKey.fallback]]).
     mtd compile(pipelineKey: ShaderKey, mesh = false, essential = false)->PipelineHandle fail
     {
-        let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask}
+        let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask, pipelineKey.drawPages}
         let deferredSamples = ShaderKey.samplesOf(pipelineKey.bits)
         let pass            = key.pass()
         let neutralLayout   = (key.bits & ~(ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit)) == key.fallback().bits
@@ -522,7 +519,9 @@ private impl Renderer
 
     const CopySwag = #run swagShader("copyScene", "copy.swg", #include("shaders/copy.swg"))
 
-    const ToneMapSwag = #run swagShader("presentScene", "tonemap.swg", #include("shaders/tonemap.swg"))
+    const SwagTonemap     = #run swagFile("tonemap.swg", #include("shaders/tonemap.swg"))
+    const CoverOutputSwag = #run kept(swagStage("coverOutput", [SwagCommon, SwagFullScreen, SwagTonemap]))
+    const ToneMapSwag     = #run kept(swagStage("presentScene", [SwagCommon, SwagFullScreen, SwagTonemap]))
 
     const ResolveSwag = #run swagShader("resolveScene", "sceneresolve.swg", #include("shaders/sceneresolve.swg"))
 

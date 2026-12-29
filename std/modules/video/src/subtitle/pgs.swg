@@ -113,7 +113,7 @@ private impl PgsDecoder
         }
 
         var offset = CompositionHeaderBytes
-        for body[10]
+        for _ in body[10]
         {
             if body.count - offset < 8
             {

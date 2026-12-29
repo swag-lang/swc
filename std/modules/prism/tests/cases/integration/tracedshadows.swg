@@ -36,7 +36,7 @@ func slabVisibility(x, top: f32, toward: Vector3, radius: f32)->f32
 
 // Returns the linear red of `image`, decoded from sRGB, at the pixel where `viewProjection` sees
 // the ground point `point`, and the ground point the center of that pixel shows.
-func groundSample(image: Pixel.Image, viewProjection: Matrix4x4, point: Vector3)->{red: f32, ground: Vector3}
+func groundSample(image: Pixel.Image, viewProjection: Matrix4x4, point: Vector3)->struct {red: f32, ground: Vector3}
 {
     let size = cast(f32, image.width)
     let ndc  = viewProjection.transformPoint(point)
@@ -98,7 +98,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
 
     let target = try gpu.createTarget({width: SlabSize, height: SlabSize})
     defer gpu.destroyTarget(target)
-    for 48
+    for _ in 48
     {
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -118,7 +118,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
         Swag.require(groundSample(open, viewProjection, umbra).red > groundSample(image, viewProjection, umbra).red + 0.1)
 
         renderer.settings.shadows.traced.distance = 0
-        for 2
+        for _ in 2
         {
             try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -255,7 +255,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     let clear = Vector4{0, 0, 0, 1}
 
     renderer.settings.globalIllumination.enabled = false
-    for 3
+    for _ in 3
     {
         expect renderer.render(ref world, camera, target, clear)
         device.waitForShaderCooks()
@@ -350,7 +350,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     let defaults = renderer.settings.shadows
-    for 3
+    for _ in 3
     {
         expect renderer.render(ref world, camera, target, {})
         device.waitForShaderCooks()
@@ -395,7 +395,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     var views: [2] Prism.RenderView = [
         {view: renderer.createView(), camera: camera, target: target, settings: renderer.settings},
         {view: renderer.createView(), camera: camera, target: other,  settings: biasedSettings}]
-    for 3
+    for _ in 3
     {
         expect renderer.renderViews(ref world, views)
         device.waitForShaderCooks()

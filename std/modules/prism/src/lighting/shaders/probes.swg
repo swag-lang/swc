@@ -238,6 +238,7 @@ struct ProbeRequest
     diffuse:          F32x3
     specular:         F32x3
     hasDiffuse, hasSpecular, hasLocal: bool     // `hasLocal` separates the local light of the specular lobe from the sky.
+    hasDiffuseSky:                    bool     // Keep the sky's share of the diffuse hemisphere for sheen.
 }
 
 // What the probes give to a surface.
@@ -247,6 +248,8 @@ struct ProbeLight
     coverage:    f32     // How much the volumes cover the point. The caller blends the rest from the environment.
     specular:    F32x3
     sky:         F32x4
+    displayGain: f32       // Intensity applied to the covered light, separately from geometric sky visibility.
+    diffuseSky:  F32x3     // Irradiance from the sky in physical units, before applying display gain.
     diagnostics: F32x4     // Confidence, relative weight, mean depth bound.
 }
 
@@ -349,7 +352,7 @@ impl ProbeField
         let p     = (position - origin) / pitch
         let id    = cast #bit (U32x3, origin)
         let mixed = (id.x * #wrap 1664525) ^ (id.y * #wrap 1013904223) ^ (id.z * #wrap 2246822519)
-        let bin   = cast #bit (u32, cast(s32, Swag.Gpu.roundEven(Swag.vecDot(p, normal) * 32)))
+        let bin   = cast #bit (u32, cast(s32, Swag.Shader.roundEven(Swag.vecDot(p, normal) * 32)))
         let plane = bin * #wrap 7 + #wrap axis * 2 + #wrap (side < 0 ? 1_u32 : 0_u32)
         let at    = axis == 0 ? p.yz : axis == 1 ? p.xz : p.xy
         return {at * 2, plane ^ cast #bit (u32, pitch) ^ mixed}
@@ -452,8 +455,8 @@ impl ProbeField
     {
         func pair(a, b: u32)->F32x4
         {
-            let low  = Swag.Gpu.unpackHalf2x16(a)
-            let high = Swag.Gpu.unpackHalf2x16(b)
+            let low  = Swag.Shader.unpackHalf2x16(a)
+            let high = Swag.Shader.unpackHalf2x16(b)
             return [low.x, low.y, high.x, high.y]
         }
 
@@ -564,8 +567,8 @@ impl ProbeField
         return isHandoff ? smoothstep(0, 6, cast(f32, updates)) : Swag.min(cast(f32, updates) / 2, 1)
     }
 
-    // Returns the light of a cascade at a surface, and its usable trilinear coverage.
-    mtd const cascadeLight(level: u32, request: *const ProbeRequest, diffuseUv, specularUv: F32x2)->ProbeLight
+    // Returns the light of a cascade at a surface or volume point, and its usable trilinear coverage.
+    private mtd const cascadeLight!{ForVolume: bool}(level: u32, request: *const ProbeRequest, diffuseUv, specularUv: F32x2)->ProbeLight
     {
         const MinimumWrapWeight = 0.2_f32
         let atlases   = .constants().atlases
@@ -586,6 +589,7 @@ impl ProbeField
         // Square-root interpolation hides the grid in the displayed image. Repeating it at every bounce suppresses isolated bright
         // samples from small mesh lights.
         var result: ProbeLight
+        var reflectedPower, diffusePower, diffuseSkyPower: F32x3
         var weightSum       = 0.0_f32
         var visibleCoverage = 0.0_f32
         var eligible        = 0.0_f32
@@ -635,7 +639,7 @@ impl ProbeField
             let alongNormal = Swag.vecDot(toCenter, normal)
 
             // The plane fade and the clear weight are both zero behind the receiver. Keep coverage but skip the visibility and light taps.
-            if alongNormal <= -0.15 * spacing
+            if not ForVolume and alongNormal <= -0.15 * spacing
             {
                 continue
             }
@@ -643,44 +647,58 @@ impl ProbeField
             // Octahedral coordinates are homogeneous: visibility needs the direction ratios, not a second unit-length vector.
             let toProbe    = center - cell.biased
             let distance   = Swag.vecLength(toProbe)
-            let ray        = distance > 1e-6 ? -toProbe : -normal
+            let ray        = distance > 1e-6 ? -toProbe : (ForVolume ? request.diffuse : -normal)
             let depthPlace = cast(F32x2, tile * (ProbeVisibilityTexels + 2) + 1) + (probeEncode(ray) * 0.5 + 0.5) * cast(f32, ProbeVisibilityTexels)
             let moments    = .sampleAtlas(atlases.y, depthPlace * scale.zw).xy
-            let facing     = alongNormal * (1 / Swag.sqrt(Swag.max(Swag.vecDot(toCenter, toCenter), 1e-12)))
+            let facing     = ForVolume ? 0.0_f32 : alongNormal * (1 / Swag.sqrt(Swag.max(Swag.vecDot(toCenter, toCenter), 1e-12)))
             let wrap       = 0.5 * (facing + 1)
 
             let bound = probeDepthBound(moments, distance * cascade.inverseSpacing, facing, alongNormal / spacing)
 
             // The visibility lobe can straddle the roof at a corner. Fade probes behind the receiver plane over half the default bias,
             // keeping their coverage so the environment cannot replace the blocked light.
-            let seen  = (wrap * wrap + MinimumWrapWeight) * (bound * bound * bound) * smoothstep(-0.15 * spacing, 0, alongNormal)
+            // A point in a medium has no receiving plane. Distance visibility still rejects probes behind solid geometry.
+            let seen  = ForVolume ? bound * bound * bound :
+                        (wrap * wrap + MinimumWrapWeight) * (bound * bound * bound) * smoothstep(-0.15 * spacing, 0, alongNormal)
             let crush = Swag.min(seen * 5, 1)
 
             // A probe that sees the front of the receiver can reconstruct its light even when most of this cell's other probes are behind
             // a nearby wall. Count its interpolation support so a probe entering at zero weight cannot abruptly change the normalization.
-            visibleCoverage += covered * (smoothstep(0.65, 0.95, bound) * smoothstep(0.1, 0.45, facing))
+            let facesReceiver = ForVolume ? 1.0_f32 : smoothstep(0.1, 0.45, facing)
+            visibleCoverage += covered * (smoothstep(0.65, 0.95, bound) * facesReceiver)
             let weight = seen * (crush * crush) * covered
             let place  = cast(F32x2, tile * (ProbeIrradianceTexels + 2) + 1)
             if request.hasDiffuse and weight != 0
             {
                 let light = Swag.max(.sampleAtlas(atlases.x, (place + diffuseUv) * scale.xy).xyz, 0.0_f32)
                 result.irradiance += (.isLinear ? light : Swag.sqrt(light)) * weight
+                if request.hasDiffuseSky
+                {
+                    let local = .sampleAtlas(atlases.x, (place + diffuseUv + cast(F32x2, [0, localUv])) * scale.xy).xyz
+                    diffusePower    += light * weight
+                    diffuseSkyPower += Swag.max(light - local, 0.0_f32) * weight
+                }
             }
 
             result.diagnostics += cast(F32x4, [0, 0, covered * bound, 0])
             if request.hasSpecular and weight != 0
             {
-                let pixel     = place + specularUv
-                var reflected = pixel
+                let pixel = place + specularUv
                 if request.hasLocal
                 {
-                    reflected = pixel + cast(F32x2, [0, localUv])
+                    let local    = Swag.max(.sampleAtlas(atlases.x, (pixel + cast(F32x2, [0, localUv])) * scale.xy).xyz, 0.0_f32)
                     let incoming = .sampleAtlas(atlases.x, (pixel + cast(F32x2, [0, skyUv])) * scale.xy)
-                    let light    = Swag.sqrt(Swag.max(incoming.xyz, 0.0_f32))
-                    result.sky += cast(F32x4, [light.x, light.y, light.z, incoming.w]) * weight
+                    let sky      = Swag.max(incoming.xyz, 0.0_f32)
+                    let combined = local + sky
+                    // Filter the total once so switching sources cannot lose energy. Keep their shares in linear light.
+                    result.specular += Swag.sqrt(combined) * weight
+                    result.sky      += withAlpha(sky, incoming.w) * weight
+                    reflectedPower  += combined * weight
                 }
-
-                result.specular += Swag.sqrt(Swag.max(.sampleAtlas(atlases.x, reflected * scale.xy).xyz, 0.0_f32)) * weight
+                else
+                {
+                    result.specular += Swag.sqrt(Swag.max(.sampleAtlas(atlases.x, pixel * scale.xy).xyz, 0.0_f32)) * weight
+                }
             }
 
             weightSum += weight
@@ -697,15 +715,19 @@ impl ProbeField
         let coverage   = result.coverage
         let confidence = smoothstep(0.01, 0.15, visibleCoverage / coverage)
         let normalizer = Swag.max(weightSum, MinimumWrapWeight * coverage * mix(1.0_f32, 0.125_f32, confidence))
-        let sky        = result.sky / normalizer
         let specular   = result.specular / normalizer
         let irradiance = result.irradiance / normalizer
+        let reflected  = specular * specular
+        let sky        = request.hasLocal ? reflected * (result.sky.xyz / Swag.max(reflectedPower, 1e-20_f32)) : splat3(0)
+        // Keep the same squared visibility attenuation when the normalization floor applies.
+        let diffuse    = .isLinear ? irradiance * (weightSum / normalizer) : irradiance * irradiance
+        let diffuseSky = request.hasDiffuseSky ? diffuse * (diffuseSkyPower / Swag.max(diffusePower, 1e-20_f32)) : splat3(0)
         return {
-            // Keep the same squared visibility attenuation when the normalization floor applies.
-            irradiance: .isLinear ? irradiance * (weightSum / normalizer) : irradiance * irradiance,
+            irradiance: diffuse,
+            diffuseSky: diffuseSky,
             coverage: coverage / Swag.max(eligible, 0.125),
-            specular: specular * specular,
-            sky: [sky.x * sky.x, sky.y * sky.y, sky.z * sky.z, sky.w],
+            specular: reflected - sky,
+            sky: withAlpha(sky, result.sky.w / normalizer),
             diagnostics: [confidence, weightSum / coverage, result.diagnostics.z / coverage, 0]}
     }
 
@@ -794,8 +816,8 @@ impl ProbeField
         return 1 - remaining
     }
 
-    // Returns the light of the volumes at a surface point.
-    mtd const gather(request: ProbeRequest)->ProbeLight
+    // Returns the light of the cascades at a receiver.
+    private mtd const gatherLight!{ForVolume: bool}(request: ProbeRequest)->ProbeLight
     {
         const Texels = cast(f32, ProbeIrradianceTexels)
         let diffuseUv  = (probeEncode(request.diffuse) * 0.5 + 0.5) * Texels
@@ -815,12 +837,13 @@ impl ProbeField
                 continue
             }
 
-            let light = .cascadeLight(level, ref request, diffuseUv, specularUv)
+            let light = .cascadeLight!{ForVolume}(level, ref request, diffuseUv, specularUv)
             let share = coverage * clamp(light.coverage, 0.0_f32, 1.0_f32) * remaining
             result.diagnostics += light.diagnostics * share
             result.irradiance  += light.irradiance * share
             result.specular    += light.specular * share
             result.sky         += light.sky * share
+            result.diffuseSky  += light.diffuseSky * share
             remaining          -= share
         }
 
@@ -830,13 +853,25 @@ impl ProbeField
             return {coverage: covered}
         }
 
-        let intensity = (.isTransport ? 1.0_f32 : .constants().params.z) / covered
+        result.displayGain = .isTransport ? 1.0_f32 : .constants().params.z
+        let intensity      = result.displayGain / covered
         result.coverage    = covered
         result.irradiance  *= intensity
         result.specular    *= intensity
         result.sky         *= cast(F32x4, [intensity, intensity, intensity, 1 / covered])
         result.diagnostics /= covered
+        result.diffuseSky  /= covered
         return result
+    }
+
+    // Returns the light of the volumes at a surface point.
+    mtd const gather(request: ProbeRequest)->ProbeLight => .gatherLight!{false}(request)
+
+    // Returns the mean of the upper and lower hemispheres at a point without a surface, then its probe coverage.
+    mtd const volumeRadiance(position: F32x3)->F32x4
+    {
+        let light = .gatherLight!{true}({position: position, diffuse: [0, 1, 0], specular: [0, -1, 0], hasDiffuse: true, hasSpecular: true})
+        return withAlpha((light.irradiance + light.specular) * (0.5 / Pi), light.coverage)
     }
 
     // Returns the irradiance arriving at a surface point from around `direction`, then how much the volumes cover the point, from
@@ -851,7 +886,7 @@ impl ProbeField
     // surface facing it over pi, for a reflection ray that found nothing on screen and for rough reflections.
     mtd const radiance(position, normal, direction: F32x3)->F32x4
     {
-        let light = .gather({position: position, normal: normal, diffuse: direction, specular: direction, hasDiffuse: true, hasSpecular: true, hasLocal: true})
+        let light = .gather({position: position, normal: normal, specular: direction, hasSpecular: true, hasLocal: true})
         let sum   = (light.specular + light.sky.xyz) / Pi
         return [sum.x, sum.y, sum.z, light.coverage]
     }

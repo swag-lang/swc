@@ -17,18 +17,29 @@ struct MeshCluster
     bytes:          u64      // Bytes of that resource.
     slot:           u32 = NoLevel     // Entry in Renderer.meshLevels.
     resident:       bool     // Whether its geometry is on the GPU.
-    wanted:         bool     // Whether a view of the current batch asks for it, or the plan retains it.
-    planned:        bool     // Whether the memory plan of the last batch kept it.
     priority:       f32
     needed:         u32     // Plan of the last batch whose views needed it ([[MeshStreaming.plans]]).
+    requested:      f32     // Priority last assigned to the cluster's read handle.
+    liveIndex:      u32     // One-based position in [[MeshStreaming.liveClusters]], or zero.
+    wantedBatch:    u64     // Demand batch plus one, including pages kept for retention.
+    demandIndex:    u32     // Position in this batch's demand.
+    captureSerial:  u32     // Capture that counted this page's resources.
+    captureIndex:   u32     // Position in the capture's entries.
     request:        Streaming.Request
     place:          ClusterPagePlace     // Where its geometry lies in the page pool, while resident.
 }
 
 impl MeshCluster
 {
+    // A prior demand can need retirement only while it holds a read, transfer or resident page.
+    mtd const holdsResources()->bool => .resident or .request.isValid() or .uploadSequence != 0
+
+    mtd const isWanted(plans: u32)->bool => .wantedBatch == cast(u64, plans) + 1
+
+    mtd const readPriority()->f32 => MeshStreaming.CoarsePriority + Math.log2(Math.max(.priority, 1))
+
     // Returns the bytes its page takes in the pool: those it holds there, or at most those it will.
-    mtd const poolBytes()->u64 => .resident ? .place.bytes : .bytes + ClusterPage.widenedBytes(.indexCount)
+    mtd const poolBytes()->u64 => .resident or .uploadSequence ? .place.bytes : .bytes + ClusterPage.widenedBytes(.indexCount)
 }
 
 // A group of the hierarchy: the clusters it merged are its children.
@@ -105,17 +116,48 @@ struct MeshClusterView
     resident:  bool        // Whether the cut refines only as far as the resident clusters allow.
 }
 
-// Enlarges the local frustum by the maximum motion of the vertices along each plane.
-private func clusterFrustum(matrix: Matrix4x4, padding: f32)->Frustum3
+// Includes the positions produced by applying the model transform before the
+// projection, as the raster vertex stages do. A composed plane can cancel a
+// large translation that rounded away part of a vertex's local position.
+func clusterFrustum(model, projection: Matrix4x4, bounds: Bounds, windReach: f32, padInShader = false)->Frustum3
 {
-    var result = Frustum3.fromMatrix(matrix)
-    if padding > 0
+    let padding   = padInShader ? 0.0_f32 : windReach
+    let magnitude = Vector3.max(bounds.min.absolute(), bounds.max.absolute()) + Vector3{windReach, windReach, windReach}
+    let local: [4] f32 = [magnitude.x, magnitude.y, magnitude.z, 1]
+    var world, clip: [4] f32
+    for axis in 4
     {
-        let planes = [ref result.left, ref result.right, ref result.bottom, ref result.top, ref result.near, ref result.far]
-        for plane in planes
+        for row in 4
         {
-            let axis = plane.normal
-            plane.distance -= (Math.abs(axis.x) + Math.abs(axis.y) + Math.abs(axis.z)) * padding
+            world[axis] += Math.abs(model.m[row, axis]) * local[row]
+        }
+    }
+
+    for axis in 4
+    {
+        for row in 4
+        {
+            clip[axis] += Math.abs(projection.m[row, axis]) * world[row]
+        }
+    }
+
+    // Both evaluation orders use products and sums of these terms. Allow
+    // for their rounding before normalizing the plane's distance.
+    let matrix = model.multiplied(projection)
+    var result = Frustum3.fromMatrix(matrix)
+    let planes = [ref result.left, ref result.right, ref result.bottom, ref result.top, ref result.near, ref result.far]
+    for plane, index in planes
+    {
+        let axis = index / 2
+        let side = index & 1 ? -1.0_f32 : 1.0_f32
+        let norm = Vector3{matrix.m[0, 3] + side * matrix.m[0, axis],
+                           matrix.m[1, 3] + side * matrix.m[1, axis],
+                           matrix.m[2, 3] + side * matrix.m[2, axis]}
+        let length = norm.length()
+        if length > 0
+        {
+            let normal = plane.normal.absolute()
+            plane.distance -= (clip[3] + clip[axis]) * Shading.CutView.ClipRoundoff / length + (normal.x + normal.y + normal.z) * padding
         }
     }
 
@@ -160,6 +202,8 @@ struct MeshClusterDag
     groups:    Array!{MeshClusterGroup}
     clusters:  Array!{MeshCluster}
     parents:   Array!{u32}
+    cutIndexBounds:      Array!{u32}   // Immutable index bounds for the GPU cut of this topology.
+    cutIndexBoundsReady: bool          // An empty result can also be ready.
     residency: u64     // Arrival stamp for cached depth. Releasing storage does not change the surface.
 }
 
@@ -174,9 +218,10 @@ struct MeshClusterDemand
 // A cluster the views of a batch ask for.
 struct MeshClusterLoad
 {
-    mesh:    u32
-    cluster: u32
-    load:    bool     // Whether the memory plan keeps it.
+    mesh:        u32
+    cluster:     u32
+    matchesPlan: bool     // Whether this row is already counted as matching the finished plan.
+    priority:    f32      // Priority in the sampled cut, carried when the capture spans frames.
 }
 
 impl MeshClusterDag
@@ -645,14 +690,7 @@ private impl Renderer
             return false
         }
 
-        var classic = streamed.levels.count - 1
-        while classic and (view.error == 0 or streamed.levels[classic].error * scale > view.error)
-        {
-            classic -= 1
-        }
-
         let dag           = ref streamed.clusters
-        let indexLimit    = cast(u64, streamed.levels[classic].indexCount) * 2 / 3
         let fallbackBytes = streamed.levels.back().bytes
         if dag.groups[dag.root()].poolBytes + fallbackBytes > .meshMemoryBudget
         {
@@ -661,6 +699,21 @@ private impl Renderer
 
         dag.cut(ref .meshClusterRefine, view)
         .meshClusterDraws.clear()
+
+        // A range fallback has to draw now, including costly pages if the
+        // classic levels are absent. Ordinary views can request a cheaper base.
+        if .gpuCulling.forceResidentClusters and not .primitives[item.primitive].indexCount
+        {
+            return true
+        }
+
+        var classic = streamed.levels.count - 1
+        while classic and (view.error == 0 or streamed.levels[classic].error * scale > view.error)
+        {
+            classic -= 1
+        }
+
+        let indexLimit = cast(u64, streamed.levels[classic].indexCount) * 2 / 3
         return dag.drawn(.meshClusterRefine.toSlice(), view.frustum, ref .meshClusterDraws) <= indexLimit
     }
 
@@ -685,8 +738,15 @@ private impl Renderer
     {
         .gpuCulling.cpuClusterDraws += 1
         let streaming = unwrap .meshStreaming
+        let streamed = ref streaming.meshes[meshIndex]
+        let dag      = ref streamed.clusters
+        if dag.isEmpty()
+        {
+            return false
+        }
+
         let transform = world.transforms[item.instance]
-        let view      = MeshClusterView{frustum: clusterFrustum(transform.multiplied(viewProjection), world.windReach(item.instance)),
+        let view      = MeshClusterView{frustum: clusterFrustum(transform, viewProjection, dag.groups[dag.root()].reach, world.windReach(item.instance)),
                                         transform: transform,
                                         depth: clusterLodDepth(viewProjection),
                                         eye: eye,
@@ -698,8 +758,6 @@ private impl Renderer
             return false
         }
 
-        let streamed = ref streaming.meshes[meshIndex]
-        let dag      = ref streamed.clusters
         if draw
         {
             dag.keepResident(ref .meshClusterRefine, view.frustum)
@@ -724,16 +782,8 @@ private impl Renderer
         for number in .meshClusterDemand
         {
             let cluster = ref dag.clusters[number]
-            if not cluster.wanted
-            {
-                streaming.clusterDemand.add({meshIndex, number})
-                cluster.wanted = true
-            }
-
-            cluster.needed = streaming.plans
-
             let priority = Math.min(.meshClusterRefine[cluster.group], MeshClusterDag.RootPriority) * streamed.priority
-            cluster.priority = Math.max(priority, cluster.priority)
+            streaming.wantCluster(meshIndex, number, priority)
         }
 
         return true
@@ -774,9 +824,16 @@ private impl Renderer
             return false
         }
 
+        let streamed = ref streaming.meshes[meshIndex]
+        let dag      = ref streamed.clusters
+        if dag.isEmpty()
+        {
+            return false
+        }
+
         let transform = world.transforms[item.instance]
         let texels    = shadowTexels(view)
-        let cut       = MeshClusterView{frustum: clusterFrustum(transform.multiplied(view.viewProjection), world.windReach(item.instance)),
+        let cut       = MeshClusterView{frustum: clusterFrustum(transform, view.viewProjection, dag.groups[dag.root()].reach, world.windReach(item.instance)),
                                         transform: transform,
                                         depth: texels.depth,
                                         shadow: true,
@@ -789,8 +846,6 @@ private impl Renderer
         }
 
         // Ancestors first, as the camera lists them.
-        let streamed = ref streaming.meshes[meshIndex]
-        let dag      = ref streamed.clusters
         .demandMeshClusters(dag, cut.frustum)
         for number in .meshClusterDemand
         {
@@ -816,7 +871,7 @@ private impl Renderer
     // Replaces the camera's draws of dense primitives by the clusters of a cut of their hierarchy.
     // A view whose frame cuts on the GPU submits its pages only after publishing residency
     // ([[GpuClusterCut]]). If publication fails, keep the resident classic draws for that view.
-    mtd expandClusterDraws(world: *const RenderWorld, viewProjection: Matrix4x4, screenSpace: bool, frame: maybe *const CameraFrame) fail
+    mtd expandClusterDraws(world: *const RenderWorld, viewProjection: Matrix4x4, screenSpace: bool, frame: maybe *const CameraFrame, pickOnly = false) fail
     {
         .meshPageDrawLevels.clear()
         .gpuCulling.classicCameraPages.clear()
@@ -886,7 +941,7 @@ private impl Renderer
                 let first = .meshPageDraws.count
                 if .measureMeshClusters(world, deref item, viewProjection, index, view.scale, .lodEye, .lodPixels, draw: true)
                 {
-                    if first == .meshPageDraws.count or
+                    if first == .meshPageDraws.count or pickOnly or
                        try .pagedCameraReady(gpu, mirrored, deformed and .deformation.deforms(item.primitive), cellFade, screenSpace)
                     {
                         continue
@@ -905,75 +960,52 @@ private impl Renderer
         .meshPageDraws = #move original
     }
 
-    // Gives the clusters the views need the space left by the existing mesh plan, most needed
-    // first, until one does not fit: an ancestor is at least as needed as the clusters it stands
-    // in for and listed before them, so it keeps its place before them. A resident cluster no
-    // view needs is retained for `MeshStreaming.retention` plans after the last that needed it,
-    // after every needed cluster, so that a view coming back draws it without reading it again;
-    // the others are released, as are those the plan leaves out. The ready clusters that the
-    // upload budget admits are written in the order of the hierarchy, so that siblings arriving
-    // together lie next to each other in the page pool and draw as one range.
-    mtd pumpMeshClusters(streaming: *MeshStreaming, room: u64, spent: *u64) fail
+    // Reserve room for drawable roots, then retain as much refinement as fits.
+    // Recently needed pages are considered after the current view. Ready clusters are
+    // written in hierarchy order on synchronous devices so siblings draw as one range.
+    mtd pumpMeshClusters(streaming: *MeshStreaming, room: u64, spent: *u64, frame: StreamingFrameBudget) fail
     {
         .keepPreviousClusters(streaming)
         if let planner = streaming.planner
         {
-            try .pumpClusterPlan(streaming, ref planner.clusters, unwrap planner.scheduler, room, spent)
+            try .pumpClusterPlan(streaming, ref planner.clusters, unwrap planner.scheduler, room, spent, frame, poolBudget: room)
             return
         }
 
-        var resident = 0_u64
-        .meshClusterKeys.clear()
-        for ref load, number in streaming.clusterDemand
+        let plan = ref .meshClusterPlan
+        var candidateBytes = 0_u64
+        plan.entries.resize(streaming.clusterDemand.count)
+        for load, number in streaming.clusterDemand
         {
             let mesh    = ref streaming.meshes[load.mesh]
             let cluster = ref mesh.clusters.clusters[load.cluster]
-            load.load       = false
-            cluster.planned = false
-            if mesh.stage == .Dormant or
-               not mesh.pack or
-               mesh.clustersFailed or
-               (mesh.priority <= 0 and not cluster.resident)
+            if cluster.resident or cluster.uploadSequence
             {
-                .dropMeshCluster(streaming, ref mesh.clusters, load.cluster)
-                continue
+                candidateBytes += cluster.place.bytes
             }
 
-            if cluster.resident
-            {
-                resident += cluster.place.bytes
-            }
-
-            .meshClusterKeys.add((cast(u64, ~orderedBits(cluster.priority)) << 32) | number)
+            plan.entries[number] = captureCluster(load, mesh, cluster)
         }
 
-        let classic   = .meshResidentBytes() - resident
-        var remaining = classic < .meshMemoryBudget ? Math.min(room, .meshMemoryBudget - classic) : 0
-        var full      = false
-        Slice.sort(.meshClusterKeys.toSlice())
-        for key in .meshClusterKeys
-        {
-            let load    = ref streaming.clusterDemand[key & 0xFFFF_FFFF]
-            let dag     = ref streaming.meshes[load.mesh].clusters
-            let cluster = ref dag.clusters[load.cluster]
-            full = full or cluster.poolBytes() > remaining
-            if full
-            {
-                .dropMeshCluster(streaming, dag, load.cluster)
-                continue
-            }
+        let alreadyUsed = .meshAdmissionBytes() - candidateBytes
+        let poolLimit = .clusterPoolLimit(room)
+        let payload = ClusterPagePool.payloadLimit(poolLimit)
+        let capacity = alreadyUsed < .meshMemoryBudget ? Math.min(Math.min(room, payload), .meshMemoryBudget - alreadyUsed) : 0
+        plan.capturePool(ref .clusterPages, poolLimit)
+        plan.select(capacity)
 
-            remaining       -= cluster.poolBytes()
-            load.load       = true
-            cluster.planned = true
+        for key in plan.order.toSlice()[plan.drop to]
+        {
+            let load = plan.entries[key & 0xFFFF_FFFF].load
+            .dropMeshCluster(streaming, load.mesh, load.cluster)
         }
 
         .meshClusterUploads.clear()
-        for key in .meshClusterKeys
+        for key in plan.order.toSlice()[0 until plan.kept]
         {
-            let load = streaming.clusterDemand[key & 0xFFFF_FFFF]
+            let load = plan.entries[key & 0xFFFF_FFFF].load
             let mesh = ref streaming.meshes[load.mesh]
-            if load.load and not mesh.clustersFailed
+            if not mesh.clustersFailed
             {
                 .pumpMeshCluster(streaming, mesh, load, spent)
             }
@@ -982,59 +1014,69 @@ private impl Renderer
         Slice.sort(.meshClusterUploads.toSlice())
         for upload in .meshClusterUploads
         {
-            let mesh = ref streaming.meshes[cast(u32, upload >> 32)]
-            if not mesh.clustersFailed
+            let mesh = cast(u32, upload >> 32)
+            if not streaming.meshes[mesh].clustersFailed
             {
-                try .writeMeshCluster(streaming, mesh, cast(u32, upload & 0xFFFF_FFFF))
+                try .writeMeshCluster(streaming, mesh, cast(u32, upload & 0xFFFF_FFFF), poolBudget: room)
             }
         }
     }
 
     mtd keepPreviousClusters(streaming: *MeshStreaming)
     {
+        if not streaming.retiringCount and streaming.retirementPlan != streaming.plans
+        {
+            streaming.retirementPlan = streaming.plans
+            streaming.retiringCount = streaming.liveClusters.count
+        }
+
+        let bounded = streaming.planner != null
+        var visited = 0_u32
         var dropped = 0_u32
         var clock: Time.Stopwatch
-        if streaming.planner and not streaming.untimed
+        if bounded and not streaming.untimed
         {
             clock.start()
         }
 
-        for load in streaming.previousDemand
+        while streaming.retiringCount and streaming.liveWanted < streaming.liveClusters.count
         {
-            let dag     = ref streaming.meshes[load.mesh].clusters
+            if bounded and (visited >= 256 or dropped >= 32 or clock.elapsedMicroseconds() >= 500)
+            {
+                break
+            }
+
+            streaming.retiringCount -= 1
+            let load = streaming.liveClusters[streaming.retiringCount]
+            visited += 1
+            let mesh    = ref streaming.meshes[load.mesh]
+            let dag     = ref mesh.clusters
             let cluster = ref dag.clusters[load.cluster]
-            if cluster.wanted
+            if cluster.isWanted(streaming.plans)
             {
                 continue
             }
 
-            // Retiring a cluster that holds nothing costs nothing. Kept, it would be read once the budget has room.
-            let live = cluster.resident or cluster.request.isValid() or cluster.uploadSequence != 0
-            if not live
+            // Cached shadows can go several plans between cuts. Retained work ranks after
+            // fresh demand. A paused mesh keeps its resident pages while the budget holds them.
+            let paused = cluster.resident and mesh.priority <= 0
+            if paused or streaming.plans - cluster.needed < streaming.retention
             {
-                cluster.planned = false
+                streaming.keepCluster(load, cluster)
                 continue
             }
 
-            let deferred = streaming.planner and (dropped >= 32 or clock.elapsedMicroseconds() >= 500)
-
-            // A cached shadow page issues no new cut. Keep its outstanding reads through
-            // gaps in feedback so the next arrival can invalidate and refine the page.
-            // Retained work ranks after fresh demand and still obeys the memory budget.
-            // A paused mesh reads nothing again: its resident pages stay while the budget holds them.
-            let paused = cluster.resident and streaming.meshes[load.mesh].priority <= 0
-            if deferred or paused or streaming.plans - cluster.needed < streaming.retention
-            {
-                streaming.clusterDemand.add(load)
-                cluster.wanted = true
-                continue
-            }
-
-            .dropMeshCluster(streaming, dag, load.cluster)
+            .dropMeshCluster(streaming, load.mesh, load.cluster)
             dropped += 1
         }
 
-        streaming.previousDemand.clear()
+        if streaming.liveWanted == streaming.liveClusters.count
+        {
+            streaming.retirementPlan = streaming.plans
+            streaming.retiringCount  = 0
+        }
+
+        streaming.retirementPending = streaming.hasPreviousClusterDemand()
     }
 
     // Retires a dormant mesh's pages while retaining its hierarchy for a later activation.
@@ -1048,16 +1090,16 @@ private impl Renderer
 
         for ref cluster, number in dag.clusters
         {
-            cluster.wanted   = false
-            cluster.priority = 0
-            .dropMeshCluster(streaming, dag, cast(u32, number))
+            .dropMeshCluster(streaming, index, cast(u32, number))
+            cluster.wantedBatch = 0
+            cluster.priority    = 0
         }
 
         // Neither the old planner result nor an older GPU cut can renew these requests.
         func forget!{T}(list: *Array!{T}, mesh: u32)
         {
             var kept = 0_u64
-            for entry, sourceIndex in deref list where entry.mesh != mesh
+            for sourceIndex in list.count where list[sourceIndex].mesh != mesh
             {
                 list[kept] = list[sourceIndex]
                 kept       += 1
@@ -1066,9 +1108,25 @@ private impl Renderer
             list.resize(kept)
         }
 
-        forget(ref streaming.clusterDemand, index)
-        forget(ref streaming.previousDemand, index)
-        forget(ref streaming.cutClusters, index)
+        var kept = 0_u64
+        for load, position in streaming.clusterDemand where load.mesh != index
+        {
+            if kept != position
+            {
+                streaming.clusterDemand[kept] = load
+                streaming.meshes[load.mesh].clusters.clusters[load.cluster].demandIndex = cast(u32, kept)
+            }
+
+            kept += 1
+        }
+
+        streaming.clusterDemand.resize(kept)
+        streaming.retirementPending = streaming.retirementPending and streaming.hasPreviousClusterDemand()
+        forget(ref .viewState.gpuCulling.cut.demand, index)
+        for view in .views where view.state
+        {
+            forget(ref view.state!.gpuCulling.cut.demand, index)
+        }
         forget(ref streaming.shadowClusters, index)
         streaming.clusterActivity += 1
         if let planner = streaming.planner
@@ -1077,10 +1135,15 @@ private impl Renderer
         }
     }
 
-    mtd dropMeshCluster(streaming: *MeshStreaming, dag: *MeshClusterDag, number: u32)
+    mtd dropMeshCluster(streaming: *MeshStreaming, mesh: u32, number: u32)
     {
-        let cluster = ref dag.clusters[number]
-        cluster.planned = false
+        let cluster = ref streaming.meshes[mesh].clusters.clusters[number]
+        if let planner = streaming.planner
+        {
+            planner.clusters.retireCaptured(cluster)
+        }
+
+        streaming.untrackCluster(cluster)
         if cluster.request.isValid()
         {
             streaming.loader.release(cluster.request)
@@ -1089,17 +1152,17 @@ private impl Renderer
 
         if cluster.uploadSequence
         {
-            .clusterPages.release(.device, cluster.place)
+            streaming.retiredUploads.add({sequence: cluster.uploadSequence, bytes: cluster.place.bytes, page: cluster.place})
             cluster.place = {}
             cluster.uploadSequence = 0
         }
 
-        .releaseMeshCluster(streaming, dag, number)
+        .releaseMeshCluster(streaming, mesh, number)
     }
 
-    mtd releaseMeshCluster(streaming: *MeshStreaming, dag: *MeshClusterDag, number: u32)
+    mtd releaseMeshCluster(streaming: *MeshStreaming, mesh: u32, number: u32)
     {
-        let cluster = ref dag.clusters[number]
+        let cluster = ref streaming.meshes[mesh].clusters.clusters[number]
         if not cluster.resident
         {
             return
@@ -1112,7 +1175,7 @@ private impl Renderer
         cluster.resident          = false
         streaming.residentRegions -= 1
         streaming.releasedRegions += 1
-        .clusterResidencyDirty    = true
+        .clusterTables.markPageResidency(streaming, mesh)
     }
 
     // Requests the resource of a cluster the plan keeps, or, once it is read, lists it in
@@ -1137,20 +1200,33 @@ private impl Renderer
                 return
             }
 
-            let priority = MeshStreaming.CoarsePriority + Math.log2(Math.max(cluster.priority, 1))
-            cluster.request = requestMeshCluster(ref streaming.loader, unwrap mesh.pack, cluster, priority, mesh.profileName)
+            cluster.requested = cluster.readPriority()
+            cluster.request = requestMeshCluster(ref streaming.loader, unwrap mesh.pack, cluster, cluster.requested, mesh.profileName)
+            if cluster.request.isValid()
+            {
+                streaming.trackCluster(load, cluster)
+            }
+
             return
         }
 
         switch streaming.loader.state(cluster.request)
         {
+        case .Queued, .Reading, .Waiting:
+            let priority = cluster.readPriority()
+            if Math.abs(priority - cluster.requested) > MeshStreaming.PriorityStep
+            {
+                cluster.requested = priority
+                streaming.loader.setPriority(cluster.request, priority)
+            }
+
         case .Failed:
             if not streaming.keepEvictedLevels(load.mesh)
             {
                 streaming.clusterReadFailed(mesh, load.cluster, cluster.request)
             }
 
-            .dropMeshCluster(streaming, dag, load.cluster)
+            .dropMeshCluster(streaming, load.mesh, load.cluster)
 
         case .Ready:
             if cluster.bytes > .meshUploadRoom(deref spent)
@@ -1167,8 +1243,9 @@ private impl Renderer
     }
 
     // Checks the page of a cluster that was read, then writes it to the page pool.
-    mtd writeMeshCluster(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32) fail
+    mtd writeMeshCluster(streaming: *MeshStreaming, meshIndex: u32, number: u32, poolBudget = Swag.U64.Max) fail
     {
+        let mesh = ref streaming.meshes[meshIndex]
         if mesh.stage == .Dormant
         {
             return
@@ -1181,10 +1258,22 @@ private impl Renderer
             let device = expect cast(*VulkanDevice, .device)
             if device.streamDone(cluster.uploadSequence)
             {
+                if not .meshUploadFits(0)
+                {
+                    .dropMeshCluster(streaming, meshIndex, number)
+                    return
+                }
+
+                streaming.reservedBytes -= cluster.place.bytes
                 cluster.uploadSequence = 0
-                .publishMeshCluster(streaming, mesh, number)
+                .publishMeshCluster(streaming, meshIndex, number)
             }
 
+            return
+        }
+
+        if not .meshUploadFits(cluster.poolBytes())
+        {
             return
         }
 
@@ -1192,7 +1281,7 @@ private impl Renderer
         let page = catch ClusterPage.check(data)
         {
             mesh.clustersFailed = true
-            .dropMeshCluster(streaming, dag, number)
+            .dropMeshCluster(streaming, meshIndex, number)
             return
         }
 
@@ -1208,10 +1297,12 @@ private impl Renderer
         if not valid
         {
             mesh.clustersFailed = true
-            .dropMeshCluster(streaming, dag, number)
+            .dropMeshCluster(streaming, meshIndex, number)
             return
         }
 
+        let limit = .clusterPoolLimit(poolBudget)
+        let room  = limit - Math.min(limit, .clusterPages.totalCommittedBytes())
         if .device is VulkanDevice as device where device.capturesTransfers()
         {
             if not device.canQueueStreamTransfer()
@@ -1219,18 +1310,26 @@ private impl Renderer
                 return
             }
 
-            try keepStreamRead(device, ref streaming.loader, cluster.request)
-            cluster.place = try .clusterPages.place(.device, data)
-            cluster.uploadSequence = device.transferSequence()
+            cluster.place = try .clusterPages.place(.device, data, room, ref streaming.loader, cluster.request)
+            if cluster.place.chunk != ClusterPagePool.NoChunk
+            {
+                cluster.uploadSequence   = device.transferSequence()
+                streaming.reservedBytes += cluster.place.bytes
+            }
+
             return
         }
 
-        cluster.place = try .clusterPages.place(.device, data)
-        .publishMeshCluster(streaming, mesh, number)
+        cluster.place = try .clusterPages.place(.device, data, room)
+        if cluster.place.chunk != ClusterPagePool.NoChunk
+        {
+            .publishMeshCluster(streaming, meshIndex, number)
+        }
     }
 
-    mtd publishMeshCluster(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32)
+    mtd publishMeshCluster(streaming: *MeshStreaming, meshIndex: u32, number: u32)
     {
+        let mesh    = ref streaming.meshes[meshIndex]
         let dag     = ref mesh.clusters
         let cluster = ref dag.clusters[number]
         if cluster.slot == NoLevel
@@ -1256,7 +1355,7 @@ private impl Renderer
         dag.residency             += 1
         streaming.residentRegions += 1
         streaming.loadedRegions   += 1
-        .clusterResidencyDirty    = true
+        .clusterTables.markPageResidency(streaming, meshIndex)
         streaming.loader.release(cluster.request)
         cluster.request = {}
     }

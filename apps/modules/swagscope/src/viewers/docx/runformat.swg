@@ -614,7 +614,7 @@ impl RunFormat
             let shade = token.attribute("themeShade")
             if themed and (tint or shade)
             {
-                func modifier(value: maybe string)->{valid: bool, value: u32}
+                func modifier(value: maybe string)->struct {valid: bool, value: u32}
                 {
                     var result: #returntype = {valid: true, value: 255}
                     if not value
@@ -630,7 +630,8 @@ impl RunFormat
                         return result
                     }
 
-                    let number = catch StrConv.toU32(Format.toString("0x%", value)) { result.valid = false; return result; }
+                    let number = catch StrConv.toU32(Format.toString("0x%", value)) { result.valid = false
+                        return result }
                     result.value = number
                     return result
                 }
@@ -643,7 +644,9 @@ impl RunFormat
                     return
                 }
 
-                let rgb = catch StrConv.toU32(Format.toString("0x%", color)) { .limited = true; return; }
+                let rgb = catch StrConv.toU32(Format.toString("0x%", color)) { .limited = true
+                    return
+                }
                 if tintValue.value == 255 and shadeValue.value == 255
                 {
                     .color = color

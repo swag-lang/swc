@@ -433,7 +433,7 @@ func captureGround(gpu: IDevice, output: string, kind: Landscape, width: u32) fa
 
     let target = try gpu.createTarget({width: width, height: width * 9 / 16})
     defer gpu.destroyTarget(target)
-    for 3
+    for _ in 3
     {
         discard try terrain.update(focus, 0.125)
         try renderer.render(ref world, camera, target, {})

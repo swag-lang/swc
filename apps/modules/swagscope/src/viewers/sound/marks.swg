@@ -174,7 +174,7 @@ impl Panel
     }
 
     // Returns the frames of the looped passage, whose end is zero when there is none.
-    mtd loopFrames()->{ start: u64, end: u64 }
+    mtd loopFrames()->struct { start: u64, end: u64 }
     {
         if .loopStart < 0 or .loopEnd <= .loopStart
         {
@@ -268,7 +268,10 @@ impl Panel
         where ends .backHistory
     {
         var options: PlayLoopOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if options.loop
         {
             .playLoop(options.loop - 1)
@@ -553,7 +556,7 @@ impl WaveformView
 {
     // Returns the height that the rows of the loops and of the labels take under the bars. A
     // short wave gives up the labels first, then the loops.
-    mtd markRowsHeight(room: f32)->{ loops: f32, labels: f32 }
+    mtd markRowsHeight(room: f32)->struct { loops: f32, labels: f32 }
     {
         var result: #returntype
         result.loops = .loops.isEmpty() ? 0 : LoopRowHeight

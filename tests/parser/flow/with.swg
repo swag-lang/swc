@@ -63,7 +63,7 @@ func parser_with_examples()
     discard ParserWithNs.bias(1)
     discard ParserWithNs.bias(2)
 
-    with var pair: { a, b: s32 }
+    with var pair: struct { a, b: s32 }
     {
         .a = 4
         .b = 5

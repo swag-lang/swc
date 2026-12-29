@@ -42,7 +42,7 @@ impl StringRefIndexBox
     func countedLoop()->s32
     {
         var acc: s32 = 0
-        for 10
+        for _ in 10
         {
             acc += 6
         }
@@ -141,7 +141,7 @@ impl StringRefIndexBox
     func structCountLoop(value: CountedLoop)->s32
     {
         var acc: s32 = 0
-        for value
+        for _ in value
         {
             acc += 1
         }
@@ -160,7 +160,7 @@ impl StringRefIndexBox
     {
         let value    = FixedCountedLoop{}
         var acc: s32 = 0
-        for value
+        for _ in value
         {
             acc += 1
         }

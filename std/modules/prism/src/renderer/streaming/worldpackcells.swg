@@ -49,14 +49,25 @@ impl WorldPackCellReader
         }
 
         let first  = .firstMesh
-        let count  = try pack.placementCount(resource, first, maxPlacements)
-        let bytes  = count * #sizeof(StreamCellPlacement)
+        let layout = try pack.placementLayout(resource, first, maxPlacements)
+        let count  = layout.count
+        let side   = layout.compactSide
+        let bytes  = pack.index.resourceSize(resource)
         let meshes = pack.scene.meshes.count
-        let decode = func|first, meshes, count|(context: *Streaming.DecodeContext) fail
+        let decode = func|first, meshes, count, side|(context: *Streaming.DecodeContext) fail
         {
-            context.output.add(context.input)
-            let placements = Swag.makeSlice(cast([*] StreamCellPlacement, context.output.storage()), count)
-            try WorldPack.resolvePlacements(placements, meshes, first)
+            if side
+            {
+                context.output.resizeUninitialized(count * #sizeof(StreamCellPlacement))
+                let placements = Swag.makeSlice(cast([*] StreamCellPlacement, context.output.storage()), count)
+                try WorldPack.decodeCompactPlacements(placements, context.input, side, meshes, first)
+            }
+            else
+            {
+                context.output.add(context.input)
+                let placements = Swag.makeSlice(cast([*] StreamCellPlacement, context.output.storage()), count)
+                try WorldPack.resolvePlacements(placements, meshes, first)
+            }
         }
 
         return .loader.request({source: ref .source, resource: name.toString(), size: bytes, priority: priority, decode: decode})

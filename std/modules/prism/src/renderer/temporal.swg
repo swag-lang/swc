@@ -27,11 +27,14 @@ struct TemporalState
     jitterPhases:           u32 = JitterPhases     // Frames of this frame's jitter sequence before it repeats.
     jitter:                 Vector2     // Offset of this frame's projection, in clip units.
     previousJitter:         Vector2
+    shift:                  Vector2       // Lens shift in clip units, independent of raster jitter.
+    previousShift:          Vector2
     viewProjection:         Matrix4x4     // World to clip of this frame, without jitter.
     previousViewProjection: Matrix4x4     // World to clip of the previous frame, without jitter.
     lens:                   Vector2       // Near plane and depth range of this frame's orthographic view, zero in perspective.
     wind:                   Shading.WindSample
     meshWindRevision:       u64
+    imagePublication:       Shading.U32x2           // Material image revision of the last submitted frame.
     previousLens:           Vector2
     exposure:               f32 = 1
     previousExposure:       f32 = 1
@@ -39,10 +42,20 @@ struct TemporalState
     outputValid:            bool                  // Whether the previous frame was finished and had this output size.
     finished:               bool                  // Whether the last frame begun was finished.
     previousRevision:       u64                   // Instance transform revision of the saved snapshot.
+    previousLifetime:       u64                   // World identity of the saved snapshot.
     previousTransforms:     Array!{Matrix4x4}     // Transform of each instance slot in the previous frame.
-    previousGenerations:    Array!{u32}           // Generation of each slot in the previous frame, zero for none.
+    previousGenerations:    Array!{u32}           // Generations when the previous world was dense.
+    sparseTransforms:       HashTable!{u32, TemporalPlacement}  // Live slots when the previous world was sparse.
+    sparseSnapshot:         bool
     previousCursor:         ChangeCursor          // Change log of the world of the snapshot, read up to here.
     previousChanges:        Array!{u32}           // Slots changed since `previousCursor`.
+    previousChangeMasks:    Array!{u64}           // Marks used to copy large edits once, in slot order.
+}
+
+private struct TemporalPlacement
+{
+    transform:  Matrix4x4
+    generation: u32
 }
 
 impl TemporalState
@@ -126,7 +139,7 @@ impl TemporalState
     }
 
     // Records the jitter already chosen for this view's culling and draw jobs.
-    mtd beginProjected(viewProjection: Matrix4x4, width, height, outputWidth, outputHeight: u32, exposure: f32, jitter: Vector2, jitterPhases: u32, lens = Vector2{})
+    mtd beginProjected(viewProjection: Matrix4x4, width, height, outputWidth, outputHeight: u32, exposure: f32, jitter: Vector2, jitterPhases: u32, lens = Vector2{}, shift = Vector2{})
     {
         .valid       = .finished and .width == width and .height == height
         .outputValid = .finished and .outputWidth == outputWidth and .outputHeight == outputHeight
@@ -134,6 +147,7 @@ impl TemporalState
         {
             .previousViewProjection = .viewProjection
             .previousJitter         = .jitter
+            .previousShift          = .shift
             .previousLens           = .lens
             .previousExposure       = .exposure
         }
@@ -142,6 +156,7 @@ impl TemporalState
             // Without a previous frame, it is this one: nothing moved.
             .previousViewProjection = viewProjection
             .previousJitter         = {}
+            .previousShift          = shift
             .previousLens           = lens
             .previousExposure       = exposure
         }
@@ -154,6 +169,7 @@ impl TemporalState
         .outputHeight   = outputHeight
         .viewProjection = viewProjection
         .lens           = lens
+        .shift          = shift
         .exposure       = exposure
         .jitterPhases   = jitterPhases
         .jitter         = jitter
@@ -163,59 +179,216 @@ impl TemporalState
     // current one when the slot held another instance then, or nothing.
     mtd const previousTransform(world: *const RenderWorld, slot: u32)->Matrix4x4
     {
-        return .hadInstance(world, slot) ? .previousTransforms[slot] : world.transforms[slot]
+        if let model = .savedTransform(world, slot)
+        {
+            return deref model
+        }
+
+        return world.transforms[slot]
     }
 
     // Reports whether slot `slot` of `world` held its current instance in the previous frame.
-    mtd const hadInstance(world: *const RenderWorld, slot: u32)->bool
+    mtd const hadInstance(world: *const RenderWorld, slot: u32)->bool => .savedTransform(world, slot) != null
+
+    #[Swag.Inline]
+    private mtd const savedTransform(world: *const RenderWorld, slot: u32)->maybe *const Matrix4x4
+        where result from me
     {
-        return (.valid or .outputValid) and
-           slot < .previousGenerations.count and
-           .previousGenerations[slot] == world.generations[slot]
+        if not (.valid or .outputValid) or .previousLifetime != world.lifetime
+        {
+            return null
+        }
+
+        if .sparseSnapshot
+        {
+            if slot >= world.slotCount() or world.meshes[slot] == NoMesh
+            {
+                return null
+            }
+
+            if let placement = .sparseTransforms.tryFind(slot) where placement.value.generation == world.generations[slot]
+            {
+                return ref placement.value.transform
+            }
+
+            return null
+        }
+
+        return slot < .previousGenerations.count and .previousGenerations[slot] == world.generations[slot] ?
+               ref .previousTransforms[slot] : null
     }
 
     // Returns the transform from this frame's clip coordinates to the previous frame's, both
     // without jitter, for a point that did not move.
     mtd const reprojection()->Matrix4x4 => .viewProjection.inverted().multiplied(.previousViewProjection)
 
-    // Ends the frame begun last: keeps the transform and generation of every instance slot of
-    // `world`, so that the next frame knows where its instances were. Only the slots the world's
-    // change log names are copied, unless the log does not answer for the snapshot.
+    // Ends the frame begun last, keeping instance transforms for the next frame.
+    // The change log updates only affected slots when it still covers the snapshot.
     mtd finish(world: *const RenderWorld)
         where ends .previousChanges
+        where ends .previousChangeMasks
         where ends .previousGenerations
         where ends .previousTransforms
+        where ends .sparseTransforms
     {
         let revision = world.placementRevision
-        if not revision or revision != .previousRevision
+        if not revision or revision != .previousRevision or .previousLifetime != world.lifetime
         {
             let slots = world.slotCount()
-            let kept  = Math.min(.previousTransforms.count, slots)
+            let live  = world.instanceCount()
+            // Hysteresis keeps a few additions or retirements at either threshold from
+            // rebuilding the storage on successive frames.
+            let sparse = slots >= (.sparseSnapshot ? 2048 : 4096) and live <= slots / (.sparseSnapshot ? 8 : 16)
             .previousChanges.clear()
-            let known = kept != 0 and world.changedSlots(.previousCursor, ref .previousChanges)
-            .previousTransforms.resize(slots)
-            .previousGenerations.resize(slots)
-            if known
+            if sparse
             {
-                for slot in .previousChanges where slot < kept
+                .rememberSparse(world, live)
+            }
+            else
+            {
+                if .sparseSnapshot
                 {
-                    .previousTransforms[slot]  = world.transforms[slot]
-                    .previousGenerations[slot] = world.generations[slot]
+                    .sparseTransforms.free()
                 }
+
+                .rememberDense(world, slots)
             }
 
-            let first = known ? kept : 0
-            if slots > first
-            {
-                Memory.copy(ref .previousTransforms[first], ref world.transforms[first], (slots - first) * #sizeof(Matrix4x4))
-                Memory.copy(ref .previousGenerations[first], ref world.generations[first], (slots - first) * #sizeof(u32))
-            }
-
+            .sparseSnapshot   = sparse
             .previousRevision = revision
+            .previousLifetime = world.lifetime
             .previousCursor   = world.changeCursor()
         }
 
         .finished = true
+    }
+
+    private mtd rememberSparse(world: *const RenderWorld, live: u64)
+        where ends .previousChanges
+        where ends .previousChangeMasks
+        where ends .previousGenerations
+        where ends .previousTransforms
+        where ends .sparseTransforms
+    {
+        if not .sparseSnapshot
+        {
+            .previousTransforms.free()
+            .previousGenerations.free()
+            .previousChangeMasks.free()
+            .previousChanges.free()
+        }
+
+        let known = .sparseSnapshot and .previousLifetime == world.lifetime and world.changedSlots(.previousCursor, ref .previousChanges)
+        if not known
+        {
+            .sparseTransforms.free()
+            .sparseTransforms.reserve(live * 2)
+            for mesh, slot in world.meshes where mesh != NoMesh
+            {
+                .sparseTransforms[cast(u32, slot)] = {world.transforms[slot], world.generations[slot]}
+            }
+
+            return
+        }
+
+        for slot in .previousChanges
+        {
+            if slot < world.slotCount() and world.meshes[slot] != NoMesh
+            {
+                .sparseTransforms[slot] = {world.transforms[slot], world.generations[slot]}
+            }
+            else
+            {
+                .sparseTransforms.remove(slot)
+            }
+        }
+
+        // Retiring many live slots or churning a few names can leave the hash table
+        // much larger than its contents. Repack the live entries without scanning the world.
+        if .sparseTransforms.capacity > Math.max(32, live * 4)
+        {
+            var compact: HashTable!{u32, TemporalPlacement}
+            compact.reserve(live * 2)
+            for slot, placement in .sparseTransforms
+            {
+                compact[slot] = placement
+            }
+
+            .sparseTransforms = #move compact
+        }
+    }
+
+    private mtd rememberDense(world: *const RenderWorld, slots: u64)
+        where ends .previousChanges
+        where ends .previousChangeMasks
+        where ends .previousGenerations
+        where ends .previousTransforms
+    {
+        // A retired tail can leave dense storage much larger than the current world.
+        if .previousTransforms.capacity > Math.max(1024, slots * 4)
+        {
+            .previousTransforms.free()
+            .previousGenerations.free()
+            .previousChanges.free()
+            .previousChangeMasks.free()
+        }
+
+        let kept  = Math.min(.previousTransforms.count, slots)
+        let known = kept != 0 and .previousLifetime == world.lifetime and world.changedSlots(.previousCursor, ref .previousChanges)
+        .previousTransforms.resize(slots)
+        .previousGenerations.resize(slots)
+        if known
+        {
+            .rememberChangedTransforms(world, kept)
+        }
+
+        let first = known ? kept : 0
+        if slots > first
+        {
+            Memory.copy(ref .previousTransforms[first], ref world.transforms[first], (slots - first) * #sizeof(Matrix4x4))
+            Memory.copy(ref .previousGenerations[first], ref world.generations[first], (slots - first) * #sizeof(u32))
+        }
+    }
+
+    // A dense journal can revisit a slot many times. Collect its affected slots before copying
+    // their latest transforms, and visit them in slot order to keep the copies local.
+    private mtd rememberChangedTransforms(world: *const RenderWorld, kept: u64)
+        where ends .previousChangeMasks
+    {
+        let words = (kept + 63) / 64
+        if .previousChanges.count < Math.max(512, words * 8)
+        {
+            for slot in .previousChanges where slot < kept
+            {
+                .rememberTransform(world, slot)
+            }
+
+            return
+        }
+
+        .previousChangeMasks.resize(words)
+        Slice.fill(.previousChangeMasks.toSlice(), 0_u64)
+        for slot in .previousChanges where slot < kept
+        {
+            .previousChangeMasks[slot >> 6] |= 1_u64 << (slot & 63)
+        }
+
+        for mask, index in .previousChangeMasks where mask
+        {
+            var bits = mask
+            while bits
+            {
+                .rememberTransform(world, index * 64 + Math.trailingZeros(bits))
+                bits &= bits - 1
+            }
+        }
+    }
+
+    #[Swag.Inline]
+    private mtd rememberTransform(world: *const RenderWorld, slot: u64)
+    {
+        .previousTransforms[slot]  = world.transforms[slot]
+        .previousGenerations[slot] = world.generations[slot]
     }
 
     // Forgets the previous frame, as after a cut: the next frame starts every history over.

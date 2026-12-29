@@ -47,7 +47,7 @@ impl ChoiceWriter
                 .b.copy(variable, .loads[.next(3)])
             }
 
-            for .next(4)
+            for _ in .next(4)
             {
                 .change()
             }
@@ -58,7 +58,7 @@ impl ChoiceWriter
         .b.enter(end)
     }
 
-    mtd start(counter: u32, first: u64)->{head: u32, done: u32}
+    mtd start(counter: u32, first: u64)->struct {head: u32, done: u32}
     {
         let head = .b.newBlock()
         let done = .b.newBlock()

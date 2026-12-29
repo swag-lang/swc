@@ -594,7 +594,7 @@ impl ViewerReadingState
                 view.imageView.mirrorHorizontally()
             }
 
-            for .imageRotation
+            for _ in .imageRotation
             {
                 view.imageView.rotateClockwise()
             }
@@ -715,7 +715,7 @@ private const FileVersionPrefix = "file-version/"
 // Captures the opened file object and the revision a saved reading place describes.
 func viewerFileIdentity(fileName: string)->String
 {
-    let version = catch File.version(fileName) { return ""; }
+    let version = catch File.version(fileName) { return "" }
     return viewerFileIdentity(version)
 }
 

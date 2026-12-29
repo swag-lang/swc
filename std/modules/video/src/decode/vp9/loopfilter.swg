@@ -557,7 +557,7 @@ private func filterSamples!{T}(frame: *Surface, grid: *BlockGrid, sharpness: u8,
         red: front.areasOf(samplesOf!{T}(ref frame.chromaR), frame.strideChroma, 64 >> shiftX, 64 >> shiftY, EdgeReach, EdgeReach)}
     let shared = ref work
     let planes = ref areas
-    front.run(workers, func|shared, planes|(cell) { shared.filterSuperblock!{T}(planes, cell); })
+    front.run(workers, func|shared, planes|(cell) { shared.filterSuperblock!{T}(planes, cell) })
 }
 
 private func samplesOf!{T}(plane: *Array!{u8})->[..] T

@@ -682,7 +682,7 @@ impl Slice
         var binState: s64
         var ctx   = .lastQpDelta != 0 ? 1_u32 : 0_u32
         var count = 0_s32
-        while true
+        for
         {
             .binDecision(60 + ctx)
             if (binState & 1) == 0
@@ -721,7 +721,7 @@ impl Slice
         var low       = .cabac.low
         var binState: s64
         var codeRange = 0_u32
-        while true
+        for
         {
             .binDecision(54 + ctx)
             if (binState & 1) == 0
@@ -849,7 +849,7 @@ impl Slice
             {
                 // Exp-Golomb suffix of order three, in bypass bins.
                 var k = 3_u32
-                while true
+                for
                 {
                     .binBypass()
                     if bin == 0
@@ -1068,7 +1068,7 @@ impl Slice
             {
                 // Exp-Golomb order zero suffix in bypass bins.
                 var zeros = 0_u32
-                while true
+                for
                 {
                     .binBypass()
                     if bin == 0 or zeros >= 23
@@ -1094,7 +1094,7 @@ impl Slice
 
     // The scan closed in its first positions, so no dense list of scan indices is needed.
     #[Swag.NoInline]
-    private func finishResidual8Prefix!{DcOnly: bool, Field: bool, C}(me, coeffs: [*] C, scale: [*] const u32, absStates: [*] u8, inputRange, inputLow, prefix: u32)->u32
+    private mtd finishResidual8Prefix!{DcOnly: bool, Field: bool, C}(coeffs: [*] C, scale: [*] const u32, absStates: [*] u8, inputRange, inputLow, prefix: u32)->u32
     {
         var range = inputRange
         var low   = inputLow
@@ -1143,7 +1143,7 @@ impl Slice
     // stream carries each get a body whose bounds, table choice and store are folded, and only
     // the values the loops read stay live across them. The shape also fixes the scan and the
     // dequantization shift, so neither is a value the level loop has to keep.
-    func residualCabac!{MaxCoeffs: u32, IsDc: bool, Field: bool, C}(me, mb: *Mb, cat: u32, coeffs: [*] C, nzA, nzB: s32, scale: maybe [*] const u32)->u32
+    mtd residualCabac!{MaxCoeffs: u32, IsDc: bool, Field: bool, C}(mb: *Mb, cat: u32, coeffs: [*] C, nzA, nzB: s32, scale: maybe [*] const u32)->u32
     {
         const FrameOrder = IsDc ? ResidualOrderDc : MaxCoeffs == 64 ? ResidualOrder8x8 : MaxCoeffs == 15 ? ResidualOrderAc : ResidualOrder4x4
         const Order      = FrameOrder + (Field ? ResidualFieldOrders : 0)
@@ -1313,7 +1313,7 @@ impl Slice
     }
 
     // Field blocks scan their coefficients in an order and with contexts of their own.
-    func parseResidualCabacAs!{Field: bool, C}(me, mb: *Mb)
+    mtd parseResidualCabacAs!{Field: bool, C}(mb: *Mb)
     {
         let dec = unwrap .dec
 
@@ -1342,7 +1342,7 @@ impl Slice
         }
     }
 
-    func parseChromaResidualCabac!{Blocks: u32, Field: bool, C}(me, mb: *Mb, dc, ac: [*] C)
+    mtd parseChromaResidualCabac!{Blocks: u32, Field: bool, C}(mb: *Mb, dc, ac: [*] C)
     {
         for plane in 2_s32
         {
@@ -1383,7 +1383,7 @@ impl Slice
     // Only luma feeds the deblocking strength: the boundary filter reads the luma transform
     // coefficients whatever the chroma format, so a colour plane writes its nonzero counts for
     // the entropy contexts and nothing else.
-    func parsePlaneResidualCabac!{Field: bool, C}(me, mb: *Mb, plane: u32)
+    mtd parsePlaneResidualCabac!{Field: bool, C}(mb: *Mb, plane: u32)
     {
         let storage = .planeResidual!{C}(mb, plane)
         let isLuma  = plane == 0

@@ -79,7 +79,7 @@ func fillNoise(settings: *const NoiseSettings, square: Swag.Tile!{f32}, left, to
             let target = square[row]
             var batch: [16] f32
             var x:     u64
-            while true
+            for
             {
                 source.fill(ref batch)
                 let count = Math.min(target.count - x, 16)

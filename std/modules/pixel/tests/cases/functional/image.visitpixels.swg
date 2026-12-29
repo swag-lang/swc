@@ -92,6 +92,6 @@ using Swag, Core
 
     var truncated = Image.create(2, 1, .RGBA8)
     truncated.pixels.resize(4)
-    let isTruncated = Swag.catchPanic(func|ref truncated|() { discard truncated.layout(); })
+    let isTruncated = Swag.catchPanic(func|ref truncated|() { discard truncated.layout() })
     Swag.require(isTruncated.raised)
 }

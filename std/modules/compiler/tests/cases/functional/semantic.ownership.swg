@@ -170,11 +170,14 @@
             #[Swag.NoInline] func take(r: R) { Swag.print("t", r.id, " ") }
             #[Swag.NoInline] func takeA(r: [2] R) { Swag.print("t", r[0].id, " ") }
             #[Swag.NoInline] func pass(r: R)->R { return r }
-            #[Swag.NoInline] func two()->{a: R, b: R} { return {a: make(1), b: make(2)} }
+            #[Swag.NoInline] func two()->struct {a: R, b: R} { return {a: make(1), b: make(2)} }
             #[Swag.NoInline] func early(b: bool) { var x = make(1)
              defer Swag.print("D ")
              var y = make(2)
-             if b { return; }
+             if b
+             {
+                 return
+             }
              var z = make(3)
              Swag.print("e ") }
             var G = R{99}
@@ -969,7 +972,7 @@
             impl R { mtd opDrop() { Swag.print("~", .id, " ") }
              mtd opPostCopy() { Swag.print("c", .id, " ") } }
             struct Q { a: [2, 2] R
-             t: {x: R, y: s32} }
+             t: struct {x: R, y: s32} }
             #main { var q: Q
              for i in 2 { for j in 2 { q.a[i, j].id = cast(s32, i * 2 + j) } }
              q.t = {x: R{9}, y: 3}
@@ -1091,8 +1094,10 @@
             impl Text
             {
                 #[Swag.Implicit]
-                mtd const opCast()->bool { Swag.print("cast "); return .p != null }
-                mtd opSet(v: bool) { discard v; Swag.print("set ") }
+                mtd const opCast()->bool { Swag.print("cast ")
+                    return .p != null }
+                mtd opSet(v: bool) { discard v
+                    Swag.print("set ") }
                 mtd opDrop() { Swag.print("drop ") }
                 mtd opPostCopy() { Swag.print("copy ") }
                 mtd opPostMove() { Swag.print("move ") }

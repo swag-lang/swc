@@ -26,6 +26,257 @@ The incremental writer compresses each chunk as it arrives and holds the payload
 while assembling the index. The final file replaces its target in a single rename. The elapsed
 times are single runs with three runtime workers on a Linux cloud host.
 
+## Compact world placement records
+
+The paired native Release packs used the same catalog and batches of 1,000 varying rotations,
+scales and elevations in 24 m cells. Compact records store 24 bytes each before chunk compression.
+The reader visited all cells in a permuted order from the same host filesystem. Each read and
+decode time includes opening and decompressing cell ranges. The maximum resident placement
+payload during the sequential traversal was 68,000 bytes for a decoded cell in either format.
+
+| Placements | Full pack | Compact pack | Decoded bytes | Full read and decode | Compact read and decode |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000,000 | 76,355,523 B | 39,469,022 B | 68,000,000 B | 2.96 s | 3.61 s |
+| 10,000,000 | 593,807,299 B | 224,927,710 B | 680,000,000 B | 31.69 s | 32.94 s |
+
+The placement test checks tilted trees at scale four and a 15 m crown point. Horizontal error
+is within 0.5 mm and crown displacement stays below 8 mm. The affine path preserves transforms
+for cells with nonuniform scale. The synchronous and asynchronous results agree at shared edges
+and through an origin shift.
+
+## Scatter preparation and extraction
+
+The seed was 91, with the generated forest GLB and zero frames. Both paths emitted identical
+placement hashes on every case, including a separate conversion to cell records at one million
+placements. Vulkan used Mesa llvmpipe with LLVM 19.1.7. Each row is one matched pair of runs.
+Peak process RSS includes extraction. GPU waits include execution and the device copy.
+
+| Placements | CPU preparation | Vulkan preparation | CPU extraction | Vulkan extraction | CPU / Vulkan peak RSS | Dispatches | Sample readback | Placement hash |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 46.1 ms | 27.9 ms | 332 ms | 55 ms | 67 / 134 MiB | 1 | 1.6 MB | `17319859408760556722` |
+| 1,000,000 | 123 ms | 188 ms | 483 ms | 709 ms | 384 / 456 MiB | 4 | 16 MB | `6358876681821462992` |
+| 10,000,000 | 2.77 s | 2.94 s | 12.91 s | 16.40 s | 3,082 / 3,083 MiB | 39 | 160 MB | `5318597379414943089` |
+
+The ten-million compute run spent 1.60 ms planning, 1.01 ms in device setup, 23.55 ms submitting,
+921.25 ms waiting and 1.71 s building transforms. Mapping completed readbacks took 38 µs. The
+shader accounted for 455.19 ms of the wait and each scale uploaded 36,864 bytes of spans. A run
+at 262,143 placements dispatched once and one at 262,145 dispatched twice. On the fixed 128 m
+square, densities 0.5, 2, 16 and 96 requested 4,529, 18,116, 144,932 and 869,594 placements. The
+last case emitted 200,000 under the cap. A separate million-placement cell conversion hashed
+to `16104059222620586439` on both paths and produced 68 MB of records. The extract stage dominated
+the largest case. Discrete and integrated GPU throughput require their own measurements.
+
+## Forest spacing across 24 m cell boundaries
+
+The 128-by-128 forest cook produced 447,078 unspaced crowns. Of the 18,204 pairs within one
+metre, 1,129 crossed the original cell grid. Four offset grids crossed 1,096 to 1,168 pairs.
+
+A second native Release replay used the same terrain and six canopy prototypes with unit-scale
+radii between 0.44 and 0.59 m. The density was 0.047 placements per square metre and the cap was
+26 placements per cell. Each seed used the same candidate stream for the two spacing settings.
+An independent spatial pass over the emitted transforms found zero prohibited pairs for both
+seeds, including pairs belonging to different cells.
+
+| Seed | Spacing | Candidates | Emitted | Spacing rejects | Cap rejects |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 39 | Off | 447,075 | 425,984 | 0 | 21,091 |
+| 39 | On | 447,075 | 418,209 | 22,269 | 6,597 |
+| 93 | Off | 447,247 | 425,984 | 0 | 21,263 |
+| 93 | On | 447,247 | 418,175 | 22,342 | 6,730 |
+
+## Publishing streamed cell visibility
+
+Short Linux Release runs repeatedly showed and hid a prefetched cell containing one shared
+mesh. The program ran on a CPU device. Each result is the median of 27 timed visibility
+changes after warmup, with the two versions interleaved.
+
+| Placements | Add per instance revision | Add per cell revision | Remove per instance revision | Remove per cell revision |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 115 µs | 100 µs | 15 µs | 12 µs |
+| 10,000 | 1,794 µs | 1,176 µs | 154 µs | 123 µs |
+| 100,000 | 17,910 µs | 17,879 µs | 2,434 µs | 2,150 µs |
+
+The cell publishes one placement revision and trims free tail slots once per hide. Every slot
+still has its normal change record. A single cell at 100,000 placements exceeds the 16.67 ms
+frame budget during insertion, so this batch path leaves per-frame preparation budgeting open.
+
+### Budgeted dense cell activation
+
+Run the [activation benchmark](../activation/worldactivation.swgs) with a native Release compiler.
+It registers one prototype and 100,000 placements, as one cell or 100 independent cells. The
+`immediate` run publishes all cells in one update. The `staged` run shares a budget of 4,096
+placements and 1,000 µs per update. It verifies the complete instance count at every publication.
+
+```sh
+"$compiler" build -f bench/render-benchmark/activation/worldactivation.swgs -bc release \
+  --out-dir "$bench/activation"
+"$bench/activation/worldactivation" immediate 1 101
+"$bench/activation/worldactivation" staged 1 101
+"$bench/activation/worldactivation" immediate 100 101
+"$bench/activation/worldactivation" staged 100 101
+```
+
+These are elapsed times on the Linux cloud host with the process pinned to one logical CPU.
+Each warm sample is the worst update of one burst. Activation includes preparation and
+publication. Prefetch and removal are timed separately. The first burst is the cold sample.
+
+| Cells | Path | Prefetch | Cold peak | Warm peak p50 / p95 / p99 | Warm frames to complete p50 / p99 | Warm removal p95 | Peak process RSS |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Immediate | 10.65 ms | 116.30 ms | 17.25 / 30.09 / 144.99 ms | 1 / 1 | 6.53 ms | 75.5 MiB |
+| 1 | Staged | 3.86 ms | 66.54 ms | 6.26 / 15.70 / 29.34 ms | 26 / 30 | 5.45 ms | 74.9 MiB |
+| 100 | Immediate | 3.84 ms | 48.33 ms | 16.91 / 63.72 / 120.98 ms | 1 / 1 | 5.12 ms | 69.4 MiB |
+| 100 | Staged | 13.66 ms | 11.54 ms | 1.69 / 5.88 / 29.51 ms | 25 / 29 | 3.65 ms | 70.9 MiB |
+
+The single staged cell was first visible on update 26 at the median, or about 0.43 s at 60 Hz.
+Its prepared records occupy at most 9,200,000 bytes alongside the registered placements before
+publication. The 100-cell run prepares and publishes cells in order and holds at most 92,000
+bytes of prepared records at once. Process RSS also includes slot capacities and the allocator.
+The soft time limit applies to preparation. The atomic slot publication, first allocation and
+host scheduling can still exceed the frame budget. The focused tests cover a reversed handoff,
+cancellation, an origin shift and wind changes while a cell is hidden.
+
+A 48-frame software Vulkan replay of the 24-cell forest finished all four views with the
+same settled counts as the immediate path (320, 879, 2,831 and 318). No view ended with a
+missing cell. One moving panorama frame was still awaiting a cell, and all streamed mesh and
+image allocations were released at teardown.
+
+#### Publishing the prepared slots
+
+Four paired runs compared sequential and parallel publication of the same prepared
+100,000-placement cell. Each process used three runtime workers with affinity to four logical
+CPUs. The two versions alternated order and each yielded 100 warm samples. The parallel copy
+uses short disjoint ranges and initializes the large new slot columns as it fills them.
+
+| Publication | Warm p50 | Warm p95 | Warm p99 | Cold range, four samples |
+| --- | ---: | ---: | ---: | ---: |
+| Sequential | 5.13 ms | 9.92 ms | 39.08 ms | 12.36–30.12 ms |
+| Parallel | 3.68 ms | 8.22 ms | 38.99 ms | 10.17–13.49 ms |
+
+The paired runs measure only the final slot copy, including growth. The publication p99
+still exceeds 16.67 ms on this host. The stress case verifies the recorded slot order and
+handle generations across a mixture of holes and new slots.
+
+#### Uploading the tables after a burst of arrivals
+
+The [draw-table replay](../activation/worldtable.swgs) keeps 100,000 old placements while
+bringing in 100,000 replacements in ten updates. The camera and tiny target stay fixed and the
+cells are offscreen. Each arrival still populates the instance tables. The last update retires
+the old cells. The job time includes CPU mirror updates and device writes, and the Vulkan replay
+also records the culling hierarchy job and device memory counters.
+
+```sh
+"$compiler" build -f bench/render-benchmark/activation/worldtable.swgs -bc release \
+  --out-dir "$bench/activation"
+"$bench/activation/worldtable" cpu 10
+"$bench/activation/worldtable" vulkan 10 "$bench/activation-shaders"
+```
+
+Two paired native Release runs per device reversed the order. The draw table reserves up to
+4 MiB of extra capacity and the culling records up to 1 MiB, with up to 25% headroom per growth.
+If the device rejects that allocation for budget, it retries at the required size.
+
+| Device | Arrival job p50 before | Arrival job p50 with headroom | Post-change hierarchy p50 | Peak device bytes used before / after |
+| --- | ---: | ---: | ---: | ---: |
+| CPU | 20.11 ms | 3.98 ms | | |
+| Vulkan llvmpipe | 61.87 ms | 50.41 ms | 44.94 ms | 45.1 / 58.7 MiB |
+
+Vulkan's peak reserved memory was 193 MiB in both variants. The used-byte counter includes
+live and retiring allocations. The arrival CPU job had large outliers on the cloud host.
+The Vulkan hierarchy dominates the remaining time on this replay.
+
+A separate three-pair llvmpipe campaign compared serial and parallel hierarchy ordering after
+the capacity change. Splitting the top partitions on the caller and ordering disjoint
+subtrees in parallel preserved the leaf membership of the reference sort. The median arrival
+hierarchy job fell from 51.04 ms to 30.93 ms and the full draw-table job from 68.26 ms to
+44.86 ms. Their parallel p95 values were 95.64 ms and 205.48 ms. Peak reserved device memory
+was 193 MiB in both variants.
+
+A subsequent three-pair Release replay moved dense rebuilds to a background worker.
+Each table holds at most one snapshot of its culling records. The camera and shadow
+passes scan the current slots while the tree is stale. Small changes can refit the
+completed tree before publication, and a superseded snapshot is discarded.
+
+| Arrival CPU job (llvmpipe) | Synchronous p50 / p95 | Deferred p50 / p95 |
+| --- | ---: | ---: |
+| Draw-table upload | 52.90 / 149.36 ms | 13.74 / 103.20 ms |
+| Hierarchy step in the upload | 32.37 / 52.53 ms | <0.01 / 4.27 ms |
+
+The rebuilt tree was published 2–4 frames after retirement. Its upload took
+0.12–0.48 ms. Peak sampled device bytes in use rose from 58.7 to 85.6 MiB, with
+193 MiB reserved in both cases. The arrival p95 remains above the 18 ms budget.
+A physical GPU replay is needed to measure the cost of scanning the slots during
+the handoff.
+
+Four paired Release runs then isolated the growth of the Vulkan draw buffers.
+A growing buffer copies the unchanged prefix on the GPU and stages the changed
+suffix. The replay sampled 40 arrivals per variant, including 12 draw-table
+growths. The CPU job that writes the draw records on those growth frames took a
+median 25.62 ms before and 0.20 ms after the change.
+
+| Arrival (llvmpipe) | Full host copy p50 / p95 | GPU prefix copy p50 / p95 |
+| --- | ---: | ---: |
+| Draw-table upload | 14.73 / 102.48 ms | 9.07 / 42.57 ms |
+| Write draw records | 0.92 / 82.98 ms | 0.26 / 2.63 ms |
+| Frame interval | 54.71 / 278.92 ms | 47.58 / 124.95 ms |
+
+Peak sampled device memory in use was 85.6 MiB before and 81.6 MiB after, with
+193 MiB reserved in both cases. The remaining peaks include rebuilding the CPU
+mirrors and rewriting the culling table when the world change log grows.
+
+A further four-pair replay kept the change log's retained serials when it grew,
+so the table could still read its short list of changes. Dense CPU mirrors
+reserved capacity on first use and filled new rows directly. The extra initial
+CPU capacity is capped at 16 MiB for draw records and 4 MiB for culling records
+per table. On the arrival where the log grew, median table time fell from
+50.99 ms to 2.29 ms.
+
+| Arrival (llvmpipe) | GPU prefix copy p50 / p95 | Retained log and CPU capacity p50 / p95 |
+| --- | ---: | ---: |
+| Draw-table upload | 9.39 / 74.82 ms | 4.19 / 20.50 ms |
+| Write cull records | 0.08 / 11.89 ms | 0.06 / 0.40 ms |
+
+Both variants peaked at 193 MiB of reserved device memory. The software GPU
+instance culling pass still took 25.58 ms at the median in the second variant.
+The draw-table job and the GPU pass are timed separately.
+
+The next four-pair replay waited for a quiet update before taking a hierarchy
+snapshot after a dense edit to a published tree. Preparing new draw records
+also used parallel blocks from 8192 new slots when workers were available.
+The first arrival's median upload fell from 16.70 ms to 3.58 ms. Across all
+arrivals the paired p50 / p95 changed from 12.50 / 40.90 ms to 5.26 / 20.55 ms.
+The tree was published two frames after retirement in each updated run.
+Peak sampled device memory stayed at 81.3 MiB used and 193 MiB reserved.
+
+Two additional four-run series used the same updated Release binary on the same
+ten-cell burst without the diagnostic clock calls. Across all 120 arrivals,
+the draw-table job measured 3.79 ms at p50, 15.14 ms at p95, and 23.80 ms at p99.
+Five arrivals exceeded 18 ms, with a maximum of 45.86 ms. The software GPU
+instance culling pass measured 22.55 ms at p50 and 55.37 ms at p95.
+
+A separate Linux diagnostic build measured the issuing thread's CPU time.
+Four of six draw-table jobs above 18 ms spent at least 18 ms on that thread.
+The diagnostic series is reported separately from the Release timings.
+
+The camera and shadow passes now reuse the published tree over an unchanged
+prefix of slots while a dense burst adds to the table. They scan the trailing
+slots separately, and fall back to a scan of all slots if an edit invalidates
+the old prefix. An occlusion pass starts fresh when its node history moves
+within the visibility buffer.
+
+Four more paired Release replays compared this behavior with scanning every
+slot while the tree was deferred. Each side sampled 40 arrivals on llvmpipe.
+
+| Arrival (llvmpipe) | Full scan p50 / p95 | Tree over the unchanged prefix p50 / p95 |
+| --- | ---: | ---: |
+| GPU instance culling | 19.50 / 36.75 ms | 10.34 / 21.05 ms |
+| Draw-table upload | 2.73 / 8.48 ms | 4.99 / 11.71 ms |
+| Frame interval | 35.44 / 123.64 ms | 24.89 / 100.27 ms |
+
+Every draw-table upload after the change stayed under 18 ms, with a maximum
+of 15.07 ms. Full hierarchy publication took two or three frames after
+retirement in both variants. Peak device memory stayed at 81.3 MiB used and
+193 MiB reserved.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus
@@ -1075,3 +1326,92 @@ The complete packs matched byte for byte in all four comparisons. For the 4,096 
 the shared SHA-256 was `b377161598a2328b10e2051fe9be9c6f0d90805ec59b419f52561bd14430c8da`.
 The native terrain tests also checked shared normals at signed region coordinates, paint, spacing-
 dependent displacement, skirt coverage and geometric error.
+
+## Mounted terrain catalogues
+
+The native Release [catalogue stress case](../../../std/modules/prism/tests/cases/stress/terrain.catalogue.swg)
+mounts 32 contiguous 512 m regions at one-metre sampling, moving a one-root window down the
+route and back to the first region. It uses the recording device and the default material.
+
+| Mounted regions | GPU primitive records on the CPU | Stream descriptors | Error table bytes | Catalogue bytes counted |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 341 | 341 | 4,092 | 339,636 |
+| 8 | 2,728 | 2,728 | 32,736 | 2,717,088 |
+| 16 | 5,456 | 5,456 | 65,472 | 5,434,176 |
+| 32 | 10,912 | 10,912 | 130,944 | 10,868,352 |
+
+The catalogue column counts occupied primitive, descriptor and error records as a lower bound.
+The 32 mounts took 16.8 ms in one run after opening their indexes. The first root drew again
+on revisit. Resident geometry peaked at 105,792 bytes and fell to zero on `clear`. All 32
+catalogues stayed mounted until renderer teardown.
+
+A second run used the same 32 packs for both immediate mounts and mounts interleaved in pairs.
+Each interleaved region registered 32 primitives before the other region advanced. The lower
+bound includes the mesh mapping needed when the region's IDs are noncontiguous.
+
+| Mount order | Counted catalogue bytes | Mesh mapping bytes | Peak resident geometry bytes |
+| --- | ---: | ---: | ---: |
+| Contiguous | 10,868,352 | 0 | 105,792 |
+| Interleaved | 10,912,000 | 43,648 | 105,792 |
+
+Both routes drew the first root again on revisit. Clearing released all resident geometry
+and retained the catalogue. The noncontiguous mapping added one four-byte index per tile.
+
+The slot-reuse route mounts two regions, then opens and replaces the inactive slot while the other
+still supplies the current cut. Across two laps of 32 source files it retains 682 primitive and
+stream rows and two error tables. The combined lower bound is 684,728 bytes with a 105,792-byte
+peak of resident geometry. The sealed route rejects extra mounts, cancels a returning root's
+request before reusing its range, and checks the source, elevation and shared material of each
+drawn root. The counts exclude files held by cancelled loader requests until retirement.
+
+The three-lap control uses two-quad tiles in five-tile regions and streams one root at a time.
+It compares append-only mounts and a sealed two-slot catalogue over 128 and 1,000 unique packs.
+The counts stayed the same across all three laps.
+
+| Packs visited | Catalogue policy | Primitive and stream row pairs | Row and error bytes | Retained file descriptors |
+| --- | --- | ---: | ---: | ---: |
+| 128 | Append | 640 | 673,280 | 640 |
+| 128 | Sealed | 10 | 10,520 | 10 |
+| 1,000 | Append | 5,000 | 5,260,000 | 5,000 |
+| 1,000 | Sealed | 10 | 10,520 | 10 |
+
+The byte counts cover occupied primitive, stream and error records. Every region's IDs were
+contiguous and needed zero mapping bytes. Resident geometry was 1,632 bytes at the end of
+each lap and zero after clearing. At the lap boundaries every retained descriptor had one
+owner and no decode request still owned a file. The control held a reader of the first pack
+through publication of its replacement and checked the material and uploaded vertex height
+on every visit. The 32-region control also checks cancellation while a frame holds the old slot.
+
+A native Vulkan route on Lavapipe visits six packs twice with two sealed five-tile slots.
+The catalog retains ten primitive and stream rows through both laps. After clearing, each of
+the ten file descriptors has one owner.
+Each active root reads back its expected vertex elevation and draws with its assigned material.
+The route peaks at 1,632 bytes of raster geometry, 168 bytes of shared textures and 2,976 bytes
+of traced geometry. A held proxy withdrawal keeps the published 25 triangles available and
+holds 1,636 device bytes in retirement. The attempted replacement preserves the old slot until
+publication completes. Clearing the terrain releases its roots and proxies while the scene keeps
+the shared textures.
+
+An overlay holds the device-thread work of the preceding frame for two seconds. The former
+replacement call joined that frame and took 2.03 seconds. With the frame check, the same call
+returns within 5 microseconds in the measured runs and leaves the frame in flight. The next poll reuses the slot once its
+readers retire. [Vulkan terrain catalog regression](../../../std/modules/prism/tests/cases/integration/terrain.catalogue.swg)
+
+## Paint at forced terrain levels
+
+The native Release cook used a flat height field and a two-layer paint weight
+`max(1 - abs(x - peak), 0)`. The two stripe peaks were at 16 and 17 m in X. Integrating the
+interpolated vertex weight on X in [0, 32] yielded the following widths in metres.
+
+| Grid spacing | Peak at 16 m | Peak at 17 m |
+| --- | ---: | ---: |
+| 1 m | 1 | 1 |
+| 2 m | 2 | 0 |
+| 4 m | 4 | 0 |
+| 8 m | 8 | 0 |
+
+All cooked elevation errors were zero. On the [alpine flight packs](../terrain/README.md#continuous-flight-with-layered-terrain),
+the dominant paint layer changed at 606 of 4,096 positions, or 14.79%, between 1 m and 8 m
+uniform cuts. The positions came from Python `Random(91)`, drawing integer X in [0, 1024)
+then Z in [0, 2048). The probe decoded the tile for each point and interpolated paint on
+its cooked triangle diagonal before shading.

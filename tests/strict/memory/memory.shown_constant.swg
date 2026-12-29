@@ -46,7 +46,7 @@ func before()
 }
 
 func atIndex(k: u64)
-    where k < 2
+    when k < 2
 {
     var name = String.from("ab")
     var texts: [2] string = ["", ""]
@@ -60,7 +60,7 @@ func inLoop(count: u64)
 {
     var name = String.from("ab")
     var text = ""
-    for count
+    for _ in count
     {
         use(text.count != 0 ? 1 : 0)     // swc-expected-error {{strict_err_ended_view}}
 
@@ -131,7 +131,7 @@ func swappedInLoop(count: u64)
     var name  = String.from("ab")
     var first  = ""
     var second = ""
-    for count
+    for _ in count
     {
         name.clear()
         use(first.count != 0 ? 1 : 0)     // swc-expected-error {{strict_err_ended_view}}

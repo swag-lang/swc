@@ -193,7 +193,7 @@ impl Shape
             fail invalidError("Maya ASCII polygon edge count % is outside the input bounds", edges)
         }
 
-        for edges
+        for _ in edges
         {
             let edge = try reader.integer()
             if edge < Swag.S32.Min or edge > Swag.S32.Max
@@ -231,7 +231,7 @@ impl Shape
                 target.clear()
             }
 
-            for count
+            for _ in count
             {
                 let value = try reader.integer()
                 if keep

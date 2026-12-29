@@ -669,7 +669,7 @@ private func decodePageBlocks(reader: *const BlockReader, pixels: [..] u8, rowSt
 
     var runs = tiles.runs(lanes)
     var group: Swag.TaskGroup
-    for 1 until runs.count()
+    for _ in 1 until runs.count()
     {
         let run = runs.take()
         group.spawn(func|reader, run|() fail { try reader.decodeBlocks(run) })

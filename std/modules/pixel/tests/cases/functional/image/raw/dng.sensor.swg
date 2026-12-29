@@ -403,7 +403,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
     large.rawWidth  = Side
     large.rawHeight = Side
     large.blocks.ranges.clear()
-    for ((Side + 3) / 4) * ((Side + 3) / 4) { large.blocks.ranges.add(layout.blocks.ranges[0]); }
+    for _ in ((Side + 3) / 4) * ((Side + 3) / 4) { large.blocks.ranges.add(layout.blocks.ranges[0]) }
     let samples  = expect Raw.decodeDngLosslessBlocks(bytes, ref large, cast(u64, Side) * Side)
     var isExact = true
     for sample, i in samples.toSlice()

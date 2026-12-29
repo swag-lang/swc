@@ -135,7 +135,7 @@ func trace(from, way: V)->f32
         return found
     }
 
-    while true
+    for
     {
         let n = ref g_Nodes[at]
         if n.left == 0
@@ -213,7 +213,7 @@ func trace(from, way: V)->f32
     build(0, 0, Balls)
     var hits  = 0_s64
     var total = 0.0_f64
-    for Rays
+    for _ in Rays
     {
         let x    = number(1000)
         let y    = number(1000)

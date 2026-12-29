@@ -245,7 +245,7 @@ private func renderConcavePolygon(clockwise: bool, usePolygonApi: bool)->Image
 {
     var painter:  Painter
     var preparer: FillPreparer
-    for 2
+    for _ in 2
     {
         var paths = ringPathList(true, true)
         preparer.prepare(ref paths, 1, .EvenOdd)
@@ -282,7 +282,7 @@ private func renderConcavePolygon(clockwise: bool, usePolygonApi: bool)->Image
 // in the middle of every glyph drawn the unexpected way.
 #test
 {
-    const Opposed: [2] { outer: bool, inner: bool } = [
+    const Opposed: [2] struct { outer: bool, inner: bool } = [
         {outer: true,  inner: false},
         {outer: false, inner: true}]
 
@@ -293,7 +293,7 @@ private func renderConcavePolygon(clockwise: bool, usePolygonApi: bool)->Image
         assertPixel(image, 20, 20, Argb.Zero)
     }
 
-    const Agreeing: [2] { outer: bool, inner: bool } = [
+    const Agreeing: [2] struct { outer: bool, inner: bool } = [
         {outer: true,  inner: true},
         {outer: false, inner: false}]
 
@@ -346,7 +346,7 @@ private func renderConcavePolygon(clockwise: bool, usePolygonApi: bool)->Image
 // The alternating rule makes every nested contour a hole, whichever way the two run.
 #test
 {
-    const Windings: [4] { outer: bool, inner: bool } = [
+    const Windings: [4] struct { outer: bool, inner: bool } = [
         {outer: true,  inner: false},
         {outer: false, inner: true},
         {outer: true,  inner: true},

@@ -430,7 +430,7 @@
             #main
             {
                 var row = start()
-                for 3 { row = turn(row) }
+                for _ in 3 { row = turn(row) }
                 Swag.print(row.cells[0], " ", row.cells[19], " ", row.count)
                 var pair: Pair
                 pair.second = row
@@ -454,7 +454,8 @@
                 func join(a, b, c: u64)->u64 => a * 100 + b * 10 + c
                 mtd both()->u64 => .join(1, 2, 3) + .n
             }
-            #main { var s = S{1000}; Swag.print(s.both(), " ", S.join(4, 5, 6)) }
+            #main { var s = S{1000}
+                Swag.print(s.both(), " ", S.join(4, 5, 6)) }
             """
     expectOutput(source, "1123 456")
 }
@@ -469,14 +470,16 @@
             {
                 mtd run(k: s32)->s32
                 {
-                    func one(me, a: s32)->s32 => .n + a
+                    mtd one(a: s32)->s32 => .n + a
                     mtd const two(a: s32)->s32 => .n * a
                     mtd rec(a: s32)->s32 { if a == 0 { return 0 }
-             .n += 1; return rec(me, a - 1) + .two(a) }
+             .n += 1
+             return rec(me, a - 1) + .two(a) }
                     return one(me, k) + two(me, k) + .one(1) + .two(5) + .rec(2)
                 }
             }
-            #main { var s = S{3}; Swag.print(s.run(2)) }
+            #main { var s = S{3}
+                Swag.print(s.run(2)) }
             """
     expectOutput(source, "45")
 }
@@ -490,9 +493,12 @@
             struct T { n: s32 }
             impl S
             {
-                mtd run() { mtd two()->s32 => .n; let t = S{1}; Swag.print(t.two(), .two()) }
+                mtd run() { mtd two()->s32 => .n
+                    let t = S{1}
+                    Swag.print(t.two(), .two()) }
             }
-            #main { var s = S{3}; s.run() }
+            #main { var s = S{3}
+                s.run() }
             """
     expectOutput(source, "13")
 }
@@ -506,7 +512,8 @@
             impl S
             {
                 #[Swag.Macro]
-                mtd each(user: maybe *void = null, stmt: #code(var pix, data: maybe *void)) { var q = .p; #inject(stmt, pix = q, data = user) }
+                mtd each(user: maybe *void = null, stmt: #code(var pix, data: maybe *void)) { var q = .p
+                    #inject(stmt, pix = q, data = user) }
             }
             #main
             {
@@ -585,7 +592,8 @@
             func f()->s32
             {
                 global var c = 1
-                func g()->s32 { c += 1; return c }
+                func g()->s32 { c += 1
+                    return c }
                 let h = func()->s32 => c * 10
                 return g() + h()
             }
@@ -648,7 +656,7 @@
             mtd read()->s32 => .n
             mtd twice()->s32 => .read() * 2
             func from(n: s32)->P => {n}
-            func one()->C { return .make(1); }
+            func one()->C { return .make(1) }
             func make(n: s32)->C => {n}
             }
             #main { Swag.print(P.from(4).read(), P.from(3).twice(), P.one().n, "\n") }
@@ -662,7 +670,8 @@
     let source =
         #raw """
             struct P { n: string }
-            func fill(p: [..] P)->u64 { for i in p.count { p[i].n = "a" }; return p.count }
+            func fill(p: [..] P)->u64 { for i in p.count { p[i].n = "a" }
+                return p.count }
             struct S { inset: s32 }
             impl S
             {
@@ -695,14 +704,18 @@
             struct L { f: F, n: s32 }
             namespace Tools
             {
-            func add!{T}(flags: *T, value: T) { deref flags = deref flags | value; }
+            func add!{T}(flags: *T, value: T) { deref flags = deref flags | value }
             }
             impl L
             {
-            mtd add(_, _, _: string) { .n += 1; }
-            mtd go()->F { var s: L; s.f.add(F.B); s.f.add(F.C); return s.f }
+            mtd add(_, _, _: string) { .n += 1 }
+            mtd go()->F { var s: L
+                s.f.add(F.B)
+                s.f.add(F.C)
+                return s.f }
             }
-            #main { var l: L; Swag.print(cast(u32, l.go()), "\n") }
+            #main { var l: L
+                Swag.print(cast(u32, l.go()), "\n") }
             """
     expectOutput(source, "6\n")
 }
@@ -724,7 +737,9 @@
             const Id = 3
             acceptOwn()
             }
-            #main { var a: A; let i = cast(I, a); Swag.print(i.accept(3), i.accept(4), "\n") }
+            #main { var a: A
+                let i = cast(I, a)
+                Swag.print(i.accept(3), i.accept(4), "\n") }
             """
     expectOutput(source, "truefalse\n")
 }
@@ -752,11 +767,19 @@
 {
     let source =
         #raw """
-            namespace Lib { namespace Tool { func make()->s32 => 1; const K = 5 }; struct T { n: s32 = 2; }; func free(a: s32)->s32 => a * 2; private func hid()->s32 => 9; const C = 7; var G = 4; struct Q { a: s32 = 3 }; impl T { func own()->s32 => free(1) + T.free(3) } }
+            namespace Lib { namespace Tool { func make()->s32 => 1
+                const K = 5 }
+                struct T { n: s32 = 2, }
+                func free(a: s32)->s32 => a * 2
+                private func hid()->s32 => 9
+                const C = 7
+                var G = 4
+                struct Q { a: s32 = 3 }
+                impl T { func own()->s32 => free(1) + T.free(3) } }
             using Lib
             func top()->s32 => 11
             #main { Swag.print(T.own(), " ", T.free(4), " ", Lib.T.free(4), "\n") }
             """
     expectOutput(source, "8 8 8\n")
-    expectMessages("namespace N { struct T { n: s32 }; const C = 1 }\n#main { Swag.print(N.T.C) }", "2:24 sema_err_unknown_symbol: struct 'T' has no member 'C'")
+    expectMessages("namespace N { struct T { n: s32 }\n    const C = 1 }\n#main { Swag.print(N.T.C) }", "3:24 sema_err_unknown_symbol: struct 'T' has no member 'C'")
 }

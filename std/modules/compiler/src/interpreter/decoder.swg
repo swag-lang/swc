@@ -320,7 +320,7 @@ private impl Decoder
     }
 
     // Returns the operands with a constant last whenever the operation allows it.
-    mtd operandsOf(inst: *const IrInst)->{a, b: u32}
+    mtd operandsOf(inst: *const IrInst)->struct {a, b: u32}
     {
         if traitsOf(inst.op) & .Commutes and .values[inst.a].origin == .Constant
         {

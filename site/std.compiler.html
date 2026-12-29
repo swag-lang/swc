@@ -373,7 +373,6 @@
 <li><a href="#Compiler_NodeFlag_LoopByAddress">NodeFlag.LoopByAddress</a></li>
 <li><a href="#Compiler_NodeFlag_LoopIndexOnly">NodeFlag.LoopIndexOnly</a></li>
 <li><a href="#Compiler_NodeFlag_LoopPartition">NodeFlag.LoopPartition</a></li>
-<li><a href="#Compiler_NodeFlag_MeConst">NodeFlag.MeConst</a></li>
 <li><a href="#Compiler_NodeFlag_MemberArgument">NodeFlag.MemberArgument</a></li>
 <li><a href="#Compiler_NodeFlag_MemberCallee">NodeFlag.MemberCallee</a></li>
 <li><a href="#Compiler_NodeFlag_MemberOptional">NodeFlag.MemberOptional</a></li>
@@ -1178,8 +1177,6 @@ unit.<span class="SFct">parse</span>(source)
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_NodeFlag_LoopPartition">NodeFlag.LoopPartition</a></td><td><p>ForStmt: made by a <span class="code-inline">parallel for</span></p>
 </td></tr>
-<tr><td class="code-type"><a href="#Compiler_NodeFlag_MeConst">NodeFlag.MeConst</a></td><td><p>FunctionParamMe: <span class="code-inline">const me</span></p>
-</td></tr>
 <tr><td class="code-type"><a href="#Compiler_NodeFlag_MemberArgument">NodeFlag.MemberArgument</a></td><td><p>AutoMemberAccessExpr: inside a call argument</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_NodeFlag_MemberCallee">NodeFlag.MemberCallee</a></td><td><p>MemberAccessExpr, AutoMemberAccessExpr: called by its parent</p>
@@ -1442,7 +1439,7 @@ unit.<span class="SFct">parse</span>(source)
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_Driver_FormatLayouts_options">FormatLayouts.options</a></td><td><p>Returns the options that <a href="#Compiler_Driver_FormatLayouts_find">Compiler.Driver.FormatLayouts.find</a> found.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Compiler_Formatting_Formatter_format">Formatter.format</a></td><td><p>Returns the formatted text of <span class="code-inline">source</span>, or null when it does not parse.</p>
+<tr><td class="code-type"><a href="#Compiler_Formatting_Formatter_format">Formatter.format</a></td><td><p>Returns the formatted text of <span class="code-inline">source</span>, applying canonical spelling and modifier order.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_Interpreter_allowMemory">Interpreter.allowMemory</a></td><td><p>Lets the program access the <span class="code-inline">size</span> bytes of the host at <span class="code-inline">address</span>.</p>
 </td></tr>
@@ -2248,8 +2245,6 @@ unit.<span class="SFct">parse</span>(source)
 <tr><td class="code-type"><a href="#Compiler_NodeFlag_LoopIndexOnly">NodeFlag.LoopIndexOnly</a></td><td><p>ForeachStmt: <span class="code-inline">for _, index</span></p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_NodeFlag_LoopPartition">NodeFlag.LoopPartition</a></td><td><p>ForStmt: made by a <span class="code-inline">parallel for</span></p>
-</td></tr>
-<tr><td class="code-type"><a href="#Compiler_NodeFlag_MeConst">NodeFlag.MeConst</a></td><td><p>FunctionParamMe: <span class="code-inline">const me</span></p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_NodeFlag_MemberArgument">NodeFlag.MemberArgument</a></td><td><p>AutoMemberAccessExpr: inside a call argument</p>
 </td></tr>
@@ -4929,7 +4924,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#Compiler_Formatting_Formatter_format">format</a></td><td><p>Returns the formatted text of <span class="code-inline">source</span>, or null when it does not parse.</p>
+<tr><td class="code-type"><a href="#Compiler_Formatting_Formatter_format">format</a></td><td><p>Returns the formatted text of <span class="code-inline">source</span>, applying canonical spelling and modifier order.</p>
 </td></tr>
 </tbody>
 </table>
@@ -5059,8 +5054,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_endOfLineStyle" class="code-type">endOfLineStyle</td><td class="code-type"><a href="#Compiler_Formatting_EndOfLineStyle">Compiler.Formatting.EndOfLineStyle</a></td><td><p>Line-ending style written back to the file</p>
 </td></tr>
-<tr><td id="Compiler_Formatting_Options_floatExponentCase" class="code-type">floatExponentCase</td><td class="code-type"><a href="#Compiler_Formatting_LiteralCase">Compiler.Formatting.LiteralCase</a></td><td><p><span class="code-inline">1e10</span> vs <span class="code-inline">1E10</span></p>
-</td></tr>
 <tr><td id="Compiler_Formatting_Options_forceSingleLineArgumentLists" class="code-type">forceSingleLineArgumentLists</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Place editable call argument lists on one line, regardless of the column limit</p>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_forceSingleLineLiteralLists" class="code-type">forceSingleLineLiteralLists</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Place editable literal item lists on one line, regardless of the column limit</p>
@@ -5076,8 +5069,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <tr><td id="Compiler_Formatting_Options_hexDigitSeparatorGroupSize" class="code-type">hexDigitSeparatorGroupSize</td><td class="code-type">u32</td><td><p>Group size for <span class="code-inline">0x</span> / <span class="code-inline">0b</span> literals when normalizing separators</p>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_hexLiteralCase" class="code-type">hexLiteralCase</td><td class="code-type"><a href="#Compiler_Formatting_LiteralCase">Compiler.Formatting.LiteralCase</a></td><td><p>Case of hex digits (<span class="code-inline">0xABCD</span> vs <span class="code-inline">0xabcd</span>)</p>
-</td></tr>
-<tr><td id="Compiler_Formatting_Options_hexLiteralPrefixCase" class="code-type">hexLiteralPrefixCase</td><td class="code-type"><a href="#Compiler_Formatting_LiteralCase">Compiler.Formatting.LiteralCase</a></td><td><p><span class="code-inline">0x</span> vs <span class="code-inline">0X</span> (also applies to <span class="code-inline">0b</span> / <span class="code-inline">0B</span>)</p>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_hugTrailingBlockArgument" class="code-type">hugTrailingBlockArgument</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Keep the arguments before a trailing multiline block argument on the call line</p>
 </td></tr>
@@ -5129,7 +5120,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_oneEnumValuePerLine" class="code-type">oneEnumValuePerLine</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Put every value of a multi-value enum on its own line</p>
 </td></tr>
-<tr><td id="Compiler_Formatting_Options_oneStatementPerLine" class="code-type">oneStatementPerLine</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Split independent statements separated by <span class="code-inline">;</span></p>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_oneStructFieldPerLine" class="code-type">oneStructFieldPerLine</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Put every field declaration of a multi-field struct on its own line</p>
 </td></tr>
@@ -5141,7 +5131,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_removeConditionParentheses" class="code-type">removeConditionParentheses</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Drop <span class="code-inline">( ... )</span> wrapping a whole control condition</p>
 </td></tr>
-<tr><td id="Compiler_Formatting_Options_removeRedundantSemicolons" class="code-type">removeRedundantSemicolons</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Drop <span class="code-inline">;</span> at end of line (same-line separators stay)</p>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_removeTrailingCommas" class="code-type">removeTrailingCommas</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Drop a <span class="code-inline">,</span> sitting directly before its closing bracket</p>
 </td></tr>
@@ -5256,7 +5245,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </td></tr>
 <tr><td id="Compiler_AstKind_AliasDecl" class="code-type">AliasDecl</td><td><p><span class="code-inline">alias Name = target</span></p>
 </td></tr>
-<tr><td id="Compiler_AstKind_AnonymousStructDecl" class="code-type">AnonymousStructDecl</td><td><p><span class="code-inline">struct { ... }</span> or <span class="code-inline">{ ... }</span> as a type</p>
+<tr><td id="Compiler_AstKind_AnonymousStructDecl" class="code-type">AnonymousStructDecl</td><td><p><span class="code-inline">struct { ... }</span> as a type</p>
 </td></tr>
 <tr><td id="Compiler_AstKind_AnonymousUnionDecl" class="code-type">AnonymousUnionDecl</td><td><p><span class="code-inline">union { ... }</span> as a type</p>
 </td></tr>
@@ -5346,9 +5335,9 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </td></tr>
 <tr><td id="Compiler_AstKind_ConditionalExpr" class="code-type">ConditionalExpr</td><td><p><span class="code-inline">condition ? a : b</span></p>
 </td></tr>
-<tr><td id="Compiler_AstKind_ConstraintBlock" class="code-type">ConstraintBlock</td><td><p><span class="code-inline">where { ... }</span></p>
+<tr><td id="Compiler_AstKind_ConstraintBlock" class="code-type">ConstraintBlock</td><td><p><span class="code-inline">when { ... }</span></p>
 </td></tr>
-<tr><td id="Compiler_AstKind_ConstraintExpr" class="code-type">ConstraintExpr</td><td><p><span class="code-inline">where condition</span></p>
+<tr><td id="Compiler_AstKind_ConstraintExpr" class="code-type">ConstraintExpr</td><td><p><span class="code-inline">when condition</span></p>
 </td></tr>
 <tr><td id="Compiler_AstKind_ContinueStmt" class="code-type">ContinueStmt</td><td><p><span class="code-inline">continue</span></p>
 </td></tr>
@@ -5391,8 +5380,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <tr><td id="Compiler_AstKind_FunctionExpr" class="code-type">FunctionExpr</td><td><p>A function value</p>
 </td></tr>
 <tr><td id="Compiler_AstKind_FunctionParamList" class="code-type">FunctionParamList</td><td><p><span class="code-inline">(params)</span></p>
-</td></tr>
-<tr><td id="Compiler_AstKind_FunctionParamMe" class="code-type">FunctionParamMe</td><td><p>The <span class="code-inline">me</span> parameter</p>
 </td></tr>
 <tr><td id="Compiler_AstKind_GenericArgListExpr" class="code-type">GenericArgListExpr</td><td><p><span class="code-inline">what!{arguments}</span></p>
 </td></tr>
@@ -5593,6 +5580,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <tr><td id="Compiler_DiagnosticId_LexErrUnclosedChar" class="code-type">LexErrUnclosedChar</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_LexErrUnclosedComment" class="code-type">LexErrUnclosedComment</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_LexErrUnclosedString" class="code-type">LexErrUnclosedString</td><td></td></tr>
+<tr><td id="Compiler_DiagnosticId_ParserErrAnonymousStructNeedsKeyword" class="code-type">ParserErrAnonymousStructNeedsKeyword</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrAssignInCondition" class="code-type">ParserErrAssignInCondition</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrBareScope" class="code-type">ParserErrBareScope</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrCastRequiresTarget" class="code-type">ParserErrCastRequiresTarget</td><td></td></tr>
@@ -5601,6 +5589,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <tr><td id="Compiler_DiagnosticId_ParserErrChainTooLong" class="code-type">ParserErrChainTooLong</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrClauseNeedsWord" class="code-type">ParserErrClauseNeedsWord</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrConstBeforeConstructor" class="code-type">ParserErrConstBeforeConstructor</td><td></td></tr>
+<tr><td id="Compiler_DiagnosticId_ParserErrConstraintIntroducer" class="code-type">ParserErrConstraintIntroducer</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrCstyleLogicalOp" class="code-type">ParserErrCstyleLogicalOp</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrDiscardListNotVariable" class="code-type">ParserErrDiscardListNotVariable</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrDuplicatedModifier" class="code-type">ParserErrDuplicatedModifier</td><td></td></tr>
@@ -5620,6 +5609,8 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <tr><td id="Compiler_DiagnosticId_ParserErrExpectedTokenFam" class="code-type">ParserErrExpectedTokenFam</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrExpectedTokenFamBefore" class="code-type">ParserErrExpectedTokenFamBefore</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrExpectedTypeOrSymbol" class="code-type">ParserErrExpectedTypeOrSymbol</td><td></td></tr>
+<tr><td id="Compiler_DiagnosticId_ParserErrExplicitReceiver" class="code-type">ParserErrExplicitReceiver</td><td></td></tr>
+<tr><td id="Compiler_DiagnosticId_ParserErrForMissingBinding" class="code-type">ParserErrForMissingBinding</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrForeignFunctionKeyword" class="code-type">ParserErrForeignFunctionKeyword</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrForRangeMissingLowerBound" class="code-type">ParserErrForRangeMissingLowerBound</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrFwdOutside" class="code-type">ParserErrFwdOutside</td><td></td></tr>
@@ -5651,7 +5642,9 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <tr><td id="Compiler_DiagnosticId_ParserErrReadonlyOutsideAggregate" class="code-type">ParserErrReadonlyOutsideAggregate</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrReturnValueBeforeClosing" class="code-type">ParserErrReturnValueBeforeClosing</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrSimdExpectedArray" class="code-type">ParserErrSimdExpectedArray</td><td></td></tr>
+<tr><td id="Compiler_DiagnosticId_ParserErrStackedAttributes" class="code-type">ParserErrStackedAttributes</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrStaticControl" class="code-type">ParserErrStaticControl</td><td></td></tr>
+<tr><td id="Compiler_DiagnosticId_ParserErrStorageBeforeAccess" class="code-type">ParserErrStorageBeforeAccess</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrSwagErrRemoved" class="code-type">ParserErrSwagErrRemoved</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrSwitchExpectedCase" class="code-type">ParserErrSwitchExpectedCase</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrSwitchMissingCase" class="code-type">ParserErrSwitchMissingCase</td><td></td></tr>
@@ -5660,6 +5653,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <tr><td id="Compiler_DiagnosticId_ParserErrTooManyArguments" class="code-type">ParserErrTooManyArguments</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrTuplePatternComma" class="code-type">ParserErrTuplePatternComma</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrTypePatternBindingPosition" class="code-type">ParserErrTypePatternBindingPosition</td><td></td></tr>
+<tr><td id="Compiler_DiagnosticId_ParserErrUnconditionalWhile" class="code-type">ParserErrUnconditionalWhile</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrUnexpectedToken" class="code-type">ParserErrUnexpectedToken</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrUnnamedRead" class="code-type">ParserErrUnnamedRead</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrVarStruct" class="code-type">ParserErrVarStruct</td><td></td></tr>
@@ -6028,7 +6022,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <tr><td id="Compiler_DiagnosticId_SemaErrTakeAddressNotLvalue" class="code-type">SemaErrTakeAddressNotLvalue</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_SemaErrTlsGlobalWithDrop" class="code-type">SemaErrTlsGlobalWithDrop</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_SemaErrTlsNotGlobal" class="code-type">SemaErrTlsNotGlobal</td><td></td></tr>
-<tr><td id="Compiler_DiagnosticId_SemaErrTokOutsideImpl" class="code-type">SemaErrTokOutsideImpl</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_SemaErrTooFewArguments" class="code-type">SemaErrTooFewArguments</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_SemaErrTooManyAliases" class="code-type">SemaErrTooManyAliases</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_SemaErrTooManyArguments" class="code-type">SemaErrTooManyArguments</td><td></td></tr>
@@ -7826,8 +7819,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Compiler_Formatting_AttributePlacement_Grouped" class="code-type">Grouped</td><td><p>One list that holds them all, above the declaration</p>
-</td></tr>
 <tr><td id="Compiler_Formatting_AttributePlacement_Inline" class="code-type">Inline</td><td><p>On the line of the declaration</p>
 </td></tr>
 <tr><td id="Compiler_Formatting_AttributePlacement_OwnLine" class="code-type">OwnLine</td><td><p>Each list on its own line, above the declaration</p>
@@ -10057,11 +10048,6 @@ namespace Swag
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">LoopPartition</span>        = <span class="SNum">0x08_</span><span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Compiler_NodeFlag_MeConst" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">NodeFlag.MeConst</span> <a class="api-item-permalink" href="#Compiler_NodeFlag_MeConst" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L41">src</a></div>
-<p>FunctionParamMe: <span class="code-inline">const me</span></p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MeConst</span>              = <span class="SNum">0x01_</span><span class="STpe">u8</span></span></div>
-</section>
-<section class="api-symbol">
 <div class="api-item api-item-const"><span id="Compiler_NodeFlag_MemberArgument" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">NodeFlag.MemberArgument</span> <a class="api-item-permalink" href="#Compiler_NodeFlag_MemberArgument" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L54">src</a></div>
 <p>AutoMemberAccessExpr: inside a call argument</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MemberArgument</span>       = <span class="SNum">0x02_</span><span class="STpe">u8</span></span></div>
@@ -10855,8 +10841,8 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Compiler_Formatting_Formatter_format" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Formatter.format</span> <a class="api-item-permalink" href="#Compiler_Formatting_Formatter_format" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/format/formatter.swg#L35">src</a></div>
-<p>Returns the formatted text of <span class="code-inline">source</span>, or null when it does not parse.</p>
-<p>The reasons are then in the diagnostics of <a href="#Compiler_Formatting_Formatter_unit">Compiler.Formatting.Formatter.unit</a>. The text stays valid until the next call.</p>
+<p>Returns the formatted text of <span class="code-inline">source</span>, applying canonical spelling and modifier order.</p>
+<p>Returns null when other syntax errors prevent formatting. Those diagnostics are in <a href="#Compiler_Formatting_Formatter_unit">Compiler.Formatting.Formatter.unit</a>. The text stays valid until the next call.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">format</span>(source: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_SourceFile">SourceFile</a></span>, options: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_Formatting_Options">Options</a></span>)-&gt;<span class="SKwd">maybe</span> <span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
@@ -11941,7 +11927,6 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "v|Compiler.Formatting.Options.continuationIndentWidth|Compiler_Formatting_Options_continuationIndentWidth|Extra indent for wrapped statements",
 "v|Compiler.Formatting.Options.decimalDigitSeparatorGroupSize|Compiler_Formatting_Options_decimalDigitSeparatorGroupSize|Group size for decimal and float literals when normalizing separators",
 "v|Compiler.Formatting.Options.endOfLineStyle|Compiler_Formatting_Options_endOfLineStyle|Line-ending style written back to the file",
-"v|Compiler.Formatting.Options.floatExponentCase|Compiler_Formatting_Options_floatExponentCase|1e10 vs 1E10",
 "v|Compiler.Formatting.Options.forceSingleLineArgumentLists|Compiler_Formatting_Options_forceSingleLineArgumentLists|Place editable call argument lists on one line, regardless of the column limit",
 "v|Compiler.Formatting.Options.forceSingleLineLiteralLists|Compiler_Formatting_Options_forceSingleLineLiteralLists|Place editable literal item lists on one line, regardless of the column limit",
 "v|Compiler.Formatting.Options.forceSingleLineLogicalExpressions|Compiler_Formatting_Options_forceSingleLineLogicalExpressions|Place editable logical expressions on one line, regardless of the column limit",
@@ -11950,7 +11935,6 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "v|Compiler.Formatting.Options.formatOnComment|Compiler_Formatting_Options_formatOnComment|Comment marker that re-enables formatting after a format-off marker",
 "v|Compiler.Formatting.Options.hexDigitSeparatorGroupSize|Compiler_Formatting_Options_hexDigitSeparatorGroupSize|Group size for 0x / 0b literals when normalizing separators",
 "v|Compiler.Formatting.Options.hexLiteralCase|Compiler_Formatting_Options_hexLiteralCase|Case of hex digits (0xABCD vs 0xabcd)",
-"v|Compiler.Formatting.Options.hexLiteralPrefixCase|Compiler_Formatting_Options_hexLiteralPrefixCase|0x vs 0X (also applies to 0b / 0B)",
 "v|Compiler.Formatting.Options.hugTrailingBlockArgument|Compiler_Formatting_Options_hugTrailingBlockArgument|Keep the arguments before a trailing multiline block argument on the call line",
 "v|Compiler.Formatting.Options.hugTrailingBlockItem|Compiler_Formatting_Options_hugTrailingBlockItem|Keep the items before a trailing multiline block item on the literal's opening line",
 "v|Compiler.Formatting.Options.indentAttributes|Compiler_Formatting_Options_indentAttributes|Attributes follow the declaration's indent",
@@ -11976,13 +11960,11 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "v|Compiler.Formatting.Options.normalizeHorizontalWhitespace|Compiler_Formatting_Options_normalizeHorizontalWhitespace|Collapse non-semantic same-line whitespace and enforce exact configured spacing",
 "v|Compiler.Formatting.Options.normalizeSectionSeparators|Compiler_Formatting_Options_normalizeSectionSeparators|Rewrite // ####... banners to a common width",
 "v|Compiler.Formatting.Options.oneEnumValuePerLine|Compiler_Formatting_Options_oneEnumValuePerLine|Put every value of a multi-value enum on its own line",
-"v|Compiler.Formatting.Options.oneStatementPerLine|Compiler_Formatting_Options_oneStatementPerLine|Split independent statements separated by ;",
 "v|Compiler.Formatting.Options.oneStructFieldPerLine|Compiler_Formatting_Options_oneStructFieldPerLine|Put every field declaration of a multi-field struct on its own line",
 "v|Compiler.Formatting.Options.parameterListLayout|Compiler_Formatting_Options_parameterListLayout|Layout of multiline declaration parameter lists",
 "v|Compiler.Formatting.Options.preserveBom|Compiler_Formatting_Options_preserveBom|Preserve UTF-8 BOM markers already present in the file",
 "v|Compiler.Formatting.Options.preserveTrailingWhitespace|Compiler_Formatting_Options_preserveTrailingWhitespace|Keep trailing whitespace on existing lines unchanged",
 "v|Compiler.Formatting.Options.removeConditionParentheses|Compiler_Formatting_Options_removeConditionParentheses|Drop ( ... ) wrapping a whole control condition",
-"v|Compiler.Formatting.Options.removeRedundantSemicolons|Compiler_Formatting_Options_removeRedundantSemicolons|Drop ; at end of line (same-line separators stay)",
 "v|Compiler.Formatting.Options.removeTrailingCommas|Compiler_Formatting_Options_removeTrailingCommas|Drop a , sitting directly before its closing bracket",
 "v|Compiler.Formatting.Options.sectionSeparatorWidth|Compiler_Formatting_Options_sectionSeparatorWidth|Target column count for // ### ... ### banners",
 "v|Compiler.Formatting.Options.singleLineArgumentColumnLimit|Compiler_Formatting_Options_singleLineArgumentColumnLimit|Break an authored single-line call when its full line exceeds this width",
@@ -12375,6 +12357,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.DiagnosticId.LexErrUnclosedChar|Compiler_DiagnosticId_LexErrUnclosedChar|",
 "k|Compiler.DiagnosticId.LexErrUnclosedComment|Compiler_DiagnosticId_LexErrUnclosedComment|",
 "k|Compiler.DiagnosticId.LexErrUnclosedString|Compiler_DiagnosticId_LexErrUnclosedString|",
+"k|Compiler.DiagnosticId.ParserErrAnonymousStructNeedsKeyword|Compiler_DiagnosticId_ParserErrAnonymousStructNeedsKeyword|",
 "k|Compiler.DiagnosticId.ParserErrAssignInCondition|Compiler_DiagnosticId_ParserErrAssignInCondition|",
 "k|Compiler.DiagnosticId.ParserErrBareScope|Compiler_DiagnosticId_ParserErrBareScope|",
 "k|Compiler.DiagnosticId.ParserErrCastRequiresTarget|Compiler_DiagnosticId_ParserErrCastRequiresTarget|",
@@ -12383,6 +12366,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.DiagnosticId.ParserErrChainTooLong|Compiler_DiagnosticId_ParserErrChainTooLong|",
 "k|Compiler.DiagnosticId.ParserErrClauseNeedsWord|Compiler_DiagnosticId_ParserErrClauseNeedsWord|",
 "k|Compiler.DiagnosticId.ParserErrConstBeforeConstructor|Compiler_DiagnosticId_ParserErrConstBeforeConstructor|",
+"k|Compiler.DiagnosticId.ParserErrConstraintIntroducer|Compiler_DiagnosticId_ParserErrConstraintIntroducer|",
 "k|Compiler.DiagnosticId.ParserErrCstyleLogicalOp|Compiler_DiagnosticId_ParserErrCstyleLogicalOp|",
 "k|Compiler.DiagnosticId.ParserErrDiscardListNotVariable|Compiler_DiagnosticId_ParserErrDiscardListNotVariable|",
 "k|Compiler.DiagnosticId.ParserErrDuplicatedModifier|Compiler_DiagnosticId_ParserErrDuplicatedModifier|",
@@ -12402,6 +12386,8 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.DiagnosticId.ParserErrExpectedTokenFam|Compiler_DiagnosticId_ParserErrExpectedTokenFam|",
 "k|Compiler.DiagnosticId.ParserErrExpectedTokenFamBefore|Compiler_DiagnosticId_ParserErrExpectedTokenFamBefore|",
 "k|Compiler.DiagnosticId.ParserErrExpectedTypeOrSymbol|Compiler_DiagnosticId_ParserErrExpectedTypeOrSymbol|",
+"k|Compiler.DiagnosticId.ParserErrExplicitReceiver|Compiler_DiagnosticId_ParserErrExplicitReceiver|",
+"k|Compiler.DiagnosticId.ParserErrForMissingBinding|Compiler_DiagnosticId_ParserErrForMissingBinding|",
 "k|Compiler.DiagnosticId.ParserErrForeignFunctionKeyword|Compiler_DiagnosticId_ParserErrForeignFunctionKeyword|",
 "k|Compiler.DiagnosticId.ParserErrForRangeMissingLowerBound|Compiler_DiagnosticId_ParserErrForRangeMissingLowerBound|",
 "k|Compiler.DiagnosticId.ParserErrFwdOutside|Compiler_DiagnosticId_ParserErrFwdOutside|",
@@ -12433,7 +12419,9 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.DiagnosticId.ParserErrReadonlyOutsideAggregate|Compiler_DiagnosticId_ParserErrReadonlyOutsideAggregate|",
 "k|Compiler.DiagnosticId.ParserErrReturnValueBeforeClosing|Compiler_DiagnosticId_ParserErrReturnValueBeforeClosing|",
 "k|Compiler.DiagnosticId.ParserErrSimdExpectedArray|Compiler_DiagnosticId_ParserErrSimdExpectedArray|",
+"k|Compiler.DiagnosticId.ParserErrStackedAttributes|Compiler_DiagnosticId_ParserErrStackedAttributes|",
 "k|Compiler.DiagnosticId.ParserErrStaticControl|Compiler_DiagnosticId_ParserErrStaticControl|",
+"k|Compiler.DiagnosticId.ParserErrStorageBeforeAccess|Compiler_DiagnosticId_ParserErrStorageBeforeAccess|",
 "k|Compiler.DiagnosticId.ParserErrSwagErrRemoved|Compiler_DiagnosticId_ParserErrSwagErrRemoved|",
 "k|Compiler.DiagnosticId.ParserErrSwitchExpectedCase|Compiler_DiagnosticId_ParserErrSwitchExpectedCase|",
 "k|Compiler.DiagnosticId.ParserErrSwitchMissingCase|Compiler_DiagnosticId_ParserErrSwitchMissingCase|",
@@ -12442,6 +12430,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.DiagnosticId.ParserErrTooManyArguments|Compiler_DiagnosticId_ParserErrTooManyArguments|",
 "k|Compiler.DiagnosticId.ParserErrTuplePatternComma|Compiler_DiagnosticId_ParserErrTuplePatternComma|",
 "k|Compiler.DiagnosticId.ParserErrTypePatternBindingPosition|Compiler_DiagnosticId_ParserErrTypePatternBindingPosition|",
+"k|Compiler.DiagnosticId.ParserErrUnconditionalWhile|Compiler_DiagnosticId_ParserErrUnconditionalWhile|",
 "k|Compiler.DiagnosticId.ParserErrUnexpectedToken|Compiler_DiagnosticId_ParserErrUnexpectedToken|",
 "k|Compiler.DiagnosticId.ParserErrUnnamedRead|Compiler_DiagnosticId_ParserErrUnnamedRead|",
 "k|Compiler.DiagnosticId.ParserErrVarStruct|Compiler_DiagnosticId_ParserErrVarStruct|",
@@ -12810,7 +12799,6 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.DiagnosticId.SemaErrTakeAddressNotLvalue|Compiler_DiagnosticId_SemaErrTakeAddressNotLvalue|",
 "k|Compiler.DiagnosticId.SemaErrTlsGlobalWithDrop|Compiler_DiagnosticId_SemaErrTlsGlobalWithDrop|",
 "k|Compiler.DiagnosticId.SemaErrTlsNotGlobal|Compiler_DiagnosticId_SemaErrTlsNotGlobal|",
-"k|Compiler.DiagnosticId.SemaErrTokOutsideImpl|Compiler_DiagnosticId_SemaErrTokOutsideImpl|",
 "k|Compiler.DiagnosticId.SemaErrTooFewArguments|Compiler_DiagnosticId_SemaErrTooFewArguments|",
 "k|Compiler.DiagnosticId.SemaErrTooManyAliases|Compiler_DiagnosticId_SemaErrTooManyAliases|",
 "k|Compiler.DiagnosticId.SemaErrTooManyArguments|Compiler_DiagnosticId_SemaErrTooManyArguments|",
@@ -13005,7 +12993,6 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.Formatting.AlignMode.None|Compiler_Formatting_AlignMode_None|Remove the padding",
 "k|Compiler.Formatting.AlignMode.Preserve|Compiler_Formatting_AlignMode_Preserve|",
 "e|Compiler.Formatting.AttributePlacement|Compiler_Formatting_AttributePlacement|Places an attribute list relative to its declaration.",
-"k|Compiler.Formatting.AttributePlacement.Grouped|Compiler_Formatting_AttributePlacement_Grouped|One list that holds them all, above the declaration",
 "k|Compiler.Formatting.AttributePlacement.Inline|Compiler_Formatting_AttributePlacement_Inline|On the line of the declaration",
 "k|Compiler.Formatting.AttributePlacement.OwnLine|Compiler_Formatting_AttributePlacement_OwnLine|Each list on its own line, above the declaration",
 "k|Compiler.Formatting.AttributePlacement.Preserve|Compiler_Formatting_AttributePlacement_Preserve|",
@@ -13344,7 +13331,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.AstKind.AccessModifier|Compiler_AstKind_AccessModifier|private, internal, public or readonly before a declaration",
 "k|Compiler.AstKind.AggregateBody|Compiler_AstKind_AggregateBody|The members of a struct or a union",
 "k|Compiler.AstKind.AliasDecl|Compiler_AstKind_AliasDecl|alias Name = target",
-"k|Compiler.AstKind.AnonymousStructDecl|Compiler_AstKind_AnonymousStructDecl|struct { ... } or { ... } as a type",
+"k|Compiler.AstKind.AnonymousStructDecl|Compiler_AstKind_AnonymousStructDecl|struct { ... } as a type",
 "k|Compiler.AstKind.AnonymousUnionDecl|Compiler_AstKind_AnonymousUnionDecl|union { ... } as a type",
 "k|Compiler.AstKind.ArrayLiteral|Compiler_AstKind_ArrayLiteral|[a, b]",
 "k|Compiler.AstKind.ArrayType|Compiler_AstKind_ArrayType|[N] T, or [?] T without dimension",
@@ -13389,8 +13376,8 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.AstKind.CompilerSwitchCase|Compiler_AstKind_CompilerSwitchCase|One section of a #static switch",
 "k|Compiler.AstKind.CompilerTypeExpr|Compiler_AstKind_CompilerTypeExpr|#type T",
 "k|Compiler.AstKind.ConditionalExpr|Compiler_AstKind_ConditionalExpr|condition ? a : b",
-"k|Compiler.AstKind.ConstraintBlock|Compiler_AstKind_ConstraintBlock|where { ... }",
-"k|Compiler.AstKind.ConstraintExpr|Compiler_AstKind_ConstraintExpr|where condition",
+"k|Compiler.AstKind.ConstraintBlock|Compiler_AstKind_ConstraintBlock|when { ... }",
+"k|Compiler.AstKind.ConstraintExpr|Compiler_AstKind_ConstraintExpr|when condition",
 "k|Compiler.AstKind.ContinueStmt|Compiler_AstKind_ContinueStmt|continue",
 "k|Compiler.AstKind.CountOfExpr|Compiler_AstKind_CountOfExpr|Swag.countOf(value)",
 "k|Compiler.AstKind.CurrentReturnType|Compiler_AstKind_CurrentReturnType|#returntype",
@@ -13412,7 +13399,6 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.AstKind.FunctionDecl|Compiler_AstKind_FunctionDecl|func name(...)->T { ... }",
 "k|Compiler.AstKind.FunctionExpr|Compiler_AstKind_FunctionExpr|A function value",
 "k|Compiler.AstKind.FunctionParamList|Compiler_AstKind_FunctionParamList|(params)",
-"k|Compiler.AstKind.FunctionParamMe|Compiler_AstKind_FunctionParamMe|The me parameter",
 "k|Compiler.AstKind.GenericArgListExpr|Compiler_AstKind_GenericArgListExpr|what!{arguments}",
 "k|Compiler.AstKind.GenericParamType|Compiler_AstKind_GenericParamType|A type parameter",
 "k|Compiler.AstKind.GenericParamValue|Compiler_AstKind_GenericParamValue|A compile-time value parameter",
@@ -14268,7 +14254,6 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "c|Compiler.NodeFlag.LoopByAddress|Compiler_NodeFlag_LoopByAddress|ForeachStmt: for ref name",
 "c|Compiler.NodeFlag.LoopIndexOnly|Compiler_NodeFlag_LoopIndexOnly|ForeachStmt: for _, index",
 "c|Compiler.NodeFlag.LoopPartition|Compiler_NodeFlag_LoopPartition|ForStmt: made by a parallel for",
-"c|Compiler.NodeFlag.MeConst|Compiler_NodeFlag_MeConst|FunctionParamMe: const me",
 "c|Compiler.NodeFlag.MemberArgument|Compiler_NodeFlag_MemberArgument|AutoMemberAccessExpr: inside a call argument",
 "c|Compiler.NodeFlag.MemberCallee|Compiler_NodeFlag_MemberCallee|MemberAccessExpr, AutoMemberAccessExpr: called by its parent",
 "c|Compiler.NodeFlag.MemberOptional|Compiler_NodeFlag_MemberOptional|MemberAccessExpr: ?.",
@@ -14392,7 +14377,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "f|Compiler.Driver.SourceSet.failure|Compiler_Driver_SourceSet_failure|Returns why the source at index could not be read, or nothing when it was.",
 "f|Compiler.Driver.SourceSet.load|Compiler_Driver_SourceSet_load|Reads and parses the sources at paths, replacing the previous content.",
 "f|Compiler.Driver.SourceSet.tokenCount|Compiler_Driver_SourceSet_tokenCount|Returns the number of tokens of every source.",
-"f|Compiler.Formatting.Formatter.format|Compiler_Formatting_Formatter_format|Returns the formatted text of source, or null when it does not parse.",
+"f|Compiler.Formatting.Formatter.format|Compiler_Formatting_Formatter_format|Returns the formatted text of source, applying canonical spelling and modifier order.",
 "f|Compiler.Formatting.Options.keepsSource|Compiler_Formatting_Options_keepsSource|Returns whether these options leave every source as it is, as style = preserve does.",
 "f|Compiler.Formatting.Options.load|Compiler_Formatting_Options_load|Applies the name = value lines of a .swc-format file, given as its text.",
 "f|Compiler.Formatting.Options.of|Compiler_Formatting_Options_of|Returns the options of a named style.",

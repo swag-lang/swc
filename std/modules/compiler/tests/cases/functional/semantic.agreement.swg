@@ -37,7 +37,7 @@
         """
             struct M { x: s32 }
             var c: s32
-            impl M { func opDrop(me) { c += 1 } }
+            impl M { mtd opDrop() { c += 1 } }
             #main { scope { var m = M{70}
              discard m }
              Swag.print(c) }
@@ -51,8 +51,8 @@
         """
             struct M { x: s32 }
             var c: s32
-            impl M { func opPostCopy(me) { c += 1 }
-             func opPostMove(me) { c += 10 } }
+            impl M { mtd opPostCopy() { c += 1 }
+             mtd opPostMove() { c += 10 } }
             #main { scope { var m = M{70}
              let n = m
              let o = #move m
@@ -1172,7 +1172,7 @@
     let source =
         """
             #main { var n = 0
-             for 4 { n += 1
+             for _ in 4 { n += 1
              #inject(#code { break }, break = continue)
              n += 10 }
              Swag.print(n) }
@@ -2012,7 +2012,7 @@
 {
     let source =
         """
-            func f()->{x: s32, y: s32} => {1, 2}
+            func f()->struct {x: s32, y: s32} => {1, 2}
             #main { Swag.print(f().y) }
             """
     expectOutput(source, "2")
@@ -2022,7 +2022,7 @@
 {
     let source =
         """
-            func f(p: {x: s32, y: s32}) { Swag.print(p.y) }
+            func f(p: struct {x: s32, y: s32}) { Swag.print(p.y) }
             #main { f({1, 2}) }
             """
     expectOutput(source, "2")
@@ -2032,7 +2032,7 @@
 {
     let source =
         """
-            #main { var p: {x: s32, y: s32} = {1, 2}
+            #main { var p: struct {x: s32, y: s32} = {1, 2}
              Swag.print(p.x) }
             """
     expectOutput(source, "1")
@@ -2042,7 +2042,7 @@
 {
     let source =
         """
-            #main { var p: {x: s32, y: s32} = {y: 1, x: 2}
+            #main { var p: struct {x: s32, y: s32} = {y: 1, x: 2}
              p = {4, 5}
              Swag.print(p.x) }
             """
@@ -2112,7 +2112,7 @@
     let source =
         """
             struct S { v: s32 }
-            impl S { mtd const opBinary!{op: Swag.Operator}(other: S)->S where op == .Add => {.v + other.v} }
+            impl S { mtd const opBinary!{op: Swag.Operator}(other: S)->S when op == .Add => {.v + other.v} }
             #main { let a = S{1}
              let b = S{2}
              let c = a - b }
@@ -2632,7 +2632,8 @@
             func f(n: u32) fail { fail E{n} }
             func g() { defer Swag.print("defer\\n")
              catch f(1) as e { Swag.print((assume cast(*const E, e)).g, "\\n")
-             return; } }
+             return
+             } }
             #main { g()
              Swag.print("after\\n") }
             """
@@ -4035,7 +4036,7 @@
         """
             struct C { count: u64 }
             impl C { mtd opCount() => me.count }
-            func f(value: C) { for value { Swag.print(1) } }
+            func f(value: C) { for _ in value { Swag.print(1) } }
             #main { f(C{3}) }
             """
     expectOutput(source, "111")
@@ -4293,10 +4294,16 @@
              return ref all[0] }
             #main { var all: [3] W
              var cur = find(all, 0)
-             if not cur { return; }
-             for 3 { Swag.print(cur.k)
+             if not cur
+             {
+                 return
+             }
+             for _ in 3 { Swag.print(cur.k)
               cur = find(all, 1)
-              if not cur { return; } } }
+              if not cur
+              {
+                  return
+              } } }
             """
     expectOutput(source, "000")
 }
@@ -4310,15 +4317,21 @@
              return ref all[0] }
             #main { var all: [3] W
              var cur = find(all, 0)
-             if not cur { return; }
+             if not cur
+             {
+                 return
+             }
              while cur.k < 3 {
               cur = find(all, 1)
-              if not cur { return; }
+              if not cur
+              {
+                  return
+              }
               cur.k += 1 }
              Swag.print(cur.k) }
             """
     let expected =
-        """11:13 sema_err_nullable_member_access: member access through 'maybe *W' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+        """17:13 sema_err_nullable_member_access: member access through 'maybe *W' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
     expectMessages(source, expected)
 }
 
@@ -4331,16 +4344,22 @@
              return ref all[0] }
             #main { var all: [3] W
              var cur = find(all, 0)
-             if not cur { return; }
+             if not cur
+             {
+                 return
+             }
              for i in 3 { Swag.print(cur.k)
-              if i == 1 { continue; }
+              if i == 1 { continue }
               cur = find(all, 1)
-              if i == 2 { break; }
-              if not cur { return; } }
+              if i == 2 { break }
+              if not cur
+              {
+                  return
+              } }
              Swag.print(cur.k) }
             """
     let expected =
-        """12:13 sema_err_nullable_member_access: member access through 'maybe *W' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+        """18:13 sema_err_nullable_member_access: member access through 'maybe *W' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
     expectMessages(source, expected)
 }
 
@@ -4353,8 +4372,11 @@
              return ref all[0] }
             #main { var all: [3] W
              var cur = find(all, 0)
-             if not cur { return; }
-             for 3 { Swag.print(cur.k)
+             if not cur
+             {
+                 return
+             }
+             for _ in 3 { Swag.print(cur.k)
               cur = ref all[1] } }
             """
     expectOutput(source, "000")
@@ -4369,14 +4391,20 @@
              return ref all[0] }
             #main { var all: [3] W
              var cur = find(all, 0)
-             if not cur { return; }
+             if not cur
+             {
+                 return
+             }
              for i in 3 { Swag.print(i, cur.k)
               cur = find(all, 1)
-              if not cur { return; } }
+              if not cur
+              {
+                  return
+              } }
              Swag.print(cur.k) }
             """
     let expected =
-        """10:13 sema_err_nullable_member_access: member access through 'maybe *W' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+        """16:13 sema_err_nullable_member_access: member access through 'maybe *W' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
     expectMessages(source, expected)
 }
 
@@ -4389,15 +4417,21 @@
              return ref all[0] }
             #main { var all: [3] W
              var cur = find(all, 0)
-             if not cur { return; }
-             for i in 3 { if i == 7 { break; }
+             if not cur
+             {
+                 return
+             }
+             for i in 3 { if i == 7 { break }
               Swag.print(i, cur.k)
               cur = find(all, 1)
-              if not cur { return; } }
+              if not cur
+              {
+                  return
+              } }
              Swag.print(cur.k) }
             """
     let expected =
-        """11:13 sema_err_nullable_member_access: member access through 'maybe *W' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+        """17:13 sema_err_nullable_member_access: member access through 'maybe *W' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
     expectMessages(source, expected)
 }
 
@@ -4424,10 +4458,16 @@
             #main { var a, b: W
              a.n = ref b
              let p = ref a
-             if not p.n { return; }
-             for 2 { Swag.print(p.n.k)
+             if not p.n
+             {
+                 return
+             }
+             for _ in 2 { Swag.print(p.n.k)
               p.n = b.n
-              if not p.n { return; } } }
+              if not p.n
+              {
+                  return
+              } } }
             """
     expectOutput(source, "0")
 }
@@ -4442,7 +4482,7 @@
              let p = ref a
              let q = p.n orelse p
              var z = p.n
-             for 2 { let c = z orelse q
+             for _ in 2 { let c = z orelse q
               Swag.print(c.k)
               z = null } }
             """
@@ -4457,7 +4497,10 @@
             #main { var a, b: W
              a.n = ref b
              var z = a.n
-             with a { if not z { return; }
+             with a { if not z
+             {
+                 return
+             }
               .k = 2 }
              Swag.print(z.k) }
             """
@@ -4731,13 +4774,16 @@
              var w: W
              w.s = ref s
              let r = ref w
-             with r { if not .s { return; }
+             with r { if not .s
+             {
+                 return
+             }
               .s.n = 4 }
              r.s.n = 5
              Swag.print(s.n) }
             """
     let expected =
-        """9:2 sema_err_nullable_member_access: member access through 'maybe *S' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+        """12:2 sema_err_nullable_member_access: member access through 'maybe *S' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
     expectMessages(source, expected)
 }
 
@@ -5447,24 +5493,31 @@
     let source =
         """
             struct W { k: s32, id: s32 }
-            impl W { func find(all: [..] W, id: s32)->maybe *W { for ref e in all where e.id == id { return e; }; return null; } }
+            impl W { func find(all: [..] W, id: s32)->maybe *W { for ref e in all where e.id == id { return e }
+                return null } }
             #main
             {
                 var all: [3] W
                 all[1].id = 1
                 all[2].id = 2
                 var cur = W.find(all, 0)
-                if not cur { return; }
+                if not cur
+                {
+                    return
+                }
                 for i in 1 to 2
                 {
                     cur = W.find(all, cur.id + 1)
-                    if not cur { return; }
+                    if not cur
+                    {
+                        return
+                    }
                 }
                 Swag.print(cur.id, "\\n")
             }
             """
     let expected =
-        """15:16 sema_err_nullable_member_access: member access through 'maybe *W' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+        """22:16 sema_err_nullable_member_access: member access through 'maybe *W' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
     expectMessages(source, expected)
 }
 
@@ -5473,17 +5526,21 @@
     let source =
         """
             struct W { k: s32, id: s32 }
-            func find(all: [..] W, id: s32)->maybe *W { for ref e in all where e.id == id { return e; }; return null; }
+            func find(all: [..] W, id: s32)->maybe *W { for ref e in all where e.id == id { return e }
+                return null }
             #main { var all: [3] W
              var cur = find(all, 0)
-             if not cur { return; }
+             if not cur
+             {
+                 return
+             }
              var i = 0
-             for i < 3 { i += 1
+             for _ in i < 3 { i += 1
                Swag.print(cur.id) }
              Swag.print(cur.id, "\\n") }
             """
     let expected =
-        """7:6 sema_err_invalid_countof_type: '.count' does not support values of type 'bool'; [help] use an array, slice, string, enum, or unsigned integer"""
+        """11:11 sema_err_invalid_countof_type: '.count' does not support values of type 'bool'; [help] use an array, slice, string, enum, or unsigned integer"""
     expectMessages(source, expected)
 }
 
@@ -5492,20 +5549,27 @@
     let source =
         """
             struct W { k: s32, id: s32 }
-            func find(all: [..] W, id: s32)->maybe *W { for ref e in all where e.id == id { return e; }; return null; }
+            func find(all: [..] W, id: s32)->maybe *W { for ref e in all where e.id == id { return e }
+                return null }
             #main { var all: [3] W
              var cur = find(all, 0)
-             if not cur { return; }
+             if not cur
+             {
+                 return
+             }
              var i = 0
-             for i < 3 { i += 1
+             for _ in i < 3 { i += 1
                Swag.print(cur.id)
                cur = find(all, 0)
-               if i == 2 { break; }
-               if not cur { return; } }
+               if i == 2 { break }
+               if not cur
+               {
+                   return
+               } }
              Swag.print(cur.id, "\\n") }
             """
     let expected =
-        """7:6 sema_err_invalid_countof_type: '.count' does not support values of type 'bool'; [help] use an array, slice, string, enum, or unsigned integer"""
+        """11:11 sema_err_invalid_countof_type: '.count' does not support values of type 'bool'; [help] use an array, slice, string, enum, or unsigned integer"""
     expectMessages(source, expected)
 }
 
@@ -5540,11 +5604,11 @@
     let source =
         """
             #main { let t = (1, 2)
-             let a: {x, y: s32} = t
+             let a: struct {x, y: s32} = t
              Swag.print(a.x) }
             """
     let expected =
-        """2:23 sema_err_cannot_cast: 'a' needs '{x: s32, y: s32}', but its initial value has type '(s32, s32)'"""
+        """2:30 sema_err_cannot_cast: 'a' needs '{x: s32, y: s32}', but its initial value has type '(s32, s32)'"""
     expectMessages(source, expected)
 }
 
@@ -5587,7 +5651,7 @@
     let source =
         """
             struct R { x, y: s32 }
-            func f()->R { return {1, 2}; }
+            func f()->R { return {1, 2} }
             #main { Swag.print(f().x) }
             """
     expectOutput(source, "1")
@@ -5598,7 +5662,7 @@
     let source =
         """
             struct R { x, y: s32 }
-            func f()->[1] R { return [{1, 2}]; }
+            func f()->[1] R { return [{1, 2}] }
             #main { Swag.print(f()[0].x) }
             """
     expectOutput(source, "1")
@@ -5631,7 +5695,7 @@
     let source =
         """
             #[Swag.Pack(1)]
-            struct P { a: u8 = 3; s: string = "abc" }
+            struct P { a: u8 = 3, s: string = "abc" }
             var g: P
             var h: [3] P
             #main { var p: P
@@ -5646,8 +5710,8 @@
     let source =
         """
             #[Swag.Pack(1)]
-            struct P { a: u8 = 3; s: string = "abc" }
-            struct Q { z: u8; p: P }
+            struct P { a: u8 = 3, s: string = "abc" }
+            struct Q { z: u8, p: P }
             const C = Q{p: P{s: "xyz"}}
             #main { const D = #run C.p
              var c = C
@@ -5677,7 +5741,7 @@
         """
             #[Swag.DynCast, Swag.Pack(1)]
             struct P { a: u8 = 7 }
-            struct Q { using p: P; b: u8 }
+            struct Q { using p: P, b: u8 }
             const C = Q{b: 3}
             var g: Q
             #main { var q = C
@@ -5693,8 +5757,8 @@
     let source =
         """
             #[Swag.Pack(1)]
-            union U { a: [9] u8; s: string }
-            struct Q { z: u8; u: U = U{s: "abc"} }
+            union U { a: [9] u8, s: string }
+            struct Q { z: u8, u: U = U{s: "abc"} }
             #main { let q = Q{}
              Swag.print(q.u.s) }
             """
@@ -5705,7 +5769,7 @@
 {
     let source =
         """
-            struct D!{T} { v: T; n: u64 }
+            struct D!{T} { v: T, n: u64 }
             impl D { func create!{U}(x: U)->D!{U} => D!{U}{v: x, n: 2} }
             #main { let d = D.create!{u8}(5)
              Swag.print(d.v, #typeof(d).name) }
@@ -5717,7 +5781,7 @@
 {
     let source =
         """
-            struct D!{T} { v: T; n: u64 }
+            struct D!{T} { v: T, n: u64 }
             impl D { func size()->u64 => #sizeof(T) }
             #main { Swag.print(D!{u32}.size()) }
             """
@@ -5728,7 +5792,7 @@
 {
     let source =
         """
-            struct D!{T} { v: T; n: u64 }
+            struct D!{T} { v: T, n: u64 }
             impl D { func create!{T}(x: T)->D!{T} => D!{T}{v: x, n: 2} }
             #main { let d = D.create!{u8}(5)
              let e = D.create(6_u16)
@@ -5778,7 +5842,8 @@
     let source =
         """
             #main { var v = 0
-             switch v { case 0: if true { fallthrough; var a = 1; } case 1: break; } }
+             switch v { case 0: if true { fallthrough
+                 var a = 1 } case 1: break } }
             """
     let expected =
         """2:31 sema_err_fallthrough_not_last_stmt: 'fallthrough' is not the last statement of a switch case; [help] move 'fallthrough' to the end of the case"""
@@ -5789,9 +5854,10 @@
 {
     let source =
         """
-            func f() { let u = 5; }
-            func g() { let z: string = 4; }
-            #main { f(); g(); }
+            func f() { let u = 5 }
+            func g() { let z: string = 4 }
+            #main { f()
+                g() }
             """
     let expected =
         """
@@ -5858,7 +5924,8 @@
     let source =
         """
             var R = 3
-            #main { let f: func(v: s32 = R)->s32 = null; discard f; }
+            #main { let f: func(v: s32 = R)->s32 = null
+                discard f }
             """
     let expected =
         """2:30 sema_err_expr_not_const: expression needs a compile-time value"""
@@ -5881,9 +5948,9 @@
 {
     let source =
         """
-            func e()->s32 { scope(Done) { for 0 { break to Done; }
+            func e()->s32 { scope(Done) { for _ in 0 { break to Done }
              var x = 2
-             return x; } }
+             return x } }
             #main { Swag.print(e()) }
             """
     expectOutput(source, "2")
@@ -5893,9 +5960,9 @@
 {
     let source =
         """
-            func e()->s32 { scope(Done) { while false { break to Done; }
+            func e()->s32 { scope(Done) { while false { break to Done }
              var x = 2
-             return x; } }
+             return x } }
             #main { Swag.print(e()) }
             """
     expectOutput(source, "2")
@@ -5905,9 +5972,10 @@
 {
     let source =
         """
-            func e(v: [..] const s32)->s32 { scope(Done) { for x in v where false { discard x; break to Done; }
+            func e(v: [..] const s32)->s32 { scope(Done) { for x in v where false { discard x
+                break to Done }
              var x = 2
-             return x; } }
+             return x } }
             #main { Swag.print(e([1])) }
             """
     expectOutput(source, "2")
@@ -5918,13 +5986,15 @@
     let source =
         """
             func tf(value: const any)->s32
-            { switch value { case bool: return 1; default: fallthrough; case s32: return 2; } }
+            { switch value { case bool: return 1
+                default: fallthrough
+                case s32: return 2 } }
             #main { }
             """
     let expected =
         """
             1:28 sema_err_missing_return: function 'tf' can reach its end without returning a 's32'; [help] return a 's32' value on the path shown
-            2:48 sema_note_function_continues: the function can reach its end from here
+            3:14 sema_note_function_continues: the function can reach its end from here
             """
     expectMessages(source, expected)
 }
@@ -5934,8 +6004,8 @@
     let source =
         """
             func tf(value: maybe *s32, f: bool)->s32
-            { switch { default: if f { fallthrough; } else { return 1; }
-            case let item = value: return deref item; } }
+            { switch { default: if f { fallthrough } else { return 1 }
+            case let item = value: return deref item } }
             #main { }
             """
     let expected =
@@ -5950,7 +6020,7 @@
 {
     let source =
         """
-            func d(a: s32, b: s32 = a + 1)->s32 { return a + b; }
+            func d(a: s32, b: s32 = a + 1)->s32 { return a + b }
             #main { }
             """
     let expected =
@@ -5977,7 +6047,8 @@
 {
     let source =
         """
-            const A: string = #run { var b: [3] u8 = [65, 66, 67]; return Swag.makeString(ref b[0], 3); }
+            const A: string = #run { var b: [3] u8 = [65, 66, 67]
+                return Swag.makeString(ref b[0], 3) }
             #main { Swag.print(A) }
             """
     expectOutput(source, "ABC")
@@ -5987,7 +6058,8 @@
 {
     let source =
         """
-            const A: [..] const s32 = #run { let b = [65, 66, 67]; return b; }
+            const A: [..] const s32 = #run { let b = [65, 66, 67]
+                return b }
             #main { Swag.print(A[1]) }
             """
     expectOutput(source, "66")
@@ -5997,7 +6069,8 @@
 {
     let source =
         """
-            const A: [..] const s32 = #run { let b = [65, 66, 67]; return b[0 until 2]; }
+            const A: [..] const s32 = #run { let b = [65, 66, 67]
+                return b[0 until 2] }
             #main { Swag.print(A[1]) }
             """
     expectOutput(source, "66")
@@ -6007,7 +6080,8 @@
 {
     let source =
         """
-            func f()->[..] const s32 { let b = [65, 66, 67]; return b; }
+            func f()->[..] const s32 { let b = [65, 66, 67]
+                return b }
             const A: [..] const s32 = #run f()
             #main { Swag.print(A[1]) }
             """
@@ -6019,7 +6093,7 @@
     let source =
         """
             const a = 4
-            func d(a: s32, b: s32 = a + 1)->s32 { return a + b; }
+            func d(a: s32, b: s32 = a + 1)->s32 { return a + b }
             #main { Swag.print(d(3)) }
             """
     let expected =
@@ -6034,7 +6108,7 @@
 {
     let source =
         """
-            func d(a: s32, b = a + 1)->s32 { return a + b; }
+            func d(a: s32, b = a + 1)->s32 { return a + b }
             #main { Swag.print(d(3)) }
             """
     let expected =
@@ -6049,7 +6123,7 @@
 {
     let source =
         """
-            func d(a: s32, b = a + 1)->s32 { return a + b; }
+            func d(a: s32, b = a + 1)->s32 { return a + b }
             #main { }
             """
     let expected =
@@ -6065,7 +6139,7 @@
     let source =
         """
             var R = 2
-            func f(a: s32)->s32 { return a + R; }
+            func f(a: s32)->s32 { return a + R }
             #main { const Y = #run f(40)
              Swag.print(Y) }
             """
@@ -6078,7 +6152,7 @@
         """
             var R = 2
             #[Swag.ConstExpr]
-            func f(a: s32)->s32 { return a + R; }
+            func f(a: s32)->s32 { return a + R }
             #main { const Y = f(40)
              Swag.print(Y) }
             """
@@ -6090,7 +6164,7 @@
     let source =
         """
             var R: [3] s32
-            func f(a: s32)->s32 { return a + cast(s32, R.count); }
+            func f(a: s32)->s32 { return a + cast(s32, R.count) }
             #main { const Y = f(40)
              Swag.print(Y) }
             """
@@ -6233,13 +6307,15 @@
 {
     let source =
         """
-            struct W { c: [2] maybe *W; n: u64 }
-            #main { var a: W; var w = ref a
+            struct W { c: [2] maybe *W, n: u64 }
+            #main { var a: W
+                var w = ref a
              var v: maybe *W = w
-             if a.n == 9 { v = null; }
+             if a.n == 9 { v = null }
              if v
              {
-              for i in 2 { if v.n > 5 { v = null; break; }
+              for i in 2 { if v.n > 5 { v = null
+                  break }
                v = v!.c[i] orelse ref a }
               if v { Swag.print("yes") }
              } }
@@ -6251,10 +6327,11 @@
 {
     let source =
         """
-            struct W { c: [2] *W; n: u64 }
+            struct W { c: [2] *W, n: u64 }
             func f(a: *W, idx: [..] const u64)
             { var v: maybe *W = a
-              for i in idx { if i >= v.n { v = null; break; }
+              for i in idx { if i >= v.n { v = null
+                  break }
                v = v!.c[i] }
               if v { Swag.print("yes") }
              }
@@ -6269,10 +6346,11 @@
 {
     let source =
         """
-            struct W { c: [2] *W; n: u64 }
+            struct W { c: [2] *W, n: u64 }
             func f(a: maybe *W, idx: [..] const u64)
             { var v = a
-              for i in idx { if i >= v.n { v = null; break; }
+              for i in idx { if i >= v.n { v = null
+                  break }
                v = v!.c[i] }
               if v { Swag.print("yes") }
              }
@@ -6287,18 +6365,22 @@
 {
     let source =
         """
-            struct W { c: [2] maybe *W; n: u64 }
+            struct W { c: [2] maybe *W, n: u64 }
             func f(a: maybe *W, idx: [..] const u64)
-            { if not a { return; }
+            { if not a
+            {
+                return
+            }
               var v = a
-              for i in idx { if i >= v.n { v = null; break; }
+              for i in idx { if i >= v.n { v = null
+                  break }
                v = v!.c[i] }
               if v { Swag.print("yes") }
              }
             #main { }
             """
     let expected =
-        """5:26 sema_err_nullable_member_access: member access through 'maybe *W' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+        """8:26 sema_err_nullable_member_access: member access through 'maybe *W' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
     expectMessages(source, expected)
 }
 
@@ -6306,7 +6388,7 @@
 {
     let source =
         """
-            struct B { sig: maybe func||()->s32; n: s32 }
+            struct B { sig: maybe func||()->s32, n: s32 }
             struct E { link: maybe *B }
             func make(b: *B)->*B => b
             impl E {
@@ -6317,7 +6399,7 @@
                with .link = make(b)
                {
                  .n = 4
-                 .sig = func|editor = me|()->s32 { return editor.link!.n; }
+                 .sig = func|editor = me|()->s32 { return editor.link!.n }
                }
               }
              }
@@ -6335,10 +6417,10 @@
     let source =
         """
             struct B { n: s32 }
-            struct E { link: maybe *B; o: s32 }
+            struct E { link: maybe *B, o: s32 }
             func open(e: *E, b: *B)
             {
-              if e.link { e.link!.n = 5; }
+              if e.link { e.link!.n = 5 }
             }
             #main { }
             """
@@ -6505,8 +6587,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(s: bool, e: *Src, d: *Dev)
             {
              var r: Src
@@ -6534,8 +6616,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(s: bool, e: *Src, d: *Dev)
             {
              var r: Src
@@ -6563,8 +6645,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(s: bool, e: *Src, d: *Dev)
             {
              var r: Src
@@ -6590,8 +6672,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(e: maybe *Src, d: *Dev)
             {
              var r: Src
@@ -6616,8 +6698,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(s: bool, e: *Src, d: *Dev)
             {
              var r: Src
@@ -6645,8 +6727,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(s: bool, e: *Src, d: *Dev)
             {
              var r: Src
@@ -6676,8 +6758,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(d: *Dev)
             {
              with let r = mk(d)
@@ -6700,8 +6782,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(d: *Dev)
             {
              with let r = mk(d)
@@ -6724,8 +6806,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(d: *Dev)
             {
              let r = mk(d)
@@ -6749,8 +6831,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(d: *Dev)
             {
              let r = mk(d)
@@ -6774,8 +6856,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(d: *Dev)
             {
              let r = mk(d)
@@ -6801,8 +6883,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(d: *Dev)
             {
              let r = mk(d)
@@ -6826,8 +6908,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(d: *Dev)
             {
              with let r = mk(d)
@@ -6851,8 +6933,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(d: *Dev)
             {
              with let r = mk(d)
@@ -6876,8 +6958,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(d: *Dev)
             {
              with let r = mk(d)
@@ -6900,8 +6982,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(d: *Dev)
             {
              with let r = mk(d)
@@ -6926,8 +7008,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(d: *Dev)
             {
              with let r = mk(d)
@@ -6954,8 +7036,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(d: *Dev)
             {
              with let r = mk(d)
@@ -6978,8 +7060,8 @@
             var G: Src
             func mk(d: *Dev)->*Src { G.device = d
              return ref G }
-            func use(d: *Dev) { d.n += 1; }
-            impl Src { mtd go() { .other = null; } }
+            func use(d: *Dev) { d.n += 1 }
+            impl Src { mtd go() { .other = null } }
             func open(d: *Dev)
             {
              let r = mk(d)
@@ -7000,7 +7082,7 @@
             struct Dev { n: s32 }
             struct Src { device, other: maybe *Dev }
             func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
-            func use(d: *Dev) { d.n += 1; }
+            func use(d: *Dev) { d.n += 1 }
             func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
             {
              var r: Src
@@ -7027,7 +7109,7 @@
             struct Dev { n: s32 }
             struct Src { device, other: maybe *Dev }
             func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
-            func use(d: *Dev) { d.n += 1; }
+            func use(d: *Dev) { d.n += 1 }
             func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
             {
              var r: Src
@@ -7054,7 +7136,7 @@
             struct Dev { n: s32 }
             struct Src { device, other: maybe *Dev }
             func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
-            func use(d: *Dev) { d.n += 1; }
+            func use(d: *Dev) { d.n += 1 }
             func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
             {
              var r: Src
@@ -7080,7 +7162,7 @@
             struct Dev { n: s32 }
             struct Src { device, other: maybe *Dev }
             func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
-            func use(d: *Dev) { d.n += 1; }
+            func use(d: *Dev) { d.n += 1 }
             func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
             {
              var r: Src
@@ -7107,7 +7189,7 @@
             struct Dev { n: s32 }
             struct Src { device, other: maybe *Dev }
             func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
-            func use(d: *Dev) { d.n += 1; }
+            func use(d: *Dev) { d.n += 1 }
             func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
             {
              var r: Src
@@ -7135,7 +7217,7 @@
             struct Dev { n: s32 }
             struct Src { device, other: maybe *Dev }
             func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
-            func use(d: *Dev) { d.n += 1; }
+            func use(d: *Dev) { d.n += 1 }
             func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
             {
              var r: Src
@@ -7161,12 +7243,15 @@
             struct Dev { n: s32 }
             struct Src { device, other: maybe *Dev }
             func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
-            func use(d: *Dev) { d.n += 1; }
+            func use(d: *Dev) { d.n += 1 }
             func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
             {
              var r: Src
              if let x = e {
-              if not r.device { return; }
+              if not r.device
+              {
+                  return
+              }
               use(x.device orelse d) }
              else {
               use(unwrap r.device) }
@@ -7187,7 +7272,7 @@
             struct Dev { n: s32 }
             struct Src { device, other: maybe *Dev }
             func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
-            func use(d: *Dev) { d.n += 1; }
+            func use(d: *Dev) { d.n += 1 }
             func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
             {
              var r: Src
@@ -7215,7 +7300,7 @@
             struct Dev { n: s32 }
             struct Src { device, other: maybe *Dev }
             func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
-            func use(d: *Dev) { d.n += 1; }
+            func use(d: *Dev) { d.n += 1 }
             func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
             {
              var r: Src
@@ -7243,7 +7328,7 @@
             struct Dev { n: s32 }
             struct Src { device, other: maybe *Dev }
             func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
-            func use(d: *Dev) { d.n += 1; }
+            func use(d: *Dev) { d.n += 1 }
             func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
             {
              var r: Src
@@ -7251,7 +7336,10 @@
               r.device = d
               use(x.device orelse d)
              }
-             else { return; }
+             else
+             {
+                 return
+             }
              use(unwrap r.device)
              if e { use(d) }
              if m { use(d) }
@@ -7269,7 +7357,7 @@
             struct Dev { n: s32 }
             struct Src { device, other: maybe *Dev }
             func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
-            func use(d: *Dev) { d.n += 1; }
+            func use(d: *Dev) { d.n += 1 }
             func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
             {
              var r: Src
@@ -7278,7 +7366,8 @@
               use(x.device orelse d)
              }
              else { r.device = d
-             return; }
+             return
+             }
              use(unwrap r.device)
              if e { use(d) }
              if m { use(d) }
@@ -7296,7 +7385,7 @@
             struct Dev { n: s32 }
             struct Src { device, other: maybe *Dev }
             func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
-            func use(d: *Dev) { d.n += 1; }
+            func use(d: *Dev) { d.n += 1 }
             func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
             {
              var r: Src
@@ -7323,7 +7412,7 @@
             struct Dev { n: s32 }
             struct Src { device, other: maybe *Dev }
             func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
-            func use(d: *Dev) { d.n += 1; }
+            func use(d: *Dev) { d.n += 1 }
             func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
             {
              var r: Src
@@ -7398,7 +7487,8 @@
             #[Swag.Macro]
             func m(p: P)->s32
             {
-                let cb = func|ref p|()->s32 { p.t += 2; return p.t; }
+                let cb = func|ref p|()->s32 { p.t += 2
+                    return p.t }
                 let a = cb()
                 return a * 10 + cb()
             }
@@ -7511,7 +7601,8 @@
             #[Swag.Macro]
             func m(p: s32)->s32
             {
-                let cb = func|ref p|()->s32 { p += 2; return p; }
+                let cb = func|ref p|()->s32 { p += 2
+                    return p }
                 return cb()
             }
             #main { Swag.print(m(40))
@@ -7529,7 +7620,7 @@
             #[Swag.Macro]
             func m(p: P)->s32
             {
-                let cb = func|ref p|()->s32 { return p.t; }
+                let cb = func|ref p|()->s32 { return p.t }
                 return cb()
             }
             #main { let u = P{4}
@@ -7547,7 +7638,7 @@
             struct P { t: s32 }
             func m(p: P)->s32
             {
-                let cb = func|ref p|()->s32 { return p.t; }
+                let cb = func|ref p|()->s32 { return p.t }
                 return cb()
             }
             #main { let u = P{4}
@@ -7655,7 +7746,7 @@
     let source =
         """
             #[Swag.Macro]
-            func m(v: s32 = 10)->s32 { let f = func|ref v|()->s32 { return v; }
+            func m(v: s32 = 10)->s32 { let f = func|ref v|()->s32 { return v }
              return f() }
             #main { Swag.print(m()) }
             """
@@ -7686,7 +7777,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
              #assert(#typeof(x!.n) == s32)
@@ -7703,7 +7795,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
              #assert(#typeof(x!.n) == s32)
@@ -7712,7 +7805,7 @@
             #main { }
             """
     let expected =
-        """7:13 sema_err_nullable_member_access: member access through 'maybe *D' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+        """8:13 sema_err_nullable_member_access: member access through 'maybe *D' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
     expectMessages(source, expected)
 }
 
@@ -7722,7 +7815,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
              Swag.print(#sizeof(x!.n), x!.n)
@@ -7738,7 +7832,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
              Swag.print(#nameof(x), x!.n)
@@ -7754,7 +7849,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
              let z = [x!.n, 2]
@@ -7771,7 +7867,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
              let z = [x!.n, x.n]
@@ -7788,7 +7885,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
              let z = [x!.n, x!.n]
@@ -7797,7 +7895,7 @@
             #main { }
             """
     let expected =
-        """6:17 sema_err_notnull_already_proven: '!' asserts a value of type '*D' that cannot be null here; [help] remove '!'"""
+        """7:17 sema_err_notnull_already_proven: '!' asserts a value of type '*D' that cannot be null here; [help] remove '!'"""
     expectMessages(source, expected)
 }
 
@@ -7807,7 +7905,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
              Swag.assert(x!.n == 2)
@@ -7824,7 +7923,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
              Swag.assert(x!.n == 2)
@@ -7833,7 +7933,7 @@
             #main { }
             """
     let expected =
-        """7:13 sema_err_notnull_already_proven: '!' asserts a value of type '*D' that cannot be null here; [help] remove '!'"""
+        """8:13 sema_err_notnull_already_proven: '!' asserts a value of type '*D' that cannot be null here; [help] remove '!'"""
     expectMessages(source, expected)
 }
 
@@ -7843,7 +7943,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
              #static if #defined(x!.n) { Swag.print(x!.n) }
@@ -7859,7 +7960,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func p!{T}(a, b: T) { discard a
              discard b }
             func t(x: maybe *D)
@@ -7877,7 +7979,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func p!{T, N: u64}(a: [N] T, b: T) { discard a
              discard b }
             func t(x: maybe *D)
@@ -7895,7 +7998,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func o(a: s32) { discard a }
             func o(a: string) { discard a }
             func t(x: maybe *D)
@@ -7914,7 +8018,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func o(a, b: s32) { discard a
              discard b }
             func o(a: string, b: s32) { discard a
@@ -7934,10 +8039,14 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
-             if (unwrap x).n == 1 and x.n == 2 { return; }
+             if (unwrap x).n == 1 and x.n == 2
+             {
+                 return
+             }
              Swag.print(x.n)
             }
             #main { }
@@ -7951,7 +8060,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
              Swag.print(1 + x!.n + x.n)
@@ -7967,7 +8077,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
              let z: s32 = true ? x!.n : 3
@@ -7976,7 +8087,7 @@
             #main { }
             """
     let expected =
-        """7:16 sema_err_nullable_member_access: member access through 'maybe *D' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+        """8:16 sema_err_nullable_member_access: member access through 'maybe *D' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
     expectMessages(source, expected)
 }
 
@@ -7986,7 +8097,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
              let q: maybe *D = x orelse (unwrap g())
@@ -7995,7 +8107,7 @@
             #main { }
             """
     let expected =
-        """7:13 sema_err_nullable_member_access: member access through 'maybe *D' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+        """8:13 sema_err_nullable_member_access: member access through 'maybe *D' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
     expectMessages(source, expected)
 }
 
@@ -8005,7 +8117,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
              var a = 3
@@ -8023,7 +8136,8 @@
         """
             struct D { n: s32 }
             #[Swag.NoInline]
-            func g()->maybe *D { Swag.print("") ; return null }
+            func g()->maybe *D { Swag.print("")
+                return null }
             func t(x: maybe *D)
             {
              switch x!.n { case 1: Swag.print(x.n)
@@ -8033,7 +8147,7 @@
             #main { }
             """
     let expected =
-        """8:13 sema_err_nullable_member_access: member access through 'maybe *D' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+        """9:13 sema_err_nullable_member_access: member access through 'maybe *D' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
     expectMessages(source, expected)
 }
 
@@ -8041,7 +8155,8 @@
 {
     let source =
         """
-            func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+            func f(k: s32)->s32 { Swag.print(k, ";")
+                return k }
             func p!{T, N: u64}(a: [N] T, b: T) { Swag.print(a[0], b) }
             #main { p([f(1), 2], f(3)) }
             """
@@ -8052,7 +8167,8 @@
 {
     let source =
         """
-            func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+            func f(k: s32)->s32 { Swag.print(k, ";")
+                return k }
             struct P { a, b: s32 }
             func p!{T}(a: P, b: T) { Swag.print(a.a, b) }
             #main { p({f(1), 2}, f(3)) }
@@ -8064,7 +8180,8 @@
 {
     let source =
         """
-            func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+            func f(k: s32)->s32 { Swag.print(k, ";")
+                return k }
             struct P { a, b: s32 }
             func p(a: P, b: s32) { Swag.print(a.a, b) }
             func p(a: P, b: string) { Swag.print(a.a, b) }
@@ -8077,10 +8194,11 @@
 {
     let source =
         """
-            func f(k: *s32)->s32 { deref k = 9; return 1; }
+            func f(k: *s32)->s32 { deref k = 9
+                return 1 }
             func p!{T}(a: func||()->s32, b: T) { Swag.print(a(), b) }
             #main { var k = 4
-             p(func|k|()->s32 { return k; }, f(ref k)) }
+             p(func|k|()->s32 { return k }, f(ref k)) }
             """
     expectOutput(source, "41")
 }
@@ -8089,7 +8207,8 @@
 {
     let source =
         """
-            func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+            func f(k: s32)->s32 { Swag.print(k, ";")
+                return k }
             func p!{T, N: u64}(a: [N] T, b: [N] T, c: T) { Swag.print(a[0], b[1], c) }
             #main { p([f(1), 2], [f(2), f(3)], f(4)) }
             """
@@ -8100,7 +8219,8 @@
 {
     let source =
         """
-            func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+            func f(k: s32)->s32 { Swag.print(k, ";")
+                return k }
             struct P { a, b: s32 }
             impl P { mtd m!{T}(a: P, b: T) { Swag.print(a.a, b, .a) } }
             #main { let q = P{7, 8}
@@ -8113,7 +8233,8 @@
 {
     let source =
         """
-            func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+            func f(k: s32)->s32 { Swag.print(k, ";")
+                return k }
             #[Swag.Macro]
             func p!{T, N: u64}(a: [N] T, b: T) { Swag.print(a[0], b) }
             #main { p([f(1), 2], f(3)) }
@@ -8125,7 +8246,8 @@
 {
     let source =
         """
-            func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+            func f(k: s32)->s32 { Swag.print(k, ";")
+                return k }
             func p!{T}(a: T, b: s32) { Swag.print(a, b) }
             #main { let z = f(1) == 1
              p(z ? f(4) : 3, f(3)) }
@@ -8137,7 +8259,8 @@
 {
     let source =
         """
-            func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+            func f(k: s32)->s32 { Swag.print(k, ";")
+                return k }
             func p!{T}(a: T, b: s32) { Swag.print(a, b) }
             #main { let z = f(1) == 1
              p(z ? 4 : f(5), f(3)) }
@@ -8149,16 +8272,17 @@
 {
     let source =
         """
-            func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+            func f(k: s32)->s32 { Swag.print(k, ";")
+                return k }
             struct M { v: s32 }
-            impl M { mtd const opIndex(a: {x, y: s32}, b: s32)->s32 => a.x * 10 + b }
+            impl M { mtd const opIndex(a: struct {x, y: s32}, b: s32)->s32 => a.x * 10 + b }
             #main { let m = M{1}
              Swag.print(m[{f(1), 2}, f(3)]) }
             """
     let expected =
         """
-            3:20 sema_err_spec_op_signature: signature of operator overload 'opIndex' does not match its contract
-            3:20 sema_note_expected_signature: expected signature: 'mtd opIndex(index: <type>[, index: <same type>...]) -> <type>'
+            4:20 sema_err_spec_op_signature: signature of operator overload 'opIndex' does not match its contract
+            4:20 sema_note_expected_signature: expected signature: 'mtd opIndex(index: <type>[, index: <same type>...]) -> <type>'
             """
     expectMessages(source, expected)
 }
@@ -8167,7 +8291,8 @@
 {
     let source =
         """
-            func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+            func f(k: s32)->s32 { Swag.print(k, ";")
+                return k }
             func p!{T, N: u64}(a: [N] T, b: T...) { Swag.print(a[0], b[1]) }
             #main { p([f(1), 2], f(3), f(4)) }
             """
@@ -8178,7 +8303,8 @@
 {
     let source =
         """
-            func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+            func f(k: s32)->s32 { Swag.print(k, ";")
+                return k }
             func p!{T, N: u64}(a: [N] T, b: any...) { Swag.print(a[0], b.count) }
             #main { p([f(1), 2], f(3), "x", f(4)) }
             """
@@ -8190,9 +8316,11 @@
     let source =
         """
             struct T { x: s32 }
-            impl T { mtd opDrop() { Swag.print("d", .x, ";"); } }
-            func mk(k: s32)->T { Swag.print("m", k, ";"); return T{k}; }
-            func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+            impl T { mtd opDrop() { Swag.print("d", .x, ";") } }
+            func mk(k: s32)->T { Swag.print("m", k, ";")
+                return T{k} }
+            func f(k: s32)->s32 { Swag.print(k, ";")
+                return k }
             func p!{U, N: u64}(a: [N] U, b: #move T) { Swag.print(a[0], b.x, ";") }
             #main { p([f(1), 2], mk(3))
              var t = T{8}
@@ -8207,9 +8335,11 @@
     let source =
         """
             struct T { x: s32 }
-            impl T { mtd opDrop() { Swag.print("d", .x, ";"); } }
-            func mk(k: s32)->T { Swag.print("m", k, ";"); return T{k}; }
-            func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+            impl T { mtd opDrop() { Swag.print("d", .x, ";") } }
+            func mk(k: s32)->T { Swag.print("m", k, ";")
+                return T{k} }
+            func f(k: s32)->s32 { Swag.print(k, ";")
+                return k }
             func p!{U, N: u64}(a: [N] U, b: T) { Swag.print(a[0], b.x, ";") }
             #main { p([f(1), 2], mk(3))
              Swag.print("end;") }
@@ -8221,7 +8351,8 @@
 {
     let source =
         """
-            func f(k: s32)->s32 fail { Swag.print(k, ";"); return k; }
+            func f(k: s32)->s32 fail { Swag.print(k, ";")
+                return k }
             func p!{U, N: u64}(a: [N] U, b: s32) { Swag.print(a[0], b, ";") }
             func t() fail { try p([f(1), 2], f(3)) }
             #main { catch t()
@@ -8234,7 +8365,8 @@
 {
     let source =
         """
-            func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+            func f(k: s32)->s32 { Swag.print(k, ";")
+                return k }
             func q(a: func||(), b: s32) { a()
              Swag.print(b) }
             func q(a: func||(), b: string) { a()
@@ -8250,7 +8382,8 @@
 {
     let source =
         """
-            func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+            func f(k: s32)->s32 { Swag.print(k, ";")
+                return k }
             func p!{T, N: u64}(a: [N] T, b: T) { Swag.print(a[0], b) }
             #main { p(b: f(3), a: [f(1), 2]) }
             """
@@ -8381,8 +8514,12 @@
     let source =
         """
             struct S { x: s32 }
-            func q(z: bool, a: *S, b: S) { let m = z ? a : b; Swag.print(#typeof(m).name, " ", m.x) }
-            #main { var s = S{4}; var t = S{5}; q(true, ref t, s); q(false, ref t, s) }
+            func q(z: bool, a: *S, b: S) { let m = z ? a : b
+                Swag.print(#typeof(m).name, " ", m.x) }
+            #main { var s = S{4}
+                var t = S{5}
+                q(true, ref t, s)
+                q(false, ref t, s) }
             """
     expectOutput(source, "S 5S 4")
 }
@@ -8391,8 +8528,12 @@
 {
     let source =
         """
-            func q(z: bool, a: [2] s32, b: [..] s32) { let m = z ? a : b; Swag.print(#typeof(m).name, " ", m[1], m.count) }
-            #main { var s = [1, 2]; var t = [1, 2, 3]; q(true, s, t); q(false, s, t) }
+            func q(z: bool, a: [2] s32, b: [..] s32) { let m = z ? a : b
+                Swag.print(#typeof(m).name, " ", m[1], m.count) }
+            #main { var s = [1, 2]
+                var t = [1, 2, 3]
+                q(true, s, t)
+                q(false, s, t) }
             """
     expectOutput(source, "[..] s32 22[..] s32 23")
 }
@@ -8401,8 +8542,12 @@
 {
     let source =
         """
-            func q(z: bool, a: [2] s32, b: [..] s32) { let m = z ? b : a; Swag.print(#typeof(m).name, " ", m[1], m.count) }
-            #main { var s = [1, 2]; var t = [1, 2, 3]; q(true, s, t); q(false, s, t) }
+            func q(z: bool, a: [2] s32, b: [..] s32) { let m = z ? b : a
+                Swag.print(#typeof(m).name, " ", m[1], m.count) }
+            #main { var s = [1, 2]
+                var t = [1, 2, 3]
+                q(true, s, t)
+                q(false, s, t) }
             """
     expectOutput(source, "[..] s32 23[..] s32 22")
 }
@@ -8441,7 +8586,10 @@
         """
             struct T { a: s32 = 0, n: string = "" }
             impl T { #[Swag.Implicit] mtd const opCast()->string => .n }
-            func q(z: bool, t: T, s: string) { let c1: string = t; discard c1; let m = z ? t : s; Swag.print(#typeof(m).name); }
+            func q(z: bool, t: T, s: string) { let c1: string = t
+                discard c1
+                let m = z ? t : s
+                Swag.print(#typeof(m).name) }
             #main { q(true, T{3, "q"}, "ab") }
             """
     expectOutput(source, "string")
@@ -8453,7 +8601,10 @@
         """
             struct T { a: s32 = 0, n: string = "" }
             impl T { #[Swag.Implicit] mtd const opCast()->string => .n }
-            func q(z: bool, t: T, s: string) { let c1: string = t; discard c1; let m = z ? s : t; Swag.print(#typeof(m).name); }
+            func q(z: bool, t: T, s: string) { let c1: string = t
+                discard c1
+                let m = z ? s : t
+                Swag.print(#typeof(m).name) }
             #main { q(true, T{3, "q"}, "ab") }
             """
     expectOutput(source, "string")
@@ -8465,8 +8616,12 @@
         """
             struct T { a: s32 = 0, n: string = "" }
             impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .n = s orelse "none" } }
-            func q(z: bool, t: T, s: string) { let c2: T = s; discard c2; let m = z ? s : t; Swag.print(#typeof(m).name, m.n); }
-            #main { q(true, T{3, "q"}, "ab"); q(false, T{3, "q"}, "ab") }
+            func q(z: bool, t: T, s: string) { let c2: T = s
+                discard c2
+                let m = z ? s : t
+                Swag.print(#typeof(m).name, m.n) }
+            #main { q(true, T{3, "q"}, "ab")
+                q(false, T{3, "q"}, "ab") }
             """
     expectOutput(source, "TabTq")
 }
@@ -8477,8 +8632,12 @@
         """
             struct T { a: s32 = 0, n: string = "" }
             impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .n = s orelse "none" } }
-            func q(z: bool, t: T, s: string) { let c2: T = s; discard c2; let m = z ? t : s; Swag.print(#typeof(m).name, m.n); }
-            #main { q(true, T{3, "q"}, "ab"); q(false, T{3, "q"}, "ab") }
+            func q(z: bool, t: T, s: string) { let c2: T = s
+                discard c2
+                let m = z ? t : s
+                Swag.print(#typeof(m).name, m.n) }
+            #main { q(true, T{3, "q"}, "ab")
+                q(false, T{3, "q"}, "ab") }
             """
     expectOutput(source, "TqTab")
 }
@@ -8490,8 +8649,14 @@
             struct T { a: s32 = 0, n: string = "" }
             impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .n = s orelse "none" }
              #[Swag.Implicit] mtd const opCast()->string => .n }
-            func q(z: bool, t: T, s: string) { let c1: string = t; discard c1; let c2: T = s; discard c2; let m = z ? s : t; Swag.print(#typeof(m).name, cast(string, m)); }
-            #main { q(true, T{3, "q"}, "ab"); q(false, T{3, "q"}, "ab") }
+            func q(z: bool, t: T, s: string) { let c1: string = t
+                discard c1
+                let c2: T = s
+                discard c2
+                let m = z ? s : t
+                Swag.print(#typeof(m).name, cast(string, m)) }
+            #main { q(true, T{3, "q"}, "ab")
+                q(false, T{3, "q"}, "ab") }
             """
     expectOutput(source, "TabTq")
 }
@@ -8503,8 +8668,14 @@
             struct T { a: s32 = 0, n: string = "" }
             impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .n = s orelse "none" }
              #[Swag.Implicit] mtd const opCast()->string => .n }
-            func q(z: bool, t: T, s: string) { let c1: string = t; discard c1; let c2: T = s; discard c2; let m = z ? t : s; Swag.print(#typeof(m).name, cast(string, m)); }
-            #main { q(true, T{3, "q"}, "ab"); q(false, T{3, "q"}, "ab") }
+            func q(z: bool, t: T, s: string) { let c1: string = t
+                discard c1
+                let c2: T = s
+                discard c2
+                let m = z ? t : s
+                Swag.print(#typeof(m).name, cast(string, m)) }
+            #main { q(true, T{3, "q"}, "ab")
+                q(false, T{3, "q"}, "ab") }
             """
     expectOutput(source, "stringqstringab")
 }
@@ -8515,8 +8686,12 @@
         """
             struct T { a: s32 = 0, n: string = "" }
             impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .n = s orelse "none" } }
-            func q(z: bool, t: T, s: string) { let c2: T = s; discard c2; let m = z ? s : t; Swag.print(#typeof(m).name, m.n); }
-            #main { q(true, T{3, "q"}, "ab"); q(false, T{3, "q"}, "ab") }
+            func q(z: bool, t: T, s: string) { let c2: T = s
+                discard c2
+                let m = z ? s : t
+                Swag.print(#typeof(m).name, m.n) }
+            #main { q(true, T{3, "q"}, "ab")
+                q(false, T{3, "q"}, "ab") }
             """
     expectOutput(source, "TabTq")
 }
@@ -8526,7 +8701,8 @@
     let source =
         """
             struct S { x: s32 }
-            func q(s: S) { let p: *const S = s; Swag.print(p.x) }
+            func q(s: S) { let p: *const S = s
+                Swag.print(p.x) }
             #main { q(S{4}) }
             """
     expectOutput(source, "4")
@@ -8552,8 +8728,12 @@
             struct T { a: s32 = 0, n: string = "" }
             impl T { #[Swag.Implicit] mtd opSet(s: string) { .n = s }
              #[Swag.Implicit] mtd const opCast()->string => .n }
-            func q(t: T, s: maybe string) { let c: T = "z"; discard c; let m = s orelse t; Swag.print(#typeof(m).name, m) }
-            #main { q(T{3, "q"}, "ab"); q(T{3, "q"}, null) }
+            func q(t: T, s: maybe string) { let c: T = "z"
+                discard c
+                let m = s orelse t
+                Swag.print(#typeof(m).name, m) }
+            #main { q(T{3, "q"}, "ab")
+                q(T{3, "q"}, null) }
             """
     expectOutput(source, "stringabstringq")
 }
@@ -8562,7 +8742,8 @@
 {
     let source =
         """
-            func q(t: any, s: maybe string) { let m = s orelse t; discard m }
+            func q(t: any, s: maybe string) { let m = s orelse t
+                discard m }
             #main { q(1, "a") }
             """
     let expected =
@@ -8574,7 +8755,8 @@
 {
     let source =
         """
-            func q(t: maybe string, s: maybe string) { let m = s orelse t; Swag.print(#typeof(m).name) }
+            func q(t: maybe string, s: maybe string) { let m = s orelse t
+                Swag.print(#typeof(m).name) }
             #main { q("a", "b") }
             """
     expectOutput(source, "maybe string")
@@ -8584,7 +8766,8 @@
 {
     let source =
         """
-            func q(t: [2] s32, s: maybe [..] s32) { let m = s orelse t; Swag.print(#typeof(m).name, m.count) }
+            func q(t: [2] s32, s: maybe [..] s32) { let m = s orelse t
+                Swag.print(#typeof(m).name, m.count) }
             #main { q([1, 2], null) }
             """
     expectOutput(source, "[..] s322")
@@ -8598,13 +8781,16 @@
             impl I { #[Swag.Macro] mtd visit(userPtr: maybe *void = null, stmt: #code(var pix, userData)) { let p = .w
              let opaque = userPtr
              #inject(stmt, pix = p, userData = opaque) } }
-            #main { var i = I{3}; var m = I{4}; let mm = ref m
+            #main { var i = I{3}
+                var m = I{4}
+                let mm = ref m
              i.visit(mm)
-             { let k = cast(*I, unwrap userData); Swag.print(pix, k.w) }
+             { let k = cast(*I, unwrap userData)
+                 Swag.print(pix, k.w) }
              }
             """
     let expected =
-        """7:28 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*I' that cannot be null here; [help] remove 'unwrap'"""
+        """9:28 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*I' that cannot be null here; [help] remove 'unwrap'"""
     expectMessages(source, expected)
 }
 
@@ -8617,15 +8803,18 @@
              let opaque = userPtr
              parallel for |opaque| i in 1 { discard i
              #inject(stmt, pix = p, userData = opaque) } } }
-            #main { var i = I{3}; var m = I{4}; let mm = ref m
+            #main { var i = I{3}
+                var m = I{4}
+                let mm = ref m
              i.visit(mm)
-             { let k = cast(*I, userData); Swag.print(pix, k.w) }
+             { let k = cast(*I, userData)
+                 Swag.print(pix, k.w) }
              }
             """
     let expected =
         """
             5:22 sema_err_closure_capture_missing: closure does not capture outer variable 'p'; [help] capture it by value with 'func|p| ...', or use 'ref p' when the closure needs to modify the outer variable
-            7:2 sema_note_expansion_invoked_here: macro 'visit' was expanded from this call
+            9:2 sema_note_expansion_invoked_here: macro 'visit' was expanded from this call
             2:101 sema_note_capture_source_declared_here: outer-scope variable 'p' is declared here
             """
     expectMessages(source, expected)
@@ -8636,7 +8825,9 @@
     let source =
         """
             struct S { x: s32 }
-            #main { var s = S{4}; var o = S{6}; let p = ref o
+            #main { var s = S{4}
+                var o = S{6}
+                let p = ref o
              for k in 2 { let z = k == 0
              let m = z ? s : p
              m.x += 10 }
@@ -8702,7 +8893,8 @@
             func m(a: maybe string) { if a { Swag.print(a) } else { Swag.print("n") } }
             #main { var t = "z"
              t = "b"
-             m(t); m(null) }
+             m(t)
+             m(null) }
             """
     expectOutput(source, "bn")
 }
@@ -8715,7 +8907,8 @@
             func m(a: *const void) { Swag.print(#typeof(a).fullname) }
             #main { var t = 5
              let p = ref t
-             m(ref t); m(p) }
+             m(ref t)
+             m(p) }
             """
     expectOutput(source, "*const void*const void")
 }
@@ -8752,7 +8945,8 @@
             func m(a: maybe *void) { if a == null { Swag.print("null") } else { Swag.print("some") } }
             #main { var t = 5
              let p = ref t
-             m(p); m(null) }
+             m(p)
+             m(null) }
             """
     expectOutput(source, "somenull")
 }
@@ -8790,15 +8984,16 @@
     let source =
         """
             struct B { x: s32 }
-            struct D { using b: B, y: s32 }
+            struct D { using b: B, using y: s32 }
             #[Swag.Macro]
             func m(a: *B) { Swag.print(#typeof(a).name, a.x) }
             #main { var d = D{{1}, 2}
              let p = ref d
-             m(p); m(ref d) }
+             m(p)
+             m(ref d) }
             """
     let expected =
-        """2:24 sema_err_using_member_type: 'using' needs a struct value or pointer-to-struct, found 's32'; [help] use a struct member, or a pointer to a struct"""
+        """2:30 sema_err_using_member_type: 'using' needs a struct value or pointer-to-struct, found 's32'; [help] use a struct member, or a pointer to a struct"""
     expectMessages(source, expected)
 }
 
@@ -8809,8 +9004,11 @@
             struct I { w: s32 }
             #[Swag.Macro]
             func m(a: maybe *void) { Swag.print(#typeof(a).name) }
-            #main { var i = I{3}; let p = ref i
-             m(p); m(ref i); m(a: p) }
+            #main { var i = I{3}
+                let p = ref i
+             m(p)
+             m(ref i)
+             m(a: p) }
             """
     expectOutput(source, "maybe *voidmaybe *voidmaybe *void")
 }
@@ -8822,8 +9020,12 @@
             struct I { w: s32 }
             #[Swag.Macro]
             func m(a: maybe *void = null) { Swag.print(#typeof(a).name) }
-            #main { var i = I{3}; let p = ref i
-             m(p); m(ref i); m(a: p); m() }
+            #main { var i = I{3}
+                let p = ref i
+             m(p)
+             m(ref i)
+             m(a: p)
+             m() }
             """
     expectOutput(source, "maybe *voidmaybe *voidmaybe *voidmaybe *void")
 }
@@ -8835,8 +9037,10 @@
             struct I { w: s32 }
             impl I { #[Swag.Macro] mtd m(a: maybe *void) { discard me
              Swag.print(#typeof(a).name) } }
-            #main { var i = I{3}; let p = ref i
-             i.m(p); i.m(ref i) }
+            #main { var i = I{3}
+                let p = ref i
+             i.m(p)
+             i.m(ref i) }
             """
     expectOutput(source, "maybe *voidmaybe *void")
 }
@@ -8849,8 +9053,13 @@
             struct J { w: s32 }
             impl J { #[Swag.Macro] mtd m(a: maybe *void) { discard me
              Swag.print(#typeof(a).name) } }
-            #main { var i = I{3}; let p = ref i; var j = J{3}; var k = 5
-             j.m(p); j.m(ref i); j.m(ref k) }
+            #main { var i = I{3}
+                let p = ref i
+                var j = J{3}
+                var k = 5
+             j.m(p)
+             j.m(ref i)
+             j.m(ref k) }
             """
     expectOutput(source, "maybe *voidmaybe *voidmaybe *void")
 }
@@ -8863,8 +9072,11 @@
             #[Swag.Macro]
             func m(a: maybe *void, b: s64) { discard b
              Swag.print(#typeof(a).name) }
-            #main { var i = I{3}; let p = ref i; let q = 4_s32
-             m(p, 5); m(p, q) }
+            #main { var i = I{3}
+                let p = ref i
+                let q = 4_s32
+             m(p, 5)
+             m(p, q) }
             """
     expectOutput(source, "maybe *voidmaybe *void")
 }
@@ -8877,8 +9089,12 @@
             #[Swag.Macro]
             func m(b: *I, a: *void) { discard b
              Swag.print(#typeof(a).name) }
-            #main { var i = I{3}; let p = ref i
-             m(p, p); m(ref i, ref i); i.m(p); i.m(ref i) }
+            #main { var i = I{3}
+                let p = ref i
+             m(p, p)
+             m(ref i, ref i)
+             i.m(p)
+             i.m(ref i) }
             """
     expectOutput(source, "*void*void*void*void")
 }
@@ -8890,7 +9106,10 @@
             struct I { w: s32 }
             impl I { #[Swag.Macro] mtd m(a: s64, b: *void, c: [..] const s32, d: any, e: maybe *I) { discard me
              Swag.print(#typeof(a).name, "|", #typeof(b).name, "|", #typeof(c).name, "|", #typeof(d).name, "|", #typeof(e).name) } }
-            #main { var i = I{3}; let p = ref i; let q = 4_s32; let r = [1, 2]
+            #main { var i = I{3}
+                let p = ref i
+                let q = 4_s32
+                let r = [1, 2]
              i.m(q, p, r, q, p) }
             """
     expectOutput(source, "s64|*void|[..] const s32|any|*I")
@@ -8903,7 +9122,8 @@
             struct I { w: s32 }
             impl I { #[Swag.Mixin] mtd m(a: maybe *void) { discard me
              Swag.print(#typeof(a).name) } }
-            #main { var i = I{3}; let p = ref i
+            #main { var i = I{3}
+                let p = ref i
              i.m(p) }
             """
     expectOutput(source, "maybe *void")
@@ -8916,8 +9136,11 @@
             struct I { w: s32 }
             impl I { #[Swag.Macro] mtd m(a: maybe *void = null) { discard me
              Swag.print(#typeof(a).name) } }
-            #main { var i = I{3}; let p = ref i
-             i.m(p); i.m(ref i); i.m() }
+            #main { var i = I{3}
+                let p = ref i
+             i.m(p)
+             i.m(ref i)
+             i.m() }
             """
     expectOutput(source, "*I*Imaybe *void")
 }
@@ -8930,8 +9153,10 @@
             impl I { #[Swag.Macro] mtd m(a: maybe *void) { discard me
              let o = a
              Swag.print(#typeof(a).name, #typeof(o).name) } }
-            #main { var i = I{3}; let p = ref i
-             i.m(p); i.m(ref i) }
+            #main { var i = I{3}
+                let p = ref i
+             i.m(p)
+             i.m(ref i) }
             """
     expectOutput(source, "maybe *voidmaybe *voidmaybe *voidmaybe *void")
 }
@@ -8944,8 +9169,11 @@
             #[Swag.Macro]
             func m(a: maybe *void = null) { let o = a
              Swag.print(#typeof(a).name, #typeof(o).name) }
-            #main { var i = I{3}; let p = ref i
-             m(p); m(ref i); m() }
+            #main { var i = I{3}
+                let p = ref i
+             m(p)
+             m(ref i)
+             m() }
             """
     expectOutput(source, "maybe *voidmaybe *voidmaybe *voidmaybe *voidmaybe *voidmaybe *void")
 }
@@ -8958,8 +9186,10 @@
             #[Swag.Macro]
             func m(a: maybe *void) { let o = a
              Swag.print(#typeof(o).name) }
-            #main { var i = I{3}; let p = ref i
-             m(p); m(ref i) }
+            #main { var i = I{3}
+                let p = ref i
+             m(p)
+             m(ref i) }
             """
     expectOutput(source, "maybe *voidmaybe *void")
 }
@@ -8970,9 +9200,15 @@
         """
             struct I { w: s32 }
             #[Swag.Macro]
-            func m(a: any, b: s64, c: *void, d: [..] const s32) { let o = a; let p = b; let q = c; let r = d
+            func m(a: any, b: s64, c: *void, d: [..] const s32) { let o = a
+                let p = b
+                let q = c
+                let r = d
              Swag.print(#typeof(o).name, "|", #typeof(p).name, "|", #typeof(q).name, "|", #typeof(r).name) }
-            #main { var i = I{3}; let p = ref i; let k = 5_s32; let ar = [1, 2]
+            #main { var i = I{3}
+                let p = ref i
+                let k = 5_s32
+                let ar = [1, 2]
              m(k, k, p, ar) }
             """
     expectOutput(source, "any|s64|*void|[..] const s32")
@@ -8985,8 +9221,10 @@
             struct I { w: s32 }
             #[Swag.Macro]
             func m(a: maybe *void) { let o = a
-             if o { let k = cast(*I, o); Swag.print(k.w) } }
-            #main { var i = I{3}; let p = ref i
+             if o { let k = cast(*I, o)
+                 Swag.print(k.w) } }
+            #main { var i = I{3}
+                let p = ref i
              m(p) }
             """
     expectOutput(source, "3")
@@ -8999,7 +9237,8 @@
             struct I { w: s32 }
             impl I { #[Swag.Macro] mtd m(a: s64 = 0) { discard me
              Swag.print(#typeof(a).name, a + 0x7FFFFFFF) } }
-            #main { var i = I{3}; let k = 5_s32
+            #main { var i = I{3}
+                let k = 5_s32
              i.m(k) }
             """
     expectOutput(source, "s642147483652")
@@ -9012,7 +9251,8 @@
             struct I { w: s32 }
             impl I { #[Swag.Macro] mtd m(a: any = null) { discard me
              Swag.print(#typeof(a).name) } }
-            #main { var i = I{3}; let k = 5_s32
+            #main { var i = I{3}
+                let k = 5_s32
              i.m(k) }
             """
     let expected =
@@ -9027,7 +9267,8 @@
             struct I { w: s32 }
             impl I { #[Swag.Macro] mtd m(a: [..] const s32 = null) { discard me
              Swag.print(#typeof(a).name, a.count) } }
-            #main { var i = I{3}; let k = [1, 2]
+            #main { var i = I{3}
+                let k = [1, 2]
              i.m(k) }
             """
     let expected =
@@ -9040,9 +9281,11 @@
     let source =
         """
             struct I { w: s32 }
-            impl I { #[Swag.Macro] mtd m(a: *const I, b: s32 = 1) { discard me; discard b
+            impl I { #[Swag.Macro] mtd m(a: *const I, b: s32 = 1) { discard me
+                discard b
              Swag.print(#typeof(a).name) } }
-            #main { var i = I{3}; let p = ref i
+            #main { var i = I{3}
+                let p = ref i
              i.m(p) }
             """
     expectOutput(source, "*const I")
@@ -9053,10 +9296,13 @@
     let source =
         """
             struct I { w: s32 }
-            impl I { #[Swag.Macro] mtd m(a: maybe *void, b: s32 = 1) { discard me; discard b
+            impl I { #[Swag.Macro] mtd m(a: maybe *void, b: s32 = 1) { discard me
+                discard b
              Swag.print(#typeof(a).name) } }
-            #main { var i = I{3}; let p = ref i
-             i.m(p); i.m(p, 2) }
+            #main { var i = I{3}
+                let p = ref i
+             i.m(p)
+             i.m(p, 2) }
             """
     expectOutput(source, "maybe *voidmaybe *void")
 }
@@ -9068,7 +9314,8 @@
             struct I { w: s32 }
             impl I { #[Swag.Macro] mtd m(a: maybe string = null) { discard me
              Swag.print(#typeof(a).name) } }
-            #main { var i = I{3}; var s = "a"
+            #main { var i = I{3}
+                var s = "a"
              s = "b"
              i.m(s) }
             """
@@ -9082,7 +9329,8 @@
             struct I { w: s32 }
             impl I { #[Swag.Macro] mtd m(a: f64 = 0) { discard me
              Swag.print(#typeof(a).name, a / 2) } }
-            #main { var i = I{3}; let k = 5_f32
+            #main { var i = I{3}
+                let k = 5_f32
              i.m(k) }
             """
     expectOutput(source, "f642.50000000")
@@ -9095,7 +9343,8 @@
             struct I { w: s32 }
             impl I { #[Swag.Mixin] mtd m(a: maybe *void = null) { discard me
              Swag.print(#typeof(a).name) } }
-            #main { var i = I{3}; let p = ref i
+            #main { var i = I{3}
+                let p = ref i
              i.m(p) }
             """
     expectOutput(source, "*I")
@@ -9106,9 +9355,11 @@
     let source =
         """
             struct I { w: s32 }
-            impl I { #[Swag.Macro] mtd m(a: *void, b: s32 = 1) { discard me; discard b
+            impl I { #[Swag.Macro] mtd m(a: *void, b: s32 = 1) { discard me
+                discard b
              Swag.print(#typeof(a).name) } }
-            #main { var i = I{3}; let p = ref i
+            #main { var i = I{3}
+                let p = ref i
              i.m(p) }
             """
     expectOutput(source, "*void")
@@ -9170,7 +9421,8 @@
             struct S { x: s32 }
             impl S { mtd m(a: any = null) { discard a
              discard me } }
-            #main { var s = S{1}; s.m(5) }
+            #main { var s = S{1}
+                s.m(5) }
             """
     let expected =
         """2:25 sema_err_cannot_cast: cannot cast from 'null' to 'any'"""
@@ -9212,7 +9464,8 @@
             func m(a: maybe *s32) { if a { Swag.print(deref a) } }
             #main { var t = 5
              let p = ref t
-             m(p); m(ref t) }
+             m(p)
+             m(ref t) }
             """
     expectOutput(source, "55")
 }
@@ -9222,11 +9475,15 @@
     let source =
         """
             #[Swag.Macro]
-            func m(a: maybe *s32) { if not a { return; }
+            func m(a: maybe *s32) { if not a
+            {
+                return
+            }
              Swag.print(deref a) }
             #main { var t = 5
              let p = ref t
-             m(p); m(ref t) }
+             m(p)
+             m(ref t) }
             """
     expectOutput(source, "55")
 }
@@ -9345,7 +9602,8 @@
         """
             #[Swag.Macro]
             func m(a: string = null) { discard a }
-            #main { m("a"); m("b") }
+            #main { m("a")
+                m("b") }
             """
     let expected =
         """2:20 sema_err_cannot_cast: cannot cast from 'null' to 'string'"""
@@ -9388,11 +9646,14 @@
             impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .v = cast(s32, (s orelse "none").count) + 7 }
              mtd opDrop() { Swag.print("d", .v, ";") }
              #[Swag.Implicit] mtd const opCast()->string => .n }
-            func mk(k: s32)->T { return T{k, "m"}; }
-            func q(z: bool, s: string) { let c: T = s; discard c
+            func mk(k: s32)->T { return T{k, "m"} }
+            func q(z: bool, s: string) { let c: T = s
+                discard c
              let m = z ? s : mk(3)
              Swag.print(#typeof(m).name, m.v, m.n, ";") }
-            #main { q(true, "ab"); Swag.print("|"); q(false, "ab") }
+            #main { q(true, "ab")
+                Swag.print("|")
+                q(false, "ab") }
             """
     expectOutput(source, "T9;d9;d9;|T3m;d3;d9;")
 }
@@ -9404,14 +9665,17 @@
             struct T { v: s32 = 0, n: string = "" }
             impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .v = cast(s32, (s orelse "none").count) + 7 }
              mtd opDrop() { Swag.print("d", .v, ";") } }
-            func mk(k: s32)->T { return T{k, "m"}; }
-            func q(z: bool, s: string) { let c: T = s; discard c
+            func mk(k: s32)->T { return T{k, "m"} }
+            func q(z: bool, s: string) { let c: T = s
+                discard c
              let m = z ? s : mk(3)
              let n = z ? mk(4) : s
              Swag.print(m.v, n.v, ";")
              z ? s : mk(5)
              }
-            #main { q(true, "ab"); Swag.print("|"); q(false, "ab") }
+            #main { q(true, "ab")
+                Swag.print("|")
+                q(false, "ab") }
             """
     expectOutput(source, "94;d9;d4;d9;d9;|39;d5;d9;d3;d9;")
 }
@@ -9423,11 +9687,14 @@
             struct T { v: s32 = 0, n: string = "" }
             impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .v = cast(s32, (s orelse "none").count) + 7 }
              mtd opDrop() { Swag.print("d", .v, ";") } }
-            func mk(k: s32)->T { return T{k, "m"}; }
-            func q(z: bool, s: string)->T { let c: T = s; discard c
+            func mk(k: s32)->T { return T{k, "m"} }
+            func q(z: bool, s: string)->T { let c: T = s
+                discard c
              return z ? s : mk(3) }
-            #main { scope { let a = q(true, "ab"); Swag.print(a.v) }
-             scope { let a = q(false, "ab"); Swag.print(a.v) } }
+            #main { scope { let a = q(true, "ab")
+                Swag.print(a.v) }
+             scope { let a = q(false, "ab")
+                 Swag.print(a.v) } }
             """
     expectOutput(source, "d9;9d9;d9;3d3;")
 }

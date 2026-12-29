@@ -7,20 +7,20 @@ const LinuxSystemText = #raw """
 
     namespace System
     {
-    func write(descriptor: s32, text: [*] const u8, count: u64)->s64;
-    func exit(code: s32);
-    func open(path: [*] const u8, flags, mode: s32)->s64;
-    func read(descriptor: s32, buffer: u64, count: u64)->s64;
-    func close(descriptor: s32)->s64;
-    func map(address, size: u64, protection, flags, descriptor: s32, offset: u64)->s64;
-    func unmap(address, size: u64)->s64;
-    func action(signal: s32, new, old, size: u64)->s64;
-    func protect(address, size: u64, protection: s32)->s64;
-    func alternate(new, old: u64)->s64;
-    func leave();
-    func identity()->s32;
-    func send(process, signal: s32)->s64;
-    func pause()->s64;
+    func write(descriptor: s32, text: [*] const u8, count: u64)->s64
+    func exit(code: s32)
+    func open(path: [*] const u8, flags, mode: s32)->s64
+    func read(descriptor: s32, buffer: u64, count: u64)->s64
+    func close(descriptor: s32)->s64
+    func map(address, size: u64, protection, flags, descriptor: s32, offset: u64)->s64
+    func unmap(address, size: u64)->s64
+    func action(signal: s32, new, old, size: u64)->s64
+    func protect(address, size: u64, protection: s32)->s64
+    func alternate(new, old: u64)->s64
+    func leave()
+    func identity()->s32
+    func send(process, signal: s32)->s64
+    func pause()->s64
     }
 
     """
@@ -48,7 +48,7 @@ const LinuxText = #raw """
     if file < 0 { return 0 }
     var rest:  [512] u8
     var total: u64
-    while true
+    for
     {
     let isKept = total < capacity
     let count  = System.read(cast(s32, file), isKept ? buffer + total : cast(u64, ref rest[0]), isKept ? capacity - total : 512)
@@ -79,9 +79,15 @@ const LinuxText = #raw """
     const Page = 4096_u64
 
     let memory = System.map(0, StackSize + Page, 0, 0x22, -1, 0)
-    if memory <= 0 { return; }
+    if memory <= 0
+    {
+        return
+    }
     let stack = cast(u64, memory) + Page
-    if System.protect(stack, StackSize, 3) != 0 { return; }
+    if System.protect(stack, StackSize, 3) != 0
+    {
+        return
+    }
     deref cast(*u64, stack) = StackMark
     var given: [3] u64 = [stack, 0, StackSize]
     var known: [3] u64
@@ -116,7 +122,7 @@ const LinuxText = #raw """
     for signal in [11, 7, 8]
     {
     var known: [4] u64
-    if System.action(signal, 0, cast(u64, ref known[0]), 8) != 0 { continue; }
+    if System.action(signal, 0, cast(u64, ref known[0]), 8) != 0 { continue }
     known[1] |= OnStack
     discard System.action(signal, cast(u64, ref known[0]), 0, 8)
     }
@@ -220,14 +226,14 @@ const WindowsSystemText = #raw """
 
     namespace Kernel
     {
-    func GetStdHandle(which: u32)->u64;
-    func WriteFile(file: u64, text: [*] const u8, count: u32, written: *u32, overlapped: u64)->s32;
-    func ExitProcess(code: u32);
-    func GetCommandLineW()->[*] const u16;
-    func VirtualAlloc(address, size: u64, kind, protection: u32)->u64;
-    func VirtualFree(address, size: u64, kind: u32)->s32;
-    func SetThreadStackGuarantee(size: *u32)->s32;
-    func SetUnhandledExceptionFilter(filter: u64)->u64;
+    func GetStdHandle(which: u32)->u64
+    func WriteFile(file: u64, text: [*] const u8, count: u32, written: *u32, overlapped: u64)->s32
+    func ExitProcess(code: u32)
+    func GetCommandLineW()->[*] const u16
+    func VirtualAlloc(address, size: u64, kind, protection: u32)->u64
+    func VirtualFree(address, size: u64, kind: u32)->s32
+    func SetThreadStackGuarantee(size: *u32)->s32
+    func SetUnhandledExceptionFilter(filter: u64)->u64
     }
 
     """
@@ -373,7 +379,7 @@ const WindowsText = #raw """
 
     if isQuoted and line[at] != 0 { at += 1 }
     addByte(ref text, 0)
-    while true
+    for
     {
     while line[at] == Space or line[at] == Tab { at += 1 }
     if line[at] == 0 { break }
@@ -389,7 +395,7 @@ const WindowsText = #raw """
     }
 
     let isEscape = line[at] == Quote
-    for isEscape ? slashes / 2 : slashes { addByte(ref text, Backslash) }
+    for _ in isEscape ? slashes / 2 : slashes { addByte(ref text, Backslash) }
     if isEscape
     {
     at += 1
@@ -592,7 +598,7 @@ const NativeText = #raw """
     var whole    = cast(s64, value)
     var fraction = value - cast(f64, whole)
     if fraction < 0 { fraction = -fraction }
-    for 8 { fraction *= 10 }
+    for _ in 8 { fraction *= 10 }
 
     var decimals = cast(s64, fraction)
     if fraction - cast(f64, decimals) > 0.5 { decimals += 1 }
@@ -673,7 +679,7 @@ const NativeText = #raw """
     {
     var at    = from
     var shift = 0_u32
-    while true
+    for
     {
     let byte = at[0]
     deref number |= (cast(u32, byte) & 127) << shift
@@ -699,7 +705,7 @@ const NativeText = #raw """
     var from   = bytes + source.lines
     var line   = 0_u32
     var start  = 0_u32
-    for source.lineCount
+    for _ in source.lineCount
     {
     var number   = 0_u32
     var distance = 0_u32
@@ -746,9 +752,15 @@ const NativeText = #raw """
     func choose(list: [*] const u8, size: u64)
     {
     let count = Host.__ReadArguments(0, 0, 0)
-    if count == 0 { return; }
+    if count == 0
+    {
+        return
+    }
     let memory = Host.__ReserveMemory(0, count)
-    if memory == 0 { return; }
+    if memory == 0
+    {
+        return
+    }
     discard Host.__ReadArguments(0, memory, count)
     var at = memory
     while at < memory + count
@@ -846,7 +858,7 @@ const NativeText = #raw """
     func afterTest(list: [*] const u8, place: u64)->u64
     {
     var next = place
-    for 3 { next += textAt(cast(u64, list + next)).count + 1 }
+    for _ in 3 { next += textAt(cast(u64, list + next)).count + 1 }
     return next
     }
 
@@ -911,7 +923,10 @@ const NativeText = #raw """
     // Ends the test that runs, which stops the process: the next ones could wait for what it holds.
     func abandon()
     {
-    if not isRunning { return; }
+    if not isRunning
+    {
+        return
+    }
     hasFailed = 1
     end()
     writeTally()

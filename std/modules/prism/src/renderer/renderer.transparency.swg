@@ -5,34 +5,37 @@ using Core, Core.Math
 internal impl Renderer
 {
     // Keep sorted draws until every capture pipeline is ready for this view.
-    mtd prepareAlphaCapture(keys: [..] const u64)->bool fail
+    mtd prepareAlphaCapture(keys: [..] const u64, required = false)->bool fail
         where ends .alphaCaptures
     {
         .alphaCaptures.clear()
+        defer .alphaCaptures.clear()
         if not keys.count
         {
             return false
         }
 
         .alphaCaptures.reserve(keys.count)
-        var ready = true
         for key in keys
         {
             let index   = key & DrawIndexMask
             let shader  = .pipelines.key(.drawPipelines[index].shading)
             let gpu     = ref .primitives[.drawItems[index].primitive]
             let capture = try .pipelineFor(gpu, .AlphaCapture, shader.has(ShaderKey.MirroredBit), shader.has(ShaderKey.DeformedBit), shader.has(ShaderKey.LevelFadeBit))
-            if not try .materialPipelineReady(capture, ref .pipelines)
+            .alphaCaptures.add(capture)
+        }
+
+        var ready = true
+        for capture in .alphaCaptures
+        {
+            if not try .compositionPipelineReady(capture, required)
             {
                 ready = false
             }
-
-            .alphaCaptures.add(capture)
         }
 
         if not ready
         {
-            .alphaCaptures.clear()
             return false
         }
 
@@ -41,9 +44,24 @@ internal impl Renderer
             .drawPipelines[key & DrawIndexMask].shading = .alphaCaptures[index]
         }
 
-        .alphaCaptures.clear()
         return true
     }
+
+    // Checks the glass that the view can draw before any view in its batch submits.
+    mtd const validateGpuParticlePanes(items: [..] const DrawItem, sampledDepth: bool) fail
+    {
+        for item in items where item.primitive < .primitives.count
+        {
+            let primitive = ref .primitives[item.primitive]
+            let shader    = ShaderKey{primitive.key}
+            if primitive.indexCount and (shader.features() & .Transmission) and (not sampledDepth or not canWritePaneDepth(shader))
+            {
+                fail Errors.BadParameterError{"the view cannot compose GPU particles with its transparent surfaces"}
+            }
+        }
+    }
+
+    private func canWritePaneDepth(shader: ShaderKey)->bool => shader.alphaMode() != .Blend
 
     // Keep each group's existing order. A blended transmissive surface cannot define the
     // depth of a pane because it leaves a share of the layers behind it visible.
@@ -61,7 +79,7 @@ internal impl Renderer
                 continue
             }
 
-            if shader.alphaMode() == .Blend
+            if not canWritePaneDepth(shader)
             {
                 return false
             }
@@ -73,9 +91,8 @@ internal impl Renderer
     }
 
     // A pending depth variant must never hide the pane's lit draw.
-    mtd preparePaneDepth(panes: [..] const u64)->bool fail
+    mtd preparePaneDepth(panes: [..] const u64, required = false)->bool fail
     {
-        var ready = true
         for key in panes
         {
             let index  = key & DrawIndexMask
@@ -83,13 +100,30 @@ internal impl Renderer
             let shader = .pipelines.key(state.shading)
             let gpu    = ref .primitives[.drawItems[index].primitive]
             state.depth = try .pipelineFor(gpu, .TransmissionDepth, shader.has(ShaderKey.MirroredBit), shader.has(ShaderKey.DeformedBit), shader.has(ShaderKey.LevelFadeBit))
-            if not try .materialPipelineReady(state.depth, ref .pipelines)
+        }
+
+        var ready = true
+        for key in panes
+        {
+            if not try .compositionPipelineReady(.drawPipelines[key & DrawIndexMask].depth, required)
             {
                 ready = false
             }
         }
 
         return ready
+    }
+
+    // GPU particles require their pane depth and alpha capture variants in this frame.
+    private mtd compositionPipelineReady(index: u32, required: bool)->bool fail
+    {
+        if let device = .deferredPipelines where required and index != PipelineCache.Missing
+        {
+            try device.waitForMaterialPipeline(.pipelines.handle(index))
+            return true
+        }
+
+        return try .materialPipelineReady(index, ref .pipelines)
     }
 
     // The visibility grid is read only by lit alpha-blended draws. Bound their footprint so
@@ -242,7 +276,7 @@ internal impl Renderer
     // Bounds the full-resolution ray work before dispatch. Large or near-plane-crossing volumes
     // keep the layered screen result.
     mtd const glassRefractionRegion(world: *const RenderWorld, viewProjection: Matrix4x4, width, height: u32)
-        ->{region: TransmissionRegion, nearest: f32}
+        ->struct {region: TransmissionRegion, nearest: f32}
     {
         if width > 65535 or height > 65535
         {
@@ -293,7 +327,7 @@ internal impl Renderer
 
     // Finds the transmissive draws and the sorted prefix entirely behind their world bounds.
     mtd const transmissionDraws(world: *const RenderWorld, eye, forward: Vector3, bounds: maybe *Bounds, particles = false)
-        ->{needed: bool, backgroundDraws: u32, glossy: bool, farthest: f32}
+        ->struct {needed: bool, backgroundDraws: u32, glossy: bool, farthest: f32}
     {
         let absForward = forward.absolute()
         var first      = .transparentKeys.count

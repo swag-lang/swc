@@ -26,8 +26,8 @@ const CellVertex = #run testStage("placeCell", """
         position: F32x2
     }
 
-    #[Swag.Shader(.Vertex)]
-    func placeCell(#[Swag.StageInput] corner: CellCorner, push: CellPush)->ScreenVertex
+    #[Swag.Shader.Vertex]
+    func placeCell(#[Swag.Shader.StageInput] corner: CellCorner, push: CellPush)->ScreenVertex
     {
         let place = corner.position + push.offset.xy
         return {[place.x, place.y, 0, 1]}
@@ -44,7 +44,7 @@ const CellFragment = #run testStage("paintCell", """
         sampler: u32
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func paintCell(push: CellPush)->F32x4 => push.color * sampleTexture(push.texture, push.sampler, [0.5, 0.5])
     """)
 
@@ -168,7 +168,7 @@ impl CellResources
 func cubeGrid(count: u32, meshes: u32 = 1)->Prism.Scene
 {
     var result: #returntype
-    for meshes
+    for _ in meshes
     {
         var primitive: Prism.Primitive
         for corner in 8
@@ -405,11 +405,29 @@ func sameImage(a, b: Pixel.Image)->bool
     {
         Gpu.Diagnostics.setParallelEncodingThreshold(device, inJobs ? 0 : Swag.U64.Max)
         let before = device.stats()
+        let rawBefore = device.validationReport()
         discard expect gpu.submit(SubmitDesc{lists: pointers.toSlice()})
         let after = device.stats()
+        let rawAfter = device.validationReport()
         Swag.require(after.parallelLists - before.parallelLists == (inJobs ? Parts : 0))
         Swag.require(after.draws - before.draws == Draws)
         Swag.require(after.validationMessages == before.validationMessages)
+        let received = rawAfter.received - rawBefore.received
+        Swag.require(received == rawAfter.waived - rawBefore.waived)
+        Swag.require(received <= 1)
+        if rawAfter.layerVersion >= Gpu.Vulkan.makeApiVersion(0, 1, 4, 329)
+        {
+            Swag.require(received == 0, "the corrected layer must not need the split-pass waiver")
+        }
+
+        if received
+        {
+            let message = ref rawAfter.messages[rawAfter.messages.count - 1]
+            Swag.require(message.waived and (message.id == "VUID-VkSubmitInfo2-commandBuffer-06192" or
+                                            message.id == "VUID-VkSubmitInfo2KHR-commandBuffer-06192"))
+            Swag.require(message.objects.count == 1 and message.objects[0].type == .VK_OBJECT_TYPE_QUEUE)
+        }
+
         Swag.require(sameImage(expect Prism.readTarget(gpu, target), expected))
     }
 }
@@ -476,7 +494,7 @@ func litAndBlended(scene: *Prism.Scene, count: u32)
 
 // Returns the device counters and the image of one steady frame of `scene`, recording passes of
 // many draws in parts of `drawsPerList` draws, translated as parallel jobs.
-func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPerList: u32)->{stats: Prism.VulkanDeviceStats, image: Pixel.Image, forward: Prism.PipelineStatistics}
+func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPerList: u32)->struct {stats: Prism.VulkanDeviceStats, image: Pixel.Image, forward: Prism.PipelineStatistics}
 {
     let gpu: Prism.IDevice = device
     Gpu.Diagnostics.setParallelEncodingThreshold(device, 0)
@@ -547,7 +565,7 @@ func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPer
 
 // Returns the transient memory, the device counters, the pooled resources and the image of one
 // steady frame of `scene`, with the transient resources of a frame aliased by lifetime or not.
-func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, aliasing: bool, screenSpace: bool = true)->{memory: Prism.TransientMemoryStats, stats: Prism.VulkanDeviceStats, allocations: u64, poolCreations: u64, image: Pixel.Image}
+func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, aliasing: bool, screenSpace: bool = true)->struct {memory: Prism.TransientMemoryStats, stats: Prism.VulkanDeviceStats, allocations: u64, poolCreations: u64, image: Pixel.Image}
 {
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
@@ -563,7 +581,7 @@ func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, alia
     let target = expect gpu.createTarget({width: 96, height: 64, samples: 4})
     defer gpu.destroyTarget(target)
     let beforeWarmup = device.stats()
-    for 3
+    for _ in 3
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }

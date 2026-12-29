@@ -20,12 +20,12 @@ using Core, Core.Math, Gpu.Vulkan
 // What one recorded draw binds and pushes.
 struct RecordedDraw
 {
-    pipeline:   u32                        // Pipeline id.
-    vertices:   u32                        // Vertex buffer id.
+    pipeline:   u64                        // Pipeline id.
+    vertices:   u64                        // Vertex buffer id.
     stride:     u32                        // Bytes between two vertices.
     constants:  Shading.ForwardPush        // Push constants of the draw.
-    textures:   [TextureSlotCount] u32     // Texture id of each map of its material, zero for none; filled by `recordedDraws`.
-    samplers:   [TextureSlotCount] u32     // Sampler id read with each texture.
+    textures:   [TextureSlotCount] u64     // Texture id of each map of its material, zero for none; filled by `recordedDraws`.
+    samplers:   [TextureSlotCount] u64     // Sampler id read with each texture.
     indexCount: u32                        // Indices drawn.
 }
 
@@ -85,7 +85,7 @@ func drawsOf(pass: RecordedSubmission)->Array!{RecordedDraw}
 }
 
 // Returns the id of the resource of entry `index` of the table of `kind`, zero for the null entry.
-func entryId(device: RecordingDevice, kind: DescriptorKind, index: u32)->u32
+func entryId(device: RecordingDevice, kind: DescriptorKind, index: u32)->u64
 {
     return index ? device.tables[cast(u32, kind)][index].id : 0
 }
@@ -222,7 +222,7 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
 #test
 {
     var scene: Scene
-    for 3
+    for _ in 3
     {
         let white: [4] u8 = [255, 255, 255, 255]
         scene.images.add(Pixel.Image.create(1, 1, .RGBA8, white))
@@ -272,7 +272,7 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
     Swag.require(device.texture(secondColor).format == .Rgba8Srgb and device.texture(secondData).format == .Rgba8)
     Swag.require(device.texture(firstColor).levels == 1 and device.texture(firstColor).mipmaps)
 
-    var first, second: [TextureSlotCount] u32
+    var first, second: [TextureSlotCount] u64
     first[unit(.BaseColor)]  = firstColor
     first[unit(.Normal)]     = firstData
     first[unit(.Emissive)]   = secondColor
@@ -390,7 +390,7 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
     place(ref scene, triangle(NoMaterial))
 
     var given = triangle(NoMaterial)
-    for 3
+    for _ in 3
     {
         given.normals.add(Vector3{0, 1, 0})
     }
@@ -474,7 +474,7 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
     let fixed = device.liveCount()
 
     var three: Scene
-    for 3
+    for _ in 3
     {
         place(ref three, triangle(NoMaterial))
     }
@@ -558,7 +558,10 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
 
     device.bufferQuota = Swag.U32.Max
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    Swag.require(renderer.drawTable().buffer.buffer.isValid() and renderer.drawTable().buffer.count == 2 * #sizeof(Shading.DrawConstants) / #sizeof(Vector4))
+    // Growing the table may reserve up to a quarter more than the two records need.
+    let needed = 2 * #sizeof(Shading.DrawConstants) / #sizeof(Vector4)
+    Swag.require(renderer.drawTable().buffer.buffer.isValid())
+    Swag.require(renderer.drawTable().buffer.count >= needed and renderer.drawTable().buffer.count <= needed + needed / 4)
 }
 
 // The exposure reaches the forward pass, which stores pre-exposed radiance, and the tone mapper
@@ -997,7 +1000,7 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
 
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    for 3
+    for _ in 3
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         camera.yaw += Angle.fromDegrees(10)
@@ -1247,7 +1250,7 @@ impl IOverlayRecorder for HoldingOverlay
 
 // Returns the buffers of the draw tables, or of the material tables, the draws of `submissions`
 // read, in order, each run of draws reading the same table once.
-func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmission, materials: bool)->Array!{u32}
+func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmission, materials: bool)->Array!{u64}
 {
     var result: #returntype
     for submission in submissions
@@ -1380,7 +1383,7 @@ func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmissio
 
 // Returns the buffers of the joint matrices, then of the previous frame's, that the deformed
 // draws of `submissions` read, in order, each run of draws reading the same arrays once.
-func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSubmission)->Array!{{frame: u32, previous: u32}}
+func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSubmission)->Array!{struct {frame: u64, previous: u64}}
 {
     var result: #returntype
     for submission in submissions
@@ -1454,7 +1457,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     Swag.require(overlay.overlapped)
     Swag.require(renderer.frameSlots[0].early and renderer.frameSlots[1].early)
 
-    var arrays: [3] u32
+    var arrays: [3] u64
     for array, index in renderer.deformation.arrays
     {
         arrays[index] = array.elements.buffer.id
@@ -1502,7 +1505,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
 
     let prepare = func(_: Threading.TaskJob) fail {}
     let completed: func||(string) = func(failure: string) { Swag.require(failure == "", failure) }
-    for 2
+    for _ in 2
     {
         expect renderer.renderPrepared(ref world, prepare, {camera: camera, target: target, settings: renderer.settings, background: {0, 0, 0, 1}}, completed)
     }
@@ -1686,7 +1689,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     defer gpu.destroyTarget(target)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    for 3
+    for _ in 3
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         camera.yaw += Angle.fromDegrees(10)
@@ -1748,7 +1751,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     let pane    = ShaderKey.forPass(glass, .Transparent, false, false)
     let blend   = ShaderKey.ofMaterial(Material{transmission: 1, alphaMode: .Blend}, 0)
     Swag.require(pane.fallback().features() & .Transmission)
-    Swag.require(not (ShaderKey.forPass(blend, .Transparent, false, false).fallback().features() & .Transmission))
+    Swag.require(ShaderKey.forPass(blend, .Transparent, false, false).fallback().features() & .Transmission)
     Swag.require(not (ShaderKey.forPass(glass, .Opaque, false, false).fallback().features() & .Transmission))
     Swag.require(clear.fallback().bits == clear.bits and clear.fallback().features() & .Transmission)
     Swag.require(diffuse.fallback().bits == diffuse.bits and clear.bits != diffuse.bits)
@@ -1784,4 +1787,76 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
 
     expect renderer.setEnvironment(red, options)
     Swag.require(renderer.environments.count == 2 and renderer.environment == first)
+}
+
+// Reserving a catalog does not serialize frame preparation. An active cell does.
+#test
+{
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    renderer.deviceThread = ref executor
+    let scene = shadowedScene()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    func prepareBatch(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, hold = false)->bool
+    {
+        var request = RenderView{camera: camera, target: target, settings: renderer.settings}
+        var lastCamera = camera
+        lastCamera.yaw += Angle.fromDegrees(20)
+        var overlay = HoldingOverlay{renderer: renderer, eye: lastCamera.position(), hold: 2}
+        let overlays: [1] IRenderOverlay = [ref overlay]
+        if hold
+        {
+            request.overlays = overlays
+        }
+
+        let prepare = func(_: Threading.TaskJob) fail {}
+        let done    = func(failure: string) { Swag.require(failure == "", failure) }
+        for _ in 3
+        {
+            expect renderer.renderPrepared(world, prepare, request, done)
+            request.camera.yaw += Angle.fromDegrees(10)
+        }
+
+        renderer.finishFrames()
+        return renderer.frameSlots[0].early and renderer.frameSlots[1].early and (not hold or overlay.overlapped)
+    }
+
+    Swag.require(prepareBatch(ref renderer, ref world, camera, target))
+    expect cells.reserveHlod(64, 64)
+    Swag.require(renderer.meshStreaming and not renderer.hasStreamingDemand())
+    Swag.require(prepareBatch(ref renderer, ref world, camera, target), "an empty HLOD reserve serialized preparation")
+    Swag.require(prepareBatch(ref renderer, ref world, camera, target, hold: true))
+
+    var files = documentFiles()
+    let pack = expect WorldPack.open(writeWorldPack(ref files, "overlap.swagpack", 4, 60).toString())
+    let mounted = expect cells.mountPack(ref pack)
+    expect cells.prefetch(0, [StreamCellPlacement{mounted.firstMesh, Matrix4x4.createIdentity()}])
+    Swag.require(renderer.hasStreamingDemand())
+    Swag.require(not prepareBatch(ref renderer, ref world, camera, target), "active streaming overlapped preparation")
+
+    let request = RenderView{camera: camera, target: target, settings: renderer.settings}
+    let prepare = func(_: Threading.TaskJob) fail {}
+    let done    = func(failure: string) { Swag.require(failure == "", failure) }
+    let retire  = func|cells = ref cells|(_: Threading.TaskJob) fail { Swag.require(cells.remove(0)) }
+    expect renderer.renderPrepared(ref world, prepare, request, done, prepareScene: retire)
+    Threading.waitUntil("overlapped preparation after the last cell retires", func|renderer = ref renderer, world = ref world, request = ref request|()->bool
+    {
+        expect renderer.renderPrepared(world, func||(_: Threading.TaskJob) fail {}, deref request,
+                                       func||(failure: string) { Swag.require(failure == "", failure) })
+        return renderer.frameSlots[renderer.frameSlot].early
+    })
+    renderer.finishFrames()
+    Swag.require(renderer.meshStreaming and not renderer.hasStreamingDemand())
 }

@@ -347,7 +347,7 @@ func fixture(name: string, loc = #callerlocation)->Array!{u8}
 // Invalid documents fail with their line and the element at fault.
 #test
 {
-    let failures: [?] {body, message: string} = [
+    let failures: [?] struct {body, message: string} = [
         {"def \"A\" {\nint a = x }",                               "line 3: a number is expected"},
         {"def \"A\" { int a = 3000000000 }",                       "3000000000 is out of range"},
         {"def \"A\" { uchar a = -1 }",                             "out of range"},
@@ -406,7 +406,7 @@ func fixture(name: string, loc = #callerlocation)->Array!{u8}
 
     // Deep nesting stops at the default limit instead of the end of the stack.
     var deep = String.from("def \"A\" ( customData = ")
-    for 100_000
+    for _ in 100_000
     {
         deep += "{ dictionary a = "
     }
@@ -487,10 +487,10 @@ func fixture(name: string, loc = #callerlocation)->Array!{u8}
 
     const Replacements = "\0\"'()[]{}<>@#/=.,;:-\\ \n09aeZ\u00FF"
     var seed = 0x2545F491_u32
-    for 20_000
+    for _ in 20_000
     {
         var damaged = source
-        for 1 + seed % 3
+        for _ in 1 + seed % 3
         {
             seed ^= seed << 13
             seed ^= seed >> 17

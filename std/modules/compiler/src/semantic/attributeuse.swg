@@ -496,7 +496,7 @@ private func findLent(body: *Body, use: AttributeUse)->SymbolId
     let name    = body.nameOf(use.name)
     var place   = use.place
     var item    = use.previous
-    while true
+    for
     {
         while item != 0
         {

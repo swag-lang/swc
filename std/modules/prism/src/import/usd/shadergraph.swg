@@ -365,7 +365,7 @@ impl ShaderGraph
     {
         var owner    = prim
         var property = String.from(name)
-        for MaxDepth
+        for _ in MaxDepth
         {
             let next = .connection(owner, property)
             if next.prim == NoPrim
@@ -393,7 +393,7 @@ impl ShaderGraph
     mtd const isShader(prim: u32)->bool => .builder.stage.prims[prim].typeName == "Shader"
 
     // Returns what attribute `name` of `prim` is connected to; its prim is `NoPrim` when nothing.
-    mtd const connection(prim: u32, name: string)->{ prim: u32, property: String }
+    mtd const connection(prim: u32, name: string)->struct { prim: u32, property: String }
     {
         let property = .builder.stage.prims[prim].property(name)
         if property == null or property.isRelationship
@@ -413,7 +413,7 @@ impl ShaderGraph
         var owner   = prim
         var current = String.from(name)
         var found: maybe *const Property = null
-        for MaxDepth
+        for _ in MaxDepth
         {
             if let property = .builder.stage.prims[owner].property(current) where constantValue(property) != null
             {
@@ -610,7 +610,7 @@ impl ShaderGraph
     {
         var owner    = prim
         var property = Format.toString("inputs:%", name)
-        for MaxDepth
+        for _ in MaxDepth
         {
             let next = .connection(owner, property)
             if next.prim == NoPrim

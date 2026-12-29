@@ -50,7 +50,7 @@ private const Shelves =
       interface IReader
       {
           mtd reads(page: *const Page, shelf: *Shelf)->u64
-              where ends any Shelf.all;
+              where ends any Shelf.all,
       }
 
       """
@@ -123,19 +123,19 @@ private func holds(result, text: string)->bool => Utf8.contains(cast([..] const 
 // A view of the page, in an object of the function.
 #test
 {
-    let far    = "var pocket: Mm.Pocket; pocket.page = ref whole.page; return Mm.looks(ref pocket, shelf)"
-    let result = check(far, "var pocket: Mm.Pocket; pocket.page = page; return Mm.looks(ref pocket, shelf)", Format.toString("discard reader; %", far).toString())
-    Swag.require(holds(result, "u.swg:13:"), result.toString())
-    Swag.require(holds(result, "u.swg:18:"), result.toString())
-    Swag.require(holds(result, "u.swg:24:"), result.toString())
+    let far    = "var pocket: Mm.Pocket\npocket.page = ref whole.page\nreturn Mm.looks(ref pocket, shelf)"
+    let result = check(far, "var pocket: Mm.Pocket\npocket.page = page\nreturn Mm.looks(ref pocket, shelf)", Format.toString("discard reader\n%", far).toString())
+    Swag.require(holds(result, "u.swg:15:"), result.toString())
+    Swag.require(holds(result, "u.swg:22:"), result.toString())
+    Swag.require(holds(result, "u.swg:31:"), result.toString())
 }
 
 // Right: a page that is in no object of the shelf.
 #test
 {
-    let own    = "var own: Mm.Page; own.count = page.count; return Mm.passes(ref own, shelf)"
-    let pocket = "var own: Mm.Page; var pocket: Mm.Pocket; pocket.page = ref own; own.count = whole.page.count; return Mm.looks(ref pocket, shelf)"
-    let read   = "var own: Mm.Page; own.count = whole.page.count; return reader.reads(ref own, shelf)"
+    let own    = "var own: Mm.Page\nown.count = page.count\nreturn Mm.passes(ref own, shelf)"
+    let pocket = "var own: Mm.Page\nvar pocket: Mm.Pocket\npocket.page = ref own\nown.count = whole.page.count\nreturn Mm.looks(ref pocket, shelf)"
+    let read   = "var own: Mm.Page\nown.count = whole.page.count\nreturn reader.reads(ref own, shelf)"
     let result = check(pocket, own, read)
     Swag.require(not holds(result, "error["), result.toString())
 }

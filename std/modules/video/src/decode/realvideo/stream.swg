@@ -265,7 +265,7 @@ internal impl IPictureDecoder for Stream
             .startTime  = .frames[.nextDecode].presentationTime
         }
 
-        while true
+        for
         {
             // A sample that fails may have changed the reference pictures first, and has no
             // picture to keep the display ranks of the ones after it.

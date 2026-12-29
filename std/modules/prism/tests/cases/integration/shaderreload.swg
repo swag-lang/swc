@@ -17,7 +17,7 @@ const ReloadSource = """
 
     struct ReloadVertex
     {
-        #[Swag.ShaderField(.Position)]
+        #[Swag.Shader.Position]
         position: F32x4
         color:    F32x4
     }
@@ -28,20 +28,20 @@ const ReloadSource = """
         return color // As it comes.
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func paintReload!{Scale: u32}(push: ReloadPush)->F32x4 => tint(push.color) * cast(f32, Scale)
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+    #[Swag.Shader.Compute(4)]
     func fillReload(push: ReloadPush)
     {
-        let at = Swag.Gpu.globalInvocationId().x
+        let at = Swag.Shader.globalInvocationId().x
         writableAt!{u32}(push.values)[at] = push.base + at
     }
 
-    #[Swag.Shader(.Mesh), Swag.Workgroup(1)]
+    #[Swag.Shader.Mesh(1)]
     func coverReload(push: ReloadPush, vertices: *[3] ReloadVertex, triangles: *[1] U32x3)
     {
-        Swag.Gpu.setMeshOutputs(3, 1)
+        Swag.Shader.setMeshOutputs(3, 1)
         for corner in 3_u32
         {
             let place = squareCorner(corner) * 4 - 1
@@ -51,8 +51,8 @@ const ReloadSource = """
         (deref triangles)[0] = [0, 1, 2]
     }
 
-    #[Swag.Shader(.Fragment)]
-    func paintMeshReload(#[Swag.StageInput] point: ReloadVertex)->F32x4 => point.color
+    #[Swag.Shader.Fragment]
+    func paintMeshReload(#[Swag.Shader.StageInput] point: ReloadVertex)->F32x4 => point.color
 
     """
 
@@ -321,7 +321,7 @@ impl ReloadTrial
     Swag.require(Utf8.contains(grown.message, "the structure 'ReloadPush' changed"), grown.message)
     Swag.require(trial.color(paint) == Pixel.Argb.Lime and trial.value(fill) == 101)
 
-    trial.save("Workgroup(4)", "Workgroup(8)")
+    trial.save("Compute(4)", "Compute(8)")
     trial.settle()
     let wide = trial.device.shaderReload()
     Swag.require(Utf8.contains(wide.message, "8 x 1 x 1") and Utf8.contains(wide.message, "rebuild the program"), wide.message)
@@ -353,6 +353,10 @@ impl ReloadTrial
 
     let view = expect View.open(shaderFallbacks: false)
     defer View.close(view)
+    // Keep this test on the view's shader watch path with a small first-frame pipeline set.
+    var settings: RenderSettings
+    settings.setQuality(.Reference)
+    view.setRenderSettings(settings)
     var camera: OrbitCamera
     var scene = screenCube()
     camera.fit(scene.bounds())
@@ -439,7 +443,7 @@ impl ReloadTrial
     expect File.writeAllText(edited, text)
     read(["rescan: true"])
     Swag.require(status.folder.isEmpty() and status.files == 0)
-    for 3
+    for _ in 3
     {
         let kept = expect view.render(camera, 32, 32, {0, 0, 0, 1})
         Swag.require(kept.pixelColor(0, 0).argb == Pixel.Argb.Magenta)

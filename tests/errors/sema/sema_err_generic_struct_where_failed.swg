@@ -1,6 +1,6 @@
 #global private
 
-struct RequiresText!{T} where T == string
+struct RequiresText!{T} when T == string
 {
     value: T
 }

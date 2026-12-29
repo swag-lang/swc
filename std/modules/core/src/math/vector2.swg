@@ -44,7 +44,7 @@ impl Vector2
     // Applies `+=`, `-=`, `*=`, or `/=` component by component with `other`.
     #[Swag.Inline]
     mtd opAssign!{op: Swag.Operator}(other: Vector2)
-        where op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
+        when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         #static switch op
         {
@@ -69,7 +69,7 @@ impl Vector2
     // Applies `+=`, `-=`, `*=`, or `/=` with the scalar `value` to every component.
     #[Swag.Inline]
     mtd opAssign!{op: Swag.Operator}(value: f32)
-        where op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
+        when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         #static switch op
         {
@@ -94,7 +94,7 @@ impl Vector2
     // Returns the component-wise sum, difference, product, or quotient with `other`.
     #[Swag.Inline]
     mtd const opBinary!{op: Swag.Operator}(other: Vector2)->Vector2
-        where op == .Add or op == .Sub or op == .Mul or op == .Div
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -110,7 +110,7 @@ impl Vector2
     // Addition and multiplication are commutative, so the scalar may also come first.
     #[Swag.Inline, Swag.Commutative(.Add, .Mul)]
     mtd const opBinary!{op: Swag.Operator}(value: f32)->Vector2
-        where op == .Add or op == .Sub or op == .Mul or op == .Div
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -124,7 +124,7 @@ impl Vector2
     // Returns this vector with both components negated.
     #[Swag.Inline]
     mtd const opUnary!{op: Swag.Operator}()->Vector2
-        where op == .Neg
+        when op == .Neg
     {
         return Vector2{-.x, -.y}
     }
@@ -473,7 +473,7 @@ impl Vector2
     func fromPolar(angle, radius: f32)->Vector2 => Vector2{radius * cos(angle), radius * sin(angle)}
 
     // Returns the polar coordinates of this vector: its angle in radians within [-π, π], and its length.
-    mtd const toPolar()->{ angle: f32, radius: f32 } => {angle: Math.atan2(.y, .x), radius: .length()}
+    mtd const toPolar()->struct { angle: f32, radius: f32 } => {angle: Math.atan2(.y, .x), radius: .length()}
 
     // Returns the angle of this vector from the positive X axis, in radians within [-π, π].
     //

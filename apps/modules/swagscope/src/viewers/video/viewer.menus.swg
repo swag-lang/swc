@@ -186,7 +186,7 @@ impl Panel
     }
 
     // Keeps relative addresses anchored to the playhead at the moment the form opens.
-    mtd createLoopRangeDialog()->{dialog: *FormDlg, start: *EditBox, end: *EditBox, span: *Label}
+    mtd createLoopRangeDialog()->struct {dialog: *FormDlg, start: *EditBox, end: *EditBox, span: *Label}
     {
         let strings = texts()
         let origin  = .currentSeconds()
@@ -373,7 +373,10 @@ impl Panel
         .helpLine.addHint(Input.formatKeyShortcut(.None, .Space), texts().hint_Pause)
         .helpLine.addHint("← →", texts().hint_Seek)
         .helpLine.addHint(Input.formatKeyShortcut(.Control, .Space), appStrings().ui_HintLens)
-        .helpLine.show()
+        if not .helpLine.isLocallyVisible()
+        {
+            discard .app().animator.fadeIn(.helpLine, Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds))
+        }
     }
 
     // Keeps bottom subtitles and the playback hint above the floating transport.
@@ -540,7 +543,7 @@ impl Panel
     mtd const embeddedSubtitleCount()->u32 => .video.subtitleTrackCount() + .video.pictureSubtitleTrackCount()
 
     // Returns what the film calls one of these tracks and its language, both possibly empty.
-    mtd const embeddedSubtitleTags(index: u32)->{ name, language: string }
+    mtd const embeddedSubtitleTags(index: u32)->struct { name, language: string }
     {
         if let track = .video.subtitleTrack(index)
         {

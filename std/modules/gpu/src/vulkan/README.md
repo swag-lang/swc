@@ -39,8 +39,11 @@ The portable contract is described in `../../help/01-device-contract.md`.
     fields. Mesa 25.2 lavapipe reports it.
   - `volumeTextures`, `arrayTextures` and `sampledDepth` are core, and `maxColorImages` is
     `min(4, maxColorAttachments)`. Mesa 25.2 lavapipe reports all of them.
-- `VulkanDeviceOptions.validation` runs under the Khronos validation layer. Its warnings and errors
-  are printed and counted in `stats().validationMessages`; the integration tests fail on any.
+- `VulkanDeviceOptions.validation` runs under the Khronos validation layer. `validationReport()`
+  copies the layer version, total and waived counts, and the 64 most recent warnings and errors
+  from the messenger, including IDs, severity, type, text and associated objects. Text and object
+  data have size limits and a truncation flag. Unexpected diagnostics are printed and counted in
+  `stats().validationMessages`, which the integration tests check.
 
 ## Shaders
 
@@ -49,7 +52,7 @@ The portable contract is described in `../../help/01-device-contract.md`.
   implementation of `IStageCompiler` that compiles those texts with `swc`. Canvas supplies
   precompiled stages directly. [The design](../../../../../../docs/design/shaders/README.md)
   describes the shader functions of the language.
-- The tables are reached with the functions of `Swag.Gpu`, through `textureAt`, `samplerAt`, `bufferAt!{T}`,
+- The tables are reached with the functions of `Swag.Shader`, through `textureAt`, `samplerAt`, `bufferAt!{T}`,
   `writableAt!{T}` and `imageAt!{format}` of `device/shaders/common.swg`. A ray query takes the address of
   its top level. A stage that declares a resource other than the tables fails pipeline creation: shaders
   read push constants and the tables only.
@@ -105,8 +108,12 @@ The portable contract is described in `../../help/01-device-contract.md`.
 
 - Memory: 64 MiB blocks per memory type, buffers and images in separate blocks, first-fit free
   ranges with coalescing, dedicated allocations from 32 MiB. Host-visible blocks stay mapped.
-  `Device` memory is `DEVICE_LOCAL`, `Upload` is `HOST_VISIBLE`, `Readback` prefers
-  `HOST_CACHED`.
+  `Device` prefers `DEVICE_LOCAL`, `Upload` requires `HOST_VISIBLE`, and `Readback` prefers
+  `HOST_CACHED`. A driver device-memory refusal of a pool block permits a dedicated commitment
+  of the resource's aligned size. If that still cannot fit, the allocator checks other heaps
+  whose memory types match the resource and the chosen memory flags. The configured byte limit
+  applies to every attempt. `allocationStats()` reads committed, assigned, free and retiring
+  bytes per physical heap on the device owner without querying the driver.
 - Heaps: `createHeap` makes one dedicated `DEVICE_LOCAL` allocation for buffers or images.
   `bufferMemory`, `textureMemory` and `targetMemory` read requirements without creating anything
   (`vkGetDevice*MemoryRequirements`); `placeBuffer`, `placeTexture` and `placeTarget` bind at an
@@ -166,6 +173,14 @@ The portable contract is described in `../../help/01-device-contract.md`.
   - binding 3: `STORAGE_IMAGE[]`, with storage textures;
   - binding 4: `ACCELERATION_STRUCTURE_KHR[]`, with ray queries, written through
     `VkWriteDescriptorSetAccelerationStructureKHR`.
+- The pool shares the smaller of the aggregate pool and per-stage resource limits across the
+  enabled tables. Each table is capped by its own per-set and per-stage limits and by 16,384
+  entries. A table with a tighter limit gives its unused share to the other tables.
+  `descriptorStats()` reports the limits, reserved index zero, live, retiring and free entries,
+  and peak occupancy from the device owner's thread, without polling the GPU.
+  `Gpu.requireFreeDescriptors` checks a batch on that thread before allocation. It polls only
+  when completed retirements could make the entire batch fit and reports descriptor pressure
+  with requested, available and retiring counts.
 - One push constant range of 128 bytes for every stage. With `meshShaders` the bindings and the
   range also name the task and mesh stages.
 - Index 0 of each table holds a null entry: an opaque black 2D texture, a repeat sampler and a
@@ -185,18 +200,20 @@ The portable contract is described in `../../help/01-device-contract.md`.
   own lane: one command pool per list index of a queue, the job resetting and beginning its buffer.
   Jobs start with the list of the most commands, so the runners that take the last, short lists
   finish close together. When `desc.timings` is given, both paths write the start and end of the
-  translation of each list there, which the render graph uses to balance its parts. The transient
-  chunks, pipeline variants and pass views are shared under `encodeLock`. Only the last command
-  buffer of a submission ends with the barrier that makes its writes visible to the host.
+  translation of each list there, which the render graph uses to balance its parts. Each
+  pipeline's prebuilt attachment variant is published before translation and can be bound
+  without a lock. Other variants, transient chunks and pass views share `encodeLock`. Only the
+  last command buffer of a submission ends with the barrier that makes its writes visible to the host.
 - Split passes: the begin command of the first pass of a resumed list gets
   `VK_RENDERING_RESUMING_BIT`, and that of the last pass of a suspended list
   `VK_RENDERING_SUSPENDING_BIT`; a resumed part of a multisampled pass skips the barrier that
   orders the writes of the multisampled images. `submit` checks that a suspended list is followed
   by a resumed one, and the encoder fails a barrier, dispatch, copy, timestamp or other pass
-  between two parts. The validation layers through 1.4.304 report the list after a part that
-  resumes and suspends as resuming nothing (`VUID-VkSubmitInfo2-commandBuffer-06192`, the
-  `vkQueueSubmit2` path updates its tracking before checking it); the device drops that one report,
-  whose rule `submit` checks itself.
+  between two parts. Khronos layers 1.4.304 through 1.4.328 can report the final part after a
+  middle part as resuming nothing (`VUID-VkSubmitInfo2-commandBuffer-06192`). The waiver requires
+  a matching queue, submission thread and command buffer index in an already checked split pass.
+  The diagnostic stays in the report. The waiver expires at 1.4.329, where the layer correctly
+  updates its suspension state.
 - The encoder records a command only for a state that changes: the pipeline variant, each vertex
   buffer binding, the index buffer and the push constants are compared with what the command
   buffer has. `stats()` counts draws, binds and push constant writes, so tests check the number

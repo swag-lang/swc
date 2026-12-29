@@ -156,7 +156,7 @@ namespace WinFsp
             fail volumeError(.DriverUnavailable, guardianLaunchCode(e))
         }
 
-        for 1200
+        for _ in 1200
         {
             var readErrorOutcome: Swag.Error
             var status: #decltype(expect File.readAllText(statusPath))
@@ -228,7 +228,7 @@ namespace WinFsp
     }
 
     // Load both files from the same package layout so their versions agree.
-    func portableRuntimePaths(directory: string)->{dll: String, driver: String} fail
+    func portableRuntimePaths(directory: string)->struct {dll: String, driver: String} fail
     {
         for prefix in ["", "swagvault-"]
         {

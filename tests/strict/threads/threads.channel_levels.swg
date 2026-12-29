@@ -18,7 +18,7 @@ func parsesDown(#[Swag.Level("Written")] source: #move Swag.Receiver!{u32}, #[Sw
 {
     var from = #move source
     var into = #move target
-    for 4
+    for _ in 4
     {
         let value = try from.receive()     // swc-expected-error {{strict_err_lock_order}}
         try into.send(value)     // swc-expected-error {{strict_err_lock_order}}
@@ -58,7 +58,7 @@ func parses(parser: #move Parser) fail
     where waits
 {
     var own = #move parser
-    for 4
+    for _ in 4
     {
         try own.target.send(try own.source.receive() + 1)
     }
@@ -81,7 +81,7 @@ func writes(#[Swag.Level("Parsed")] source: #move Swag.Receiver!{u32})->u32
 {
     var own = #move source
     var sum = 0_u32
-    for 4
+    for _ in 4
     {
         sum += catch own.receive() orelse 0
     }
@@ -94,7 +94,7 @@ func parsesTwo(parser: #move Parser) fail
     where waits
 {
     var own = #move parser
-    for 2
+    for _ in 2
     {
         try own.target.send(try own.source.receive())
     }
@@ -213,7 +213,7 @@ func inATask() fail
     #[Swag.Level("Read")]
     var (sender, receiver) = Swag.channel!{u32}(8)
     var group: Swag.TaskGroup
-    group.spawn(func|#move sender|() { discard sender.isReady(); })
+    group.spawn(func|#move sender|() { discard sender.isReady() })
     try group.join()
     discard #move receiver
 }

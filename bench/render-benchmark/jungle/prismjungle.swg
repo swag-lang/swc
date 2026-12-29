@@ -34,6 +34,7 @@ internal struct Options
     forestFrames:   u32  = 24
     forestDensity:  f32  = 1
     forestProxies:  bool = true
+    forestCapture:  bool = true
     crownPath:      String
     horizon:        bool
     horizonFine:    bool
@@ -106,7 +107,7 @@ func cook(catalogPath, packPath: string) fail
         let ground   = PrototypeCount + index
         let zone     = cast(u32, cell.x / 3) * 4
         var receiver = Scatter.trianglesOf(ref scene.meshes[ground])
-        let layers: [6] {prototype: Scatter.Prototype, density, setback: f32} = [
+        let layers: [6] struct {prototype: Scatter.Prototype, density, setback: f32} = [
             {{zone, minScale: 0.73, maxScale: 1.22},                          0.026, 3.0},
             {{zone + 1, minScale: 0.62, maxScale: 1.42},                      0.031, 2.4},
             {{zone + 2, minScale: 0.50, maxScale: 1.52},                      0.30,  1.1},
@@ -598,7 +599,7 @@ func run(packPath, output: string, options: *const Options) fail
         Swag.require(stream.remove(coordinate(index).id()))
     }
 
-    for 6
+    for _ in 6
     {
         renderer.render(ref world, lastCamera, target, Background)
     }

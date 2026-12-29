@@ -16,6 +16,8 @@ enum DiagnosticId: u16
     LexErrStringIndent
     LexErrConsecutiveNumSep
     LexErrLeadingNumSep
+    LexErrLeadingZero
+    LexErrNumberMarkerCase
     LexErrTrailingNumSep
     LexErrMissingHexDigit
     LexErrMissingBinDigit
@@ -45,6 +47,7 @@ enum DiagnosticId: u16
     ParserErrExpectedClosing
     ParserErrExpectedClosingBefore
     ParserErrInvalidType
+    ParserErrAnonymousStructNeedsKeyword
     ParserErrExpectedArrayDim
     ParserErrExpectedSepStmt
     ParserErrEmptyLiteralSuffix
@@ -58,12 +61,17 @@ enum DiagnosticId: u16
     ParserErrPostfixDeref
     ParserErrUnnamedRead
     ParserErrForRangeMissingLowerBound
+    ParserErrForMissingBinding
     ParserErrHashIfSpelling
     ParserErrAngleGeneric
     ParserErrInfixCastSpelling
     ParserErrPostfixUpdate
     ParserErrOrElseReturn
     ParserErrCaseBrace
+    ParserErrMemberSemicolon
+    ParserErrStatementSemicolon
+    ParserErrConstraintIntroducer
+    ParserErrStorageBeforeAccess
     ParserErrMultipleInitializers
     ParserErrElifSpelling
     ParserErrConstParameter
@@ -76,6 +84,7 @@ enum DiagnosticId: u16
     ParserErrShortDeclaration
     ParserErrDuplicatedModifier
     ParserErrExpectedControlBlock
+    ParserErrUnconditionalWhile
     ParserErrForeignFunctionKeyword
     ParserErrAssignInCondition
     ParserErrGenericParamsBeforeName
@@ -84,6 +93,8 @@ enum DiagnosticId: u16
     ParserErrVarStruct
     ParserErrInterfaceMethodMustUseMtd
     ParserErrMeAlreadyDeclared
+    ParserErrExplicitReceiver
+    ParserErrStackedAttributes
     ParserErrFwdParamOnly
     ParserErrFwdOutside
     ParserErrMtdMissingCapture
@@ -254,7 +265,6 @@ enum DiagnosticId: u16
     SemaErrIndexOutOfRange
     SemaErrRangeInvalidBounds
     SemaErrMethodOutsideImpl
-    SemaErrTokOutsideImpl
     SemaErrControlFlowLeavesDefer
     SemaErrBreakLeavesParallelFor
     SemaErrReturnLeavesParallelFor
@@ -375,8 +385,13 @@ enum DiagnosticId: u16
     SemaNoteOverloadCandidateFailed
     SemaNoteParameterDeclaredHere
     SemaErrNotSupported
+    SemaErrParallelGpu
     SemaErrShaderRefused
     SemaErrShaderNotNamed
+    SemaErrShaderAttributeMoved
+    SemaErrShaderPushType
+    SemaErrShaderStage
+    SemaErrShaderLink
     SemaErrFunctionNotCalled
     SemaErrDefiniteInitFieldUse
     SemaErrDefiniteInitUse
@@ -653,10 +668,12 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.LexErrStringIndent,                          "lex_err_string_indent",                             .Error,   "line does not start with the indentation of the closing '\"\"\"'; [help] indent the line, or move the closing quotes left"},
     {.LexErrConsecutiveNumSep,                     "lex_err_consecutive_num_sep",                       .Error,   "consecutive '_' separators in numeric literal; [help] use at most one '_' between digits"},
     {.LexErrLeadingNumSep,                         "lex_err_leading_num_sep",                           .Error,   "leading '_' before the exponent digits; [help] place '_' only between digits"},
+    {.LexErrLeadingZero,                            "lex_err_leading_zero",                             .Error,   "decimal literal has redundant leading zeros; [help] remove the leading zeros"},
+    {.LexErrNumberMarkerCase,                      "lex_err_number_marker_case",                       .Error,   "numeric literal marker '{tok}' needs lowercase; [help] write '{value}'"},
     {.LexErrTrailingNumSep,                        "lex_err_trailing_num_sep",                          .Error,   "trailing '_' in numeric literal; [help] remove it, or place it between two digits"},
     {.LexErrMissingHexDigit,                       "lex_err_missing_hex_digit",                         .Error,   "hexadecimal literal '0x' has no digits; [help] add at least one digit in 0-9, a-f, or A-F"},
     {.LexErrMissingBinDigit,                       "lex_err_missing_bin_digit",                         .Error,   "binary literal '0b' has no digits; [help] add at least one binary digit (0 or 1)"},
-    {.LexErrMissingExponent,                       "lex_err_missing_exponent",                          .Error,   "exponent has no digits; [help] write the exponent as 'e' or 'E' followed by an optional sign and one or more digits, e.g. '1e10' or '2.5E-3'"},
+    {.LexErrMissingExponent,                       "lex_err_missing_exponent",                          .Error,   "exponent has no digits; [help] write the exponent as 'e' followed by an optional sign and one or more digits, as in '1e10' or '2.5e-3'"},
     {.LexErrInvalidBinDigit,                       "lex_err_invalid_bin_digit",                         .Error,   "digit '{tok}' does not belong in a binary literal; [help] use only '0' or '1'"},
     {.LexErrInvalidEscape,                         "lex_err_invalid_escape",                            .Error,   "escape sequence '{tok}' is not recognized; [help] use '{value}' instead"},
     {.LexErrInvalidEscape,                         "lex_err_invalid_escape",                            .Error,   "escape sequence '{tok}' is not recognized; [help] after a backslash, use one of: 0 a b f n r t v x u U or the literal characters backslash, single-quote, or double-quote"},
@@ -678,7 +695,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "closing {tok-fam} '{tok}' has no matching '{expect-tok}'; [help] remove it, or add that opener before it"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong {because}"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong here"},
-    {.ParserErrReturnValueBeforeClosing,           "parser_err_return_value_before_closing",            .Error,   "'return' needs a value or ';' before '}' on the same line; [help] write 'return;' or put '}' on the next line"},
+    {.ParserErrReturnValueBeforeClosing,           "parser_err_return_value_before_closing",            .Error,   "'return' needs a value before '}' on the same line; [help] put '}' on the next line for a bare return"},
     {.ParserErrExpectedToken,                      "parser_err_expected_token",                         .Error,   "expected '{expect-tok}' {because}; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedToken,                      "parser_err_expected_token",                         .Error,   "expected '{expect-tok}'; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedTokenFam,                   "parser_err_expected_token_fam",                     .Error,   "expected {expect-a-tok-fam} {because}; found {tok-fam} '{tok}'"},
@@ -695,8 +712,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrExpectedClosingBefore,              "parser_err_expected_closing_before",                .Error,   "expected closing '{expect-tok}' before {tok-fam} '{tok}'; [help] insert '{expect-tok}' to close the current construct"},
     {.ParserErrInvalidType,                        "parser_err_invalid_type",                           .Error,   "expected a type {because}; found {tok-fam} '{tok}'; [help] types can start with a builtin type, identifier or qualified name, pointer, array, 'func', 'mtd', 'struct', or 'union'"},
     {.ParserErrInvalidType,                        "parser_err_invalid_type",                           .Error,   "expected a type here; found {tok-fam} '{tok}'; [help] types can start with a builtin type, identifier or qualified name, pointer, array, 'func', 'mtd', 'struct', or 'union'"},
+    {.ParserErrAnonymousStructNeedsKeyword,       "parser_err_anonymous_struct_needs_keyword",       .Error,   "an anonymous struct type starts with 'struct'; [help] write 'struct { ... }' for the type"},
     {.ParserErrExpectedArrayDim,                   "parser_err_expected_array_dim",                     .Error,   "expected an array dimension or array specifier inside '[]'"},
-    {.ParserErrExpectedSepStmt,                    "parser_err_expected_sep_stmt",                      .Error,   "expected ';' to separate statements; [help] insert ';' before the next statement, or move it to a new line"},
+    {.ParserErrExpectedSepStmt,                    "parser_err_expected_sep_stmt",                      .Error,   "a statement needs a line break before the next statement"},
     {.ParserErrEmptyLiteralSuffix,                 "parser_err_empty_literal_suffix",                   .Error,   "empty literal suffix after '_'; [help] remove the '_', or add a suffix such as 's32', 'u64', 'f64', 'bool', or 'rune'"},
     {.ParserErrInvalidLiteralSuffix,               "parser_err_invalid_literal_suffix",                 .Error,   "literal suffix '{tok}' is not supported; [help] use a scalar numeric type, 'bool', or 'rune'"},
     {.ParserErrCstyleLogicalOp,                    "parser_err_cstyle_logical_op",                      .Error,   "C-style boolean operator '{tok}' is not part of Swag; [help] use '{value}' instead"},
@@ -708,16 +726,21 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrPrefixAmpersand,                    "parser_err_prefix_ampersand",                       .Error,   "'&' is the bitwise AND operator and takes no address; [help] write 'ref <operand>' to take an address"},
     {.ParserErrPostfixDeref,                       "parser_err_postfix_deref",                          .Error,   "'[]' after an expression is not a dereference; [help] write 'deref <operand>' to read or write the pointed value"},
     {.ParserErrUnnamedRead,                        "parser_err_unnamed_read",                           .Error,   "'_' is the unnamed binding and holds no value; [help] give the binding a name to read it"},
+    {.ParserErrForMissingBinding,                  "parser_err_for_missing_binding",                   .Error,   "an iteration needs a binding before 'in'; [help] write 'for _ in' when the body does not use a binding"},
     {.ParserErrForRangeMissingLowerBound,          "parser_err_for_range_missing_lower_bound",          .Error,   "range in 'for' is missing its lower bound; [help] write '0 to ...' or '0 until ...'"},
     {.ParserErrHashIfSpelling,                     "parser_err_hash_if_spelling",                         .Error,   "'#if' does not start a compile-time branch; [help] write '#static if'"},
     {.ParserErrAngleGeneric,                       "parser_err_angle_generic",                            .Error,   "generic arguments need '!{...}'; [help] write 'Name!{Type}'"},
     {.ParserErrInfixCastSpelling,                  "parser_err_infix_cast_spelling",                      .Error,   "'as' does not convert an expression; [help] write 'cast(Type, value)'"},
     {.ParserErrPostfixUpdate,                      "parser_err_postfix_update",                           .Error,   "postfix updates need an assignment; [help] write '{value}' after the destination"},
     {.ParserErrOrElseReturn,                       "parser_err_orelse_return",                            .Error,   "'orelse' needs a fallback expression; [help] test the result in an 'if' statement to return early"},
+    {.ParserErrMemberSemicolon,                   "parser_err_member_semicolon",                       .Error,   "declarations in this body need a comma or a line break; [help] replace ';' with ',' or put each declaration on its own line"},
+    {.ParserErrStatementSemicolon,                "parser_err_statement_semicolon",                    .Error,   "';' can only be used in a C-style 'for' header; [help] move the next statement to a new line or remove the trailing ';'"},
+    {.ParserErrStorageBeforeAccess,              "parser_err_storage_before_access",                .Error,   "access modifier '{tok}' comes after a storage modifier; [help] put the access modifier first"},
+    {.ParserErrConstraintIntroducer,              "parser_err_constraint_introducer",                .Error,   "'where' introduces a signature clause; [help] write 'when' before a declaration constraint"},
     {.ParserErrCaseBrace,                          "parser_err_case_brace",                               .Error,   "a switch label needs ':' before its body; [help] write ': scope { ... }' to keep the block"},
     {.ParserErrMultipleInitializers,               "parser_err_multiple_initializers",                    .Error,   "a declaration with grouped names needs one initializer; [help] declare the variables separately, or write 'var (a, b) = (first, second)'"},
     {.ParserErrElifSpelling,                       "parser_err_elif_spelling",                            .Error,   "'elif' does not continue an 'if' statement; [help] write 'else if'"},
-    {.ParserErrConstParameter,                     "parser_err_const_parameter",                          .Error,   "'const' can only precede the 'me' receiver in a parameter list; [help] write 'name: Type', or 'name: const Type' to qualify the type"},
+    {.ParserErrConstParameter,                     "parser_err_const_parameter",                          .Error,   "'const' cannot precede a parameter name; [help] write 'name: Type' and qualify the type where needed"},
     {.ParserErrRangeSpelling,                      "parser_err_range_spelling",                          .Error,   "a range needs 'to' or 'until' between its bounds; [help] write 'to' to include the last value, or 'until' to exclude it"},
     {.ParserErrReturnTypeNeedsArrow,                "parser_err_return_type_needs_arrow",                .Error,   "a return type needs '->' after the parameter list; [help] write '->' before the return type"},
     {.ParserErrSpacedPostfix,                       "parser_err_spaced_postfix",                         .Error,   "postfix '{tok}' needs to touch its target; [help] attach '{tok}' to the preceding expression"},
@@ -726,6 +749,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrSliceSpelling,                      "parser_err_slice_spelling",                          .Error,   "a slice needs 'until' or 'to' between its bounds; [help] write '[first until last]' to exclude the last index"},
     {.ParserErrShortDeclaration,                  "parser_err_short_declaration",                       .Error,   "a variable declaration needs 'let' or 'var'; [help] write 'let name = value' or 'var name = value', or use '=' for an existing variable"},
     {.ParserErrDuplicatedModifier,                 "parser_err_duplicated_modifier",                    .Error,   "modifier '{tok}' is already specified; [help] remove the repeated modifier"},
+    {.ParserErrUnconditionalWhile,                 "parser_err_unconditional_while",                  .Error,   "a loop with a literal true condition uses 'for'; [help] write 'for { ... }' for an unconditional loop"},
     {.ParserErrExpectedControlBlock,               "parser_err_expected_control_block",                 .Error,   "controlled statement needs a '{ ... }' block; [help] enclose the controlled statement in braces"},
     {.ParserErrForeignFunctionKeyword,             "parser_err_foreign_function_keyword",               .Error,   "'{tok}' does not declare a function in Swag; [help] write 'func name(parameters)->ReturnType' for a function declaration"},
     {.ParserErrAssignInCondition,                  "parser_err_assign_in_condition",                    .Error,   "'=' assigns a value and cannot end a condition; [help] use '==' to compare"},
@@ -736,6 +760,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrVarStruct,                          "parser_err_var_struct",                             .Error,   "field declarations in structs and unions do not use 'var'; [help] remove 'var' and keep the field name and type"},
     {.ParserErrInterfaceMethodMustUseMtd,          "parser_err_interface_method_must_use_mtd",          .Error,   "interface methods use 'mtd', not 'func'; [help] replace 'func' with 'mtd'"},
     {.ParserErrMeAlreadyDeclared,                  "parser_err_me_already_declared",                    .Error,   "'mtd' already declares 'me'; [help] remove the parameter, and write 'mtd const' for a read-only receiver"},
+    {.ParserErrStackedAttributes,                  "parser_err_stacked_attributes",                    .Error,   "a declaration takes one attribute list; [help] put the attributes inside the same '#[...]' and separate them with commas"},
+    {.ParserErrExplicitReceiver,                   "parser_err_explicit_receiver",                     .Error,   "the receiver is implicit in a method declaration; [help] write '{value}' and remove the receiver parameter"},
     {.ParserErrFwdParamOnly,                       "parser_err_fwd_param_only",                         .Error,   "'#fwd' is only allowed on a function parameter type; [help] declare the parameter type as '#fwd <type>' in a function declaration"},
     {.ParserErrFwdOutside,                         "parser_err_fwd_outside",                            .Error,   "'#fwd' can only be used inside a function that declares a '#fwd' parameter; [help] declare a parameter with '#fwd', or use '#move'"},
     {.ParserErrMtdMissingCapture,                  "parser_err_mtd_missing_capture",                    .Error,   "expected a capture list after 'mtd'; [help] write 'mtd||(...)' for no captures, or 'mtd|a, b|(...)' to capture values"},
@@ -962,7 +988,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrIndexOutOfRange,                      "sema_err_index_out_of_range",                       .Error,   "index {value} is out of range for a sequence of size {count}"},
     {.SemaErrRangeInvalidBounds,                   "sema_err_range_invalid_bounds",                     .Error,   "range lower bound {left} is greater than upper bound {right}; [help] swap or adjust the bounds"},
     {.SemaErrMethodOutsideImpl,                    "sema_err_method_outside_impl",                      .Error,   "method declaration is outside an implementation block; [help] declare it inside an 'impl <Type> { ... }' block"},
-    {.SemaErrTokOutsideImpl,                       "sema_err_tok_outside_impl",                         .Error,   "'{tok}' can only be used inside an implementation block; [help] move it into an 'impl <Type> { ... }' block"},
     {.SemaErrControlFlowLeavesDefer,               "sema_err_control_flow_leaves_defer",                .Error,   "'{tok}' cannot leave a 'defer' body, which runs while its scope is already being left; [help] keep the deferred statement free of '{tok}', or move the decision before the 'defer'"},
     {.SemaErrBreakLeavesParallelFor,               "sema_err_break_leaves_parallel_for",                .Error,   "'break' cannot leave a 'parallel for' body; [help] a partition that stops early skips indices the loop runs exactly once, so record each partition's result separately or synchronize shared writes, then select the result after the loop"},
     {.SemaErrReturnLeavesParallelFor,              "sema_err_return_leaves_parallel_for",               .Error,   "'return' cannot leave a 'parallel for' body; [help] a 'return' here would end one partition and leave the others running, so collect per-index results or synchronize shared writes, then return after the loop"},
@@ -1096,8 +1121,13 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteOverloadCandidateFailed,             "sema_note_overload_candidate_failed",               .Note,    "candidate '{sym}' stops here: {what}"},
     {.SemaNoteParameterDeclaredHere,               "sema_note_parameter_declared_here",                 .Note,    "parameter '{param}' of '{sym}' is declared here"},
     {.SemaErrNotSupported,                         "sema_err_not_supported",                            .Error,   "{what} is not supported yet by this compiler"},
+    {.SemaErrParallelGpu,                          "sema_err_parallel_gpu",                             .Error,   "'parallel for #gpu' needs {what}"},
     {.SemaErrShaderRefused,                        "sema_err_shader_refused",                           .Error,   "a shader cannot have {what}"},
-    {.SemaErrShaderNotNamed,                       "sema_err_shader_not_named",                         .Error,   "'Swag.shaderOf' needs the name of a function that has the attribute 'Swag.Shader'"},
+    {.SemaErrShaderAttributeMoved,                 "sema_err_shader_attribute_moved",                   .Error,   "'{sym}' is no longer an attribute; [help] write '{what}' instead"},
+    {.SemaErrShaderNotNamed,                       "sema_err_shader_not_named",                         .Error,   "'Swag.shaderOf' needs the name of a function that has a shader stage attribute"},
+    {.SemaErrShaderStage,                          "sema_err_shader_stage",                             .Error,   "the binding needs a '{expected}' shader, but the entry point has stage '{what}'"},
+    {.SemaErrShaderLink,                           "sema_err_shader_link",                              .Error,   "cannot link fragment input at location {value}: {what}"},
+    {.SemaErrShaderPushType,                       "sema_err_shader_push_type",                        .Error,   "the binding gives push constants of type '{type}', but the shader needs '{requested-type}'"},
     {.SemaErrFunctionNotCalled,                    "sema_err_function_not_called",                      .Error,   "'{sym}' is a function, and only a call gives its value; [help] call it, as in '{sym}()'"},
     {.SemaErrDefiniteInitFieldUse,                 "sema_err_definite_init_field_use",                  .Error,   "field '{value}' of '{sym}' may be observed before it is definitely initialized; [help] assign it on every path before this use"},
     {.SemaErrDefiniteInitUse,                      "sema_err_definite_init_use",                        .Error,   "'{sym}' may be observed before it is definitely initialized; [help] assign it on every path before this use"},
@@ -1130,9 +1160,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaWarnRedundantTry,                        "sema_warn_redundant_try",                           .Warning, "'try' is implied in '{sym}', which has 'Swag.Propagate'; [help] remove 'try'"},
     {.SemaWarnCompilerWarning,                     "sema_warn_compiler_warning",                        .Warning, "compile-time warning: {because}"},
     {.SemaNoteFlowStopsHere,                       "sema_note_flow_stops_here",                         .Note,    "the flow of the block stops here"},
-    {.SemaErrFunctionWhereFailed,                  "sema_err_function_where_failed",                    .Error,   "cannot use function '{sym}' because its 'where' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint"},
-    {.SemaErrFunctionWhereNotBool,                 "sema_err_function_where_not_bool",                  .Error,   "'where' constraint for function '{sym}' produces '{type}', not 'bool'; [help] return 'bool' from the constraint expression"},
-    {.SemaErrFunctionWhereNotConst,                "sema_err_function_where_not_const",                 .Error,   "function '{sym}' has a 'where' constraint that is not a compile-time constant; [help] make the constraint depend only on generic parameters and other compile-time values"},
+    {.SemaErrFunctionWhereFailed,                  "sema_err_function_where_failed",                    .Error,   "cannot use function '{sym}' because its 'when' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint"},
+    {.SemaErrFunctionWhereNotBool,                 "sema_err_function_where_not_bool",                  .Error,   "'when' constraint for function '{sym}' produces '{type}', not 'bool'; [help] return 'bool' from the constraint expression"},
+    {.SemaErrFunctionWhereNotConst,                "sema_err_function_where_not_const",                 .Error,   "function '{sym}' has a 'when' constraint that is not a compile-time constant; [help] make the constraint depend only on generic parameters and other compile-time values"},
     {.SemaErrFunctionConditionUse,                 "sema_err_function_condition_use",                   .Error,   "function '{sym}' has a condition on its arguments, which {what} cannot check; [help] test the condition in the body in place of asking for it with 'where'"},
     {.SemaErrGenericFunctionInstantiationFailed,   "sema_err_generic_function_instantiation_failed",    .Error,   "cannot instantiate generic function '{sym}': {what}"},
     {.SemaErrGenericFunctionInstantiationFailed,   "sema_err_generic_function_instantiation_failed",    .Error,   "cannot instantiate generic function '{sym}' from the provided arguments"},
@@ -1152,9 +1182,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrGenericStructMissingArg,              "sema_err_generic_struct_missing_arg",               .Error,   "generic struct '{sym}' needs a generic argument for '{value}'; [help] add it to the specialization, or give '{value}' a default in the struct"},
     {.SemaErrGenericStructNeedsArgs,               "sema_err_generic_struct_needs_args",                .Error,   "generic struct '{sym}' needs generic arguments to be the type of a value; [help] specialize it with its generic arguments"},
     {.SemaErrGenericStructTooManyArgs,             "sema_err_generic_struct_too_many_args",             .Error,   "generic struct '{sym}' accepts {what}, found {value}; [help] remove the extra generic arguments"},
-    {.SemaErrGenericStructWhereFailed,             "sema_err_generic_struct_where_failed",              .Error,   "cannot instantiate generic struct '{sym}' because its 'where' constraint evaluated to false; [help] choose generic arguments that satisfy the constraint"},
-    {.SemaErrGenericStructWhereNotBool,            "sema_err_generic_struct_where_not_bool",            .Error,   "'where' constraint for generic struct '{sym}' produces '{type}', not 'bool'; [help] return 'bool' from the constraint expression"},
-    {.SemaErrGenericStructWhereNotConst,           "sema_err_generic_struct_where_not_const",           .Error,   "generic struct '{sym}' has a 'where' constraint that is not a compile-time constant; [help] make the constraint depend only on generic parameters and other compile-time values"},
+    {.SemaErrGenericStructWhereFailed,             "sema_err_generic_struct_where_failed",              .Error,   "cannot instantiate generic struct '{sym}' because its 'when' constraint evaluated to false; [help] choose generic arguments that satisfy the constraint"},
+    {.SemaErrGenericStructWhereNotBool,            "sema_err_generic_struct_where_not_bool",            .Error,   "'when' constraint for generic struct '{sym}' produces '{type}', not 'bool'; [help] return 'bool' from the constraint expression"},
+    {.SemaErrGenericStructWhereNotConst,           "sema_err_generic_struct_where_not_const",           .Error,   "generic struct '{sym}' has a 'when' constraint that is not a compile-time constant; [help] make the constraint depend only on generic parameters and other compile-time values"},
     {.SemaErrGenericTypeDeductionConflict,         "sema_err_generic_type_deduction_conflict",          .Error,   "cannot deduce generic parameter '{value}': argument {index} has type '{requested-type}', but argument {prev-index} previously deduced '{type}'; [help] make the argument types agree, or specify '{value}' explicitly"},
     {.SemaErrGenericTypeDeductionConflict,         "sema_err_generic_type_deduction_conflict",          .Error,   "cannot deduce generic parameter '{value}': conflicting argument types '{type}' and '{requested-type}'"},
     {.SemaErrGenericValueDeductionConflict,        "sema_err_generic_value_deduction_conflict",         .Error,   "cannot deduce generic parameter '{value}': argument {index} implies value {right}, but argument {prev-index} previously deduced {left}; [help] make the argument values agree, or specify '{value}' explicitly"},
@@ -1221,7 +1251,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrClosureCaptureTooLarge,               "sema_err_closure_capture_too_large",                .Error,   "closure capture of type '{type}' exceeds the fixed capture buffer size of {value} bytes"},
     {.SemaErrClosureCaptureVarByRef,               "sema_err_closure_capture_var_by_ref",               .Error,   "capture '{sym}' is already writable because 'ref' captures the source variable itself; [help] remove 'var', or remove 'ref' to give the closure a writable copy"},
     {.SemaErrClosureCaptureVarByRef,               "sema_err_closure_capture_var_by_ref",               .Error,   "a capture taken by reference is already writable; [help] remove 'var', or remove 'ref' to give the closure a writable copy"},
-    {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "'{tok}' cannot join the parts of a reduction; [help] use '+', '&', '|' or '^'"},
+    {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "the '{operation}' reduction needs a u32 variable"},
+    {.SemaErrReductionRead,                        "sema_err_reduction_read",                           .Error,   "this can only be '{sym} = Swag.{operation}({sym}, value)' in the loop; [help] read '{sym}' after the loop"},
+    {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "'{tok}' cannot join the parts of a reduction; [help] use '+', '&', '|', '^', 'min' or 'max'"},
     {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "'{sym}' of type '{type}' cannot be reduced, since its result could change with the order of the parts; [help] reduce an integer, or keep one part for each index and join them after the loop"},
     {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "only a 'parallel for' has parts to reduce; [help] capture the variable by reference with 'ref'"},
     {.SemaErrReductionRead,                        "sema_err_reduction_read",                           .Error,   "this can only be '{sym} {tok}= value' in the loop, since '{sym}' only has the part of some indices; [help] read '{sym}' after the loop"},

@@ -66,7 +66,7 @@ private impl DescriptorReader
         }
 
         var size = 0_u64
-        for 4
+        for _ in 4
         {
             let byte = (try .take(1))[0]
             size = (size << 7) | (byte & 0x7F)

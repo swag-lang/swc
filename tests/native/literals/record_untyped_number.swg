@@ -17,7 +17,7 @@ impl Handle
 func openHandle(id: u32)->Handle => {id}
 
 #[Swag.NoInline]
-func makeRecord()->struct { owner: Handle; rank: s32; scale: f32 }
+func makeRecord()->struct { owner: Handle, rank: s32, scale: f32 }
 {
     return {scale: 2.5, owner: openHandle(7), rank: 3}
 }
@@ -53,7 +53,7 @@ func makeRecord()->struct { owner: Handle; rank: s32; scale: f32 }
     record = {last: 7, rank: 8, owner: openHandle(9)}
     Swag.require(record.rank == 8 and record.owner.id == 9 and record.last == 7)
 
-    let declared: struct { owner: Handle; last: s32; rank: s32 } = {rank: 1, owner: openHandle(2), last: 3}
+    let declared: struct { owner: Handle, last: s32, rank: s32 } = {rank: 1, owner: openHandle(2), last: 3}
     Swag.require(declared.owner.id == 2 and declared.last == 3 and declared.rank == 1)
 
     let returned = makeRecord()

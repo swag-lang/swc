@@ -15,9 +15,9 @@ using Core, Core.Math
 //
 // When slots move, the boxes of their leaves and of the nodes above are taken again (refit). A
 // slot that becomes live outside the tree, a slot of the tree dropped from the end of the table, or
-// boxes grown past twice the area they had once built, builds the tree again, with a new
-// generation: the visibility the pass keeps per node is read only under the generation that wrote
-// it. Slots the tree does not hold come and go at the end of the table without a new build.
+// a doubling in the area of leaves or the estimated traversal through interior nodes builds the
+// tree again. A new generation keeps visibility from being read for nodes that have moved to
+// other positions in the tree. Slots outside the tree come and go at the end of the table.
 //
 // The pass reads the header, then two elements per node, the center with the first child, the
 // half extents with the number of children, then the slots of each leaf. A leaf's first child is
@@ -36,8 +36,10 @@ struct InstanceTree
     leaves:     u32     // Nodes of the first level, numbered first.
     nodeCount:  u32
     generation: u32
-    builtArea:  f64     // Area of the boxes of the leaves when the tree was built,
-    area:       f64     // and now.
+    builtArea:        f64    // Total leaf area at the last build.
+    area:             f64
+    builtBranchCost:  f64    // Interior area weighted by the number of child tests, excluding the root.
+    branchCost:       f64
 }
 
 // One slot to place in the tree: the center of its box and its slot.
@@ -46,6 +48,11 @@ private struct InstanceTreeItem
     center: Vector3
     slot:   u32
     key:    u64     // Order along the axis being split, with the slot to tell equal centers apart.
+}
+
+private struct InstanceTreeRange
+{
+    first, end: u64
 }
 
 impl InstanceTree
@@ -79,26 +86,30 @@ impl InstanceTree
         where ends .leafOf
         where ends .parents
     {
-        var rebuild = dirty.whole or not .nodeCount or not .resizeSlots(records)
-        if not rebuild
-        {
-            for slot in dirty.indices where .leafOf[slot] == NoNode and holds(records[slot])
-            {
-                rebuild = true
-                break
-            }
-        }
-
-        if not rebuild
-        {
-            .refit(records, dirty.indices.toSlice())
-            rebuild = .area > .builtArea * 2 + 1e-6
-        }
-
-        if rebuild
+        if not .tryRefit(records, dirty)
         {
             .build(records)
         }
+    }
+
+    // Refits this tree when it covers every live slot and its bounds stay compact.
+    // The caller replaces the tree or uses flat culling if this returns false.
+    mtd tryRefit(records: [..] const CullRecord, dirty: *const DirtyRecords)->bool
+        where ends .dirty.indices
+        where ends .leafOf
+    {
+        if dirty.whole or not .nodeCount or not .resizeSlots(records)
+        {
+            return false
+        }
+
+        for slot in dirty.indices where .leafOf[slot] == NoNode and holds(records[slot])
+        {
+            return false
+        }
+
+        .refit(records, dirty.indices.toSlice())
+        return not (.area > .builtArea * 2 + 1e-6 or .branchCost > .builtBranchCost * 2 + 1e-6)
     }
 
     // Writes what changed to the GPU.
@@ -146,7 +157,7 @@ impl InstanceTree
     }
 
     // Builds the tree of `records` anew.
-    private mtd build(records: [..] const CullRecord)
+    mtd build(records: [..] const CullRecord, parallelOrder = true)
     {
         var items: Array!{InstanceTreeItem}
         .leafOf.clear()
@@ -160,7 +171,14 @@ impl InstanceTree
             }
         }
 
-        order(items.toSlice())
+        if parallelOrder
+        {
+            orderTree(items.toSlice())
+        }
+        else
+        {
+            order(items.toSlice())
+        }
 
         // The nodes of each level, from the leaves up to a single root.
         var sizes: [MaxLevels] u64
@@ -234,7 +252,9 @@ impl InstanceTree
         .parents[nodes - 1] = NoNode
 
         // The boxes, from the leaves up.
-        .area = 0
+        .dirty.markAll()
+        .area       = 0
+        .branchCost = 0
         for node in nodes
         {
             let box = .boxOf(records, node)
@@ -243,10 +263,14 @@ impl InstanceTree
             {
                 .area += areaOf(box)
             }
+            else if node + 1 < nodes
+            {
+                .branchCost += branchCostOf(box)
+            }
         }
 
-        .builtArea = .area
-        .dirty.markAll()
+        .builtArea       = .area
+        .builtBranchCost = .branchCost
     }
 
     // Takes again the boxes of the leaves of the slots `changed` and of the nodes above them.
@@ -302,6 +326,10 @@ impl InstanceTree
                 if not .isNode(node)
                 {
                     .area += areaOf(box) - areaOf(.boxAt(node))
+                }
+                else if node + 1 < .nodeCount
+                {
+                    .branchCost += branchCostOf(box) - branchCostOf(.boxAt(node))
                 }
 
                 .setBox(node, box)
@@ -418,19 +446,60 @@ impl InstanceTree
         return 4 * (x * y + y * z + z * x)
     }
 
+    // A branch that survives culling makes the GPU test each of its children.
+    private func branchCostOf(box: [2] Vector4)->f64 => areaOf(box) * cast(f64, cast #bit (u32, box[1].w))
+
+    // Partitions the top of a large tree first. The resulting subtrees can be ordered
+    // in parallel without changing which slots belong to each leaf.
+    private func orderTree(items: [..] InstanceTreeItem)
+    {
+        if items.count < 32768
+        {
+            order(items)
+            return
+        }
+
+        const Depth = 3
+        var limits: [1 << Depth] InstanceTreeRange
+        limits[0] = {0, items.count}
+        for level in Depth
+        {
+            for index in reversed(1_u64 << level)
+            {
+                let part  = limits[index]
+                let slice = items[part.first until part.end]
+                let split = slice.count > Fanout ? part.first + splitTree(slice) : part.end
+                limits[index * 2]     = {part.first, split}
+                limits[index * 2 + 1] = {split, part.end}
+            }
+        }
+
+        parallel for |items, ref limits| index in limits.count
+        {
+            let part = limits[index]
+            order(items[part.first until part.end])
+        }
+    }
+
     // Orders `items` so that each run of `Fanout` slots, and each run of `Fanout` runs of the level
     // below at every level, holds a compact region: splits them along the longest axis of their
     // centers, the first half holding whole subtrees of the largest level the items span. A split
     // needs the members of each half alone, not their order. The slots of a leaf follow the table.
     private func order(items: [..] InstanceTreeItem)
     {
-        let leaves = (items.count + Fanout - 1) / Fanout
-        if leaves <= 1
+        if items.count <= Fanout
         {
             Slice.sort(items, func(a, b: InstanceTreeItem)->s32 => a.slot <=> b.slot)
             return
         }
 
+        let split = splitTree(items)
+        order(items[0 until split])
+        order(items[split until items.count])
+    }
+
+    private func splitTree(items: [..] InstanceTreeItem)->u64
+    {
         var low  = items[0].center
         var high = low
         for item in items
@@ -448,6 +517,7 @@ impl InstanceTree
         }
 
         // The first half takes whole subtrees of the largest level below the one the items fill.
+        let leaves = (items.count + Fanout - 1) / Fanout
         var unit = 1_u64
         while unit * Fanout < leaves
         {
@@ -457,8 +527,7 @@ impl InstanceTree
         let groups = (leaves + unit - 1) / unit
         let split  = Math.min((groups + 1) / 2 * unit * Fanout, items.count)
         splitAt(items, split)
-        order(items[0 until split])
-        order(items[split until items.count])
+        return split
     }
 
     // Returns a key that orders slots by `center`, then by `slot`. It is distinct for each slot and

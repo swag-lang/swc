@@ -26,8 +26,8 @@ func returnMixedStack(i0, i1, i2, i3, i4, i5: u64, f0, f1, f2, f3, f4, f5: f64, 
     return {checksum: sumMixedStack(i0, i1, i2, i3, i4, i5, f0, f1, f2, f3, f4, f5, head, wide, tail, last), first: head, last: tail}
 }
 
-#[Swag.CallingConvention(.C)]
-#[Swag.NoInline]
+#[Swag.CallingConvention(.C),
+  Swag.NoInline]
 func sumPlatformStack(i0, i1, i2, i3, i4, i5: u64, f0, f1, f2, f3, f4, f5: f64, head: u64, wide: StackWords, tail: u64, last: f64)->u64
 {
     return sumMixedStack(i0, i1, i2, i3, i4, i5, f0, f1, f2, f3, f4, f5, head, wide, tail, last)

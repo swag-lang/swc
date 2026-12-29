@@ -286,7 +286,7 @@ internal struct DrawingItem
 }
 
 // Textures of the pattern tiles that one paint has used, by the index of the pattern.
-private alias PatternTextures = HashTable!{u64, { texture: Texture, scaleX, scaleY: f32 }}
+private alias PatternTextures = HashTable!{u64, struct { texture: Texture, scaleX, scaleY: f32 }}
 
 private func releaseTextures(painter: *Painter, textures: *const PatternTextures)
 {
@@ -950,7 +950,7 @@ private struct Parser
     // withheld from painting. These lookup tables borrow identifiers from the source.
     defs:              HashTable!{string, ShapeDefinition}
     definitionStyles:  HashTable!{u64, DefinitionStyle}     // Authored paint of each hidden shape.
-    clipPaths:         HashTable!{string, { first: u64, count: u64, isPartial, inBounds: bool }}
+    clipPaths:         HashTable!{string, struct { first: u64, count: u64, isPartial, inBounds: bool }}
     lastClip:          ClipPlacement
     masks:             HashTable!{u64, MaskDefinition}
     maskPlacements:    Array!{MaskPlacement}
@@ -1275,7 +1275,7 @@ private func parseViewBoxAspect(aspect: string)->ViewBoxAspect
     return result
 }
 
-private func fitViewBox(viewport: Rectangle, sourceWidth, sourceHeight: f64, aspect: ViewBoxAspect)->{rect: Rectangle, scaleX, scaleY: f32}
+private func fitViewBox(viewport: Rectangle, sourceWidth, sourceHeight: f64, aspect: ViewBoxAspect)->struct {rect: Rectangle, scaleX, scaleY: f32}
 {
     let viewportWidth  = cast(f64, viewport.width)
     let viewportHeight = cast(f64, viewport.height)
@@ -1295,7 +1295,7 @@ private func fitViewBox(viewport: Rectangle, sourceWidth, sourceHeight: f64, asp
     return {rect: rect, scaleX: cast(f32, scale), scaleY: cast(f32, scale)}
 }
 
-private func rasterPlacement(viewport: Rectangle, raster: *const Image, aspect: string)->{rect, paintRect: Rectangle}
+private func rasterPlacement(viewport: Rectangle, raster: *const Image, aspect: string)->struct {rect, paintRect: Rectangle}
 {
     let rasterWidth  = cast(f64, raster.width)
     let rasterHeight = cast(f64, raster.height)
@@ -1794,7 +1794,7 @@ private func readPaintReference(trimmed: string)->string
     return not id.count or 5 + id.count + 1 >= trimmed.count ? id : trimmed[5 to]
 }
 
-private func splitPaintReference(reference: string)->{ id: string, fallback: string }
+private func splitPaintReference(reference: string)->struct { id: string, fallback: string }
 {
     let end = Utf8.indexOf(reference, ')')
     return end == Swag.U64.Max ? {reference, ""} : {reference[until end], Latin1.trim(reference[end + 1 to])}
@@ -1806,7 +1806,7 @@ private func splitPaintReference(reference: string)->{ id: string, fallback: str
 // first recognized name decides and an unrecognized one is skipped. The table is the
 // one [[Gui.HtmlView]] reads, for the same reason: a themed application answers with a
 // class, not with a face.
-private func parseFontFamily(value: string)->{ kind: FontFamilyKind, matched: bool }
+private func parseFontFamily(value: string)->struct { kind: FontFamilyKind, matched: bool }
 {
     var result: #returntype
 
@@ -2088,9 +2088,9 @@ private func readHexPaint(text: string)->Color
 }
 
 // Parses a solid paint value. Returns the color and whether painting is enabled.
-private func parseColor(value: string)->{ color: Color, enabled: bool } => readColor(Latin1.trim(value))
+private func parseColor(value: string)->struct { color: Color, enabled: bool } => readColor(Latin1.trim(value))
 
-private func readColor(text: string)->{ color: Color, enabled: bool }
+private func readColor(text: string)->struct { color: Color, enabled: bool }
 {
     var result: #returntype
     result.color   = Color.fromArgb(Argb.Black)
@@ -2227,7 +2227,7 @@ private func parseDashPattern(value: string)->Array!{SvgLength}
 
 // Group attributes /////////////////////////////////////////////////////////////
 
-private func readStylePaint(value: string, previousColor: Color)->{ id: string, color: Color, enabled: bool, usesCurrentColor: bool }
+private func readStylePaint(value: string, previousColor: Color)->struct { id: string, color: Color, enabled: bool, usesCurrentColor: bool }
 {
     let text = Latin1.trim(value)
     if text.count and text[0] == '#'
@@ -2565,7 +2565,7 @@ private func nextStyleDeclaration(text: string, cursor: *u64)->StyleDeclaration
 }
 
 // Separates `!important` from the value it ends. Any other `!` outside a string makes the declaration invalid.
-private func splitImportance(text: string)->{ value: string, isImportant, isValid: bool }
+private func splitImportance(text: string)->struct { value: string, isImportant, isValid: bool }
 {
     let mark = Utf8.lastIndexOf(text, "!")
     if mark == Swag.U64.Max
@@ -2711,7 +2711,7 @@ private func appendArcElement(path: *LinePath, state: *const GroupState, center,
     var angle    = angles.x
     var sinAngle = Math.sin(angle)
     var cosAngle = Math.cos(angle)
-    for segCount
+    for _ in segCount
     {
         let nextAngle = angle + segAngle
         let sinNext   = Math.sin(nextAngle)
@@ -2852,7 +2852,7 @@ private func appendArc(path: *LinePath, state: *GroupState, x0, y0: f32, rxIn, r
     var angle    = startAngle
     var sinAngle = Math.sin(angle)
     var cosAngle = Math.cos(angle)
-    for segCount
+    for _ in segCount
     {
         let nextAngle = angle + segAngle
         let sinNext   = Math.sin(nextAngle)
@@ -4150,7 +4150,7 @@ private func selectorEnd(selectors: string, start: u64)->u64
 private func isSelectorName(c: u8)->bool => Latin1.isAsciiLetterOrDigit(c) or c == '-' or c == '_' or c >= 0x80
 
 // Skips the blanks, comments and combinator at `start` in a selector.
-private func skipCombinator(selector: string, start: u64)->{ next: u64, isSeparated, isExplicit: bool, relation: SelectorRelation }
+private func skipCombinator(selector: string, start: u64)->struct { next: u64, isSeparated, isExplicit: bool, relation: SelectorRelation }
 {
     var pos      = start
     var isSeparated, isExplicit: bool
@@ -4256,7 +4256,7 @@ private enum MediaResult
     Unknown     // A feature or a syntax that is not known, which also keeps `not` from matching.
 }
 
-private func splitMediaFeature(text: string)->{ name, value: string }
+private func splitMediaFeature(text: string)->struct { name, value: string }
 {
     let colon = Utf8.indexOf(text, ":")
     if colon == Swag.U64.Max
@@ -4370,7 +4370,7 @@ private func attributeText(value: string)->String
 }
 
 // Whether a pseudo-class is known. `Never` conditions ask for a pointer, a focus or a form.
-private func pseudoClassSupport(name: string)->{ isKnown, isNever: bool }
+private func pseudoClassSupport(name: string)->struct { isKnown, isNever: bool }
 {
     const Never: [?] string = ["hover", "active", "focus", "focus-visible", "focus-within", "visited", "target", "checked", "disabled", "indeterminate",
                                "default", "required", "optional", "valid", "invalid", "in-range", "out-of-range", "read-write", "placeholder-shown", "autofill",
@@ -4391,7 +4391,7 @@ private func pseudoClassSupport(name: string)->{ isKnown, isNever: bool }
 }
 
 // Reads the place that an `:nth-` pseudo-class asks for: `odd`, `even`, a number, or `An+B`.
-private func readPlace(text: string)->{ step, offset: s32, isValid: bool }
+private func readPlace(text: string)->struct { step, offset: s32, isValid: bool }
 {
     // Blanks can only stand around the text and around its sign.
     let source = String.toLower(Latin1.trim(text))
@@ -4401,7 +4401,7 @@ private func readPlace(text: string)->{ step, offset: s32, isValid: bool }
     case "even": return {2, 0, true}
     }
 
-    func readInteger(digits: string, pos: *u64)->{ value: s32, isValid: bool }
+    func readInteger(digits: string, pos: *u64)->struct { value: s32, isValid: bool }
     {
         const Largest = 100_000_000
         let start = deref pos
@@ -4459,7 +4459,7 @@ private func readPlace(text: string)->{ step, offset: s32, isValid: bool }
 }
 
 // Reads the condition between the brackets of an attribute selector.
-private func readAttributeTest(text: string)->{ test: SelectorTest, support: SelectorSupport }
+private func readAttributeTest(text: string)->struct { test: SelectorTest, support: SelectorSupport }
 {
     let body = Latin1.trim(text)
     var pos  = 0_u64
@@ -4773,7 +4773,7 @@ private impl StyleSheet
 
     // Reads the list in the parentheses of a pseudo-class into `test`, and returns its highest specificity.
     // A list that `isForgiving` leaves out what it cannot read.
-    mtd readNestedSelectors(list: string, test: *SelectorTest, isForgiving: bool, depth: u32)->{ specificity: u32, support: SelectorSupport }
+    mtd readNestedSelectors(list: string, test: *SelectorTest, isForgiving: bool, depth: u32)->struct { specificity: u32, support: SelectorSupport }
     {
         const MaxDepth = 8_u32
         if depth == MaxDepth
@@ -4815,7 +4815,7 @@ private impl StyleSheet
 
     // Reads the condition of a pseudo-class, whose arguments stand between parentheses when `hasArguments`
     // is set, and its share of the specificity.
-    mtd readPseudoClass(name, arguments: string, hasArguments: bool, test: *SelectorTest, depth: u32)->{ specificity: u32, support: SelectorSupport }
+    mtd readPseudoClass(name, arguments: string, hasArguments: bool, test: *SelectorTest, depth: u32)->struct { specificity: u32, support: SelectorSupport }
     {
         const ClassWeight = 1_u32 << 8
         let folded  = String.toLower(name)
@@ -4880,7 +4880,7 @@ private impl StyleSheet
 
     // Reads the parts of one selector after the ones of the sheet, and returns their specificity.
     // It is zero for `*` alone. The parts start at `firstOwnPart`.
-    mtd readSelector(selector: string, depth: u32)->{ specificity: u32, support: SelectorSupport }
+    mtd readSelector(selector: string, depth: u32)->struct { specificity: u32, support: SelectorSupport }
     {
         const MaxParts = 64_u64
         var parts:                Array!{SelectorPart}
@@ -4907,7 +4907,7 @@ private impl StyleSheet
             all.add(deref closed)
         }
 
-        while true
+        for
         {
             // Blanks and a combinator end the part before them.
             let {next, isSeparated, isExplicit, relation} = skipCombinator(selector, pos)
@@ -5192,7 +5192,7 @@ private impl StyleSheet
         }
 
         var pos = 0_u64
-        while true
+        for
         {
             let attribute = nextAttribute(element.attributes, ref pos)
             if attribute.isLast
@@ -5300,7 +5300,7 @@ private impl StyleSheet
         }
 
         var level = element
-        while true
+        for
         {
             var previous = .previousSibling(level)
             while previous != NoElement and pending.adjacent | pending.siblings
@@ -5882,7 +5882,7 @@ private impl Parser
 
             var element = StyledElement{tag: .text[nameStart until .pos], attributes: .text[.pos to], parent: open}
             var isClosed: bool
-            while true
+            for
             {
                 let attribute = nextAttribute(.text, ref .pos)
                 isClosed = isClosed or attribute.isClosed
@@ -6088,7 +6088,7 @@ private impl Parser
         const MaxDepth = 8_u32
         var result, hasTerm, isInverted, isEither: bool
         var pos = 0_u64
-        while true
+        for
         {
             while pos < text.count and Latin1.isSpace(text[pos])
             {
@@ -6192,7 +6192,7 @@ private impl Parser
 
         var size, view: Vector2
         var pos = start + 4
-        while true
+        for
         {
             let attribute = nextAttribute(.text, ref pos)
             if attribute.isLast
@@ -6321,7 +6321,7 @@ private impl Parser
         var hasTerm:    bool
         var isInverted: bool     // `not` before the query or before its only condition.
         var joint:      string = ""
-        while true
+        for
         {
             while pos < text.count and Latin1.isSpace(text[pos])
             {
@@ -6599,7 +6599,7 @@ private impl Parser
 
     // Applies presentation attributes and collects slices of the remaining supported attributes.
     // Each nesting level reuses its map for siblings.
-    mtd scanAttributes(state: *GroupState, geo: *AttributeMap)->{ selfClosed: bool }
+    mtd scanAttributes(state: *GroupState, geo: *AttributeMap)->struct { selfClosed: bool }
     {
         geo.clear()
 
@@ -7448,7 +7448,7 @@ private impl Parser
 
     // Normalizes a text run across XML nodes, interpreting references only in ordinary text.
     // A space at the end of the content waits in `pendingTextSpace` for the next character of the text element.
-    mtd readTextContent(state: *const GroupState)->{text: String, hasContent: bool} fail
+    mtd readTextContent(state: *const GroupState)->struct {text: String, hasContent: bool} fail
     {
         const CDataStart = "![CDATA["
         const CDataEnd   = "]]>"
@@ -7456,7 +7456,7 @@ private impl Parser
         let drawable     = state.isDisplayed and state.isVisible and state.hasFill
         let len          = (.text).count
         var pendingSpace = false
-        while true
+        for
         {
             let start = .pos
             .skipUntil('<')
@@ -7693,7 +7693,7 @@ private impl Parser
             .pos += 4
             var id, data, length: string = ""
             var state: GroupState
-            while true
+            for
             {
                 let attribute = nextAttribute(.text, ref .pos)
                 if attribute.isLast
@@ -7779,7 +7779,7 @@ private impl Parser
     {
         let start = .pos
         defer .pos = start
-        while true
+        for
         {
             .skipUntil('<')
             .pos += 1
@@ -8781,7 +8781,7 @@ private impl Parser
 
             let isStyle  = Utf8.startsWith(.text[.pos to], "style>") or Utf8.startsWith(.text[.pos to], "style ")
             var isClosed = false
-            while true
+            for
             {
                 let attribute = nextAttribute(.text, ref .pos)
                 isClosed = isClosed or attribute.isClosed
@@ -9654,7 +9654,7 @@ private impl Parser
 
     // Returns the box of the geometry some items paint, in the space `transform` leaves. It is not known
     // for items that paint nothing.
-    mtd itemBounds(first, end: u64, transform: *const Math.Transform2)->{bounds: Rectangle, isKnown: bool}
+    mtd itemBounds(first, end: u64, transform: *const Math.Transform2)->struct {bounds: Rectangle, isKnown: bool}
     {
         let toLocal = transform.inverse()
         var min     = Vector2.Max
@@ -10122,7 +10122,7 @@ private impl Parser
     }
 
     // Returns the brush of a paint server plus one, or the color that replaces it.
-    mtd resolvePaint(reference, shapeIndex: u64, opacity: f32, paintTransform, enclosing: u64)->{ brush: u64, color: Color } fail
+    mtd resolvePaint(reference, shapeIndex: u64, opacity: f32, paintTransform, enclosing: u64)->struct { brush: u64, color: Color } fail
     {
         let {id, fallback} = splitPaintReference(.referenceNames[reference - 1])
         if let gradient = .gradients.tryFind(id)
@@ -10157,7 +10157,7 @@ private impl Parser
         pattern.base       = pattern.hasContent ? id : ""
 
         var current = ref pattern.attributes
-        for MaxInheritanceDepth
+        for _ in MaxInheritanceDepth
         {
             let href = current.tryFind(.Href) orelse current.tryFind(.XlinkHref)
             let next = href ? .patterns.tryFind(fragmentName(href.value)) : null
@@ -10185,7 +10185,7 @@ private impl Parser
 
     // Places the tile of a pattern for one shape, and returns its index plus one. A valid pattern can paint
     // nothing, while the fallback color replaces one that is not valid.
-    mtd placePattern(id: string, shapeIndex: u64, transform: Math.Transform2, enclosing: u64)->{ index: u64, isValid: bool } fail
+    mtd placePattern(id: string, shapeIndex: u64, transform: Math.Transform2, enclosing: u64)->struct { index: u64, isValid: bool } fail
     {
         const MaxDepth = 8
 
@@ -10467,7 +10467,7 @@ private impl Parser
     // `rootDepth` is the depth of the element a `use` references. The copies inherit from that
     // `use` every property set further out than the referenced element, or not set at all.
     // Zero keeps the paint the definition inherited where it was written.
-    mtd instantiate(first, count: u64, state: *GroupState, hidden = false, deferGeometry = false, rootDepth: u32 = 0)->{ first: u64, count: u64 }
+    mtd instantiate(first, count: u64, state: *GroupState, hidden = false, deferGeometry = false, rootDepth: u32 = 0)->struct { first: u64, count: u64 }
     {
         var result: #returntype
         result.first = .drawing.shapes.count
@@ -11610,7 +11610,7 @@ impl Drawing
     }
 
     // Shapes a run with its font and its spacing. The width includes the length that its element asks for.
-    private func shapeTextRun(fonts: *FontCache, run: *const SvgTextRun, shaped: *ShapedRun)->{ font: *Font, width: f32 }
+    private func shapeTextRun(fonts: *FontCache, run: *const SvgTextRun, shaped: *ShapedRun)->struct { font: *Font, width: f32 }
     {
         let size = cast(u32, Math.max(Math.round(run.fontSize), 1.0_f32))
         let font = fonts.createFont(run.typeFace, size, forceBold: run.forceBold, forceItalic: run.forceItalic)

@@ -51,7 +51,7 @@ func treeText(tree: *ExplorerFolderTree)->String
     for row in tree.list.lineCount()
     {
         let line = unwrap tree.list.lineAt(cast(u32, row))
-        for line.level
+        for _ in line.level
         {
             result += "-"
         }
@@ -1678,7 +1678,7 @@ func treeSession(workspace: *ViewerWorkspace)->Array!{String}
     let drive = unwrap treeFolder(tree, net)
     Swag.require(not drive.expanded and drive.lines.isEmpty() and drive.canExpand())
     createFolders(net, ["Share/Team"])
-    for 5
+    for _ in 5
     {
         host.fireTimer(tree.timer)
         completeTreeWork(ref host, tree)

@@ -86,7 +86,7 @@ func ranByTheCall()
 {
     var name = String.from("a")
     let text = name.toString()
-    runs(func|ref name|() { name.clear(); })
+    runs(func|ref name|() { name.clear() })
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
 
@@ -94,7 +94,7 @@ func ranFurther()
 {
     var name = String.from("a")
     let text = name.toString()
-    runsDeep(func|ref name|() { name.clear(); })
+    runsDeep(func|ref name|() { name.clear() })
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
 
@@ -103,7 +103,7 @@ func ranAfterTheStore()
     var name = String.from("a")
     let text = name.toString()
     var bell: Bell
-    storesAndRuns(ref bell, func|ref name|() { name.clear(); })
+    storesAndRuns(ref bell, func|ref name|() { name.clear() })
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
 
@@ -112,7 +112,7 @@ func storedThenRan()
     var name = String.from("a")
     let text = name.toString()
     var bell: Bell
-    stores(ref bell, func|ref name|() { name.clear(); })
+    stores(ref bell, func|ref name|() { name.clear() })
     rings(ref bell)
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -122,7 +122,7 @@ func storedThenCalled()
     var name = String.from("a")
     let text = name.toString()
     var bell: Bell
-    storesDeep(ref bell, func|ref name|() { name.clear(); })
+    storesDeep(ref bell, func|ref name|() { name.clear() })
     bell.onRing!()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -132,7 +132,7 @@ func ranBehindAnUnknownAddress()
     var name = String.from("a")
     let text = name.toString()
     var bell: Bell
-    stores(ref bell, func|ref name|() { name.clear(); })
+    stores(ref bell, func|ref name|() { name.clear() })
     ringsBehind(ref bell)
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -142,7 +142,7 @@ func ranByAFunction()
     var name = String.from("a")
     let text = name.toString()
     var bell: Bell
-    stores(ref bell, func|ref name|() { name.clear(); })
+    stores(ref bell, func|ref name|() { name.clear() })
     givesAFunction(ref bell)
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -151,7 +151,7 @@ func ranByATask()
 {
     var name = String.from("a")
     let text = name.toString()
-    inATask(func|ref name|() { name.clear(); })
+    inATask(func|ref name|() { name.clear() })
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
 
@@ -160,11 +160,11 @@ func inALoop()
     var name = String.from("a")
     let text = name.toString()
     var bell: Bell
-    for 3
+    for _ in 3
     {
         discard text.count     // swc-expected-error {{strict_err_ended_view}}
         rings(ref bell)
-        stores(ref bell, func|ref name|() { name.clear(); })
+        stores(ref bell, func|ref name|() { name.clear() })
     }
 }
 
@@ -176,7 +176,7 @@ func onlyStored()
     var name = String.from("a")
     let text = name.toString()
     var bell: Bell
-    stores(ref bell, func|ref name|() { name.clear(); })
+    stores(ref bell, func|ref name|() { name.clear() })
     discard text.count
 }
 
@@ -185,7 +185,7 @@ func onlyStoredFurther()
     var name = String.from("a")
     let text = name.toString()
     var bell: Bell
-    storesDeep(ref bell, func|ref name|() { name.clear(); })
+    storesDeep(ref bell, func|ref name|() { name.clear() })
     discard text.count
 }
 
@@ -194,8 +194,8 @@ func onlyAdded()
     var name = String.from("a")
     let text = name.toString()
     var peal: Peal
-    adds(ref peal, func|ref name|() { name.clear(); })
-    peal.all.add(func|ref name|() { name.clear(); })
+    adds(ref peal, func|ref name|() { name.clear() })
+    peal.all.add(func|ref name|() { name.clear() })
     discard text.count
 }
 
@@ -206,7 +206,7 @@ func ranBefore()
     var bell: Bell
     rings(ref bell)
     discard text.count
-    stores(ref bell, func|ref name|() { name.clear(); })
+    stores(ref bell, func|ref name|() { name.clear() })
 }
 
 func anotherRuns()
@@ -214,7 +214,7 @@ func anotherRuns()
     var name = String.from("a")
     let text = name.toString()
     var bell, other: Bell
-    stores(ref bell, func|ref name|() { name.clear(); })
+    stores(ref bell, func|ref name|() { name.clear() })
     rings(ref other)
     discard text.count
 }

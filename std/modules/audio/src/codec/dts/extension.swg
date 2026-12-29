@@ -311,7 +311,7 @@ private func readSpeakers(reader: *ExtensionReader)->u32
     for index in count
     {
         let channels = reader.read(5) + 1
-        for layouts[index]
+        for _ in layouts[index]
         {
             reader.skip(5 * Swag.countOnes(reader.read(channels)))
         }
@@ -333,7 +333,7 @@ private func skipMixing(reader: *ExtensionReader, mixes: [..] const u32, channel
     let inputs = channels + (hasSix ? 6 : 0) + (hasStereo ? 2 : 0)
     for outputs in mixes
     {
-        for inputs
+        for _ in inputs
         {
             reader.skip(6 * Swag.countOnes(reader.read(outputs)))
         }

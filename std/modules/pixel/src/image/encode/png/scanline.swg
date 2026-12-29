@@ -55,7 +55,7 @@ private func packSamples(source: [..] const u8, target: [..] u8, width, step: u3
     for cell in (width + perByte - 1) / perByte
     {
         var packed: u32
-        for perByte
+        for _ in perByte
         {
             packed = (packed << bitDepth) | (x < width ? source[x * step] : 0_u8)
             x      += 1

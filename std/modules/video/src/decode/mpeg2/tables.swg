@@ -336,7 +336,7 @@ const DefaultIntraMatrix: [64] u8 = [
 const DefaultInterWeight = 16_u8
 
 // Table 6-4, by `frame_rate_code`.
-const FrameRates: [9] {numerator, denominator: u32} = [
+const FrameRates: [9] struct {numerator, denominator: u32} = [
     {0, 1}, {24_000, 1001}, {24, 1}, {25, 1}, {30_000, 1001}, {30, 1}, {50, 1}, {60_000, 1001}, {60, 1}]
 
 // The height of a sample over its width, in ten thousandths, by `pel_aspect_ratio`, clause

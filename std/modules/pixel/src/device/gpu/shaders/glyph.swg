@@ -6,31 +6,31 @@ using Swag, Core, Core.Math.Simd
 
 struct GlyphVertex
 {
-    #[Swag.ShaderField(.Smooth, 0)]
+    #[Swag.Shader.Smooth(0)]
     position: F32x2
 
-    #[Swag.ShaderField(.Smooth, 1)]
+    #[Swag.Shader.Smooth(1)]
     atlasUv: F32x2
 
-    #[Swag.ShaderField(.Smooth, 2)]
+    #[Swag.Shader.Smooth(2)]
     bgra: F32x4
 }
 
 struct GlyphVaryings
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
 
-    #[Swag.ShaderField(.Smooth, 0)]
+    #[Swag.Shader.Smooth(0)]
     color: F32x4
 
-    #[Swag.ShaderField(.Smooth, 1)]
+    #[Swag.Shader.Smooth(1)]
     uv: F32x2
 
-    #[Swag.ShaderField(.Smooth, 2)]
+    #[Swag.Shader.Smooth(2)]
     path: F32x2
 
-    #[Swag.ShaderField(.Smooth, 3)]
+    #[Swag.Shader.Smooth(3)]
     atlasUv: F32x2
 }
 
@@ -67,8 +67,8 @@ struct GlyphEffects
     bevel:        f32
 }
 
-#[Swag.Shader(.Vertex)]
-func glyphVertex(#[Swag.StageInput] vertex: GlyphVertex, push: BrushPush)->GlyphVaryings
+#[Swag.Shader.Vertex]
+func glyphVertex(#[Swag.Shader.StageInput] vertex: GlyphVertex, push: BrushPush)->GlyphVaryings
 {
     return {
         position: clipPosition(push.transform, vertex.position),
@@ -79,7 +79,7 @@ func glyphVertex(#[Swag.StageInput] vertex: GlyphVertex, push: BrushPush)->Glyph
         atlasUv: [vertex.atlasUv.x, 1 - vertex.atlasUv.y]}
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func bitmapFragment(input: GlyphVaryings, push: BitmapPush)->F32x4
 {
     let coverage = sampleTexture(push.atlas, push.sampler, input.atlasUv).r
@@ -93,7 +93,7 @@ private func medianDistance(value: F32x3)->f32
     return Swag.max(Swag.min(value.r, value.g), Swag.min(Swag.max(value.r, value.g), value.b))
 }
 
-private func sampleDistanceField(atlas: *const Swag.Gpu.Texture2D, size: S32x2, uv: F32x2)->F32x4
+private func sampleDistanceField(atlas: *const Swag.Shader.Texture2D, size: S32x2, uv: F32x2)->F32x4
 {
     const MinUv: F32x2 = [0, 0]
     const MaxUv: F32x2 = [1, 1]
@@ -106,25 +106,25 @@ private func sampleDistanceField(atlas: *const Swag.Gpu.Texture2D, size: S32x2, 
     let texel        = cast(S32x2, floor)
     let low          = Swag.min(Swag.max(texel, First), size - 1)
     let high         = Swag.min(Swag.max(texel + 1, First), size - 1)
-    let a            = Swag.Gpu.fetch(atlas, low)
-    let b            = Swag.Gpu.fetch(atlas, [high.x, low.y])
-    let c            = Swag.Gpu.fetch(atlas, [low.x, high.y])
-    let d            = Swag.Gpu.fetch(atlas, high)
+    let a            = Swag.Shader.fetch(atlas, low)
+    let b            = Swag.Shader.fetch(atlas, [high.x, low.y])
+    let c            = Swag.Shader.fetch(atlas, [low.x, high.y])
+    let d            = Swag.Shader.fetch(atlas, high)
 
     return blendTexels(a, b, c, d, weight)
 }
 
-private func glyphCoverage(atlas: *const Swag.Gpu.Texture2D, size: S32x2, uv: F32x2, range: f32)->f32
+private func glyphCoverage(atlas: *const Swag.Shader.Texture2D, size: S32x2, uv: F32x2, range: f32)->f32
 {
     let distance = medianDistance(sampleDistanceField(atlas, size, uv).rgb)
     return clampUnit((distance - 0.5) * range + 0.5)
 }
 
-private func bevelColor(atlas: *const Swag.Gpu.Texture2D, size: S32x2, uv: F32x2, sd, range, bevel: f32, color: F32x3)->F32x3
+private func bevelColor(atlas: *const Swag.Shader.Texture2D, size: S32x2, uv: F32x2, sd, range, bevel: f32, color: F32x3)->F32x3
 {
     // At a positive-height Vulkan viewport both screen derivatives already point right and down.
-    let dx              = sampleDistanceField(atlas, size, uv + Swag.Gpu.dFdx(uv)).a - sd
-    let dy              = sampleDistanceField(atlas, size, uv + Swag.Gpu.dFdy(uv)).a - sd
+    let dx              = sampleDistanceField(atlas, size, uv + Swag.Shader.dFdx(uv)).a - sd
+    let dy              = sampleDistanceField(atlas, size, uv + Swag.Shader.dFdy(uv)).a - sd
     let gradient: F32x2 = [dx, dy]
     let length          = Swag.vecLength(gradient)
     let strength        = Math.smoothstep(0, 0.6 / range, length)
@@ -133,7 +133,7 @@ private func bevelColor(atlas: *const Swag.Gpu.Texture2D, size: S32x2, uv: F32x2
     return color * Swag.min(Swag.max(1 + bevel * light * strength, 0.25), 1.75)
 }
 
-private func effectColor(effect: GlyphEffects, atlas: *const Swag.Gpu.Texture2D, size: S32x2, uv: F32x2, range: f32, face: F32x4)->F32x4
+private func effectColor(effect: GlyphEffects, atlas: *const Swag.Shader.Texture2D, size: S32x2, uv: F32x2, range: f32, face: F32x4)->F32x4
 {
     let field     = sampleDistanceField(atlas, size, uv)
     let median    = medianDistance(field.rgb)
@@ -164,19 +164,19 @@ private func effectColor(effect: GlyphEffects, atlas: *const Swag.Gpu.Texture2D,
     return [output, alpha]
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func msdfFragment(input: GlyphVaryings, push: MsdfPush)->F32x4
 {
     let atlas     = textureAt(push.atlas)
-    let size      = Swag.Gpu.extent(atlas)
+    let size      = Swag.Shader.extent(atlas)
     let units     = push.range / cast(F32x2, size)
-    let footprint = Swag.Gpu.fwidth(input.atlasUv)
+    let footprint = Swag.Shader.fwidth(input.atlasUv)
     let range     = Swag.max(0.5 * (units.x / footprint.x + units.y / footprint.y), 1)
     var color     = input.color * sampleBrush(push.brush, input.path, input.uv)
 
     if push.effects != 0
     {
-        let effects = Swag.Gpu.readBuffer!{GlyphEffects}(DescriptorSet, BufferBinding, push.effectsBuffer)
+        let effects = Swag.Shader.readBuffer!{GlyphEffects}(DescriptorSet, BufferBinding, push.effectsBuffer)
         return finishPaint(push.brush, effectColor(effects[push.effectsIndex], atlas, size, input.atlasUv, range, color))
     }
 

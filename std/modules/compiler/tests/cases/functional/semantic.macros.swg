@@ -1038,8 +1038,8 @@
 {
     let source =
         """
-            #[Swag.Macro]
-            #[Swag.Propagate]
+            #[Swag.Macro,
+              Swag.Propagate]
             func mm() fail {}
             #main { }
             """
@@ -1077,7 +1077,7 @@
             func mm(v: s32)->s32
             {
                 var r = 0
-                for v { r += 2 }
+                for _ in v { r += 2 }
                 return r
             }
             const A = #run mm(4)
@@ -1282,8 +1282,8 @@
                 {
                     for i in 2_u64
                     {
-                        #static if ptr { #inject(stmt, item = i, index = i); }
-                        else { #inject(stmt, item = i + 10, index = i); }
+                        #static if ptr { #inject(stmt, item = i, index = i) }
+                        else { #inject(stmt, item = i + 10, index = i) }
                     }
                 }
             }
@@ -1292,7 +1292,7 @@
                 let ptr = n
                 var a: A
                 var t = ptr
-                for x in a { t += cast(u32, x); }
+                for x in a { t += cast(u32, x) }
                 return t
             }
             #main { Swag.print(g(3)) }
@@ -1323,7 +1323,10 @@
                     .move(deref first)
                 }
             }
-            #main { other(); var x = 1_u64; var a = A{p: ref x}; a.run() }
+            #main { other()
+                var x = 1_u64
+                var a = A{p: ref x}
+                a.run() }
             """
     let expected =
         """15:50 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*u64' that cannot be null here; [help] remove 'unwrap'"""
@@ -1341,7 +1344,10 @@
                 var p: maybe *u64 = ref x
                 #[Swag.Macro]
                 func move() { p = null }
-                if p == null { return; }
+                if p == null
+                {
+                    return
+                }
                 for i in 2
                 {
                     if p == null

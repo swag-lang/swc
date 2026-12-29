@@ -1,7 +1,7 @@
 #global private
 
-#[Swag.TestTag("first")]
-#[Swag.TestTag("second")]     // swc-expected-error {{sema_err_attribute_repeated}}
+#[Swag.TestTag("first"),
+  Swag.TestTag("second")]     // swc-expected-error {{sema_err_attribute_repeated}}
 #test {}
 
 attr SingleUse(value: s32)

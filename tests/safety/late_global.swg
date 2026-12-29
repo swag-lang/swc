@@ -95,7 +95,7 @@ func lateSafetyAfterBranch(flag: bool)->s32
 func lateSafetyAfterEmptyLoop(count: u32)->s32
 {
     var total = 0
-    for count
+    for _ in count
     {
         total += g_lateSafetyUnset.value     // swc-expected-error {{safety_err_runtime}}
     }
@@ -121,7 +121,7 @@ late var g_lateSafetyLoopUnset: *LateGlobalSafetyItem
 func lateSafetyReadUnsetLoop(count: u32)->s32
 {
     var total = 0
-    for count
+    for _ in count
     {
         let item = g_lateSafetyLoopUnset     // swc-expected-error {{safety_err_runtime}}
         total += item.value
@@ -156,7 +156,7 @@ late var g_lateSafetyMemberUnset: *LateGlobalSafetyItem
 func lateSafetyReadMemberUnsetLoop(count: u32)->s32
 {
     var total = 0
-    for count
+    for _ in count
     {
         let value = g_lateSafetyMemberUnset.value     // swc-expected-error {{safety_err_runtime}}
         total += value
@@ -183,7 +183,7 @@ func lateSafetyAssignUnsetLoop(count: u32)->s32
 {
     var item: *LateGlobalSafetyItem = ref g_lateSafetyStorage
     var total = 0
-    for count
+    for _ in count
     {
         item  = g_lateSafetyAssignUnset     // swc-expected-error {{safety_err_runtime}}
         total += item.value
@@ -229,7 +229,7 @@ late var g_lateSafetyConditionalUnset: *LateGlobalSafetyItem
 func lateSafetyConditionalUnsetLoop(count: u32, shouldRead: bool)->s32
 {
     var total = 0
-    for count
+    for _ in count
     {
         if shouldRead
         {
@@ -261,12 +261,12 @@ func lateSafetyConditionalUnsetLoop(count: u32, shouldRead: bool)->s32
 var g_lateSafetyLoopStorage: LateGlobalSafetyItem
 late var g_lateSafetyLoop:   *LateGlobalSafetyItem
 
-#[Swag.Safety(.Null, true)]
-#[Swag.Inline]
+#[Swag.Safety(.Null, true),
+  Swag.Inline]
 func lateSafetyReadLoop(count: u32)->s32
 {
     var total = 0
-    for count
+    for _ in count
     {
         let value = g_lateSafetyLoop.value
         total += value
@@ -304,7 +304,7 @@ func lateSafetyReadMany(count: u32)->s32
     g_lateSafetyOther.value = 3
     g_lateSafetyMany        = ref g_lateSafetyOther
     var total = g_lateSafetyMany.value
-    for count
+    for _ in count
     {
         total += g_lateSafetyMany.value
     }

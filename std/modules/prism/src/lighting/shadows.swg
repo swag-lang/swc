@@ -29,7 +29,7 @@ struct ShadowSettings
         atlasSize:       u32  = 4096               // Side of the depth atlas in texels, a power of two.
         cascadeCount:    u32  = 4                  // Cascades of each directional light, from one to four.
         cascadeSize:     u32  = 1024               // Side of each cascade in texels, a power of two.
-        cascadeDistance: f32                       // View depth the cascades cover; zero covers the whole view.
+        cascadeDistance: f32                       // View depth where cascades finish fading. Zero covers the whole view.
         cascadeSplit:    f32  = 0.94               // Blend of logarithmic, at one, and uniform, at zero, cascade depths.
         localViews:      u32  = 48                 // Most views drawn for point and spot lights in a frame.
         localMaxSize:    u32  = 1024               // Largest tile of a point or spot light view, a power of two.
@@ -375,7 +375,8 @@ internal struct VirtualShadowFrame
 internal struct ShadowRequest
 {
     bound:      u32     // Index of the light among the local lights of the grid.
-    importance: f32     // Pixels of the screen its sphere may cover.
+    pixels:     f32     // Diameter of the projected influence, used to size its shadow tiles.
+    importance: f64     // Peak light intensity weighted by its visible footprint.
 }
 
 // The streamed geometry of a mesh, as the shadow views last drew it.
@@ -534,7 +535,9 @@ internal impl ShadowMaps
             let cascades   = Math.min(settings.cascadeCount, 4)
             let near       = grid.view.nearPlane
             let far        = settings.cascadeDistance > near ? Math.min(settings.cascadeDistance, grid.view.farPlane) : grid.view.farPlane
-            let slope      = grid.tanX * grid.tanX + grid.tanY * grid.tanY
+            let wide       = grid.tanX * (1 + Math.abs(grid.shift.x))
+            let high       = grid.tanY * (1 + Math.abs(grid.shift.y))
+            let slope      = wide * wide + high * high
             let eye        = grid.view.view.inverted().transformPoint({})
             let firstSplit = cascadeSplit(near, far, 1.0 / cascades, settings.cascadeSplit)
             .followCascadeEye(eye, sliceReach(near, firstSplit, slope))
@@ -627,7 +630,7 @@ internal impl ShadowMaps
             for ref view in views where not view.retained
             {
                 view.items.clear()
-                world.cull(view.planes, 0, slots, ref view.items)
+                world.cull(view.planes, 0, slots, ref view.items, shadows: true)
             }
 
             profiler.endJob(mark)
@@ -641,7 +644,7 @@ internal impl ShadowMaps
             let cull = job.spawn(func|view, world, slots|(_)
             {
                 view.items.clear()
-                world.cull(view.planes, 0, slots, ref view.items)
+                world.cull(view.planes, 0, slots, ref view.items, shadows: true)
             })
             job.graph().precede(cull, join)
         }
@@ -657,7 +660,7 @@ internal impl ShadowMaps
             for ref view in views where not view.retained
             {
                 view.items.clear()
-                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items, moving: true)
+                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items, shadows: true)
             }
 
             profiler.endJob(mark)
@@ -671,7 +674,7 @@ internal impl ShadowMaps
             let cull = job.spawn(func|view, world, casters|(_)
             {
                 view.items.clear()
-                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items, moving: true)
+                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items, shadows: true)
             })
             job.graph().precede(cull, join)
         }
@@ -729,7 +732,7 @@ internal impl ShadowMaps
                 // The first job writes directly to the destination and the others keep disjoint lists.
                 let items = part == 0 ? ref view.items : ref shadows.cullBatches[range - activeIndex - 1]
                 items.clear()
-                world.cull(view.planes, part * slots / parts, (part + 1) * slots / parts, items)
+                world.cull(view.planes, part * slots / parts, (part + 1) * slots / parts, items, shadows: true)
             })
             job.graph().precede(cull, join)
         }
@@ -891,8 +894,10 @@ private impl ShadowMaps
         let toWorld = grid.view.view.inverted()
 
         // An orthographic view shows the same width at every depth: its levels surround its middle.
-        let middle = grid.orthographic ? (grid.view.nearPlane + grid.view.farPlane) * -0.5 : 0_f32
-        let camera = VirtualCamera{eye: toWorld.transformPoint({0, 0, middle}),
+        let middle = grid.orthographic ?
+            Vector3{grid.shift.x * grid.tanX, grid.shift.y * grid.tanY, (grid.view.nearPlane + grid.view.farPlane) * -0.5} :
+            Vector3.Zero
+        let camera = VirtualCamera{eye: toWorld.transformPoint(middle),
                                    forward: toWorld.transformDirection({0, 0, -1}).normalized(),
                                    pixelScale: 2 * grid.tanY / Math.max(cast(f32, grid.view.height), 1),
                                    nearPlane: grid.view.nearPlane,
@@ -900,6 +905,7 @@ private impl ShadowMaps
                                    toWorld: toWorld,
                                    tanX: grid.tanX,
                                    tanY: grid.tanY,
+                                   shift: grid.shift,
                                    gridScale: virtual.outputHeight ? 2 * grid.tanY / cast(f32, virtual.outputHeight) : 0,
                                    orthographic: grid.orthographic}
         .virtual.lateReach = virtual.lateReach
@@ -1078,6 +1084,8 @@ private impl ShadowMaps
             grid.gpuLights[light].shadows.x |= count
             grid.header.directional[slot].y = first
             grid.header.directional[slot].z = count
+            let end                         = grid.header.splits[slot][count - 1]
+            grid.header.cascadeFade[slot]    = far < grid.view.farPlane ? Math.lerp(end, near, 0.15) : 0
         }
     }
 
@@ -1086,24 +1094,30 @@ private impl ShadowMaps
     {
         .requests.clear()
         .requests.reserve(grid.bounds.count)
+        let width  = cast(f32, grid.view.width)
         let height = cast(f32, grid.view.height)
-        for bound, index in grid.bounds where bound.visible
+        let centered = grid.shift.isZero()
+        for bound, index in grid.bounds where bound.visible and (centered or bound.onScreen)
         {
-            // Outside the view, the light shows nothing its shadows could change.
-            let c     = bound.center
-            let wideX = grid.orthographic ? bound.radius : bound.radius * Math.sqrt(1 + grid.tanX * grid.tanX)
-            let wideY = grid.orthographic ? bound.radius : bound.radius * Math.sqrt(1 + grid.tanY * grid.tanY)
-            let depth = grid.spread(c.z)
-            if Math.abs(c.x) > depth * grid.tanX + wideX or Math.abs(c.y) > depth * grid.tanY + wideY
+            let c = bound.center
+            if centered
             {
-                continue
+                let wideX = grid.orthographic ? bound.radius : bound.radius * Math.sqrt(1 + grid.tanX * grid.tanX)
+                let wideY = grid.orthographic ? bound.radius : bound.radius * Math.sqrt(1 + grid.tanY * grid.tanY)
+                let depth = grid.spread(c.z)
+                if Math.abs(c.x) > depth * grid.tanX + wideX or Math.abs(c.y) > depth * grid.tanY + wideY
+                {
+                    continue
+                }
             }
 
             // The pixels its sphere spans, the whole screen once the camera is inside it.
             let distance = c.length()
             let pixels   = grid.orthographic ? bound.radius / grid.tanY * height :
                            distance > bound.radius ? bound.radius / distance / grid.tanY * height : height * 4
-            .requests.add(ShadowRequest{cast(u32, index), pixels})
+            let area      = Math.min(pixels, width) * Math.min(pixels, height)
+            let intensity = grid.locals[index].peakIntensity()
+            .requests.add(ShadowRequest{cast(u32, index), pixels, cast(f64, intensity) * area})
         }
 
         .requests.sort(func(a, b: ShadowRequest)->s32 => a.importance > b.importance ? -1 :
@@ -1122,7 +1136,7 @@ private impl ShadowMaps
 
             // A tile about as large as the light's footprint on screen, a power of two in range.
             var size = Math.max(settings.localMinSize, 1)
-            while size < settings.localMaxSize and cast(f32, size) < request.importance
+            while size < settings.localMaxSize and cast(f32, size) < request.pixels
             {
                 size *= 2
             }

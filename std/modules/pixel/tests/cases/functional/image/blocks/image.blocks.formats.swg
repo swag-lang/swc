@@ -110,7 +110,7 @@ func buildKtx2(vkFormat, width, height: u32, texels: [..] const u8)->ConcatBuffe
     result.addNative(texels.count)
     result.addNative(texels.count)
     result.addNative(28_u32)
-    for 7
+    for _ in 7
     {
         result.addNative(0_u32)
     }
@@ -187,7 +187,7 @@ func checksumOf(name: string, encoded: ConcatBuffer)->u32
 {
     const FourCc     = 4_u32
     const SignedBump = 0x80000_u32
-    const Cases: [7] { pixelFormat: [8] u32, dxgi: u32, texelBits: u32 } = [
+    const Cases: [7] struct { pixelFormat: [8] u32, dxgi: u32, texelBits: u32 } = [
         {[32, FourCc, 0x53344342, 0, 0, 0, 0, 0],                     81, 4},
         {[32, FourCc, 0x53354342, 0, 0, 0, 0, 0],                     84, 8},
         {[32, FourCc, 110, 0, 0, 0, 0, 0],                            13, 64},

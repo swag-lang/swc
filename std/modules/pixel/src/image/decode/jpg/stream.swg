@@ -126,7 +126,7 @@ impl Decoder
         }
 
         word = .getOctet()
-        for 3
+        for _ in 3
         {
             word = (word << 8) | .getOctet()
         }

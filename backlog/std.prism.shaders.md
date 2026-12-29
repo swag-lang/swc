@@ -1,6 +1,6 @@
-# Prism shaders
+# Prism shaders and GPU compiler
 
-Correctness and performance work on the shaders, including material sampling, visibility, temporal reconstruction and post-processing.
+Shader performance and fidelity, Swag compilation, stage packs, native pipelines and game integration.
 
 [Prism backlog](std.prism.md)
 
@@ -35,10 +35,13 @@ Correctness and performance work on the shaders, including material sampling, vi
   Lavapipe, opaque p95 went from 306.1 to 232.8 ms and frame p95 from 439.5 to 368.3 ms over
   49 submerged frames. The 96 captured frames matched pixel for pixel.
 - Next: test a device-gated shading-rate or subgroup optimization where the visual tradeoff fits.
-  Retain a full-rate comparison for each affected preset and track shader occupancy.
+  Retain a full-rate comparison for each preset. Isolate overdraw, texture traffic and
+  divergence on opaque and transparent surfaces with one light and dense light lists. Replay
+  moving masked foliage with identical deformation in depth, shadow and picking passes.
 - Done when: the forward pass and the lighting passes cost measurably less on a GPU at no visible
   loss on Sponza (FLIP against the full-rate frame below an agreed threshold).
-- Related: std.prism.026, std.prism.postprocess.002
+- Related: std.prism.026, std.prism.postprocess.002, std.prism.shaders.103,
+  std.prism.shaders.106, std.prism.shaders.107
 
 ### std.prism.shaders.002 — Reuse overlapping bloom downsample taps
 
@@ -46,9 +49,15 @@ Correctness and performance work on the shaders, including material sampling, vi
 - Next: run the 903 by 903 raw-level repeat fixture on Intel Arc to isolate the previously
   observed divergence there, then time the shared downsample path on Sponza.
   [Bloom measurements](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#experimental-reuse-of-bloom-downsample-boxes)
+- Next: Repeat the 135×135 control and 903×903 case in one executable with six levels,
+  intensity one and the lower-right HDR patch from the report. Compare raw levels between
+  repeats of each kernel first, then across kernels. Inspect workgroup edges and visibility
+  at each dispatch, including the 112×112 upsample. Repeat with Vulkan validation enabled.
+- Evidence: The earlier experiment found differences even between control repeats at the
+  final 451×451 level. Confirm the current baseline before attributing a difference to reuse.
 - Done when: the shared path matches a repeatable reference at odd and even sizes and reduces
   median bloom GPU time on Sponza.
-- Related: std.prism.postprocess.001
+- Related: std.prism.postprocess.001, std.prism.postprocess.033, std.prism.postprocess.035
 
 ### std.prism.shaders.003 — Keep exact opaque hits in hardware for transparent visibility
 
@@ -265,14 +274,28 @@ Correctness and performance work on the shaders, including material sampling, vi
   `transmission-test`, 32.4 s for `CarConcept` and 19.9 s for `crytek-sponza`, with
   `-gi true -screen-space true`. With the cache of Prism emptied again and the driver's kept, the same
   frames took 1.5, 1.7 and 1.3 s. For `CarConcept` that time includes 189 shaders compiled by Prism.
-- Analysis: the wait is in the driver, not in the compiler of Prism. Two scenes ran at a time for the
+- Analysis: the timings suggest substantial driver cache sensitivity. Two scenes ran at a time for the
   first two numbers. The share due to the SPIR-V of Prism is unknown: with a full driver cache, the
   version that used shaderc took as long, and an unused constant in the code does not defeat that cache.
 - Evidence: on 2026-12-26 the shaders that trace the scene lost the code that looked for the range of a vertex buffer at
   each read, which only a device with short descriptors needs. For the driver of a `navi31`, `traceProbes`, `traceGather`
   and `traceGlassReflections` went from 35,774, 36,022 and 44,963 instructions to 23,871, 25,073 and 28,230.
-- Next: compare both versions with an empty driver cache, then find the pipelines that cost most.
-- Done when: a first open on a machine that never ran Prism shows the model within a few seconds.
+- Evidence: on Lavapipe 25.0.7, the High quality pipeline preparation test in
+  `tests/cases/integration/shaders.swg` reached the 1,200-second native test
+  limit. The test starts with fresh Prism shader and pipeline caches. The Mesa
+  disk cache was shared with earlier tests. Nineteen earlier selected cases
+  passed. The busy worker was in LLVM's `LiveVariables::analyze` under
+  `MCJIT::finalizeObject`, building native shader code in the driver.
+- Next: Repeat the three scenes in isolation with both caches cold, only SPIR-V warm, only the
+  driver warm and both warm. Separate the saved Vulkan cache from driver internals. Mark unknown
+  cache state explicitly. Run at least five independent launches per case.
+  Trace one request ID through assembly, lookup, queue, parsing, lowering, optimization,
+  emission, reflection, native creation, adoption and first use. Compare the ray variants before
+  and after the instruction reduction. Reconstruct the critical path across workers.
+- Done when: On a clean machine the model appears within a few seconds. Publish each launch time
+  to responsive controls, correct silhouette and exact material. Identify the slowest pipelines,
+  peak memory and cache origins on each tested adapter.
+- Related: std.prism.021, std.prism.gpu.022, std.prism.shaders.098, std.prism.shaders.103
 
 ### std.prism.shaders.085 — Look for a descriptor once for all the reads of a mesh
 
@@ -342,3 +365,302 @@ Correctness and performance work on the shaders, including material sampling, vi
   return a typed resource. Compare the modules before and after: they must keep their instructions.
 - Done when: no shader calls `bufferAt`, `textureAt` or `imageAt` on a number of its push constants without a reason beside it.
 - Related: std.prism.shaders.086
+
+### std.prism.shaders.090 — Enforce compiler compatibility on shader cache hits
+
+- Tags: #feature #test #robustness #gpu #build #compiler
+- Next: Seed the local, baked and shared tiers with an observable result from compiler A. Open
+  the same source with B, then revoke A. Repeat after restart with compilation enabled and
+  disabled, including a truncated pack and a slow shared tier.
+- Evidence: ShaderCache.open reads existing toolchain lists. find tries listed versions after a
+  current miss and cook accepts the first hit. A version bump alone need not force
+  recompilation.
+- Done when: Development uses B unless compatibility is declared. Shipping accepts only the
+  build's approved identities. A revoked hit never reaches the driver. Diagnostics include
+  source, requested and selected identities, tier and reason for recooking or refusal.
+- Related: std.prism.030, std.prism.shaders.091, std.prism.shaders.094
+
+### std.prism.shaders.091 — Detect code generation changes outside the reference shader set
+
+- Tags: #test #conformance #gpu #compiler
+- Next: Extend compiler/tests/cases/functional/driver.shadertext.swg with frozen vertex, mesh
+  and task inputs plus barriers, divergent indexing, image operations, half arithmetic and
+  specialization. Keep version fingerprints separate from semantic checks.
+- Evidence: The ShaderVersion guard covers eight variants of two fixed texts. Unchanged bytes
+  there cannot establish equivalence for all Prism stages.
+- Done when: An intentional emitter change outside those texts trips the version gate.
+  Equivalent worker counts produce identical words and diagnostics. Changing the expected
+  version cannot hide an incorrect output on a reference scene.
+- Related: std.prism.shaders.090, std.prism.shaders.096, std.prism.gpu.006
+
+### std.prism.shaders.092 — Reuse parsed sources across stage specializations
+
+- Tags: #optim #memory #concurrency #gpu #compiler
+- Next: Measure splitStage, ShaderText.load, semantic lowering, IR optimization and emission for
+  1, 16 and 128 surface variants. Compare fresh compilation against immutable parsed units keyed
+  by ordered source names, contents, parser settings and generation. Keep generic arguments,
+  diagnostics and mutable IR per request.
+- Evidence: Prism compileStage creates a fresh ShaderText per compile. The compiler supports
+  concurrent compile calls over one loaded source set.
+- Done when: Report wall time, CPU, peak RSS and eviction cost with 1 to 8 workers and mixed
+  scenes. Keep reuse only with measured benefit, identical words and stable source locations
+  after edits, failed parsing and eviction while readers are active.
+- Related: std.prism.shaders.072, std.prism.shaders.093, std.prism.shaders.100
+
+### std.prism.shaders.093 — Bound repeated stage lookup and duplicate compilation
+
+- Tags: #optim #test #memory #concurrency #gpu #streaming
+- Next: Count normalization, key construction, graph runs, pack reads, bytes and compiler
+  invocations per distinct stage. Request the same missing stage from concurrent views and
+  pipeline lanes. Compare current behavior with shared in-flight work and a bounded memory
+  cache.
+- Evidence: ShaderCache.run builds a graph per attempted toolchain and reads the resulting pack
+  on success. A lookup without compilation can still involve storage.
+- Done when: Verify a single successful cook per simultaneous identical miss, independent
+  cancellation of waiters and retry after failure. Measure hot, absent, damaged and disconnected
+  tiers. No shared I/O wait on the interactive path and no stale negative result after a pack
+  arrives.
+- Related: std.prism.shaders.090, std.prism.shaders.092, std.prism.shaders.098
+
+### std.prism.shaders.094 — Derive a shipping manifest of reachable shader variants
+
+- Tags: #feature #test #gpu #build #3d #streaming
+- Next: Enumerate zone assets, runtime material features, weather, quality settings and pass
+  declarations per device profile. Merge recorded sessions and keep the inclusion reason.
+  Separate stage entry, arguments and dependencies from layout, attachments, sample count, fixed
+  state and aliases.
+- Evidence: The bake script executes sample scenes and empty frames at 1x and 4x on one Vulkan
+  device. Runtime content and a different feature profile can request other stages.
+- Done when: A deterministic manifest reports reachable, excluded and fallback variants with
+  counts and bytes per zone. Test procedural materials, deformation, particles, water, terrain,
+  ray queries and short storage ranges. Any observed unlisted request identifies its asset and
+  missing dimension.
+- Related: std.prism.021, std.prism.030, std.prism.materials.041, std.prism.shaders.097
+
+### std.prism.shaders.095 — Cook reproducible stage packs without a rendering device
+
+- Tags: #feature #test #gpu #build #compiler #streaming
+- Next: Feed the manifest's ordered text and arguments to the embedded compiler on a worker
+  without Vulkan. Resolve device-dependent source choices from the declared profile. Compare the
+  resulting modules against those requested by the native renderer.
+- Evidence: ShaderText can compile embedded inputs independently. bake-shaders.swgs currently
+  opens a Vulkan device to discover and populate stages.
+- Done when: Clean workers produce matching stage bytes and manifest identities. Edit a shared
+  include, a single material and the compiler version separately. Verify dependent rebuilds,
+  unchanged unrelated artifacts, patch bytes and rebuild time. Keep driver-specific pipelines
+  outside portable packs.
+- Related: std.prism.shaders.090, std.prism.shaders.094, std.prism.shaders.096
+
+### std.prism.shaders.096 — Require validation of every shipped SPIR-V module
+
+- Tags: #test #validate #conformance #gpu #build #compiler #tooling
+- Next: Run a pinned spirv-val for the declared Vulkan target over unique manifest modules
+  before publication and after any optimization. Connect validation failures to the source,
+  entry point, arguments, compiler identity and owning assets.
+- Evidence: The compiler test helper skips the external check when /usr/bin/spirv-val is absent.
+  A successful local test does not establish pack coverage.
+- Done when: The release job rejects missing tools, malformed modules, skipped manifest entries
+  and unexpected native validation messages. Publish checked versus expected counts, tool
+  version and a reduced reproducer for injected failures. Keep hardware timing runs independent.
+- Related: std.prism.030, std.prism.shaders.095, std.prism.gpu.020
+
+### std.prism.shaders.097 — Prove offline gameplay coverage on a clean installation
+
+- Tags: #test #validate #robustness #gpu #rendering #build #3d
+- Next: Install only the shipped packs. Disable stage compilation, empty writable caches and
+  disconnect the shared tier. Replay camera cuts, weather, zone changes, multiple views, MSAA
+  changes and optional paths on full and reduced feature profiles.
+- Evidence: A baked neutral shader can conceal a missing specialization. Native pipeline
+  creation can still occur with a complete stage pack.
+- Done when: Every required stage resolves from approved artifacts with zero Swag compiles.
+  Track fallback duration, first faithful image and unexpected native builds separately. Remove
+  one required and one optional artifact and verify actionable failure or declared fallback
+  respectively.
+- Related: std.prism.shaders.094, std.prism.shaders.098, std.prism.gpu.006
+
+### std.prism.shaders.098 — Expose nonblocking pipeline readiness to the game
+
+- Tags: #feature #test #concurrency #gpu #rendering #api
+- Next: Add a host request for a zone or view with explicit ready, safe fallback, pending,
+  unsupported and failed outcomes. Allow explicit loading waits. Trace takePrepared, first
+  native format creation and lockedVariant during an interactive replay.
+- Evidence: A pending prepared job can be waited on. A queued job may instead be dropped for
+  immediate creation. drawableMaterial excludes VisibilityResolve from its neutral path.
+- Done when: A teleport during cooking never forces an unexpected synchronous build or wait on
+  the interactive thread. Verify depth, IDs, shadows, alpha coverage and transparent order until
+  the exact material appears. Exercise resolve, compute and missing fallback paths and report
+  late requests by frame.
+- Related: std.prism.021, std.prism.shaders.084, std.prism.shaders.099, std.prism.frame.001,
+  std.prism.gpu.014
+
+### std.prism.shaders.099 — Schedule pipeline builds against host deadlines and memory
+
+- Tags: #optim #concurrency #gpu #api #startup #streaming
+- Next: Share admission limits with simulation and streaming through the host scheduler. Compare
+  current essential, prepared and exact priorities with per-view deadlines and aging. Exercise
+  pause, resume, zone replacement, camera cuts and shutdown during a driver call.
+- Evidence: VulkanPipelineLane defaults to a bounded fraction of processors and accepts a zero
+  limit. Sustained preparation could delay visible exact materials.
+- Done when: Report oldest queued work, time to exact shading, memory peak and simulation p99
+  across 1 to 8 lanes. Discard obsolete queued work, safely retire started calls and prevent
+  starvation under sustained admissible load. Changing budgets needs no VulkanDevice cast.
+- Related: std.prism.shaders.098, std.prism.frame.004, std.prism.gpu.009
+
+### std.prism.shaders.100 — Publish a coherent shader generation during live editing
+
+- Tags: #feature #test #robustness #concurrency #gpu #rendering
+- Next: Edit a shared include used by depth, shadow and color. Fail one dependent pipeline, then
+  save again while old work and two views are active. Track include dependencies and group
+  publication by compatible generation at a frame boundary.
+- Evidence: Vulkan shadercook processes completed pipeline jobs individually. The reload path
+  keeps experimental words outside shared packs.
+- Done when: A failed group preserves the last valid set. A newer save supersedes late results.
+  Every view of a frame sees one compatible generation. Retire old objects after GPU use, reset
+  only affected histories and report source line, arguments and failing assets.
+- Related: std.prism.shaders.101, std.prism.frame.007, std.prism.gpu.016
+
+### std.prism.shaders.101 — Check dynamic Prism shader interfaces across stages and reloads
+
+- Tags: #test #conformance #robustness #gpu #rendering #compiler
+- Next: Consume the compiler interface description at the dynamic Prism boundary. Compare final
+  reflection with host roles, offsets, strides, formats, binding types, push ranges,
+  specialization and workgroup size. Check links between stages including interpolation and
+  attachment types.
+- Evidence: checkReloadedInterface compares constant range end, group size and vertex input
+  locations. Textual structure comparison and per-stage table checks alone cannot prove
+  compatibility.
+- Done when: Reject equal-size field swaps, changed vertex types at stable locations,
+  incompatible varying interpolation and changed writes before replacement. Accept compatible
+  renames and supported texture aliases. Exercise baked, runtime and reloaded stages with
+  explicit diagnostics.
+- Related: std.compiler.132, std.prism.shaders.086, std.prism.shaders.089, std.prism.gpu.006
+
+### std.prism.shaders.102 — Validate game-provided shader passes against graph declarations
+
+- Tags: #feature #test #gpu #rendering #api #compiler
+- Next: Attach a game compute pass and a raster material extension to the host frame graph.
+  Compare declared reads, writes, atomics and unknown accesses against the specialized entry's
+  compiler metadata. Specify layout, capability, fallback and invalidation requirements.
+- Evidence: Custom passes can introduce resource dependencies that the built-in shader set never
+  exercises.
+- Done when: An undeclared write is diagnosed before recording. Unknown indirect access requires
+  an explicit conservative scope. Verify barriers, imported resource lifetime and fallback after
+  a plugin reload or profile change without renderer internals.
+- Related: std.prism.shaders.101, std.prism.frame.006, std.prism.materials.010, std.compiler.132
+
+### std.prism.shaders.103 — Correlate compiler statistics with native shader cost
+
+- Tags: #optim #gpu #rendering #compiler #tooling
+- Next: Export SpirvStatistics by stage and variant alongside source, arguments, compiler
+  version and pipeline ID. Match to native ISA, registers, spills, occupancy, memory stalls and
+  GPU duration from available vendor tools.
+- Evidence: compileStage returns words while the compiler also reports instruction, word access,
+  split vector and exit flag counts. These describe intermediate code.
+- Done when: Trace a slow frame to specific forward, visibility and ray variants. Report
+  unavailable counters explicitly. Compare direct and paged triangle reads with identical hit
+  IDs and distinguish driver creation time from execution cost.
+- Related: std.prism.026, std.prism.shaders.084, std.prism.shaders.085, std.prism.shaders.104
+
+### std.prism.shaders.104 — Compare Swag code generation with independent shader compilers
+
+- Tags: #optim #test #gpu #rendering #compiler
+- Next: Port a textured BRDF, a workgroup reduction and a traversal kernel to DXC or Slang with
+  matching bindings, specialization, math options and inputs. Compare raw Swag output, selected
+  spirv-opt passes and the independent compiler on the same driver.
+- Evidence: SPIR-V size alone cannot rank generated machine code or final frame cost.
+- Done when: Validate modules and outputs before timing. Report compiler CPU, native build, ISA,
+  GPU duration and image error on integrated and discrete devices. Preserve a minimal case per
+  regression and require a reproducible net benefit before adding an optimization pass.
+- Related: std.prism.shaders.096, std.prism.shaders.103, std.prism.gpu.022
+
+### std.prism.shaders.105 — Tune GPU optimizer passes against register pressure
+
+- Tags: #optim #test #gpu #compiler
+- Next: Compare texture groups of 1, 2 and 4 with lane read splitting enabled and disabled.
+  Measure IR growth around runAll and remove unreachable feature paths before expanding heavy
+  callees where valid.
+- Evidence: optimizeForDevice inlines every call. TextureGrouper caps grouped reads at four.
+  Longer live ranges can offset latency hiding.
+- Done when: Compare large and small variants for code growth, compiler time, driver time,
+  registers, spills, texture stalls and total frame cost. Verify derivatives, shared memory
+  barriers and divergent branches. Keep only transformations with stable wins and equivalent
+  output.
+- Related: std.prism.shaders.103, std.prism.shaders.104
+
+### std.prism.shaders.106 — Set numerical tolerances for precision and contraction changes
+
+- Tags: #test #validate #gpu #rendering #image #compiler
+- Next: Build paired kernels with controlled contraction and selectively reduced precision.
+  Cover alpha thresholds, grazing angles, near-zero normals, large coordinates, thin triangles,
+  HDR variance and temporal accumulation. Include nonfinite and denormal cases separately.
+- Evidence: ShaderText enables float contraction. The older Arc FP16 experiment found localized
+  differences despite similar average error and no consistent timing gain.
+- Done when: Publish per-operation precision decisions with native conversion counts, GPU time,
+  FLIP, regional tails, worst pixels and flicker in motion. Detect deliberate outliers. Preserve
+  coverage and picking IDs in deterministic scenes and retain full precision where reduced
+  precision fails.
+- Related: std.prism.shaders.001, std.prism.shaders.088, std.prism.gpu.021
+
+### std.prism.shaders.107 — Select compute workgroups by measured workload and device
+
+- Tags: #optim #test #gpu #rendering
+- Next: Inventory literal and symbolic group dimensions separately. Test 8 by 8, 16 by 8 and 64
+  by 1 where equivalent on screen filters, light grids and particles. Match dispatch rounding
+  and shared storage to each variant.
+- Evidence: Many Prism kernels use 64 invocations. Workgroup size alone does not determine
+  hardware subgroup width.
+- Done when: Report throughput, occupancy, shared memory, barriers and added variants by
+  architecture. Exercise odd extents, inactive lanes, partial waves and supported subgroup
+  widths. Preserve edge values and barrier participation with a portable default on unknown
+  hardware.
+- Related: std.prism.shaders.001, std.prism.shaders.094, std.prism.gpu.022
+
+### std.prism.shaders.108 — Prove shader key equivalence across pass-specific bit reuse
+
+- Tags: #test #conformance #gpu #rendering #3d
+- Next: Generate valid combinations around ShaderKey.forPass, fallback and surfaceStages. Vary
+  one bit at a time, especially the shared bit for GBufferNormalBit and OpaqueSunOnlyBit.
+  Compare entry, arguments, source, attachments, fixed state and winding against an uncached
+  reference.
+- Evidence: Pass-specific meanings and state masking permit intentional stage reuse. A collision
+  can be invisible when the same scene always requests variants in one order.
+- Progress: Prism's Vulkan fixtures share native pipelines only for the default adapter and
+  ray-query options. A validated replay opens default, ray queries disabled, then default and
+  compares the same image on each. Previously the middle profile borrowed pipelines made for
+  a five-binding descriptor set and used a four-binding set, reporting 26 layout violations
+  on graphics draws and compute dispatches. A fixture with a restricted profile opens its own device.
+- Done when: Reverse request order and randomize insertion across mirrored, paged, deformed,
+  mesh and indexed paths. Shared stage keys produce equivalent code and shared native entries
+  preserve all required state. Report the smallest conflicting pair and compare rendered IDs and
+  coverage.
+- Related: std.prism.021, std.prism.materials.041, std.prism.geometry.116
+
+### std.prism.shaders.109 — Isolate a Lavapipe shader compilation stall on the Medium test scene
+
+- Tags: #optim #robustness #test #gpu #rendering
+- Evidence: On Mesa Lavapipe 25.0.7 with LLVM 19, the 64 × 48 `foggySky` fixture in
+  `volumetricfog.swg` submits its first frame and waits past 75 seconds on readback. The renderer
+  thread is waiting on the Vulkan fence. A driver thread is in LLVM `CoroSplitPass` and
+  `buildCoroutineFrame`, and the test process grows past 4 GiB RSS in the broader run. The same
+  wait occurs before local fog binning and with fog or multisampling disabled independently.
+- Isolated `transparent indirect visibility` (`transparentvisibility.comp`) by waiting for each
+  graph pass. The original 307,304-byte SPIR-V contains nine ray-query initializations and the
+  dispatch still waited at 70 seconds. Reusing the traversal sites across samples and specializing
+  by the available traced materials and emitters gives the diffuse fixture a 54,012-byte SPIR-V
+  with two initializations. The isolated dispatch completed in 10 seconds with the Mesa cache
+  disabled and took 1 ms on the next frame with caching. The metallic and emissive variants keep
+  the respective reflected-ray paths and are covered by the stage tests.
+- Progress: With the Mesa cache disabled the next stall was `probe trace` (`probetrace.comp`).
+  Its general software variant still waited after 145 seconds and took the test process above
+  5 GiB RSS. The renderer now selects `probetrace.factors.comp` for eligible software traces
+  with no material maps, transmission, baked light, environment or mesh emitters. It keeps
+  factor and vertex coverage for masked and blended surfaces. The stage test compares the
+  ray distances and light against the general variant byte for byte. The full two-render
+  `foggySky` fixture passed in 69 seconds with the Mesa cache disabled on the same Lavapipe,
+  with a sampled peak resident set of 1.03 GiB for the test process. The repeat with a populated
+  Mesa cache passed in 4.2 seconds.
+- Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
+  variants. Measure cold compilation time and peak memory independently from frame execution.
+- Done when: The fixture reaches readback with bounded compiler memory, and any shader change
+  preserves the pixels and its cold and warm cost on the supported adapters.
+- Related: std.prism.shaders.103, std.prism.postprocess.018

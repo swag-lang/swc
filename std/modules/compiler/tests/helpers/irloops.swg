@@ -302,7 +302,7 @@ private impl IrLoopWriter
 
         // Some values go from one iteration to the next.
         var carried: Array!{u32}
-        for .dice.below(3)
+        for _ in .dice.below(3)
         {
             let value = b.value(.type)
             b.copy(value, .dice.pick(.values.toSlice()))
@@ -479,12 +479,12 @@ private impl IrLoopWriter
                 discard .dice.below(2)
             }
 
-            for count
+            for _ in count
             {
                 .writeLoad(size, into)
             }
 
-            for steps
+            for _ in steps
             {
                 .writeOperation()
             }
@@ -533,7 +533,7 @@ private impl IrLoopWriter
             return
         }
 
-        for 1 + .dice.below(3)
+        for _ in 1 + .dice.below(3)
         {
             .writeLoad(size, into)
         }
@@ -544,12 +544,12 @@ private impl IrLoopWriter
             .writeReduction(value)
         }
 
-        for .dice.below(6)
+        for _ in .dice.below(6)
         {
             .writeOperation()
         }
 
-        for 1 + .dice.below(2)
+        for _ in 1 + .dice.below(2)
         {
             .writeStore(size, into, .dice.chance(70) ? .values.back() : .pickValue())
             if .dice.chance(50)

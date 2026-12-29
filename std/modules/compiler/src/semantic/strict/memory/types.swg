@@ -255,7 +255,7 @@ func startsWith(types: *const TypeTable, type, base: TypeId)->bool
 {
     let goal = types.plainOf(base)
     var item = types.plainOf(type)
-    while true
+    for
     {
         if item == goal
         {
@@ -1052,7 +1052,7 @@ impl MemoryTypes
         var rest  = offset
         var use   = AddressUse.View
         var isList, isItem: bool
-        while true
+        for
         {
             let record = types.get(item)
             let size   = types.sizeOf(record.kind == .Array ? record.element : item)
@@ -1200,7 +1200,7 @@ impl MemoryTypes
         var rest   = offset % width
         var base   = offset - rest
         var result = plain
-        while true
+        for
         {
             let record = types.get(item)
             if record.kind == .Array
@@ -1278,7 +1278,7 @@ impl MemoryTypes
         var item  = types.plainOf(type)
         let width = types.sizeOf(item)
         var rest  = width != 0 ? offset % width : 0_u64
-        while true
+        for
         {
             let record = types.get(item)
             if record.kind == .Array

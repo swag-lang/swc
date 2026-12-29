@@ -19,7 +19,7 @@ impl Timeline
             var id = .document.firstFlow(.selection, outgoing)
 
             // Bound the overlay for captures that fan out from one event to many.
-            for 32 where id != NoIndex
+            for _ in 32 where id != NoIndex
             {
                 let link        = ref .document.flows.links[id]
                 let source      = .flowAnchor(plot, link.source, atEnd: true)
@@ -48,7 +48,7 @@ impl Timeline
         }
     }
 
-    private mtd flowAnchor(plot: Math.Rectangle, location: Location, atEnd: bool)->{point: Math.Point, visible: bool}
+    private mtd flowAnchor(plot: Math.Rectangle, location: Location, atEnd: bool)->struct {point: Math.Point, visible: bool}
     {
         if not .document.contains(location)
         {

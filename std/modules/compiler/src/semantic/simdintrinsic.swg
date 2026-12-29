@@ -352,7 +352,14 @@ private func lowerSplat(body: *Body, node, valueNode: NodeId, isWide: bool)->Ope
     }
 
     body.locate(node)
-    let shape  = vectorOf(body, type, (isWide ? 256 : 128) / bitWidth(kind))
+    let shape = vectorOf(body, type, (isWide ? 256 : 128) / bitWidth(kind))
+    // Device vectors are values. A native SIMD splat writes into a separate
+    // slot, which would leave its destination uninitialized on the device.
+    if usesLanes(body, shape, node)
+    {
+        return fillDeviceLanes(body, shape, lane)
+    }
+
     let filled = splat(body, shape, lane)
 
     // The lanes of a constant are in the module data, which a variable must not take as its own storage.
@@ -1092,7 +1099,10 @@ private const VectorText =
 
         func foldQuad(state: [*] u8, input: [*] const u8, groups: u64, isShuffled: bool)
         {
-        if groups == 0 { return; }
+        if groups == 0
+        {
+            return
+        }
         var a = read!{Words}(state, 0)
         var b = read!{Words}(state, 32)
         var c = read!{Words}(state, 64)

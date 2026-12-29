@@ -87,6 +87,7 @@ struct TransmissionCopyPass
     sceneColor: GraphResource     // Resolved scene color behind the glass.
     copy:       GraphResource     // Mip-chained texture it fills.
     gbuffer:    GraphResource     // Supplies view-texture reactivity for lit history.
+    baseLevelOnly: bool        // Lit history for hybrid reflections without a screen-space resolve.
     background: Vector4           // Linear background radiance under the uncovered samples, pre-exposed.
 }
 
@@ -125,6 +126,10 @@ impl IRenderPass for TransmissionCopyPass
             commands.setPushConstants(constants)
             commands.draw(3)
             commands.endPass()
+            if .baseLevelOnly
+            {
+                return
+            }
 
             // The graph knows the full copy as drawn into, which is how the pass leaves it.
             if not .downsample.id

@@ -31,7 +31,7 @@ private struct GatherNeighbor
 private func closestProbe(push: *const GatherFilterPush, place: *const GatherPlace, q: S32x2, isClose: bool, shares: f32)->GatherNeighbor
 {
     var result: GatherNeighbor
-    if Swag.vecAny(q < 0) or Swag.vecAny(q >= cast(S32x2, Swag.Gpu.workgroupCount().xy))
+    if Swag.vecAny(q < 0) or Swag.vecAny(q >= cast(S32x2, Swag.Shader.workgroupCount().xy))
     {
         return result
     }
@@ -137,21 +137,21 @@ private func resolvePixel(push: *const GatherFilterPush, view: *const ScreenView
 //
 // A separate dispatch makes every tile's temporally filtered sectors visible before spatial filtering. Do not feed spatial blur
 // back into next frame's history.
-#[Swag.Shader(.Compute), Swag.Workgroup(FilterLanes)]
+#[Swag.Shader.Compute(FilterLanes)]
 func filterGather(push: GatherFilterPush)
 {
     let view   = screenView(push.view)
     let scale  = cast(s32, push.scale)
     let span   = 16 / scale
     let size   = (cast(S32x2, view.viewport.xy) + scale - 1) / scale
-    let tile   = cast(S32x2, Swag.Gpu.workgroupId().xy)
+    let tile   = cast(S32x2, Swag.Shader.workgroupId().xy)
     let origin = tile * span - cast(S32x2, sampleNoise([0, 0], cast(u32, view.camera.w), 0) * cast(f32, span))
     if Swag.vecAny(origin >= size)
     {
         return
     }
 
-    let lane     = Swag.Gpu.localInvocationId().x
+    let lane     = Swag.Shader.localInvocationId().x
     let slot     = lane / 8
     let sector   = lane & 7
     let cell     = atlasCell(tile, slot)
@@ -188,7 +188,7 @@ func filterGather(push: GatherFilterPush)
         FilterSupports[lane]  = closest.support
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     var sum: F32x4
     if position.w > 0
     {
@@ -196,7 +196,7 @@ func filterGather(push: GatherFilterPush)
     }
 
     FilteredSectors[lane] = sum
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if sector == 0 and position.w > 0
     {
         var integrated: F32x4
@@ -209,7 +209,7 @@ func filterGather(push: GatherFilterPush)
         FilteredSectors[lane] = [light.x, light.y, light.z, 1]
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     let destination = push.destination.image()
     var i = cast(s32, lane)
     while i < span * span
@@ -222,6 +222,6 @@ func filterGather(push: GatherFilterPush)
         }
 
         let pixel = view.signalPixel(at, push.scale, view.signalOffset(push.scale))
-        Swag.Gpu.store(destination, at, resolvePixel(ref push, ref view, pixel))
+        Swag.Shader.store(destination, at, resolvePixel(ref push, ref view, pixel))
     }
 }

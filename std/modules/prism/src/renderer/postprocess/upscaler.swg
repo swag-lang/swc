@@ -59,8 +59,10 @@ impl Upscaler
     // share of the current frame never falls below one part in seventeen.
     const MaxWeight = 16.0_f32
 
-    // Format of the output color.
+    // Formats of the output color and temporal metadata.
     const OutputFormat = TextureFormat.Rgba16Float
+    const WeightFormat = TextureFormat.Rgba8
+    const LockFormat   = TextureFormat.R16Float
 
     private const SwagUpscale  = #run swagFile("upscale.swg", #include("shaders/upscale.swg"))
     private const TemporalSwag = #run kept(swagStage("upscaleTemporal", [SwagCommon, SwagScreenSpace, SwagUpscale]))
@@ -157,12 +159,14 @@ impl Upscaler
     mtd declareTemporal(graph: *RenderGraph, screenSpace: *const ScreenSpaceLighting, sceneColor: GraphResource, width, height: u32, historyValid: bool, settings: ScreenSpaceSettings, jitterPhases: u32)->GraphResource
         where ends graph
     {
-        let colors  = graph.createHistory("upscaled scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let weights = graph.createHistory("upscale weights", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let colors  = graph.createHistory("upscaled scene", {width: width, height: height, format: OutputFormat, mipmaps: false, storage: true})
+        let weights = graph.createHistory("upscale weights", {width: width, height: height, format: WeightFormat, mipmaps: false, storage: true})
+        let locks   = graph.createHistory("upscale lock luminance", {width: width, height: height, format: LockFormat, mipmaps: false, storage: true})
         let valid   = historyValid and
                       screenSpace.previousDepthValid and
                       graph.isHistoryValid(colors.previous) and
-                      graph.isHistoryValid(weights.previous)
+                      graph.isHistoryValid(weights.previous) and
+                      graph.isHistoryValid(locks.previous)
         let constants = Shading.UpscalePush{view: screenSpace.viewDescriptor.index,
                                             hasHistory: valid ? 1 : 0,
                                             width: width,
@@ -178,6 +182,7 @@ impl Upscaler
         .upscale.bind(#offsetof(Shading.UpscalePush.motion), screenSpace.gbuffer, .Color, 1)
         .upscale.bind(#offsetof(Shading.UpscalePush.destination), colors.current, .Storage)
         .upscale.bind(#offsetof(Shading.UpscalePush.weightDestination), weights.current, .Storage)
+        .upscale.bind(#offsetof(Shading.UpscalePush.lockDestination), locks.current, .Storage)
         let pass = graph.addPass("temporal upscale", .Compute)
         graph.read(pass, screenSpace.gbuffer)
         graph.use(pass, screenSpace.gbuffer, .DepthRead)
@@ -192,9 +197,11 @@ impl Upscaler
         {
             .upscale.bind(#offsetof(Shading.UpscalePush.history), colors.previous, .Texture)
             .upscale.bind(#offsetof(Shading.UpscalePush.weights), weights.previous, .Texture)
+            .upscale.bind(#offsetof(Shading.UpscalePush.lockLuminance), locks.previous, .Texture)
             .upscale.bind(#offsetof(Shading.UpscalePush.previousDepth), screenSpace.previousDepth, .Texture)
             graph.read(pass, colors.previous)
             graph.read(pass, weights.previous)
+            graph.read(pass, locks.previous)
             graph.read(pass, screenSpace.previousDepth)
             if screenSpace.cut.isValid()
             {
@@ -205,6 +212,7 @@ impl Upscaler
 
         graph.write(pass, colors.current)
         graph.write(pass, weights.current)
+        graph.write(pass, locks.current)
         return colors.current
     }
 

@@ -30,7 +30,9 @@ private const Source = """
     func checkMoves!{N: u64}()
     {
     var bytes: [3] Block!{N}
-    for i in N { bytes[0].bytes[i] = 0xEE; bytes[1].bytes[i] = cast(u8, i & 0x7F); bytes[2].bytes[i] = 0xEE }
+    for i in N { bytes[0].bytes[i] = 0xEE
+        bytes[1].bytes[i] = cast(u8, i & 0x7F)
+        bytes[2].bytes[i] = 0xEE }
     var target: [3] Block!{N}
     for ref it in target { copy(it, ref bytes[0]) }
     copy(ref target[1], ref bytes[1])
@@ -44,7 +46,8 @@ private const Source = """
     #test
     {
     var left, right: [320] u8
-    for i in 320 { left[i] = cast(u8, i & 0x7F); right[i] = left[i] }
+    for i in 320 { left[i] = cast(u8, i & 0x7F)
+        right[i] = left[i] }
     var wrong = 0
     for size in 0_u64 to 300
     {

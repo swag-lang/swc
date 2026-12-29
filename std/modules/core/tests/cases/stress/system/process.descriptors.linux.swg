@@ -22,7 +22,7 @@ func checkProcessDescriptorLifetime()
     warmup.close()
     let before = openDescriptorCount()
 
-    for 64
+    for _ in 64
     {
         var process = expect Env.runProcess(Env.StartInfo{fileName: "/bin/true", standardInput: .Pipe,
                                                           standardOutput: .Pipe, standardError: .Pipe})

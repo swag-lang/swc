@@ -182,11 +182,11 @@
     let source =
         """
             enum F { A, B }
-            const T: { a: F, b: s32 } = {A, 5}
+            const T: struct { a: F, b: s32 } = {A, 5}
             #main { Swag.print(cast(s32, T.a), "\\n") }
             """
     let expected =
-        """2:30 sema_err_unknown_symbol: unknown name 'A'"""
+        """2:37 sema_err_unknown_symbol: unknown name 'A'"""
     expectMessages(source, expected)
 }
 
@@ -429,7 +429,10 @@
         """
             struct B { d: s32 }
             func go(s: maybe *B) {
-                if not s { return; }
+                if not s
+                {
+                    return
+                }
                 let d = s
                 d.d = 7
                 Swag.print(d.d, "\\n")

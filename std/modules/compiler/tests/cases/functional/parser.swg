@@ -98,6 +98,10 @@ private func errors(text: string)->String
     // A call, an index and a member read apply to what is glued before them.
     Swag.require(expression("a.b(1)[2]") == "(IndexExpr (CallExpr (MemberAccessExpr a b) 1) 2)")
     Swag.require(expression("a[1, 2]") == "(IndexListExpr a 1 2)")
+    Swag.require(expression("a[1,]") == expression("a[1]"))
+    Swag.require(expression("a[1, 2,]") == expression("a[1, 2]"))
+    Swag.require(expression("cast(s32, a,)") == expression("cast(s32, a)"))
+    Swag.require(shape("const A = 1, const B = true,") == shape("const A = 1\nconst B = true"))
     Swag.require(expression("a?.b.c") == "(OptionalChainExpr (MemberAccessExpr (MemberAccessExpr a b) c))")
     Swag.require(expression("make!{s32}(1)") == "(CallExpr (GenericArgListExpr make s32) 1)")
 }
@@ -151,7 +155,7 @@ private func errors(text: string)->String
     Swag.require(shape("func f(x, y: s32, z: s32 = 3,) {}") == shape("func f(x, y: s32, z: s32 = 3) {}"))
     Swag.require(shape("var a: [2,] s32") == shape("var a: [2] s32"))
     Swag.require(shape("var a: [2, 3,] s32") == shape("var a: [2, 3] s32"))
-    Swag.require(shape("interface I { mtd a(), mtd b(), }") == shape("interface I { mtd a(); mtd b(); }"))
+    Swag.require(shape("interface I { mtd a(), mtd b(), }") == shape("interface I { mtd a()\n mtd b() }"))
 
     const WithCommas = "struct S { x: s32, const K = 1, using base: Base, public y: s32, #[Example] z: u8, }"
     const WithLines  = "struct S { x: s32\nconst K = 1\nusing base: Base\npublic y: s32\n#[Example] z: u8 }"
@@ -187,7 +191,7 @@ private func errors(text: string)->String
 #test
 {
     // Any prefix of a source parses to its end, whatever it cuts.
-    let text = "struct S!{T} where T == s32 { a: [2] T = [1, 2]; b: func(s32)->s32 }\nfunc f(x: s32 = 4) fail { for i in 0 to 3 { catch g(ref x) as e { switch x { case 1, 2: break; default: break } } } }\n"
+    let text = "struct S!{T} when T == s32 { a: [2] T = [1, 2], b: func(s32)->s32 }\nfunc f(x: s32 = 4) fail { for i in 0 to 3 { catch g(ref x) as e { switch x { case 1, 2: break\n    default: break } } } }\n"
     for length in text.count
     {
         let source = SourceFile.fromText("test.swg", text[0 until length])
@@ -214,7 +218,7 @@ private func errors(text: string)->String
 private func repeat(unit: string, count: u64)->String
 {
     var result: String
-    for count
+    for _ in count
     {
         result += unit
     }
@@ -305,10 +309,10 @@ private func repeat(unit: string, count: u64)->String
                  "(FunctionDecl (FunctionParamList) (ClauseDecl (NamedType T)) (ClauseDecl) (ClauseDecl a (MemberAccessExpr b c)) (EmbeddedBlock))")
     Swag.require(shape("func f(v: *T) where result keeps v.x where result from v { }").toString() ==
                  "(FunctionDecl (FunctionParamList (SingleVarDecl (ValuePointerType (NamedType T)))) (ClauseDecl (MemberAccessExpr v x)) (ClauseDecl v) (EmbeddedBlock))")
-    Swag.require(shape("func f(v, w: T) where v.y apart from w, x where apart { }").toString() ==
+    Swag.require(shape("func f(v, w: T) where v.y apart from w, x when apart { }").toString() ==
                  "(FunctionDecl (FunctionParamList (MultiVarDecl (NamedType T))) (ClauseDecl (MemberAccessExpr v y) w x) (ConstraintExpr apart) (EmbeddedBlock))")
     Swag.require(errors("func f(v: T) where v apart w { }") == "parser_err_clause_needs_word")
-    Swag.require(shape("func f() where never touches disk where result == 1 where on(1) where locks.x { }").toString() ==
+    Swag.require(shape("func f() where never touches disk when result == 1 when on(1) when locks.x { }").toString() ==
                  "(FunctionDecl (FunctionParamList) (ClauseDecl touches disk) (ConstraintExpr (RelationalExpr result 1)) (ConstraintExpr (CallExpr on 1)) (ConstraintExpr (MemberAccessExpr locks x)) (EmbeddedBlock))")
     Swag.require(errors("func f(v: *T) where result v { }") == "parser_err_clause_needs_word")
     Swag.require(shape("func f(v: *T) where lends v { }").toString() ==

@@ -22,6 +22,7 @@ impl EagerMeshCook
         builder.addNumber("simplifier", MeshSimplifier.CookVersion)
         let build = buildIdentity()
         builder.add("build", build.toSlice())
+        builder.add("geometry code generation", geometryCookCodegen())
         builder.add("descriptor", Swag.makeSlice(cast([*] const u8, ref head), #sizeof(StreamedGeometry)))
         for stream in geometry.streams()
         {
@@ -81,8 +82,7 @@ impl Renderer
 
         let view = streams.view(primitive.indices.toSlice())
         let images = .imageStreaming
-        let scales: [2] f32 = images and index < images.texelScales.count ? images.texelScales[index] :
-                              [coordinateScale(primitive, 0), coordinateScale(primitive, 1)]
+        let scales = images and index < images.texelScales.count ? images.texelScales[index] : coordinateScales(primitive)
         let head = geometryHead(view, gpu.center, scales)
         let eagerBytes = view.byteCount()
         let key = EagerMeshCook.key(view, head)
@@ -163,15 +163,15 @@ impl MeshStreaming
             if cooking
             {
                 mesh.limitedCook = true
-                reportViewCook(.activity, .Meshes, .Unavailable)
+                reportViewCook(.activity, .Meshes, .Unavailable, generation: .cookGeneration)
                 if mesh.eagerBudgetLimited
                 {
                     .cache?.noteLimitedMeshCook()
-                    reportViewMeshLoadFailure(.activity, mesh.profileName, "The mesh cook could not reserve its source and workspace. Keeping its uploaded geometry.")
+                    reportViewMeshLoadFailure(.activity, mesh.profileName, "The mesh cook could not reserve its source and workspace. Keeping its uploaded geometry.", generation: .cookGeneration)
                 }
                 else
                 {
-                    reportViewMeshLoadFailure(.activity, mesh.profileName, "No cluster result is available. Keeping the mesh's uploaded geometry.")
+                    reportViewMeshLoadFailure(.activity, mesh.profileName, "No cluster result is available. Keeping the mesh's uploaded geometry.", generation: .cookGeneration)
                 }
             }
             return
@@ -180,23 +180,24 @@ impl MeshStreaming
         let source: *EagerMeshCook = input
         let cache = unwrap .cache
         let activity = .activity
+        let generation = .cookGeneration
         mesh.stage = .Whole
         let desc = Streaming.RequestDesc{priority: mesh.requested, cookMemory: source.memory,
                                         profileAsset: mesh.profileName, profileType: .Mesh,
-                                        queued: func|activity|() { reportViewCook(activity, .Meshes, .Queued) },
-                                        skipped: func|source, activity|(_: Streaming.RequestFailureKind)
+                                        queued: func|activity, generation|() { reportViewCook(activity, .Meshes, .Queued, generation: generation) },
+                                        skipped: func|source, activity, generation|(_: Streaming.RequestFailureKind)
                                         {
                                             Memory.delete(source)
-                                            reportViewCook(activity, .Meshes, .Dropped)
+                                            reportViewCook(activity, .Meshes, .Dropped, generation: generation)
                                         },
-                                        decode: func|source, cache, cook, activity|(context: *Streaming.DecodeContext) fail
+                                        decode: func|source, cache, cook, activity, generation|(context: *Streaming.DecodeContext) fail
                                         {
                                             defer Memory.delete(source)
-                                            reportViewActivity(activity, .Meshes)
-                                            reportViewCook(activity, .Meshes, .Started)
+                                            reportViewActivity(activity, .Meshes, generation: generation)
+                                            reportViewCook(activity, .Meshes, .Started, generation: generation)
                                             let published = source.publish(context, cook, cache)
                                             reportViewCook(activity, .Meshes, context.isCancelled() ? .Cancelled :
-                                                                             published ? .Finished : .Failed)
+                                                                             published ? .Finished : .Failed, generation: generation)
                                         }}
         mesh.request = .loader.requestContent(desc, cook.key.digest)
         .owners.add(mesh.request.id(), index)
@@ -212,7 +213,7 @@ impl MeshStreaming
         if not ready or publication.state() == .Unqueued
         {
             mesh.limitedCook = true
-            reportViewMeshLoadFailure(.activity, mesh.profileName, "The cluster cook did not publish. Keeping the mesh's uploaded geometry.")
+            reportViewMeshLoadFailure(.activity, mesh.profileName, "The cluster cook did not publish. Keeping the mesh's uploaded geometry.", generation: .cookGeneration)
             return
         }
 

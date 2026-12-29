@@ -601,7 +601,7 @@ private impl FdSelectRanges
             try fault(.BrokenTable)
         }
 
-        for count
+        for _ in count
         {
             let end        = readPackedOffset(table, range + RangeBytes, glyphBytes)
             let dictionary = readPackedOffset(table, range + glyphBytes, dictionaryBytes)
@@ -716,7 +716,7 @@ func readCffIndexWithCount!{countSize: u64}(block: [..] const u8, offset: u64)->
 }
 
 // Decodes the packed decimal form a DICT stores a real number in.
-func readCffReal(data: [..] const u8, offset: u64)->{ value: f64, next: u64 } fail
+func readCffReal(data: [..] const u8, offset: u64)->struct { value: f64, next: u64 } fail
 {
     var result: #returntype
 
@@ -1143,7 +1143,7 @@ private func readCffEncoding(font: *CffFont, offset: u64) fail
         let ranges = try readU8(block, pos)
         pos += 1
         var gid = 1_u32
-        for ranges
+        for _ in ranges
         {
             let first = cast(u32, try readU8(block, pos))
             let left  = cast(u32, try readU8(block, pos + 1))
@@ -1177,7 +1177,7 @@ private func readCffEncoding(font: *CffFont, offset: u64) fail
         let nameOf: func||(u32)->maybe string = func|source|(gid: u32)->maybe string => source.nameOf(gid)
         let names       = NameIndex.build(supplements ? font.nameCount() : 0, nameOf)
         pos += 1
-        for supplements
+        for _ in supplements
         {
             let code = cast(u32, try readU8(block, pos))
             let sid  = cast(u32, try readU16(block, pos + 1))

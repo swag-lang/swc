@@ -192,10 +192,14 @@ impl IRenderPass for ShadowFilterPass
             commands.beginPass(graph.target(.target), {})
         }
 
-        let record = .pageRecord != ShadowPass.NoRecord ? .pageRecord : graph.writeRecord(commands, .frame)
-        let first  = Math.min(cast(u64, items.first), .keys.count)
-        let end    = Math.min(cast(u64, items.first) + items.count, .keys.count)
-        recordDraws(.renderer, .world, .keys[first until end], .ShadowFilter, commands, record, .slots + cast(u32, first), gate: .slotGate.filters(first))
+        let first = Math.min(cast(u64, items.first), .keys.count)
+        let end   = Math.min(cast(u64, items.first) + items.count, .keys.count)
+        if end > first
+        {
+            let record = .pageRecord != ShadowPass.NoRecord ? .pageRecord : graph.writeRecord(commands, .frame)
+            recordDraws(.renderer, .world, .keys[first until end], .ShadowFilter, commands, record, .slots + cast(u32, first), gate: .slotGate.filters(first))
+        }
+
         commands.endPass()
     }
 }

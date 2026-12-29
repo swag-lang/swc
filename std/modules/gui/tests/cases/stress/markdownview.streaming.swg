@@ -22,7 +22,7 @@ using Swag, Core
     let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -49,7 +49,7 @@ using Swag, Core
         Swag.require(not view.waitingScroll and not view.hasPendingTarget and view.retainedBlocks.isEmpty(), Format.toString("gesture=% waiting=% pending=% retained=%", index, view.waitingScroll, view.hasPendingTarget, view.retainedBlocks.count).toString())
 
         // A glide held at a resident boundary resumes after that paint, with its own endpoint.
-        for 2
+        for _ in 2
         {
             host.finishAnimations()
             host.paint(view)
@@ -83,7 +83,7 @@ using Swag, Core
     defer view.destroy()
     view.resize(720, 480)
     view.applyLayout()
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -92,7 +92,7 @@ using Swag, Core
     Swag.require(host.app.mouseEnterWnd != null and host.app.mouseEnterWnd != view.scroll)
     view.scroll.setScrollPos(0, view.scroll.scrollableClientRect().height)
     host.paint(view)
-    for 1_024 where view.isLoading()
+    for _ in 1_024 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -126,7 +126,7 @@ using Swag, Core
     view.resize(720, 480)
     view.applyLayout()
     view.setFocus()
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -160,7 +160,7 @@ using Swag, Core
     host.keyPress(.End)
     host.keyPress(.Home)
     host.paint(view)
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }

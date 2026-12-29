@@ -7,7 +7,8 @@ func runTextInputPeer(script, mode, saved: string)
 {
     var peer = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script, mode, saved],
                                                      standardOutput: .Pipe, standardError: .Pipe})
-    defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
+    defer { discard catch peer.kill()
+        discard catch peer.waitForExit() }
     Threading.waitUntil("the X11 text-input peer to end", func|ref peer|()->bool => expect peer.tryWaitForExit(5_ms))
     Swag.require(peer.exitCode() == 0, peer.standardError())
 }
@@ -29,7 +30,7 @@ func runTextInputPeer(script, mode, saved: string)
     app.setMotionPreference(.Reduced)
     let surface = expect app.createSurface(60, 50, 320, 240, surfaceId: "linux-native-text-input")
     surface.show()
-    for 4
+    for _ in 4
     {
         app.runFrame()
     }
@@ -85,14 +86,15 @@ func runTextInputPeer(script, mode, saved: string)
         let priorLayoutChanges  = layoutChanges
         var peer = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString(), mode, saved.toString(), id.toString()],
                                                          standardOutput: .Pipe, standardError: .Pipe})
-        defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
+        defer { discard catch peer.kill()
+            discard catch peer.waitForExit() }
         Threading.waitUntil("the text input peer to end", func|ref app, ref peer|()->bool
         {
             app.runFrame()
             return expect peer.tryWaitForExit(5_ms)
         })
 
-        for 8
+        for _ in 8
         {
             app.runFrame()
         }
@@ -150,7 +152,7 @@ func runTextInputPeer(script, mode, saved: string)
 
     runTextInputPeer(script.toString(), "group-setup", saved.toString())
     defer runTextInputPeer(script.toString(), "group-restore", saved.toString())
-    for 8
+    for _ in 8
     {
         app.runFrame()
     }
@@ -162,14 +164,15 @@ func runTextInputPeer(script, mode, saved: string)
     var groupPeer                = expect Env.startProcess(Env.StartInfo{fileName: "python3",
                                                                          arguments: [script.toString(), "group-send", saved.toString(), id.toString()],
                                                                          standardOutput: .Pipe, standardError: .Pipe})
-    defer { discard catch groupPeer.kill(); discard catch groupPeer.waitForExit(); }
+    defer { discard catch groupPeer.kill()
+        discard catch groupPeer.waitForExit() }
     Threading.waitUntil("the group input peer to end", func|ref app, ref groupPeer|()->bool
     {
         app.runFrame()
         return expect groupPeer.tryWaitForExit(5_ms)
     })
 
-    for 8
+    for _ in 8
     {
         app.runFrame()
     }

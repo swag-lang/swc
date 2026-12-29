@@ -65,7 +65,8 @@ private func eventsOf(text: string)->String
         #test { g_Count += 1 }
         #test
         {
-        expect g_Thread.init(func(_) { for { discard g_Beats.add(1); Threading.Thread.sleep(1_ms) } })
+        expect g_Thread.init(func(_) { for { discard g_Beats.add(1)
+            Threading.Thread.sleep(1_ms) } })
         expect g_Thread.start()
         while g_Beats.load() < 3 { Threading.Thread.sleep(1_ms) }
         g_Lock.lock()
@@ -83,8 +84,11 @@ private func eventsOf(text: string)->String
         Threading.Thread.sleep(20_ms)
         Console.print("third ", g_Count, " ", g_Beats.load() - first, " ", Env.isSandboxed(), "\\n")
         }
-        #test { Swag.check(g_Count == 9, "first"); Swag.check(g_Count == 8, "second"); g_Count += 1 }
-        #test { Console.print("fifth ", g_Count, "\\n"); Swag.require(false, "stops") }
+        #test { Swag.check(g_Count == 9, "first")
+            Swag.check(g_Count == 8, "second")
+            g_Count += 1 }
+        #test { Console.print("fifth ", g_Count, "\\n")
+            Swag.require(false, "stops") }
         #test { Console.print("sixth ", g_Count, "\\n") }
 
         """)
@@ -109,14 +113,14 @@ private func eventsOf(text: string)->String
             event=pass executed=1 failed=0 name=t.swg:16
             event=start executed=1 failed=0 name=t.swg:17
             event=fail executed=2 failed=1 name=t.swg:17
-            event=start executed=2 failed=1 name=t.swg:28
-            event=pass executed=3 failed=1 name=t.swg:28
-            event=start executed=3 failed=1 name=t.swg:37
-            event=fail executed=4 failed=2 name=t.swg:37
-            event=start executed=4 failed=2 name=t.swg:38
-            event=fail executed=5 failed=3 name=t.swg:38
-            event=start executed=5 failed=3 name=t.swg:39
-            event=pass executed=6 failed=3 name=t.swg:39
+            event=start executed=2 failed=1 name=t.swg:29
+            event=pass executed=3 failed=1 name=t.swg:29
+            event=start executed=3 failed=1 name=t.swg:38
+            event=fail executed=4 failed=2 name=t.swg:38
+            event=start executed=4 failed=2 name=t.swg:41
+            event=fail executed=5 failed=3 name=t.swg:41
+            event=start executed=5 failed=3 name=t.swg:43
+            event=pass executed=6 failed=3 name=t.swg:43
             """, events)
     }
 }
@@ -149,9 +153,11 @@ private func eventsOf(text: string)->String
         func _exit(status: s32)
         #test { Swag.require(false, "first") }
         #test { Swag.print("second\\n") }
-        #test { Swag.print("third\\n"); _exit(0) }
+        #test { Swag.print("third\\n")
+            _exit(0) }
         #test { Swag.print("fourth\\n") }
-        #test { Swag.print("fifth\\n"); Swag.require(false, "last") }
+        #test { Swag.print("fifth\\n")
+            Swag.require(false, "last") }
 
         """)
     let actual = runTests(ref work, "test -f a.swg -e jit")

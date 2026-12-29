@@ -12,10 +12,10 @@ struct TransparentVisibilityPass
 
 impl TransparentVisibilityPass
 {
-    private func traceSwag()->string
+    private func traceSwag(mode: Shading.TransparentVisibilityMode)->string
     {
         let files = [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, SwagTransparentEmission, swagFile("transparentvisibility.swg", #include("shaders/transparentvisibility.swg"))]
-        return kept(swagStage("traceTransparentVisibility", files, [cast(u64, Shading.TraceMode.TopOnly)]))
+        return kept(swagStage("traceTransparentVisibility", files, [cast(u64, Shading.TraceMode.TopOnly), cast(u64, mode)]))
     }
 
     private func filterSwag()->string
@@ -23,11 +23,34 @@ impl TransparentVisibilityPass
         return kept(swagStage("filterTransparentVisibility", [SwagCommon, SwagTransparentEmission, swagFile("transparentvisibility.filter.swg", #include("shaders/transparentvisibility.filter.swg"))]))
     }
 
-    func pipelineDesc()->ComputePipelineDesc
+    const Modes = cast(u32, Shading.TransparentVisibilityMode.Emissive) + 1
+
+    // Only lit blended surfaces can take the metallic branch of the visibility shader.
+    func modeOf(scene: *const RayScene)->Shading.TransparentVisibilityMode
     {
-        const Swag = #run traceSwag()
-        return {shaders: {compute: Swag, name: "transparentvisibility.comp"},
-                pushConstantBytes: cast(u32, #sizeof(Shading.TransparentVisibilityPush))}
+        if not scene.metallicBlendMaterials
+        {
+            return .Diffuse
+        }
+
+        return scene.frame.counts.x ? .Emissive : .Metallic
+    }
+
+    func pipelineDesc(mode: Shading.TransparentVisibilityMode)->ComputePipelineDesc
+    {
+        const Diffuse  = #run traceSwag(.Diffuse)
+        const Metallic = #run traceSwag(.Metallic)
+        const Emissive = #run traceSwag(.Emissive)
+        var result: ComputePipelineDesc
+        result.pushConstantBytes = cast(u32, #sizeof(Shading.TransparentVisibilityPush))
+        switch mode
+        {
+        case .Diffuse:  result.shaders = {compute: Diffuse, name: "transparentvisibility.diffuse.comp"}
+        case .Metallic: result.shaders = {compute: Metallic, name: "transparentvisibility.metallic.comp"}
+        case .Emissive: result.shaders = {compute: Emissive, name: "transparentvisibility.comp"}
+        }
+
+        return result
     }
 
     func filterDesc()->ComputePipelineDesc
@@ -77,9 +100,9 @@ impl TransparentVisibilityPass
         var output: GraphResource
         if temporal
         {
-            let history    = graph.createHistory("transparent visibility history", desc)
-            let placements = graph.createHistory("transparent visibility placements",
-                                                 {width, height, format: .Rg32Float, storage: true})
+            let history    = graph.createReprojectedHistory("transparent visibility history", desc)
+            let placements = graph.createReprojectedHistory("transparent visibility placements",
+                                                            {width, height, format: .Rg32Float, storage: true})
             output = history.current
             graph.write(pass, placements.current)
             dispatch.bind(#offsetof(Shading.TransparentFilterPush.placements), placements.current, .Storage)

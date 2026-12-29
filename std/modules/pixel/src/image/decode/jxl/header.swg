@@ -358,7 +358,7 @@ func readKernel(input: *BitInput, count: u32)->Array!{f32} fail
 {
     var result: Array!{f32}
     result.reserve(count)
-    for count
+    for _ in count
     {
         result.add(try input.readHalf())
     }
@@ -407,7 +407,7 @@ internal func readImageHeader(input: *BitInput)->ImageHeader fail
         result.depth = try readDepth(input)
         discard try input.read(1)     // Either modular word-size declaration.
         let extras = try input.tier(ExtraTiers)
-        for extras
+        for _ in extras
         {
             result.extras.add(try readExtraChannel(input))
         }
@@ -512,7 +512,7 @@ internal struct PassLayout
 impl PassLayout
 {
     // Returns the inclusive range of channel shifts carried by one pass.
-    internal mtd const bracket(pass: u32)->{low, high: s32}
+    internal mtd const bracket(pass: u32)->struct {low, high: s32}
     {
         var high = 2_s32
         var low  = 3_s32
@@ -910,7 +910,7 @@ internal func readFrameHeader(input: *BitInput, image: *const ImageHeader, previ
         if result.isVisible()
         {
             result.blend = try readBlendRule(input, extras, result.partial)
-            for extras
+            for _ in extras
             {
                 result.extraBlends.add(try readBlendRule(input, extras, result.partial))
             }
@@ -946,7 +946,7 @@ internal func readFrameHeader(input: *BitInput, image: *const ImageHeader, previ
     }
 
     let nameLength = try input.tier(NameTiers)
-    for nameLength
+    for _ in nameLength
     {
         result.name.append(cast(u8, try input.read(8)))
     }

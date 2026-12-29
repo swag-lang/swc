@@ -110,7 +110,7 @@ impl Package
         }
 
         let customVersions = try reader.count(1024)
-        for customVersions
+        for _ in customVersions
         {
             let first    = try reader.number!{u64}()
             let second   = try reader.number!{u64}()
@@ -215,7 +215,7 @@ impl Package
 
         let generations = try reader.count(65536)
         try reader.skip(cast(u64, generations) * 8)
-        for 2
+        for _ in 2
         {
             try reader.skip(10)     // Major, minor, patch and changelist.
             discard try reader.text()
@@ -229,7 +229,7 @@ impl Package
 
         try reader.skip(4)     // Package source.
         let extraPackages = try reader.count(65536)
-        for extraPackages
+        for _ in extraPackages
         {
             discard try reader.text()
         }
@@ -238,7 +238,7 @@ impl Package
         result.bulkStart = try reader.number!{u64}()
 
         reader.offset = nameAt
-        for nameCount
+        for _ in nameCount
         {
             var name = try reader.text()
             try reader.skip(4)     // Legacy name hashes.
@@ -246,7 +246,7 @@ impl Package
         }
 
         reader.offset = importAt
-        for importCount
+        for _ in importCount
         {
             try reader.skip(16)     // Class package and class name.
             let outer  = try reader.number!{s32}()
@@ -266,7 +266,7 @@ impl Package
         }
 
         reader.offset = exportAt
-        for exportCount
+        for _ in exportCount
         {
             let classIndex = try reader.number!{s32}()
             try reader.skip(8)     // Super and template indices.
@@ -370,7 +370,7 @@ impl Package
     mtd const importPath(reference: s32)->String
     {
         var index = -cast(s64, reference) - 1
-        for 64
+        for _ in 64
         {
             if index < 0 or cast(u64, index) >= .imports.count
             {
@@ -394,7 +394,7 @@ impl Package
     {
         var result: Array!{String}
         var reader = Archive{bytes: .data.toSlice(), offset: .softPathOffset}
-        for .softPathCount
+        for _ in .softPathCount
         {
             var path = try .readNumberedName(ref reader)
             discard try .readName(ref reader)     // Asset name.
@@ -436,7 +436,7 @@ impl Package
         return true
     }
 
-    private mtd const readPropertyHeader(reader: *Archive, result: *Property)->{present: bool, size: u32} fail
+    private mtd const readPropertyHeader(reader: *Archive, result: *Property)->struct {present: bool, size: u32} fail
     {
         let name = try .readName(reader)
         if .name(name) == "None"

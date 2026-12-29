@@ -11,13 +11,15 @@
                 #[Swag.Macro]
                 mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
                 {
-                    for i in 2 { let e = ref .v[i]; #inject(stmt, item = cast(*s32, e), index = i) }
+                    for i in 2 { let e = ref .v[i]
+                        #inject(stmt, item = cast(*s32, e), index = i) }
                     Swag.print("written ")
                 }
                 #[Swag.Macro]
                 mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
                 {
-                    for i in 2 { let e = ref .v[i]; #inject(stmt, item = cast(*const s32, e), index = i) }
+                    for i in 2 { let e = ref .v[i]
+                        #inject(stmt, item = cast(*const s32, e), index = i) }
                     Swag.print("read ")
                 }
             }
@@ -26,7 +28,7 @@
             {
                 for ref x in make() { Swag.print(#typeof(x), deref x, " ") }
                 for x in make() { Swag.print(#typeof(x), deref x, " ") }
-                for ref x in Pair{[3, 4]} { Swag.print(#typeof(x), deref x, " ") }
+                for ref x in (Pair{[3, 4]}) { Swag.print(#typeof(x), deref x, " ") }
                 var pair = make()
                 for ref x in pair { Swag.print(#typeof(x), deref x, " ") }
                 let other = make()

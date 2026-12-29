@@ -334,8 +334,15 @@ func playEntrance()
     discard app.animator.start(#move group)
 }
 
-func onEntranceEnded(_: AnimationResult)
+func onEntranceEnded(result: AnimationResult)
 {
+    // A new entrance or the end of the application cancels this one. The application cancels its
+    // animations after the globals are released, g_Cards included.
+    if result == .Cancelled
+    {
+        return
+    }
+
     // Presentation state is dropped once it is back at rest, so a settled tile costs the painter
     // nothing: no layer, no resample, no per-frame composition.
     for card in g_Cards

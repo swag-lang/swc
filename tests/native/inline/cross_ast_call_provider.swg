@@ -307,7 +307,7 @@ func genericParallelVisitLike!{T}(range: [..] T, offset: u32 = 1, contextData: m
     {
         var scan    = sliceBuffer.buffer
         let countof = sliceBuffer.count
-        for countof / sliceOffset
+        for _ in countof / sliceOffset
         {
             #inject(stmt, buffer = cast #unconst (*T, scan), data = sliceContextData)
 
@@ -350,7 +350,7 @@ impl InlinePixelProbe
     {
         func visitSlice(sliceContextData: *void)
         {
-            for 1
+            for _ in 1
             {
                 #inject(stmt, userData = sliceContextData, x = 1, y = 1)
             }

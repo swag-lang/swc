@@ -51,7 +51,7 @@
         for tailLength in 1 until unit
         {
             bytes.resize(complete)
-            for tailLength
+            for _ in tailLength
             {
                 bytes.add(0xA5)
             }

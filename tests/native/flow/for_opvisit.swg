@@ -14,8 +14,8 @@ struct FieldVisits
 impl FieldVisits
 {
     #[Swag.Macro]
-    func opVisit!{ptr: bool}(me, stmt: #code(item: s32, index: u64))
-        where not ptr
+    mtd opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
+        when not ptr
     {
 
         for idx in 3
@@ -69,7 +69,7 @@ impl ReverseVisits
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
-        where not ptr
+        when not ptr
     {
         for idx in 3
         {
@@ -116,7 +116,7 @@ impl HiddenAliasVisits
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, tens: s32, index: u64))
-        where not ptr
+        when not ptr
     {
         for idx in 3
         {
@@ -180,7 +180,7 @@ impl ReturnVisits
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32))
-        where not ptr
+        when not ptr
     {
         if not (.values).count
         {
@@ -231,7 +231,7 @@ struct CallSourceVisits
 impl CallSourceVisits
 {
     #[Swag.Macro]
-    func opVisit!{ptr: bool}(const me, stmt: #code(item, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         for idx in .count
         {
@@ -266,7 +266,7 @@ impl GenericScopedVisits
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
-        where not ptr
+        when not ptr
     {
         scope(Outer)
         for idx in 3

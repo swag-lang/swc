@@ -290,7 +290,7 @@ private func hlodDescriptors(path: string, meshCount: u32, parts: [..] const Hlo
 private func indexHlodBlock(payload: [..] const u8, mesh: u32, count: u64, parts: *Array!{HlodPart}) fail
 {
     var cursor: u64
-    for count
+    for _ in count
     {
         var entry: HlodPart
         let geometry = try HlodCook.checkedPart(payload, ref cursor, ref entry)
@@ -745,6 +745,8 @@ impl WorldStreaming
         reserveBatch(ref renderer.primitives, primitives)
         reserveBatch(ref renderer.deformation.primitives, primitives)
         reserveBatch(ref renderer.meshFirst, meshes)
+        reserveBatch(ref renderer.cullPrimitives, primitives)
+        reserveBatch(ref renderer.cullMeshes, meshes)
         reserveBatch(ref streaming.meshes, primitives)
 
         // An entirely resident scene may have no lookup table yet. Its meshes

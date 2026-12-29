@@ -16,7 +16,7 @@ func addCalls(module: *IrModule, count, extra: u32, isLoop: bool)
     let place = b.op(.Add, .I64, b.op(.GlobalAddress, .I64, NoValue, NoValue, 24), at)
     b.store(.I8, place, b.op(.Truncate, .I8, 0))
     var next = b.op(.Add, .I64, at, b.integer(.I64, 1))
-    for extra
+    for _ in extra
     {
         next = b.op(.Mul, .I64, b.op(.Xor, .I64, next, 0), b.integer(.I64, 5))
     }
@@ -30,7 +30,7 @@ func addCalls(module: *IrModule, count, extra: u32, isLoop: bool)
     b.copy(turn, b.integer(.I64, 0))
     b.jump(loop)
     b.begin(loop)
-    for count
+    for _ in count
     {
         discard b.call(.Call, .Void, 0, [turn])
     }

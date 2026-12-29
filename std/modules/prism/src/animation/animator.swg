@@ -59,7 +59,7 @@ impl Animator
         {
             if moved.isRaised()
             {
-                world.notePlacementChange()
+                world.notePlacementChange(depthChanged: true)
             }
         }
 

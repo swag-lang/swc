@@ -65,7 +65,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     Swag.require(control.scale == 1)
 
     // At scale one, frames twice the budget: the pixels must halve, a scale under 0.71.
-    for DynamicResolution.SettleFrames
+    for _ in DynamicResolution.SettleFrames
     {
         Swag.require(not control.update(20, settings))
     }
@@ -78,13 +78,13 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     Swag.require(control.scale == 0.7, "the scale fits the pixels of the budget, on its steps")
 
     // The frames measured before the change reached the GPU say nothing of the new scale.
-    for DynamicResolution.SettleFrames
+    for _ in DynamicResolution.SettleFrames
     {
         Swag.require(not control.update(40, settings) and control.scale == 0.7)
     }
 
     // Frames well within the budget raise the scale one step, after a while.
-    for DynamicResolution.RaiseFrames / 2 - 1
+    for _ in DynamicResolution.RaiseFrames / 2 - 1
     {
         Swag.require(not control.update(4, settings))
     }
@@ -92,12 +92,12 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     Swag.require(control.update(4, settings) and Math.isEqualEpsilon(control.scale, 0.75, 1e-5))
 
     // Frames that would leave no room once raised keep the scale where it is.
-    for DynamicResolution.SettleFrames
+    for _ in DynamicResolution.SettleFrames
     {
         discard control.update(9.5, settings)
     }
 
-    for DynamicResolution.RaiseFrames * 2
+    for _ in DynamicResolution.RaiseFrames * 2
     {
         Swag.require(not control.update(9.5, settings))
     }
@@ -111,7 +111,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     let settings = dynamicSettings(10)
     var control: DynamicResolution
     control.reset(0.95, settings)
-    for DynamicResolution.SettleFrames + DynamicResolution.RaiseFrames - 1
+    for _ in DynamicResolution.SettleFrames + DynamicResolution.RaiseFrames - 1
     {
         Swag.require(not control.update(8, settings))
     }
@@ -147,7 +147,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
         }
 
         Swag.require(Math.isEqualEpsilon(control.scale, 0.95, 1e-5))
-        for 80
+        for _ in 80
         {
             control.observeCamera(camera)
             discard control.update(80, settings)
@@ -170,7 +170,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     Swag.require(DynamicResolution.snapped(0.1, settings) == 0.5 and DynamicResolution.snapped(2, settings) == 0.8)
 
     // A frame far over the budget stops at the smallest scale.
-    for DynamicResolution.SettleFrames
+    for _ in DynamicResolution.SettleFrames
     {
         discard control.update(100, settings)
     }
@@ -181,7 +181,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 
     settings.dynamic = false
     control.reset(0.62, settings)
-    for 100
+    for _ in 100
     {
         Swag.require(not control.update(1, settings))
     }
@@ -215,12 +215,13 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+    var world: RenderWorld
     Swag.require(renderer.renderScale() == 1)
     let full = renderer.renderSize(640, 360)
     Swag.require(full.width == 640 and full.height == 360)
 
     renderer.settings.setQuality(.Medium)
-    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
     Swag.require(renderer.renderScale() == 1)
     let small = renderer.renderSize(640, 360)
     Swag.require(small.width == 640 and small.height == 360, "a target within the budget renders at its own size")
@@ -235,7 +236,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     renderer.setRenderScale(0.1)
     Swag.require(renderer.renderScale() == 0.6)
     renderer.setRenderScale(0)
-    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
     Swag.require(renderer.renderScale() == 1)
 
     // Every target keeps at least one pixel each way.
@@ -251,26 +252,27 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Medium})
+    var world: RenderWorld
     renderer.setRenderScale(0.75)
-    renderScreenSpace(ref device, ref renderer, 1, 80, 60)
+    renderScreenSpace(ref device, ref renderer, 1, 80, 60, ref world)
     Swag.require(renderer.temporal.width == 60 and renderer.temporal.height == 45)
 
     for step in 1 to 5
     {
         let width  = 80 + cast(u32, step) * 4
         let height = 60 + cast(u32, step) * 3
-        renderScreenSpace(ref device, ref renderer, 1, width, height)
+        renderScreenSpace(ref device, ref renderer, 1, width, height, ref world)
         Swag.require(renderer.temporal.width <= 60 and renderer.temporal.height <= 45)
         Swag.require(renderer.temporal.width >= 55, "rounding does not accumulate during a drag")
         Swag.require(renderer.temporal.outputWidth == width and renderer.temporal.outputHeight == height)
     }
 
-    renderScreenSpace(ref device, ref renderer, 1, 120, 90)
+    renderScreenSpace(ref device, ref renderer, 1, 120, 90, ref world)
     Swag.require(renderer.temporal.width == 72 and renderer.temporal.height == 54, "Medium keeps at least 60 percent of each dimension")
-    renderScreenSpace(ref device, ref renderer, 1, 160, 120)
+    renderScreenSpace(ref device, ref renderer, 1, 160, 120, ref world)
     Swag.require(renderer.temporal.width == 96 and renderer.temporal.height == 72, "the configured floor still applies")
 
-    renderScreenSpace(ref device, ref renderer, 1, 80, 60)
+    renderScreenSpace(ref device, ref renderer, 1, 80, 60, ref world)
     Swag.require(renderer.temporal.width == 60 and renderer.temporal.height == 45)
 }
 
@@ -281,7 +283,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     var control: DynamicResolution
     Swag.require(not control.resize(80, 60, settings))
     Swag.require(control.resize(160, 120, settings) and control.scale == 0.5)
-    for DynamicResolution.SettleFrames
+    for _ in DynamicResolution.SettleFrames
     {
         Swag.require(not control.update(40, settings))
     }
@@ -313,10 +315,11 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+    var world: RenderWorld
     renderer.settings.screenSpace.enabled = true
     renderer.settings.screenSpace.antiAliasing.enabled = true
     renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25, sharpness: 0.5}
-    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
 
     Swag.require(livePasses(ref renderer, "temporal upscale") == 1 and livePasses(ref renderer, "anti-aliasing") == 0)
     Swag.require(renderer.upscaler.temporalPipeline.id != 0 and renderer.upscaler.spatialPipeline.id == 0)
@@ -336,7 +339,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     Swag.require(passIndex(ref renderer, "temporal upscale") < passIndex(ref renderer, "sharpen"))
     Swag.require(passIndex(ref renderer, "sharpen") < passIndex(ref renderer, "output"))
 
-    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
     Swag.require(accessOf(ref renderer, "temporal upscale", "upscaled scene", .Sampled) != null, "the second frame reads the history")
 }
 
@@ -346,27 +349,28 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+    var world: RenderWorld
     renderer.settings.screenSpace.enabled = true
     renderer.settings.resolution = {maxScale: 1, minScale: 0.25}
     renderer.setRenderScale(0.5)
-    renderScreenSpace(ref device, ref renderer, 2, 64, 48)
+    renderScreenSpace(ref device, ref renderer, 2, 64, 48, ref world)
     Swag.require(renderer.temporal.valid and renderer.temporal.width == 32)
 
     renderer.setRenderScale(0.75)
-    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
     Swag.require(renderer.temporal.width == 48 and renderer.temporal.height == 36)
     Swag.require(not renderer.temporal.valid and renderer.temporal.outputValid)
     Swag.require(accessOf(ref renderer, "temporal upscale", "upscaled scene", .Sampled) != null)
     let depth = accessOf(ref renderer, "temporal upscale", "linear depth", .Sampled)
     Swag.require(depth != null and depth.textureDesc.width == 32 and depth.textureDesc.height == 24)
 
-    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
     Swag.require(renderer.temporal.valid and renderer.temporal.outputValid)
     Swag.require(accessOf(ref renderer, "temporal upscale", "upscaled scene", .Sampled) != null)
 
     // At the target's size, the frame is not upscaled.
     renderer.setRenderScale(1)
-    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
     Swag.require(livePasses(ref renderer, "temporal upscale") == 0 and renderer.temporal.width == 64)
 }
 
@@ -433,15 +437,16 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+    var world: RenderWorld
     renderer.settings.screenSpace.enabled = true
     renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25}
-    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
     let viewport = frameViewport(device)
     Swag.require(viewport.x == 32 and viewport.y == 24 and Math.isEqualEpsilon(viewport.w, -1, 1e-6))
 
     renderer.settings.resolution.maxScale = 1
     renderer.setRenderScale(1)
-    renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
     let native = frameViewport(device)
     Swag.require(native.x == 64 and native.w == 0)
 }

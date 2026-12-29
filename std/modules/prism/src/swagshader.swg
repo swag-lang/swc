@@ -4,6 +4,7 @@ using Core, Core.Math
 
 // The file that every shader starts with.
 const SwagCommon = #run swagFile("common.swg", #include("shaders/common.swg"))
+const SwagCullRecords = #run swagFile("cullrecords.swg", #include("shaders/cullrecords.swg"))
 
 // The vertex stages of the passes that cover the screen, and the file that declares what they give.
 const SwagFullScreen    = #run swagFile("fullscreen.swg", #include("shaders/fullscreen.swg"))
@@ -16,6 +17,7 @@ const SwagIbl  = #run swagFile("ibl.swg", #include("lighting/shaders/ibl.swg"))
 const SwagAuthoredLighting = #run kept(String.join(swagFile("bakedirradiance.swg", #include("renderer/shaders/bakedirradiance.swg")),
                                                    swagFile("reflectioncaptures.swg", #include("renderer/shaders/reflectioncaptures.swg")),
                                                    swagFile("bakedlightvolume.swg", #include("renderer/shaders/bakedlightvolume.swg"))))
+const SwagMaterialData = #run swagFile("materialdata.swg", #include("renderer/shaders/materialdata.swg"))
 const SwagLightShadows        = #run lightShadowFiles()
 const SwagFrame               = #run frameFiles()
 const SwagDepthCopy           = #run swagFile("depthcopy.swg", #include("renderer/screenspace/shaders/depthcopy.swg"))

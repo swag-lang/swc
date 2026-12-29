@@ -10,6 +10,7 @@ struct PickingHit
         instance: InstanceHandle     // Instance in the render world of the captured frame.
         position: Vector3            // World-space position at the center of the pixel.
         depth:    f32                // Device depth from zero at the near plane to one at the far plane.
+        reference: InstanceReference // World-scoped reference to resolve before applying the selection.
     }
 }
 
@@ -27,7 +28,7 @@ struct ViewPick
         frameRequest:  u64            // Serial of the snapshot offered by the target.
         width, height: u32            // Size of the snapshot in output pixels.
         available:     bool           // Whether the requested snapshot is available.
-        inBounds:      bool           // Whether the pixel is inside that snapshot.
+        inBounds:      bool           // Whether the pixel is inside the snapshot's pickable region.
         hit:           bool           // Whether the pixel contains a surface.
         surface:       PickingHit     // Valid when `hit` is true.
     }
@@ -35,8 +36,8 @@ struct ViewPick
 
 // Owns the depth and instance readback of an editor frame at its output resolution.
 //
-// The snapshot stays usable after the next render. Resolve an instance only in the world that
-// produced the frame. Pixel coordinates start at the top left of the output. See
+// The snapshot stays usable after the next render. Resolve the hit's reference in the world
+// that produced the frame. Pixel coordinates start at the top left of the output. See
 // [[Prism.Renderer.renderPicking]] and [[Prism.View.takePickingFrame]].
 #[Swag.Opaque]
 struct PickingBuffer
@@ -44,13 +45,14 @@ struct PickingBuffer
     width, height:         u32
     texels:                Array!{u8}
     generations:           Array!{u32}
+    lifetime:              u64
     inverseViewProjection: Matrix4x4
 }
 
 impl PickingBuffer
 {
     // Returns the output dimensions in pixels, or zeroes for an empty buffer.
-    mtd const size()->{width: u32, height: u32} => {.width, .height}
+    mtd const size()->struct {width: u32, height: u32} => {.width, .height}
 
     // Samples output pixel `(x, y)` without consuming the snapshot.
     //
@@ -83,23 +85,78 @@ impl PickingBuffer
 
         let index  = (cast(u64, .height - y - 1) * .width + x) * 4
         let pixels = cast([*] const f32, .texels.storage())
-        return decodePickingHit(pixels + index, x, y, .width, .height, .generations.toSlice(), .inverseViewProjection)
+        return decodePickingHit(pixels + index, x, y, .width, .height, .generations.toSlice(), .lifetime, .inverseViewProjection)
     }
 }
 
-internal func decodePickingHit(pixel: [*] const f32, x, y, width, height: u32, generations: [..] const u32, inverseViewProjection: Matrix4x4)->PickingHit
+internal const PickTileSize = 8_u32
+
+internal struct PickTile
+{
+    projection: Matrix4x4
+    inverse:    Matrix4x4
+    byteOffset: u64
+}
+
+// Keeps the readback and the identities of the instances the tile can name while the GPU runs.
+internal struct PickReadback
+{
+    buffer:      BufferHandle
+    ticket:      SubmitTicket
+    inverse:     Matrix4x4
+    byteOffset:  u64
+    lifetime:    u64
+    x, y:        u32
+    width, height: u32
+    generations: HashTable!{u32, u32}
+}
+
+internal impl PickReadback
+{
+    const Bytes = cast(u64, PickTileSize) * PickTileSize * 4 * #sizeof(f32)
+
+    mtd read(device: IDevice)->PickingHit fail
+    {
+        let offset = .byteOffset
+        try device.invalidateBuffer(.buffer, offset, 4 * #sizeof(f32))
+        let mapped = try device.mapBuffer(.buffer)
+        let pixel  = cast([*] const f32, mapped.buffer + offset)
+        if pixel[3] == 0
+        {
+            return {}
+        }
+
+        let slot = pickingSlot(pixel)
+        if let generation = .generations.tryFind(slot)
+        {
+            return pickingSurface(pixel[0], .x, .y, .width, .height, {slot, generation.value}, .lifetime, .inverse)
+        }
+
+        return {}
+    }
+}
+
+private func pickingSlot(pixel: [*] const f32)->u32
+    => cast(u32, pixel[1]) | (cast(u32, pixel[2]) << 16)
+
+private func pickingSurface(depth: f32, x, y, width, height: u32, instance: InstanceHandle, lifetime: u64, inverseViewProjection: Matrix4x4)->PickingHit
+{
+    let clip = Vector3{(cast(f32, x) + 0.5) * 2 / width - 1,
+                       1 - (cast(f32, y) + 0.5) * 2 / height,
+                       depth * 2 - 1}
+    return PickingHit{instance: instance, position: inverseViewProjection.transformPoint(clip), depth: depth,
+                      reference: {lifetime, instance}}
+}
+
+internal func decodePickingHit(pixel: [*] const f32, x, y, width, height: u32, generations: [..] const u32, lifetime: u64, inverseViewProjection: Matrix4x4)->PickingHit
 {
     if pixel[3] == 0
     {
         return {}
     }
 
-    let slot  = cast(u32, pixel[1]) | (cast(u32, pixel[2]) << 16)
-    let depth = pixel[0]
-    let clip  = Vector3{(cast(f32, x) + 0.5) * 2 / width - 1,
-                        1 - (cast(f32, y) + 0.5) * 2 / height,
-                        depth * 2 - 1}
-    return PickingHit{{slot, generations[slot]}, inverseViewProjection.transformPoint(clip), depth}
+    let slot = pickingSlot(pixel)
+    return pickingSurface(pixel[0], x, y, width, height, {slot, generations[slot]}, lifetime, inverseViewProjection)
 }
 
 internal struct PickingPass

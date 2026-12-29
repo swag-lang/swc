@@ -34,7 +34,7 @@ private func makeVp8ControlSteps()->[128] Vp8ControlStep
         var width = cast(u32, i) + 128
         var shift = 0_u32
         appendZero(ref width, ref shift, 145)     // Four-by-four luma blocks.
-        for 16
+        for _ in 16
         {
             appendZero(ref width, ref shift, VP8_PRED_PROB[0])     // DC luma predictors.
         }
@@ -586,7 +586,7 @@ impl Vp8SourceMacroblock
         // BT.601 uses luma weights 299, 587, and 114 on a scale of 1000.
         // Map RGB to studio ranges Y 16–235 and Cb/Cr 16–240.
         #[Swag.Inline]
-        func readSample(row: [..] const u8, offset: s64)->{ red, blue, weighted: s32 }
+        func readSample(row: [..] const u8, offset: s64)->struct { red, blue, weighted: s32 }
         {
             let pixel = row[offset until offset + Channels]
             #static if Channels < 3
@@ -1043,7 +1043,7 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts:
                 // Both neighboring chroma masks stay clear, so each block
                 // writes its end marker with the zero-context probability.
                 const EndChroma = VP8_DEFAULT_TOKEN_PROB[VP8_PLANE_UV * VP8_TOKEN_BANDS * VP8_BAND_STRIDE]
-                for 8
+                for _ in 8
                 {
                     tokens.put(false, EndChroma)
                 }

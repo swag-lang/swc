@@ -9,14 +9,14 @@ struct GuidePush
     normals:     Sampled     // Normals and roughness of the G-buffer.
     destination: Texels!{.Rgba32F}     // Image of the guide.
     size:        U32x2       // Texels of the guide.
-    scale:       u32         // Full-resolution texels per guide texel along each axis: 1 or 2.
+    scale:       u32         // Full rate, half rate, or FractionalSignalScale.
 }
 
 // Writes the guide of the signals of one resolution, as [[readGuide]] reads it.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func writeGuide(push: GuidePush)
 {
-    let id = Swag.Gpu.globalInvocationId().xy
+    let id = Swag.Shader.globalInvocationId().xy
     if Swag.vecAny(id >= push.size)
     {
         return
@@ -24,15 +24,15 @@ func writeGuide(push: GuidePush)
 
     let cell   = cast(S32x2, id)
     let view   = screenView(push.view)
-    let pixel  = view.signalPixel(cell, push.scale, view.signalOffset(push.scale))
+    let pixel  = view.signalPixel(cell, push.scale, push.size)
     let stored = push.depth.fetch(pixel).x
     let guide  = push.destination.image()
     if stored >= 1
     {
-        Swag.Gpu.store(guide, cell, [0, 0.5, 0.5, 0])
+        Swag.Shader.store(guide, cell, [0, 0.5, 0.5, 0])
         return
     }
 
     let texel = push.normals.fetch(pixel)
-    Swag.Gpu.store(guide, cell, [view.linearDepth(stored), texel.x, texel.y, texel.z])
+    Swag.Shader.store(guide, cell, [view.linearDepth(stored), texel.x, texel.y, texel.z])
 }

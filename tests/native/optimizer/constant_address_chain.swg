@@ -8,7 +8,7 @@ func countBits16(value: u16)->u16
     let input = cast(u32, value)
     var count = 0_u16
     var mask  = 1_u32
-    for 16
+    for _ in 16
     {
         if input & mask
         {
@@ -37,7 +37,7 @@ func countWrapping32(value: u32)->u32
 {
     var mask  = 0x80000000_u32
     var count = 0_u32
-    for 16
+    for _ in 16
     {
         if value & mask
         {
@@ -53,7 +53,7 @@ func countWrapping64(value: u64)->u64
 {
     var mask  = 0x8000000000000000_u64
     var count = 0_u64
-    for 16
+    for _ in 16
     {
         if value & mask
         {

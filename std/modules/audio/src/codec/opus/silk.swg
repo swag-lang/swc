@@ -55,32 +55,32 @@ private const Nlsf2aOrdering16:      [16] u32 = [0, 15, 8, 7, 4, 11, 12, 3, 2, 1
 private const Nlsf2aOrdering10:      [10] u32 = [0, 9, 6, 3, 4, 5, 8, 1, 2, 7]
 
 // Fixed-point primitives of the reference, with the truncations and wraps it relies on.
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func smulwb(a, b: s32)->s32 => cast(s32, ((cast(s64, a) * cast(s64, cast #wrap (s16, b))) >> 16))
 
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func smlawb(a, b, c: s32)->s32 => a + smulwb(b, c)
 
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func smulww(a, b: s32)->s32 => cast(s32, ((cast(s64, a) * cast(s64, b)) >> 16))
 
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func smlaww(a, b, c: s32)->s32 => a + smulww(b, c)
 
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func smulbb(a, b: s32)->s32 => cast(s32, cast #wrap (s16, a)) * cast(s32, cast #wrap (s16, b))
 
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func smlabb(a, b, c: s32)->s32 => a + smulbb(b, c)
 
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func smmul(a, b: s32)->s32 => cast(s32, ((cast(s64, a) * cast(s64, b)) >> 32))
 
 #[Swag.Inline]
@@ -104,8 +104,8 @@ private func lshiftSat32(a: s32, shift: u32)->s32 =>
 
 private func clz32(value: s32)->s32 => cast(s32, (32 - Math.bitWidth(cast #bit (u32, value))))
 
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func silkRand(seed: s32)->s32 => cast #bit (s32, (RandIncrement + cast #bit (u32, seed) * RandMultiplier))
 
 // For the unsigned low half of the state, subtracting the input corrects
@@ -397,7 +397,7 @@ private impl Resampler
 
         const Taps = #run
         {
-            var taps: {lo: [3] Simd.U16x8, hi: [3] Simd.S16x8}
+            var taps: struct {lo: [3] Simd.U16x8, hi: [3] Simd.S16x8}
             for j in 3
             {
                 let even       = cast #wrap (u16, ResamplerUp2Hq0[j])
@@ -518,7 +518,7 @@ private impl Resampler
         var remaining = inLen
         var at        = 0_u32
         var count     = 0_u32
-        while true
+        for
         {
             count = Math.min(remaining, .batchSize)
             .up2(buffer[ResamplerOrderFir12 to], input[at to], count)
@@ -1303,7 +1303,7 @@ private func decodeSilkPulses(dec: *RangeDecoder, pulses: [..] s32, signalType, 
             for k in ShellCodecFrameLength
             {
                 var value = pulses[base + k]
-                for shifts[i]
+                for _ in shifts[i]
                 {
                     value <<= 1
                     value += cast(s32, dec.decodeIcdf(SilkLsbIcdf, 8))
@@ -1385,7 +1385,7 @@ private func shellDecode(pulses: [..] s32, dec: *RangeDecoder, total: u32)
 private func stabilizeNlsf(nlsfQ15: [..] s32, deltaMinQ15: [..] const s16, order: u32)
 {
     let last = order - 1
-    for MaxLoops
+    for _ in MaxLoops
     {
         var minDiff = nlsfQ15[0] - cast(s32, deltaMinQ15[0])
         var worst   = 0_u32

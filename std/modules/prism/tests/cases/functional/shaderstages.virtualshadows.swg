@@ -177,7 +177,7 @@ private func sortLists(bytes: *Array!{u8})
         let y    = random.nextF32(-6, 6)
         let half = random.nextF32(0.05, 0.8)
         boxes.add([x, y, random.nextF32(-3, 3), 0, instance == 9 ? -1 : half, half * 0.7, half, 0])
-        let model: [32] f32 = [0.4, 0.1, 0, 0, -0.1, 0.4, 0, 0, 0, 0.05, 0.3, 0, x, y, 0, 1]
+        let model: [Shading.DrawRecordVectors * 4] f32 = [0.4, 0.1, 0, 0, -0.1, 0.4, 0, 0, 0, 0.05, 0.3, 0, x, y, 0, 1]
         models.add(model)
     }
 
@@ -213,7 +213,7 @@ private func sortLists(bytes: *Array!{u8})
         culled.add([30 + bucket, count, bucket * 100, bucket, 0])
     }
 
-    for Buckets * BucketRoom
+    for _ in Buckets * BucketRoom
     {
         culled.add(random.nextU32() % Instances)
     }
@@ -234,7 +234,7 @@ private func sortLists(bytes: *Array!{u8})
     var cut: Array!{u32}
     cut.add([80_u32, 1, 85, RunRoom + 10])
     let listsAt = cast(u32, cut.count)
-    for Runs * RunRoom
+    for _ in Runs * RunRoom
     {
         cut.add(random.nextU32() % Instances)
     }
@@ -248,7 +248,7 @@ private func sortLists(bytes: *Array!{u8})
 
     // The table.
     var table, templates, runs, jobs: Array!{u32}
-    for Keys + Filters + Movings
+    for _ in Keys + Filters + Movings
     {
         let x = random.nextF32(-6, 6)
         let y = random.nextF32(-6, 6)
@@ -298,48 +298,79 @@ private func sortLists(bytes: *Array!{u8})
     table.add(runs.toSlice())
     table.add(jobs.toSlice())
 
-    var trial: StageTrial
-    trial.add(stateBytes.toSlice())
-    trial.add(table.toSlice())
-    trial.add(records.toSlice())
-    trial.addEmpty(cast(u64, PoolFirst + Slots * Buckets * BucketRoom) * 4)
-    trial.add(culled.toSlice())
-    trial.add(boxes.toSlice())
-    trial.add(cut.toSlice())
-    trial.add(chunk.toSlice())
-    trial.add(models.toSlice())
-    trial.links.add({1, cast(u32, #offsetof(Shading.SlotTable.models) / 4), 8})
-    trial.links.add({1, jobsAt + cast(u32, (#sizeof(Shading.BinJob) + #offsetof(Shading.BinJob.chunk)) / 4), 7})
-    trial.run!{Shading.VirtualCullPush}(VirtualShadowMaps.pageDesc(6).shaders, {}, func(push: *Shading.VirtualCullPush, tables: [..] const u32)
+    var reference: Array!{u8}
+    for paged in [false, true]
     {
-        push.state   = tables[0]
-        push.table   = tables[1]
-        push.records = tables[2]
-        push.draws   = tables[3]
-        push.culled  = tables[4]
-        push.boxes   = tables[5]
-        push.cut     = tables[6]
-    }, [Slots + 2, 1, 1])
-
-    // Every way keeps some casters and leaves some out.
-    let after = cast(*const Shading.VirtualState, cast(*const void, trial.results[0].toSlice().buffer))
-    Swag.require(after.counters.drawingSlots == Slots - 1)
-    Swag.require(after.counters.casterDraws > 200 and
-                 after.counters.casterDraws < after.counters.viewDraws * 3 / 4,
-                 Format.toString("% casters drawn for %", after.counters.casterDraws, after.counters.viewDraws))
-    Swag.require(after.counters.short == 0 and after.counters.poolUsed > 10)
-    let draws = cast([*] const u32, trial.results[3].toSlice().buffer)
-    for list in [0_u32, BinnedDraws]
-    {
-        var kept: u32
-        for slot in FullSlots
+        var trial: StageTrial
+        trial.add(stateBytes.toSlice())
+        trial.add(table.toSlice())
+        trial.add(records.toSlice())
+        trial.addEmpty(cast(u64, PoolFirst + Slots * Buckets * BucketRoom) * 4)
+        trial.add(culled.toSlice())
+        if paged
         {
-            let count = draws[slot * SlotStride + SlotOutput + list + 3]
-            Swag.require(slot != EmptySlot or count == 0)
-            kept += count
+            const Directory: [6] u32 = [5, 0, 0, 0, 0, 0]
+            trial.add(Directory)
+        }
+        else
+        {
+            trial.add(boxes.toSlice())
         }
 
-        Swag.require(kept > 20 and kept < RunRoom * 3, Format.toString("a job keeps % draws", kept))
+        trial.add(cut.toSlice())
+        trial.add(chunk.toSlice())
+        trial.add(models.toSlice())
+        if paged
+        {
+            trial.add(boxes.toSlice()[0 until 32 * 8])
+            trial.add(boxes.toSlice()[32 * 8 until boxes.count])
+            trial.links.add({5, 4, 9})
+            trial.links.add({5, 5, 10})
+        }
+
+        trial.links.add({1, cast(u32, #offsetof(Shading.SlotTable.models) / 4), 8})
+        trial.links.add({1, jobsAt + cast(u32, (#sizeof(Shading.BinJob) + #offsetof(Shading.BinJob.chunk)) / 4), 7})
+        trial.run!{Shading.VirtualCullPush}(VirtualShadowMaps.pageDesc(6).shaders, {}, func|paged|(push: *Shading.VirtualCullPush, tables: [..] const u32)
+        {
+            push.state   = tables[0]
+            push.table   = tables[1]
+            push.records = tables[2]
+            push.draws   = tables[3]
+            push.culled  = tables[4]
+            push.boxes   = tables[5] | (paged ? Shading.PagedDrawRecords : 0)
+            push.cut     = tables[6]
+        }, [Slots + 2, 1, 1])
+
+        // Every way keeps some casters and leaves some out.
+        let after = cast(*const Shading.VirtualState, cast(*const void, trial.results[0].toSlice().buffer))
+        Swag.require(after.counters.drawingSlots == Slots - 1)
+        Swag.require(after.counters.casterDraws > 200 and
+                     after.counters.casterDraws < after.counters.viewDraws * 3 / 4,
+                     Format.toString("% casters drawn for %", after.counters.casterDraws, after.counters.viewDraws))
+        Swag.require(after.counters.short == 0 and after.counters.poolUsed > 10)
+        let draws = cast([*] const u32, trial.results[3].toSlice().buffer)
+        for list in [0_u32, BinnedDraws]
+        {
+            var kept: u32
+            for slot in FullSlots
+            {
+                let count = draws[slot * SlotStride + SlotOutput + list + 3]
+                Swag.require(slot != EmptySlot or count == 0)
+                kept += count
+            }
+
+            Swag.require(kept > 20 and kept < RunRoom * 3, Format.toString("a job keeps % draws", kept))
+        }
+
+        sortLists(ref trial.results[3])
+        if paged
+        {
+            Swag.require(Slice.equals(reference.toSlice(), trial.results[3].toSlice()))
+        }
+        else
+        {
+            reference.add(trial.results[3].toSlice())
+        }
     }
 }
 

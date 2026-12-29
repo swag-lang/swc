@@ -21,6 +21,14 @@ internal impl StreamCellPlacement
     {
         return Swag.makeSlice(cast([*] const u8, placements.buffer), placements.count * #sizeof(StreamCellPlacement))
     }
+
+    mtd const translated(offset: Vector3)->Matrix4x4
+    {
+        var result = .transform
+        result.m[3, 0] += offset.x
+        result.m[3, 2] += offset.z
+        return result
+    }
 }
 
 // Chooses which texture failures can use placeholders when a world cell is otherwise ready.
@@ -28,6 +36,16 @@ enum WorldCellReadiness
 {
     Strict     // Every image used by the cell has resident data.
     SecondaryTextureFallbacks     // Failed normal, metallic-roughness and occlusion maps may use placeholders.
+}
+
+// Work remaining in this frame for [[Prism.WorldStreaming.prepareActivation]].
+struct WorldCellActivationBudget
+{
+    public
+    {
+        placements:   u64 = 4096     // Maximum number of placements still to prepare. Zero stops preparation.
+        microseconds: u64 = 1000     // Soft time remaining, checked in batches. Zero stops preparation.
+    }
 }
 
 // Stable renderer mesh indices assigned when a catalog is mounted.
@@ -77,6 +95,11 @@ private struct StreamCell
 {
     placements: Array!{StreamCellPlacement}
     instances:  Array!{InstanceHandle}
+    prepared:   Array!{PreparedStreamPlacement}
+    preparedWindRevision: u64
+    terrainAnchorBase: Array!{f32}
+    terrainAnchorStamp: [4] u64
+    terrainAnchorOwner: u64
     meshes:     Array!{u32}
     images:     Array!{CellImage}
     visible:    bool
@@ -102,14 +125,6 @@ private impl StreamCell
         let dx = cast(s64, .coordinate.x) - cast(s64, origin.x)
         let dz = cast(s64, .coordinate.z) - cast(s64, origin.z)
         return {cast(f32, dx) * cast(f32, size), 0, cast(f32, dz) * cast(f32, size)}
-    }
-
-    func translated(transform: Matrix4x4, offset: Vector3)->Matrix4x4
-    {
-        var result = transform
-        result.m[3, 0] += offset.x
-        result.m[3, 2] += offset.z
-        return result
     }
 }
 
@@ -158,6 +173,21 @@ private struct MeshWindArguments
 {
     mesh: u32
 }
+
+private struct PrepareCellActivationArguments
+{
+    cell:         u64
+    placements:   u64 = 4096
+    microseconds: u64 = 1000
+}
+
+private const PrepareCellActivation = Commands.Spec{
+    name: "prism.world.cell.activation.prepare",
+    title: "Prepare Cell Activation",
+    description: "Prepare instance transforms and bounds for a hidden cell",
+    argumentHelp: "Pass cell: as the cell ID and optionally placements: and microseconds: as the work limits",
+    argumentType: PrepareCellActivationArguments,
+    argumentRequired: true}
 
 private const SetMeshWindCommand = Commands.Spec{
     name: "prism.world.wind.mesh.set",
@@ -259,7 +289,7 @@ impl WorldStreaming
     // Releases the registered cells and their instances when the controller is dropped.
     mtd opDrop() => .clear()
 
-    // Registers pack, HLOD, memory and world wind commands for this controller.
+    // Registers pack, HLOD, cell, memory and world wind commands for this controller.
     //
     // Run commands between frames on the renderer's thread. Keep this controller at its
     // original address until the target is removed. See [[Core.Commands.Catalog.add]]
@@ -270,7 +300,7 @@ impl WorldStreaming
         let renderer = unwrap .renderer
         let hasStats = renderer.device is VulkanDevice
         let world    = unwrap .world
-        let bindings: [8] Commands.Binding = [
+        let bindings: [9] Commands.Binding = [
             {spec: SetMeshWindCommand, invoke: func|world|(_, arguments, receive) fail
                 {
                     var input: SetMeshWindArguments
@@ -352,6 +382,22 @@ impl WorldStreaming
                         try receive(input)
                     }
                 }},
+            {spec: PrepareCellActivation, invoke: func|cells = me|(_, arguments, receive) fail
+                {
+                    var input: PrepareCellActivationArguments
+                    discard try Commands.parse(ref input, arguments)
+                    if not cells.contains(input.cell)
+                    {
+                        fail Errors.BadParameterError{"the activation cell is not registered"}
+                    }
+
+                    var budget = WorldCellActivationBudget{input.placements, input.microseconds}
+                    let ready  = cells.prepareActivation(input.cell, ref budget)
+                    if receive
+                    {
+                        try receive(ready)
+                    }
+                }},
             {spec: MemoryStats, disabled: not hasStats, reason: hasStats ? "" : "Device memory statistics are unavailable",
              invoke: func|renderer|(name, arguments, receive) fail
              {
@@ -397,44 +443,69 @@ impl WorldStreaming
     // Visible grid instances keep their handles and resources. Hidden ones use the new
     // origin when shown. Placements registered with [[Prism.WorldStreaming.prefetch]]
     // stay in render space. Move cameras, lights and other objects separately.
-    mtd setGridOrigin(origin: WorldCell, cellSize: u32) fail
+    //
+    // Use `preserveExposure` for a coordinate shift with the same physical camera positions.
+    // The meter and its adaptation clock carry over. Spatial histories restart with the new grid.
+    // Call [[Prism.Renderer.resetView]] for a view that also makes a camera cut.
+    mtd setGridOrigin(origin: WorldCell, cellSize: u32, preserveExposure = false) fail
     {
         if not cellSize
         {
             fail Errors.BadParameterError{"the grid cell width must be positive"}
         }
 
-        if .origin.id() == origin.id() and .cellSize == cellSize
+        if not .matchesGridOrigin(origin, cellSize)
         {
-            return
+            .prepareGridRebase(preserveExposure)
+            if .applyGridOrigin(origin, cellSize)
+            {
+                (unwrap .world).notePlacementChange(depthChanged: true)
+            }
         }
+    }
 
+    internal mtd const matchesGridOrigin(origin: WorldCell, cellSize: u32)->bool
+        => .origin.id() == origin.id() and .cellSize == cellSize
+
+    // Joins frame preparation and resets each view's histories once before a shared rebase.
+    internal mtd const prepareGridRebase(preserveExposure: bool)
+    {
         let renderer = unwrap .renderer
         renderer.finishFrames()
-        renderer.viewState.restart()
+        renderer.viewState.restart(preserveExposure)
         for slot in renderer.views where slot.state
         {
-            slot.state.restart()
+            slot.state.restart(preserveExposure)
         }
+    }
 
+    // Applies a preflighted grid change and reports whether any placement moved.
+    internal mtd applyGridOrigin(origin: WorldCell, cellSize: u32)->bool
+    {
         .origin   = origin
         .cellSize = cellSize
         let world = unwrap .world
         world.setWindOrigin(cast(f64, origin.x) * cellSize, cast(f64, origin.z) * cellSize)
+        var changed = false
         for ref id, cell in .cells
         {
             discard deref id
-            if not cell.onGrid or not cell.visible
+            if not cell.onGrid
+            {
+                continue
+            }
+
+            cell.prepared.free()
+            if not cell.visible
             {
                 continue
             }
 
             let offset = cell.offset(origin, cellSize)
-            for instance, index in cell.instances where world.contains(instance)
-            {
-                world.setTransform(instance, StreamCell.translated(cell.placements[index].transform, offset))
-            }
+            changed = world.moveStreamPlacements(cell.placements.toSlice(), cell.instances.toSlice(), offset) or changed
         }
+
+        return changed
     }
 
     // Prefetches placements relative to the lower X and Z boundaries of a grid cell.
@@ -557,22 +628,24 @@ impl WorldStreaming
             cell.placements.add(placements)
         }
 
+        var meshStamps: Cook.SourceStampRequests
         for mesh in cell.meshes
         {
             renderer.cellMeshRefs[mesh] += 1
             if renderer.cellMeshRefs[mesh] == 1 and not renderer.explicitMeshStreams.contains(mesh)
             {
-                renderer.applyMeshStreamingActive(mesh, true)
+                renderer.applyMeshStreamingActive(mesh, true, ref meshStamps)
             }
         }
 
+        var imageStamps: Cook.SourceStampRequests
         for use in cell.images
         {
             let image = use.index
             renderer.cellImageRefs[image] += 1
             if renderer.cellImageRefs[image] == 1 and not renderer.explicitImageStreams.contains(image)
             {
-                renderer.applyImageStreamingActive(image, true)
+                renderer.applyImageStreamingActive(image, true, ref imageStamps)
             }
         }
 
@@ -674,21 +747,77 @@ impl WorldStreaming
             }
         }
 
-        if let streaming = renderer.imageStreaming where not cell.images.isEmpty()
+        for use in cell.images
         {
-            streaming.invalidatePlan()
-            for use in cell.images
-            {
-                let image = ref streaming.images[use.index]
-                image.handoffRefs = enabled ? image.handoffRefs + 1 : image.handoffRefs - 1
-                streaming.refreshPriorities(image)
-            }
+            renderer.editStreamedImage({image: use.index, kind: .Handoff, enabled: enabled})
         }
+    }
+
+    // Prepares a prefetched cell's transforms and culling bounds for atomic visibility.
+    //
+    // Reuse one `budget` across cells before a frame. The call consumes both remaining limits
+    // and checks time after batches of at most 32 placements. Allocations can overrun the
+    // soft time limit. Returns true when every placement is prepared or the cell is already
+    // visible. Unknown cells return false. Asset readiness is reported separately by
+    // [[Prism.WorldStreaming.isReady]]. The cell remains hidden until it is shown with
+    // [[Prism.WorldStreaming.setVisible]] or [[Prism.WorldStreaming.trySetDetail]].
+    //
+    // Repeat pending preparations in later frames. Hiding or removing the cell releases its
+    // prepared data. Rebasing a grid or changing the world's mesh wind response invalidates
+    // affected preparation. Use the completed preparation before changing those settings.
+    mtd prepareActivation(id: u64, budget: *WorldCellActivationBudget)->bool
+    {
+        let found = .cells.tryFind(id)
+        if not found
+        {
+            return false
+        }
+
+        let cell = ref found.value
+        if cell.visible
+        {
+            return true
+        }
+
+        let world = unwrap .world
+        if cell.preparedWindRevision != world.meshWindRevision
+        {
+            cell.prepared.clear()
+            cell.preparedWindRevision = world.meshWindRevision
+        }
+
+        let first = cell.prepared.count
+        let limit = first + Math.min(cell.placements.count - first, budget.placements)
+        if first < limit and budget.microseconds
+        {
+            var watch: Time.Stopwatch
+            watch.start()
+            cell.prepared.reserve(cell.placements.count)
+            let offset = cell.offset(.origin, .cellSize)
+            var used = watch.elapsedMicroseconds()
+            while cell.prepared.count < limit and used < budget.microseconds
+            {
+                let end = cell.prepared.count + Math.min(limit - cell.prepared.count, 32)
+                for index in cell.prepared.count until end
+                {
+                    cell.prepared.add(world.prepareStreamPlacement(ref cell.placements[index], offset))
+                }
+
+                used = watch.elapsedMicroseconds()
+            }
+
+            budget.placements   -= cell.prepared.count - first
+            budget.microseconds -= Math.min(used, budget.microseconds)
+        }
+
+        return cell.prepared.count == cell.placements.count
     }
 
     // Places or takes out the instances of `id`, keeping its resources requested.
     //
     // Returns whether `id` is registered. Setting the same visibility again is idempotent.
+    // Uses completed data from [[Prism.WorldStreaming.prepareActivation]] when available.
+    // Hiding a cell discards any pending preparation.
     #[Swag.Discardable]
     mtd setVisible(id: u64, visible: bool)->bool
         where ends any RenderWorld.freeSlots
@@ -711,15 +840,19 @@ impl WorldStreaming
             .updateHandoff(cell, false)
             let world  = unwrap .world
             let offset = cell.offset(.origin, .cellSize)
-            cell.instances.reserve(cell.placements.count)
-            for placement in cell.placements
+            if cell.prepared.count == cell.placements.count and cell.preparedWindRevision == world.meshWindRevision
             {
-                cell.instances.add(world.add(placement.mesh, StreamCell.translated(placement.transform, offset)))
+                world.addPreparedStreamPlacements(cell.placements.toSlice(), offset, cell.prepared.toSlice(), ref cell.instances)
+            }
+            else
+            {
+                world.addStreamPlacements(cell.placements.toSlice(), offset, ref cell.instances)
             }
 
+            cell.prepared.free()
             cell.visible = true
         }
-        else if not visible and cell.visible
+        else if not visible
         {
             .hide(cell)
         }
@@ -792,7 +925,7 @@ impl WorldStreaming
             {
                 let placement = ref cell.placements[index]
                 let response  = .windResponses.tryFind(placement.mesh)
-                let rest      = StreamCell.translated(placement.transform, offset)
+                let rest      = placement.translated(offset)
                 let pivot     = rest.transformPoint(Vector3.Zero)
                 let distance  = (pivot - focus).length()
                 if response and distance < radius
@@ -839,8 +972,8 @@ impl WorldStreaming
     //
     // With `detailed` set, every child must pass [[Prism.WorldStreaming.isReady]] with the
     // given `readiness`. Otherwise only the proxy must be ready. The default allows
-    // [[Prism.WorldCellReadiness.SecondaryTextureFallbacks]]. Returns false without changing
-    // visibility when a replacement is unavailable, `children` is empty or it includes `proxy`.
+    // [[Prism.WorldCellReadiness.SecondaryTextureFallbacks]]. Visibility stays as it is while
+    // the replacement's camera variants cook, or when `children` is empty or includes `proxy`.
     //
     // Call between frames with the complete group. A successful switch hides the outgoing
     // cells and shows the replacement, keeping both sets requested. Repeating the selection
@@ -863,7 +996,8 @@ impl WorldStreaming
                 }
 
                 // A cell can lose its resources during the fade, while the other side still draws.
-                if not .sideReady(proxy, children, detailed, readiness)
+                if not .sideReady(proxy, children, detailed, readiness) or
+                   not .detailPipelinesReady(proxy, children, detailed, fading: false)
                 {
                     return false
                 }
@@ -886,6 +1020,11 @@ impl WorldStreaming
             }
 
             for child in children where child == proxy
+            {
+                return false
+            }
+
+            if not .isVisible(proxy) and not .detailPipelinesReady(proxy, children, detailed, fading: false)
             {
                 return false
             }
@@ -916,6 +1055,11 @@ impl WorldStreaming
             showChildren = showChildren or not found.value.visible
         }
 
+        if showChildren and not .detailPipelinesReady(proxy, children, detailed, fading: false)
+        {
+            return false
+        }
+
         // Vacate the proxy slots first so the render world can reuse them immediately.
         .setVisible(proxy, false)
         if showChildren
@@ -934,7 +1078,7 @@ impl WorldStreaming
     // Call once per frame before rendering all views. Supply the same ordered child IDs
     // and readiness until the fade ends. The default duration is 0.25 seconds. Zero duration switches
     // immediately. Returns true when the requested representation is fully visible.
-    // Pending replacements, overlapping groups and invalid times return false.
+    // Pending replacements or camera pipelines, overlapping groups and invalid times return false.
     // Applies the same `readiness` policy as [[Prism.WorldStreaming.trySetDetail]].
     //
     // The camera draws both representations during a fade. Keep both resident. Removing
@@ -969,7 +1113,8 @@ impl WorldStreaming
             if next <= 0 or next >= 1
             {
                 // Hold both sides until the requested one can cover the view alone.
-                if not .sideReady(proxy, children, detailed, readiness)
+                if not .sideReady(proxy, children, detailed, readiness) or
+                   not .detailPipelinesReady(proxy, children, detailed, fading: false)
                 {
                     return false
                 }
@@ -988,7 +1133,7 @@ impl WorldStreaming
             return .trySetDetail(proxy, children, detailed, readiness)
         }
 
-        if step > 0
+        if step > 0 and .detailPipelinesReady(proxy, children, detailed, fading: true)
         {
             let share = detailed ? step : 1 - step
             var fade  = DetailFade{share: share}
@@ -998,6 +1143,70 @@ impl WorldStreaming
         }
 
         return false
+    }
+
+    // Queue the camera variants before changing coverage. A fade needs both sides;
+    // a switch needs the normal variants on the side that will remain visible.
+    private mtd detailPipelinesReady(proxy: u64, children: [..] const u64, detailed, fading: bool)->bool
+    {
+        let renderer = unwrap .renderer
+        if let device = renderer.deferredPipelines
+        {
+            for ref slot in renderer.frameSlots where slot.pending and not slot.jobs.isDone()
+            {
+                return false
+            }
+
+            device.publishCompletedPipelines()
+            let camera = ref renderer.frameSlots[renderer.frameSlot].camera
+            var ready = true
+            if fading or not detailed
+            {
+                let cell = unwrap .cells.tryFind(proxy)
+                ready = .cellPipelinesReady(ref cell.value, fading, camera.usesGBuffer())
+            }
+
+            if fading or detailed
+            {
+                for child in children
+                {
+                    let cell = unwrap .cells.tryFind(child)
+                    ready = .cellPipelinesReady(ref cell.value, fading, camera.usesGBuffer()) and ready
+                }
+            }
+
+            return ready
+        }
+
+        return true
+    }
+
+    private mtd cellPipelinesReady(cell: *const StreamCell, fading, gbuffer: bool)->bool
+    {
+        let renderer = unwrap .renderer
+        var ready = true
+        for mesh in cell.meshes
+        {
+            for index in renderer.meshFirst[mesh] until renderer.meshFirst[mesh + 1]
+            {
+                let primitive = ref renderer.primitives[index]
+                if primitive.indexCount
+                {
+                    catch
+                    {
+                        // Cell placements start with undeformed geometry. The canonical Vulkan
+                        // pipeline also covers mirrored placements, and classic draws cover pending pages.
+                        let pipelines = try renderer.cameraPipelines(primitive, false, false, fading, gbuffer, false)
+                        ready = (try renderer.cameraPipelinesReady(pipelines, optional: true)) and ready
+                    }
+                    {
+                        return false
+                    }
+                }
+            }
+        }
+
+        return ready
     }
 
     // Reports whether the proxy, or with `detailed` every child, has what it draws.
@@ -1084,19 +1293,21 @@ impl WorldStreaming
         cell.fading    = coverage != 0
         cell.fadeProxy = proxy
         let world = unwrap .world
+        var traceChanged = false
         for instance in cell.instances where world.contains(instance)
         {
             let slot = instance.slot
             if world.cellFades[slot] != coverage
             {
-                if RenderWorld.tracesCell(world.cellFades[slot]) != RenderWorld.tracesCell(coverage)
-                {
-                    world.notePlacementChange()
-                }
-
+                traceChanged = traceChanged or RenderWorld.tracesCell(world.cellFades[slot]) != RenderWorld.tracesCell(coverage)
                 world.cellFades[slot] = coverage
                 world.logChange(slot)
             }
+        }
+
+        if traceChanged
+        {
+            world.notePlacementChange()
         }
     }
 
@@ -1158,12 +1369,9 @@ impl WorldStreaming
     private mtd hide(cell: *StreamCell)
     {
         let world = unwrap .world
-        for instance in cell.instances where world.contains(instance)
-        {
-            world.remove(instance)
-        }
-
+        world.removeStreamPlacements(cell.instances.toSlice())
         cell.instances.clear()
+        cell.prepared.free()
         cell.visible   = false
         cell.windMoved = false
     }

@@ -43,13 +43,13 @@ func blockCall(value: Block, output: *u64)->u64
 
 #test
 {
-    for 5
+    for _ in 5
     {
         var value:    Small = Small{17, 19}
         var output:   u64
         var checksum: u64
         let start = monotonicTicks()
-        for 2_000_000
+        for _ in 2_000_000
         {
             checksum += smallCall(value, ref output)
         }
@@ -64,7 +64,7 @@ func blockCall(value: Block, output: *u64)->u64
 
 #test
 {
-    for 5
+    for _ in 5
     {
         var value: Block
         for index in 128
@@ -74,7 +74,7 @@ func blockCall(value: Block, output: *u64)->u64
         var output:   u64
         var checksum: u64
         let start = monotonicTicks()
-        for 50_000
+        for _ in 50_000
         {
             checksum += blockCall(value, ref output)
         }
@@ -102,7 +102,7 @@ func activeStores(value: Small, output: *u64)->u64
 
 #test
 {
-    for 5
+    for _ in 5
     {
         var output: u64
         let start = monotonicTicks()
@@ -121,7 +121,7 @@ func activeStores(value: Small, output: *u64)->u64
 
 #test
 {
-    for 5
+    for _ in 5
     {
         var value:  Small = Small{17, 19}
         var output: u64

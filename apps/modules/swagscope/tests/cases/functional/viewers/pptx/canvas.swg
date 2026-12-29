@@ -583,7 +583,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     var cells: String
-    for 33
+    for _ in 33
     {
         cells += "<a:tc/>"
     }
@@ -656,7 +656,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     var deep: String
-    for 129
+    for _ in 129
     {
         deep += "<a>"
     }

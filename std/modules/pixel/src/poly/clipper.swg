@@ -4080,7 +4080,7 @@ impl Transform
 
             var pg: ClipperPath
             pg.reserve(cast(u64, cnt))
-            for cnt
+            for _ in cnt
             {
                 pg.add(.point(p).pt)
                 p = .point(p).prev

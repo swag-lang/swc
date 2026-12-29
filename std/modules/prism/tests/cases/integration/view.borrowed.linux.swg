@@ -137,7 +137,7 @@ func tryWrongOwner(thread: *const Threading.Thread)
         if frame.lease.isValid()
         {
             app.renderer.removeTexture(ref secondView.texture)
-            Swag.require(view.releaseBorrowedFrame(frame.lease, {.Graphics, backend.graphicsSubmitted()}))
+            Swag.require(view.releaseBorrowedFrame(frame.lease, backend.graphicsTicket()))
         }
     }
 
@@ -151,7 +151,7 @@ func tryWrongOwner(thread: *const Threading.Thread)
             {
                 app.renderer.removeTexture(ref secondView.texture)
                 let owner = unwrap app.vulkanDevice()
-                Swag.require(view.releaseBorrowedFrame(frame.lease, {.Graphics, owner.graphicsSubmitted()}))
+                Swag.require(view.releaseBorrowedFrame(frame.lease, owner.graphicsTicket()))
             }
 
             frame = offered

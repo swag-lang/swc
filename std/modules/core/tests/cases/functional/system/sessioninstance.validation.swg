@@ -19,7 +19,7 @@ func rejectsSessionInstanceId(id: string)->bool
     }
 
     var maximumLength = String.from("")
-    for 128
+    for _ in 128
     {
         maximumLength += "a"
     }
@@ -36,7 +36,7 @@ func rejectsSessionInstanceId(id: string)->bool
     }
 
     var longId = String.from("")
-    for 129
+    for _ in 129
     {
         longId += "a"
     }

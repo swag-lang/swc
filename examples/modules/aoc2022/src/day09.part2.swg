@@ -458,7 +458,7 @@ func day9B()
         case "D": incy += 1
         }
 
-        for cpt
+        for _ in cpt
         {
             rope[0].x += incx
             rope[0].y += incy

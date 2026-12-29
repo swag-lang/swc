@@ -112,7 +112,10 @@ const InfoText = """
     }
     func findInterface(object: u64, type, goal: typeinfo, view: [*] u64, depth = 0)
     {
-    if type.kind != .Struct or depth > 8 { return; }
+    if type.kind != .Struct or depth > 8
+    {
+        return
+    }
     let record = cast(*const TypeInfoStruct, cast(*const void, type))
     let known  = record.interfaces
     if known != null
@@ -124,12 +127,15 @@ const InfoText = """
     {
     view[0] = object
     view[1] = cast(u64, table)
-    return;
+    return
     }
     }
     }
     let lent = record.usingFields
-    if lent == null or object == 0 { return; }
+    if lent == null or object == 0
+    {
+        return
+    }
     for i in lent.count
     {
     let inner = lent[i].pointedType()
@@ -267,14 +273,21 @@ const InfoText = """
     {
     let type = infoOf(value)
     let data = cast(u64, value.buffer)
-    if type == null { return; }
+    if type == null
+    {
+        return
+    }
     if type.flags & .PointerTypeInfo != .Zero
     {
     Swag.print((deref cast(*const typeinfo, data)).name orelse "?")
     return
     }
-    if type.kind == .Pointer { Swag.print(deref cast(*const u64, data)); return; }
-    if type.kind != .Native { Swag.print("?"); return; }
+    if type.kind == .Pointer { Swag.print(deref cast(*const u64, data))
+        return
+    }
+    if type.kind != .Native { Swag.print("?")
+        return
+    }
     switch cast(*const TypeInfoNative, cast(*const void, type)).nativeKind
     {
     case .S8:     Swag.print(deref cast(*const s8, data))
@@ -518,7 +531,7 @@ private func hashOf(program: *Program, type: TypeId)->u32
     let table = ref program.infos
     let plain = program.types.unnamed(program.types.withoutFlags(type, .Maybe))
     var hash  = checksumOf(fullTypeName(program, plain).toString())
-    while true
+    for
     {
         let known = table.hashes.tryFind(hash)
         if known == null
@@ -543,7 +556,7 @@ private func checksumOf(text: string)->u32
     for byte in text
     {
         result ^= byte
-        for 8
+        for _ in 8
         {
             result = (result >> 1) ^ (result & 1 != 0 ? 0xEDB8_8320_u32 : 0)
         }

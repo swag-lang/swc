@@ -12,6 +12,7 @@ internal impl Renderer
     mtd writeDrawSlots(slot: u32, shadowViews: u64) fail
         where ends .drawSlots.buffers
     {
+        .opaqueRuns.clear()
         var count = .drawKeys.count
         for index in shadowViews
         {
@@ -37,8 +38,10 @@ internal impl Renderer
             return cast(u32, first)
         }
 
-        var used = cast(u64, .drawKeys.count)
-        discard fill(slots, items, .drawKeys.toSlice(), 0)
+        let keys = .drawKeys.toSlice()
+        let planned = .planOpaqueRuns(slots, items, keys)
+        var used = keys.count
+        discard fill(slots, items, keys[planned until keys.count], planned)
         for index in shadowViews
         {
             let view = ref .shadows.views[index]
@@ -51,6 +54,50 @@ internal impl Renderer
         }
 
         try .drawSlots.flush(.device, slot, count)
+    }
+
+    // Writes the slots of compatible classic draws in one pass with planning
+    // their instance runs. Returns the number of slots already written.
+    private mtd planOpaqueRuns(slots: [..] u32, items: [..] const DrawItem, keys: [..] const u64)->u64
+    {
+        if not .drawSlots.entry or not .settings.drawsPerList or
+           keys.count / .settings.drawsPerList < 2 or .visibilityFrame or .meshFrame
+        {
+            return 0
+        }
+
+        // Keep the list in raw draws when the runs provide little compression.
+        let most = Math.max(keys.count / 32, 1)
+        var first = 0_u64
+        while first < keys.count
+        {
+            let draw = keys[first] & DrawIndexMask
+            let state = ref .drawPipelines[draw]
+            if state.level != NoLevel or .opaqueRuns.count == most
+            {
+                .opaqueRuns.clear()
+                return first
+            }
+
+            .opaqueRuns.add(cast(u32, first))
+            let primitive = items[draw].primitive
+            slots[first] = items[draw].instance
+            first += 1
+            while first < keys.count
+            {
+                let next = keys[first] & DrawIndexMask
+                if items[next].primitive != primitive or not sameInstanceDraw(state, ref .drawPipelines[next])
+                {
+                    break
+                }
+
+                slots[first] = items[next].instance
+                first += 1
+            }
+        }
+
+        .opaqueRuns.add(cast(u32, keys.count))
+        return first
     }
 
     // The device thread resolves pipelines and assigns draw indices. Each pass then sorts its
@@ -209,41 +256,50 @@ internal impl Renderer
     }
 
     // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
-    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, viewProjection: Matrix4x4, width, height: u32, picking: bool, screenSpace: bool, advanceLevels = true, frame: maybe *const CameraFrame = null) fail
+    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, viewProjection: Matrix4x4, width, height: u32, picking: bool, screenSpace: bool, advanceLevels = true, frame: maybe *const CameraFrame = null, lightView: maybe *const LightView = null, pickOnly = false) fail
     {
-        // Coverage and the set of light integrals select the forward pipelines.
-        let multisample     = .settings.samples > 1
-        let hasSun          = .settings.solarSky.enabled and not .settings.neutralLighting and .solarSun.live
-        var punctualOnly    = .settings.environmentIntensity == 0 and not hasSun
-        var pointLightsOnly = .lighting and
-                              not .settings.neutralLighting and
-                              not .settings.shadows.enabled and
-                              not hasSun and
-                              world.lightCount() > 0
-        for light in world.lights.records where light.live
+        let samples = frame?.samples orelse 0
+        .drawSamples = samples ? samples : Math.max(.settings.samples, 1)
+        if not pickOnly
         {
-            if light.extentX > 0 or light.kind == .Tube or light.kind == .Rect or light.kind == .Disk
+            // Coverage and the set of light integrals select the forward pipelines.
+            let hasSun          = .frameSun().live
+            var punctualOnly    = .settings.environmentIntensity == 0 and not hasSun
+            var pointLightsOnly = .lighting and
+                                  not .settings.neutralLighting and
+                                  not .settings.shadows.enabled and
+                                  not hasSun and
+                                  world.lightCount() > 0
+            let viewport = pointLightsOnly and lightView ? LightViewport.from(deref lightView, world) : LightViewport{}
+            for ref light in world.lights.records where light.live
             {
-                punctualOnly    = false
-                pointLightsOnly = false
-                break
+                let area = light.extentX > 0 or light.kind == .Tube or light.kind == .Rect or light.kind == .Disk
+                punctualOnly = punctualOnly and not area
+                if pointLightsOnly and (area or light.kind != .Point)
+                {
+                    // Use the same conservative bound as the cluster lists the shader reads.
+                    pointLightsOnly = lightView and light.kind != .Directional and not viewport.boundOf(deref light).onScreen
+                }
+
+                if not punctualOnly and not pointLightsOnly
+                {
+                    break
+                }
             }
 
-            pointLightsOnly = pointLightsOnly and light.kind == .Point
+            .punctualOnly    = punctualOnly
+            .pointLightsOnly = pointLightsOnly
         }
 
-        .multisample                   = multisample
-        .punctualOnly                  = punctualOnly
-        .pointLightsOnly               = pointLightsOnly
         .visibilityFrame               = false
         .visibilityInGBuffer           = false
         .visibilityRaster.active       = false
         .visibilityRaster.countedFrame = false
-        .meshFrame                     = .meshClustersFor(ref .settings)
-        try .expandClusterDraws(world, viewProjection, screenSpace, frame)
+        .meshFrame                     = not pickOnly and .meshClustersFor(ref .settings)
+        try .expandClusterDraws(world, viewProjection, screenSpace, frame, pickOnly)
 
-        .visibilityFrame = .supportsVisibilityBuffer() and
-                           VisibilityTiles.fits(width, height, 0, .device.features().maxStorageBufferBytes)
+        .visibilityFrame = not pickOnly and .supportsVisibilityBuffer() and
+                           VisibilityTiles.fitsPixels(width, height, .device.features().maxStorageBufferBytes)
 
         // A fog-only view can keep its depth and fog passes alongside a separate visibility
         // buffer. Use the combined material buffer when the screen-space lighting path needs it.
@@ -296,6 +352,11 @@ internal impl Renderer
             let pageLevel = .meshPageDrawLevels.isEmpty() ? NoLevel : .meshPageDrawLevels[index]
             if pageLevel == NoLevel and not gpu.indexCount
             {
+                if not pickOnly
+                {
+                    .meshStreaming?.noteCameraBase(item.primitive, false)
+                }
+
                 continue
             }
 
@@ -307,10 +368,19 @@ internal impl Renderer
 
             // A cluster of the camera's cut draws its packed page through the paged pipelines.
             let paged     = pageLevel != NoLevel and .meshLevels[pageLevel].packed
-            let pipelines = try .cameraPipelines(gpu, mirrored, deformed, cellFade != 0, screenSpace, paged)
-            if not try .cameraPipelinesReady(pipelines)
+            let pipelines = pickOnly ? CameraPipelines{} : try .cameraPipelines(gpu, mirrored, deformed, cellFade != 0, screenSpace, paged)
+            if not pickOnly
             {
-                continue
+                let ready = try .cameraPipelinesReady(pipelines)
+                if not gpu.indexCount
+                {
+                    .meshStreaming?.noteCameraBase(item.primitive, ready)
+                }
+
+                if not ready
+                {
+                    continue
+                }
             }
 
             let shading    = pipelines.shading
@@ -398,7 +468,7 @@ internal impl Renderer
             // A crossfade draws the incoming level too, over the pixels the outgoing one leaves.
             if fading
             {
-                .fadeDraws.add(FadeDraw{cast(u32, kept), choice.next, incomingMask, key})
+                .fadeDraws.add({source: cast(u32, kept), level: choice.next, fade: incomingMask, transparent: transparent, key: key})
                 .drawnTriangles += .meshLevels[choice.next].indexCount / 3
             }
 
@@ -417,7 +487,7 @@ internal impl Renderer
             let item = .drawItems[fade.source]
             .drawItems.add(item)
             .drawPipelines.add(state)
-            if state.depth == PipelineCache.Missing
+            if fade.transparent
             {
                 .transparentKeys.add(fade.key | index)
             }

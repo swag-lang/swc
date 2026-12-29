@@ -3,18 +3,19 @@
 using Core, Core.Math
 
 // The depth pyramid of the frame's first phase of occlusion ([[GpuCulling]]), which the task stage
-// of the opaque forward pass tests the clusters of the CPU cut against: its texture and sampler
-// table entries, its levels, then the width and height of the depth it reduces, 16 bits each.
+// of the opaque forward pass tests the clusters of the CPU cut against. It carries the texture
+// table entry, the first mip's dimensions, the mip count and the dimensions of the source depth.
+// Each dimension occupies 16 bits.
 //
 // The pyramid holds, over each square of pixels, the farthest depth of what the first phase drew,
 // every CPU draw included. The forward pass tests depth for equality against a depth that is at
 // least as near, so a cluster whose box lies wholly behind the pyramid would draw no pixel.
 struct MeshOcclusion
 {
-    texture: u32
-    sampler: u32
-    levels:  u32
-    size:    u32
+    texture:     u32
+    pyramidSize: u32
+    levels:      u32
+    depthSize:   u32
 }
 
 // Draws the clusters of the cut through task and mesh stages instead of indexed draws
@@ -224,7 +225,7 @@ impl Renderer
         if index == PipelineCache.Missing
         {
             let mirrored = key.has(ShaderKey.MirroredBit) and .device is VulkanDevice
-            let normal   = mirrored ? ShaderKey{key.bits & ~ShaderKey.MirroredBit} : key
+            let normal   = mirrored ? ShaderKey{key.bits & ~ShaderKey.MirroredBit, key.drawPages} : key
             let found    = mirrored ? cache.find(normal) : PipelineCache.Missing
             let original = found != PipelineCache.Missing ? found : cache.add(normal, try .compile(normal, mesh: true))
             index = mirrored ? cache.mirroredIndex(original) : original
@@ -235,7 +236,7 @@ impl Renderer
 
     // A draw must use the same vertex path for its depth, coverage and
     // shading. Keep indexed draws until all required mesh stages are ready.
-    mtd cameraMeshPipelines(depth, shading, gbuffer, visibility: u32)->{depth, shading, gbuffer, visibility: u32} fail
+    mtd cameraMeshPipelines(depth, shading, gbuffer, visibility: u32)->struct {depth, shading, gbuffer, visibility: u32} fail
     {
         let missing = PipelineCache.Missing
         let d       = try .meshPipelineFor(depth)
@@ -344,7 +345,7 @@ func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: 
     push.forward.levelFade    = 0
     push.forward.casterOffset = 0
     push.clusters             = [draws.meshClusters, position, count, renderer.meshClusters.counted.index]
-    push.occlusion            = [occlusion.texture, occlusion.sampler, occlusion.levels, occlusion.size]
+    push.occlusion            = [occlusion.texture, occlusion.pyramidSize, occlusion.levels, occlusion.depthSize]
     commands.setPushConstants(push)
     commands.drawMeshTasks(1 + (count - 1) / MeshClusterTable.TaskClusters)
     return next - first

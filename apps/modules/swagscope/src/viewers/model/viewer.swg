@@ -48,6 +48,7 @@ struct ViewerSettings
     boundsVisible:         bool
     normalsVisible:        bool
     wireframeVisible:      bool
+    wireframeOnly:         bool     // Whether the wireframe, when it shows, hides the surfaces.
     renderDebugView:       Prism.ProbeDebugView
 }
 
@@ -103,7 +104,7 @@ const HudTexts: Texts = {}
 // background and the diagnostics. Their rows stay out of the options, where a change would not
 // show.
 const HostRenderSettings: [?] string = [
-    "exposure", "background", "neutralLighting", "environmentIntensity",
+    "exposure", "background", "neutralLighting", "hideSurfaces", "environmentIntensity",
     "environmentRotation", "solarSky.enabled", "solarSky.hour", "screenSpace.debugView",
     "globalIllumination.debugView"]
 
@@ -240,9 +241,15 @@ impl ViewerSettings
         case .Grid:      .gridVisible = on
         case .Bounds:    .boundsVisible = on
         case .Normals:   .normalsVisible = on
-        case .Wireframe: .wireframeVisible = on
+        case .Wireframe:
+            // The switch draws the wireframe over the surfaces; the render mode shows it alone.
+            .wireframeVisible = on
+            .wireframeOnly    = false
         }
     }
+
+    // Reports whether the wireframe replaces the surfaces.
+    mtd const showsWireframeAlone()->bool => .wireframeVisible and .wireframeOnly
 }
 
 // How a switch is named in the options and in the lens, and what flips it.
@@ -319,7 +326,8 @@ enum ShowMode: u8
 {
     Lit
     Neutral
-    Wireframe
+    Wireframe         // Over the surfaces under the neutral lighting.
+    WireframeOnly     // Without the surfaces: the edges they hide show too.
     AmbientOcclusion
 }
 
@@ -331,15 +339,76 @@ struct RenderModeChoice
     mode:    ShowMode
 }
 
+// How the frame of a model is split between cameras, rendered in one batch of the same scene.
+enum ViewArrangement
+{
+    Single
+    Split        // The camera and the top view.
+    Quad         // The camera, then the top, front and right views.
+    Study        // The camera and an isometric view, then both in wireframe from the camera and from above.
+}
+
+struct ViewArrangementChoice
+{
+    name:        string     // Value of `layout:`.
+    arrangement: ViewArrangement
+}
+
+const ViewArrangements: [?] ViewArrangementChoice = [
+    {"single", .Single},
+    {"split",  .Split},
+    {"quad",   .Quad},
+    {"study",  .Study}]
+
+private const SplitPanes: [?] Prism.ViewPane = [
+    {region: {0, 0, 0.5, 1}, projection: .Camera},
+    {region: {0.5, 0, 0.5, 1}, projection: .Top}]
+
+private const QuadPanes: [?] Prism.ViewPane = [
+    {region: {0, 0, 0.5, 0.5}, projection: .Top},
+    {region: {0.5, 0, 0.5, 0.5}, projection: .Camera},
+    {region: {0, 0.5, 0.5, 0.5}, projection: .Front},
+    {region: {0.5, 0.5, 0.5, 0.5}, projection: .Right}]
+
+private const StudyPanes: [?] Prism.ViewPane = [
+    {region: {0, 0, 0.5, 0.5}, projection: .Camera},
+    {region: {0.5, 0, 0.5, 0.5}, projection: .Isometric},
+    {region: {0, 0.5, 0.5, 0.5}, projection: .Camera, wireframe: true},
+    {region: {0.5, 0.5, 0.5, 0.5}, projection: .Top, wireframe: true}]
+
+func arrangementPanes(arrangement: ViewArrangement)->[..] const Prism.ViewPane
+{
+    switch arrangement
+    {
+    case .Split: return SplitPanes
+    case .Quad:  return QuadPanes
+    case .Study: return StudyPanes
+    default:     return []
+    }
+}
+
+func arrangementLabel(arrangement: ViewArrangement)->string
+{
+    let strings = texts()
+    switch #complete arrangement
+    {
+    case .Single: return strings.cmd_SingleView
+    case .Split:  return strings.cmd_SplitViews
+    case .Quad:   return strings.cmd_QuadViews
+    case .Study:  return strings.cmd_StudyViews
+    }
+}
+
 // The quality levels first, then the pictures that are not the lit model: one choice, one check.
 const RenderModes: [?] RenderModeChoice = [
-    {"low",       .Low,       .Lit},
-    {"medium",    .Medium,    .Lit},
-    {"high",      .High,      .Lit},
-    {"ultra",     .UltraHigh, .Lit},
-    {"neutral",   .Low,       .Neutral},
-    {"wireframe", .Low,       .Wireframe},
-    {"ao",        .Low,       .AmbientOcclusion}]
+    {"low",            .Low,       .Lit},
+    {"medium",         .Medium,    .Lit},
+    {"high",           .High,      .Lit},
+    {"ultra",          .UltraHigh, .Lit},
+    {"neutral",        .Low,       .Neutral},
+    {"wireframe",      .Low,       .Wireframe},
+    {"wireframe-only", .Low,       .WireframeOnly},
+    {"ao",             .Low,       .AmbientOcclusion}]
 
 private func lightingLabel(mode: LightingMode)->string
 {
@@ -440,6 +509,7 @@ func renderModeChoiceLabel(choice: RenderModeChoice)->string
     case .Lit:              return qualityLabel(choice.quality)
     case .Neutral:          return strings.ui_NeutralLighting
     case .Wireframe:        return strings.ui_Wireframe
+    case .WireframeOnly:    return strings.ui_WireframeOnly
     case .AmbientOcclusion: return strings.ui_AmbientOcclusion
     }
 }
@@ -501,12 +571,18 @@ private func qualityLabel(quality: Prism.RenderQuality)->string
 }
 
 // Returns what Prism shows of the model when `displayView` is the buffer shown: the occlusion
-// alone, the surfaces alone for the neutral lighting and for the wireframe, or the lit model.
+// alone, the surfaces alone for the neutral lighting and for the wireframe over them, the
+// overlays alone for the wireframe without them, or the lit model.
 func renderMode(settings: *const ViewerSettings, displayView: Prism.ScreenSpaceDebugView)->Prism.RenderMode
 {
     if displayView == .AmbientOcclusion
     {
         return .AmbientOcclusion
+    }
+
+    if displayView == .None and settings.showsWireframeAlone()
+    {
+        return .Overlays
     }
 
     return displayView == .None and (settings.neutralLighting or settings.wireframeVisible) ? .Neutral : .Lit
@@ -522,6 +598,7 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
     // model. The mode strips the lighting; the quality of the options keeps its resolution.
     var result = base
     result.neutralLighting       = false
+    result.hideSurfaces          = false
     result = result.inMode(renderMode(settings, displayView))
     result.screenSpace.debugView = displayView
     switch displayView
@@ -531,7 +608,8 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
     default: break
     }
 
-    let sky = settings.environmentBackground
+    // The edges of a wireframe alone are too thin to read over a sky.
+    let sky = settings.environmentBackground and not result.hideSurfaces
     result.background = sky ? .Environment : .Color
     result.exposure   = Prism.Exposure{}.compensated(settings.exposureStops)
 
@@ -570,6 +648,7 @@ private struct LoadedModel
     summary:                    Prism.SceneSummary
     views:                      DebugViews
     debug:                      maybe *Prism.DebugDraw.Overlay
+    wires:                      maybe *Prism.DebugDraw.Overlay
     triangleCount:              u64
     sunlight:                   f32
     importedAt:                 u64
@@ -586,7 +665,11 @@ private struct LoadedModel
 
 private impl LoadedModel
 {
-    mtd opDrop() => Memory.delete(.debug)
+    mtd opDrop()
+    {
+        Memory.delete(.debug)
+        Memory.delete(.wires)
+    }
 }
 
 // The UI sees render completions on its own ticks. Sampling the camera with
@@ -657,10 +740,14 @@ struct ModelView
     debug:                      maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
     grid:                       maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
     views:                      DebugViews                         // Bounds, normals, wireframe and frame rate over the scene.
+    wires:                      maybe *Prism.DebugDraw.Overlay     // The wireframe alone, borrowed by the view as `debug` is.
+    wiresShown:                 bool                               // Whether the whole frame draws the wireframe.
+    arrangement:                ViewArrangement                    // How the frame is split between cameras.
     load:                       Viewer.BackgroundLoad!{LoadedModel}
     skyLoad:                    Viewer.BackgroundLoad!{Pixel.Image}
     skyLoadDiscard:             bool
     skyPath:                    String
+    openingSky:                 Pixel.Image     // Wait for the import to say whether the scene has its own lights.
     sceneSky:                   Pixel.Image     // Environment the model brings, in place of the built-in sky; empty without one.
     skyNotice:                  maybe *Toast
     skyRestoring:               bool     // The sky loading is the one `g_ModelMemory` kept.
@@ -677,7 +764,7 @@ struct ModelView
     requestedFrame:             u64
     collectedFrame:             u64
     displayedFrame:             u64
-    displayedSize:              {width: u32, height: u32}
+    displayedSize:              struct {width: u32, height: u32}
     commandTarget:              String
     timingNotice:               maybe *Toast
     resetNotice:                maybe *Toast
@@ -768,7 +855,6 @@ impl ModelView
         defer #fail Prism.View.close(view)
         view.recordOpening(.Requested, opening)
         var sky = try builtInSky()
-        view.setEnvironment(#move sky)
         let grid = Memory.new!{Prism.DebugDraw.Grid}()
         defer #fail Memory.delete(grid)
         with let result = Wnd.create!{ModelView}(host.contentParent(), "scope.model")
@@ -776,6 +862,7 @@ impl ModelView
             .backgroundStyle = .View
             .focusPolicy     = .Tab
             .wndFlags        |= WndFlags.NoFocusRing
+            .openingSky      = #move sky
             .view            = view
             .borrowedView    = backend != null
             .grid            = grid
@@ -980,6 +1067,8 @@ impl ModelView
         .views         = #move model.views
         .debug         = model.debug
         model.debug    = null
+        .wires         = model.wires
+        model.wires    = null
         .views.show(.settings)
         .prepareAnimation()
 
@@ -988,12 +1077,13 @@ impl ModelView
         .sceneSky = #move model.scene.environment
         if .sceneSky.isValid() and .skyPath.isEmpty()
         {
-            var sky = .sceneSky
-            view.setEnvironment(#move sky)
+            .openingSky = .sceneSky
         }
 
-        let overlays: [2] Prism.IRenderOverlay = [unwrap .debug, unwrap .grid]
-        view.setOverlays(overlays)
+        view.setEnvironment(#move .openingSky, extractSun: .usesPanoramaSun())
+
+        .applyOverlays()
+        .applyArrangement()
         view.setRenderSettings(.frameSettings())
         view.setScene(#move model.scene)
         .stale = true
@@ -1004,7 +1094,7 @@ impl ModelView
     mtd identity()->String
     {
         var result = Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
-        let parts: [7] {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
+        let parts: [7] struct {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
                                                      {.lineCount, texts().ui_LineCount},
                                                      {.skippedCount, texts().ui_SkippedPrimitives},
                                                      {.missingUnrealMeshes, texts().ui_MissingUnrealMeshes},
@@ -1045,6 +1135,11 @@ impl ModelView
             }
         }
 
+        if .usesPanoramaSun() and result.shadows.enabled and not result.solarSky.enabled and result.environmentIntensity > 0
+        {
+            result.contactShadows.enabled = true
+        }
+
         if .automationLighting == "direct"
         {
             result.globalIllumination.enabled      = false
@@ -1075,7 +1170,8 @@ impl ModelView
         }
 
         let ground     = .themeColors().view_Bk
-        let background = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
+        let plain      = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
+        let background = .showMode() == .WireframeOnly ? DebugViews.WireframeGround : plain
         if density != .hudDensity
         {
             var hud = .prism.hud
@@ -1086,11 +1182,18 @@ impl ModelView
 
         .grid!.set(.gridSettings())
         .views.show(.settings)
+        if .settings.isOn(.Wireframe) != .wiresShown
+        {
+            .applyOverlays()
+        }
+
         .collectBadges()
         .view.setBadges("", "", .badges.toSlice())
         .view.setRenderSettings(.frameSettings())
         let camera    = .frameCamera()
         let waterTime = .summary.counts.waterSurfaces ? cast(f64, Time.monotonicMilliseconds() - .waterStarted) * 0.001 : 0.0
+        // The requested target is brought near the eye; the panes keep turning around the orbit's.
+        .view.setPanePivot(.camera.distance)
         let serial    = .view.request(camera, width, height, background, false, waterTime)
         .frameCameras[serial % .frameCameras.count] = .cameraRevision
         .requestedFrame  = serial
@@ -1481,7 +1584,7 @@ impl ModelView
         return {frameRequest: .displayedFrame, width: .displayedSize.width, height: .displayedSize.height}
     }
 
-    mtd pickCoordinates(position: Math.Point)->{x: u32, y: u32, valid: bool}
+    mtd pickCoordinates(position: Math.Point)->struct {x: u32, y: u32, valid: bool}
     {
         let rect = .clientRect()
         let size = .displayedSize
@@ -1825,7 +1928,7 @@ impl ModelView
     }
 
     // Returns what the model shows: the lit model, the surfaces alone for the neutral lighting or
-    // the wireframe, or the occlusion alone. Another buffer of the renderer shows as the lit model.
+    // the wireframe, the wireframe alone, or the occlusion alone. Another buffer of the renderer shows as the lit model.
     mtd showMode()->ShowMode
     {
         let view = .renderView()
@@ -1841,7 +1944,7 @@ impl ModelView
 
         if .settings.wireframeVisible
         {
-            return .Wireframe
+            return .settings.wireframeOnly ? .WireframeOnly : .Wireframe
         }
 
         return .settings.neutralLighting ? .Neutral : .Lit
@@ -1889,7 +1992,8 @@ impl ModelView
         .settings.renderDebugView  = .None
         .settings.displayView      = choice.mode == .AmbientOcclusion ? .AmbientOcclusion : .None
         .settings.neutralLighting  = choice.mode == .Neutral
-        .settings.wireframeVisible = choice.mode == .Wireframe
+        .settings.wireframeVisible = choice.mode == .Wireframe or choice.mode == .WireframeOnly
+        .settings.wireframeOnly    = choice.mode == .WireframeOnly
         .views.show(.settings)
         .gridChanged()
     }
@@ -1921,11 +2025,14 @@ impl ModelView
 
     mtd setRenderView(view: Prism.ScreenSpaceDebugView, neutral = false)
     {
-        if not .canShowRenderView(view) or (.renderView() == view and .showsNeutralLighting() == neutral)
+        let shown = .renderView() == view and .showsNeutralLighting() == neutral and not .settings.showsWireframeAlone()
+        if not .canShowRenderView(view) or shown
         {
             return
         }
 
+        // Every one of these views shows the surfaces, which come back under the wireframe.
+        .settings.wireframeOnly   = false
         .settings.displayView     = view
         .settings.neutralLighting = neutral
         .gridChanged()
@@ -2078,6 +2185,47 @@ impl ModelView
                        shortcut: state.shortcut)
     }
 
+    // Hands the view what the whole frame draws over the scene.
+    mtd applyOverlays()
+    {
+        .wiresShown = .settings.isOn(.Wireframe)
+        var overlays: Array!{Prism.IRenderOverlay}
+        overlays.add(unwrap .debug)
+        overlays.add(unwrap .grid)
+        if .wiresShown
+        {
+            overlays.add(unwrap .wires)
+        }
+
+        let view = unwrap .view
+        view.setOverlays(overlays.toSlice())
+    }
+
+    // Splits the frame between the cameras of the arrangement. The wireframe overlay stays
+    // listed in every arrangement, so that the view keeps it between them.
+    mtd applyArrangement()
+    {
+        let wires: [1] Prism.IRenderOverlay = [unwrap .wires]
+        let view = unwrap .view
+        view.setPanes(arrangementPanes(.arrangement), wires)
+    }
+
+    mtd setArrangement(arrangement: ViewArrangement)
+    {
+        if arrangement == .arrangement
+        {
+            return
+        }
+
+        .arrangement = arrangement
+        if .view and .wires
+        {
+            .applyArrangement()
+        }
+
+        .gridChanged()
+    }
+
     // Turns `option` on or off, and draws the scene again.
     mtd setSwitch(option: ViewSwitch, on: bool)
     {
@@ -2216,6 +2364,17 @@ impl ModelView
             entries.addCommand(ModelCommands.ReplayAnimation, me)
         }
 
+        for choice in ViewArrangements
+        {
+            entries.addOptionInvocation(ModelCommands.ViewLayout,
+                                        "layout",
+                                        String.from(choice.name),
+                                        arrangementLabel(choice.arrangement),
+                                        .FitView,
+                                        checked: .arrangement == choice.arrangement,
+                                        disabled: .paintedFrames == 0)
+        }
+
         if entries.collectingCommands
         {
             for id in ModelCommands.Parameterized
@@ -2310,7 +2469,13 @@ impl IWnd for ModelView
 
         .closing.wait()
 
-        // The view released the debug drawing on its thread when it closed.
+        // The view released the debug drawings on its thread when it closed.
+        if let wires = .wires
+        {
+            Memory.delete(wires)
+            .wires = null
+        }
+
         if let debug = .debug
         {
             Memory.delete(debug)
@@ -2800,8 +2965,8 @@ impl ModelView
     }
 }
 
-// The orbit used for scenes without an authored perspective camera.
-func defaultCamera()->Prism.OrbitCamera => {yaw: Angle.fromDegrees(30), pitch: Angle.fromDegrees(20)}
+// Keep the horizon in the upper third of the 45-degree view when the model has no camera.
+func defaultCamera()->Prism.OrbitCamera => {yaw: Angle.fromDegrees(30), pitch: Angle.fromDegrees(8)}
 
 // Imports a scene and prepares its inspection drawings and view summary on the worker.
 private func loadModel(fileName: string)->LoadedModel fail
@@ -2840,8 +3005,10 @@ private func loadModel(fileName: string)->LoadedModel fail
     result.unrealReport.placedTriangles = result.triangleCount
     result.sunlight      = directionalIlluminance(ref result.scene)
     let debug = Memory.new!{Prism.DebugDraw.Overlay}()
+    let wires = Memory.new!{Prism.DebugDraw.Overlay}()
     result.debug = debug
-    result.views.attach(debug)
+    result.wires = wires
+    result.views.attach(debug, wires)
     if not Swag.isCancelled()
     {
         result.views.build(ref result.scene, result.summary.authored.sceneRadius, {})
@@ -2893,7 +3060,10 @@ private impl ModelView
     mtd tune(arguments: [..] const string)
     {
         var options: ModelTuningOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if (parsed.isSet(ref options.clip) and (not options.clip or options.clip > .clipNames.count)) or
            (parsed.isSet(ref options.playing) and .clipNames.isEmpty())
         {

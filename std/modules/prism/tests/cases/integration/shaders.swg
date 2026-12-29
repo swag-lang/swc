@@ -10,7 +10,7 @@ const RedFragment = #run testStage("paintRed", """
         color: F32x4
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func paintRed(push: RedPush)->F32x4 => [push.color.y, 0, 0, 1]
     """)
 
@@ -149,9 +149,16 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     releasePipeline(gpu, red)
 
     let blocking = gpu.stats().blockingCompiles
-    let pipeline = expect createCover(gpu, PaintSwag, RedFragment)
-    Swag.require(gpu.stats().fallbackPipelines == 1)
-    Swag.require((expect drawCover(gpu, pipeline)).argb == Pixel.Argb.Red)
+    let lanes = gpu.pipelineConcurrency()
+    var pipeline: PipelineHandle
+    scope
+    {
+        gpu.setPipelineConcurrency(0)
+        defer gpu.setPipelineConcurrency(lanes)
+        pipeline = expect createCover(gpu, PaintSwag, RedFragment)
+        Swag.require(gpu.stats().fallbackPipelines == 1)
+        Swag.require((expect drawCover(gpu, pipeline)).argb == Pixel.Argb.Red)
+    }
 
     // The pipeline drew in a format its description did not state: the cook thread adds that
     // variant before the swap.
@@ -159,7 +166,7 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     let compiles = gpu.stats().shaderCompiles
     Swag.require(gpu.stats().pendingPipelines == 1)
     var color = expect drawCover(gpu, pipeline)
-    for 2 where color.argb != Pixel.Argb.Lime
+    for _ in 2 where color.argb != Pixel.Argb.Lime
     {
         gpu.waitForShaderCooks()
         color = expect drawCover(gpu, pipeline)
@@ -234,7 +241,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     camera.fit(scene.bounds())
     let target = expect gpu.createTarget({width: 96, height: 64})
     defer gpu.destroyTarget(target)
-    for 4
+    for _ in 4
     {
         expect renderer.render(ref world, camera, target, {0, 0, 1, 1})
         device.waitForShaderCooks()
@@ -259,7 +266,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
 
     let cover = expect createCover(gpu, PaintSwag)
     defer gpu.destroyPipeline(cover)
-    let desc = ComputePipelineDesc{shaders: {compute: #run testStage("doNothing", "#[Swag.Shader(.Compute), Swag.Workgroup(1)] func doNothing() {}\n"), name: "test.DeferredCompute"}}
+    let desc = ComputePipelineDesc{shaders: {compute: #run testStage("doNothing", "#[Swag.Shader.Compute(1)] func doNothing() {}\n"), name: "test.DeferredCompute"}}
 
     // Install a prepared job with an explicit barrier before it enters the compiler.
     device.waitForShaderCooks()

@@ -79,7 +79,7 @@ renderer for repeatable images and streaming regression checks.
 
 The streamed cut targets a 1.5-pixel geometric error. The view ranks the near-eye lattice and
 the projected errors of every mounted region before spending the tile budget. Near the eye, the
-GPU generates up to six patches with four times as many samples along each side. Each generated
+GPU generates up to six patches with two or four times as many samples along each side. Each
 patch starts on the original terrain and blends in up to 14 cm of relief from the material
 height maps. The camera and shadows share the refined mesh. GI retains the streamed terrain
 proxies.
@@ -91,15 +91,15 @@ available for GI. Each log reports active groups and completed splits and merges
 Set `SWAG_PRISM_TERRAIN_GEOMORPH=0` to reproduce the earlier immediate cut.
 
 Scatter cells prefetch detail meshes and streamable, directional impostors from four local packs.
-Both representations share the same cell-local placements. A coarse terrain cut can show the
-impostors within its vertical error budget. Detail meshes wait for a closer cut. The shared
+Both representations share the same cell-local placements and sample the terrain triangles drawn
+at their anchor, including during geomorphs. A coarse terrain cut can show the impostors within
+its vertical error budget. Detail meshes wait for a closer cut. The shared
 `WorldStreaming.advanceDetail` keeps the previous representation until its replacement is ready.
 At a view change, the proxy requests the new direction before releasing the old one.
 
 Set `SWAG_PRISM_TERRAIN_ROUNDTRIP=1` for the return to the panorama, preferably with 60 or more
-frames. Use `SWAG_PRISM_TERRAIN_HEIGHT=pebbles`, `SWAG_PRISM_TERRAIN_MACRO=0`,
-`SWAG_PRISM_TERRAIN_IMPOSTORS=0` or `SWAG_PRISM_TERRAIN_SHADOWS=0` to isolate the material height,
-surface variation, scatter LOD or shadow contributions.
+frames. Use `SWAG_PRISM_TERRAIN_MACRO=0`, `SWAG_PRISM_TERRAIN_IMPOSTORS=0` or
+`SWAG_PRISM_TERRAIN_SHADOWS=0` to isolate surface variation, scatter LOD or shadows.
 
 Both flights below used Swag compute on the CPU with shadows and GI enabled. The split and
 merge counts exclude the warm-up at the first pose.
@@ -115,7 +115,7 @@ peaks and returned both to zero at the panorama. Both flights cleared their terr
 geometry on teardown. The budgets were 28 MiB for geometry and 8 MiB for textures.
 
 A separate 60-frame round trip at 192 × 108 exercised Vulkan on Mesa lavapipe with Khronos
-validation and `SWAG_PRISM_TERRAIN_HEIGHT=pebbles`. It completed 17 splits and 19 merges
+validation and procedural pebble relief. It completed 17 splits and 19 merges
 during the flight, returned both scatter representations to zero, and emitted no validation
 messages.
 
@@ -124,6 +124,67 @@ messages.
 | Panorama | [Frame 0](reference/flight-panorama-swag.png) |
 | Descent | [Frame 20](reference/flight-descent-swag.png) |
 | Ground | [Frame 47](reference/flight-ground-swag.png) |
+
+### Align ground cover to relief
+
+The flight aligns meshes and directional impostors to the same published terrain surface.
+Visible terrain tiles retain their base height lattices and the generated patches retain their
+scalar relief samples. As a patch fades, both representations return to the base triangles of the
+visible tile.
+
+In one native Release fixture with 1,000 visible placements on an 8 m tile, the first alignment
+took 109 µs. The four calls that moved instances during the retreat took 97–137 µs each.
+The measurement covers the CPU placement update after terrain publication and excludes drawing and
+the height readback. A call with the same published patch skips the placement loop.
+
+A 40-frame descent at 160 × 90 on SoftGpu CPU with coarse anchors enabled reached 3,327
+detailed instances and 4,382 impostors. The whole scatter update took 0.763 ms at the median,
+3.022 ms at p95 and 8.322 ms at the maximum. These samples include requests, visibility
+handoffs and alignment. The cut completed eight splits and twelve merges and stayed within
+the geometry and image budgets. The run started with an empty shader cache and excluded
+camera warm-up from the timings.
+
+```text
+ea46090b2fe8b818d9ee914497489fea7d5e5df04a50ffe4f25e2a5a9b2da459  flight-macro-0.terrain
+90b95acd63c30c99c7cf875aeb9bf882a8533abcd00c74907b14de9b99ee12c8  flight-macro-1.terrain
+```
+
+### Measure streaming in flight
+
+```sh
+SWAG_PRISM_TERRAIN_TIMING=1 "$output/bin/terrainviews" "$output/flight-timing" flight 1920 96
+```
+
+The timing run records the frame interval, CPU jobs, CPU waits, GPU timestamps when available,
+and the time spent updating terrain and scatter. It prints one line per submitted flight frame
+after collecting the timestamps. A final untimed readback drains the submissions. The output
+reports the device name, target size and internal render size. Use a width of 3840 for 4K.
+Keep the mode, frame count, cache state and the hashes of the `.terrain` packs with the results.
+The moving cut follows streaming readiness, so use these samples to measure free streaming.
+
+The flight selects patch density from projected relief and the geometry budget.
+`peak_patch_bytes` includes buffers waiting for GPU retirement. `peak_patch_triangles`
+counts drawn patch triangles. The `flight-topology` line reports the generated
+topologies and index bytes, excluding warm-up.
+
+A 40-frame descent at 160 × 90 on SoftGpu CPU compared the earlier fixed factor four
+and the 2 px adaptive policy using identical packs and camera paths. Each run recorded eight splits, twelve merges and identical scatter
+peaks. Both completed the geometry and texture budget checks and released the cut on teardown.
+
+| Policy | Peak patch bytes | Peak patch triangles | Peak geometry bytes |
+| --- | ---: | ---: | ---: |
+| Fixed factor four | 14,048,568 | 198,144 | 27,227,736 |
+| Adaptive, 2 px | 7,107,896 | 99,840 | 20,691,032 |
+
+With the current defaults and the same route at 160 × 90, peak residency was 6,608,208
+patch bytes and 20,619,264 geometry bytes. The cut reached 82,944 patch triangles with four
+patches. It completed twelve splits and twelve merges.
+
+The packs' SHA-256 values were
+`ea46090b2fe8b818d9ee914497489fea7d5e5df04a50ffe4f25e2a5a9b2da459` and
+`90b95acd63c30c99c7cf875aeb9bf882a8533abcd00c74907b14de9b99ee12c8`.
+This run measures free-streaming residency. Matched silhouette, shadow and GPU timing
+measurements are tracked in [the terrain backlog](../../../backlog/std.prism.geometry.md#stdprismgeometry098--adapt-near-terrain-subdivision-to-projected-relief).
 
 ### Compare visibility rasterizers
 
@@ -141,8 +202,8 @@ The `hardware` and `compute` modes use the same camera, streamed cut, tessellati
 shadows, probe GI, and fog. Both shade the separate visibility buffer. Compute rasterizes
 the small triangle groups and falls back to graphics rasterization for larger or clipped
 triangles. Explicit modes require the requested device capabilities. Use `forward` to reproduce
-the original forward path, or `SWAG_PRISM_TERRAIN_TESSELLATION=0` to test the original tile
-geometry. Set `SWAG_PRISM_VALIDATION=1` when the Khronos validation layer is installed.
+the original forward path. Set `SWAG_PRISM_VALIDATION=1` when the Khronos validation layer
+is installed.
 
 The compute run counts only the terrain material. `terrain_compute` counts triangles
 rasterized on the compute path, `terrain_samples` includes overdraw, and `terrain_tail`

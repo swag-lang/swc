@@ -60,7 +60,7 @@ func paxRecord(key, value: string)->String
 {
     let body   = Format.toString(" %=%\n", key, value)
     var length = body.count + 1
-    while true
+    for
     {
         let prefix = Format.toString("%", length)
         let total  = prefix.count + body.count
@@ -112,7 +112,7 @@ func buildTarLinks(longTarget: string)->Array!{u8}
 #test
 {
     var target: String = "archive-description/"
-    for 24
+    for _ in 24
     {
         target += "nested/"
     }
@@ -238,7 +238,7 @@ func buildTarLinks(longTarget: string)->Array!{u8}
     let fileName = Testing.tempFilePath("scope-bounded-tar-links-", ".tar")
     defer discard catch File.delete(fileName)
     var longTarget: String
-    for 32 * 1024 + 1
+    for _ in 32 * 1024 + 1
     {
         longTarget += 'x'
     }

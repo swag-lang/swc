@@ -28,7 +28,7 @@ func prefixText(prefix: Prefix)->string
 }
 
 // Returns the prefix `query` starts with, and what the reader typed after it.
-func splitPrefix(query: string)->{prefix: Prefix, rest: string}
+func splitPrefix(query: string)->struct {prefix: Prefix, rest: string}
 {
     if query.count == 0
     {
@@ -321,7 +321,7 @@ impl Results
     // Removes the first `count` sections, which those added after them replace.
     internal mtd dropSections(count: u64)
     {
-        for count
+        for _ in count
         {
             .sections.deleteAt(0)
         }

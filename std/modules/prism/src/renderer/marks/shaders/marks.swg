@@ -30,21 +30,21 @@ impl MarkPush
 // A corner of the square of a point, or of the quad of a segment.
 struct MarkCorner
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
     color:    F32x4
 
-    #[Swag.ShaderField(.Linear)]
+    #[Swag.Shader.Linear]
     offset: F32x2     // From the middle of the mark, in pixels; X is zero for a line.
 
-    #[Swag.ShaderField(.Linear)]
+    #[Swag.Shader.Linear]
     size: f32     // Size of the mark, in pixels.
 }
 
 // Returns the color of a vertex, stored as its square root.
 private func markColor(push: *const MarkPush, vertex: U32x4)->F32x4
 {
-    let stored = Swag.Gpu.unpackUnorm4x8(vertex.w)
+    let stored = Swag.Shader.unpackUnorm4x8(vertex.w)
     let color  = withAlpha(stored.xyz * stored.xyz, stored.w) * push.baseColor
     return withAlpha(color.xyz + push.emission.xyz, push.has(MarkPush.Opaque) and push.emission.w == 0 ? 1 : color.w)
 }
@@ -71,7 +71,7 @@ private func placedMark(push: *const MarkPush, clip: F32x4, offset: F32x2)->F32x
 
 // Expands each point into a square and each segment into a quad that face the screen, from the vertices of a storage buffer: a
 // position, and a color packed in eight bits per channel.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placeMark(given: MarkPush)->MarkCorner
 {
     // The corners of the two triangles of a mark, a bit for each.
@@ -80,7 +80,7 @@ func placeMark(given: MarkPush)->MarkCorner
     const Hidden: F32x4 = [2, 2, 2, 1]
 
     let push     = ref given
-    let index    = Swag.Gpu.vertexIndex()
+    let index    = Swag.Shader.vertexIndex()
     let record   = index / 6
     let corner   = index - record * 6
     let isRight  = ((Right >> corner) & 1) != 0
@@ -154,7 +154,7 @@ func placeMark(given: MarkPush)->MarkCorner
 // Covers a mark, with an antialiased edge for the lines and the blended marks.
 //
 // A line is drawn twice: its core, which stores its depth, then its edge, blended over what lies behind.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func paintMark(mark: MarkCorner, given: MarkPush)->F32x4
 {
     // Marks thinner than a pixel cover one pixel; lines are also dimmed by their width.
@@ -163,7 +163,7 @@ func paintMark(mark: MarkCorner, given: MarkPush)->F32x4
     let coverage = Swag.max(mark.size, 1) * 0.5 + 0.5 - Swag.sqrt(Swag.vecDot(mark.offset, mark.offset))
     if mark.color.w <= Least or mark.color.w < push.emission.w
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     var result: F32x4
@@ -171,18 +171,18 @@ func paintMark(mark: MarkCorner, given: MarkPush)->F32x4
     {
         if coverage < 0.5
         {
-            Swag.Gpu.discardFragment()
+            Swag.Shader.discardFragment()
         }
 
         // Two exact halves of 16 bits keep the instance slot through float attachments.
-        result = [Swag.Gpu.fragmentPosition().z, cast(f32, push.instance & 0xFFFF), cast(f32, push.instance >> 16), 1]
+        result = [Swag.Shader.fragmentPosition().z, cast(f32, push.instance & 0xFFFF), cast(f32, push.instance >> 16), 1]
     }
     else if push.has(MarkPush.Opaque) and not push.has(MarkPush.Lines)
     {
         // The square of a pixel-sized point has no round edge to soften.
         if coverage < 0.5
         {
-            Swag.Gpu.discardFragment()
+            Swag.Shader.discardFragment()
         }
 
         result = withAlpha(mark.color.xyz, 1)
@@ -195,7 +195,7 @@ func paintMark(mark: MarkCorner, given: MarkPush)->F32x4
             alpha *= Swag.min(mark.size, 1)
             if (alpha < 1) != push.has(MarkPush.Edge)
             {
-                Swag.Gpu.discardFragment()
+                Swag.Shader.discardFragment()
             }
         }
         else
@@ -205,7 +205,7 @@ func paintMark(mark: MarkCorner, given: MarkPush)->F32x4
 
         if alpha <= Least
         {
-            Swag.Gpu.discardFragment()
+            Swag.Shader.discardFragment()
         }
 
         result = withAlpha(mark.color.xyz * alpha, alpha)

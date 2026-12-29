@@ -94,6 +94,323 @@ func requireMirror(mirror, source: *const RenderWorld)
     requireMirror(ref mirror, ref source)
 }
 
+// Catalog-only packets leave the placement journal valid. A placement may use the new
+// catalog in the same packet, including when a third mount waits for a free packet.
+#test
+{
+    const Placed = 16_384
+    let scene = rowScene(Placed)
+    var region = rowScene(0)
+    region.meshes[0].primitives[0].positions[2] = {0, 7, 0}
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    let beginning = source.changeCursor()
+
+    let first = handoff.writer
+    source.appendMeshCatalog(ref region)
+    Swag.require(handoff.publish(ref source))
+    let packet = ref handoff.packets[first]
+    Swag.require(not packet.full and packet.records.isEmpty() and packet.log.isEmpty(),
+                 Format.toString("one new mesh copied % existing placement slots", packet.world.slotCount()))
+    Swag.require(source.changeCursor().origin == beginning.origin and source.changeCursor().serial == beginning.serial)
+
+    var morph: MorphTarget
+    morph.positions.add([{0, 0, 0}, {0, 0, 0}, {0, 2, 0}])
+    region.meshes[0].primitives[0].targets.add(#move morph)
+    let second = handoff.writer
+    source.appendMeshCatalog(ref region)
+    let a = source.add(2, Matrix4x4.createTranslation({0, 0, 3}))
+    Swag.require(handoff.publish(ref source))
+    Swag.require(not handoff.packets[second].full and handoff.packets[second].records.count == 1)
+
+    source.appendMeshCatalog(ref region)
+    let b = source.add(3, Matrix4x4.createTranslation({0, 0, 4}))
+    Swag.require(not handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 2)
+    Swag.require(mirror.meshFirst.toSlice() == [0, 1, 2, 3] and mirror.contains(a) and not mirror.contains(b))
+    requireVector(mirror.primitiveBoxes[2].extent, source.primitiveBoxes[2].extent)
+
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(mirror.meshFirst.toSlice() == [0, 1, 2, 3, 4] and mirror.contains(a) and mirror.contains(b))
+    Swag.require(mirror.targetFirst.toSlice() == [0, 0, 0, 1, 2] and mirror.targetBoxes.count == 2)
+    Swag.require(Memory.bytesEqual(ref mirror.targetBoxes[1], ref source.targetBoxes[1]))
+    var changed: Array!{u32}
+    Swag.require(mirror.changedSlots(beginning, ref changed) and changed.toSlice() == [a.slot, b.slot])
+    requireMirror(ref mirror, ref source)
+
+    source.clear()
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    source.appendMeshCatalog(ref region)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(mirror.meshFirst.toSlice() == [0, 1] and mirror.targetFirst.toSlice() == [0, 1])
+}
+
+// Uploads the append in place while the draw and cull records for a static world remain current.
+// Replacing existing mesh bounds must take the full catalog path even without a placement edit.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var table: DrawTable
+    defer table.release(gpu)
+    var scene = rowScene(4096)
+    let mesh = scene.meshes[0]
+    for _ in 15
+    {
+        scene.meshes.add(mesh)
+    }
+
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    expect table.upload(gpu, ref mirror, true)
+    let boxBuffer = table.primitiveBoxes.buffer
+    let meshBuffer = table.meshPrimitives.buffer
+    let cullRevision = table.cullRevision
+    device.bufferWrites.clear()
+
+    var region = rowScene(0)
+    region.meshes[0].primitives[0].positions[2] = {0, 10, 0}
+    source.appendMeshCatalog(ref region)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    expect table.upload(gpu, ref mirror, true)
+    Swag.require(table.cullRevision == cullRevision and table.cullRecords.count == 4096)
+    Swag.require(table.primitiveBoxes.buffer == boxBuffer and table.meshPrimitives.buffer == meshBuffer)
+    Swag.require(device.bufferWrites.count == 2)
+    Swag.require(device.bufferWrites[0].buffer == boxBuffer.id and device.bufferWrites[0].offset == 16 * 2 * #sizeof(Vector4) and device.bufferWrites[0].size == 2 * #sizeof(Vector4))
+    Swag.require(device.bufferWrites[1].buffer == meshBuffer.id and device.bufferWrites[1].offset == 16 * #sizeof(u32) and device.bufferWrites[1].size == #sizeof(Vector4))
+    let words: [4] u32 = [16, 17, 0, 0]
+    let meshBytes = device.contents[meshBuffer.id - 1].toSlice()
+    Swag.require(Memory.compare(ref meshBytes[16 * #sizeof(u32)], ref words[0], #sizeof(#typeof(words))) == 0)
+    let extent = Vector4{0.5, 5, 0, 0}
+    let boxBytes = device.contents[boxBuffer.id - 1].toSlice()
+    Swag.require(Memory.compare(ref boxBytes[33 * #sizeof(Vector4)], ref extent, #sizeof(Vector4)) == 0)
+
+    source.primitiveBoxes[0].extent.y = 3
+    source.restartChanges()
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    expect table.upload(gpu, ref mirror, true)
+    let replaced = Vector4{0.5, 3, 0, 0}
+    let bytes = device.contents[boxBuffer.id - 1].toSlice()
+    Swag.require(Memory.compare(ref bytes[#sizeof(Vector4)], ref replaced, #sizeof(Vector4)) == 0)
+}
+
+struct FinalPublication
+{
+    handoff: *WorldHandoff
+    source:  *const RenderWorld
+    outcome: WorldDelivery
+    done:    u32
+}
+
+func deliverWorld(thread: *const Threading.Thread)
+{
+    let run = expect cast(*FinalPublication, thread.userParam)
+    run.outcome = run.handoff.deliver(run.source)
+    Swag.atomicStore(ref run.done, 1)
+}
+
+// The producer can stop after its final removal while both packets are occupied. The wait
+// returns only after the removal is applied, or when the view detaches.
+#test
+{
+    let scene = rowScene(1)
+    for detach in [false, true]
+    {
+        var source, mirror: RenderWorld
+        source.extract(ref scene)
+        let instance = source.instanceOf(0)
+        var handoff: WorldHandoff
+        var view: View
+        view.attachWorld(ref handoff)
+        let first = handoff.writer
+        Swag.require(handoff.publish(ref source))
+        let ready = Swag.atomicLoad(ref handoff.states[first])
+        source.setTransform(instance, Matrix4x4.createTranslation({1, 0, 0}))
+        Swag.require(handoff.publish(ref source))
+        source.remove(instance)
+        Swag.require(not handoff.publish(ref source))
+
+        var run = FinalPublication{handoff: ref handoff, source: ref source}
+        var writer: Threading.Thread
+        expect writer.init(ref deliverWorld, ref run)
+        expect writer.start()
+        Threading.waitUntil("the final publication waits for the reader",
+                            func|ref handoff|()->bool => Swag.atomicLoad(ref handoff.deliveryWaiting) != 0)
+        Swag.require(Swag.atomicLoad(ref run.done) == 0)
+        if detach
+        {
+            view.detachWorld()
+            Swag.require(expect writer.waitFor(5_s))
+            Swag.require(run.outcome == .Cancelled and handoff.published == 2)
+            Swag.require(handoff.deliver(ref source) == .Cancelled)
+            continue
+        }
+
+        Swag.require(handoff.receive(ref mirror) == 2 and mirror.contains(instance))
+        Threading.waitUntil("the final packet is published", func|ref handoff, ready|()->bool
+        {
+            for index in 3_u32 where Swag.atomicLoad(ref handoff.states[index]) == ready
+            {
+                if handoff.packets[index].serial == 2
+                {
+                    return true
+                }
+            }
+
+            return false
+        })
+        Swag.require(Swag.atomicLoad(ref run.done) == 0)
+        Swag.require(handoff.receive(ref mirror) == 1 and not mirror.contains(instance))
+        Swag.require(expect writer.waitFor(5_s))
+        Swag.require(run.outcome == .Received)
+        view.detachWorld()
+    }
+}
+
+// Reused slot generations resolve only in the world that created the reference. Its
+// hand-off mirrors keep that identity even after a new change log forces a whole copy.
+#test
+{
+    let scene = rowScene(1)
+    var source, other, mirror, frame: RenderWorld
+    source.extract(ref scene)
+    other.extract(ref scene)
+    let instance = source.instanceOf(0)
+    let matching = other.instanceOf(0)
+    Swag.require(instance.slot == matching.slot and instance.generation == matching.generation)
+    let reference = source.referenceOf(instance)
+    Swag.require(reference.isValid() and source.resolveInstance(reference).isValid())
+    Swag.require(not other.resolveInstance(reference).isValid())
+    let copy = source
+    Swag.require(not copy.resolveInstance(reference).isValid())
+
+    var handoff, relay: WorldHandoff
+    for _ in 2
+    {
+        Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+        Swag.require(relay.publish(ref mirror) and relay.receive(ref frame) == 1)
+        Swag.require(mirror.resolveInstance(reference).isValid() and frame.resolveInstance(reference).isValid())
+        source.restartChanges()
+    }
+
+    source.remove(instance)
+    let reused = source.add(0, Matrix4x4.createIdentity())
+    Swag.require(reused.slot == instance.slot and reused.generation != instance.generation)
+    Swag.require(not source.resolveInstance(reference).isValid())
+    source.extract(ref scene)
+    let extracted = source.instanceOf(0)
+    Swag.require(extracted.slot == instance.slot and extracted.generation == instance.generation)
+    Swag.require(not source.resolveInstance(reference).isValid())
+
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref frame) == 1)
+    Swag.require(not mirror.resolveInstance(reference).isValid() and not frame.resolveInstance(reference).isValid())
+}
+
+// Replaying a game transform column only publishes effective changes.
+#test
+{
+    const Count = 1000_u32
+    let scene = rowScene(Count)
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    let change = source.changeCursor()
+    let placed = source.placementRevision
+    let depth  = source.depthRevision
+    for _ in 100
+    {
+        for node in Count
+        {
+            source.setTransform(source.instanceOf(node), Matrix4x4.createTranslation({cast(f32, node), 0, 0}))
+        }
+    }
+
+    Swag.require(source.changeCursor().serial == change.serial and source.changeCursor().origin == change.origin)
+    Swag.require(source.placementRevision == placed and source.depthRevision == depth)
+    Swag.require(not source.isMoving(0) and not source.isMoving(Count - 1))
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 0)
+
+    let reflected = Matrix4x4.createScale({-1, 1, 1})
+    let collapsed = Matrix4x4.createScale({1, 1, 0})
+    for node in 10_u32
+    {
+        let handle = source.instanceOf(node)
+        let transform = node & 1 ? reflected : collapsed
+        source.setTransform(handle, transform)
+        source.setTransform(handle, transform)
+    }
+
+    let writing = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    Swag.require(not handoff.packets[writing].full and handoff.packets[writing].records.count == 10 and
+                 handoff.packets[writing].log.count == 10)
+    Swag.require(handoff.receive(ref mirror) == 1)
+    requireMirror(ref mirror, ref source)
+    Swag.require(mirror.singular[0] and mirror.mirrored[1] and mirror.isMoving(0) and mirror.isMoving(1))
+    Swag.require(not mirror.isMoving(10))
+}
+
+// Moving 10,000 skinned placements carries their transforms through both mirrors.
+// Editing one palette then carries just that palette.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Rigs    = 10000_u32
+    const Joints  = 100_u32
+    const Weights = 8_u32
+    const Elements = Joints * 3 + Weights / 4
+    let scene = rowScene(0)
+    var source, mirror, frame: RenderWorld
+    source.extract(ref scene)
+    let identity = Matrix4x4.createIdentity()
+    var handles: Array!{InstanceHandle}
+    for _ in Rigs
+    {
+        handles.add(source.addDeformed(0, identity, jointCount: Joints, weightCount: Weights))
+    }
+
+    var handoff, relay: WorldHandoff
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref frame) == 1)
+    for handle, index in handles
+    {
+        source.setTransform(handle, Matrix4x4.createTranslation({cast(f32, index + 1), 0, 0}))
+    }
+
+    let moved = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.packets[moved].records.count == Rigs and handoff.packets[moved].deformation.isEmpty())
+    Swag.require(handoff.receive(ref mirror) == 1)
+    let forwarded = relay.writer
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(relay.packets[forwarded].records.count == Rigs and relay.packets[forwarded].deformation.isEmpty())
+    Swag.require(relay.receive(ref frame) == 1)
+    requireMirror(ref frame, ref source)
+
+    var joints: [Joints] Matrix4x4
+    Slice.fill(joints, identity)
+    joints[Joints - 1] = Matrix4x4.createTranslation({0, 3, 0})
+    let edited = handles[7]
+    source.setJointMatrices(edited, joints)
+    source.setMorphWeights(edited, [0.75_f32])
+    source.setTransform(handles[8], identity)
+    let editedPacket = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.packets[editedPacket].records.count == 2 and handoff.packets[editedPacket].deformation.count == Elements)
+    Swag.require(handoff.receive(ref mirror) == 1)
+    let editedRelay = relay.writer
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(relay.packets[editedRelay].deformation.count == Elements)
+    Swag.require(relay.receive(ref frame) == 1)
+    Swag.require(frame.deformationData() == source.deformationData())
+}
+
 // Removing and replacing the last skinned instance reuses its palette allocation.
 // The mirror keeps the persistent instance and uploads a bounded array.
 #test
@@ -151,6 +468,121 @@ func requireMirror(mirror, source: *const RenderWorld)
     Swag.require(handoff.receive(ref mirror) == 2)
     requireMirror(ref mirror, ref source)
     Swag.require(mirror.changeOrigin == source.changeOrigin and mirror.changeEnd == source.changeEnd)
+}
+
+// A placement update carries no light tables through either hop of the relay.
+#[Swag.TestTag("stress")]
+#test
+{
+    let scene = rowScene(1)
+    var source, mirror, relayed: RenderWorld
+    source.extract(ref scene)
+    var handoff, relay: WorldHandoff
+    let identity = Matrix4x4.createIdentity()
+    let moved = Matrix4x4.createTranslation({2, 0, 0})
+    let light = source.addLight(Light{range: 8}, identity)
+    let fog = source.addFogVolume(FogVolume{density: 0.25}, identity)
+    for _ in 9999
+    {
+        discard source.addLight(Light{}, identity)
+    }
+
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref relayed) == 1)
+    for step in 4
+    {
+        source.setTransform(source.instanceOf(0), Matrix4x4.createTranslation({cast(f32, step + 1), 0, 0}))
+        let outgoing = handoff.writer
+        Swag.require(handoff.publish(ref source))
+        Swag.require(handoff.packets[outgoing].lights.count == 0 and handoff.packets[outgoing].lightGenerations.count == 0)
+        Swag.require(handoff.receive(ref mirror) == 1)
+        let forwarded = relay.writer
+        Swag.require(relay.publish(ref mirror))
+        Swag.require(relay.packets[forwarded].lights.count == 0 and relay.packets[forwarded].lightGenerations.count == 0)
+        Swag.require(relay.receive(ref relayed) == 1)
+        requireMirror(ref relayed, ref source)
+        requireVector(relayed.lightPosition(light), {})
+        Swag.require(relayed.containsFogVolume(fog))
+    }
+
+    // A fog edit does not copy the light catalog, including when a mirror forwards it.
+    source.setFogVolumeTransform(fog, moved)
+    let fogPacket = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.packets[fogPacket].lights.isEmpty() and handoff.packets[fogPacket].lightGenerations.isEmpty())
+    Swag.require(handoff.receive(ref mirror) == 1)
+    let fogRelay = relay.writer
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(relay.packets[fogRelay].lights.isEmpty() and relay.packets[fogRelay].lightGenerations.isEmpty())
+    Swag.require(relay.receive(ref relayed) == 1)
+    requireVector(relayed.fogVolumes.records[fog.slot].center, {2, 0, 0})
+    Swag.require(relayed.lightCount() == 10000 and relayed.containsLight(light))
+
+    // Two edits to one light carry one record, with its generation, across both hops.
+    source.setLight(light, Light{range: 13})
+    source.setLightTransform(light, moved)
+    let lightPacket = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.packets[lightPacket].lights.count == 1 and handoff.packets[lightPacket].lightGenerations.count == 1)
+    Swag.require(handoff.receive(ref mirror) == 1)
+    let lightRelay = relay.writer
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(relay.packets[lightRelay].lights.count == 1 and relay.packets[lightRelay].lightGenerations.count == 1)
+    Swag.require(relay.receive(ref relayed) == 1)
+    requireVector(relayed.lightPosition(light), {2, 0, 0})
+    Swag.require(relayed.lights.records[light.slot].range == 13 and relayed.lightCount() == 10000)
+
+    source.setLightTransform(light, moved)
+    source.removeFogVolume(fog)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref relayed) == 1)
+    requireVector(relayed.lightPosition(light), {2, 0, 0})
+    Swag.require(not relayed.containsFogVolume(fog))
+
+    // A remove and add can occupy one slot in a packet, but the new generation must win.
+    source.removeLight(light)
+    let reused = source.addLight(Light{range: 16}, identity)
+    let reusedPacket = handoff.writer
+    Swag.require(reused.slot == light.slot and reused.generation != light.generation)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.packets[reusedPacket].lights.count == 1)
+    Swag.require(handoff.receive(ref mirror) == 1)
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref relayed) == 1)
+    Swag.require(not relayed.containsLight(light) and relayed.containsLight(reused))
+    Swag.require(relayed.lights.records[reused.slot].range == 16)
+
+    // After the light journal wraps, both hops recover with a light table, then return to deltas.
+    for index in WorldLights.MaxLightChanges + 1
+    {
+        source.setLightTransform(reused, Matrix4x4.createTranslation({cast(f32, index), 0, 0}))
+    }
+
+    let recovery = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    Swag.require(not handoff.packets[recovery].full and handoff.packets[recovery].fullLights)
+    Swag.require(handoff.packets[recovery].lights.count == 10000 and handoff.packets[recovery].lightLog.isEmpty())
+    Swag.require(handoff.receive(ref mirror) == 1)
+    let forwarded = relay.writer
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(not relay.packets[forwarded].full and relay.packets[forwarded].fullLights)
+    Swag.require(relay.receive(ref relayed) == 1)
+    requireVector(relayed.lightPosition(reused), {cast(f32, WorldLights.MaxLightChanges), 0, 0})
+
+    source.setLightTransform(reused, moved)
+    let resumed = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    Swag.require(not handoff.packets[resumed].fullLights and handoff.packets[resumed].lights.count == 1)
+    Swag.require(handoff.receive(ref mirror) == 1)
+    let resumedRelay = relay.writer
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(not relay.packets[resumedRelay].fullLights and relay.packets[resumedRelay].lights.count == 1)
+    Swag.require(relay.receive(ref relayed) == 1)
+    requireVector(relayed.lightPosition(reused), {2, 0, 0})
+
+    source.extract(ref scene)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref relayed) == 1)
+    Swag.require(relayed.lightCount() == 0 and not relayed.containsLight(light))
 }
 
 // Light and fog edits reach the mirror even when geometry has stopped changing.
@@ -516,7 +948,7 @@ func changeWorld(thread: *const Threading.Thread)
             run.source.setTransform(run.handles[index], Matrix4x4.createTranslation({x, cast(f32, index), 0}))
         }
 
-        for 4
+        for _ in 4
         {
             state = state * #wrap 1664525 + #wrap 1013904223
             let index = BandSlots + (state >> 8) % (cast(u32, run.handles.count) - BandSlots)
@@ -540,7 +972,7 @@ func changeWorld(thread: *const Threading.Thread)
         discard run.handoff.publish(ref run.source)
     }
 
-    Threading.waitUntil("the reader takes the last frame", func|run|()->bool => run.handoff.publish(ref run.source))
+    Swag.require(run.handoff.deliver(ref run.source) == .Received)
 
     Swag.atomicStore(ref run.done, 1_u32)
 }
@@ -560,7 +992,7 @@ func changeWorld(thread: *const Threading.Thread)
     var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     expect renderer.upload(ref scene)
     var applied, held: u64
-    for Runs
+    for _ in Runs
     {
         var run = Memory.new!{HandoffRun}()
         defer Memory.delete(run)
@@ -576,7 +1008,7 @@ func changeWorld(thread: *const Threading.Thread)
         expect thread.init(ref changeWorld, run)
         expect thread.start()
         var seen = 0_f32
-        while true
+        for
         {
             let finished = Swag.atomicLoad(ref run.done) != 0
             let count    = run.handoff.receive(ref mirror)
@@ -634,4 +1066,130 @@ func changeWorld(thread: *const Threading.Thread)
     Swag.require(mirror.materialRevision == source.materialRevision)
     Swag.require(not source.placeMaterial(3, ref shiny, 0))
     Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 0)
+}
+
+// A mirror preserves ordered edits across its ring boundary and discards an oversized delta log.
+#test
+{
+    let scene = rowScene(8)
+    var mirror: RenderWorld
+    mirror.extract(ref scene)
+    let capacity = mirror.changeRing.count
+    let first = ChangeCursor{origin: 42, serial: capacity - 2}
+    mirror.continueChanges(first.origin, first.serial, [7_u32, 1, 7])
+    let next = mirror.changeCursor()
+    mirror.continueChanges(next.origin, next.serial, [0_u32, 7])
+    var slots: Array!{u32}
+    Swag.require(mirror.changedSlots(first, ref slots) and Slice.equals(slots.toSlice(), [7_u32, 1, 7, 0, 7]))
+    slots.clear()
+    Swag.require(mirror.changedSlots(next, ref slots) and Slice.equals(slots.toSlice(), [0_u32, 7]))
+
+    let before = mirror.changeCursor()
+    var oversized: Array!{u32}
+    oversized.resize(capacity + 1)
+    mirror.continueChanges(before.origin, before.serial, oversized.toSlice())
+    let after = mirror.changeCursor()
+    Swag.require(after.origin == before.origin and after.serial == before.serial + oversized.count)
+    slots.clear()
+    Swag.require(not mirror.changedSlots(before, ref slots) and slots.isEmpty())
+    Swag.require(mirror.changedSlots(after, ref slots) and slots.isEmpty())
+}
+
+// A busy producer keeps only the two queued frames. The camera, nested
+// trail points and other view data still belong to the received world.
+#test
+{
+    let scene = rowScene(8)
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    let identity = Matrix4x4.createIdentity()
+    let old = source.add(0, identity)
+    let moving = source.instanceOf(1)
+    let light = source.addLight(Light{range: 2}, identity)
+    var material = Material{roughness: 0.25}
+    Swag.require(source.placeMaterial(0, ref material, 0))
+    var handoff: WorldHandoff
+    var frame: WorldFrameSnapshot
+    var camera = RenderCamera{effectsDistance: 20}
+    var timing = RenderViewTiming{simulationSeconds: 0.125}
+    var water: [1] WaterSurface = [{elevation: 2}]
+    var sprites: [1] ParticleSprite = [{radius: 3}]
+    var volumes: [1] ParticleVolume = [{density: 4}]
+    var points: [2] ParticleTrailPoint = [{position: {5, 0, 0}}, {position: {6, 0, 0}}]
+    var trails: [2] ParticleTrailStrip = [{points: points[0 until 1]}, {points: points[1 until 2]}]
+    var textures: [1] ViewTexture = [{material: 7}]
+    var wetness: [1] SurfaceWetnessField = [{elevation: 8}]
+    var views: [2] RenderView = [{explicitCamera: ref camera, timing: ref timing, waterBodies: water,
+                                  particles: sprites, particleVolumes: volumes, particleTrails: trails,
+                                  textures: textures, wetnessFields: wetness},
+                                 {camera: {distance: 9}}]
+
+    Swag.require(handoff.publishFrame(ref source, views, 0))
+    camera.effectsDistance = 21
+    timing.simulationSeconds = 0.25
+    Swag.require(handoff.publishFrame(ref source, views, 1), "a camera-only tick was not published")
+    let atTickOne = source
+    source.remove(old)
+    let reused = source.add(0, identity)
+    Swag.require(reused.slot == old.slot and reused.generation != old.generation)
+    source.setLight(light, Light{range: 4})
+    material.roughness = 0.5
+    Swag.require(source.placeMaterial(0, ref material, 0))
+
+    camera.effectsDistance = 22
+    timing.simulationSeconds = 0.5
+    water[0].elevation = 12
+    sprites[0].radius = 13
+    volumes[0].density = 14
+    points[0].position.x = 15
+    points[1].position.x = 16
+    textures[0].material = 17
+    wetness[0].elevation = 18
+    views[1].camera.distance = 19
+
+    let writeSlot = handoff.writer
+    let viewCapacity = handoff.packets[writeSlot].frame.records.capacity
+    for index in source.changeRing.count
+    {
+        source.setTransform(moving, Matrix4x4.createTranslation({0, cast(f32, index + 1), 0}))
+        Swag.require(not handoff.publishFrame(ref source, views, 2))
+    }
+
+    let stalled = ref handoff.packets[writeSlot].frame
+    Swag.require(not stalled.hasFrame() and stalled.records.capacity == viewCapacity, "a rejected publication copied its views")
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 2)
+    requireMirror(ref mirror, ref atTickOne)
+    Swag.require(frame.hasFrame() and frame.simulationTick() == 1 and mirror.contains(old) and not mirror.contains(reused))
+    Swag.require(mirror.lights.records[light.slot].range == 2 and mirror.materials[0].value.roughness == 0.25)
+    let delivered = frame.views()
+    Swag.require(delivered.count == 2 and delivered[1].camera.distance == 9)
+    Swag.require((unwrap delivered[0].explicitCamera).effectsDistance == 21)
+    Swag.require((unwrap delivered[0].timing).simulationSeconds == 0.25)
+    Swag.require(delivered[0].waterBodies[0].elevation == 2 and delivered[0].particles[0].radius == 3)
+    Swag.require(delivered[0].particleVolumes[0].density == 4 and delivered[0].textures[0].material == 7)
+    Swag.require(delivered[0].particleTrails[0].points[0].position.x == 5)
+    Swag.require(delivered[0].particleTrails[1].points[0].position.x == 6 and delivered[0].wetnessFields[0].elevation == 8)
+
+    let writing = handoff.writer
+    Swag.require(handoff.publishFrame(ref source, views, 2))
+    Swag.require(handoff.packets[writing].full, "the world changed beyond its retained log")
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1)
+    requireMirror(ref mirror, ref source)
+    Swag.require(frame.simulationTick() == 2 and not mirror.contains(old) and mirror.contains(reused))
+    Swag.require(mirror.lights.records[light.slot].range == 4 and mirror.materials[0].value.roughness == 0.5)
+    Swag.require((unwrap frame.views()[0].explicitCamera).effectsDistance == 22 and frame.views()[1].camera.distance == 19)
+    Swag.require(frame.views()[0].particleTrails[1].points[0].position.x == 16)
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 0 and frame.simulationTick() == 2)
+
+    // World-only callers keep their original idle behavior. A later world-only
+    // change clears the old frame instead of pairing its camera with new placements.
+    Swag.require(handoff.publish(ref source) and handoff.receiveFrame(ref mirror, ref frame) == 0)
+    source.setTransform(reused, Matrix4x4.createTranslation({1, 0, 0}))
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and not frame.hasFrame() and frame.views().count == 0)
+    requireMirror(ref mirror, ref source)
+
+    Swag.require(handoff.publishFrame(ref source, [], 0))
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and frame.hasFrame())
+    Swag.require(frame.simulationTick() == 0 and frame.views().count == 0)
 }

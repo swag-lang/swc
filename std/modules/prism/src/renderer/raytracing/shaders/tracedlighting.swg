@@ -16,7 +16,7 @@ impl Tracer
     }
 
     // Returns the part of a light that a surface sends back toward `view`, with its shadow.
-    mtd shadowedLight(surface: *const TraceSurface, view: F32x3, light: LightSample)->F32x3
+    mtd shadowedLight(surface: *const TraceSurface, view: F32x3, light: LightSample, visibility: *LampVisibility)->F32x3
     {
         let value = surface.reflected(view, light.direction) * light.radiance * surface.bakedShadows.forLight(light.bakedShadowKey)
         if Swag.vecAll(value == 0)
@@ -24,25 +24,47 @@ impl Tracer
             return value
         }
 
-        var aimed  = light
-        let origin = traceOffset(surface.position, surface.geometric, light.direction)
-        let reach  = aimed.aim(surface.position, origin)
-        if (Mode & .Films) != .None
+        var share = visibility.share
+        if not visibility.matches(light.direction, light.distance)
         {
-            return value * .lightThrough(origin, aimed.direction, reach)
+            var aimed  = light
+            let origin = traceOffset(surface.position, surface.geometric, light.direction)
+            let reach  = aimed.aim(surface.position, origin)
+            if (Mode & .Films) != .None
+            {
+                share = .lightThrough(origin, aimed.direction, reach)
+            }
+            else
+            {
+                share = .isBlocked(origin, aimed.direction, reach) ? splat3(0) : splat3(1)
+            }
+
+            deref visibility = {light.direction, light.distance, share}
         }
 
-        return .isBlocked(origin, aimed.direction, reach) ? splat3(0) : value
+        if (Mode & .Films) == .None
+        {
+            return share.x == 0 ? splat3(0) : value
+        }
+
+        return value * share
     }
 
     // Returns the light of the punctual lights that a surface sends back toward `view`.
     mtd punctualLight(surface: *const TraceSurface, view: F32x3)->F32x3
     {
         var result: F32x3
-        let count = .scene.frame().counts.y
-        for i in count
+        var visibility: LampVisibility
+        var lamps = .scene.lampsAt()
+        for
         {
-            result += .shadowedLight(surface, view, .scene.lamp!{false}(i, surface.position))
+            let index = lamps.next(surface.position)
+            if index == TraceNone
+            {
+                break
+            }
+
+            result += .shadowedLight(surface, view, .scene.lamp!{false}(index, surface.position), ref visibility)
         }
 
         return result
@@ -58,7 +80,7 @@ impl TraceScene
         let nv         = clamp(Swag.vecDot(surface.normal, view), 0.0_f32, 1.0_f32)
         let entries    = cast #bit (U32x2, .frame().environment.zw)
         let fab        = sampleTexture(entries.y, entries.x, [nv, surface.roughness]).xy
-        let dielectric = ggxReflectance(fab, splat3(surface.iorF0), surface.specular)
+        let dielectric = ggxReflectance(fab, surface.dielectricF0, surface.specular)
         let metal      = ggxReflectance(fab, surface.baseColor, 1)
         let albedo     = (1 - dielectric) * surface.baseColor * (1 - surface.metallic)
         let mirror     = reflect(-view, surface.normal)

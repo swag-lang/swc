@@ -429,7 +429,7 @@ impl Track
         let times   = try .sampleTimes()
 
         var result: #returntype
-        var timing: { entry, used: u64 }
+        var timing: struct { entry, used: u64 }
         for entry, index in entries
         {
             while timing.entry < .times.count and timing.used >= .times[timing.entry].sampleCount
@@ -672,7 +672,7 @@ impl Track
         let format = .textKind == .WebVtt ? Subtitle.Format.WebVtt : .textKind == .Ttml ? .Ttml : .TimedText
 
         var result: #returntype = Subtitle.Track.create(.properties.title.toString(), .properties.language.toString(), format)
-        for placed.text.discarded
+        for _ in placed.text.discarded
         {
             result.noteDiscardedCue()
         }

@@ -34,12 +34,13 @@ enum ResourceState
     AccelerationWrite     // An acceleration structure written by a build or an update.
     AccelerationRead      // An acceleration structure traced by ray queries of the stages of the barrier, or read by the build of a top level.
     Present               // An acquired window image ready for its presentation engine.
+    HostRead              // A readback buffer made available to the CPU.
 }
 
 impl ResourceState
 {
     // Reports whether the state lets the GPU write the resource.
-    func isWrite(me)->bool
+    mtd isWrite()->bool
     {
         switch me
         {
@@ -145,7 +146,7 @@ impl Barrier
     mtd const isQueueTransfer()->bool => .fromQueue != .toQueue
 
     // Returns the id of the handle the barrier names.
-    mtd const resourceId()->u32
+    mtd const resourceId()->u64
     {
         switch .resource
         {

@@ -49,7 +49,7 @@ func day8A()
         let nm    = n[start + 1]
         start += 2
 
-        for nc
+        for _ in nc
         {
             start = read(n, start)
         }

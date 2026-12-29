@@ -1176,7 +1176,7 @@ internal impl Codec
             // the addresses so the scalar bands still reconstruct instead of rejecting the frame.
             for channel in base until channels
             {
-                for Math.min(vqStart[channel], .subbandCount[channel]) until .subbandCount[channel]
+                for _ in Math.min(vqStart[channel], .subbandCount[channel]) until .subbandCount[channel]
                 {
                     discard reader.read(10)
                 }

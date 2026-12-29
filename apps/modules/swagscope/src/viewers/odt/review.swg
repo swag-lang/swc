@@ -44,7 +44,7 @@ impl ReviewIndex
         var regionAt = Swag.U64.Max     // The depth of the open region, and of its change information.
         var infoAt   = Swag.U64.Max
         var tokenAt  = 0_u64
-        while true
+        for
         {
             tokenAt = scan.offset
             if not scan.next(ref token)

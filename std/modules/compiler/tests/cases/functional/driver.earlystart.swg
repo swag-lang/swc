@@ -11,11 +11,14 @@ const Library = """
     var g_Text: String
     struct String { value: s32 }
     impl String { mtd opDrop() { if .value != 0 { Swag.print("drop ", .value, "\\n") } } }
-    impl Counter { mtd add(x: s32)->s32 { .value += x; return .value } }
+    impl Counter { mtd add(x: s32)->s32 { .value += x
+        return .value } }
     func twice(x: s32)->s32 => x * 2
-    func half(x: s32)->s32 { Swag.assert(x % 2 == 0, "odd"); return x / 2 }
+    func half(x: s32)->s32 { Swag.assert(x % 2 == 0, "odd")
+        return x / 2 }
     func mix(a, b, c, d, e, f, g, h: s32, i, j: f64)->f64 { return cast(f64, a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 7 * g + 8 * h) + i * 2 + j }
-    func grow(x: s32)->s32 { g_Total += x; return g_Total }
+    func grow(x: s32)->s32 { g_Total += x
+        return g_Total }
     func keep(x: s32) { g_Text.value = x }
     func chosen(isTwice: bool)->func(s32)->s32 => isTwice ? ref twice : ref grow
     func largest!{T}(a, b: T)->T => a > b ? a : b
@@ -32,7 +35,7 @@ const Library = """
     """
 
 // Names functions that the script does not run, which others then leave for later.
-const Unused = "if Lib.g_Total == 1 { Swag.print(Lib.half(2), Lib.mix(1, 1, 1, 1, 1, 1, 1, 1, 1, 1), Lib.grow(1), Lib.read(0), Lib.chosen(true)(1)); Lib.keep(1) }\n"
+const Unused = "if Lib.g_Total == 1 { Swag.print(Lib.half(2), Lib.mix(1, 1, 1, 1, 1, 1, 1, 1, 1, 1), Lib.grow(1), Lib.read(0), Lib.chosen(true)(1))\n    Lib.keep(1) }\n"
 
 func prepare(work: *DriverWorkspace)
 {
@@ -118,7 +121,7 @@ func countUnused(work: *const DriverWorkspace)->u64
     var all     = String.from("func all()\n{\n")
     for i in StepCount
     {
-        library.append(Format.toString("\nfunc step%(x: s32)->s32 { g_Total += x * %; return g_Total }", i, i + 1))
+        library.append(Format.toString("\nfunc step%(x: s32)->s32 { g_Total += x * %\n    return g_Total }", i, i + 1))
         all.append(Format.toString("discard step%(1)\n", i))
     }
 
@@ -204,7 +207,7 @@ func countUnused(work: *const DriverWorkspace)->u64
 
         #global public
         var g_Never: bool
-        struct Path { first = 5; count = 7 }
+        struct Path { first = 5, count = 7 }
         func countOf(path: *const Path)->s32 => path.first * 10 + path.count
         func twice(x: s32)->s32 => x * 2
 
@@ -224,7 +227,7 @@ func countUnused(work: *const DriverWorkspace)->u64
     const List = """
 
         #global public
-        struct Item { public x: f64; public edge: u64 }
+        struct Item { public x: f64, public edge: u64 }
         #[Swag.NoInline]
         func assign(values: *[3] Item, index: u64, value: Item) { (deref values)[index] = value }
         func keep(values: *[3] Item) { for i in 3 { assign(values, i, (deref values)[i]) } }
@@ -255,7 +258,7 @@ func countUnused(work: *const DriverWorkspace)->u64
         mtd opDrop() {}
         }
         }
-        interface IShape { mtd size()->s32; mtd grow() where ends any Box!{Kept} }
+        interface IShape { mtd size()->s32, mtd grow() where ends any Box!{Kept} }
         struct Square { side: s32 }
         impl IShape for Square
         {

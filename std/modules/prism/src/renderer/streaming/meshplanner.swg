@@ -2,6 +2,48 @@
 
 using Core, Swag
 
+// Each classic level expires after its own last demand. Only the finest recent level is
+// needed for residency planning, since the renderer keeps a contiguous range above it.
+struct MeshLevelRetention
+{
+    finest:     u32 = NoLevel
+    remaining: [MeshCook.MaxLevels] u8
+}
+
+impl MeshLevelRetention
+{
+    const Lifetime = MeshStreaming.RetainedPlans + 1
+    #assert(Lifetime <= Swag.U8.Max)
+
+    mtd update(needed: u32)
+    {
+        var finest = needed
+        if needed <= .finest
+        {
+            // Every earlier request expires no later, and was for a level this one also keeps.
+            Memory.clear(.remaining.buffer, #sizeof(.remaining))
+        }
+        else
+        {
+            for ref plans, level in .remaining where deref plans
+            {
+                deref plans -= 1
+                if deref plans
+                {
+                    finest = Math.min(finest, cast(u32, level))
+                }
+            }
+        }
+
+        if needed < MeshCook.MaxLevels
+        {
+            .remaining[needed] = cast(u8, Lifetime)
+        }
+
+        .finest = finest
+    }
+}
+
 struct MeshPlanScratch
 {
     steps: Array!{MeshPlanStep}
@@ -43,22 +85,12 @@ impl MeshPlanScratch
             default: streamed.needed = streamed.seen or streamed.shadow > 0 ? Math.min(wantedMeshLevel!{T}(streamed, levelError, shadowError), streamed.drawn) : streamed.resident
             }
 
-            // The levels the screen needed a moment ago stay resident, so that a view stepping back
-            // and returning finds them: the finest one needed within `MeshStreaming.RetainedPlans` plans.
-            if streamed.needed <= streamed.keep or streamed.keepAge >= MeshStreaming.RetainedPlans
-            {
-                streamed.keep    = streamed.needed
-                streamed.keepAge = 0
-            }
-            else
-            {
-                streamed.keepAge += 1
-            }
+            streamed.recentLevels.update(streamed.needed)
 
             // Most frames can keep every requested level without ranking primitives.
             if fixed < budget and detail <= budget - fixed
             {
-                streamed.target = Math.min(proxy, Math.min(streamed.needed, Math.max(streamed.keep, streamed.resident)))
+                streamed.target = Math.min(proxy, Math.min(streamed.needed, Math.max(streamed.recentLevels.finest, streamed.resident)))
                 for level in streamed.target until proxy
                 {
                     detail += streamed.levels[level].bytes
@@ -121,7 +153,7 @@ impl MeshPlanScratch
             }
 
             let streamed = ref meshes[index]
-            let retained = Math.max(streamed.keep, streamed.resident)
+            let retained = Math.max(streamed.recentLevels.finest, streamed.resident)
             while streamed.target > retained
             {
                 let finer = streamed.target - 1
@@ -229,8 +261,7 @@ struct MeshPlanEntry
     proxy:    u32
     resident: u32
     drawn:    u32
-    keep:     u32
-    keepAge:  u32
+    recentLevels: MeshLevelRetention
     scale:    f32
     shadow:   f32
     coverage: f32
@@ -238,6 +269,186 @@ struct MeshPlanEntry
 
     target: u32
     needed: u32
+}
+
+struct CameraMeshDemand
+{
+    mesh:     u32
+    scale:    f32
+    coverage: f32
+}
+
+struct MeshCutRequest
+{
+    mesh:   u32
+    level:  u32
+    ticket: u64
+}
+
+struct MeshCutInput
+{
+    pack:      maybe *Streaming.Pack.Source
+    groups:    [..] const MeshClusterGroup = []
+    clusters:  [..] const MeshCluster = []
+    threshold: f32
+    priority:  f32
+    asset:     string = ""
+}
+
+// Owns a queued cut and a cut on the worker. Pack metadata stays available until the work returns.
+#[Swag.NoCopy]
+struct MeshCutRequests
+{
+    work:    Swag.Work
+    waiting: MeshCutRequest
+    running: MeshCutRequest
+    input:   MeshCutInput
+    result:  Streaming.Request
+    ticket:  u64
+}
+
+impl MeshCutRequests
+{
+    const InlinePages = 256_u64
+
+    mtd const pending()->bool => .waiting.ticket or .running.ticket
+
+    mtd enqueue(mesh, level: u32)->u64
+    {
+        if .waiting.ticket
+        {
+            return 0
+        }
+
+        .ticket += 1
+        .waiting = {mesh, level, .ticket}
+        return .ticket
+    }
+
+    mtd clear(loader: *Streaming.Loader)
+    {
+        .work.wait()
+        if .result.isValid()
+        {
+            loader.release(.result)
+        }
+
+        .waiting = {}
+        .running = {}
+        .input   = {}
+        .result  = {}
+    }
+
+    mtd publish(streaming: *MeshStreaming)
+    {
+        if not .running.ticket or .work.isPending()
+        {
+            return
+        }
+
+        let plan = .running
+        let request = .result
+        .running = {}
+        .input   = {}
+        .result  = {}
+        let mesh = ref streaming.meshes[plan.mesh]
+        if plan.level < mesh.levels.count
+        {
+            let slot = ref mesh.levels[plan.level]
+            if slot.cutTicket == plan.ticket
+            {
+                slot.cutTicket = 0
+                if mesh.stage == .Levels and mesh.pack and plan.level >= mesh.target and plan.level < mesh.resident and request.isValid()
+                {
+                    slot.request = request
+                    streaming.owners.add(request.id(), plan.mesh)
+
+                    // The loader may already have pumped the completion while the worker was returning.
+                    let state = streaming.loader.state(request)
+                    if state == .Ready or state == .Failed
+                    {
+                        streaming.deliver(request)
+                    }
+
+                    return
+                }
+            }
+        }
+
+        streaming.loader.release(request)
+    }
+
+    mtd dispatch(streaming: *MeshStreaming, scheduler: *StreamingScheduler)
+    {
+        if .running.ticket or not .waiting.ticket
+        {
+            return
+        }
+
+        let plan = .waiting
+        .waiting = {}
+        let mesh = ref streaming.meshes[plan.mesh]
+        if mesh.stage != .Levels or plan.level >= mesh.levels.count
+        {
+            return
+        }
+
+        let slot = ref mesh.levels[plan.level]
+        if slot.cutTicket != plan.ticket
+        {
+            return
+        }
+
+        if plan.level < mesh.target or plan.level >= mesh.resident or not mesh.pack
+        {
+            slot.cutTicket = 0
+            return
+        }
+
+        let queue    = me
+        let loader   = ref streaming.loader
+        let priority = streaming.levelPriority(mesh, plan.level)
+        slot.priority = priority
+        .running      = plan
+
+        // Streaming keeps the topology until clear joins this work. Residency changes leave the page descriptors alone.
+        .input = {mesh.pack, mesh.clusters.groups.toSlice(), mesh.clusters.clusters.toSlice(),
+                         slot.threshold, priority, mesh.profileName}
+        let prepareBounds = streaming.prepareBounds
+        scheduler.submit(ref .work, func|queue, scheduler, loader, prepareBounds|()
+        {
+            let span = scheduler.beginWork("Prepare classic mesh cut")
+            defer span.finish()
+            loader.batch(func|queue, loader, prepareBounds|()
+            {
+                let input = ref queue.input
+                queue.result = requestMeshCut(loader, unwrap input.pack, input.groups, input.clusters,
+                                              input.threshold, input.priority, input.asset, prepareBounds)
+            })
+        })
+    }
+}
+
+struct MeshPlanPolicy
+{
+    budget:      u64
+    wholeBytes:  u64
+    levelError:  f32
+    shadowError: f32
+}
+
+impl MeshPlanPolicy
+{
+    func capture(streaming: *const MeshStreaming, budget: u64)->MeshPlanPolicy
+    {
+        return {budget, streaming.wholeBytes, streaming.levelError, streaming.shadowError}
+    }
+
+    mtd const matches(other: MeshPlanPolicy)->bool
+    {
+        return .budget == other.budget and .wholeBytes == other.wholeBytes and
+               .levelError == other.levelError and .shadowError == other.shadowError
+    }
 }
 
 // Snapshots only the demand and level metadata needed to make a plan. The worker does not
@@ -250,6 +461,7 @@ struct MeshPlanner
     scratch:    MeshPlanScratch
     clusters:   ClusterPlanner
     headers:    MeshHeaderQueue
+    cuts:       MeshCutRequests
     retireWork: Swag.Work
 
     entries:       Array!{MeshPlanEntry}
@@ -259,16 +471,40 @@ struct MeshPlanner
     input:         u64
     inputRevision: u64
     output:        u64
+    policy:        MeshPlanPolicy
+    appliedPolicy: MeshPlanPolicy
     clusterBudget: u64
 
-    nextDelivery: u64
-    nextRequest:  u64
-    nextUpload:   u64
-    nextCleanup:  u64
+    residencyRevision: u64     // Changes to the LOD layout, decoded costs or final camera demand.
+    capturedResidency: u64
+    appliedResidency:  u64
+    cameraDemand:      Array!{CameraMeshDemand}   // CPU demand before adding the batch's GPU samples.
+
+    nextDelivery:    u64
+    nextRequest:     u64
+    requestsToVisit: u64     // Active meshes to revisit after applying a new budget or residency input.
+    nextUpload:      u64
+    nextCleanup:     u64
 }
 
 impl MeshPlanner
 {
+    mtd const hasPendingResidency(streaming: *const MeshStreaming, budget: u64)->bool
+    {
+        return .requestsToVisit != 0 or .appliedResidency != .residencyRevision or
+               not .appliedPolicy.matches(MeshPlanPolicy.capture(streaming, budget))
+    }
+
+    mtd captureCameraDemand(streaming: *const MeshStreaming)
+    {
+        for ref sample in .cameraDemand
+        {
+            let mesh = ref streaming.meshes[sample.mesh]
+            sample.scale    = mesh.scale
+            sample.coverage = mesh.coverage
+        }
+    }
+
     mtd clearPlan()
     {
         .entries.clear()
@@ -291,6 +527,11 @@ impl MeshPlanner
             .inputRevision = streaming.active.revision
         }
 
+        if not .input
+        {
+            .capturedResidency = .residencyRevision
+        }
+
         let active = streaming.active.items.toSlice()
         let end    = Math.min(active.count, .input + 256)
         while .input < end and clock.elapsedMicroseconds() < 1500
@@ -306,7 +547,7 @@ impl MeshPlanner
             .active.add(cast(u32, .entries.count))
             .entries.add({index: index, revision: mesh.levelRevision, first: .levels.count, count: mesh.levels.count,
                           stage: mesh.stage, seen: mesh.seen, proxy: mesh.proxy,
-                          resident: mesh.resident, drawn: mesh.drawn, keep: mesh.keep, keepAge: mesh.keepAge,
+                          resident: mesh.resident, drawn: mesh.drawn, recentLevels: mesh.recentLevels,
                           scale: mesh.scale, shadow: mesh.shadow, coverage: mesh.coverage, priority: mesh.priority})
             for level in mesh.levels
             {
@@ -319,13 +560,12 @@ impl MeshPlanner
             return
         }
 
-        let planner     = me
-        let levelError  = streaming.levelError
-        let shadowError = streaming.shadowError
-        let wholeBytes  = streaming.wholeBytes
+        let planner = me
+        let policy  = MeshPlanPolicy.capture(streaming, budget)
         .running = true
+        .policy  = policy
         let scheduler = unwrap .scheduler
-        scheduler.submit(ref .work, func|planner, scheduler, budget, wholeBytes, levelError, shadowError|()
+        scheduler.submit(ref .work, func|planner, scheduler, policy|()
         {
             let span = scheduler.beginWork("Plan mesh residency")
             defer span.finish()
@@ -344,15 +584,15 @@ impl MeshPlanner
                 entry.levels = levels[entry.first until entry.first + entry.count]
             }
 
-            planner.clusterBudget = planner.scratch.planMeshes!{MeshPlanEntry}(planner.entries.toSlice(), planner.active.toSlice(), budget,
-                                                                               wholeBytes, levelError, shadowError)
+            planner.clusterBudget = planner.scratch.planMeshes!{MeshPlanEntry}(planner.entries.toSlice(), planner.active.toSlice(), policy.budget,
+                                                                               policy.wholeBytes, policy.levelError, policy.shadowError)
         })
     }
 }
 
 impl Renderer
 {
-    mtd prepareMeshPlan(streaming: *MeshStreaming, planner: *MeshPlanner, budget: u64)
+    mtd prepareMeshPlan(streaming: *MeshStreaming, planner: *MeshPlanner, budget: u64)->bool
     {
         // A clock that never starts keeps every time limit below open.
         var clock: Time.Stopwatch
@@ -361,8 +601,17 @@ impl Renderer
             clock.start()
         }
 
+        let policy = MeshPlanPolicy.capture(streaming, budget)
+        let changed = not planner.appliedPolicy.matches(policy)
+        var published = false
         if planner.running and not planner.work.isPending()
         {
+            // The device budget and both error tolerances can change between publication batches.
+            if not planner.policy.matches(policy)
+            {
+                planner.clearPlan()
+            }
+
             let end = Math.min(planner.entries.count, planner.output + 128)
             while planner.output < end and clock.elapsedMicroseconds() < 700
             {
@@ -378,21 +627,29 @@ impl Renderer
                     continue
                 }
 
-                mesh.target  = entry.target
-                mesh.needed  = entry.needed
-                mesh.keep    = entry.keep
-                mesh.keepAge = entry.keepAge
+                mesh.target       = entry.target
+                mesh.needed       = entry.needed
+                mesh.recentLevels = entry.recentLevels
                 .dropMeshLevelsOf(streaming, mesh)
             }
 
-            if planner.output == planner.entries.count
+            if planner.running and planner.output == planner.entries.count
             {
+                published = true
                 streaming.clusterBudget = planner.clusterBudget
+                if changed or planner.appliedResidency != planner.capturedResidency
+                {
+                    planner.requestsToVisit = streaming.active.items.count
+                }
+
+                planner.appliedResidency = planner.capturedResidency
+                planner.appliedPolicy    = policy
                 planner.clearPlan()
             }
         }
 
         planner.headers.publish(streaming, clock)
+        planner.cuts.publish(streaming)
 
         let meshes = streaming
         meshes.loader.batch(func|meshes, planner, clock|()
@@ -401,7 +658,8 @@ impl Renderer
             {
                 planner.nextDelivery = 0
                 meshes.delivered.clear()
-                meshes.loader.pump(ref meshes.delivered)
+                // Let new urgent completions overtake the notifications still in the loader.
+                meshes.loader.pumpReady(ref meshes.delivered, 64)
             }
 
             // Give older headers a turn and leave time for whole meshes and ready levels.
@@ -419,9 +677,10 @@ impl Renderer
             }
 
             let count = meshes.active.items.count
+            planner.requestsToVisit = Math.min(count, planner.requestsToVisit)
             if count
             {
-                for Math.min(count, 64_u64)
+                for _ in Math.min(count, 64_u64)
                 {
                     if clock.elapsedMicroseconds() >= 1250
                     {
@@ -431,20 +690,21 @@ impl Renderer
                     planner.nextRequest %= count
                     meshes.followDemandOf(meshes.active.items[planner.nextRequest])
                     planner.nextRequest += 1
+                    if planner.requestsToVisit
+                    {
+                        planner.requestsToVisit -= 1
+                    }
                 }
             }
         })
 
         planner.headers.dispatch(streaming, unwrap planner.scheduler)
 
-        if not planner.retireWork.isPending() and
-           not streaming.retiredPacks.isEmpty() and
-           streaming.loader.isIdle()
+        if not planner.retireWork.isPending()
         {
-            let pack = streaming.retiredPacks[0]
-            if pack.isIdle()
+            let borrowed = planner.cuts.work.isPending() ? planner.cuts.input.pack : null
+            if let pack = streaming.takeIdleRetiredPack(borrowed)
             {
-                streaming.retiredPacks.removeAt(0)
                 planner.scheduler.submit(ref planner.retireWork, func|pack|() { Memory.delete(pack) })
             }
         }
@@ -453,5 +713,8 @@ impl Renderer
         {
             planner.capture(streaming, budget, clock)
         }
+
+        planner.cuts.dispatch(streaming, planner.scheduler)
+        return published or streaming.active.items.isEmpty()
     }
 }

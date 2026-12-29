@@ -33,7 +33,7 @@ struct Texts
     cmd_ResetSky:                  string = "Use Built-in HDR Sky"
     cmd_ForgetSkies:               string = "Forget Recent Skies"
     ui_Sky:                        string = "Sky"
-    ui_BuiltInSky:                 string = "Overcast (Built-in)"     // The HDR sky Scope ships, named in the light options.
+    ui_BuiltInSky:                 string = "Kiara at dawn (Built-in)"     // The HDR sky Scope ships, named in the light options.
     ui_ModelSky:                   string = "Model sky"     // The environment a model brings, named in the light options.
     ui_RecentSkies:                string = "Recent"        // Heading of the HDR skies chosen lately.
     ui_SkyNotFound:                string = "Not found"     // Detail of a recent sky whose file is gone.
@@ -116,11 +116,16 @@ struct Texts
     cmd_EnableSolarSky:            string = "Use Procedural Sky"
     cmd_EnableTextureSky:          string = "Use Texture Sky"
     cmd_DisableSky:                string = "Turn Sky Off"
+    cmd_SingleView:                string = "Views: Single"
+    cmd_SplitViews:                string = "Views: Camera and Top"
+    cmd_QuadViews:                 string = "Views: Camera, Top, Front, Right"
+    cmd_StudyViews:                string = "Views: Camera, Isometric, Wireframe"
     cmd_EarlierSolarTime:          string = "Set Earlier Solar Time"
     cmd_LaterSolarTime:            string = "Set Later Solar Time"
     ui_Bounds:                     string = "Bounds"
     ui_Normals:                    string = "Normals"
     ui_Wireframe:                  string = "Wireframe"
+    ui_WireframeOnly:              string = "Wireframe Only"     // Render mode that hides the surfaces under the wireframe.
     cmd_ShowBounds:                string = "Show Bounds"
     cmd_HideBounds:                string = "Hide Bounds"
     cmd_ShowNormals:               string = "Show Normals"

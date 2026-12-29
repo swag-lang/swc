@@ -161,6 +161,23 @@ func imageFiles()->ImageFiles
     Swag.require(decodeFailure(json, {maxInputBytes: json.count}, files.directory) == Format.toString("glTF input exceeds the limit of % bytes", json.count))
 }
 
+// A deferred range inside a GLB preserves the same limits as an external file.
+#test
+{
+    let scene = expect Scene.load(testFixturePath("cube.glb"), {deferImageFiles: true, maxImagePixels: 3, maxImageBytes: 12})
+    Swag.require(scene.imageFiles.count == 1 and scene.images[0].width == 0)
+    let image = ref scene.imageFiles[0]
+    Swag.require(image.offset > 0 and image.maxPixels == 3 and image.maxDecodedBytes == 12)
+
+    let stream = ImageStreaming.create({}, null, false)
+    defer ImageStreaming.close(stream)
+    stream.loader = Streaming.Loader.create({manual: true})
+    stream.add(0, deref image, {color: true})
+    let request = stream.images[0].whole
+    stream.loader.waitFor(request)
+    Swag.require(stream.loader.state(request) == .Failed)
+}
+
 // A specular-glossiness material is a surface without metalness that keeps its reflectance, and its
 // glossiness becomes a roughness image, one per factor, even when image files are left undecoded.
 #test

@@ -373,6 +373,13 @@ impl ProfileSnapshot
         }
     }
 
+    // Checks whether the host has presented an opening still waiting for streaming to settle.
+    mtd openingNeedsSettlement()->bool
+    {
+        return Swag.atomicLoad(ref .opening[cast(u64, OpeningStage.Presented)]) != 0 and
+               Swag.atomicLoad(ref .opening[cast(u64, OpeningStage.StreamingSettled)]) == 0
+    }
+
     mtd recordOpening(stage: OpeningStage, time: u64)
     {
         Sync.scopedLock(ref .mutex)
@@ -380,7 +387,7 @@ impl ProfileSnapshot
         {
             for ref mark in .opening
             {
-                deref mark = 0
+                Swag.atomicStore(mark, 0)
             }
         }
 
@@ -392,7 +399,7 @@ impl ProfileSnapshot
         let index = cast(u64, stage)
         if not .opening[index]
         {
-            .opening[index] = time
+            Swag.atomicStore(ref .opening[index], time)
         }
     }
 

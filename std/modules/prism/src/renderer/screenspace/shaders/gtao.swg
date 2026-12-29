@@ -9,7 +9,7 @@ struct GtaoPush
     normals:     Sampled     // Normals and roughness of the G-buffer.
     destination: Texels!{.Rgba16F}     // Image of the output.
     size:        U32x2       // Texels of the output.
-    scale:       u32         // Full-resolution texels per output texel along each axis: 1 or 2.
+    scale:       u32         // Full rate, half rate, or FractionalSignalScale.
     slices:      u32         // Slices per texel.
     steps:       u32         // Steps per side of a slice.
     radius:      f32         // World radius searched for occluders.
@@ -87,10 +87,10 @@ func integrateHorizon(horizon, sinN, cosN: f32)->F32x3
 // accumulation converge to the full integral. Occluders fade out over the last part of the radius, so that distant geometry
 // does not shade a surface. The output holds the bent normal, the mean direction of the unoccluded light, in the world, and
 // the visibility in the last channel.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func traceAmbientOcclusion(push: GtaoPush)
 {
-    let id = Swag.Gpu.globalInvocationId().xy
+    let id = Swag.Shader.globalInvocationId().xy
     if Swag.vecAny(id >= push.size)
     {
         return
@@ -102,12 +102,11 @@ func traceAmbientOcclusion(push: GtaoPush)
     let frame  = cast(u32, view.camera.w)
     let size   = view.viewport.xy
 
-    // A half-resolution output takes each frame another texel of its two by two block.
-    let p      = view.signalPixel(cell, push.scale, view.signalOffset(push.scale))
+    let p      = view.signalPixel(cell, push.scale, push.size)
     let stored = push.depth.fetch(p).x
     if stored >= 1
     {
-        Swag.Gpu.store(output, cell, [0, 0, 0, 1])
+        Swag.Shader.store(output, cell, [0, 0, 0, 1])
         return
     }
 
@@ -124,7 +123,7 @@ func traceAmbientOcclusion(push: GtaoPush)
     if screenRadius < 1
     {
         let world = turn(view.inverseView, n)
-        Swag.Gpu.store(output, cell, [world.x, world.y, world.z, 1])
+        Swag.Shader.store(output, cell, [world.x, world.y, world.z, 1])
         return
     }
 
@@ -163,7 +162,7 @@ func traceAmbientOcclusion(push: GtaoPush)
         {
             // Steps crowd near the center, where occlusion matters most.
             let t     = (cast(f32, s) + noise.y) / cast(f32, push.steps)
-            let delta = Swag.Gpu.roundEven(omega * Swag.max(t * t * screenRadius, cast(f32, s + 1)))
+            let delta = Swag.Shader.roundEven(omega * Swag.max(t * t * screenRadius, cast(f32, s + 1)))
             for i in 2_u32
             {
                 let q = p + cast(S32x2, i == 0 ? delta : -delta)
@@ -215,5 +214,5 @@ func traceAmbientOcclusion(push: GtaoPush)
     let visibility = Swag.pow(clamp(1 - blocked / count, 0.0_f32, 1.0_f32), push.power)
     let bent       = 0.6666667 * n - blockedDirection / count
     let world      = turn(view.inverseView, Swag.vecLength(bent) > 1e-5 ? normalize(bent) : n)
-    Swag.Gpu.store(output, cell, [world.x, world.y, world.z, visibility])
+    Swag.Shader.store(output, cell, [world.x, world.y, world.z, visibility])
 }

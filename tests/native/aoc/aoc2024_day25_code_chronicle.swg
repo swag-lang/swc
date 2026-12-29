@@ -306,10 +306,18 @@ func solve(text: string)->SolveResult
 #test
 {
     var lock: Heights
-    lock.col[0] = 0; lock.col[1] = 5; lock.col[2] = 3; lock.col[3] = 4; lock.col[4] = 3
+    lock.col[0] = 0
+    lock.col[1] = 5
+    lock.col[2] = 3
+    lock.col[3] = 4
+    lock.col[4] = 3
 
     var key: Heights
-    key.col[0] = 3; key.col[1] = 0; key.col[2] = 2; key.col[3] = 0; key.col[4] = 1
+    key.col[0] = 3
+    key.col[1] = 0
+    key.col[2] = 2
+    key.col[3] = 0
+    key.col[4] = 1
 
     // 0+3=3, 5+0=5, 3+2=5, 4+0=4, 3+1=4 → all ≤ 5 → fits
     Swag.require(lock.fits(key))
@@ -319,10 +327,18 @@ func solve(text: string)->SolveResult
 #test
 {
     var lock: Heights
-    lock.col[0] = 0; lock.col[1] = 5; lock.col[2] = 3; lock.col[3] = 4; lock.col[4] = 3
+    lock.col[0] = 0
+    lock.col[1] = 5
+    lock.col[2] = 3
+    lock.col[3] = 4
+    lock.col[4] = 3
 
     var key: Heights
-    key.col[0] = 5; key.col[1] = 0; key.col[2] = 2; key.col[3] = 1; key.col[4] = 3
+    key.col[0] = 5
+    key.col[1] = 0
+    key.col[2] = 2
+    key.col[3] = 1
+    key.col[4] = 3
 
     // col 4: 3+3=6 > 5 → overlap
     Swag.require(not lock.fits(key))
@@ -332,10 +348,18 @@ func solve(text: string)->SolveResult
 #test
 {
     var a: Heights
-    a.col[0] = 1; a.col[1] = 2; a.col[2] = 3; a.col[3] = 4; a.col[4] = 5
+    a.col[0] = 1
+    a.col[1] = 2
+    a.col[2] = 3
+    a.col[3] = 4
+    a.col[4] = 5
 
     var b: Heights
-    b.col[0] = 1; b.col[1] = 2; b.col[2] = 3; b.col[3] = 4; b.col[4] = 5
+    b.col[0] = 1
+    b.col[1] = 2
+    b.col[2] = 3
+    b.col[3] = 4
+    b.col[4] = 5
 
     Swag.require(a.eq(b))
     b.col[3] = 0
@@ -446,9 +470,17 @@ func makeHeightPair(lock: Heights, key: Heights)->HeightPair
 #test
 {
     var lock: Heights
-    lock.col[0] = 0; lock.col[1] = 0; lock.col[2] = 0; lock.col[3] = 0; lock.col[4] = 0
+    lock.col[0] = 0
+    lock.col[1] = 0
+    lock.col[2] = 0
+    lock.col[3] = 0
+    lock.col[4] = 0
     var key: Heights
-    key.col[0] = 5; key.col[1] = 5; key.col[2] = 5; key.col[3] = 5; key.col[4] = 5
+    key.col[0] = 5
+    key.col[1] = 5
+    key.col[2] = 5
+    key.col[3] = 5
+    key.col[4] = 5
 
     let pair = makeHeightPair(lock, key)
     Swag.require(pair.fit)
@@ -460,9 +492,17 @@ func makeHeightPair(lock: Heights, key: Heights)->HeightPair
 #test
 {
     var lock: Heights
-    lock.col[0] = 5; lock.col[1] = 5; lock.col[2] = 5; lock.col[3] = 5; lock.col[4] = 5
+    lock.col[0] = 5
+    lock.col[1] = 5
+    lock.col[2] = 5
+    lock.col[3] = 5
+    lock.col[4] = 5
     var key: Heights
-    key.col[0] = 1; key.col[1] = 0; key.col[2] = 0; key.col[3] = 0; key.col[4] = 0
+    key.col[0] = 1
+    key.col[1] = 0
+    key.col[2] = 0
+    key.col[3] = 0
+    key.col[4] = 0
 
     let pair = makeHeightPair(lock, key)
     Swag.require(not pair.fit)
@@ -539,9 +579,17 @@ func makeHeightPair(lock: Heights, key: Heights)->HeightPair
 #test
 {
     var lock: Heights
-    lock.col[0] = 5; lock.col[1] = 5; lock.col[2] = 5; lock.col[3] = 5; lock.col[4] = 5
+    lock.col[0] = 5
+    lock.col[1] = 5
+    lock.col[2] = 5
+    lock.col[3] = 5
+    lock.col[4] = 5
     var key: Heights
-    key.col[0] = 1; key.col[1] = 0; key.col[2] = 0; key.col[3] = 0; key.col[4] = 0
+    key.col[0] = 1
+    key.col[1] = 0
+    key.col[2] = 0
+    key.col[3] = 0
+    key.col[4] = 0
     Swag.require(not lock.fits(key))
 }
 
@@ -549,9 +597,17 @@ func makeHeightPair(lock: Heights, key: Heights)->HeightPair
 #test
 {
     var lock: Heights
-    lock.col[0] = 3; lock.col[1] = 2; lock.col[2] = 1; lock.col[3] = 0; lock.col[4] = 5
+    lock.col[0] = 3
+    lock.col[1] = 2
+    lock.col[2] = 1
+    lock.col[3] = 0
+    lock.col[4] = 5
     var key: Heights
-    key.col[0] = 2; key.col[1] = 3; key.col[2] = 4; key.col[3] = 5; key.col[4] = 0
+    key.col[0] = 2
+    key.col[1] = 3
+    key.col[2] = 4
+    key.col[3] = 5
+    key.col[4] = 0
     // 3+2=5, 2+3=5, 1+4=5, 0+5=5, 5+0=5 → all exactly 5 → fits
     Swag.require(lock.fits(key))
 }
@@ -560,9 +616,17 @@ func makeHeightPair(lock: Heights, key: Heights)->HeightPair
 #test
 {
     var lock: Heights
-    lock.col[0] = 3; lock.col[1] = 2; lock.col[2] = 1; lock.col[3] = 1; lock.col[4] = 5
+    lock.col[0] = 3
+    lock.col[1] = 2
+    lock.col[2] = 1
+    lock.col[3] = 1
+    lock.col[4] = 5
     var key: Heights
-    key.col[0] = 2; key.col[1] = 3; key.col[2] = 4; key.col[3] = 5; key.col[4] = 0
+    key.col[0] = 2
+    key.col[1] = 3
+    key.col[2] = 4
+    key.col[3] = 5
+    key.col[4] = 0
     // col 3: 1+5=6 > 5 → overlap
     Swag.require(not lock.fits(key))
 }

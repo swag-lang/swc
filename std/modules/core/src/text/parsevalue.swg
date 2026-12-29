@@ -3,7 +3,7 @@
 using Swag, Core.Errors
 
 // Reject overflow before touching the destination, and return the consumed byte count.
-private func storeParsedNumber!{T}(destination: *void, parsed: {value: T, eat: u32, ovf: bool})->u32 fail
+private func storeParsedNumber!{T}(destination: *void, parsed: struct {value: T, eat: u32, ovf: bool})->u32 fail
 {
     if parsed.ovf
     {

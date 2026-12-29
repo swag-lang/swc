@@ -215,7 +215,7 @@ internal impl ScanScratch
 
     // Opposite crossings make one interval. When all pairs have the same
     // winding inside, the nonzero rule is the union of those intervals.
-    mtd prepareIntervals(line: *const Array!{Crossing}, target: *Array!{ScanInterval})->{valid: bool, left, right: f32}
+    mtd prepareIntervals(line: *const Array!{Crossing}, target: *Array!{ScanInterval})->struct {valid: bool, left, right: f32}
         where ends target
     {
         target.clear()
@@ -299,7 +299,7 @@ internal impl ScanScratch
     }
 
     // Integrates horizontal coverage at four vertical sample positions per device row.
-    mtd resolveRow(crossings: [..] ScanSample, row, width: s32, evenOdd, fullRow: bool, sortedRows = false)->{values: [*] f32, first, end: u64}
+    mtd resolveRow(crossings: [..] ScanSample, row, width: s32, evenOdd, fullRow: bool, sortedRows = false)->struct {values: [*] f32, first, end: u64}
     {
         if .coverage.count < cast(u64, width)
         {
@@ -366,7 +366,7 @@ internal impl ScanScratch
                     continue
                 }
 
-                for count / 2
+                for _ in count / 2
                 {
                     let left  = edges[0].x
                     let right = edges[1].x

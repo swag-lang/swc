@@ -15,6 +15,56 @@ private func traceProbes(trial: *StageTrial, shaders: ShaderSources, push: Shadi
     }, groups)
 }
 
+// Coincident lamps share visibility. Collinear lamps on opposite sides of a blocker and
+// lamps the same distance away in different directions still need separate queries.
+#test
+{
+    let device = TracedTrial.open(true)
+    defer CpuDevice.close(device)
+    var traced = TracedTrial.create(device)
+    const Coincident = 64_u32
+    var lights: Array!{TracedLight}
+    for _ in Coincident
+    {
+        lights.add({kind: cast(u32, LightKind.Point), position: {0, 3.875, 0}, radiance: {1.0 / Coincident, 0, 0}})
+    }
+
+    lights.add({kind: cast(u32, LightKind.Point), position: {0, -1, 0}, range: 10, radiance: {0, 25, 0}})
+    lights.add({kind: cast(u32, LightKind.Point), position: {-4, 1, 0}, range: 10, radiance: {0, 0, 25 / (1.0 - 1.0 / 16)}})
+    let bounds = TracedLightBounds.pack(lights.toSlice(), 0)
+    var frame = traced.renderer.rayScene.frame
+    frame.counts        = [0, cast(u32, lights.count), 0, 0]
+    frame.punctualBounds = traced.buffer(bounds.toSlice())
+    traced.trace.world.w = traced.buffer([frame])
+    traced.trace.lights.z = traced.buffer(lights.toSlice())
+
+    let down = Gpu.SoftGpu.Image.packSnorm2x16({0, -1})
+    let ones = Gpu.SoftGpu.Image.packHalf2x16({1, 1})
+    let hit  = cast #bit (Shading.U32x3, cast(Shading.F32x3, [0, 4, 0]))
+    let hits: [4] Shading.U32x4 = [[1, 1, 1, 1], [hit.x, hit.y, hit.z, 0],
+                                  [down, down, Shading.TraceNone, Shading.TraceNone], [ones, ones, ones, 0]]
+    let shaders = GlobalIllumination.traceShaders(true, true, lights: true)
+    for samples in [0_u32, 7_u32]
+    {
+        var trial: StageTrial
+        trial.device = device
+        let constants: [1] Shading.ProbeConstants = [{}]
+        trial.add(constants)
+        trial.addEmpty(32)
+        for _ in 3
+        {
+            trial.addEmpty(16)
+        }
+
+        trial.add(hits)
+        traceProbes(ref trial, shaders, {scene: traced.trace, hits: 1, unboundedSamples: samples}, [1, 1, 1])
+        let result = cast([*] const Shading.F32x4, trial.results[1].toSlice().buffer)[0]
+        const Pi = ConstF32.Pi
+        Swag.require(Math.abs(result.x - cast(f32, Coincident) / Pi) < 1e-4 and result.y == 0 and Math.abs(result.z - 0.6 / Pi) < 1e-4,
+                     Format.toString("coincident and separate lamp contributions: %, %, %", result.x, result.y, result.z))
+    }
+}
+
 // A hit that a trace leaves: its place and the ray, its normals and its sheet, then its lobes.
 private struct LeftHit
 {
@@ -140,5 +190,181 @@ private func requireSheets(trial: *StageTrial)
                 requireSheets(ref trial)
             }
         }
+    }
+}
+
+// The software trace without maps must keep the same light and ray distances through factor-only coverage.
+#test
+{
+    let device = TracedTrial.open(false)
+    defer CpuDevice.close(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.globalIllumination.enabled = true
+    renderer.settings.environmentIntensity       = 0
+
+    var scene = screenCube()
+    scene.materials.add({baseColor: {0.5, 0.6, 0.9, 0.65}, metallic: 0, alphaMode: .Blend, doubleSided: true})
+    scene.meshes[0].primitives[0].material = 0
+    scene.nodes[0].scale = {2, 0.25, 2}
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let sun = Matrix4x4.createLookAt({0, 0, 0}, {-0.6, -1, -0.4}, {0, 1, 0}).inverted()
+    discard world.addLight(Light{kind: .Directional, intensity: 3}, sun)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    let rays = ref renderer.rayScene
+    let tables = rays.tables()
+    Swag.require(rays.instances.count == 1 and GlobalIllumination.factorTrace(rays))
+
+    const Tex = cast(u32, TextureSlot.BaseColor)
+    let material = rays.primitives[rays.instances[0].primitive].material
+    rays.retexture(material, Tex, 13)
+    Swag.require(not GlobalIllumination.factorTrace(rays))
+    rays.retexture(material, Tex, 0)
+    Swag.require(GlobalIllumination.factorTrace(rays))
+    rays.frame.environment.x = 13
+    Swag.require(not GlobalIllumination.factorTrace(rays))
+    rays.frame.environment.x = 0
+    rays.frame.counts.x = 1
+    Swag.require(not GlobalIllumination.factorTrace(rays))
+    rays.frame.counts.x = 0
+    rays.frame.irradiance.w = 1
+    Swag.require(not GlobalIllumination.factorTrace(rays))
+    rays.frame.irradiance.w = 0
+    Swag.require(GlobalIllumination.factorTrace(rays))
+
+    var reference: Array!{u8}
+    for factors in [false, true]
+    {
+        var random: Random.Generator
+        random.seedU32(31337)
+        let probes = ProbeScene.create(false, isCentered: true, seed: 8)
+        let constants: [1] Shading.ProbeConstants = [probes.constant]
+        var trial = StageTrial{device: device}
+        trial.add(constants)
+        trial.add(probes.rays.toSlice())
+        trial.add(probes.data.toSlice())
+        trial.add(probes.schedule.toSlice())
+        trial.addEmpty(16)
+        trial.addEmpty(16)
+        probes.addAtlases(ref trial, ref random)
+        for table, i in [6_u32, 7, 8, 2]
+        {
+            trial.links.add({0, cast(u32, ProbeScene.Atlases + i), table})
+        }
+
+        trial.links.add({0, cast(u32, ProbeScene.Schedule), 3})
+        let shaders = GlobalIllumination.traceShaders(false, false, factors: factors)
+        let groups  = [ProbeScene.Rays / 32, ProbeScene.Listed, 1_u32]
+        traceProbes(ref trial, shaders, {scene: tables}, groups)
+        let result = trial.results[1].toSlice()
+        if factors
+        {
+            Swag.require(Slice.equals(reference.toSlice(), result))
+        }
+        else
+        {
+            reference.add(result)
+            let texels = cast([*] const Shading.F32x4, result.buffer)
+            var found, missed, lit: u32
+            for i in ProbeScene.Rays * ProbeScene.Listed
+            {
+                let ray = texels[i * 2]
+                found  += ray.w > 0 and ray.w < 1e20 ? 1 : 0
+                missed += ray.w > 1e20 ? 1 : 0
+                lit    += ray.x > 0.01 ? 1 : 0
+            }
+
+            Swag.require(found > 40 and missed > 200 and lit > 20,
+                         Format.toString("% hits, % misses, % with light", found, missed, lit))
+        }
+    }
+}
+
+// A probe looking down sees a polished reflector, whose next hit is an unlit
+// panel above the probe. An out-of-range light cannot change that reflected color.
+#test
+{
+    const Color: Shading.F32x3 = [0.8, 0.4, 0.2]
+    let device = TracedTrial.open(false)
+    defer CpuDevice.close(device)
+    let gpu: IDevice = device
+    var dark = expect Environment.neutral(gpu)
+    dark.intensity = 0
+    var renderer = expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16, cook: {enabled: false}})
+    renderer.settings = cpuRenderSettings()
+
+    var random: Random.Generator
+    random.seedU32(17)
+    var probes = ProbeScene.create(false, isCentered: true, seed: 17)
+    probes.constant.rotation = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]
+    var grid: Shading.S32x3
+    let probe = probes.constant.activeIndex(0, ref grid)
+    let pattern = ((probe ^ (probe >> 3)) * #wrap 0x9E3779B9_u32) >> 30
+    let down = cast #bit (Shading.U32x4, cast(Shading.F32x4, [0, pattern >> 1 ? 1 : -1, 0, 0]))
+    let ray  = ProbeVolume.FixedRays
+    probes.schedule[probes.schedule.count - ProbeScene.Rays + ray] = down
+
+    for mode in [0_u32, 1, 2]
+    {
+        var scene: Scene
+        var mesh: Mesh
+        var mirror = primitiveOf(0)
+        addQuad(ref mirror, {-16, -3, -16}, {0, 0, 32}, {32, 0, 0})
+        mesh.primitives.add(#move mirror)
+        if mode != 0
+        {
+            var panel = primitiveOf(1)
+            addQuad(ref panel, {-16, 3, -16}, {32, 0, 0}, {0, 0, 32})
+            mesh.primitives.add(#move panel)
+        }
+
+        scene.meshes.add(#move mesh)
+        scene.materials.add({baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0})
+        scene.materials.add({baseColor: {Color.x, Color.y, Color.z, 1}, metallic: 0, unlit: true})
+        scene.nodes.add(Node{mesh: 0})
+        scene.roots.add(0)
+
+        expect renderer.upload(ref scene)
+        var world: RenderWorld
+        world.extract(ref scene)
+        if mode == 2
+        {
+            let placement = Matrix4x4.createTranslation({40, 4, 0})
+            discard world.addLight(Light{kind: .Point, intensity: 1, range: 0.1}, placement)
+        }
+
+        var rays: RayScene
+        defer rays.release(gpu)
+        expect rays.upload(gpu, ref scene, ref renderer)
+        expect rays.prepareFrame(gpu, ref world, {}, ref dark, renderer.clampSampler, {}, {}, {})
+        expect rays.writeFrame(gpu, 0)
+        Swag.require(((rays.frame.counts.w & Shading.FrameUnlitSurfaces) != 0) == (mode != 0))
+        Swag.require(rays.frame.environment.x == 0 and rays.frame.counts.x == 0 and rays.frame.counts.y == (mode == 2 ? 1 : 0))
+
+        var trial = StageTrial{device: device}
+        probes.addTo(ref trial)
+        trial.addEmpty(16)
+        trial.addEmpty(16)
+        probes.addAtlases(ref trial, ref random)
+        for table, index in [6_u32, 7, 8]
+        {
+            trial.links.add({0, cast(u32, ProbeScene.Atlases + index), table})
+        }
+
+        let shaders = GlobalIllumination.traceShaders(false, false, factors: GlobalIllumination.factorTrace(ref rays))
+        traceProbes(ref trial, shaders, {scene: rays.tables()}, [ProbeScene.Rays / 32, 1, 1])
+        let result = cast([*] const Shading.F32x4, trial.results[1].toSlice().buffer)[ray * 2]
+        Swag.require(result.w > 1 and result.w < 5)
+        let expected = mode != 0 ? Color : cast(Shading.F32x3, [0, 0, 0])
+        Swag.require(Swag.vecAll(Swag.abs(result.xyz - expected) < 0.01),
+                     Format.toString("panel case % returned % % %", mode, result.x, result.y, result.z))
     }
 }

@@ -16,7 +16,7 @@ namespace InlineMacroParamShadowing
         func second(start, count: u32, contextData: maybe *void)
         {
             var index = start
-            for count
+            for _ in count
             {
                 #inject(stmt, index = index, data = contextData)
                 index += 1

@@ -521,7 +521,7 @@ impl Parser
             return result
         }
 
-        result.path   = catch .filePath(buffer.uri, Format.toString("buffer %", index)) { return result; }
+        result.path   = catch .filePath(buffer.uri, Format.toString("buffer %", index)) { return result }
         result.offset = offset
         result.size   = length
         return result

@@ -317,6 +317,63 @@ func terrainPlateau(x: f64, z: f64)->TerrainSample fail
     })
 }
 
+// Only one of two equally distant regions fits at the finer level. A turn transfers the
+// detail budget to the region visible in the new view while both roots stay available.
+#test
+{
+    var files = documentFiles()
+    let northPath = Path.combine(files.directory, "north.terrain")
+    let southPath = Path.combine(files.directory, "south.terrain")
+    files.names.add("north.terrain")
+    files.names.add("south.terrain")
+
+    let grid = WorldCell{-1024, -1024}
+    let north = WorldCell{grid.x, grid.z - 4}
+    let south = WorldCell{grid.x, grid.z + 4}
+    let options = TerrainCookOptions{cellSize: 16, quads: 4, displacement: func||(_, _, spacing) fail => spacing < 8 ? 8_f32 : 0}
+    var scene: Scene
+    expect scene.writeTerrain(northPath, north, 2, ref terrainFlat, options)
+    expect scene.writeTerrain(southPath, south, 2, ref terrainFlat, options)
+    var northRegion = expect TerrainRegion.open(northPath, 16)
+    var southRegion = expect TerrainRegion.open(southPath, 16)
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, grid, 16, 2, {regionRadius: 1, maxTiles: 9})
+    expect terrain.mount(ref northRegion)
+    expect terrain.mount(ref southRegion)
+    let target = expect gpu.createTarget({width: 32, height: 16})
+    defer gpu.destroyTarget(target)
+
+    var hadCoverage = false
+    for southbound in [false, true]
+    {
+        let front = southbound ? south : north
+        let back  = southbound ? north : south
+        let camera = OrbitCamera{target: {32, 8, southbound ? 33 : 31}, yaw: Angle.fromDegrees(southbound ? 180 : 0),
+                                 sceneRadius: 60, halfHeight: southbound ? 16 : 0}
+        Threading.waitUntil("the visible terrain receives the detail budget",
+                            func|renderer = ref renderer, terrain = ref terrain, world = ref world, target, camera = ref camera, front, back, hadCoverage|()->bool
+        {
+            let stats = expect terrain.updateView(deref camera, 16, 0.1, viewportWidth: 32)
+            expect renderer.render(world, deref camera, target, {})
+            Swag.require(stats.requested <= 9)
+            if hadCoverage
+            {
+                Swag.require(terrain.hasCoverage(front, 2) and terrain.hasCoverage(back, 2))
+            }
+
+            return terrain.hasCoverage(front, 1) and terrain.hasCoverage(back, 2) and not terrain.hasCoverage(back, 1)
+        })
+
+        hadCoverage = true
+    }
+}
+
 // Draws a 16 km region from two points on different cascades, then rebases at the
 // destination. The center must stay covered during the traversal after the base loaded.
 #test
@@ -367,7 +424,7 @@ func terrainPlateau(x: f64, z: f64)->TerrainSample fail
 
     expect terrain.setGridOrigin({6, 6})
     camera.target = {1024, 0, 1024}
-    for 5
+    for _ in 5
     {
         let stats = expect terrain.update({6, 6}, 0.125)
         expect renderer.render(ref world, camera, target, background)
@@ -377,4 +434,94 @@ func terrainPlateau(x: f64, z: f64)->TerrainSample fail
     }
 
     Swag.require(renderer.globalIllumination.updated and renderer.meshStreamingStats().proxies > 0)
+}
+
+// A failed conversion in any follower leaves the terrain, placements and view histories alone.
+#test
+{
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let edge = WorldCell{134_217_727, -134_217_728}
+    let start = WorldCell{edge.x - 1, edge.z + 1}
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, start, 128, 1)
+    var scatter = expect WorldStreaming.create(ref renderer, ref world)
+    var hlod    = expect WorldStreaming.create(ref renderer, ref world)
+    let grids: [2] TerrainOriginGrid = [{ref scatter, 8}, {ref hlod, 16}]
+    expect terrain.setGridOrigin(start, grids)
+
+    let scatterEdge = WorldCell{cast(s32, cast(s64, edge.x) * 16), Swag.S32.Min}
+    let hlodEdge = WorldCell{edge.x * 8, edge.z * 8}
+    let local = Matrix4x4.createTranslation({0.125, 3, 0.25})
+    let placements: [1] StreamCellPlacement = [{0, local}]
+    expect terrain.cells.prefetchCell(edge, placements)
+    expect scatter.prefetchCell(scatterEdge, placements)
+    expect hlod.prefetchCell(hlodEdge, placements)
+    Swag.require(terrain.cells.setVisible(edge.id(), true))
+    Swag.require(scatter.setVisible(scatterEdge.id(), true))
+    Swag.require(hlod.setVisible(hlodEdge.id(), true))
+    let tile = (unwrap terrain.cells.cells.tryFind(edge.id())).value.instances[0]
+    let detail = (unwrap scatter.cells.tryFind(scatterEdge.id())).value.instances[0]
+    let proxy = (unwrap hlod.cells.tryFind(hlodEdge.id())).value.instances[0]
+    let handles = [tile, detail, proxy]
+    let shifted = Matrix4x4.createTranslation({128.125, 3, -127.75})
+    for handle in handles
+    {
+        requireMatrix(world.transform(handle), shifted, 0)
+    }
+
+    expect terrain.setGridOrigin(edge, grids)
+    Swag.require(scatter.origin.id() == scatterEdge.id() and hlod.origin.id() == hlodEdge.id())
+    for handle in handles
+    {
+        requireMatrix(world.transform(handle), local, 0)
+    }
+
+    renderer.viewState.post.meteredFrames = 17
+    let depth = world.depthRevision
+    let wind  = world.windRevision
+    for invalid in [WorldCell{edge.x + 1, edge.z}, WorldCell{edge.x, edge.z - 1}]
+    {
+        requireError(try terrain.setGridOrigin(invalid, grids), Errors.BadParameterError)
+        Swag.require(terrain.gridOrigin.id() == edge.id(), "a rejected follower must leave the terrain origin unchanged")
+    }
+
+    let unaligned: [2] TerrainOriginGrid = [grids[0], {ref hlod, 3}]
+    requireError(try terrain.setGridOrigin(start, unaligned), Errors.BadParameterError)
+    let duplicate: [2] TerrainOriginGrid = [grids[0], {ref scatter, 16}]
+    requireError(try terrain.setGridOrigin(start, duplicate), Errors.BadParameterError)
+    expect terrain.setGridOrigin(edge, grids)
+
+    Swag.require(terrain.gridOrigin.id() == edge.id() and terrain.cells.origin.id() == edge.id())
+    Swag.require(scatter.origin.id() == scatterEdge.id() and scatter.cellSize == 8)
+    Swag.require(hlod.origin.id() == hlodEdge.id() and hlod.cellSize == 16)
+    Swag.require(world.depthRevision == depth and world.windRevision == wind and renderer.viewState.post.meteredFrames == 17)
+    for handle in handles
+    {
+        Swag.require(world.contains(handle))
+        requireMatrix(world.transform(handle), local, 0)
+    }
+
+    let cursor = world.changeCursor()
+    renderer.viewState.temporal.finished = true
+    expect terrain.setGridOrigin(start, grids, preserveExposure: true)
+    Swag.require(world.windRevision == wind + 1 and renderer.viewState.post.meteredFrames == 17)
+    Swag.require(not renderer.viewState.temporal.finished)
+    Swag.require(world.depthRevision == depth + 1)
+    var changed: Array!{u32}
+    Swag.require(world.changedSlots(cursor, ref changed) and changed.toSlice() == [tile.slot, detail.slot, proxy.slot])
+    for handle in handles
+    {
+        Swag.require(world.contains(handle))
+        requireMatrix(world.transform(handle), shifted, 0)
+    }
+
+    expect terrain.setGridOrigin(edge, grids)
+    Swag.require(renderer.viewState.post.meteredFrames == 0)
 }

@@ -2,6 +2,16 @@
 
 using Core, Core.Math
 
+// A scatter or HLOD grid that shares the render origin of a [[Prism.TerrainStreaming]].
+struct TerrainOriginGrid
+{
+    public
+    {
+        stream:   *WorldStreaming     // A distinct controller of the same renderer and world.
+        cellSize: u32                // Width in meters. A positive divisor of the finest terrain cell width.
+    }
+}
+
 // Sets the LOD and admission budgets for a stream of terrain tiles.
 struct TerrainStreamingOptions
 {
@@ -16,7 +26,7 @@ struct TerrainStreamingOptions
         pixelError:        f32 = 2        // Refinement threshold for a camera update, in pixels.
         pixelHysteresis:   f32 = 0.25     // Fraction below the pixel threshold required to coarsen.
         geomorphSeconds:   f32            // Geometric parent-child transition in seconds. Zero uses the original cut policy.
-        tessellation:      TerrainTessellationOptions   // Optional GPU detail on the finest resident tiles.
+        tessellation:      TerrainTessellationOptions   // Near-field patch limits for view-based updates.
     }
 }
 
@@ -31,6 +41,14 @@ struct TerrainStreamingStats
         morphingGroups: u32  // Sibling groups currently preparing or morphing.
         morphedSplits:  u64  // Completed geometric refinements since creation or the last clear.
         morphedMerges:  u64  // Completed geometric coarsenings since creation or the last clear.
+        refinedBytes:   u64  // Allocated refinement buffers, including patches waiting for GPU retirement.
+        refinedTriangles: u64 // Triangles in the currently published refinement patches.
+
+        // Patch index buffers generated since creation or the last clear.
+        refinementTopologyBuilds: u64
+
+        // Index bytes written by patch compute submissions since creation or the last clear.
+        refinementTopologyBytes: u64
     }
 }
 
@@ -56,11 +74,13 @@ private impl TerrainTree
     mtd const meshAt(index: u64)->u32 => .meshes.isEmpty() ? .firstMesh + cast(u32, index) : .meshes[index]
 }
 
-private struct TerrainLodView
+internal struct TerrainLodView
 {
     eye:          Vector3
     pixelScale:   f64
     orthographic: bool
+    hasFrustum:   bool
+    frustum:      CullPlanes
 }
 
 private struct TerrainLodCandidate
@@ -110,6 +130,7 @@ struct TerrainStreaming
     active:    HashSet!{u64}
     retiring:  Array!{u64}
     rootReserve: u32
+    catalogSealed: bool
     stats:      TerrainStreamingStats
     refinement: TerrainRefinement
     morph: TerrainMorph
@@ -166,14 +187,7 @@ impl TerrainStreaming
             policy.tessellation.maxPatches = 0
         }
 
-        var refinement: TerrainRefinement
-        if policy.tessellation.maxPatches
-        {
-            refinement = try TerrainRefinement.create(renderer.device, policy.tessellation.materialHeight)
-        }
-
         var morph: TerrainMorph
-        defer #fail refinement.release(ref cells)
         if policy.geomorphSeconds > 0 and features.compute and features.storageBuffers
         {
             morph = try TerrainMorph.create(renderer.device)
@@ -181,7 +195,7 @@ impl TerrainStreaming
 
         return {cells: #move cells, options: policy, cellSize: cellSize, gridOrigin: origin,
                 rootLevel: rootLevel, viewQueue: PriorityQueue!{TerrainLodCandidate}.create(ref compareTerrainCandidates),
-                refinement: #move refinement, morph: #move morph}
+                morph: #move morph}
     }
 
     mtd opDrop()
@@ -193,10 +207,60 @@ impl TerrainStreaming
     // Rebases visible terrain without changing absolute coordinates or releasing any requests.
     //
     // Shift other systems and the camera to the same origin. History resets follow
-    // [[Prism.WorldStreaming.setGridOrigin]].
-    mtd setGridOrigin(origin: WorldCell) fail
+    // [[Prism.WorldStreaming.setGridOrigin]], including the option to preserve exposure.
+    mtd setGridOrigin(origin: WorldCell, preserveExposure = false) fail
     {
-        try .cells.setGridOrigin(origin, .cellSize)
+        try .cells.setGridOrigin(origin, .cellSize, preserveExposure)
+        .gridOrigin = origin
+    }
+
+    // Rebases visible terrain and the given scatter or HLOD grids in one update.
+    //
+    // Call between frames on the renderer thread. Every grid is checked before any placements
+    // or view histories change. Fails with BadParameterError for a different renderer or world,
+    // a duplicate streamer, an unaligned cell width or an origin outside a grid's signed range.
+    // The host can move its camera and other objects once this call succeeds.
+    // Use `preserveExposure` for continuous camera views as in [[Prism.WorldStreaming.setGridOrigin]].
+    mtd setGridOrigin(origin: WorldCell, grids: [..] const TerrainOriginGrid, preserveExposure = false) fail
+    {
+        var seen: HashSet!{*WorldStreaming}
+        discard seen.add(ref .cells)
+        var changes: Array!{struct {stream: *WorldStreaming, origin: WorldCell, width: u32}}
+        if not .cells.matchesGridOrigin(origin, .cellSize)
+        {
+            changes.add({ref .cells, origin, .cellSize})
+        }
+
+        for grid in grids
+        {
+            if seen.contains(grid.stream)
+            {
+                fail Errors.BadParameterError{"each origin grid needs a distinct streamer"}
+            }
+
+            discard seen.add(grid.stream)
+            let converted = try .scatterOrigin(grid.stream, origin, grid.cellSize)
+            if not grid.stream.matchesGridOrigin(converted, grid.cellSize)
+            {
+                changes.add({grid.stream, converted, grid.cellSize})
+            }
+        }
+
+        if not changes.isEmpty()
+        {
+            .cells.prepareGridRebase(preserveExposure)
+            var moved = false
+            for change in changes
+            {
+                moved = change.stream.applyGridOrigin(change.origin, change.width) or moved
+            }
+
+            if moved
+            {
+                (unwrap .cells.world).notePlacementChange(depthChanged: true)
+            }
+        }
+
         .gridOrigin = origin
     }
 
@@ -208,28 +272,35 @@ impl TerrainStreaming
     // BadParameterError. The streamer keeps its current instances and residency.
     mtd const setScatterOrigin(stream: *WorldStreaming, cellSize: u32) fail
     {
+        let converted = try .scatterOrigin(stream, .gridOrigin, cellSize)
+        try stream.setGridOrigin(converted, cellSize)
+    }
+
+    private mtd const scatterOrigin(stream: *const WorldStreaming, origin: WorldCell, cellSize: u32)->WorldCell fail
+    {
         if not cellSize or .cellSize % cellSize or stream.renderer != .cells.renderer or stream.world != .cells.world
         {
             fail Errors.BadParameterError{"scatter needs a matching terrain world and aligned cells"}
         }
 
         let ratio = cast(s64, .cellSize / cellSize)
-        let x = cast(s64, .gridOrigin.x) * ratio
-        let z = cast(s64, .gridOrigin.z) * ratio
+        let x = cast(s64, origin.x) * ratio
+        let z = cast(s64, origin.z) * ratio
         if x < Swag.S32.Min or x > Swag.S32.Max or z < Swag.S32.Min or z > Swag.S32.Max
         {
             fail Errors.BadParameterError{"terrain origin is outside the scatter grid"}
         }
 
-        try stream.setGridOrigin({cast(s32, x), cast(s32, z)}, cellSize)
+        return {cast(s32, x), cast(s32, z)}
     }
 
     // Reports whether a finest-grid cell is covered by drawn terrain at or below `maxLevel`.
     //
     // Query after [[Prism.TerrainStreaming.updateView]]. Level zero is the surface used by
     // [[Prism.TerrainRegion.scatterSurface]]. A distant proxy can accept a coarser level.
-    // `maxError` bounds the difference in meters from the cooked finest surface. Older
-    // indexes without errors report their coarser levels only with the default bound.
+    // `maxError` bounds the difference in meters from the cooked finest surface, including
+    // the maximum relief of any patch currently drawn there. Older indexes without errors
+    // report their coarser levels only with the default bound.
     // Pending requests and hidden fallbacks do not count as coverage.
     mtd const hasCoverage(cell: WorldCell, maxLevel: u8 = 0, maxError: f32 = Swag.F32.Max)->bool
     {
@@ -244,12 +315,14 @@ impl TerrainStreaming
 
         let tree = ref found.value
         var index: u64
-        while true
+        for
         {
-            if let entry = .cells.cells.tryFind(tree.first + index)
+            let tile = tree.first + index
+            if level <= maxLevel and .cells.isVisible(tile)
             {
                 let error = not level ? 0 : (index < tree.errors.count ? tree.errors[index].meters : Swag.F32.Max)
-                if level <= maxLevel and error <= maxError and entry.value.visible
+                if maxError == Swag.F32.Max or
+                   cast(f64, error) + .refinement.reliefAt(tile, .options.tessellation.relief) <= maxError
                 {
                     return true
                 }
@@ -287,7 +360,7 @@ impl TerrainStreaming
     // Registers a prepared region without reading its geometry or creating tile instances.
     //
     // This operation consumes the region on success. Use [[Prism.TerrainStreaming.mountStep]]
-    // to spread the work over multiple frames.
+    // to spread the work over multiple frames. A sealed catalog rejects additional mounts.
     mtd mount(region: *TerrainRegion) fail
     {
         discard try .mountStep(region, {Swag.U32.Max, Swag.U32.Max, 0})
@@ -299,6 +372,7 @@ impl TerrainStreaming
     // must not already be mounted. Progress and budgets follow [[Prism.WorldStreaming.mountHlodStep]].
     mtd mountStep(region: *TerrainRegion, budget: HlodMountBudget = {})->bool fail
     {
+        try .requireOpenCatalog()
         let key   = region.origin.id()
         let count = terrainTileCount(region.level)
         if region.level != .rootLevel or
@@ -334,10 +408,148 @@ impl TerrainStreaming
         return true
     }
 
+    // Fixes the number of registered terrain catalog slots until this controller is dropped.
+    //
+    // Finish the initial mounts before sealing. Continue with
+    // [[Prism.TerrainStreaming.replaceRegion]] to change which regions occupy the slots.
+    // The existing regions remain drawable and other asset controllers can still add assets.
+    mtd sealCatalog()
+    {
+        .catalogSealed = true
+    }
+
+    private mtd const requireOpenCatalog() fail
+    {
+        if .catalogSealed
+        {
+            fail Errors.BadParameterError{"the terrain catalog is sealed"}
+        }
+    }
+
+    // Replaces an inactive region in its existing catalog slots. The replacement must have
+    // the same grid and root level and may use a different origin and terrain material.
+    //
+    // Mount a fixed number of regions at startup, then reuse their slots to bound catalog
+    // growth along a route. Move the cut away from a region before replacing it. The call
+    // returns false while its tiles, frame readers, or traced proxies are still active.
+    // Retry between frames while servicing streaming. A false result leaves both regions
+    // unchanged. On success the replacement is consumed. Other meshes keep their IDs.
+    //
+    // Fails with BadParameterError for an unknown slot, an incompatible or started region,
+    // a duplicate origin or material outside the shared catalog.
+    mtd replaceRegion(previous: WorldCell, region: *TerrainRegion)->bool fail
+    {
+        let oldKey = previous.id()
+        let key = region.origin.id()
+        let count = terrainTileCount(.rootLevel)
+        let found = .trees.tryFind(oldKey)
+        let renderer = unwrap .cells.renderer
+        if not found or region.level != .rootLevel or region.region.cellSize != .cellSize or
+           region.region.owner or region.region.nodes.count != count or region.region.catalog.meshes.count != count or
+           region.region.requiredMaterials > renderer.defaultMaterial or (key != oldKey and .trees.contains(key)) or
+           count > Swag.U64.Max - .nextId
+        {
+            fail Errors.BadParameterError{"invalid terrain catalogue slot or replacement"}
+        }
+
+        if .active.contains(oldKey)
+        {
+            return false
+        }
+
+        // A caller can retry while the last frame still reads this catalogue.
+        for ref slot in renderer.frameSlots where slot.pending and not slot.jobs.isDone()
+        {
+            return false
+        }
+
+        let tree = ref found.value
+        for ref node in region.region.nodes
+        {
+            let mesh = ref region.region.catalog.meshes[node.placements[0].mesh]
+            if mesh.primitives.count != 1 or not mesh.primitives[0].deferred.terrain
+            {
+                fail Errors.BadParameterError{"replacement contains a non-terrain mesh"}
+            }
+        }
+
+        renderer.finishFrames()
+        for ticket in renderer.frames.tickets where ticket.isValid() and not renderer.device.isComplete(ticket)
+        {
+            return false
+        }
+
+        let world = unwrap .cells.world
+        let streaming = unwrap renderer.meshStreaming
+        var slots: HashSet!{u32}
+        for index in count
+        {
+            let mesh = tree.meshAt(index)
+            let primitive = renderer.meshFirst[mesh]
+            let entry = ref streaming.meshes[streaming.byPrimitive[primitive]]
+            if renderer.cellMeshRefs[mesh] or renderer.explicitMeshStreams.contains(mesh) or entry.stage != .Dormant
+            {
+                return false
+            }
+
+            if renderer.rayScene.uploaded and
+               (renderer.rayScene.pendingUpload or renderer.rayStructures.pendingProxies or renderer.rayScene.spans[primitive].streamed)
+            {
+                return false
+            }
+
+            discard slots.add(mesh)
+        }
+
+        for mesh in world.meshes where slots.contains(mesh)
+        {
+            return false
+        }
+
+        for ref node, index in region.region.nodes
+        {
+            let mesh = tree.meshAt(index)
+            let primitive = renderer.meshFirst[mesh]
+            let part = ref region.region.catalog.meshes[node.placements[0].mesh].primitives[0]
+            let bounds = WorldBox.from(part.bounds())
+            world.meshBoxes[mesh] = bounds
+            world.primitiveBoxes[primitive] = bounds
+            renderer.replaceTerrainMesh(mesh, part)
+        }
+
+        var replacement = TerrainTree{origin: region.origin, first: .nextId, firstMesh: tree.firstMesh,
+                                      meshes: #move tree.meshes, errors: #move region.errors}
+        .nextId += count
+
+        // Rehash into the same capacity and drop the evicted area immediately.
+        // Deleted entries would keep error tables and eventually grow the index.
+        var trees: HashTable!{u64, TerrainTree}
+        trees.reserve(.trees.capacity)
+        for ref existingKey, existing in .trees where deref existingKey != oldKey
+        {
+            discard trees.add(deref existingKey, #move deref existing)
+        }
+
+        discard trees.add(key, #move replacement)
+        .trees = #move trees
+        region.region.nodes.free()
+        region.region.catalog.meshes.free()
+        region.region.meshIds.free()
+        region.region.remainingParts = 0
+        renderer.dropRetainedShadows = true
+        world.restartChanges()
+        return true
+    }
+
     // Reserves renderer catalog space for `count` terrain tiles before mounting regions.
     //
     // Each tile owns one mesh and primitive. Errors follow [[Prism.WorldStreaming.reserveHlod]].
-    mtd reserveTiles(count: u32) fail => try .cells.reserveHlod(count, count)
+    // A sealed catalog cannot reserve additional slots.
+    mtd reserveTiles(count: u32) fail
+    {
+        try .requireOpenCatalog()
+        try .cells.reserveHlod(count, count)
+    }
 
     // Updates requests and chooses levels by distance from an absolute finest cell.
     //
@@ -352,10 +564,12 @@ impl TerrainStreaming
     // Chooses terrain levels using geometric error and the camera's pixel scale.
     //
     // Pass the camera relative to the render origin and the actual viewport height in pixels.
+    // A nonzero `viewportWidth` in pixels gives visible detail priority when tiles compete
+    // for the budget. Coarse coverage and offscreen candidates still enter the plan.
     // The cut switches only after the replacement is ready. Set geomorphSeconds to move between surfaces.
     // Packs cooked without a geometric error index use the cell-distance policy.
     // Invalid view or time reports `BadParameterError` without changing requests.
-    mtd updateView(camera: OrbitCamera, viewportHeight: u32, elapsedSeconds: f32)->TerrainStreamingStats fail
+    mtd updateView(camera: OrbitCamera, viewportHeight: u32, elapsedSeconds: f32, viewportWidth: u32 = 0)->TerrainStreamingStats fail
     {
         let eye          = camera.position()
         let orthographic = camera.isOrthographic()
@@ -377,7 +591,23 @@ impl TerrainStreaming
             fail Errors.BadParameterError{"terrain view is outside the finest grid"}
         }
 
-        let view = TerrainLodView{eye, cast(f64, viewportHeight) * 0.5 / halfHeight, orthographic}
+        var view = TerrainLodView{eye, pixelScale: cast(f64, viewportHeight) * 0.5 / halfHeight, orthographic}
+        if viewportWidth
+        {
+            let depth = camera.depthRange()
+            let aspect = cast(f32, viewportWidth) / viewportHeight
+            if camera.distance <= 0 or camera.target == eye or
+               Math.abs(camera.pitch.radians) >= ConstF32.Pi * 0.5 or
+               not Math.isFinite(depth.farPlane) or depth.nearPlane <= 0 or depth.nearPlane >= depth.farPlane or
+               not Math.isFinite(halfHeight * aspect)
+            {
+                fail Errors.BadParameterError{"terrain view needs a valid viewport projection"}
+            }
+
+            view.frustum = CullPlanes.from(camera.viewMatrix().multiplied(camera.projectionMatrix(aspect)))
+            view.hasFrustum = true
+        }
+
         return try .updateCut({cast(s32, x), cast(s32, z)}, elapsedSeconds, ref view)
     }
 
@@ -392,7 +622,7 @@ impl TerrainStreaming
         .morph.begin(ref .cells)
         if .options.tessellation.maxPatches
         {
-            .refinement.begin(ref .cells, .options.tessellation.relief)
+            try .refinement.begin(ref .cells, .options.tessellation.relief)
         }
 
         let width  = 1_s64 << .rootLevel
@@ -486,7 +716,7 @@ impl TerrainStreaming
         if .options.tessellation.maxPatches
         {
             try .refinement.update(ref .cells, .options.tessellation, elapsedSeconds)
-            .stats.refinedPatches = .refinement.detailedCount()
+            .refinement.sample(ref .stats)
         }
 
         try .morph.update(ref .cells, .options.geomorphSeconds, elapsedSeconds)
@@ -520,6 +750,14 @@ impl TerrainStreaming
         if .stats.newRequests >= .options.requestsPerFrame or .requested.count >= .options.maxTiles
         {
             return false
+        }
+
+        if .rootLevel
+        {
+            let renderer = unwrap .cells.renderer
+            let streaming = unwrap renderer.meshStreaming
+            let entry = ref streaming.meshes[renderer.streamedPrimitivesOf(mesh)[0]]
+            entry.scatterAnchorQuads = terrainGridQuads(unwrap entry.file)
         }
 
         let placement: [1] StreamCellPlacement = [{mesh, Matrix4x4.createIdentity()}]
@@ -571,6 +809,19 @@ impl TerrainStreaming
         return cast(f64, Math.max(x, z)) < cast(f64, width) * (cast(f64, .options.refineDistance) + cast(f64, extra))
     }
 
+    private func terrainViewWeight(view: *const TerrainLodView, bounds: Bounds, guardMeters: f32)->f64
+    {
+        var box = WorldBox.from(bounds)
+        if view.frustum.classify(box) != .Outside
+        {
+            return 1
+        }
+
+        // Keep a margin for turns. A farther offscreen tile can still earn detail by error.
+        box.extent += Vector3{guardMeters, guardMeters, guardMeters}
+        return view.frustum.classify(box) == .Outside ? 0.5 : 0.75
+    }
+
     private mtd enqueueView(tree: *const TerrainTree, index: u64, origin, focus: WorldCell,
                                  level: u8, view: *const TerrainLodView)
     {
@@ -594,8 +845,10 @@ impl TerrainStreaming
         let tile  = tree.errors[index]
         let size  = cast(f64, .cellSize)
         let width = size * cast(f64, 1_u32 << level)
-        let x     = cast(f64, cast(s64, origin.x) - .gridOrigin.x) * size - view.eye.x
-        let z     = cast(f64, cast(s64, origin.z) - .gridOrigin.z) * size - view.eye.z
+        let west  = cast(f64, cast(s64, origin.x) - .gridOrigin.x) * size
+        let north = cast(f64, cast(s64, origin.z) - .gridOrigin.z) * size
+        let x     = west - view.eye.x
+        let z     = north - view.eye.z
         let dx    = Math.max(0, Math.max(x, -x - width))
         let dz    = Math.max(0, Math.max(z, -z - width))
         let dy    = Math.max(0,
@@ -608,10 +861,20 @@ impl TerrainStreaming
         // compare the projected errors of branches in every mounted region.
         let nearEye = distance < size / retention
         let divisor = view.orthographic ? 1 : Math.max(distance, size * 0.01)
-        let score   = cast(f64, tile.meters) * view.pixelScale / (retention * divisor)
-        if nearEye or score > .options.pixelError
+        let error = cast(f64, tile.meters) * view.pixelScale / (retention * divisor)
+        if nearEye or error > .options.pixelError
         {
-            .viewQueue.push({region, index, origin, level, nearEye, nearEye ? -distance * retention : score})
+            var score = nearEye ? -distance * retention : error
+            if view.hasFrustum and not nearEye
+            {
+                let lowY = Math.max(-cast(f64, Swag.F32.Max), cast(f64, tile.minY) - tile.meters)
+                let highY = Math.min(cast(f64, Swag.F32.Max), cast(f64, tile.maxY) + tile.meters)
+                let bounds = Bounds{min: {cast(f32, west), cast(f32, lowY), cast(f32, north)},
+                                    max: {cast(f32, west + width), cast(f32, highY), cast(f32, north + width)}}
+                score *= terrainViewWeight(view, bounds, cast(f32, Math.max(size, distance * 0.125)))
+            }
+
+            .viewQueue.push({region, index, origin, level, nearEye, score})
         }
     }
 
@@ -659,7 +922,7 @@ impl TerrainStreaming
                 if current and current.value == .Coarse
                 {
                     .refinement.consider(ref .cells, id, tree.meshAt(index), origin, .gridOrigin,
-                                         view!.eye, .cellSize, cast(f64, .cellSize) * (1_u32 << level), tessellation.radius)
+                                         unwrap view, .cellSize, cast(f64, .cellSize) * (1_u32 << level), tessellation)
                 }
             }
         }

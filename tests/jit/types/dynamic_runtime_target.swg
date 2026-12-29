@@ -2,7 +2,7 @@
 
 #[Swag.DynCast]
 struct RuntimeTargetBase { value: s32 = 42 }
-struct RuntimeTargetChild { padding: u64; using base: RuntimeTargetBase }
+struct RuntimeTargetChild { padding: u64, using base: RuntimeTargetBase }
 struct RuntimeTargetWrapper { using base: *RuntimeTargetBase }
 struct RuntimeTargetGrandchild { using child: RuntimeTargetChild }
 struct RuntimeTargetGreatGrandchild { using child: RuntimeTargetGrandchild }

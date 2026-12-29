@@ -133,6 +133,68 @@ impl Ktx2Levels
         return try decoder.decodeImage(metadata, options, level, levelData: bytes)
     }
 
+    // Reports the block format when every level can be delivered with rows starting at the top.
+    //
+    // `metadata` holds this file's first `metadataSize` bytes. `target` selects the block format
+    // for Basis Universal sources. `available` is false for texels or a chain whose block rows
+    // cannot be oriented throughout. Fails when the required metadata is incomplete or invalid.
+    mtd const topDownBlockFormat(metadata: [..] const u8, target = CompressedTextureTarget.BC7)->struct {available: bool, format: CompressedTextureFormat} fail
+    {
+        if not .levelCount or metadata.count < .metadataSize
+        {
+            fail BadParameterError{"KTX2 metadata does not match the level index"}
+        }
+
+        let height      = Math.readLittleEndian!{u32}(metadata, 24)
+        let depth       = Math.readLittleEndian!{u32}(metadata, 28)
+        let dimensions  = height ? (depth ? 3_u64 : 2_u64) : 1_u64
+        let topDown     = try Ktx2.topDown(metadata, dimensions)
+        let compression = Math.readLittleEndian!{u32}(metadata, 44)
+        let dfdOffset   = Math.readLittleEndian!{u32}(metadata, 48)
+        let dfdLength   = Math.readLittleEndian!{u32}(metadata, 52)
+        if compression > 3 or dfdLength < 28 or cast(u64, dfdOffset) + dfdLength > metadata.count or
+           Math.readLittleEndian!{u32}(metadata, dfdOffset) != dfdLength
+        {
+            fail InvalidFormatError{"KTX2 block metadata is invalid"}
+        }
+
+        var format: CompressedTextureFormat
+        if .vkFormat == 0
+        {
+            let model = compression == 1 ? Ktx2.ColorModelEtc1s : Ktx2.ColorModelUastc
+            if metadata[cast(u64, dfdOffset) + 12] != model
+            {
+                fail InvalidFormatError{"KTX2 color model disagrees with its supercompression"}
+            }
+
+            let hasAlpha = compression == 1 ? try Basisu.hasAlphaSample(metadata, dfdOffset, dfdLength) :
+                                              try Ktx2.uastcHasAlpha(metadata, dfdOffset, dfdLength)
+            format = transcodedBlockFormat(target, hasAlpha)
+        }
+        else
+        {
+            var pixels: PixelFormat
+            var blocks: TextureBlocks.Format
+            var packed: PackedTexels.Layout
+            if compression == 1 or
+               not Ktx2.vkPixelFormat(.vkFormat, ref pixels, ref blocks, ref packed) or
+               not TextureFile.compressedFormat(blocks, ref format)
+            {
+                return {false, .BC1}
+            }
+        }
+
+        if not topDown
+        {
+            for level in .levelCount where not format.canFlipRows(.levelHeight(level))
+            {
+                return {false, .BC1}
+            }
+        }
+
+        return {true, format}
+    }
+
     // Reads `level` as GPU blocks, transcoding Basis Universal data to
     // [[Pixel.DecodeOptions.transcodeTarget]], from the metadata of the file and the stored bytes
     // of the level.

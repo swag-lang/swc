@@ -40,7 +40,7 @@ struct Generic
 
 func firstOf!{T}(list: *Generic, value: T)->*Timer
     where result from list
-    where list.entries.count != 0
+    when list.entries.count != 0
 {
     discard value
     return ref list.entries[0]
@@ -62,10 +62,10 @@ struct Behind
 
 private func firstBehind(list: *Behind)->*Timer
     where result from list
-    where list.timers.count != 0 => ref list.timers[0]
+    when list.timers.count != 0 => ref list.timers[0]
 
 func lengthBehind!{T}(list: *Behind, value: T)->u64
-    where list.timers.count != 0
+    when list.timers.count != 0
 {
     discard value
     return firstBehind(list).name.length

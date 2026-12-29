@@ -13,10 +13,10 @@ struct TransmissionRefreshPush
 }
 
 // Refreshes only the part of the existing transmission image that a rear layer can change.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func refreshTransmission(push: TransmissionRefreshPush)
 {
-    let pixel = Swag.Gpu.globalInvocationId().xy + push.region.xy
+    let pixel = Swag.Shader.globalInvocationId().xy + push.region.xy
     if Swag.vecAny(pixel >= push.region.zw)
     {
         return
@@ -27,5 +27,5 @@ func refreshTransmission(push: TransmissionRefreshPush)
     let coverage = clamp(scene.w, 0.0_f32, 1.0_f32)
     var light    = scene + push.background * (1 - coverage)
     light.w = coverage
-    Swag.Gpu.store(push.destination.image(), at, light)
+    Swag.Shader.store(push.destination.image(), at, light)
 }

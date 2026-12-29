@@ -451,7 +451,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
     parser.bytes = bytes.toSlice()
     expect indexDocument(ref parser, ref metadata, ref sources)
 
-    for 2
+    for _ in 2
     {
         let page = expect decodePage(ref parser, sources[0], .Complete)
         Swag.require(page.items.count == 3 and
@@ -1401,7 +1401,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
 {
     const Width  = 17
     const Height = 11
-    const Cases: [4] { colors: u32, bits: u8 } = [{2, 1}, {4, 2}, {16, 4}, {17, 8}]
+    const Cases: [4] struct { colors: u32, bits: u8 } = [{2, 1}, {4, 2}, {16, 4}, {17, 8}]
     for entry in Cases
     {
         var image = Image.create(Width, Height, .BGRA8)

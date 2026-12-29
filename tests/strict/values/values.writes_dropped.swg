@@ -18,7 +18,7 @@ struct Loud
 
 impl Loud
 {
-    mtd opDrop() { .limits.count = 0; }
+    mtd opDrop() { .limits.count = 0 }
 }
 
 struct Thing
@@ -83,7 +83,7 @@ func readsWhatEnded(value: *Thing)->u64
 }
 
 func needsSome(limits: *const Limits)
-    where limits.count != 0
+    when limits.count != 0
 {
     discard limits
 }

@@ -43,6 +43,7 @@ struct VideoTimeline
     chapters:  Array!{f32}     // Start of each chapter.
     loopStart: f32 = -1        // Where a looped passage starts, or a negative value without one.
     loopEnd:   f32 = -1        // Where it ends, or a negative value while only its start is set.
+    railEmphasis: f32
     pointerX:  f32 = -1        // Where the pointer stands over the timeline, or a negative value.
     dragging:  bool
 }
@@ -125,18 +126,19 @@ impl IWnd for VideoTimeline
         let room    = .clientRect()
         let rail    = .trackRoom()
         let centerY = room.vertCenter()
-        let track   = Math.Rectangle{rail.x, centerY - TrackSize * 0.5, rail.width, TrackSize}
+        let height  = TrackSize + .railEmphasis * .themeMetrics().wnd_BorderSize
+        let track   = Math.Rectangle{rail.x, centerY - height * 0.5, rail.width, height}
 
         painter.setParams(.Antialiased)
-        painter.fillRoundRect(track, TrackSize * 0.5, TrackSize * 0.5, .themeColors().line)
+        painter.fillRoundRect(track, height * 0.5, height * 0.5, .themeColors().line)
         if .buffered >= .minimum
         {
             let right = .positionOf(.buffered)
-            painter.fillRoundRect(Math.Rectangle{track.x, track.y, right - track.x, TrackSize}, TrackSize * 0.5, TrackSize * 0.5, .themeColors().softText)
+            painter.fillRoundRect(Math.Rectangle{track.x, track.y, right - track.x, height}, height * 0.5, height * 0.5, .themeColors().softText)
         }
 
         let knobX = .positionOf(.current)
-        painter.fillRoundRect(Math.Rectangle{track.x, track.y, knobX - track.x, TrackSize}, TrackSize * 0.5, TrackSize * 0.5, .themeColors().arc)
+        painter.fillRoundRect(Math.Rectangle{track.x, track.y, knobX - track.x, height}, height * 0.5, height * 0.5, .themeColors().arc)
 
         // A looped passage stands as a faint band across the rail, its start alone as a tick.
         if .loopStart >= .minimum
@@ -177,6 +179,19 @@ impl IWnd for VideoTimeline
         let x = .surfaceToLocal(evt.surfacePos).x
         switch evt.kind
         {
+        case .Enter:
+            // Briefly acknowledge the pointer without changing the resting rail or its hit area.
+            var options: AnimationOptions
+            options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
+            options.easing   = .EaseOut
+            discard .app().animator.animateF32(me, AnimationChannel.from("Scope.Timeline.Hover"), 1, 0,
+                func(track, value) { track.railEmphasis = value }, options,
+                func|track = me|(_) { track.railEmphasis = 0 })
+
+        case .Leave:
+            .pointerX = -1
+            .sigPointer.call(me)
+
         case .Pressed where evt.button == .Left and .isEnabled():
             .dragging = true
             .captureMouse()
@@ -200,10 +215,6 @@ impl IWnd for VideoTimeline
             .current = .valueAt(x)
             .invalidate()
             .sigEndChange.call(me)
-
-        case .Leave:
-            .pointerX = -1
-            .sigPointer.call(me)
 
         default:
             evt.accepted = false

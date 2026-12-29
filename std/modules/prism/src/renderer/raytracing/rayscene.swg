@@ -94,13 +94,19 @@ struct TracedMaterial
 
 #assert(#sizeof(TracedMaterial) == 27 * #sizeof(Vector4))
 
+private struct TracedPlacementTransform
+{
+    toWorld, toObject: [3] Vector4
+    deformation: u8
+}
+
 // One instance of a primitive in the world: 112 bytes.
 struct TracedInstance
 {
     toWorld:      [3] Vector4     // Rows of the affine transform to the world, for column vectors.
     toObject:     [3] Vector4     // Rows of its inverse.
     primitive:    u32
-    coverageSeed: u32     // Identity of a blended placement before the hierarchy orders its leaves.
+    coverageSeed: u32     // Coverage seed for blended geometry, world slot plus one for closed glass.
     offset:       f32     // How far the traced surface may lie from the drawn one, in world units: the error of a proxy level times the instance's largest scale.
     lightAndPose: u32     // Bit zero skips deforming geometry in probes. Upper bits hold the first emissive triangle plus one.
 }
@@ -275,7 +281,7 @@ struct TracedLight
     position:     Vector3
     range:        f32
     direction:    Vector3
-    kind:         u32
+    kind:         u32     // Light kind in the low bits and its baked shadow key above it.
     radiance:     Vector3
     area:         f32
     spotScale:    f32
@@ -301,7 +307,7 @@ impl TracedLight
         }
 
         let intensity = area > 0 ? light.radiance * area : light.radiance
-        return {light.position, light.range, light.direction, cast(u32, light.kind) | (light.bakedShadowKey << 8),
+        return {light.position, light.range, light.direction, cast(u32, light.kind) | (light.bakedShadowKey << Shading.LampKindBits),
                 intensity, area, light.spotScale, light.spotOffset, light.indirectScale - 1, light.twoSided ? 1 : 0}
     }
 }
@@ -386,6 +392,26 @@ func elementsOf!{T}(values: [..] const T)->[..] const Vector4
 // triangles as the live ones. Each instance carries the error of its proxy in world units:
 // probes push their hits back by it, and a ray leaving a drawn surface skips the stand-in of that
 // surface within it (`shaders/tracescene.swg`).
+// Read-only geometry for CPU focus rays. During a proxy transfer the top
+// level still uses the primitive records and addresses of the published batch.
+struct RayFocusGeometry
+{
+    nodes:      [..] const Gpu.BvhNode
+    vertices:   [..] const TracedVertex
+    triangles:  [..] const TracedTriangle
+    primitives: [..] const TracedPrimitive
+    previous:   maybe *const HashTable!{u32, TracedPrimitive}
+}
+
+impl RayFocusGeometry
+{
+    mtd const primitive(index: u32)->TracedPrimitive
+    {
+        let record = .primitives[index]
+        return .previous ? .previous.getOrDefault(index, record) : record
+    }
+}
+
 struct RayScene
 {
     // Built at upload, then extended by the proxies of streamed primitives.
@@ -428,17 +454,40 @@ struct RayScene
     keptNodes:          u64
     keptVertices:       u64
     keptTriangles:      u64
+    focusPrimitives:    HashTable!{u32, TracedPrimitive}     // Before records were edited by the unpublished batch.
+    focusNodes:         Array!{Gpu.BvhNode}                 // The old layout retained only across a compaction.
+    focusVertices:      Array!{TracedVertex}
+    focusTriangles:     Array!{TracedTriangle}
 
     // Placement and emissive tables are reusable across views of the same world.
     preparedPlacement:  u64     // Placement revision the instance and light tables hold; zero to build them again.
     preparedOffsets:    bool
+    preparedIrradiance: u64     // Baked binding revision of the ordered instance table.
+    preparedWorld:      u64     // Lifetime of the world whose placement order the hierarchy covers.
+    placementCursor:    ChangeCursor     // World slot edits incorporated into the traced tables.
+    placementStarts:    Array!{u32}      // First traced record of each world slot, plus one end index.
+    preparedInstances:  u64     // Revision of its live instance set.
+    placementBuildCost: f64     // Surface-area cost of the last full top-level build.
+    placementCost:      f64     // Current cost, updated when a refit changes bounds.
     unwrittenLights:    bool     // Whether the light tables wait to be copied to the GPU.
-    unwrittenInstances: bool     // Whether the instance tables wait to be copied to the GPU.
+    instanceDirty:      DirtyRecords     // Ordered instance records the GPU does not hold yet.
+    unwrittenIrradiance: bool    // Whether the ordered baked irradiance indices need a copy.
+    hierarchyDirty:     DirtyRecords     // Top-level BVH nodes the GPU does not hold yet.
     tlasNodes:          Array!{Gpu.BvhNode}
+    hierarchyStarts:    Array!{u32}     // First leaf-order record below each node.
     instances:          Array!{TracedInstance}
     instanceBoxes:      Array!{Bounds}
-    instanceOrder:      Array!{u32}
+    instanceOrder:      Array!{u32}     // Dense instance index of each record in leaf order.
+    orderedLocations:   Array!{u32}     // Leaf-order location of each dense instance.
     instanceRevision:   u64     // Changes when the instance records or their leaf order may have changed.
+    placementHash:           u64     // Hash of the geometry, material and instance records used by the probes.
+    placementHashGeometry:   u64
+    placementHashKnown:      bool
+    placementRowsHash:       u64
+    placementBlockHashes:    Array!{u64}
+    placementDirtyBlocks:    Array!{u32}
+    placementMaterialsHash:  u64
+    placementMaterialsKnown: bool
     ordered:            Array!{TracedInstance}     // `instances` in the order of the leaves of `tlasNodes`.
     lights:             Array!{EmissiveTriangle}
     lightWeights:       Array!{f32}
@@ -446,6 +495,7 @@ struct RayScene
     relit:              bool                // Whether an animated emission changed since `lightWeights` was filled.
     lightKeys:          Array!{[4] u32}     // Slot, generation, primitive and triangle count in proposal order.
     lightAreas:         Array!{f32}         // Reference area for each reservoir sample index.
+    emittingArea:       f32                // Area of the current mesh-light proposals.
     sparseEmitters:     bool
     mixedEmitters:      bool
     lightRevision:      u64
@@ -477,6 +527,7 @@ struct RayScene
     lightArray:            ElementArray = {concurrentRead: true}
     lightTableArray:       ElementArray = {concurrentRead: true}
     punctualArray:         ElementArray = {concurrentRead: true}
+    punctualBounds:        TracedLightBounds
     frameArray:            ElementArray = {concurrentRead: true}
     environmentCube:       Descriptor
     environmentSampler:    Descriptor
@@ -485,6 +536,10 @@ struct RayScene
     brdfDescriptor:        Descriptor
     uploaded:              bool     // Whether `upload` ran since the last release.
     hasBlendedMaterials:   bool
+    hasClosedGlass:        bool
+    hasUnlitSurfaces:      bool     // A traced primitive can use an unlit material.
+    metallicBlendMaterials: u32     // Lit blended materials whose base metalness permits a reflected visibility ray.
+    complexProbeMaterials: u32      // Materials that need the full probe surface and visibility shaders.
     animated:              Array!{bool}     // Whether a clip changes each material.
     animatesMaterials:     bool             // Whether a clip changes any material.
     emits:                 Array!{bool}     // Whether each material emits light, now or in a clip.
@@ -498,7 +553,7 @@ impl RayScene
 {
     // The files that a shader needs to trace rays, then to know the surfaces that they hit.
     internal const SwagRays    = #run kept(String.join(RayVertexStorage.OneRange, swagFile("tracescene.swg", #include("shaders/tracescene.swg")), swagFile("tracefilms.swg", #include("shaders/tracefilms.swg")), swagFile("tracerays.swg", #include("shaders/tracerays.swg"))))
-    internal const SwagSurface = #run kept(String.join(SwagAuthoredLighting, swagFile("tracesurface.swg", #include("shaders/tracesurface.swg"))))
+    internal const SwagSurface = #run kept(String.join(SwagAuthoredLighting, SwagMaterialData, swagFile("tracesurface.swg", #include("shaders/tracesurface.swg"))))
 
     // Its lights and the reflectance of its surfaces, after [[SwagSurface]].
     internal const SwagLights = #run kept(String.join(SwagReflectance, swagFile("tracelights.swg", #include("shaders/tracelights.swg"))))
@@ -594,11 +649,25 @@ impl RayScene
         .variantCandidates.clear()
         .tlasNodeArray.release(device)
         .tlasNodes.clear()
+        .hierarchyStarts.clear()
         .preparedPlacement  = 0
+        .preparedWorld      = 0
+        .preparedIrradiance = 0
+        .placementCursor    = {}
+        .placementStarts.clear()
+        .preparedInstances  = 0
+        .placementBuildCost = 0
+        .placementCost      = 0
         .unwrittenLights    = false
-        .unwrittenInstances = false
+        .emittingArea       = 0
+        .instanceDirty = {}
+        .unwrittenIrradiance = false
+        .hierarchyDirty = {}
         .instanceBoxes.clear()
         .instances.clear()
+        .orderedLocations.clear()
+        .dropPlacementBlocks()
+        .placementMaterialsKnown = false
         .ordered.clear()
         .instanceArray.release(device)
         .irradianceIndices = {}
@@ -607,6 +676,8 @@ impl RayScene
         .lightArray.release(device)
         .lightTableArray.release(device)
         .punctualArray.release(device)
+        .punctualBounds.data.release(device)
+        .punctualBounds.index = 0
         .punctualReady = false
         .frameArray.release(device)
         device.destroyDescriptor(.environmentCube)
@@ -632,6 +703,7 @@ impl RayScene
         .garbage         = 0
         .counters        = {}
         .pendingUpload   = false
+        .releaseFocusGeometry()
         .uploaded        = false
         .animated.clear()
         .animatesMaterials = false
@@ -639,6 +711,10 @@ impl RayScene
         .emits.clear()
         .materialRevision      = 0
         .hasBlendedMaterials   = false
+        .hasClosedGlass        = false
+        .hasUnlitSurfaces      = false
+        .metallicBlendMaterials = 0
+        .complexProbeMaterials = 0
         .hasDiffuseSheets      = false
         .advancedProbeSurfaces = false
         .traceMaterials        = .Plain
@@ -763,6 +839,7 @@ impl RayScene
 
         try .preparePunctualLights(device, world, headlight, sun)
         .frame.counts = [cast(u32, .lightWeights.count), .punctualCounts[0], .punctualCounts[1], frame.counts[3]]
+        .frame.punctualBounds   = .punctualBounds.index
         if .sparseEmitters and not .lightWeights.isEmpty()
         {
             .frame.counts[3] |= Shading.FrameSparseEmitters
@@ -770,6 +847,11 @@ impl RayScene
         else if .mixedEmitters and not .lightWeights.isEmpty()
         {
             .frame.counts[3] |= Shading.FrameMixedEmitters
+        }
+
+        if .hasUnlitSurfaces
+        {
+            .frame.counts[3] |= Shading.FrameUnlitSurfaces
         }
 
         try .prepareEnvironment(device, environment, cubeSampler)
@@ -799,8 +881,6 @@ impl RayScene
             return
         }
 
-        .punctualReady = false
-        .punctual.clear()
         .frameDirectionals.clear()
         .frameLocalLights.clear()
         let lights      = world.lights.records.toSlice()
@@ -830,12 +910,16 @@ impl RayScene
             let brightnessB = b.light.radiance.x + b.light.radiance.y + b.light.radiance.z
             return brightnessA > brightnessB ? -1 : brightnessA < brightnessB ? 1 : a.slot <=> b.slot
         })
-        for light, index in .frameDirectionals where index < LightGrid.MaxDirectionalLights
+        let prefix = cast(u32, Math.min(.frameDirectionals.count, LightGrid.MaxDirectionalLights))
+        let keepBounds = .unchangedLightBounds(prefix)
+        .punctualReady = false
+        .punctual.clear()
+        for light, index in .frameDirectionals where index < prefix
         {
             .punctual.add(light.light)
         }
 
-        var directionals = cast(u32, .punctual.count)
+        var directionals = prefix
         for light in .frameLocalLights
         {
             .punctual.add(light)
@@ -854,9 +938,36 @@ impl RayScene
         }
 
         try .punctualArray.write(device, elementsOf(.punctual.toSlice()))
+        if not keepBounds
+        {
+            try .punctualBounds.prepare(device, .punctual.toSlice()[0 until count], directionals)
+        }
+
         .punctualInput  = input
         .punctualCounts = [count, directionals]
         .punctualReady  = true
+    }
+
+    // The index addresses the existing record order. Only changes to a finite bound or to its
+    // slot in that order need a rebuild. Color, intensity and direction all stay in the lamp table.
+    private mtd const unchangedLightBounds(prefix: u32)->bool
+    {
+        if not .punctualReady or .punctualBounds.index == 0 or prefix != .punctualCounts[1] or
+           .frameLocalLights.count != .punctualCounts[0] - prefix
+        {
+            return false
+        }
+
+        for ref light, index in .frameLocalLights
+        {
+            let previous = ref .punctual[prefix + index]
+            if light.range != previous.range or (light.range > 0 and light.position != previous.position)
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     // Publishes the constants after selecting the traversal. A zero address selects the
@@ -890,6 +1001,467 @@ impl RayScene
 
 internal impl RayScene
 {
+    private const PlacementBlockRows = 128_u64
+
+    // All probe views share these tables. Recompute only the instance blocks touched by sparse
+    // placement edits. Seeding each block's digest with its index keeps the combined hash
+    // sensitive to block order.
+    mtd probePlacementHash()->u64
+    {
+        if not .placementHashKnown or .placementHashGeometry != .revision
+        {
+            if not .placementMaterialsKnown
+            {
+                let materials = .materials.toSlice()
+                let bytes = Swag.makeSlice(cast([*] const u8, materials.buffer), materials.count * #sizeof(TracedMaterial))
+                .placementMaterialsHash = Hash.xxHash64(bytes)
+                .placementMaterialsKnown = true
+            }
+
+            .refreshPlacementBlocks()
+            let signature = [.revision, .instances.count, .placementRowsHash, .placementMaterialsHash]
+            .placementHash = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref signature), #sizeof(signature)))
+            .placementHashGeometry = .revision
+            .placementHashKnown = true
+        }
+
+        return .placementHash
+    }
+
+    private mtd const hashPlacementBlock(block: u64)->u64
+    {
+        let start = block * PlacementBlockRows
+        let instances = .instances.toSlice()
+        let count = Math.min(instances.count - start, PlacementBlockRows)
+        let bytes = Swag.makeSlice(cast([*] const u8, instances.buffer + start), count * #sizeof(TracedInstance))
+        return Hash.xxHash64(bytes, block)
+    }
+
+    private mtd refreshPlacementBlocks()
+        where ends .placementBlockHashes
+    {
+        if .placementBlockHashes.isEmpty()
+        {
+            let count = (.instances.count + PlacementBlockRows - 1) / PlacementBlockRows
+            .placementBlockHashes.resize(count)
+            .placementRowsHash = 0
+            for block in count
+            {
+                let digest = .hashPlacementBlock(block)
+                .placementBlockHashes[block] = digest
+                .placementRowsHash ^= digest
+            }
+        }
+        else
+        {
+            for block in .placementDirtyBlocks
+            {
+                let digest = .hashPlacementBlock(block)
+                .placementRowsHash ^= .placementBlockHashes[block] ^ digest
+                .placementBlockHashes[block] = digest
+            }
+        }
+
+        .placementDirtyBlocks.clear()
+    }
+
+    private mtd dropPlacementBlocks()
+    {
+        .placementBlockHashes.clear()
+        .placementDirtyBlocks.clear()
+        .placementHashKnown = false
+    }
+
+    private mtd markPlacementBlock(row: u64)
+        where ends .placementDirtyBlocks
+    {
+        if .placementBlockHashes.isEmpty()
+        {
+            return
+        }
+
+        let block = cast(u32, row / PlacementBlockRows)
+        if not .placementDirtyBlocks.isEmpty() and .placementDirtyBlocks.back() == block
+        {
+            return
+        }
+
+        if .placementDirtyBlocks.count < .placementBlockHashes.count
+        {
+            .placementDirtyBlocks.add(block)
+        }
+        else
+        {
+            .dropPlacementBlocks()
+        }
+    }
+
+    private const MinRefitPlacements = 64_u64
+    private const SparseRefitLimit = 64_u64
+    private const RefitCostLimit = 1.4_f64
+
+    private func hierarchyNodeCost(node: *const Gpu.BvhNode)->f64
+    {
+        return cast(f64, Gpu.boxArea({min: node.lo, max: node.hi})) * Math.max(node.count, 1)
+    }
+
+    private mtd refitPlacementNode(index: u64)->f64
+    {
+        let node = ref .tlasNodes[index]
+        var bounds: Bounds
+        if node.count
+        {
+            for item in node.first until node.first + node.count
+            {
+                bounds.add(.instanceBoxes[.instanceOrder[item]])
+            }
+        }
+        else
+        {
+            let left  = ref .tlasNodes[node.first]
+            let right = ref .tlasNodes[node.first + 1]
+            bounds.add(Bounds{min: left.lo, max: left.hi})
+            bounds.add(Bounds{min: right.lo, max: right.hi})
+        }
+
+        let lo = bounds.isEmpty() ? Vector3{1, 1, 1} : bounds.min
+        let hi = bounds.isEmpty() ? Vector3{-1, -1, -1} : bounds.max
+        if not Memory.bytesEqual(ref node.lo, ref lo) or not Memory.bytesEqual(ref node.hi, ref hi)
+        {
+            node.lo = lo
+            node.hi = hi
+            .hierarchyDirty.mark(index)
+        }
+
+        return cast(f64, Gpu.boxArea(bounds)) * Math.max(node.count, 1)
+    }
+
+    // Children follow parents in the BVH. A larger move batch traverses the nodes once in reverse
+    // storage order so each parent's children are current.
+    private mtd refitPlacementHierarchy()->f64
+    {
+        var cost = 0.0_f64
+        for index in reversed(.tlasNodes.count)
+        {
+            cost += .refitPlacementNode(index)
+        }
+
+        return cost
+    }
+
+    // A small batch follows the changed records' leaf ranges from the root, then refits each
+    // distinct leaf and ancestor bottom-up. The other nodes keep their bounds and cost.
+    private mtd refitPlacementPaths(moved: [..] const u32)->f64
+    {
+        var paths: Array!{u32}
+        paths.reserve(moved.count * 16)
+        for placement in moved
+        {
+            let location = .orderedLocations[placement]
+            var index = 0_u32
+            for
+            {
+                paths.add(index)
+                let node = ref .tlasNodes[index]
+                if node.count
+                {
+                    break
+                }
+
+                let right = node.first + 1
+                index = location < .hierarchyStarts[right] ? node.first : right
+            }
+        }
+
+        if moved.count > 1
+        {
+            Slice.sort(paths.toSlice())
+        }
+
+        var cost = .placementCost
+        var last = Swag.U32.Max
+        for i in reversed(paths.count)
+        {
+            let index = paths[i]
+            if index != last
+            {
+                let before = hierarchyNodeCost(ref .tlasNodes[index])
+                cost += .refitPlacementNode(index) - before
+                last = index
+            }
+        }
+
+        return cost
+    }
+
+    // Returns whether a full build produced a new leaf order.
+    private mtd updatePlacementHierarchy(allowRefit: bool, moved: [..] const u32)->bool
+    {
+        if allowRefit
+        {
+            let cost = moved.count ? .refitPlacementPaths(moved) : .refitPlacementHierarchy()
+            if cost >= 0 and cost <= .placementBuildCost * RefitCostLimit
+            {
+                .placementCost = cost
+                return false
+            }
+        }
+
+        .tlasNodes.clear()
+        discard Gpu.buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
+        .orderedLocations.resize(.instanceOrder.count)
+        for instance, location in .instanceOrder
+        {
+            .orderedLocations[instance] = cast(u32, location)
+        }
+
+        .hierarchyDirty.markAll()
+        .placementBuildCost = 0
+        .hierarchyStarts.clear()
+        if .instances.count >= MinRefitPlacements
+        {
+            .hierarchyStarts.resize(.tlasNodes.count)
+            for index in reversed(.tlasNodes.count)
+            {
+                let node = ref .tlasNodes[index]
+                .hierarchyStarts[index] = node.count ? node.first : .hierarchyStarts[node.first]
+                .placementBuildCost += hierarchyNodeCost(node)
+            }
+        }
+
+        .placementCost = .placementBuildCost
+        return true
+    }
+
+    private func transformOfPlacement(world: *const RenderWorld, slot: u64)->TracedPlacementTransform
+    {
+        let transform = world.transforms[slot]
+        // The rows of the normal matrix are the inverse's columns for the shader.
+        let inverse = world.normalMatrices[slot].m
+        let toObject: [3] Vector4 = [{inverse[0, 0], inverse[0, 1], inverse[0, 2], inverse[0, 3]},
+                                     {inverse[1, 0], inverse[1, 1], inverse[1, 2], inverse[1, 3]},
+                                     {inverse[2, 0], inverse[2, 1], inverse[2, 2], inverse[2, 3]}]
+        let skin  = world.jointCounts[slot] != 0 ? SkinDeformation : 0_u8
+        let morph = world.weightCounts[slot] != 0 ? MorphDeformation : 0_u8
+        return {affineRows(transform), toObject, skin | morph}
+    }
+
+    private mtd const instanceOfPlacement(primitive, slot: u32, transform: Matrix4x4, placement: *const TracedPlacementTransform)->TracedInstance
+    {
+        var instance = TracedInstance{toWorld: placement.toWorld, toObject: placement.toObject, primitive: primitive}
+        if .offsets and .errors[primitive] > 0
+        {
+            instance.offset = .errors[primitive] * largestScale(transform)
+        }
+
+        if .hasClosedGlass and (.materials[.primitives[primitive].material].flags & ClosedGlassFlag) != 0
+        {
+            instance.coverageSeed = slot + 1
+        }
+
+        instance.lightAndPose = cast(u32, (.deformation[primitive] & placement.deformation) != 0)
+        return instance
+    }
+
+    private mtd repackOrderedInstances()
+    {
+        .ordered.clear()
+        .ordered.reserve(Math.max(.instances.count, 1))
+        for index in .instanceOrder
+        {
+            .ordered.add(.instances[index])
+        }
+
+        if .ordered.isEmpty()
+        {
+            .ordered.add(TracedInstance{})
+        }
+
+        .instanceDirty.markAll()
+    }
+
+    // Copies the authored binding indices into the order the ray hierarchy uses.
+    private mtd repackOrderedIrradiance()
+    {
+        .orderedIrradiance.clear()
+        if not .irradianceIndices.isEmpty()
+        {
+            .orderedIrradiance.resize((.irradianceIndices.count + 3) & ~3_u64)
+            for index, leaf in .instanceOrder
+            {
+                .orderedIrradiance[leaf] = .irradianceIndices[index]
+            }
+        }
+
+        .unwrittenIrradiance = true
+    }
+
+    // Small edits in a nonblended scene need only the changed world slots when the baked
+    // bindings stay fixed. Validate the placement and light ranges before writing.
+    private mtd tryPlaceChanges(world: *const RenderWorld, revision: u64)->bool
+    {
+        if .preparedPlacement == 0 or .preparedWorld != world.lifetime or .preparedInstances != world.instancesRevision or
+           .preparedOffsets != .offsets or .placementStarts.count != world.slotCount() + 1 or .tlasNodes.isEmpty() or
+           .instances.count < MinRefitPlacements or .placementBuildCost <= 0 or not Math.isFinite(.placementBuildCost)
+        {
+            return false
+        }
+
+        if .hasBlendedMaterials or .hasVariant or .primitivesChanged or
+           .preparedIrradiance != world.irradianceBindingRevision
+        {
+            return false
+        }
+
+        let cursor = world.changeCursor()
+        if cursor.origin != .placementCursor.origin or cursor.serial <= .placementCursor.serial or
+           cursor.serial - .placementCursor.serial > SparseRefitLimit
+        {
+            return false
+        }
+
+        var slots: Array!{u32}
+        if not world.changedSlots(.placementCursor, ref slots)
+        {
+            return false
+        }
+
+        Slice.sort(slots.toSlice())
+        var touched = 0_u64
+        var unique = 0_u64
+        for i in slots.count
+        {
+            let slot = slots[i]
+            if unique and slots[unique - 1] == slot
+            {
+                continue
+            }
+
+            if slot >= world.slotCount()
+            {
+                return false
+            }
+
+            let start = .placementStarts[slot]
+            let span = .placementStarts[slot + 1] - start
+            let mesh = world.meshes[slot]
+            if mesh == NoMesh or world.singular[slot] or not RenderWorld.tracesCell(world.cellFades[slot])
+            {
+                if span
+                {
+                    return false
+                }
+
+                continue
+            }
+
+            let first = world.meshFirst[mesh]
+            if span != world.meshFirst[mesh + 1] - first or (span != 0 and .instances[start].primitive != first)
+            {
+                return false
+            }
+
+            touched += span
+            if touched > Math.min(SparseRefitLimit, .instances.count / 16)
+            {
+                return false
+            }
+
+            if not .lightKeys.isEmpty()
+            {
+                for ref instance in .instances.toSlice()[start until start + span]
+                {
+                    let light = instance.lightAndPose >> 1
+                    if light and cast(u64, light - 1) + .primitives[instance.primitive].triangleCount > .lightWeights.count
+                    {
+                        return false
+                    }
+                }
+            }
+
+            slots[unique] = slot
+            unique += 1
+        }
+
+        var moved: [SparseRefitLimit] u32
+        var movedCount = 0_u64
+        var changed = false
+        var movedLights = false
+        for slot in slots.toSlice()[0 until unique]
+        {
+            let transform = world.transforms[slot]
+            let placement = transformOfPlacement(world, slot)
+            for index in .placementStarts[slot] until .placementStarts[slot + 1]
+            {
+                let previous  = ref .instances[index]
+                let primitive = previous.primitive
+                let light     = previous.lightAndPose >> 1
+                var instance  = .instanceOfPlacement(primitive, slot, transform, ref placement)
+                instance.lightAndPose |= light << 1
+                if not Memory.bytesEqual(previous, ref instance)
+                {
+                    .instances[index] = instance
+                    .markPlacementBlock(index)
+                    let location = .orderedLocations[index]
+                    .ordered[location] = instance
+                    .instanceDirty.mark(location)
+                    changed = true
+
+                    if light
+                    {
+                        .writeLightTriangles(primitive, transform, instance.deforming(), light - 1)
+                        movedLights = true
+                    }
+                }
+
+                let box = world.primitiveBoxes[primitive].transformed(transform).toBounds()
+                if not Memory.bytesEqual(ref .instanceBoxes[index], ref box)
+                {
+                    .instanceBoxes[index] = box
+                    moved[movedCount] = index
+                    movedCount += 1
+                }
+            }
+        }
+
+        if movedCount
+        {
+            if .updatePlacementHierarchy(true, moved[0 until movedCount])
+            {
+                .repackOrderedInstances()
+                if not .irradianceIndices.isEmpty()
+                {
+                    .repackOrderedIrradiance()
+                }
+            }
+        }
+
+        if changed or movedCount
+        {
+            .instanceRevision += 1
+            .placementHashKnown = false
+        }
+
+        if movedLights
+        {
+            discard .refreshAnimatedLightWeights()
+            .finishLightChanges(false)
+        }
+        else
+        {
+            if movedCount
+            {
+                .updateEmitterSparsity()
+            }
+
+            .relight()
+        }
+
+        .preparedPlacement = revision
+        .placementCursor = cursor
+        return true
+    }
+
     // Builds the view-independent ray instances and emissive lights of `world` when their inputs
     // changed since the last build, on the CPU alone; [[RayScene.writePlacements]] copies them to
     // the GPU. A frame builds them while the passes of the frame before record, which read none of
@@ -904,19 +1476,39 @@ internal impl RayScene
         }
 
         let revision = world.placementRevision
-        if revision != 0 and revision == .preparedPlacement and .offsets == .preparedOffsets
+        if revision != 0 and revision == .preparedPlacement and .offsets == .preparedOffsets and
+           .preparedIrradiance == world.irradianceBindingRevision
         {
             .relight()
             return
         }
+
+        if .tryPlaceChanges(world, revision)
+        {
+            return
+        }
+
+        // A sparse edit to the current world can keep the topology. A new world, a change to
+        // its live set or too many changed bounds take the full build path.
+        var allowRefit = .preparedPlacement != 0 and not .tlasNodes.isEmpty() and .offsets == .preparedOffsets and
+                         .preparedWorld == world.lifetime and .preparedInstances == world.instancesRevision and
+                         .instances.count >= MinRefitPlacements and .placementBuildCost > 0 and Math.isFinite(.placementBuildCost)
+        let refitBudget = .instances.count / 16
+        var movedBoxes = 0_u64
+        var movedBounds: [SparseRefitLimit] u32
 
         // Publish only once all tables are built.
         .preparedPlacement = 0
 
         // The records may stay identical after a placement revision, for example after moving a light.
         // Compare both inputs exactly: a rotation can preserve the box but change the hit.
-        var changed = .tlasNodes.isEmpty()
-        var count   = 0_u64
+        var rebuild = .tlasNodes.isEmpty()
+        var changed = false
+        var irradianceChanged = false
+        var repackInstances = false
+        var patchedInstances = 0_u64
+        let patchLimit = Math.max(16, .instances.count / 8)
+        var count = 0_u64
         .lights.clear()
         .lightWeights.clear()
         .lightShares.clear()
@@ -925,14 +1517,21 @@ internal impl RayScene
         var reassigned = false
         var coverageSeeds: Array!{u32}
         let hasIrradiance = not world.irradianceSlots.isEmpty()
+        let trackSlots = world.liveCount >= MinRefitPlacements and not .hasBlendedMaterials and not .hasVariant
+        .placementStarts.resize(trackSlots ? world.slotCount() + 1 : 0)
         if not hasIrradiance and not .irradianceIndices.isEmpty()
         {
             .irradianceIndices.clear()
-            changed = true
+            irradianceChanged = true
         }
 
         for slot in world.slotCount()
         {
+            if trackSlots
+            {
+                .placementStarts[slot] = cast(u32, count)
+            }
+
             let mesh = world.meshes[slot]
             if mesh == NoMesh or
                world.singular[slot] or
@@ -942,19 +1541,11 @@ internal impl RayScene
             }
 
             let transform = world.transforms[slot]
-            let toWorld   = affineRows(transform)
+            let placement = transformOfPlacement(world, slot)
             let irradiance = hasIrradiance ? world.bakedIrradianceOf(cast(u32, slot)) : 0
-
-            // The rows of the normal matrix are the inverse's columns for the shader.
-            let inverse = world.normalMatrices[slot].m
-            let toObject: [3] Vector4 = [{inverse[0, 0], inverse[0, 1], inverse[0, 2], inverse[0, 3]},
-                                         {inverse[1, 0], inverse[1, 1], inverse[1, 2], inverse[1, 3]},
-                                         {inverse[2, 0], inverse[2, 1], inverse[2, 2], inverse[2, 3]}]
-            let skin  = world.jointCounts[slot] != 0 ? SkinDeformation : 0_u8
-            let morph = world.weightCounts[slot] != 0 ? MorphDeformation : 0_u8
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
             {
-                var instance = TracedInstance{toWorld: toWorld, toObject: toObject, primitive: cast(u32, primitive)}
+                var instance = .instanceOfPlacement(cast(u32, primitive), cast(u32, slot), transform, ref placement)
                 if .hasBlendedMaterials and .materials[.primitives[primitive].material].flags & BlendedFlag
                 {
                     if coverageSeeds.isEmpty()
@@ -965,12 +1556,6 @@ internal impl RayScene
                     instance.coverageSeed = coverageSeeds[slot]
                 }
 
-                if .offsets and .errors[primitive] > 0
-                {
-                    instance.offset = .errors[primitive] * largestScale(transform)
-                }
-
-                instance.lightAndPose = cast(u32, (.deformation[primitive] & (skin | morph)) != 0)
                 if not .emission[primitive].isEmpty()
                 {
                     // A transform change moves a proposal but preserves its barycentrics.
@@ -996,12 +1581,12 @@ internal impl RayScene
                     if count == .irradianceIndices.count
                     {
                         .irradianceIndices.add(irradiance)
-                        changed = true
+                        irradianceChanged = true
                     }
                     else if .irradianceIndices[count] != irradiance
                     {
                         .irradianceIndices[count] = irradiance
-                        changed = true
+                        irradianceChanged = true
                     }
                 }
 
@@ -1010,76 +1595,120 @@ internal impl RayScene
                 {
                     .instances.add(instance)
                     .instanceBoxes.add(box)
-                    changed = true
+                    rebuild = true
+                    allowRefit = false
                 }
-                else if changed or
-                        Memory.compare(ref .instances[count], ref instance, #sizeof(TracedInstance)) != 0 or
-                        Memory.compare(ref .instanceBoxes[count], ref box, #sizeof(Bounds)) != 0
+                else
                 {
-                    .instances[count]     = instance
-                    .instanceBoxes[count] = box
-                    changed = true
+                    if (rebuild and not allowRefit) or not Memory.bytesEqual(ref .instanceBoxes[count], ref box)
+                    {
+                        .instanceBoxes[count] = box
+                        rebuild = true
+                        if allowRefit
+                        {
+                            if movedBoxes < movedBounds.count
+                            {
+                                movedBounds[movedBoxes] = cast(u32, count)
+                            }
+
+                            movedBoxes += 1
+                            allowRefit = movedBoxes <= refitBudget
+                        }
+                    }
+
+                    // Update sparse rows where the shaders already find them. A full rebuild or a
+                    // dense edit repacks in leaf order, with one upload of the entire table.
+                    let fullBuild = rebuild and not allowRefit
+                    if fullBuild or not Memory.bytesEqual(ref .instances[count], ref instance)
+                    {
+                        .instances[count] = instance
+                        changed = true
+                        repackInstances = repackInstances or fullBuild or patchedInstances >= patchLimit
+                        if not repackInstances
+                        {
+                            let location = .orderedLocations[count]
+                            .ordered[location] = instance
+                            .instanceDirty.mark(location)
+                            patchedInstances += 1
+                        }
+                    }
                 }
 
                 count += 1
             }
         }
 
-        if changed or count != .instances.count
+        if trackSlots
+        {
+            .placementStarts[world.slotCount()] = cast(u32, count)
+        }
+
+        rebuild = rebuild or count != .instances.count
+        var reordered = false
+        if rebuild
         {
             .instances.resize(count)
             .instanceBoxes.resize(count)
-            .tlasNodes.clear()
-            discard Gpu.buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
-            .ordered.clear()
-            .orderedIrradiance.clear()
+            let sparse: [..] const u32 = movedBoxes <= movedBounds.count ? movedBounds[0 until movedBoxes] : []
+            reordered = .updatePlacementHierarchy(allowRefit and count == .instanceOrder.count, sparse)
+        }
+
+        if reordered or repackInstances
+        {
+            .repackOrderedInstances()
+        }
+
+        if reordered or irradianceChanged
+        {
             if hasIrradiance
             {
                 .irradianceIndices.resize(count)
-                .orderedIrradiance.resize((count + 3) & ~3_u64)
-                for index, leaf in .instanceOrder
-                {
-                    .orderedIrradiance[leaf] = .irradianceIndices[index]
-                }
             }
 
-            .ordered.reserve(Math.max(count, 1))
-            for index in .instanceOrder
+            .repackOrderedIrradiance()
+        }
+
+        if changed or rebuild or irradianceChanged
+        {
+            .instanceRevision += 1
+            if changed or rebuild
             {
-                .ordered.add(.instances[index])
+                .dropPlacementBlocks()
             }
-
-            if .ordered.isEmpty()
-            {
-                .ordered.add(TracedInstance{})
-            }
-
-            .instanceRevision   += 1
-            .unwrittenInstances = true
         }
 
         reassigned = reassigned or emitters != .lightKeys.count
         .lightKeys.resize(emitters)
+        .finishLightChanges(reassigned)
+
+        .preparedWorld     = world.lifetime
+        .preparedInstances = world.instancesRevision
+        .preparedPlacement = revision
+        .preparedOffsets   = .offsets
+        .preparedIrradiance = world.irradianceBindingRevision
+        .placementCursor   = world.changeCursor()
+    }
+
+    // Refreshes the probabilities and the reference areas for temporal light samples.
+    // Rigid transforms can round an area slightly. A fixed reference prevents a gradual
+    // area change from escaping invalidation in many small steps.
+    private mtd finishLightChanges(reassigned: bool)
+    {
         .lightAreas.resize(.lights.count)
-        let emittingArea = .updateLightDistribution()
+        .updateLightDistribution()
+        var invalidate = reassigned
         for ref light, index in .lights
         {
-            // A reservoir is weighted per unit area. Rigid transforms can round
-            // the cross product slightly. Keep a fixed reference so a gradual
-            // scale change cannot slip through by small steps each frame.
             let area = .lightAreas[index]
-            if reassigned or Math.abs(light.area - area) > area * 0.00001
+            if invalidate or Math.abs(light.area - area) > area * 0.00001
             {
                 .lightAreas[index] = light.area
-                reassigned         = true
+                invalidate         = true
             }
         }
 
-        // Estimate how often a diffuse ray can find an emitter. Use total area
-        // so units, triangle order and subdivision do not affect the choice.
-        let root = .tlasNodes[0]
-        .sparseEmitters = emittingArea > 0 and emittingArea * 4096 < Gpu.boxArea({min: root.lo, max: root.hi})
-        if reassigned
+        .updateEmitterSparsity()
+        if invalidate
         {
             .lightRevision += 1
         }
@@ -1090,23 +1719,30 @@ internal impl RayScene
             .lightTable.entries.add(AliasEntry{})
         }
 
-        .unwrittenLights   = true
-        .preparedPlacement = revision
-        .preparedOffsets   = .offsets
+        .unwrittenLights = true
     }
 
     // Weighs the emissive triangles again after an animated emission changed and nothing moved.
     mtd relight()
     {
+        if .refreshAnimatedLightWeights()
+        {
+            .updateLightDistribution()
+            .unwrittenLights = true
+        }
+    }
+
+    private mtd refreshAnimatedLightWeights()->bool
+    {
         if not .relit
         {
-            return
+            return false
         }
 
         .relit = false
         if .lightWeights.isEmpty()
         {
-            return
+            return false
         }
 
         for ref weight, index in .lightWeights
@@ -1114,15 +1750,22 @@ internal impl RayScene
             deref weight = lightWeight(.materials[.lights[index].material].emission, .lightShares[index])
         }
 
-        discard .updateLightDistribution()
-        .unwrittenLights = true
+        return true
+    }
+
+    // Estimates how often a diffuse ray can find an emitter within the current world bounds.
+    // The total area is independent of triangle order and subdivision.
+    private mtd updateEmitterSparsity()
+    {
+        let root = .tlasNodes[0]
+        .sparseEmitters = .emittingArea > 0 and .emittingArea * 4096 < Gpu.boxArea({min: root.lo, max: root.hi})
     }
 
     // Keep each triangle's PDF with its geometry. A large emitting area can
     // hide small, much brighter lamps from the sparse-emitter test. Compare
     // peak channel radiance with its area-weighted mean so splitting a panel
     // into more triangles or scaling all lights leaves the decision unchanged.
-    private mtd updateLightDistribution()->f32
+    private mtd updateLightDistribution()
     {
         .lightTable.build(.lightWeights.toSlice())
         var area, integral, peak: f32
@@ -1139,8 +1782,8 @@ internal impl RayScene
             }
         }
 
+        .emittingArea  = area
         .mixedEmitters = peak * area > 2 * integral
-        return area
     }
 
     // Returns the power of a triangle of share `share` under a material of emission `emission`.
@@ -1185,9 +1828,36 @@ internal impl RayScene
                 .relit = true
             }
 
-            deref current = next
-            .materialsDirty.mark(material.index)
+            .replaceTracedMaterial(material.index, next)
         }
+    }
+
+    private func isMetallicBlend(material: *const TracedMaterial)->bool
+    {
+        return (material.flags & (BlendedFlag | UnlitFlag)) == BlendedFlag and material.surface.x >= 1
+    }
+
+    private func needsFullProbe(material: *const TracedMaterial)->bool
+    {
+        const Extra = ThinGlassFlag | ClosedGlassFlag | ProbeGlassFlag | ShadowFilterFlag | DiffuseTransmissionFlag |
+                      SpecularTransmissionFlag | Shading.MaterialSpecular
+        return (material.flags & Extra) != 0 or material.opacityTexture != 0 or material.terrainLayers[0] != 0 or
+               (material.textures[0] | material.textures[1] | material.textures[2] | material.textures[3]) != 0
+    }
+
+    mtd replaceTracedMaterial(index: u32, material: TracedMaterial)
+        where ends .materialsDirty.indices
+    {
+        let current = ref .materials[index]
+        .metallicBlendMaterials -= cast(u32, isMetallicBlend(current))
+        .metallicBlendMaterials += cast(u32, isMetallicBlend(ref material))
+        .complexProbeMaterials -= cast(u32, needsFullProbe(current))
+        .complexProbeMaterials += cast(u32, needsFullProbe(ref material))
+        .hasUnlitSurfaces = .hasUnlitSurfaces or (material.flags & ~current.flags & UnlitFlag) != 0
+        deref current = material
+        .placementMaterialsKnown = false
+        .placementHashKnown = false
+        .materialsDirty.mark(index)
     }
 
     // Reports whether a hit on a surface of material `index` can need a test: always for one that a
@@ -1202,6 +1872,7 @@ internal impl RayScene
         where ends .materialsDirty.indices
     {
         let material = ref .materials[index]
+        let neededFullProbe = needsFullProbe(material)
         switch slot
         {
         case cast(u32, TextureSlot.BaseColor):
@@ -1241,6 +1912,10 @@ internal impl RayScene
             return
         }
 
+        .complexProbeMaterials -= cast(u32, neededFullProbe)
+        .complexProbeMaterials += cast(u32, needsFullProbe(material))
+        .placementMaterialsKnown = false
+        .placementHashKnown = false
         .materialsDirty.mark(index)
     }
 
@@ -1276,7 +1951,19 @@ internal impl RayScene
             .spans.add({})
         }
 
-        .materialsDirty.markAll()
+        if not scene.materials.isEmpty()
+        {
+            .materialsDirty.markAll()
+        }
+    }
+
+    // Changes the material before a new region streams geometry into a cleared proxy row.
+    mtd rebindStreamedMaterial(primitive, material: u32)
+    {
+        .keepFocusPrimitive(primitive)
+        .primitives[primitive].material = material
+        .primitivesChanged = true
+        .noteProbeSurface(material)
     }
 
     // Stages `geometry`, the proxy level of detail of streamed primitive `primitive` whose surface
@@ -1286,16 +1973,10 @@ internal impl RayScene
     // With `simplifyTo` positive, the geometry is whole: it is first simplified, on the task
     // pool, until its surface would move by more than `simplifyTo` local units.
     mtd stage(primitive: u32, geometry: GeometryView, error: f32, simplifyTo: f32 = 0)
-        where ends .leaving
         where ends .retired
         where ends .staged
     {
         .unstage(primitive)
-        if .spans[primitive].streamed
-        {
-            .leaving.add(primitive)
-        }
-
         let proxy = Memory.new!{StagedProxy}()
         proxy.primitive  = primitive
         proxy.error      = error
@@ -1452,6 +2133,7 @@ internal impl RayScene
         }
 
         .pendingUpload        = false
+        .releaseFocusGeometry()
         .primitivesChanged    = .primitivesChanged or .hasVariant
         .counters.compactions += cast(u32, .compacted)
         .revision             += 1
@@ -1555,6 +2237,44 @@ internal impl RayScene
         return false
     }
 
+    // Keep the first published value if this row changes more than once.
+    mtd keepFocusPrimitive(primitive: u32)
+    {
+        if not .tlasNodes.isEmpty()
+        {
+            discard .focusPrimitives.add(primitive, .primitives[primitive], updateValue: false)
+        }
+    }
+
+    private mtd releaseFocusGeometry()
+    {
+        .focusPrimitives.clear()
+        .focusNodes.free()
+        .focusVertices.free()
+        .focusTriangles.free()
+    }
+
+    mtd const focusGeometry()->RayFocusGeometry
+    {
+        var result: RayFocusGeometry
+        result.primitives = .primitives.toSlice()
+        result.previous   = .pendingUpload ? ref .focusPrimitives : null
+        if .pendingUpload and .compacted
+        {
+            result.nodes     = .focusNodes.toSlice()
+            result.vertices  = .focusVertices.toSlice()
+            result.triangles = .focusTriangles.toSlice()
+        }
+        else
+        {
+            result.nodes     = .blasNodes.toSlice()
+            result.vertices  = .vertices.toSlice()
+            result.triangles = .triangles.toSlice()
+        }
+
+        return result
+    }
+
     // Returns the counters of the traced scene.
     mtd const stats()->TracedSceneStats
     {
@@ -1593,10 +2313,12 @@ private impl RayScene
             try .writeMaterials(device)
         }
 
-        if .primitivesChanged
+        // A material edit cannot upload the staged geometry around a held transfer.
+        if .primitivesChanged and not .pendingUpload
         {
             try .primitiveArray.write(device, elementsOf(.primitives.toSlice()))
             .primitivesChanged = false
+            .focusPrimitives.clear()
         }
 
         try .writePlacements(device)
@@ -1605,7 +2327,7 @@ private impl RayScene
     // Copies to the GPU the instance and light tables [[RayScene.place]] built since the last copy.
     mtd writePlacements(device: IDevice) fail
     {
-        if not .unwrittenLights
+        if not .unwrittenLights and not .unwrittenIrradiance and .hierarchyDirty.isClean() and .instanceDirty.isClean()
         {
             return
         }
@@ -1615,12 +2337,16 @@ private impl RayScene
         {
             .preparedPlacement = 0
             .tlasNodes.clear()
+            .hierarchyDirty.markAll()
+            .instanceDirty.markAll()
         }
 
-        if .unwrittenInstances
+        try .hierarchyDirty.write(device, ref .tlasNodeArray, elementsOf(.tlasNodes.toSlice()), #sizeof(Gpu.BvhNode) / #sizeof(Vector4))
+
+        try .instanceDirty.write(device, ref .instanceArray, elementsOf(.ordered.toSlice()), #sizeof(TracedInstance) / #sizeof(Vector4))
+
+        if .unwrittenIrradiance
         {
-            try .tlasNodeArray.write(device, elementsOf(.tlasNodes.toSlice()))
-            try .instanceArray.write(device, elementsOf(.ordered.toSlice()))
             if not .orderedIrradiance.isEmpty()
             {
                 let entries = Swag.makeSlice(cast([*] const Vector4, .orderedIrradiance.storage()), .orderedIrradiance.count / 4)
@@ -1631,12 +2357,15 @@ private impl RayScene
                 .irradianceArray.release(device)
             }
 
-            .unwrittenInstances = false
+            .unwrittenIrradiance = false
         }
 
-        try .lightArray.write(device, elementsOf(.lights.toSlice()))
-        try .lightTableArray.write(device, elementsOf(.lightTable.entries.toSlice()))
-        .unwrittenLights = false
+        if .unwrittenLights
+        {
+            try .lightArray.write(device, elementsOf(.lights.toSlice()))
+            try .lightTableArray.write(device, elementsOf(.lightTable.entries.toSlice()))
+            .unwrittenLights = false
+        }
     }
 
     // Authored nodes keep their identity when roots or siblings are submitted in another order.
@@ -1733,10 +2462,11 @@ private impl RayScene
         }
     }
 
-    // Appends the hierarchy, vertices and triangles of a staged proxy, and makes its primitive
-    // trace them.
+    // Replaces the old proxy in the batch that publishes the ready hierarchy. Until this
+    // batch publishes, the traced tables still refer to the old geometry.
     mtd insert(proxy: *const StagedProxy)
     {
+        .remove(proxy.primitive)
         let firstVertex   = cast(u32, .vertices.count)
         let firstNode     = cast(u32, .blasNodes.count)
         let firstTriangle = cast(u32, .triangles.count)
@@ -1788,6 +2518,8 @@ private impl RayScene
     // the next compaction.
     mtd remove(primitive: u32)
     {
+        // An empty row can still have a published instance when a proxy enters.
+        .keepFocusPrimitive(primitive)
         if not .spans[primitive].streamed
         {
             return
@@ -1818,6 +2550,7 @@ private impl RayScene
         triangles.add(sourceTriangles[0 until .baseTriangles])
         for ref span, primitive in .spans where span.streamed
         {
+            .keepFocusPrimitive(cast(u32, primitive))
             let record        = ref .primitives[primitive]
             let firstVertex   = cast(u32, vertices.count)
             let firstNode     = cast(u32, nodes.count)
@@ -1844,10 +2577,13 @@ private impl RayScene
             span.firstNode       = firstNode
         }
 
-        .blasNodes = #move nodes
-        .vertices  = #move vertices
-        .triangles = #move triangles
-        .garbage   = 0
+        .focusNodes     = #move .blasNodes
+        .focusVertices  = #move .vertices
+        .focusTriangles = #move .triangles
+        .blasNodes      = #move nodes
+        .vertices       = #move vertices
+        .triangles      = #move triangles
+        .garbage        = 0
     }
 
     // Reports whether the surfaces of `material` belong in the light list. One without any opacity shows no light: it would take
@@ -1866,7 +2602,12 @@ private impl RayScene
         .hasBlendedMaterials = .hasBlendedMaterials or material.alphaMode == .Blend
         .animated.add(false)
         .emits.add(lightsScene(material))
-        .materials.add(.tracedMaterial(renderer, index, material))
+        let traced = .tracedMaterial(renderer, index, material)
+        .metallicBlendMaterials += cast(u32, isMetallicBlend(ref traced))
+        .complexProbeMaterials += cast(u32, needsFullProbe(ref traced))
+        .materials.add(traced)
+        .placementMaterialsKnown = false
+        .placementHashKnown = false
     }
 
     // Only materials named by primitives affect the probe shader. The unused default
@@ -1881,6 +2622,7 @@ private impl RayScene
     mtd noteProbeSurface(index: u32)
     {
         let material = ref .materials[index]
+        .hasUnlitSurfaces = .hasUnlitSurfaces or (material.flags & UnlitFlag) != 0
         if .animated[index] or (material.flags & (ThinGlassFlag | ProbeGlassFlag)) != 0
         {
             .traceMaterials = .Panes
@@ -1918,6 +2660,11 @@ private impl RayScene
         result.surface     = {material.metallic, material.roughness, material.normalScale, material.specular.factor}
         result.alphaCutoff = material.alphaCutoff
         result.ior         = material.ior
+        if material.features() & .Specular
+        {
+            result.flags |= Shading.MaterialSpecular
+        }
+
         if not (material.vertexColorChannels & .Rgb)
         {
             result.flags |= Shading.MaterialIgnoresVertexRgb
@@ -1994,6 +2741,7 @@ private impl RayScene
                material.dispersion == 0 and
                not material.texture(.Thickness).isPresent()
             {
+                .hasClosedGlass = true
                 result.flags |= ClosedGlassFlag
                 let color    = material.volume.attenuationColor
                 let distance = material.volume.attenuationDistance
@@ -2150,20 +2898,28 @@ private impl RayScene
     // order of its triangles. The probes leave out those of a `deforming` placement.
     mtd addLights(primitive: u32, transform: Matrix4x4, deforming: bool)
     {
+        let first = .lights.count
+        let end   = first + .primitives[primitive].triangleCount
+        .lights.resize(end)
+        .lightWeights.resize(end)
+        if .animatesMaterials
+        {
+            .lightShares.resize(end)
+        }
+
+        .writeLightTriangles(primitive, transform, deforming, first)
+    }
+
+    // Updates the existing proposal rows of one placement, without assigning new light IDs.
+    mtd writeLightTriangles(primitive: u32, transform: Matrix4x4, deforming: bool, first: u64)
+    {
         let record   = .primitives[primitive]
         let material = .materials[record.material]
         let flags    = material.flags | (deforming ? DeformingLightFlag : 0)
         let sides    = material.flags & DoubleSidedFlag ? 2.0_f32 : 1.0_f32
         let emission = .emission[primitive].toSlice()
         let mirrored = transform.determinant() < 0
-        let first    = .lights.count
-        .lights.resize(first + record.triangleCount)
-        .lightWeights.resize(first + record.triangleCount)
         let animates = .animatesMaterials
-        if animates
-        {
-            .lightShares.resize(first + record.triangleCount)
-        }
 
         // Triangle records are in hierarchy order; each knows its index in the primitive.
         for i in record.firstTriangle until record.firstTriangle + record.triangleCount

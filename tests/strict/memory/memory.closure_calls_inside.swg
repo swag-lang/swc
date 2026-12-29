@@ -5,11 +5,11 @@ using Core
 // What a callee calls runs a closure only when it can receive it.
 
 #[Swag.Foreign("c", "sched_yield", callconv: Swag.CallConv.C)]
-func sched_yield()->s32;
+func sched_yield()->s32
 
 func pause(times: u64)
 {
-    for times
+    for _ in times
     {
         discard sched_yield()     // swc-expected-error {{strict_err_untrusted_operation}}
     }
@@ -29,7 +29,7 @@ func pausesOrGrows()
     var name = String.from("a")
     let text = name.toString()
     var all: Array!{func||()}
-    growsAfterAPause(ref all, func|ref name|() { name.clear(); })
+    growsAfterAPause(ref all, func|ref name|() { name.clear() })
     discard text.count
 }
 
@@ -43,6 +43,6 @@ func byTheRuntime()
 {
     var name = String.from("a")
     let text = name.toString()
-    catches(func|ref name|() { name.clear(); })
+    catches(func|ref name|() { name.clear() })
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }

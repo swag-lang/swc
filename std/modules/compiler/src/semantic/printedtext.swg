@@ -24,7 +24,7 @@ func appendPrinted(text: *String, value: f64)
 
     var integer  = cast(s64, value)
     var fraction = Math.abs(value - cast(f64, integer))
-    for FractionDigits
+    for _ in FractionDigits
     {
         fraction *= 10
     }

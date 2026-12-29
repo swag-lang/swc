@@ -346,7 +346,7 @@ private func showHorizonJunction(device: IDevice, renderer: *Renderer, world: *R
     var placements: u64
     var ready   = false
     renderer.setMeshLevelError(8)
-    for 180
+    for _ in 180
     {
         finished.clear()
         reader.pump(ref finished)
@@ -378,9 +378,21 @@ private func showHorizonJunction(device: IDevice, renderer: *Renderer, world: *R
 
     Swag.require(ready, "the canopy tile and its detailed children did not become ready")
     var detailed = false
-    for frame in 24
+    var child: u64
+    let entries = WorldCellActivationBudget{}.placements
+    for frame in 180 + placements / entries * 2
     {
-        detailed = cut.stream.advanceDetail(proxyId, children, true, FramePacing.FrameSeconds, 0.12)
+        var activation: WorldCellActivationBudget
+        while child < children.count and cut.stream.prepareActivation(children[child], ref activation)
+        {
+            child += 1
+        }
+
+        if child == children.count
+        {
+            detailed = cut.stream.advanceDetail(proxyId, children, true, FramePacing.FrameSeconds, 0.12)
+        }
+
         if options.wind
         {
             try world.setWindTime(cast(f64, frame) * FramePacing.FrameSeconds)
@@ -395,13 +407,17 @@ private func showHorizonJunction(device: IDevice, renderer: *Renderer, world: *R
 
     Swag.require(detailed and world.instanceCount() == placements + cut.visible.count,
                  "the detailed forest did not replace its canopy tile")
-    for 3
+    for _ in 3
     {
         try renderer.render(world, camera, target, Background)
     }
 
-    let image = try Prism.readTarget(device, target)
-    try image.save(Format.toString("%-junction.png", output))
+    if options.forestCapture
+    {
+        let image = try Prism.readTarget(device, target)
+        try image.save(Format.toString("%-junction.png", output))
+    }
+
     Console.printf("junction cells=% placements=% horizon_nodes=%\n", children.count, placements, cut.visible.count - 1)
 }
 
@@ -457,7 +473,7 @@ func runHorizon(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld,
     var camera = movingForest ? forestCamera(side, 0, 0) : horizonCamera(side, 0, 0)
     var warmClock: Time.Stopwatch
     warmClock.start()
-    for options.warmFrames + 180
+    for _ in options.warmFrames + 180
     {
         let cells = try cut.update(camera, options.height, options.horizonError)
         if stream.isReady(GroundId)
@@ -533,8 +549,12 @@ func runHorizon(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld,
             number += 1
         }
 
-        let image = try Prism.readTarget(device, target)
-        try image.save(Format.toString("%-%.png", output, name))
+        if options.forestCapture
+        {
+            let image = try Prism.readTarget(device, target)
+            try image.save(Format.toString("%-%.png", output, name))
+        }
+
         Console.printf("view_end name=% eye_y=% distance=% cells=%\n", name, camera.position().y, camera.distance, cut.covered)
     }
 
@@ -550,7 +570,7 @@ func runHorizon(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld,
     let before = renderer.meshStreamingStats()
     let images = renderer.imageStreamingStats().resident
     stream.clear()
-    for 6
+    for _ in 6
     {
         try renderer.render(world, camera, target, Background)
     }

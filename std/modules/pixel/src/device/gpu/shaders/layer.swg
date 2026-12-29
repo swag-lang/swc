@@ -44,15 +44,15 @@ struct CapturePush
     texture: u32
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func captureFragment(push: CapturePush)->F32x4
 {
-    let pixel = cast(S32x2, Swag.Gpu.fragmentPosition().xy)
-    return Swag.Gpu.fetch(textureAt(push.texture), pixel + push.origin)
+    let pixel = cast(S32x2, Swag.Shader.fragmentPosition().xy)
+    return Swag.Shader.fetch(textureAt(push.texture), pixel + push.origin)
 }
 
-#[Swag.Shader(.Vertex)]
-func layerVertex(#[Swag.StageInput] vertex: PaintVertex, push: BrushPush)->RgbaVaryings
+#[Swag.Shader.Vertex]
+func layerVertex(#[Swag.Shader.StageInput] vertex: PaintVertex, push: BrushPush)->RgbaVaryings
 {
     return {
         position: clipPosition(push.transform, vertex.position),
@@ -60,7 +60,7 @@ func layerVertex(#[Swag.StageInput] vertex: PaintVertex, push: BrushPush)->RgbaV
         uv: textureCoordinates(push.mapping, vertex.position)}
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func blurFragment(input: RgbaVaryings, push: BlurPush)->F32x4
 {
     let gray = push.brush.source == .GrayTexture or push.brush.source == .GrayAtlasRect
@@ -85,12 +85,12 @@ func blurFragment(input: RgbaVaryings, push: BlurPush)->F32x4
     return finishPaint(push.brush, input.color * swizzleBc4(sum, gray))
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func resolveFragment(input: RgbaVaryings, push: ResolvePush)->F32x4
 {
     let factor  = Swag.min(Swag.max(push.factor, 1), 8)
     let texture = textureAt(push.brush.texture)
-    let size    = Swag.Gpu.extent(texture)
+    let size    = Swag.Shader.extent(texture)
 
     // Start the sample block at the content's top-left. Padding stays outside the footprint.
     const MinUv: F32x2 = [0, 0]
@@ -120,7 +120,7 @@ func resolveFragment(input: RgbaVaryings, push: ResolvePush)->F32x4
                 at.y = size.y - 1 - at.y
             }
 
-            sum += Swag.Gpu.fetch(texture, at)
+            sum += Swag.Shader.fetch(texture, at)
         }
     }
 
@@ -199,7 +199,7 @@ private func tintBackdrop(push: BackdropPush, uv: F32x2)->F32x3
     return color + (push.tint.rgb - color) * push.tint.a
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func backdropFragment(input: RgbaVaryings, push: BackdropPush)->F32x4
 {
     let uv = input.uv * push.sourceSize * push.texel

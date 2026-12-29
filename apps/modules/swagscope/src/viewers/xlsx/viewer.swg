@@ -860,7 +860,7 @@ private impl Panel
         .grid?.selectAddress(address)
     }
 
-    mtd const cellQualifier(query: string)->{sheet: u64, address: string, qualified: bool} fail
+    mtd const cellQualifier(query: string)->struct {sheet: u64, address: string, qualified: bool} fail
     {
         let text      = Latin1.trim(query)
         let delimiter = Utf8.lastIndexOf(text, '!'_rune)
@@ -916,7 +916,7 @@ private impl Panel
     }
 
     // Resolves a local or worksheet-qualified A1 address.
-    internal mtd const cellDestination(query: string)->{sheet: u64, address: Address, qualified: bool} fail
+    internal mtd const cellDestination(query: string)->struct {sheet: u64, address: Address, qualified: bool} fail
     {
         let target = try .cellQualifier(query)
         return {sheet: target.sheet, address: try .parseCellAddress(target.address), qualified: target.qualified}
@@ -948,7 +948,7 @@ private impl Panel
     }
 
     // Resolves a saved worksheet-qualified absolute cell or rectangle without evaluating names.
-    internal mtd const definedCellDestination(query: string)->{sheet: u64, first: Address, last: Address, name: string} fail
+    internal mtd const definedCellDestination(query: string)->struct {sheet: u64, first: Address, last: Address, name: string} fail
     {
         let queryScope = try .cellQualifier(query)
         let name       = definedName(.workbook.definedNames.toSlice(), queryScope.address, queryScope.sheet)
@@ -1160,7 +1160,10 @@ private impl Panel
             let option = Format.toString("address: %", query)
             let target = catch .cellDestination(query)
             {
-                let named = catch .definedCellDestination(query) { return; }
+                let named = catch .definedCellDestination(query)
+                {
+                    return
+                }
                 let first = named.first
                 let last  = named.last
                 let index = named.sheet

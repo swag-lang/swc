@@ -14,7 +14,7 @@ using Core
     defer expect Directory.delete(target, recurse: true)
 
     var digest: String
-    for 64
+    for _ in 64
     {
         digest += "A"
     }

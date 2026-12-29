@@ -296,7 +296,10 @@ impl Panel
         where ends .seekHistory.backVisits
     {
         var options: ChapterOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if options.chapter
         {
             .goToChapter(options.chapter - 1)
@@ -307,7 +310,10 @@ impl Panel
         where ends any VideoTimeline.chapters
     {
         var options: EditionOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if options.edition
         {
             .selectEdition(options.edition - 1)
@@ -413,7 +419,7 @@ impl Panel
         {
             // An em of indent per level keeps a nested title under the one that holds it.
             var label: String
-            for chapter.depth
+            for _ in chapter.depth
             {
                 label += "\u2003"
             }

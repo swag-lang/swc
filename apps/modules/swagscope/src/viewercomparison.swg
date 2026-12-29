@@ -302,7 +302,10 @@ impl SceneComparison
         }
 
         let argument = Latin1.trim(results.query.toString())
-        let number   = catch StrConv.toU64(argument) { return; }
+        let number   = catch StrConv.toU64(argument)
+        {
+            return
+        }
         if .lineRow(number) == Swag.U64.Max
         {
             return
@@ -319,7 +322,10 @@ impl SceneComparison
 
     mtd goToLine(argument: string)
     {
-        let number = catch StrConv.toU64(argument) { return; }
+        let number = catch StrConv.toU64(argument)
+        {
+            return
+        }
         .revealLineRow(.lineRow(number))
     }
 
@@ -739,7 +745,7 @@ impl IWnd for SceneComparison
     }
 }
 
-private func changedCharacters(first, second: string)->{start, end: u64}
+private func changedCharacters(first, second: string)->struct {start, end: u64}
 {
     var start: u64
     var end   = first.count

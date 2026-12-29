@@ -551,13 +551,13 @@ private func addPaths(module: *IrModule, dice: *IrDice, count: u32)
     b.copy(left, b.integer(.I64, 6))
     b.copy(held, b.op(.Eq, .I64, 0, 1))
     var blocks: Array!{u32}
-    for count + 1
+    for _ in count + 1
     {
         blocks.add(b.addBlock())
     }
 
     // The same tests come again.
-    var pool: [3] {value: u32, bits: u32}
+    var pool: [3] struct {value: u32, bits: u32}
     for ref it in pool
     {
         deref it = {values[dice.below(values.count)], dice.below(3)}
@@ -627,7 +627,7 @@ private func skipTests(function: *IrFunction)
     var threader: JumpThreader
     var cfg:      CfgSimplifier
     threader.start()
-    for 4
+    for _ in 4
     {
         graph.build(function)
         if not threader.run(function, ref graph)

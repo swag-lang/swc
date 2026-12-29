@@ -57,9 +57,16 @@ struct Loader
     keys:            HashTable!{u64, *LoadEntry}
     contents:        HashTable!{Hash.Md5.Digest, *LoadEntry}     // Verified recipes, separate from physical read keys.
     readQueue:       Array!{*LoadEntry}     // Heap of the queued entries, most urgent first.
+    serialReadQueue: Array!{*LoadEntry}     // Reads that share one read and decode admission.
+    serialRead:      maybe *LoadEntry      // Holds the admission through decode, even when cancelled.
     decodeQueue:     Array!{*LoadEntry}     // Heap of the entries ready to decode, most urgent first.
-    delivery:        Array!{Request}        // Handles to deliver at the next pump.
+    memoryWaits:     Array!{*LoadEntry}     // Decodes parked until a cook reservation changes.
+    memoryWaitCount: AtomicValue!{u32}
+    delivery:        Array!{u32}            // Heap of completed ticket indices, most urgent first.
     staging:         StagingArena           // Memory the reads land in, reused from one read to the next.
+    stagingReuse:    bool = true
+    sharedStaging:   maybe *StagingBudget
+    stagingOwner:    u64
     sequence:        u64     // Order of creation, which breaks priority ties.
     readsInFlight:   u32
     decodesInFlight: u32
@@ -141,6 +148,149 @@ private struct ReadDispatcher
     started:      bool
     stopping:     bool
     advance:      bool
+    stagingWait:  AtomicFlag
+}
+
+// Shared admission for the live staging bytes of the renderer's asset loaders.
+#[Swag.NoCopy]
+internal struct StagingBudget
+{
+    limit:          u64 = 256 * 1024 * 1024
+    mutex:          Mutex
+    used:           u64
+    owners:         u64
+    overflowOwner:  u64
+    granted:        maybe *ReadDispatcher
+    waiters:        Array!{*ReadDispatcher}
+}
+
+internal impl StagingBudget
+{
+    mtd addOwner()->u64
+    {
+        Sync.scopedLock(ref .mutex)
+        .owners += 1
+        return .owners
+    }
+
+    mtd room()->u64
+    {
+        Sync.scopedLock(ref .mutex)
+        return .used ? .limit - Math.min(.limit, .used) : Swag.U64.Max
+    }
+
+    mtd reserve(dispatcher: *ReadDispatcher, owner, bytes: u64, dependency: bool)->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        let available = .limit - Math.min(.limit, .used)
+        let spare = not .overflowOwner and not .granted
+        if bytes <= available or (not .used and spare) or .granted == dispatcher or
+           (dependency and (spare or .overflowOwner == owner))
+        {
+            if bytes > available
+            {
+                .overflowOwner = owner
+            }
+
+            .used += bytes
+            .removeWaiter(dispatcher)
+            return true
+        }
+
+        if dispatcher.stagingWait.raise()
+        {
+            .waiters.add(dispatcher)
+        }
+
+        return false
+    }
+
+    mtd peerWaiting(dispatcher: *ReadDispatcher)->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        for waiting in .waiters where waiting != dispatcher
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // When a prepared asset cannot publish, a different loader may still admit a base.
+    // Grant one read until its excess charge is released.
+    mtd grantPeerProgress(dispatcher: *ReadDispatcher)
+    {
+        Sync.scopedLock(ref .mutex)
+        if .overflowOwner or .granted
+        {
+            return
+        }
+
+        for waiting in .waiters where waiting != dispatcher
+        {
+            .granted = waiting
+            wake(waiting)
+            return
+        }
+    }
+
+    mtd withdraw(dispatcher: *ReadDispatcher)
+    {
+        Sync.scopedLock(ref .mutex)
+        .removeWaiter(dispatcher)
+    }
+
+    private mtd removeWaiter(dispatcher: *ReadDispatcher)
+    {
+        if dispatcher.stagingWait.isRaised()
+        {
+            for waiting, index in .waiters where waiting == dispatcher
+            {
+                .waiters.removeAt(index)
+                if .granted == dispatcher
+                {
+                    .granted = null
+                }
+
+                dispatcher.stagingWait.reset()
+                break
+            }
+        }
+    }
+
+    mtd change(owner, before, after, ownerBytes: u64)
+    {
+        if before == after
+        {
+            return
+        }
+
+        Sync.scopedLock(ref .mutex)
+        .used = .used - before + after
+        if .used <= .limit or (not ownerBytes and .overflowOwner == owner)
+        {
+            .overflowOwner = 0
+        }
+
+        if after < before
+        {
+            for dispatcher in .waiters
+            {
+                wake(dispatcher)
+            }
+        }
+    }
+
+    private func wake(dispatcher: *ReadDispatcher)
+    {
+        scope
+        {
+            Sync.scopedLock(ref dispatcher.mutex)
+            dispatcher.advance = true
+        }
+
+        dispatcher.ready.wake()
+    }
 }
 
 // Limits of a [[Prism.Streaming.Loader]].
@@ -150,7 +300,7 @@ struct LoaderOptions
     {
         maxReadsInFlight:   u32 = 16                            // Reads given to sources and not yet harvested.
         maxDecodesInFlight: u32                                 // Decodes running at once; zero for one per processor.
-        stagingBudget:      u64 = 256 * 1024 * 1024             // Bytes of read and decoded data the loader holds before it stops starting reads; it also bounds the free staging memory kept beside them.
+        stagingBudget:      u64 = 256 * 1024 * 1024             // Staged data and read reservations allowed before admission pauses, including temporary decompression buffers.
         submitOnWorker:     bool                                // Whether to submit selected reads to sources on a dedicated thread. Manual loaders submit inside `pump`.
         manual:             bool                                // Whether requests advance only inside `pump`, decodes included, for deterministic tests.
         decodePriority:     Swag.TaskPriority = .Background     // Priority of the decodes on the runtime pool: `Normal` for loads a frame waits to show, which must not queue behind other background work.
@@ -187,10 +337,17 @@ enum RequestState
     Released     // The handle was released, or never named a request.
     Queued       // Waiting for its read to start.
     Reading      // Its read is with the source.
-    Waiting      // Read, waiting for the requests it depends on.
+    Waiting      // Read, waiting for dependencies or decode capacity.
     Decoding     // Decompressed and decoded on a worker.
     Ready        // Its data can be used, until the handle is released.
     Failed       // It could not be read or decoded; [[Prism.Streaming.Loader.error]] says why.
+}
+
+internal enum MeshBoundsInput
+{
+    None
+    Geometry
+    Cooked
 }
 
 // Describes a request given to [[Prism.Streaming.Loader.request]].
@@ -215,6 +372,10 @@ struct RequestDesc
     profileStage: string = "Decode streamed asset"
     profileType:  ProfileAssetType = .Unspecified
     cookMemory:   Shared!{Cook.MemoryCharge}
+    decodeFile:   Shared!{PrimitiveFile}   // Keeps a replaceable terrain file alive for its decode.
+    meshBounds:   MeshBoundsInput
+    stampFile:    bool
+    serialRead:   bool      // Admit one of these reads at a time through the end of its decode.
 
     // Called once per load under the loader lock, even when several tickets share it.
     queued:  maybe func||()
@@ -242,6 +403,8 @@ struct DecodeContext
     profile:      StreamingPhases
     publication:  Cook.Publication
     cookMemory:   Shared!{Cook.MemoryCharge}
+    retryMemory:  bool
+    memoryRevision: u64
 }
 
 impl DecodeContext
@@ -263,8 +426,26 @@ impl DecodeContext
         }
     }
 
+    // Parks a raw decode without giving up its source. Call before producing output or
+    // releasing any dependency. The next cook memory change makes it eligible again.
+    internal mtd retryAfterCookMemory(revision: u64)
+    {
+        .retryMemory    = true
+        .memoryRevision = revision
+    }
+
     // Returns whether every holder released the request: its result will be discarded.
-    mtd const isCancelled()->bool => (unwrap .entry).cancelled.isRaised()
+    mtd const isCancelled()->bool => .entry?.cancelled.isRaised() orelse false
+
+    internal mtd const fileStamp()->Cook.SourceStamp
+    {
+        if let entry = .entry
+        {
+            return entry.read.fileStamp
+        }
+
+        return {}
+    }
 }
 
 // Counters of a [[Prism.Streaming.Loader]], as [[Prism.Streaming.Loader.stats]] reports them.
@@ -277,9 +458,9 @@ struct LoaderStats
         waiting:          u32     // Loads read and waiting for their dependencies or a decode slot.
         decoding:         u32     // Decodes running.
         ready:            u32     // Loads ready or failed, held by their requests.
-        stagingBytes:     u64     // Bytes of read and decoded data held now.
-        peakStagingBytes: u64     // Most bytes held at once.
-        stagingCapacity:  u64     // Bytes of staging memory allocated, in use or kept for the next reads.
+        stagingBytes:     u64     // Staged data and reserved temporary read buffers.
+        peakStagingBytes: u64     // Largest simultaneous staging charge.
+        stagingCapacity:  u64     // Bytes allocated by the loader's staging arena, including its free blocks.
         bytesRead:        u64     // Stored bytes read since creation.
         completed:        u64     // Loads that became ready.
         failed:           u64     // Loads that failed.
@@ -300,8 +481,8 @@ internal enum RequestFailureKind
 }
 
 // One load, shared by the handles of its holders.
-#[Swag.NoDoc]
-#[Swag.NoCopy]
+#[Swag.NoDoc,
+  Swag.NoCopy]
 struct LoadEntry
 {
     decodeWorker:       u32    = Swag.U32.Max
@@ -309,7 +490,11 @@ struct LoadEntry
     read:               Read
     work:               Work
     source:             maybe ISource
+    pendingPack:        maybe *Pack.Source
+    packStaging:        Pack.ReadStaging
     decode:             maybe func||(*DecodeContext) fail
+    meshBounds:         MeshBoundsInput
+    drawBounds:         Array!{WorldBox}
     key:                u64
     content:            Hash.Md5.Digest
     keyedByContent:     bool
@@ -319,8 +504,11 @@ struct LoadEntry
     priority:           f32     // Highest priority of its tickets.
     sequence:           u64
     heapIndex:          u64
+    memoryWaitIndex:    u64 = Swag.U64.Max
+    memoryRevision:     u64
     cancelled:          AtomicFlag     // Raised once no holder remains.
     sourceSubmitted:    bool           // Whether this selected read reached its source.
+    serialRead:         bool
     live:               bool
     failOnRead:         bool     // A dependency failed while the read was with the source.
     failureKind:        RequestFailureKind
@@ -331,24 +519,44 @@ struct LoadEntry
     output:             Array!{u8}     // Data delivered by a decode.
     publication:        Cook.Publication
     cookMemory:         Shared!{Cook.MemoryCharge}
+    decodeFile:         Shared!{PrimitiveFile}
     parameters:         Array!{u8}     // Parameters of the decode, kept until the entry is freed.
     charged:            u64            // Staging bytes charged to the budget.
     error:              String
-    tickets:            Array!{u32}     // Tickets that hold this entry.
-    dependencies:       Array!{u32}     // Internal tickets on the entries this one depends on.
-    dependents:         Array!{*LoadEntry}
+    tickets:            Array!{LoadHolder}     // Heap of tickets that hold this entry, highest priority first.
+    dependencies:       Array!{u32}            // Internal tickets on the entries this one depends on.
+    dependents:         Array!{LoadDependent}
+}
+
+private struct LoadHolder
+{
+    index: u32
+}
+
+private impl LoadHolder
+{
+    mtd const opEquals(other: LoadHolder)->bool => .index == other.index
+}
+
+private struct LoadDependent
+{
+    entry:  *LoadEntry
+    ticket: u32     // The holder on the target, with the reverse index into its dependents.
 }
 
 // One holder's claim on an entry.
 #[Swag.NoDoc]
 struct Ticket
 {
-    entry:       maybe *LoadEntry
-    generation:  u32
-    priority:    f32
-    byDependent: bool     // Held by a dependent entry rather than by a caller.
-    otherSource: bool     // Joined by content. Can retry its own range if the original source changed.
-    delivered:   bool
+    entry:          maybe *LoadEntry
+    generation:     u32
+    priority:       f32
+    byDependent:    bool     // Held by a dependent entry rather than by a caller.
+    otherSource:    bool     // Joined by content. Can retry its own range if the original source changed.
+    delivered:      bool
+    deliveryIndex:  u64 = Swag.U64.Max
+    holderIndex:    u64 = Swag.U64.Max
+    dependentIndex: u64 = Swag.U64.Max
 }
 
 impl Loader
@@ -387,6 +595,17 @@ impl Loader
         return result
     }
 
+    // Joins a budget before issuing any reads. The dispatcher wakes as shared room returns.
+    internal mtd shareStagingBudget(budget: *StagingBudget)
+        where .sharedStaging keeps budget
+    {
+        if .dispatcher
+        {
+            .sharedStaging = budget
+            .stagingOwner  = budget.addOwner()
+        }
+    }
+
     // Waits for every read and decode in flight, then frees every load.
     //
     // Sources must complete the reads they were given, and outlive the loader; the handles still
@@ -402,7 +621,14 @@ impl Loader
                 released()
             }
 
+            .releasePendingPack(entry)
             Memory.delete(entry)
+        }
+
+        if let budget = .sharedStaging
+        {
+            .staging.trim(0)
+            budget.change(.stagingOwner, .statistics.stagingBytes, 0, 0)
         }
     }
 
@@ -419,6 +645,11 @@ impl Loader
             .mutex.lock()
             defer .mutex.unlock()
             .closing = true
+            if let dispatcher = .dispatcher
+            {
+                .sharedStaging?.withdraw(dispatcher)
+            }
+
             .noteDrained()
         }
 
@@ -645,14 +876,12 @@ impl Loader
         {
             .lock()
             defer .unlock()
-            let ticket = .ticketOf(request)
-            if not ticket
+            if not .ticketOf(request)
             {
                 return
             }
 
-            ticket.priority = priority
-            .updatePriority(unwrap ticket.entry)
+            .updateTicketPriority(request.index, priority)
             .advance(ref batch)
         }
 
@@ -702,6 +931,20 @@ impl Loader
         return resultOf(entry)
     }
 
+    // Returns the bounds prepared for one part of a ready mesh delivery, valid until the request is released.
+    internal mtd meshDrawBounds(request: Request, part = 0_u64)->maybe *const WorldBox
+    {
+        .lock()
+        defer .unlock()
+        let entry = .entryOf(request)
+        if entry and .stateFor(entry, request) == .Ready and part < entry.drawBounds.count
+        {
+            return ref entry.drawBounds[part]
+        }
+
+        return null
+    }
+
     // Copies the receipt from a ready decode independently of its payload and ticket.
     internal mtd publication(request: Request)->Cook.Publication
     {
@@ -727,7 +970,7 @@ impl Loader
     }
 
     // The failed request keeps the message alive until released.
-    internal mtd requestFailure(request: Request)->{kind: RequestFailureKind, message: string}
+    internal mtd requestFailure(request: Request)->struct {kind: RequestFailureKind, message: string}
     {
         .lock()
         defer .unlock()
@@ -775,25 +1018,55 @@ impl Loader
             deref sample = .lockedStats()
         }
 
-        if .statistics.queued or .statistics.reading or .statistics.waiting or .statistics.decoding
+        return .statistics.queued or .statistics.reading or .statistics.waiting or .statistics.decoding or
+               not .delivery.isEmpty()
+    }
+
+    // A refused upload can hold staging that would otherwise let an independent read start.
+    internal mtd holdsStalledReadStaging(request: Request)->bool
+    {
+        .lock()
+        defer .unlock()
+        let entry = .entryOf(request)
+        if not entry or entry.state != .Ready or not entry.charged
+        {
+            return false
+        }
+
+        if let budget = .sharedStaging where budget.peerWaiting(unwrap .dispatcher)
         {
             return true
         }
 
-        // Releasing the last active asset can leave a stale notification
-        // without any planner left to pump it. Preserve all live tickets.
-        while not .delivery.isEmpty()
+        let next = .nextRead()
+        if not next or .readsInFlight or .decodesInFlight
         {
-            let ticket = .ticketOf(.delivery[.delivery.count - 1])
-            if ticket and not ticket.delivered
-            {
-                return true
-            }
-
-            .delivery.removeAt(.delivery.count - 1)
+            return false
         }
 
-        return false
+        let room = .options.stagingBudget - Math.min(.statistics.stagingBytes, .options.stagingBudget)
+        return readStaging(next).charged > room and not .fittingRead(room, next)
+    }
+
+    // Lets an inactive owner release free staging blocks. In-flight reads and decodes
+    // return their own blocks on completion, using the same retention setting.
+    internal mtd setStagingReuse(enabled: bool)
+    {
+        .lock()
+        defer .unlock()
+        .stagingReuse = enabled
+        if not enabled
+        {
+            .staging.trim(0)
+        }
+    }
+
+    internal mtd grantPeerStagingProgress()
+    {
+        if let budget = .sharedStaging
+        {
+            budget.grantPeerProgress(unwrap .dispatcher)
+        }
     }
 
     // Returns whether no load is queued, read or decoded.
@@ -803,7 +1076,7 @@ impl Loader
     {
         .lock()
         defer .unlock()
-        return .readQueue.isEmpty() and
+        return .statistics.queued == 0 and
                .readsInFlight == 0 and
                .decodesInFlight == 0 and
                .statistics.waiting == 0
@@ -817,11 +1090,20 @@ impl Loader
     // calling thread and starts the next reads.
     mtd pump(delivered: *Array!{Request})
         where ends delivered
+        => .pumpReady(delivered, Swag.U64.Max)
+
+    // Advances the loads as in pump, but leaves excess completions queued for the next call.
+    internal mtd pumpReady(delivered: *Array!{Request}, limit: u64)
+        where ends delivered
     {
         if .options.manual
         {
             .harvest()
             .runDecodes()
+        }
+        else
+        {
+            .scheduleMemoryDecodes()
         }
 
         var batch: Array!{*Read}
@@ -830,26 +1112,14 @@ impl Loader
             .lock()
             defer .unlock()
             .startReads(ref batch)
-            var ready: Array!{Request}
-            for request in .delivery
+            for _ in Math.min(limit, .delivery.count)
             {
-                let ticket = .ticketOf(request)
-                if ticket and not ticket.delivered
-                {
-                    ticket.delivered = true
-                    ready.add(request)
-                }
+                let index = .delivery[0]
+                .removeHeap(ref .delivery, index)
+                let ticket = ref .tickets[index - 1]
+                ticket.delivered = true
+                delivered.add({index, ticket.generation})
             }
-
-            .delivery.clear()
-            let tickets = ref .tickets
-            ready.sort(func|tickets|(x, y: Request)->s32
-            {
-                let a = (deref tickets)[x.index - 1].priority
-                let b = (deref tickets)[y.index - 1].priority
-                return a != b ? (a > b ? -1 : 1) : x.index <=> y.index
-            })
-            delivered.add(ready.toSlice())
         }
 
         .submit(batch)
@@ -862,11 +1132,7 @@ impl Loader
     mtd waitFor(request: Request)
     {
         let loader = me
-        let done   = func|loader, request|()->bool
-        {
-            let state = loader.state(request)
-            return state == .Ready or state == .Failed or state == .Released
-        }
+        let done   = func|loader, request|()->bool => loader.requestSettled(request)
 
         if .options.manual
         {
@@ -874,6 +1140,7 @@ impl Loader
             {
                 // Sample before admission so a concurrent release cannot be missed.
                 let revision = .manualRevision.load()
+                let memory   = Cook.processCookMemoryVersion()
                 .harvest()
                 .runDecodes(request)
                 var batch: Array!{*Read}
@@ -888,7 +1155,8 @@ impl Loader
                 if not done()
                 {
                     discard .manualParked.add(1)
-                    helpUntil(func|loader, revision|()->bool => loader.manualRevision.load() != revision or loader.hasCompletions())
+                    helpUntil(func|loader, revision, memory|()->bool
+                              => loader.manualRevision.load() != revision or loader.hasCompletions() or loader.cookMemoryChanged(memory))
                     discard .manualParked.sub(1)
                 }
             }
@@ -896,12 +1164,27 @@ impl Loader
             return
         }
 
-        helpUntil(done)
+        while not done()
+        {
+            let memory = Cook.processCookMemoryVersion()
+            .scheduleMemoryDecodes()
+            // A worker can park after a memory release and still own its work slot until it exits.
+            let reconsider = Time.monotonicMilliseconds() + 2
+            helpUntil(func|loader, request, memory, reconsider|()->bool
+                      => loader.requestSettled(request) or loader.cookMemoryChanged(memory) or
+                         (loader.memoryWaitCount.load() != 0 and Time.monotonicMilliseconds() >= reconsider))
+        }
     }
 }
 
 private impl Loader
 {
+    mtd requestSettled(request: Request)->bool
+    {
+        let state = .state(request)
+        return state == .Ready or state == .Failed or state == .Released
+    }
+
     mtd const ownsBatch()->bool
     {
         let owner = .batchOwner.load()
@@ -961,7 +1244,7 @@ private impl Loader
         .tickets[result.index - 1].otherSource = entry.keyedByContent
         if entry.state == .Ready or entry.state == .Failed
         {
-            .delivery.add(result)
+            .queueDelivery(result.index)
         }
 
         .updatePriority(entry)
@@ -1000,10 +1283,15 @@ private impl Loader
         let entry = .newEntry()
         entry.source                   = desc.source
         entry.decode                   = desc.decode
+        entry.meshBounds               = desc.meshBounds
+        // A request waiting for its own dependencies cannot hold the only serial admission.
+        entry.serialRead               = desc.serialRead and desc.size != 0 and desc.after.count == 0
         entry.cookMemory               = desc.cookMemory
+        entry.decodeFile               = desc.decodeFile
         entry.read.profileAsset        = desc.profileAsset
         entry.profileStage             = desc.profileStage
         entry.read.profileType         = desc.profileType
+        entry.read.stampFile           = desc.stampFile
         entry.key                      = content ? 0 : desc.key
         entry.state                    = .Queued
         entry.priority                 = desc.priority
@@ -1056,7 +1344,8 @@ private impl Loader
 
             let ticket = .bindTicket(slot, target, desc.priority, true)
             entry.dependencies.add(ticket.index)
-            target.dependents.add(entry)
+            .tickets[ticket.index - 1].dependentIndex = target.dependents.count
+            target.dependents.add({entry, ticket.index})
             if target.state == .Failed and failure == .None
             {
                 failure = dependencyFailure(target.failureKind)
@@ -1071,8 +1360,18 @@ private impl Loader
 
         if desc.size
         {
+            if let source = desc.source
+            {
+                if source is Pack.Source as pack
+                {
+                    pack.holdPendingRead()
+                    entry.pendingPack = pack
+                    entry.packStaging  = pack.readStaging(ref entry.read)
+                }
+            }
+
             .statistics.queued += 1
-            .pushHeap(ref .readQueue, entry)
+            .pushHeap(.readHeap(entry), entry)
         }
         else
         {
@@ -1178,7 +1477,7 @@ private impl Loader
             .generation  += 1
         }
 
-        entry.tickets.add(index)
+        .pushHeap(ref entry.tickets, LoadHolder{index})
         return {index, .tickets[index - 1].generation}
     }
 
@@ -1213,14 +1512,26 @@ private impl Loader
             return
         }
 
+        if ticket.deliveryIndex != Swag.U64.Max
+        {
+            .removeHeap(ref .delivery, request.index)
+        }
+
         let entry = unwrap ticket.entry
+        if ticket.byDependent
+        {
+            let last = entry.dependents.popBack()
+            if last.ticket != request.index
+            {
+                let position = ticket.dependentIndex
+                entry.dependents[position] = last
+                .tickets[last.ticket - 1].dependentIndex = position
+            }
+        }
+
+        .removeHeap(ref entry.tickets, LoadHolder{request.index})
         ticket.entry = null
         .freeTickets.add(request.index)
-        for held, position in entry.tickets where held == request.index
-        {
-            entry.tickets.removeAt(position)
-            break
-        }
 
         if entry.tickets.count
         {
@@ -1251,17 +1562,13 @@ private impl Loader
         switch entry.state
         {
         case .Queued:
-            .removeHeap(ref .readQueue, entry)
+            .removeHeap(.readHeap(entry), entry)
             .statistics.queued    -= 1
             .statistics.cancelled += 1
             .freeEntry(entry)
 
         case .Waiting:
-            if entry.heapIndex != Swag.U64.Max
-            {
-                .removeHeap(ref .decodeQueue, entry)
-            }
-
+            .removeWaitingDecode(entry)
             .statistics.waiting   -= 1
             .statistics.cancelled += 1
             .freeEntry(entry)
@@ -1277,20 +1584,34 @@ private impl Loader
         }
     }
 
+    // Returns the claim of a read that left the loader without reaching its source.
+    mtd releasePendingPack(entry: *LoadEntry)
+    {
+        if let pack = entry.pendingPack
+        {
+            entry.pendingPack = null
+            pack.releasePendingReads(1)
+        }
+    }
+
     // Frees the memory of an entry and its claims on its dependencies, and recycles it.
     mtd freeEntry(entry: *LoadEntry)
     {
+        .releaseSerialRead(entry)
         if let skipped = entry.skipped
         {
             skipped(.None)
         }
 
         entry.skipped = null
-        .chargeStaging(entry, 0)
+        let charged = entry.charged
+        .chargeStaging(entry, 0, reserved: true)
         .releaseStaged(entry)
         entry.output.free()
+        entry.drawBounds.free()
         entry.publication = {}
         entry.cookMemory  = {}
+        entry.decodeFile  = {}
         entry.parameters.free()
         entry.read.resource.clear()
         entry.read.profileAsset.clear()
@@ -1310,10 +1631,13 @@ private impl Loader
         entry.read.error.clear()
         entry.read.stored.free()
         entry.read.chunks.free()
+        entry.packStaging = {}
+        .updateSharedStaging(charged, 0)
         entry.error.clear()
         entry.failOnRead  = false
         entry.failureKind = .None
         entry.decode      = null
+        .releasePendingPack(entry)
         entry.source      = null
         entry.dependents.clear()
         entry.live       = false
@@ -1323,12 +1647,33 @@ private impl Loader
     }
 
     // Sets the staging bytes an entry holds to `bytes`.
-    mtd chargeStaging(entry: *LoadEntry, bytes: u64)
+    mtd chargeStaging(entry: *LoadEntry, bytes: u64, reserved = false)
     {
-        .statistics.stagingBytes     = .statistics.stagingBytes - entry.charged + bytes
+        .statistics.stagingBytes = .statistics.stagingBytes - entry.charged + bytes
+        if not reserved
+        {
+            .updateSharedStaging(entry.charged, bytes)
+        }
+
         entry.charged = bytes
         .statistics.peakStagingBytes = Math.max(.statistics.peakStagingBytes, .statistics.stagingBytes)
         .trimStaging()
+    }
+
+    mtd updateSharedStaging(before, after: u64)
+    {
+        if let budget = .sharedStaging where before != after
+        {
+            if after < before
+            {
+                if let dispatcher = .dispatcher where budget.peerWaiting(dispatcher)
+                {
+                    .staging.trim(0)
+                }
+            }
+
+            budget.change(.stagingOwner, before, after, .statistics.stagingBytes)
+        }
     }
 
     // Returns the staging memory of an entry to the arena.
@@ -1344,7 +1689,7 @@ private impl Loader
     // that the loader never keeps more than its budget for reads to come.
     mtd trimStaging()
     {
-        let budget = .options.stagingBudget
+        let budget = .stagingReuse ? .options.stagingBudget : 0
         .staging.trim(budget - Math.min(budget, .statistics.stagingBytes))
     }
 
@@ -1359,15 +1704,29 @@ private impl Loader
         return entry.resultStaged ? entry.staged.bytes(entry.read.outputSize) : entry.output.toSlice()
     }
 
-    // Recomputes the priority of an entry from its tickets, and passes it to its dependencies.
-    mtd updatePriority(entry: *LoadEntry)
+    mtd updateTicketPriority(index: u32, priority: f32)
     {
-        var priority = Swag.F32.Min
-        for index in entry.tickets
+        let ticket = ref .tickets[index - 1]
+        if ticket.priority == priority
         {
-            priority = Math.max(priority, .tickets[index - 1].priority)
+            return
         }
 
+        let entry = unwrap ticket.entry
+        ticket.priority = priority
+        .fixHeap(ref entry.tickets, LoadHolder{index})
+        if ticket.deliveryIndex != Swag.U64.Max
+        {
+            .fixHeap(ref .delivery, index)
+        }
+
+        .updatePriority(entry)
+    }
+
+    // Propagates a change in the highest priority to the entry's queues and dependencies.
+    mtd updatePriority(entry: *LoadEntry)
+    {
+        let priority = Math.max(Swag.F32.Min, .tickets[entry.tickets[0].index - 1].priority)
         if priority == entry.priority
         {
             return
@@ -1376,21 +1735,16 @@ private impl Loader
         entry.priority = priority
         if entry.state == .Queued
         {
-            .fixHeap(ref .readQueue, entry)
+            .fixHeap(.readHeap(entry), entry)
         }
         else if entry.state == .Waiting and entry.heapIndex != Swag.U64.Max
         {
             .fixHeap(ref .decodeQueue, entry)
         }
 
-        for index in entry.dependencies
+        for index in entry.dependencies where .tickets[index - 1].entry
         {
-            let ticket = ref .tickets[index - 1]
-            if ticket.entry
-            {
-                ticket.priority = priority
-                .updatePriority(ticket.entry)
-            }
+            .updateTicketPriority(index, priority)
         }
     }
 
@@ -1403,15 +1757,11 @@ private impl Loader
         switch entry.state
         {
         case .Queued:
-            .removeHeap(ref .readQueue, entry)
+            .removeHeap(.readHeap(entry), entry)
             .statistics.queued -= 1
 
         case .Waiting:
-            if entry.heapIndex != Swag.U64.Max
-            {
-                .removeHeap(ref .decodeQueue, entry)
-            }
-
+            .removeWaitingDecode(entry)
             .statistics.waiting -= 1
 
         case .Reading:
@@ -1434,6 +1784,7 @@ private impl Loader
     // Records the failure of an entry no stage of which is in flight.
     mtd finishFailed(entry: *LoadEntry, message: string, kind: RequestFailureKind)
     {
+        .releaseSerialRead(entry)
         if entry.failureKind == .None
         {
             entry.error       = String.from(message)
@@ -1447,6 +1798,9 @@ private impl Loader
         }
 
         entry.skipped = null
+        .releasePendingPack(entry)
+        entry.read.stored.free()
+        entry.read.chunks.free()
         .releaseStaged(entry)
         entry.output.free()
         .chargeStaging(entry, 0)
@@ -1462,7 +1816,7 @@ private impl Loader
             let dependency = dependencyFailure(entry.failureKind)
             for dependent in dependents
             {
-                .failEntry(dependent, cause.isEmpty() ? "a request it depends on failed" : cause.toString(), dependency)
+                .failEntry(dependent.entry, cause.isEmpty() ? "a request it depends on failed" : cause.toString(), dependency)
             }
         }
     }
@@ -1470,9 +1824,18 @@ private impl Loader
     // Queues the delivery of every caller's ticket of an entry.
     mtd deliver(entry: *LoadEntry)
     {
-        for index in entry.tickets where not .tickets[index - 1].byDependent
+        for holder in entry.tickets where not .tickets[holder.index - 1].byDependent
         {
-            .delivery.add({index, .tickets[index - 1].generation})
+            .queueDelivery(holder.index)
+        }
+    }
+
+    mtd queueDelivery(index: u32)
+    {
+        let ticket = ref .tickets[index - 1]
+        if not ticket.delivered and ticket.deliveryIndex == Swag.U64.Max
+        {
+            .pushHeap(ref .delivery, index)
         }
     }
 
@@ -1491,6 +1854,33 @@ private impl Loader
         return true
     }
 
+    mtd readHeap(entry: *const LoadEntry)->*Array!{*LoadEntry}
+        => entry.serialRead ? ref .serialReadQueue : ref .readQueue
+
+    // Compares the eligible heap heads in the same priority order as ordinary reads.
+    mtd const nextRead()->maybe *LoadEntry
+    {
+        let first = .readQueue.count ? .readQueue[0] : null
+        if not .serialRead and .serialReadQueue.count
+        {
+            let serial = .serialReadQueue[0]
+            if not first or .isBefore(serial, first)
+            {
+                return serial
+            }
+        }
+
+        return first
+    }
+
+    mtd releaseSerialRead(entry: *const LoadEntry)
+    {
+        if entry == .serialRead
+        {
+            .serialRead = null
+        }
+    }
+
     // Takes the queued entries that fit the limits, most urgent first, into a batch of reads.
     mtd startReads(batch: *Array!{*Read})
     {
@@ -1499,42 +1889,80 @@ private impl Loader
             return
         }
 
-        while .readQueue.count and .readsInFlight < .options.maxReadsInFlight
+        while .readsInFlight < .options.maxReadsInFlight
         {
-            var entry = .readQueue[0]
+            let head = .nextRead()
+            if not head
+            {
+                break
+            }
+
+            var entry: *LoadEntry = head
             let used  = .statistics.stagingBytes
             let room  = .options.stagingBudget - Math.min(used, .options.stagingBudget)
-            if used and readStagingBytes(entry) > room
+            if used and readStaging(entry).charged > room
             {
                 // Check the head again after each admission. Limit the search under the loader
                 // lock to nearby heap entries when the head cannot fit.
-                let fitting = .fittingRead(room)
+                let fitting = .fittingRead(room, entry)
                 if not fitting
                 {
+                    if let dispatcher = .dispatcher where dispatcher.stagingWait.isRaised()
+                    {
+                        .sharedStaging?.withdraw(dispatcher)
+                    }
+
                     break
                 }
 
                 entry = fitting
             }
 
-            .startRead(entry, batch)
+            if .startRead(entry, batch)
+            {
+                continue
+            }
+
+            // A peer may hold the large read out while a smaller one still fits.
+            let sharedRoom = (unwrap .sharedStaging).room()
+            let fitting = .fittingRead(Math.min(sharedRoom, used ? room : Swag.U64.Max), entry)
+            if not fitting or not .startRead(fitting, batch)
+            {
+                break
+            }
+        }
+
+        if not .nextRead()
+        {
+            if let dispatcher = .dispatcher where dispatcher.stagingWait.isRaised()
+            {
+                .sharedStaging?.withdraw(dispatcher)
+            }
         }
 
         // Data held for requests that depend on it is not released before they complete: when
         // nothing is in flight to free memory, a request linked by a dependency starts beyond the
         // budget if it fits beside the other data, so that the chain completes. Data its owners
         // hold still stops it, as it stops every read, until they release some.
-        if .readQueue.count and
+        if .statistics.queued and
            .readsInFlight == 0 and
            .decodesInFlight == 0 and
            .statistics.stagingBytes
         {
             var chosen: maybe *LoadEntry
-            for entry in .readQueue where entry.dependents.count or (entry.dependencies.count and .dependenciesReady(entry))
+            for queue in [ref .readQueue, ref .serialReadQueue]
             {
-                if not chosen or isBefore(entry, chosen)
+                if queue == ref .serialReadQueue and .serialRead
                 {
-                    chosen = entry
+                    break
+                }
+
+                for entry in queue.toSlice() where entry.dependents.count or (entry.dependencies.count and .dependenciesReady(entry))
+                {
+                    if not chosen or .isBefore(entry, chosen)
+                    {
+                        chosen = entry
+                    }
                 }
             }
 
@@ -1548,16 +1976,16 @@ private impl Loader
 
                 let others = .statistics.stagingBytes - forDependents
                 let room   = .options.stagingBudget - Math.min(others, .options.stagingBudget)
-                if not others or readStagingBytes(chosen) <= room
+                if not others or readStaging(chosen).charged <= room
                 {
-                    .startRead(chosen, batch)
+                    discard .startRead(chosen, batch, dependency: true)
                 }
             }
         }
     }
 
-    // Finds the most urgent read that fits in a fixed prefix behind the blocked heap head.
-    mtd const fittingRead(room: u64)->maybe *LoadEntry
+    // Finds the most urgent eligible read that fits near the front of either heap.
+    mtd const fittingRead(room: u64, blocked: *const LoadEntry)->maybe *LoadEntry
     {
         if not room
         {
@@ -1566,51 +1994,100 @@ private impl Loader
 
         const SearchLimit = 32_u64
         var chosen: maybe *LoadEntry
-        for index in 1 until Math.min(.readQueue.count, SearchLimit)
+        for queue in [ref .readQueue, ref .serialReadQueue]
         {
-            let entry = .readQueue[index]
-            if (not chosen or isBefore(entry, chosen)) and readStagingBytes(entry) <= room
+            if queue == ref .serialReadQueue and .serialRead
             {
-                chosen = entry
+                break
+            }
+
+            for index in Math.min(queue.count, SearchLimit)
+            {
+                let entry = queue[index]
+                if entry != blocked and (not chosen or .isBefore(entry, chosen)) and readStaging(entry).charged <= room
+                {
+                    chosen = entry
+                }
             }
         }
 
         return chosen
     }
 
-    // A source that decompresses the read writes directly to the larger destination.
-    func readStagingBytes(entry: *const LoadEntry)->u64
+    // CPU inflation keeps the compressed block while allocating the output. Reserve both
+    // size classes at read admission so a decode can always finish beside other held data.
+    func readStaging(entry: *const LoadEntry)->struct {received, charged: u64}
     {
         let read = ref entry.read
-        return read.codec != .None and (unwrap entry.source).decompresses(read.codec) ? read.outputSize : read.size
+        if read.codec != .None and (unwrap entry.source).decompresses(read.codec)
+        {
+            return {read.outputSize, read.outputSize}
+        }
+
+        if read.codec == .Zstd
+        {
+            let input  = StagingArena.capacityFor(read.size)
+            let output = StagingArena.capacityFor(read.outputSize)
+            return {read.size, Cook.addWorkingBytes(input, output, 1)}
+        }
+
+        if entry.packStaging.reading
+        {
+            return {read.size, Cook.addWorkingBytes(packDestinationBytes(entry), entry.packStaging.reading, 1)}
+        }
+
+        return {read.size, read.size}
     }
 
+    func packDestinationBytes(entry: *const LoadEntry)->u64
+        => entry.read.borrowedDestination ? entry.read.size : StagingArena.capacityFor(entry.read.size)
+
     // Moves a queued entry to the reading state and adds its read to a batch.
-    mtd startRead(entry: *LoadEntry, batch: *Array!{*Read})
+    mtd startRead(entry: *LoadEntry, batch: *Array!{*Read}, dependency = false)->bool
     {
-        .removeHeap(ref .readQueue, entry)
-        let received = readStagingBytes(entry)
+        let staging = readStaging(entry)
+        let budget  = .sharedStaging
+        if budget and not budget.reserve(unwrap .dispatcher, .stagingOwner, staging.charged, dependency)
+        {
+            return false
+        }
+
+        .removeHeap(.readHeap(entry), entry)
+        if entry.serialRead
+        {
+            .serialRead = entry
+        }
+
         if not entry.releaseDestination
         {
-            entry.staged = .staging.take(Math.max(received, 1))
+            entry.staged = .staging.take(Math.max(staging.received, 1))
             entry.read.destination = entry.staged.bytes(entry.staged.capacity)
         }
 
-        .chargeStaging(entry, received)
+        .chargeStaging(entry, staging.charged, reserved: budget != null)
         entry.state         = .Reading
         .statistics.queued  -= 1
         .statistics.reading += 1
         .readsInFlight      += 1
         batch.add(ref entry.read)
+        return true
     }
 
     // Source and scheduler calls can run callbacks inline, which reserve more loads. Submit without the loader lock, and one
     // batch after the other.
     mtd submitLoads(batch: #move ScheduledLoads, dispatchLock: maybe *ProfileInterval = null)
     {
-        if not batch.reads.count and not batch.decodes.count
+        if not batch.reads.count
         {
-            return
+            if let dispatcher = .dispatcher where dispatcher.stagingWait.isRaised()
+            {
+                .queueDispatch(dispatcher, Array!{*Read}{})
+            }
+
+            if not batch.decodes.count
+            {
+                return
+            }
         }
 
         let thread = Env.Process.currentThreadId()
@@ -1779,6 +2256,7 @@ private impl Loader
                     continue
                 }
 
+                entry.pendingPack = null
                 if entry.cancelled.isRaised()
                 {
                     cancelled.add(read)
@@ -1795,6 +2273,12 @@ private impl Loader
             {
                 discard .batchesSent.add(1)
                 source.submit(group.toSlice(), ref .completions)
+            }
+
+            // Completions can be harvested inline. Keep the pack alive until submit returns.
+            if source is Pack.Source as pack
+            {
+                pack.releasePendingReads(cast(u32, group.count + cancelled.count))
             }
 
             remaining = #move others
@@ -1836,8 +2320,12 @@ private impl Loader
                     continue
                 }
 
-                // Chunks the source left to check and decompress hold their stored bytes until the decode.
-                if read.chunks.count
+                // A pack no longer needs its I/O block once the stored bytes reach the loader.
+                if entry.packStaging.reading
+                {
+                    .chargeStaging(entry, Cook.addWorkingBytes(packDestinationBytes(entry), entry.packStaging.decoding, 1))
+                }
+                else if read.chunks.count
                 {
                     .chargeStaging(entry, entry.charged + read.stored.count)
                 }
@@ -1851,7 +2339,7 @@ private impl Loader
                 }
 
                 // Bytes with nothing to check, decode or inflate are the data as they land: no task runs.
-                if not entry.decode and
+                if not entry.decode and entry.meshBounds == .None and
                    not entry.read.chunks.count and
                    (entry.read.codec == .None or entry.read.decompressed)
                 {
@@ -1878,6 +2366,80 @@ private impl Loader
         .submitLoads(#move batch)
     }
 
+    // This predicate also runs under the runtime scheduler's lock. Only read the counters.
+    mtd const cookMemoryChanged(revision: u64)->bool
+        => .memoryWaitCount.load() != 0 and Cook.processCookMemoryVersion() != revision
+
+    // The owner can advance parked decodes even while no worker has a result to deliver.
+    mtd scheduleMemoryDecodes()
+    {
+        if not .memoryWaitCount.load()
+        {
+            return
+        }
+
+        var batch: ScheduledLoads
+        scope
+        {
+            .lock()
+            defer .unlock()
+            .reserveDecodes(ref batch.decodes)
+        }
+
+        .submitLoads(#move batch)
+    }
+
+    mtd removeMemoryWait(entry: *LoadEntry)
+    {
+        let index = entry.memoryWaitIndex
+        let last  = .memoryWaits.popBack()
+        if index < .memoryWaits.count
+        {
+            .memoryWaits[index] = last
+            last.memoryWaitIndex = index
+        }
+
+        entry.memoryWaitIndex = Swag.U64.Max
+        discard .memoryWaitCount.sub(1)
+    }
+
+    mtd removeWaitingDecode(entry: *LoadEntry)
+    {
+        if entry.heapIndex != Swag.U64.Max
+        {
+            .removeHeap(ref .decodeQueue, entry)
+        }
+        else if entry.memoryWaitIndex != Swag.U64.Max
+        {
+            .removeMemoryWait(entry)
+        }
+    }
+
+    // Returns eligible requests to the ordinary priority queue. Leave other reads and decodes
+    // free to run while the process has no workspace for these requests.
+    mtd resumeMemoryDecodes()
+    {
+        if .memoryWaits.isEmpty()
+        {
+            return
+        }
+
+        let revision = Cook.processCookMemoryVersion()
+        var index = 0_u64
+        while index < .memoryWaits.count
+        {
+            let entry = .memoryWaits[index]
+            if entry.memoryRevision == revision or entry.work.isPending()
+            {
+                index += 1
+                continue
+            }
+
+            .removeMemoryWait(entry)
+            .pushHeap(ref .decodeQueue, entry)
+        }
+    }
+
     // Reserves available decode slots in priority order while the loader lock is held.
     mtd reserveDecodes(entries: *Array!{*LoadEntry})
     {
@@ -1886,6 +2448,7 @@ private impl Loader
             return
         }
 
+        .resumeMemoryDecodes()
         while .decodeQueue.count and .decodesInFlight < .options.maxDecodesInFlight
         {
             entries.add(.takeDecode())
@@ -1937,6 +2500,7 @@ private impl Loader
             {
                 .mutex.lock()
                 defer .mutex.unlock()
+                .resumeMemoryDecodes()
                 if not .decodeQueue.count or .decodesInFlight >= .options.maxDecodesInFlight
                 {
                     return
@@ -1976,6 +2540,7 @@ private impl Loader
                                                             entry.read.chunks.count != 0}
         var inflated: StagingBlock
         var context:  DecodeContext
+        var drawBounds: Array!{WorldBox}
         context.entry           = entry
         context.loader          = me
         context.cookMemory      = entry.cookMemory
@@ -2035,6 +2600,12 @@ private impl Loader
                     entry.skipped = null
                     try decode(ref context)
                 }
+
+                if entry.meshBounds != .None and not entry.cancelled.isRaised() and not context.retryMemory
+                {
+                    let geometry = entry.decode ? context.output.toSlice() : input
+                    drawBounds = catch deliveryDrawBounds(geometry, entry.meshBounds) orelse Array!{WorldBox}{}
+                }
             } into error
             if not error.isEmpty()
             {
@@ -2069,6 +2640,21 @@ private impl Loader
                 .staging.give(inflated)
                 .finishFailed(entry, failure, .Decode)
             }
+            else if context.retryMemory
+            {
+                Swag.assert(entry.read.codec == .None and not entry.read.chunks.count and context.output.isEmpty())
+                if entry.packStaging.reading
+                {
+                    .chargeStaging(entry, packDestinationBytes(entry))
+                }
+
+                entry.state           = .Waiting
+                entry.memoryRevision  = context.memoryRevision
+                entry.memoryWaitIndex = .memoryWaits.count
+                .memoryWaits.add(entry)
+                discard .memoryWaitCount.add(1)
+                .statistics.waiting += 1
+            }
             else
             {
                 // Without a decode, the bytes read, or inflated, are the data: they stay in staging.
@@ -2087,14 +2673,16 @@ private impl Loader
                     .releaseStaged(entry)
                     entry.staged       = inflated
                     entry.resultStaged = true
-                    .chargeStaging(entry, entry.read.outputSize)
+                    .chargeStaging(entry, inflated.capacity)
                 }
                 else
                 {
                     entry.resultStaged = entry.staged.memory != null
-                    .chargeStaging(entry, entry.read.outputSize)
+                    let retained = entry.packStaging.reading ? packDestinationBytes(entry) : entry.read.outputSize
+                    .chargeStaging(entry, retained)
                 }
 
+                entry.drawBounds = #move drawBounds
                 .finishReady(entry)
             }
 
@@ -2123,15 +2711,18 @@ private impl Loader
     // dependencies, whose data it no longer needs.
     mtd finishReady(entry: *LoadEntry)
     {
+        .releaseSerialRead(entry)
         entry.state           = .Ready
         .statistics.ready     += 1
         .statistics.completed += 1
         .deliver(entry)
-        for dependent in entry.dependents where dependent.state == .Waiting and
-                                                dependent.heapIndex == Swag.U64.Max and
-                                                .dependenciesReady(dependent)
+        for link in entry.dependents
         {
-            .pushHeap(ref .decodeQueue, dependent)
+            let dependent = link.entry
+            if dependent.state == .Waiting and dependent.heapIndex == Swag.U64.Max and .dependenciesReady(dependent)
+            {
+                .pushHeap(ref .decodeQueue, dependent)
+            }
         }
 
         .releaseDependencies(entry)
@@ -2155,57 +2746,67 @@ private impl Loader
             let ticket = ref .tickets[index - 1]
             if ticket.entry
             {
-                let target = ticket.entry
-                for dependent, position in target.dependents where dependent == entry
-                {
-                    target.dependents.removeAt(position)
-                    break
-                }
-
                 .dropTicket({index, ticket.generation})
             }
         }
     }
 
     // Returns whether `a` is more urgent than `b`.
-    func isBefore(a, b: *LoadEntry)->bool => a.priority != b.priority ? a.priority > b.priority : a.sequence < b.sequence
+    mtd const isBefore(a, b: *LoadEntry)->bool => a.priority != b.priority ? a.priority > b.priority : a.sequence < b.sequence
 
-    mtd pushHeap(heap: *Array!{*LoadEntry}, entry: *LoadEntry)
+    mtd const isBefore(a, b: u32)->bool
     {
-        entry.heapIndex = heap.count
-        heap.add(entry)
-        .siftUp(heap, entry.heapIndex)
+        let first = .tickets[a - 1].priority
+        let other = .tickets[b - 1].priority
+        return first != other ? first > other : a < b
     }
 
-    mtd removeHeap(heap: *Array!{*LoadEntry}, entry: *LoadEntry)
+    mtd const isBefore(a, b: LoadHolder)->bool => .isBefore(a.index, b.index)
+
+    mtd const heapIndex(entry: *LoadEntry)->u64 => entry.heapIndex
+    mtd const heapIndex(index: u32)->u64 => .tickets[index - 1].deliveryIndex
+    mtd const heapIndex(holder: LoadHolder)->u64 => .tickets[holder.index - 1].holderIndex
+
+    mtd setHeapIndex(entry: *LoadEntry, index: u64) { entry.heapIndex = index }
+    mtd setHeapIndex(ticket: u32, index: u64) { .tickets[ticket - 1].deliveryIndex = index }
+    mtd setHeapIndex(holder: LoadHolder, index: u64) { .tickets[holder.index - 1].holderIndex = index }
+
+    mtd pushHeap!{T}(heap: *Array!{T}, entry: T)
     {
-        let index = entry.heapIndex
+        .setHeapIndex(entry, heap.count)
+        heap.add(entry)
+        .siftUp(heap, .heapIndex(entry))
+    }
+
+    mtd removeHeap!{T}(heap: *Array!{T}, entry: T)
+    {
+        let index = .heapIndex(entry)
         let last  = heap.popBack()
-        entry.heapIndex = Swag.U64.Max
+        .setHeapIndex(entry, Swag.U64.Max)
         if last == entry
         {
             return
         }
 
         (deref heap)[index] = last
-        last.heapIndex      = index
+        .setHeapIndex(last, index)
         .siftUp(heap, index)
-        .siftDown(heap, last.heapIndex)
+        .siftDown(heap, .heapIndex(last))
     }
 
-    mtd fixHeap(heap: *Array!{*LoadEntry}, entry: *LoadEntry)
+    mtd fixHeap!{T}(heap: *Array!{T}, entry: T)
     {
-        .siftUp(heap, entry.heapIndex)
-        .siftDown(heap, entry.heapIndex)
+        .siftUp(heap, .heapIndex(entry))
+        .siftDown(heap, .heapIndex(entry))
     }
 
-    mtd siftUp(heap: *Array!{*LoadEntry}, start: u64)
+    mtd siftUp!{T}(heap: *Array!{T}, start: u64)
     {
         var index = start
         while index
         {
             let parent = (index - 1) / 2
-            if not isBefore((deref heap)[index], (deref heap)[parent])
+            if not .isBefore((deref heap)[index], (deref heap)[parent])
             {
                 break
             }
@@ -2215,7 +2816,7 @@ private impl Loader
         }
     }
 
-    mtd siftDown(heap: *Array!{*LoadEntry}, start: u64)
+    mtd siftDown!{T}(heap: *Array!{T}, start: u64)
     {
         var index = start
         for
@@ -2223,12 +2824,12 @@ private impl Loader
             var best  = index
             let left  = index * 2 + 1
             let right = left + 1
-            if left < heap.count and isBefore((deref heap)[left], (deref heap)[best])
+            if left < heap.count and .isBefore((deref heap)[left], (deref heap)[best])
             {
                 best = left
             }
 
-            if right < heap.count and isBefore((deref heap)[right], (deref heap)[best])
+            if right < heap.count and .isBefore((deref heap)[right], (deref heap)[best])
             {
                 best = right
             }
@@ -2243,12 +2844,12 @@ private impl Loader
         }
     }
 
-    mtd swapHeap(heap: *Array!{*LoadEntry}, a, b: u64)
+    mtd swapHeap!{T}(heap: *Array!{T}, a, b: u64)
     {
         let first = (deref heap)[a]
-        (deref heap)[a]           = (deref heap)[b]
-        (deref heap)[b]           = first
-        (deref heap)[a].heapIndex = a
-        (deref heap)[b].heapIndex = b
+        (deref heap)[a] = (deref heap)[b]
+        (deref heap)[b] = first
+        .setHeapIndex((deref heap)[a], a)
+        .setHeapIndex(first, b)
     }
 }

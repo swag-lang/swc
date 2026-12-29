@@ -474,7 +474,7 @@ private impl CurveSamples
         case .Constant, .Uniform:
             for curve, line in .curves
             {
-                for .starts[line + 1] - .starts[line]
+                for _ in .starts[line + 1] - .starts[line]
                 {
                     result.add(primvar.item(primvar.reach == .Constant ? 0 : curve))
                 }

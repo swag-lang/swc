@@ -31,7 +31,7 @@ using Core, Core.Math
         addRecord(ref tables, Shading.ClusterMesh{clusters: Views * Shading.ClusterMeshWords + mesh * Clusters * Shading.ClusterWords, clusterCount: Clusters, placements: mesh * Clusters * 2})
     }
 
-    for Views * Clusters
+    for _ in Views * Clusters
     {
         let center: Shading.F32x3 = [random.nextF32(-4, 4), random.nextF32(-1.5, 2.5), random.nextF32(-5, 5)]
         let half = random.nextF32(0.02, 0.4)
@@ -47,7 +47,7 @@ using Core, Core.Math
     let drawsAt   = recordsAt + Buckets * 3
     var output: Array!{u32}
     addRecord(ref output, Shading.CutHeader{tested: Tests - 4})
-    for Tests
+    for _ in Tests
     {
         output.add([(random.nextU32() % Views) | (random.nextU32() % 3 == 0 ? 0x80000000_u32 : 0), random.nextU32() % Clusters])
     }

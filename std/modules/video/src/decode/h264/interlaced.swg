@@ -741,7 +741,7 @@ impl Slice
             }
 
             parity ^= 1
-            while true
+            for
             {
                 let field = Slice.nextMarkedField(frames, ref next[parity], parity, isLong)
                 if not field

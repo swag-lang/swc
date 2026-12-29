@@ -178,7 +178,7 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
 {
     var result: #returntype
     let kinds:  [5] LightKind = [.Point, .Spot, .Tube, .Rect, .Disk]
-    for count
+    for _ in count
     {
         var light = Light{kind: kinds[cast(u32, noise.range(0, 4.99))],
                           intensity: noise.range(0.5, 50),
@@ -196,6 +196,88 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
     }
 
     return result
+}
+
+// Samples the same pixels on the receiver plane regardless of the cluster tile size.
+func samplePlane(grid: *const LightGrid, energy: *Array!{Shading.F32x3})->u32
+{
+    const SamplesX = 64_u32
+    const SamplesY = 36_u32
+    let slice = grid.sliceOf(50)
+    var counts: Array!{u32}
+    energy.clear()
+    for y in SamplesY
+    {
+        for x in SamplesX
+        {
+            let nx = (cast(f32, x) + 0.5) * 2 / SamplesX - 1
+            let ny = (cast(f32, y) + 0.5) * 2 / SamplesY - 1
+            let place: Shading.F32x3 = [nx * grid.tanX * 50, ny * grid.tanY * 50, -50]
+            let lights = grid.clusterLights(x * grid.tilesX / SamplesX, y * grid.tilesY / SamplesY, slice)
+            counts.add(cast(u32, lights.count))
+            var received: Shading.F32x3
+            for index in lights
+            {
+                let light = ref grid.gpuLights[index]
+                received += light.localIlluminance(light.position.xyz - place)
+            }
+
+            energy.add(received)
+        }
+    }
+
+    counts.sort()
+    return counts[(counts.count * 95 + 99) / 100 - 1]
+}
+
+// A single broader light crossing the viewport must not make a crowded plane fall back to coarse lists.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    var view = gridView()
+    view.view       = Matrix4x4.createIdentity()
+    view.projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 2, 16.0 / 9.0, view.nearPlane, view.farPlane)
+    var world: RenderWorld
+    let compact = Light{kind: .Point, intensity: 1, range: 1}
+    for y in 100
+    {
+        for x in 100
+        {
+            let tx = cast(f32, x) * 1.6 - 79.4
+            let ty = cast(f32, y) * 0.9 - 44.6
+            discard world.addLight(compact, Matrix4x4.createTranslation({tx, ty, -50}))
+        }
+    }
+
+    let broad = world.addLight({kind: .Point, intensity: 4, range: 8}, Matrix4x4.createIdentity())
+    var grid: LightGrid
+    defer grid.release(gpu)
+    var coarseEnergy, fineEnergy: Array!{Shading.F32x3}
+    for x, frame in [-120.0_f32, -90, 0, 90, 120]
+    {
+        world.setLightTransform(broad, Matrix4x4.createTranslation({x, 0, -50}))
+        grid.build(ref world, view)
+        let coarseP95 = samplePlane(ref grid, ref coarseEnergy)
+        let coarseBytes = grid.indices.count * 4
+        grid.buildWithSun(ref world, view, {}, refineTiles: true)
+        Swag.require(grid.tilesX == 64 and grid.tilesY == 36, "one broader light disables fine tiles")
+        let fineP95 = samplePlane(ref grid, ref fineEnergy)
+        Swag.require(coarseEnergy.toSlice() == fineEnergy.toSlice(), "fine tiles changed incident light")
+        Swag.require(fineP95 * 3 < coarseP95)
+        Console.printf("mixed light plane at %: p95 % to %, indices % to % bytes\n",
+                       x, coarseP95, fineP95, coarseBytes, grid.indices.count * 4)
+        discard expect compareBuilds(gpu, ref grid, ref world, view, true, cast(u64, frame + 1))
+    }
+
+    // A broad light spanning most of the view depth should keep its coarse lists.
+    world.setLight(broad, {kind: .Point, intensity: 4, range: 48})
+    world.setLightTransform(broad, Matrix4x4.createTranslation({0, 0, -50}))
+    grid.buildWithSun(ref world, view, {}, refineTiles: true)
+    Swag.require(grid.tilesX == LightGrid.TilesX)
 }
 
 // The GPU build lists the same lights as the CPU build in every cluster, in the same order, for
@@ -227,8 +309,44 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
         view.height     = sizes[size, 1]
         view.exposure   = noise.range(0.25, 4)
         view.projection = Matrix4x4.createPerspective(Math.toRadians(noise.range(35, 80)), cast(f32, view.width) / view.height, view.nearPlane, view.farPlane)
+        if set % 4 == 1
+        {
+            view.projection.m[2, 0] = 0.65
+            view.projection.m[2, 1] = -0.5
+        }
+        else if set % 4 == 2
+        {
+            view.projection = Matrix4x4.createOrthographic(-9, 23, -12, 4, view.nearPlane, view.farPlane)
+        }
+
         discard expect compareBuilds(gpu, ref grid, ref world, view, refine: set % 2 == 1, frame: cast(u64, set + 1))
     }
+}
+
+// The scan gives each shared slice just one list, even across scan lanes. The ordinary slices
+// retain their order and use the exact same lights as the CPU build.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Count = 1000_u32
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var world: RenderWorld
+    let view = wideAndCompactLights(ref world, Count).view
+    var grid: LightGrid
+    defer grid.release(gpu)
+    let lists = expect compareBuilds(gpu, ref grid, ref world, view, refine: false, frame: 1)
+
+    const Tiles = LightGrid.TilesX * LightGrid.TilesY
+    Swag.require(grid.sharedSlices != 0 and grid.indexCapacity < Count * Tiles * LightGrid.Slices / 10)
+    let first = lists.clusters[0]
+    for tile in Tiles
+    {
+        Swag.require(lists.clusters[tile * 2] == first and lists.clusters[tile * 2 + 1] == Count)
+    }
+
+    Console.printf("mixed depth lists: % indices reserved, % written\n", grid.indexCapacity, lists.indices.count)
 }
 
 // Ten thousand lights of a city block build the same lists on the GPU as on the CPU, on the tiles
@@ -279,9 +397,8 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
                    gpuLists.micros)
 }
 
-// A renderer that lists its clusters on the GPU draws the same image as one that lists them on the
-// CPU: two hundred point, spot and one-sided rect lights over a ground with a caster, shadowed and
-// soft, over two frames of a frame ring, so each frame slot uploads its own light data.
+// CPU lists, GPU lists and the bounded fallback light the same ground under two hundred ranged
+// point, spot and one-sided rect lights. Each slot of the frame ring uploads its own light data.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -341,19 +458,34 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
     defer gpu.destroyTarget(target)
     let camera = OrbitCamera{target: {0, 0, 0}, distance: 14, pitch: Angle.fromDegrees(50), sceneRadius: 20}
 
-    var images: [2, 2] Pixel.Image
-    for onGpu in 2
+    let storageLimit = gpu.features().maxStorageBufferBytes
+    defer Gpu.Diagnostics.setStorageBufferLimit(device, storageLimit)
+    var fallbackLimit = 0_u64
+    var images: [3, 2] Pixel.Image
+    for mode in 3
     {
         var renderer = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.solarSky.enabled     = false
         renderer.settings.environmentIntensity = 0
-        renderer.settings.gpuLightClusters     = onGpu == 1
+        renderer.settings.gpuLightClusters     = mode != 0
         expect renderer.upload(ref scene)
+        if mode == 2
+        {
+            Gpu.Diagnostics.setStorageBufferLimit(device, fallbackLimit)
+        }
+
         for frame in 2
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-            images[onGpu, frame] = expect Prism.readTarget(gpu, target)
-            Swag.require(renderer.lightGrid.clustersOnGpu == (onGpu == 1))
+            images[mode, frame] = expect Prism.readTarget(gpu, target)
+            let grid = ref renderer.lightGrid
+            Swag.require(grid.clustersOnGpu == (mode == 1))
+            if mode == 1
+            {
+                let fixed = cast(u64, grid.header.sections[3]) * 16
+                fallbackLimit = fixed + grid.localLights.count * 4
+                Swag.require(grid.indexCapacity > grid.localLights.count)
+            }
         }
     }
 
@@ -368,5 +500,6 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
     for frame in 2
     {
         Swag.require(images[0, frame].pixels.toSlice() == images[1, frame].pixels.toSlice(), "the GPU lists light the ground differently")
+        Swag.require(images[0, frame].pixels.toSlice() == images[2, frame].pixels.toSlice(), "the shared lists light the ground differently")
     }
 }

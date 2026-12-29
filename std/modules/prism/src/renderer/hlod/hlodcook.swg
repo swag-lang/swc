@@ -165,7 +165,9 @@ impl HlodCook
         var base  = Cook.KeyBuilder.create(cooker())
         let build = buildIdentity()
         base.add("build", build.toSlice())
+        base.add("geometry code generation", geometryCookCodegen())
         base.addNumber("simplifier", MeshSimplifier.CookVersion)
+        base.addNumber("affine shading frame", 1)
         base.addNumber("ratio", cast #bit (u32, ratio))
         base.addNumber("error", cast #bit (u32, maxError))
         var builders: Array!{Cook.KeyBuilder}
@@ -199,8 +201,8 @@ impl HlodCook
             var charge: Shared!{Cook.MemoryCharge}
             if charges
             {
-                let index = catch parseCookedIndex(found.path, cache) { continue; }
-                catch checkIndex(ref index, output.key) { continue; }
+                let index = catch parseCookedIndex(found.path, cache) { continue }
+                catch checkIndex(ref index, output.key) { continue }
                 let resource = index.find(Resource)
                 let bytes = Cook.addWorkingBytes(Cook.addWorkingBytes(16 * 1024, index.fileSize(), 2),
                                                  index.resourceSize(resource), 4)

@@ -55,7 +55,7 @@ func evolve(secret: u64)->u64
 func evolveN(secret: u64, n: u32)->u64
 {
     var s = secret
-    for n { s = evolve(s) }
+    for _ in n { s = evolve(s) }
     return s
 }
 
@@ -300,7 +300,10 @@ func solve(text: string)->SolveResult
 #test
 {
     var ch: [4] s32
-    ch[0] = 10; ch[1] = 20; ch[2] = 30; ch[3] = 40
+    ch[0] = 10
+    ch[1] = 20
+    ch[2] = 30
+    ch[3] = 40
     for i in range(1, 4).reversed() { ch[i] = ch[i - 1] }
     ch[0] = 99
     Swag.require(ch[0] == 99)

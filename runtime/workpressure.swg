@@ -18,7 +18,7 @@ struct WorkPressure
 
 // Returns available physical memory in bytes and whether the host supplied the value.
 #[Swag.NoDoc]
-func availablePhysicalMemory()->{bytes: u64, valid: bool}
+func availablePhysicalMemory()->struct {bytes: u64, valid: bool}
 {
     let sample = __hostWorkPressure()
     return {sample.availableBytes, sample.memoryValid}

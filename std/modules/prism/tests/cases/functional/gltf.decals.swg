@@ -56,14 +56,14 @@ using Core, Core.Math
     Swag.require(view.wanted.settings.autoExposure.compensation == 1)
 }
 
-// Compose camera and scene settings afresh for every request. Manual exposure opts out.
+// Compose the scene grade afresh for every request and meter only with automatic exposure.
 #test
 {
     var view: View
     view.wake.init()
     view.settings.autoExposure = {enabled: true, compensation: 0.5, colorGain: {2, 1, 1}}
     view.sceneMetering = {enabled: true, minEv100: 2, maxEv100: 9, compensation: -1, colorGain: {0.5, 1, 2}}
-    for 2
+    for _ in 2
     {
         let serial = view.request({}, 16, 16, {})
         let auto = view.wanted.settings.autoExposure
@@ -73,7 +73,9 @@ using Core, Core.Math
 
     view.settings.autoExposure.enabled = false
     Swag.require(view.request({}, 16, 16, {}) > 0)
-    Swag.require(view.wanted.settings.autoExposure.compensation == 0.5)
+    let manual = view.wanted.settings.autoExposure
+    Swag.require(manual.compensation == 0.5 and manual.minEv100 == -4)
+    Swag.require(manual.colorGain == Vector3{1, 1, 2})
     view.settings.autoExposure.enabled = true
     view.sceneMetering = {}
     Swag.require(view.request({}, 16, 16, {}) > 0)
@@ -204,9 +206,45 @@ using Core, Core.Math
     }
 
     expect renderer.upload(ref scene)
-    let records = 3 + 4 * scene.decals.count
+    let records = Shading.DecalGridHeaderRows + 4 * scene.decals.count
     Swag.require(renderer.decalGrid.count >= records + scene.decals.count)
     Swag.require(renderer.decalGrid.count <= records + 256 * (scene.decals.count + 1))
+}
+
+// Five projectors fit in one cell and two packed index rows. One byte less cannot hold the table.
+#test
+{
+    const Rows = Shading.DecalGridHeaderRows + 1 + 4 * 5 + 2
+    const Bytes = Rows * #sizeof(Vector4)
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    var scene: Scene
+    scene.materials.add(Material{})
+    for _ in 5
+    {
+        scene.decals.add({boxToWorld: Matrix4x4.createIdentity(), material: 0})
+    }
+
+    device.featureSet.maxStorageBufferBytes = Bytes
+    expect renderer.uploadDecals(ref scene)
+    let buffer = renderer.decalGrid.buffer
+    Swag.require(renderer.decalGrid.count == Rows)
+    let table = cast([*] const u32, device.contents[buffer.id - 1].storage())
+    const First = Shading.DecalGridHeaderRows + 1
+    let start   = table[Shading.DecalGridHeaderRows * 4]
+    let end     = table[Shading.DecalGridHeaderRows * 4 + 1]
+    Swag.require(end - start == 5)
+    for i in 5
+    {
+        Swag.require(table[start + i] == First + 4 * i)
+    }
+
+    device.featureSet.maxStorageBufferBytes = Bytes - 1
+    let resources = device.kinds.count
+    let writes    = device.bufferWrites.count
+    requireError(try renderer.uploadDecals(ref scene), Errors.BadParameterError)
+    Swag.require(device.kinds.count == resources and device.bufferWrites.count == writes)
+    Swag.require(renderer.decalGrid.buffer == buffer)
 }
 
 #test

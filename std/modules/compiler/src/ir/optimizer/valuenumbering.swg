@@ -1210,7 +1210,7 @@ private impl ValueNumbering
     // Separates the address `value` in an address nothing was added to, and an offset.
     //
     // This address is the start of a variable when it is known, or the start of all the data.
-    mtd splitAddress(value: u32, offset: u64)->{base: u32, offset: u64}
+    mtd splitAddress(value: u32, offset: u64)->struct {base: u32, offset: u64}
     {
         var number = .numberOf(value)
         var total  = offset
@@ -1285,7 +1285,7 @@ private impl ValueNumbering
     }
 
     // Forgets what a write of `size` bytes at `address` can change. The places that it cannot touch keep their content.
-    mtd forgetWritten(address: {base: u32, offset: u64}, size: u64)
+    mtd forgetWritten(address: struct {base: u32, offset: u64}, size: u64)
     {
         let loads = .recentLoads
         let count = .recentCount
@@ -1996,7 +1996,7 @@ private impl ValueNumbering
     {
         const MaxSteps = 4
         let result = .function!.values[inst.dst]
-        for MaxSteps
+        for _ in MaxSteps
         {
             let a     = .numberOf(inst.a)
             let b     = .numberOf(inst.b)

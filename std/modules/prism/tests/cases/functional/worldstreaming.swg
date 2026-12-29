@@ -24,6 +24,87 @@ impl Streaming.ISource for CatalogReadSource
     }
 }
 
+// Shares work between cells, preserves their hidden state until publication, and
+// discards stale or cancelled preparation without claiming any instance slots.
+#test
+{
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    var world: RenderWorld
+    world.extract(ref scene)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+
+    let coordinate = WorldCell{-12, 9}
+    let grid = coordinate.id()
+    let identity = Matrix4x4.createIdentity()
+    let placements: [3] StreamCellPlacement = [
+        {0, Matrix4x4.createScale({-2, 1, 3}).multiplied(Matrix4x4.createTranslation({1, 2, 3}))},
+        {0, Matrix4x4.createScale({1, 0, 1})},
+        {0, identity}]
+    expect cells.setGridOrigin({-11, 8}, 24)
+    expect cells.prefetchCell(coordinate, placements)
+    let proxyPlacements: [1] StreamCellPlacement = [{0, identity}]
+    expect cells.prefetch(1, proxyPlacements)
+    expect cells.prefetch(2, placements)
+    Swag.require(cells.setVisible(1, true))
+    let unrelated = world.add(0, identity)
+    var handoff: WorldHandoff
+    var mirror: RenderWorld
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    let before = world.changeCursor()
+    let slots = world.slotCount()
+    var budget = WorldCellActivationBudget{2, Swag.U64.Max}
+    Swag.require(not cells.prepareActivation(grid, ref budget) and budget.placements == 0)
+    Swag.require(not cells.prepareActivation(2, ref budget))
+    Swag.require(world.instanceCount() == 2 and world.slotCount() == slots)
+    Swag.require(world.changeCursor().serial == before.serial and cells.isVisible(1) and not cells.isVisible(grid))
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 0 and mirror.instanceCount() == 2)
+
+    budget = {1, 0}
+    Swag.require(not cells.prepareActivation(grid, ref budget) and budget.placements == 1)
+    budget = {1, Swag.U64.Max}
+    Swag.require(cells.prepareActivation(grid, ref budget))
+    expect cells.setGridOrigin({-14, 11}, 16)
+    budget = {2, Swag.U64.Max}
+    Swag.require(not cells.prepareActivation(grid, ref budget))
+
+    expect world.setMeshWind(0, {0.25, 0.125})
+    budget = {3, Swag.U64.Max}
+    Swag.require(cells.prepareActivation(grid, ref budget) and budget.placements == 0)
+    Swag.require(cells.trySetDetail(1, [grid], true) and world.instanceCount() == 4)
+    Swag.require(not cells.isVisible(1) and cells.isVisible(grid))
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1 and mirror.instanceCount() == 4)
+    let entry = ref (unwrap cells.cells.tryFind(grid)).value
+    let offset = Vector3{32, 0, -32}
+    for instance, index in entry.instances
+    {
+        let transform = placements[index].translated(offset)
+        let equivalent = world.add(0, transform)
+        Swag.require(mirror.contains(instance) and mirror.transform(instance) == transform)
+        Swag.require(world.transform(instance) == transform)
+        Swag.require(world.normalMatrices[instance.slot] == world.normalMatrices[equivalent.slot])
+        Swag.require(world.boxes[instance.slot].center == world.boxes[equivalent.slot].center)
+        Swag.require(world.boxes[instance.slot].extent == world.boxes[equivalent.slot].extent)
+        Swag.require(world.mirrored[instance.slot] == world.mirrored[equivalent.slot])
+        Swag.require(world.singular[instance.slot] == world.singular[equivalent.slot])
+        world.remove(equivalent)
+    }
+
+    let old = entry.instances[0]
+    Swag.require(cells.trySetDetail(1, [grid], false) and not world.contains(old))
+    budget = {2, Swag.U64.Max}
+    Swag.require(not cells.prepareActivation(grid, ref budget))
+    Swag.require(cells.setVisible(grid, false) and entry.prepared.capacity == 0)
+    budget = {1, Swag.U64.Max}
+    Swag.require(not cells.prepareActivation(grid, ref budget))
+    Swag.require(cells.remove(grid) and world.instanceCount() == 2 and world.contains(unrelated) and cells.isVisible(1))
+    Swag.require(not cells.prepareActivation(grid, ref budget))
+}
+
 // Catalog metadata can fit in one pack chunk or cross a boundary. Each stored chunk
 // is fetched once, and bulk JSON reads stay grouped without fetching the image.
 #test
@@ -94,7 +175,7 @@ impl Streaming.ISource for CatalogReadSource
     expect cells.prefetch(19, firstCell)
     var commands: Commands.Catalog
     expect cells.registerCommands(ref commands, "world", "Test World")
-    Swag.require(commands.entries("world").count == 8)
+    Swag.require(commands.entries("world").count == 9)
 
     let meshIndex  = renderer.streamedPrimitivesOf(firstMount.firstMesh)[0]
     let imageIndex = (unwrap cells.cells.tryFind(1)).value.images[0].index
@@ -167,6 +248,18 @@ impl Streaming.ISource for CatalogReadSource
                                                                                                             renderer.meshStreamingStats().resident == 2 and
                                                                                                             renderer.meshStreamingStats().proxies == 2)
     Swag.require(cells.isReady(1) and cells.isReady(2))
+    let materials = ref renderer.rayScene
+    let bytes     = device.contents[materials.materialArray.buffer.id - 1].toSlice()
+    for mesh in [firstMount.firstMesh, secondMount.firstMesh]
+    {
+        let material = renderer.primitives[renderer.meshFirst[mesh]].material
+        let traced   = ref materials.materials[material]
+        let offset   = material * #sizeof(TracedMaterial)
+        Swag.require(traced.textures[0] == renderer.materialTable[material].maps[0].x and traced.textures[0] != 0)
+        Swag.require(Memory.compare(bytes.buffer + offset, traced, #sizeof(TracedMaterial)) == 0,
+                     "the new material's streamed texture did not reach the traced buffer")
+    }
+
     Swag.require(renderer.imageStreamingStats().resident == 4 * 4 * 4 + 8 * 8 * 4)
     Swag.require(renderer.meshStreamingStats().proxies == 2)
     cells.remove(1)
@@ -440,6 +533,74 @@ impl Streaming.ISource for CatalogReadSource
     requireMatrix(world.transform(replacement), local, 0)
 }
 
+// A dense cell rewrites disjoint slots and appends its moved handles in placement order
+// through the journal wrap. A reused slot and a transform that rounds unchanged stay put.
+#test
+{
+    const Count = 65_536_u32
+    const Stationary = 1_u32
+    const Removed = 17_u32
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    let home = WorldCell{2_000_000_000, -2_000_000_000}
+    let next = WorldCell{home.x + 1, home.z}
+    expect cells.setGridOrigin(home, 128)
+
+    var placements: Array!{StreamCellPlacement}
+    placements.resize(Count)
+    for ref placement, index in placements
+    {
+        let scale = (index % 3 == 0 ? -1 : index % 3 == 1 ? 1 : 0)
+        let x = index == Stationary ? 1e12_f32 : cast(f32, index % 73)
+        let model = Matrix4x4.createScale({scale, 1, 1}).multiplied(Matrix4x4.createTranslation({x, 0, 0}))
+        deref placement = {0, model}
+    }
+
+    expect cells.prefetchCell(home, placements.toSlice())
+    Swag.require(cells.setVisible(home.id(), true))
+    let handles = (unwrap cells.cells.tryFind(home.id())).value.instances.toSlice()
+    let removed = handles[Removed]
+    world.remove(removed)
+    let fixed = Matrix4x4.createTranslation({2, 3, 5})
+    let replacement = world.add(0, fixed)
+    Swag.require(replacement.slot == removed.slot and replacement.generation != removed.generation)
+
+    let beforeWrap = world.changeRing.count - 11
+    for _ in world.changeEnd until beforeWrap
+    {
+        world.logChange(replacement.slot)
+    }
+
+    let before = world.changeCursor()
+    let depth = world.depthRevision
+    expect cells.setGridOrigin(next, 128)
+    Swag.require(world.depthRevision == depth + 1)
+    requireMatrix(world.transform(replacement), fixed, 0)
+    requireMatrix(world.transform(handles[Stationary]), placements[Stationary].transform, 0)
+
+    var journal: Array!{u32}
+    Swag.require(world.changedSlots(before, ref journal) and journal.count == Count - 2)
+    var change = 0_u64
+    let offset = Vector3{-128, 0, 0}
+    for instance, index in handles where index != Stationary and index != Removed
+    {
+        Swag.require(journal[change] == instance.slot)
+        change += 1
+        let expected = world.prepareStreamPlacement(ref placements[index], offset)
+        requireMatrix(world.transform(instance), placements[index].translated(offset), 0)
+        requireMatrix(world.normalMatrices[instance.slot], expected.normalMatrix, 0)
+        Swag.require(world.boxes[instance.slot].center == expected.box.center and world.boxes[instance.slot].extent == expected.box.extent)
+        Swag.require(world.mirrored[instance.slot] == expected.mirrored and world.singular[instance.slot] == expected.singular)
+    }
+}
+
 // A resident sibling cannot replace half a proxy while the other sibling loads.
 // Verify the reverse transition too, including a missing and then reloaded proxy.
 #test
@@ -594,4 +755,88 @@ impl Streaming.ISource for CatalogReadSource
     camera.fit(squareBounds(0))
     drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 1 and renderer.meshStreamingStats().resident == 1)
     Swag.require(cells.isReady(1))
+}
+
+// A cell switch edits image demand while the worker still owns the former cell's plan.
+// The stale upload for the departed cell must be skipped when the plan comes back.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var files = documentFiles()
+    var pixels = Pixel.Image.create(4, 4, .RGBA8)
+    pixels.fill(Pixel.Color.fromRgb(255, 0, 0))
+    let png   = expect pixels.encode("cell.png")
+    let bytes = unwrap png.toSlice()
+    let path  = files.write("cell.png", bytes)
+    var scene = texturedSquares(3, {})
+    for _ in 3
+    {
+        addImageFile(ref scene, path)
+    }
+
+    var proceed = Sync.Event.create()
+    var edited  = Sync.Event.create()
+    var held, watchdog: Swag.Work
+    var scheduler: StreamingScheduler
+    scheduler.executor.start()
+    defer scheduler.executor.close()
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    expect cells.prefetch(0, [{0, Matrix4x4.createIdentity()}])
+    expect cells.prefetch(2, [{2, Matrix4x4.createIdentity()}])
+
+    let images = unwrap renderer.imageStreaming
+    images.loader.waitFor(images.images[0].whole)
+    images.loader.waitFor(images.images[2].whole)
+    let planner = Memory.new!{ImagePlanner}()
+    images.planner    = planner
+    planner.scheduler = ref scheduler
+    planner.demand.resize(3)
+    planner.demandFrame = 1
+    planner.demand[0] = {frame: 1, scale: 4, coverage: 0.25}
+    planner.demand[2] = {frame: 1, scale: 4, coverage: 0.25}
+
+    scope
+    {
+        let gate = ref proceed
+        let done = ref edited
+        scheduler.submit(ref held, func|gate|() { gate.wait() })
+        images.startPlan(renderer.imageMemoryBudget, renderer.imageUploadBudget, trim: false, viewDemandOnly: true)
+        Swag.require(planner.work.isPending())
+        watchdog.submit(func|done, gate|()
+        {
+            discard expect done.waitFor(1_s)
+            gate.signal()
+        })
+
+        defer
+        {
+            edited.signal()
+            watchdog.wait()
+            held.wait()
+        }
+
+        Swag.require(cells.remove(0))
+        expect cells.prefetch(1, [{1, Matrix4x4.createIdentity()}])
+        cells.setHandoffPriority(1, true)
+        renderer.setImagePriority(1, 2)
+        Swag.check(planner.work.isPending(), "changing cells waited for the image plan")
+    }
+
+    planner.work.wait()
+    Swag.check(planner.ready and planner.uploads.count == 2, "the test needs uploads for the departed and retained cells")
+    expect renderer.pumpStreaming(images, null, viewDemandOnly: true)
+    planner.work.wait()
+    Swag.require(images.images[0].stage == .Dormant and not images.images[0].residentBytes)
+    Swag.require(images.images[1].priority == 2 and images.images[1].handoffRefs == 1)
+    Swag.require(images.images[2].stage == .Complete and images.images[2].residentBytes > 0,
+                 "an unrelated ready upload was discarded with the departed cell")
 }

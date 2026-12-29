@@ -36,7 +36,7 @@ func checkGrain!{T}(probe: *Av1Probe, depth: u32)
     {
         probe.begin("grain", depth, layout, 800 + layout)
         let monochrome = layout == 3
-        for 40
+        for _ in 40
         {
             var picture: Av1.GrainPicture
             var grain:   Av1.FilmGrain

@@ -266,12 +266,23 @@ func foggySky(gpu: IDevice, scene: *const Scene, horizon: f32)->u8 fail
     defer gpu.destroyTarget(target)
     try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let image = try Prism.readTarget(gpu, target)
+    let probes = ref renderer.globalIllumination
+    if probes.active and not probes.traceRayQuery
+    {
+        Swag.require(probes.traceVariant == .MaterialFactors)
+    }
+    if renderer.rayScene.frame.hasTop()
+    {
+        Swag.require(livePasses(ref renderer, "transparent indirect visibility") == 1)
+        Swag.require(renderer.transparentVisibilityPipelines[cast(u32, Shading.TransparentVisibilityMode.Diffuse)].isValid())
+    }
+
     return image.pixelColor(2, 2).g
 }
 
 // Past the volume, the medium goes on to the horizon: the sky behind a short volume takes the
 // fog of the distance, and keeps the volume's own fog when the horizon ends it there.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()
@@ -308,7 +319,7 @@ func foggySphere(gpu: IDevice, scene: *const Scene, volumes: u32)->f32 fail
     try renderer.upload(scene)
     var world: RenderWorld
     world.extract(scene)
-    for volumes
+    for _ in volumes
     {
         let place = Matrix4x4.createScale({2, 2, 2}).multiplied(Matrix4x4.createTranslation({0, 1.5, 0}))
         let added = world.addFogVolume(FogVolume{shape: .Sphere, density: 0.3, edge: 0.2}, place)
@@ -441,13 +452,13 @@ func layeredGround(gpu: IDevice, scene: *const Scene, dims: bool)->u8 fail
             destination: u32
         }
 
-        #[Swag.Shader(.Compute), Swag.Workgroup(1)]
+        #[Swag.Shader.Compute(1)]
         func measureHeights(push: HeightPush)
         {
             const Medium: F32x3 = [0.1, 0, 0.5]
             let value: F32x4 = [heightOpticalDepth(Medium, 2, -1, 12), heightOpticalDepth(Medium, -10, 1, 12), heightOpticalDepth(Medium, 2, 0, 12),
                                 heightOpticalDepth([0.1, 0, 0], 2, -1, 12)]
-            Swag.Gpu.store(imageAt!{.Rgba32F}(push.destination), [0, 0], value)
+            Swag.Shader.store(imageAt!{.Rgba32F}(push.destination), [0, 0], value)
         }
 
         """, files: [SwagLightShadows])

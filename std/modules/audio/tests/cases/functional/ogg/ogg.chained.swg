@@ -41,7 +41,7 @@ func requireHeard(voice: *Voice, wanted: [..] const s16, frame, channels: u64, n
     discard expect createNoSoundEngine()
     defer destroyEngine()
 
-    let chains: [..] const {first, second, extension: string} = [
+    let chains: [..] const struct {first, second, extension: string} = [
         {first: "vorbis-stereo-44100.ogg", second: "vorbis-transient-44100.ogg", extension: "ogg"},
         {first: "opus-mono-silk.opus",     second: "opus-mono-celt-48000.opus",  extension: "opus"},
         {first: "flac-stereo-44100.oga",   second: "flac-stereo-44100.oga",      extension: "oga"}]

@@ -166,7 +166,7 @@ impl Decoder
         switch info.kind
         {
         case .Array, .Matrix:
-            for info.count
+            for _ in info.count
             {
                 .addLeaves(entry, info.elem, leaf)
                 leaf.slot     += .typeOf(info.elem).words

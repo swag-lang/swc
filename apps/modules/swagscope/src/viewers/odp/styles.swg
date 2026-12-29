@@ -797,7 +797,7 @@ impl Styles
         var masterName: String
         var master:     Master
         var masterAt  = Swag.U64.Max
-        while true
+        for
         {
             let at = scan.offset
             if not scan.next(ref token)
@@ -1077,7 +1077,7 @@ impl Styles
 
     // The paint and the text of a table cell. Draw gives a cell with a style of its own the standard drawing style beneath
     // it, and a cell of a table design only the defaults.
-    mtd const cellLook(name: string, base: Docx.RunFormat)->{paint: Paint, run: Docx.RunFormat, alignment: String}
+    mtd const cellLook(name: string, base: Docx.RunFormat)->struct {paint: Paint, run: Docx.RunFormat, alignment: String}
     {
         const Standard = "standard"
         var result: #returntype

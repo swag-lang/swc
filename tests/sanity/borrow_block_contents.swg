@@ -143,7 +143,7 @@ func readLate()->u8
     return deref data
 }
 
-struct Row { data: *u8; size: u64 }
+struct Row { data: *u8, size: u64 }
 
 impl Buffer
 {
@@ -161,7 +161,7 @@ impl Buffer
 func readRows(buffer: *Buffer)->u64
 {
     var total: u64
-    for 3
+    for _ in 3
     {
         let row = buffer.renew()
         deref row.data = 1

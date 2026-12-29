@@ -242,10 +242,10 @@ namespace compiler1893
 namespace compiler239
 {
     //
-    func main1()->s32 { return 77; }
+    func main1()->s32 { return 77 }
 
     #[ConstExpr]
-    func main2()->s32 { return 666; }
+    func main2()->s32 { return 666 }
 
     func main()
     {
@@ -301,7 +301,7 @@ namespace compiler2447
 namespace compiler250
 {
     //
-    func value()->s32 { return 55; }
+    func value()->s32 { return 55 }
 
     func main(a: s32 = #run value()
               )->s32
@@ -332,7 +332,7 @@ namespace compiler2634
     #[Compiler]
     func toto()->s32
     {
-        for 10
+        for _ in 10
         {
             G += 1
         }
@@ -433,7 +433,7 @@ namespace compiler2979
 // _compiler3029.swg
 namespace compiler3029
 {
-    func toto(x, y: s32)->{ x: s32, y: s32 }
+    func toto(x, y: s32)->struct { x: s32, y: s32 }
     {
         var result: #returntype
         result.x = x * x
@@ -501,7 +501,7 @@ namespace compiler3324
         let a = #run
         {
             var ret = 0_s32
-            for 10
+            for _ in 10
             {
                 ret += 66
             }
@@ -604,7 +604,7 @@ namespace compiler4102
 {
     //#[Swag.ConstExpr]
     struct A { x: s32 }
-    func toto()->A { return A{1}; }
+    func toto()->A { return A{1} }
 
     const C = #run toto()
     #assert(C.x == 1)

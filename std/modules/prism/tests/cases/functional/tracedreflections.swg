@@ -2,6 +2,26 @@
 
 using Core, Core.Math
 
+// The baked shadow key shares the shape word and must not hide a punctual light from glass.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let lights = [TracedLight.from(RenderLight.from({kind: .Rect, bakedShadowKey: 3})),
+                  TracedLight.from(RenderLight.from({kind: .Point, bakedShadowKey: 1})),
+                  TracedLight.from(RenderLight.from({kind: .Spot, bakedShadowKey: 0xFFFFFF}))]
+    var lamps: GlassReflectionLights
+    defer lamps.data.release(gpu)
+    let tree = expect lamps.prepare(gpu, lights)
+    Swag.require(tree != 0, "glass has no hierarchy for keyed punctual lights")
+
+    let bytes = device.contents[lamps.data.buffer.id - 1].toSlice()
+    let words = cast([*] const u32, bytes.buffer)
+    Swag.require(words[11] == 2, "the only leaf should contain the point and the spot")
+    let first = words[0] * 4
+    Swag.require((words[first] == 1 and words[first + 4] == 2) or (words[first] == 2 and words[first + 4] == 1))
+}
+
 // Returns how many live passes of the last frame of `renderer` are named `name`.
 func tracedPasses(renderer: *const Renderer, name: string)->u32
 {
@@ -16,7 +36,7 @@ func tracedPasses(renderer: *const Renderer, name: string)->u32
 
 // Uploads a scene of one unit cube to `renderer` and renders `frames` frames of it on the
 // recording device at a 4:3 aspect ratio.
-func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32, mirrorLast: bool = false, height: u32 = 24, checkFrameUpload = false)
+func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32, mirrorLast: bool = false, height: u32 = 24, checkFrameUpload = false, width = 0_u32)
 {
     let gpu:       IDevice = device
     var scene:     Scene
@@ -41,7 +61,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     world.extract(ref scene)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    let target = expect gpu.createTarget({width: height * 4 / 3, height: height})
+    let target = expect gpu.createTarget({width: width ? width : height * 4 / 3, height: height})
     defer gpu.destroyTarget(target)
     for frame in frames
     {
@@ -372,6 +392,48 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
             Swag.require(trace < guide and guide < resolve)
         }
     }
+}
+
+// A full DCI 4K frame fits its miss list in a 128 MiB storage range. A tighter
+// limit is checked before reflection passes declare an oversized resource.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.maxStorageBufferBytes = 128 * 1024 * 1024
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.resolution.maxPixels  = 0
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.tracedReflections   = {enabled: true, resolution: .Full}
+    const Width  = 4096_u32
+    const Height = 2160_u32
+    const Bytes  = 16 + cast(u64, Width) * Height * 4
+    renderTracedCube(ref device, ref renderer, 1, height: Height, width: Width)
+    Swag.require(tracedPasses(ref renderer, "traced reflection trace") == 1)
+    Swag.require(tracedPasses(ref renderer, "size reflection miss dispatch") == 1)
+
+    var checked = false
+    for resource in renderer.graph.resources where resource.name == "reflection screen misses"
+    {
+        Swag.require(resource.bufferDesc.size == Bytes, Format.toString("miss buffer has % bytes, expected %", resource.bufferDesc.size, Bytes))
+        checked = true
+    }
+
+    Swag.require(checked)
+    device.featureSet.maxStorageBufferBytes = Bytes - 1
+    var refused = false
+    catch renderer.tracedReflections.prepare(gpu, renderer.settings.tracedReflections, renderer.settings.screenSpace, Width, Height, false, false)
+    {
+        refused = true
+    }
+
+    Swag.require(refused)
+
+    device.featureSet.maxStorageBufferBytes = 128 * 1024 * 1024
+    renderer.settings.tracedReflections.resolution = .Half
+    renderTracedCube(ref device, ref renderer, 1, height: Height, width: Width)
+    Swag.require(tracedPasses(ref renderer, "traced reflection trace") == 1)
+    Swag.require(tracedPasses(ref renderer, "size reflection miss dispatch") == 0)
 }
 
 // Without hardware ray queries the compute BVH traces from the first frame.

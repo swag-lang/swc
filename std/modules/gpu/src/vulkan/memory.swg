@@ -19,6 +19,7 @@ struct VulkanAllocation
     block:    u32
     coherent: bool
     placed:   bool
+    heapIndex: u8    // Physical heap of the owning allocation.
 }
 
 // A free range inside a block.
@@ -40,6 +41,7 @@ struct VulkanMemoryBlock
     linear:    bool
     mapped:    maybe [*] u8
     free:      Array!{VulkanFreeRange}
+    freeLimit: u64      // Upper bound on the size of any free range, tightened after a failed search.
 }
 
 // Sub-allocates device memory for buffers and images.
@@ -56,8 +58,11 @@ struct VulkanMemory
     deviceAddress:      bool     // Whether memory is allocated with device addresses.
     blocks:             Array!{VulkanMemoryBlock}     // Blocks by index; a released block has no memory.
     allocatedBytes:     u64      // Bytes of every live `VkDeviceMemory`.
+    committedByHeap:    [MaxDeviceMemoryHeaps] u64    // Same commitments, partitioned by physical heap.
     allocations:        u64      // Allocations made through `vkAllocateMemory`, including those since freed.
     usedBytes:          u64      // Bytes handed out to resources.
+    usedByHeap:         [MaxDeviceMemoryHeaps] u64
+    retiringByHeap:     [MaxDeviceMemoryHeaps] u64
     budget:             u64
     renderReserve:      u64
     streaming:          bool
@@ -73,8 +78,7 @@ impl VulkanMemory
     {
         for ref block in .blocks where block.memory != cast(VkDeviceMemory, 0)
         {
-            .vkd.vkFreeMemory(.device, block.memory, null)
-            block.memory = cast(VkDeviceMemory, 0)
+            .releaseBlock(block)
         }
 
         .blocks.clear()
@@ -133,8 +137,43 @@ impl VulkanMemory
         }
 
         let typeIndex = try .findType(requirements.memoryTypeBits, required, preferred)
-        let flags     = .properties.memoryTypes[typeIndex].propertyFlags
-        let coherent  = (flags & .VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0
+        let initial   = try .allocateForType(requirements, kind, linear, typeIndex)
+        if initial.memory != cast(VkDeviceMemory, 0)
+        {
+            return initial
+        }
+
+        // The driver refused a commitment on this heap. Keep the requested memory flags
+        // and consider each other compatible heap in the driver's memory type order.
+        let chosen       = ref .properties.memoryTypes[typeIndex]
+        let retryFlags   = (chosen.propertyFlags & preferred) == preferred ? required | preferred : required
+        var refusedHeaps = 1_u32 << chosen.heapIndex
+        for index in .properties.memoryTypeCount where requirements.memoryTypeBits & (1_u32 << cast(u32, index))
+        {
+            let candidate = ref .properties.memoryTypes[index]
+            let heap = 1_u32 << candidate.heapIndex
+            if (refusedHeaps & heap) or (candidate.propertyFlags & retryFlags) != retryFlags
+            {
+                continue
+            }
+
+            let allocation = try .allocateForType(requirements, kind, linear, cast(u32, index))
+            if allocation.memory != cast(VkDeviceMemory, 0)
+            {
+                return allocation
+            }
+
+            refusedHeaps |= heap
+        }
+
+        try check(.VK_ERROR_OUT_OF_DEVICE_MEMORY, "vkAllocateMemory")
+        return {}
+    }
+
+    private mtd allocateForType(requirements: VkMemoryRequirements, kind: MemoryKind, linear: bool, typeIndex: u32)->VulkanAllocation fail
+    {
+        let flags    = .properties.memoryTypes[typeIndex].propertyFlags
+        let coherent = (flags & .VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0
 
         // Independent mapped buffers may be filled on different threads. A flush that rounds to
         // an atom must never reach the neighboring buffer.
@@ -145,10 +184,7 @@ impl VulkanMemory
         let blockSize = .budget ? Math.clamp(.budget / 16, 64 * 1024_u64, VulkanBlockSize) : VulkanBlockSize
         if allocationSize >= blockSize / 2
         {
-            var result = try .allocateMemory(allocationSize, typeIndex)
-            result.coherent = coherent
-            .usedBytes      += allocationSize
-            return result
+            return try .allocateDedicated(allocationSize, typeIndex, coherent)
         }
 
         for ref block, index in .blocks where block.memory != cast(VkDeviceMemory, 0) and
@@ -172,7 +208,18 @@ impl VulkanMemory
         }
 
         let size  = Math.max(allocationSize, Math.min(blockSize, .available()))
-        let fresh = try .allocateMemory(size, typeIndex)
+        let fresh = try .allocateMemory(size, typeIndex, allowHeapPressure: true)
+        if fresh.memory == cast(VkDeviceMemory, 0)
+        {
+            // A smaller commitment might fit where the whole pool block does not.
+            if size > allocationSize
+            {
+                return try .allocateDedicated(allocationSize, typeIndex, coherent)
+            }
+
+            return {}
+        }
+
         if slot == .blocks.count
         {
             .blocks.add(VulkanMemoryBlock{})
@@ -185,6 +232,7 @@ impl VulkanMemory
             .typeIndex = typeIndex
             .linear    = linear
             .mapped    = fresh.mapped
+            .freeLimit = size
             .free.clear()
             .free.add(VulkanFreeRange{0, size})
         }
@@ -207,7 +255,7 @@ impl VulkanMemory
     mtd allocateHeap(size: u64)->VulkanAllocation fail
     {
         var result = try .allocateMemory(size, try .heapType())
-        .usedBytes += size
+        .accountRange(ref result)
         return result
     }
 
@@ -232,11 +280,21 @@ impl VulkanMemory
         return limit - Math.min(limit, .allocatedBytes)
     }
 
-    mtd accountAllocation(size: u64)
+    // Records a successful native commitment and remembers its heap for dedicated frees.
+    mtd accountAllocation(allocation: *VulkanAllocation, typeIndex: u32)
     {
-        .allocatedBytes     += size
-        .allocations        += 1
-        .peakAllocatedBytes = Math.max(.peakAllocatedBytes, .allocatedBytes)
+        let heapIndex = cast(u8, .properties.memoryTypes[typeIndex].heapIndex)
+        allocation.heapIndex        = heapIndex
+        .committedByHeap[heapIndex] += allocation.size
+        .allocatedBytes            += allocation.size
+        .allocations               += 1
+        .peakAllocatedBytes         = Math.max(.peakAllocatedBytes, .allocatedBytes)
+    }
+
+    mtd accountRange(allocation: *const VulkanAllocation)
+    {
+        .usedBytes                        += allocation.size
+        .usedByHeap[allocation.heapIndex] += allocation.size
     }
 
     // Returns a range to its block, or frees a dedicated allocation.
@@ -247,11 +305,11 @@ impl VulkanMemory
             return
         }
 
-        .usedBytes -= allocation.size
+        .usedBytes                        -= allocation.size
+        .usedByHeap[allocation.heapIndex] -= allocation.size
         if not allocation.block
         {
-            .vkd.vkFreeMemory(.device, allocation.memory, null)
-            .allocatedBytes -= allocation.size
+            .releaseCommitment(allocation.memory, allocation.size, allocation.heapIndex)
             return
         }
 
@@ -275,16 +333,15 @@ impl VulkanMemory
         {
             block.free[index - 1].size += block.free[index].size
             block.free.removeAtOrdered(index)
+            index -= 1
         }
+
+        block.freeLimit = Math.max(block.freeLimit, block.free[index].size)
 
         // An empty block goes back to the driver, so memory follows the working set.
         if block.free.count == 1 and block.free[0].size == block.size
         {
-            .vkd.vkFreeMemory(.device, block.memory, null)
-            .allocatedBytes -= block.size
-            block.memory    = cast(VkDeviceMemory, 0)
-            block.mapped    = null
-            block.free.clear()
+            .releaseBlock(block)
         }
     }
 
@@ -321,8 +378,36 @@ impl VulkanMemory
 
 private impl VulkanMemory
 {
+    mtd releaseCommitment(memory: VkDeviceMemory, size: u64, heapIndex: u8)
+    {
+        .vkd.vkFreeMemory(.device, memory, null)
+        .allocatedBytes            -= size
+        .committedByHeap[heapIndex] -= size
+    }
+
+    mtd releaseBlock(block: *VulkanMemoryBlock)
+    {
+        let heapIndex = cast(u8, .properties.memoryTypes[block.typeIndex].heapIndex)
+        .releaseCommitment(block.memory, block.size, heapIndex)
+        block.memory = cast(VkDeviceMemory, 0)
+        block.mapped = null
+        block.free.clear()
+    }
+
+    mtd allocateDedicated(size: u64, typeIndex: u32, coherent: bool)->VulkanAllocation fail
+    {
+        var result = try .allocateMemory(size, typeIndex, allowHeapPressure: true)
+        if result.memory != cast(VkDeviceMemory, 0)
+        {
+            result.coherent = coherent
+            .accountRange(ref result)
+        }
+
+        return result
+    }
+
     // Allocates one `VkDeviceMemory` of `size` bytes, mapped when it is host visible.
-    mtd allocateMemory(size: u64, typeIndex: u32)->VulkanAllocation fail
+    mtd allocateMemory(size: u64, typeIndex: u32, allowHeapPressure = false)->VulkanAllocation fail
     {
         try .checkBudget(size)
         var flagsInfo = VkMemoryAllocateFlagsInfo{flags: .VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT}
@@ -334,7 +419,13 @@ private impl VulkanMemory
         }
 
         var result: VulkanAllocation
-        try check(.vkd.vkAllocateMemory(.device, ref info, null, ref result.memory), "vkAllocateMemory")
+        let status = .vkd.vkAllocateMemory(.device, ref info, null, ref result.memory)
+        if allowHeapPressure and status == .VK_ERROR_OUT_OF_DEVICE_MEMORY
+        {
+            return {}
+        }
+
+        try check(status, "vkAllocateMemory")
         defer #fail .vkd.vkFreeMemory(.device, result.memory, null)
         result.size = size
         if .properties.memoryTypes[typeIndex].propertyFlags & .VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
@@ -344,7 +435,7 @@ private impl VulkanMemory
             result.mapped = cast(maybe [*] u8, mapped)
         }
 
-        .accountAllocation(size)
+        .accountAllocation(ref result, typeIndex)
         return result
     }
 
@@ -352,11 +443,18 @@ private impl VulkanMemory
     // them into `result`; returns false when no range does.
     mtd take(block: *VulkanMemoryBlock, blockIndex: u32, size, alignment: u64, result: *VulkanAllocation)->bool
     {
+        if size > block.freeLimit
+        {
+            return false
+        }
+
+        var largest: u64
         for ref range, index in block.free
         {
             let start = (range.offset + alignment - 1) & ~(alignment - 1)
             if start + size > range.offset + range.size
             {
+                largest = Math.max(largest, range.size)
                 continue
             }
 
@@ -381,15 +479,18 @@ private impl VulkanMemory
                 block.free.removeAtOrdered(index)
             }
 
-            .usedBytes    += size
-            result.memory = block.memory
-            result.offset = start
-            result.size   = size
-            result.mapped = block.mapped ? block.mapped + start : null
-            result.block  = blockIndex + 1
+            result.memory    = block.memory
+            result.offset    = start
+            result.size      = size
+            result.mapped    = block.mapped ? block.mapped + start : null
+            result.block     = blockIndex + 1
+            result.heapIndex = cast(u8, .properties.memoryTypes[block.typeIndex].heapIndex)
+            .accountRange(result)
             return true
         }
 
+        // Keep the unaligned size. A later request can have a smaller alignment.
+        block.freeLimit = largest
         return false
     }
 

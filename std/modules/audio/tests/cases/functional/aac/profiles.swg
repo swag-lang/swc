@@ -101,7 +101,7 @@ func decodeFile(path: string) fail
 #test
 {
     const Source = [0xEB_u8, 0x09, 0x8A, 0x00]
-    let cases: [..] const {record: [2] u8, message: string} = [
+    let cases: [..] const struct {record: [2] u8, message: string} = [
         {[0xBB, 0x09], "AAC Low Delay (AAC-LD) is not supported"},
         {[0xF8, 0xE8], "AAC Enhanced Low Delay (AAC-ELD) is not supported"},
         {[0xF9, 0x48], "xHE-AAC (USAC) is not supported"}]

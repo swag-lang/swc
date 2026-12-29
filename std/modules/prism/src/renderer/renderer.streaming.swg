@@ -12,6 +12,7 @@ impl Renderer
     // `viewDemandOnly` is set, finer image levels follow the last measured views. The return
     // value is true while streaming still needs service. Callers may service it again without
     // requesting a new image. An unfinished frame keeps ownership of its render state.
+    // The call can report an asynchronous Vulkan transfer error even when no frame was submitted.
     mtd serviceStreaming(viewDemandOnly = false)->bool fail
     {
         if .hasFrameInFlight()
@@ -22,16 +23,16 @@ impl Renderer
         return try .advanceStreaming(ref .frameProfiler, viewDemandOnly, onlyPending: true)
     }
 
-    // Reports whether nothing the streaming has started is still on its way: no load, decode,
-    // header, texture preparation, transfer, proxy build or level crossfade, and no residency plan
-    // that would change anything.
+    // Reports whether nothing the streaming started is still on its way. This includes loads,
+    // decodes, headers, pack retirements, texture preparations, transfers, proxy builds, level
+    // crossfades and residency plans with changes to publish.
     //
     // The next frame can still ask for what the last one measured: a still view is settled once
     // this stays true over a few rendered frames. Call on the renderer's thread, between frames;
     // it joins the residency plans in flight.
     mtd isStreamingSettled()->bool
     {
-        if .hasFrameInFlight() or .hasTracedStreamingWork()
+        if .hasFrameInFlight() or .hasTracedStreamingWork() or .reflectionCaptureSources.pending or .streamTrim != .None or .hasPendingStreamingBudget()
         {
             return false
         }
@@ -60,16 +61,22 @@ impl Renderer
             {
                 plan.work.wait()
 
-                if plan.ready and (plan.uploads.count or plan.mapped.count or plan.drops.count)
+                if plan.edits.count or (not images.active.items.isEmpty() and plan.hasPendingInput()) or
+                   (plan.ready and (plan.uploads.count or plan.mapped.count or plan.drops.count))
                 {
                     return false
                 }
             }
 
+            if not images.retiredPacks.isEmpty()
+            {
+                return false
+            }
+
             for index in images.active.items
             {
                 let image = ref images.images[index]
-                if image.preparation or image.transfer.sequence or image.hasMip0Work()
+                if image.preparation or image.transfer.sequence or image.repairing or image.hasMip0Work()
                 {
                     return false
                 }
@@ -81,7 +88,12 @@ impl Renderer
             if meshes.loader.needsService() or
                meshes.pendingPacks or
                meshes.pendingCooks or
+               meshes.clusterFeedbackPending or
+               meshes.retirementPending or
                not meshes.ready.isEmpty() or
+               not meshes.retryUploads.isEmpty() or
+               meshes.hasPendingPackRetirement() or
+               not meshes.retiredUploads.isEmpty() or
                .levelFades.fading
             {
                 return false
@@ -91,15 +103,14 @@ impl Renderer
             {
                 plan.work.wait()
                 plan.clusters.work.wait()
-                let clusters = ref plan.clusters
-                if plan.nextDelivery < meshes.delivered.count or
+                if (not meshes.active.items.isEmpty() and plan.hasPendingResidency(meshes, .meshPlanBudget())) or
+                   plan.nextDelivery < meshes.delivered.count or
+                   plan.cuts.pending() or
                    plan.headers.work.isPending() or
                    not plan.headers.waiting.isEmpty() or
                    not plan.headers.deferred.isEmpty() or
                    plan.headers.next < plan.headers.batch.count or
-                   (clusters.running and
-                    clusters.revision == meshes.clusterRevision and
-                    (clusters.drop != clusters.order.count or clusters.raise < clusters.kept))
+                   plan.clusters.pending(meshes.clusterRevision)
                 {
                     return false
                 }
@@ -124,6 +135,9 @@ internal impl Renderer
         where ends any MeshStreaming.clusterDemand
     {
         .meshStreaming?.resetClusterDemand()
+        .instanceDemand.sequence += 1
+        .instanceDemand.views.clear()
+        .instanceDemand.replayPending = false
         if .hasStreamingDemand()
         {
             let measuring = profiler.beginJob("streaming demand")
@@ -141,7 +155,7 @@ internal impl Renderer
         if not .hasStreamingDemand() or
            not (.device is VulkanDevice) or
            not .device.features().sampledDepth or
-           (.settings.samples > 1 and not frame.screenSpace)
+           ((frame.samples ? frame.samples : .settings.samples) > 1 and not frame.screenSpace)
         {
             return null
         }
@@ -192,7 +206,7 @@ internal impl Renderer
                not request.settings.neutralLighting and
                request.settings.shadows.enabled and
                not request.settings.shadows.virtual.enabled and
-               not request.settings.solarSky.enabled and
+               not renderer.frameSun().live and
                world.lightCount() == 1
             {
                 for ref light in world.lights.records where light.live
@@ -202,16 +216,16 @@ internal impl Renderer
                 }
             }
 
-            let camera  = request.camera
-            let eye     = camera.position()
-            let forward = (camera.target - eye).normalized()
+            let eye     = frame.eye
+            let forward = frame.forward
             renderer.lodEye    = eye
             renderer.lodDepth  = cameraLodDepth(frame.viewProjection)
-            renderer.lodPixels = viewPixels(camera, frame.outputHeight)
+            renderer.lodPixels = frame.lodPixels
             renderer.applyWorldMaterials(world)
             let mark = profiler.beginJob("prepare draws")
             defer profiler.endJob(mark)
-            try renderer.prepareDraws(world, eye, forward, frame.viewProjection, frame.width, frame.height, picking, frame.usesGBuffer(), frame: frame)
+            try renderer.prepareDraws(world, eye, forward, frame.viewProjection, frame.width, frame.height, picking, frame.usesGBuffer(),
+                                      frame: frame, lightView: ref prepared.lightView)
             renderer.cullOccludedDraws(world, frame, picking)
         })
         result.first[0] = result.draws
@@ -241,7 +255,7 @@ internal impl Renderer
                         defer profiler.endJob(mark)
                         try renderer.refreshShadowBias()
                         try renderer.shadows.prepare(renderer.device, renderer.settings.shadows)
-                        var virtual = try renderer.prepareVirtualShadows(world)
+                        var virtual = try renderer.prepareVirtualShadows(world, frame.fogGrid.tile, frame.samples)
                         virtual.outputHeight  = renderer.settings.resolution.dynamic ? frame.outputHeight : 0
                         prepared.tracesShadow = tracedShadows and
                                                 not world.hasWind() and
@@ -430,16 +444,37 @@ internal impl Renderer
     }
 }
 
+internal struct InstanceDemandBatch
+{
+    sequence:      u64
+    views:         Array!{RenderViewHandle}
+    images:        bool
+    meshes:        bool
+    replayPending: bool
+}
+
 private impl Renderer
 {
     mtd measureViewDemand(world: *const RenderWorld, views: [..] const RenderView, frames: [..] const CameraFrame)
     {
-        .imageStreaming?.resetDemand()
-        .meshStreaming?.resetCameraDemand(ref .clusterTables, .primitives.toSlice())
+        let images = .imageStreaming
+        let meshes = .meshStreaming
+        let demand = ref .instanceDemand
+        demand.images = images and images.planner and not images.uses.isEmpty()
+        demand.meshes = false
+        images?.resetDemand()
+        meshes?.resetCameraDemand(.primitives.toSlice())
+
         var area = 0_f32
         for frame in frames
         {
             area += cast(f32, frame.outputWidth) * frame.outputHeight
+            demand.meshes = demand.meshes or (meshes and meshes.planner and frame.gpuCulling and (frame.clusterSeeds or .cullsFixedStreams))
+        }
+
+        if demand.meshes
+        {
+            meshes!.planner!.cameraDemand.clear()
         }
 
         for request, index in views
@@ -447,6 +482,15 @@ private impl Renderer
             let frame = ref frames[index]
             let size  = cast(f32, frame.outputWidth) * frame.outputHeight
             let state = .stateOf(request.view) orelse ref .viewState
+            let culling = ref state.gpuCulling
+            culling.updateDemandView(frame, request.camera)
+            let cut = ref culling.cut
+            if meshes and cut.demandRevision == meshes.clusterRevision and
+               culling.demandView.matches(ref cut.demandView)
+            {
+                meshes.addClusterDemand(cut.demand.toSlice())
+            }
+            cut.demand.clear()
             state.occlusion.poll(.device, world, frame, request.camera)
             var items: [..] const DrawItem = state.drawItems.toSlice()
             if state.occlusion.usable
@@ -472,8 +516,8 @@ private impl Renderer
                 items = .streamVisible.toSlice()
             }
 
-            let eye   = request.camera.position()
-            let scale = viewPixels(request.camera, frame.outputHeight)
+            let eye   = frame.eye
+            let scale = frame.lodPixels
             .viewSlots.clear()
             .viewSlots.reserve(request.textures.count)
             for binding in request.textures
@@ -484,53 +528,256 @@ private impl Renderer
             .measureImageDemand(world, items, frame.viewProjection, eye, scale, size, size / area)
             .measureMeshDemand(world, items, frame.viewProjection, eye, scale, size, size / area, ref state.gpuCulling)
 
-            // A view that culls on the CPU again has measured every draw above.
-            if frame.gpuCulling
+            if not frame.gpuCulling
             {
-                .measureCulledDemand(ref state.gpuCulling, size / area)
+                continue
+            }
+
+            let weight  = size / area
+            if demand.images or demand.meshes
+            {
+                demand.views.add(request.view)
+                culling.demandBatch       = demand.sequence
+                culling.demandWeight      = weight
+                culling.finalDemandSample = false
+            }
+
+            if demand.images
+            {
+                culling.imageDemandSlots.clear()
+                for binding in .viewSlots
+                {
+                    culling.imageDemandSlots.add(binding)
+                }
+            }
+            else if images
+            {
+                .measureCulledImageDemand(images, culling, weight)
+            }
+
+            if not demand.meshes and meshes
+            {
+                .measureCulledMeshDemand(meshes, culling, weight)
             }
         }
+
+        if demand.views.isEmpty()
+        {
+            return
+        }
+
+        if demand.images
+        {
+            images!.planner!.captureCameraDemand()
+        }
+
+        if demand.meshes
+        {
+            meshes!.planner!.captureCameraDemand(meshes)
+        }
+
+        .applyInstanceDemand(demand.images ? images : null, demand.meshes ? meshes : null)
     }
 
-    // Adds to the demand of the streamed images the instances the GPU culled in an earlier frame
-    // of the view, which the camera's CPU draws leave out ([[GpuCulling]]), their coverage weighted
-    // by `weight`, as [[measureImageDemand]] measures the draws.
-    //
-    // The streamed primitives are culled on the GPU only once their hierarchy is in the page pool,
-    // when the instance culling seeds the cut's views of them ([[refreshClusterSeeds]]): no CPU
-    // draw then measures them, and their meshes take the coverage and the scale the GPU measured,
-    // as [[measureMeshDemand]] takes those of a draw whose clusters the cut asks for. The cut reads
-    // back the demand of their clusters itself. The other streamed primitives stay in the CPU's
-    // list, where [[measureMeshDemand]] measures their levels.
-    mtd measureCulledDemand(culling: *const GpuCulling, weight: f32)
+    // Adds GPU demand for fixed meshes and the meshes that seed a cluster cut. The CPU
+    // measures the other streamed draws in [[measureMeshDemand]].
+    mtd measureCulledMeshDemand(meshes: *MeshStreaming, culling: *const GpuCulling, weight: f32)
     {
-        if let images = .imageStreaming where culling.measured and not images.uses.isEmpty()
+        if not culling.meshesMeasured
         {
-            let count = Math.min(culling.demand.count, images.texelScales.count)
-            for index in count where culling.demand[index].scale > 0
-            {
-                let demand = culling.demand[index]
-                .addImageDemand(images, cast(u32, index), demand.scale, demand.coverage * weight)
-            }
+            return
         }
 
-        if let streaming = .meshStreaming where culling.seedsMeasured
+        for sample in culling.demand where sample.scale > 0 and sample.primitive < meshes.byPrimitive.count
         {
-            let count = Math.min(culling.demand.count, streaming.byPrimitive.count)
-            for index in count where culling.demand[index].scale > 0 and streaming.byPrimitive[index] != MeshStreaming.NotStreamed
+            meshes.addInstanceDemand(sample.primitive, sample, weight)
+        }
+    }
+
+    // Completes the CPU sample with one GPU contribution per view. At idle, a final
+    // readback replaces the preceding sample for that view.
+    mtd applyInstanceDemand(images: maybe *ImageStreaming, meshes: maybe *MeshStreaming)
+    {
+        for view in .instanceDemand.views
+        {
+            let state = view.isValid() ? .stateOf(view) : ref .viewState
+            if not state
             {
-                let demand   = culling.demand[index]
-                let streamed = ref streaming.meshes[streaming.byPrimitive[index]]
-                streamed.coverage = Math.min(streamed.coverage + demand.coverage * weight, 1)
-                streamed.scale    = Math.max(streamed.scale, demand.scale)
-                streamed.seen     = true
+                continue
+            }
+
+            let culling = ref state.gpuCulling
+            .viewSlots.clear()
+            if images
+            {
+                for binding in culling.imageDemandSlots
+                {
+                    discard .viewSlots.add(binding)
+                }
+            }
+
+            let weight = culling.demandWeight
+            let buffer = culling.finalDemandSample ? ref culling.buffers[culling.current] : null
+            if not buffer or buffer.demandRevision != .cullRevision or not culling.demandView.matches(ref buffer.demandView)
+            {
+                if images
+                {
+                    .measureCulledImageDemand(images, culling, weight)
+                }
+
+                if meshes
+                {
+                    .measureCulledMeshDemand(meshes, culling, weight)
+                }
+
+                continue
+            }
+
+            let sampleImages = buffer.imageDemand ? images : null
+            let sampleMeshes = buffer.meshDemand ? meshes : null
+            if images and not sampleImages
+            {
+                .measureCulledImageDemand(images, culling, weight)
+            }
+
+            if meshes and not sampleMeshes
+            {
+                .measureCulledMeshDemand(meshes, culling, weight)
+            }
+
+            for sample in buffer.samples
+            {
+                let primitive = sample.primitive
+                if sample.scale <= 0
+                {
+                    continue
+                }
+
+                if sampleImages and primitive < sampleImages.texelScales.count
+                {
+                    .addImageDemand(sampleImages, cast(u32, primitive), sample.scale, sample.coverage * weight)
+                }
+
+                if sampleMeshes and primitive < sampleMeshes.byPrimitive.count
+                {
+                    sampleMeshes.addInstanceDemand(primitive, sample, weight)
+                }
             }
         }
     }
+
+    mtd measureCulledImageDemand(images: *ImageStreaming, culling: *const GpuCulling, weight: f32)
+    {
+        if not culling.measured or images.uses.isEmpty()
+        {
+            return
+        }
+
+        for sample in culling.demand where sample.scale > 0 and sample.primitive < images.texelScales.count
+        {
+            .addImageDemand(images, sample.primitive, sample.scale, sample.coverage * weight)
+        }
+    }
+
 }
 
 internal impl Renderer
 {
+    mtd recordInstanceDemandSubmission(ticket: SubmitTicket)
+    {
+        let culling = ref .gpuCulling
+        let demand  = ref .instanceDemand
+        if culling.instanceDeclared and culling.demandBatch == demand.sequence and ticket.isValid()
+        {
+            let buffer = ref culling.buffers[culling.current]
+            if buffer.demandPrimitives and ((demand.images and buffer.imageDemand) or (demand.meshes and buffer.meshDemand))
+            {
+                buffer.demandBatch  = demand.sequence
+                buffer.demandTicket = ticket
+            }
+        }
+    }
+
+    // Collects the last cull after the graphics copy. Wait for the batch so rebuilding
+    // its weighted sample only scans the CPU records and GPU buffers once.
+    mtd collectLastInstanceDemand()->bool fail
+    {
+        let demand = ref .instanceDemand
+        if demand.views.isEmpty()
+        {
+            return false
+        }
+
+        let images = demand.images ? .imageStreaming : null
+        let meshes = demand.meshes ? .meshStreaming : null
+        let imagePlan = images?.planner
+        let meshPlan  = meshes?.planner
+        let activeImages = imagePlan and not images!.active.items.isEmpty()
+        let activeMeshes = meshPlan and not meshes!.active.items.isEmpty()
+        if not activeImages and not activeMeshes
+        {
+            return false
+        }
+
+        let device = catch cast(*VulkanDevice, .device)
+        {
+            return false
+        }
+
+        var waiting = false
+        for view in demand.views
+        {
+            let state = view.isValid() ? .stateOf(view) : ref .viewState
+            if not state
+            {
+                continue
+            }
+
+            let culling = ref state.gpuCulling
+            if culling.finalDemandSample or culling.current >= culling.buffers.count
+            {
+                continue
+            }
+
+            let buffer = ref culling.buffers[culling.current]
+            if buffer.demandBatch != demand.sequence or buffer.demandRevision != .cullRevision or
+               buffer.demandPrimitives != .primitives.count or not buffer.demandTicket.isValid() or
+               not culling.demandView.matches(ref buffer.demandView)
+            {
+                continue
+            }
+
+            if not (try device.pollTicket(buffer.demandTicket))
+            {
+                waiting = true
+                continue
+            }
+
+            try buffer.sampleDemand(.device)
+            culling.finalDemandSample = true
+            demand.replayPending = true
+        }
+
+        if not waiting and demand.replayPending
+        {
+            demand.replayPending = false
+            if activeImages
+            {
+                images!.restoreCameraDemand(unwrap imagePlan)
+            }
+
+            if activeMeshes
+            {
+                meshes!.restoreCameraDemand(unwrap meshPlan)
+                meshPlan.residencyRevision += 1
+            }
+
+            .applyInstanceDemand(activeImages ? images : null, activeMeshes ? meshes : null)
+        }
+
+        return waiting
+    }
+
     mtd const hasTracedStreamingWork()->bool
     {
         return not .rayScene.materialsDirty.isClean() or
@@ -543,17 +790,23 @@ internal impl Renderer
                .rayStructures.proxyRecording != null
     }
 
+    mtd const hasPendingStreamingBudget()->bool
+    {
+        return (.imageBudgetPending and .imageStreaming and not .imageStreaming.active.items.isEmpty()) or
+               (.meshBudgetPending and .meshStreaming and not .meshStreaming.active.items.isEmpty())
+    }
+
     // Inspect the device and planner records only at a boundary where no frame job owns them.
     mtd streamingNeedsService()->bool
     {
-        if .hasTracedStreamingWork()
+        if .hasTracedStreamingWork() or .reflectionCaptureSources.pending or .streamTrim != .None or .hasPendingStreamingBudget()
         {
             return true
         }
 
         if .device is VulkanDevice as vulkan
         {
-            if vulkan.hasTransferWork()
+            if vulkan.hasTransferWork() or vulkan.hasPendingStagingTrim()
             {
                 return true
             }
@@ -578,13 +831,20 @@ internal impl Renderer
                 return true
             }
 
-            if let plan = images.planner where plan.work.isPending() or
+            if let plan = images.planner where plan.edits.count or plan.work.isPending() or
+                                               (not images.active.items.isEmpty() and plan.hasPendingInput()) or
                                                (plan.ready and (plan.uploads.count or plan.mapped.count or plan.drops.count))
             {
                 return true
             }
 
-            for index in images.active.items where images.images[index].hasMip0Work()
+            // A cancelled read can finish after the last live delivery was pumped.
+            if not images.retiredPacks.isEmpty()
+            {
+                return true
+            }
+
+            for index in images.active.items where images.images[index].repairing or images.images[index].hasMip0Work()
             {
                 return true
             }
@@ -595,16 +855,24 @@ internal impl Renderer
             if meshes.loader.needsService() or
                meshes.pendingPacks or
                meshes.pendingCooks or
-               not meshes.ready.isEmpty()
+               meshes.clusterFeedbackPending or
+               meshes.retirementPending or
+               not meshes.ready.isEmpty() or
+               not meshes.retryUploads.isEmpty() or
+               meshes.hasPendingPackRetirement() or
+               not meshes.retiredUploads.isEmpty()
             {
                 return true
             }
 
-            if let plan = meshes.planner where plan.nextDelivery < meshes.delivered.count or
+            if let plan = meshes.planner where (not meshes.active.items.isEmpty() and plan.hasPendingResidency(meshes, .meshPlanBudget())) or
+                                               plan.nextDelivery < meshes.delivered.count or
+                                               plan.cuts.pending() or
                                                plan.headers.work.isPending() or
                                                not plan.headers.waiting.isEmpty() or
                                                not plan.headers.deferred.isEmpty() or
-                                               plan.headers.next < plan.headers.batch.count
+                                               plan.headers.next < plan.headers.batch.count or
+                                               plan.clusters.pending(meshes.clusterRevision)
             {
                 return true
             }
@@ -641,7 +909,7 @@ internal impl Renderer
                 let mesh = ref meshes.meshes[index]
                 state = add(state, cast(u64, index) << 32 | cast(u64, mesh.stage) << 16 | mesh.handoffRefs)
                 state = add(state, cast(u64, mesh.resident) << 32 | mesh.target)
-                state = add(state, cast(u64, mesh.needed) << 32 | mesh.keep)
+                state = add(state, cast(u64, mesh.needed) << 32 | mesh.recentLevels.finest)
                 state = add(state, bits(mesh.priority) << 32 | bits(mesh.scale))
                 state = add(state, bits(mesh.shadow) << 32 | bits(mesh.coverage))
                 state = add(state, cast(u64, mesh.proxy) << 32 | mesh.request.index << 1 | cast(u64, mesh.whole))
@@ -679,11 +947,18 @@ internal impl Renderer
 
     mtd stepStreaming(profiler: *FrameProfiler, viewDemandOnly, onlyPending: bool)->bool fail
     {
+        if .device is VulkanDevice as vulkan
+        {
+            try vulkan.checkStreamTransfers()
+        }
+
         if onlyPending
         {
+            let clusterFeedbackPending  = try .collectLastClusterDemand()
+            let instanceFeedbackPending = try .collectLastInstanceDemand()
             if not .streamingNeedsService()
             {
-                return false
+                return clusterFeedbackPending or instanceFeedbackPending
             }
 
             if let scheduler = .streamScheduler where .fixedFrameSeconds == 0 and Time.monotonicMilliseconds() < scheduler.nextService
@@ -748,12 +1023,22 @@ internal impl Renderer
         }
 
         profiler.endJob(memory)
+        let wasTrimming = .streamTrim != .None
         if .device is VulkanDevice as vulkan
         {
             let device: *VulkanDevice = vulkan
             let reclaim = profiler.beginJob("stream reclaim", streaming)
-            device.beginStreamingUploads()
-            profiler.endJob(reclaim)
+            scope
+            {
+                defer profiler.endJob(reclaim)
+                try device.beginStreamingUploads()
+                .clusterPages.collectRetired(device)
+                if let meshes = .meshStreaming
+                {
+                    .collectRetiredMeshUploads(meshes, device)
+                }
+            }
+
             device.setTransferCapture(.streamScheduler != null)
             defer
             {
@@ -773,6 +1058,7 @@ internal impl Renderer
             try .admitStreaming(.imageStreaming, .meshStreaming, capped: false, viewDemandOnly: viewDemandOnly or not .streamOnUpload, budget: budget)
         }
 
+        try .streamReflectionCaptures(wasTrimming, budget.hasRoom())
         if .rayScene.uploaded
         {
             let materials = profiler.beginJob("stream traced materials", streaming)
@@ -793,6 +1079,11 @@ internal impl Renderer
         }
 
         profiler.endJob(traced)
-        .meshStreaming?.resetDrawDemand(holdCasters: .retainShadowAtlas and not .isMeshMemoryTight())
+        if let streaming = .meshStreaming
+        {
+            let virtual = .settings.shadows.enabled and .settings.shadows.virtual.enabled
+            let hold    = (.retainShadowAtlas or virtual) and not .isMeshMemoryTight()
+            streaming.resetDrawDemand(holdCasters: hold and .retainShadowAtlas, holdPagedCasters: hold and virtual)
+        }
     }
 }

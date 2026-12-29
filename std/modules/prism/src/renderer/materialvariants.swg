@@ -161,6 +161,7 @@ internal impl RayScene
     // Traces primitive `index` of `scene` with entry `material` of the table of `renderer`.
     mtd setPrimitiveMaterial(renderer: *const Renderer, scene: *const Scene, index: u32, primitive: *const Primitive, material: u32)
     {
+        .keepFocusPrimitive(index)
         let record = ref .primitives[index]
         record.material = material
 

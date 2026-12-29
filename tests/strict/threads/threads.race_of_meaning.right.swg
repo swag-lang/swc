@@ -9,7 +9,7 @@ func passesNumbers(count: u32)->u32 fail
     var results: [4] u32
     var group:   Swag.TaskGroup
     let limit = count * 2
-    group.spawn(func|ref results, limit|() { results[0] = limit; })
+    group.spawn(func|ref results, limit|() { results[0] = limit })
     try group.join()
     return results[0]
 }
@@ -21,7 +21,7 @@ func nestedGroups() fail
     outer.spawn(func|ref total|()
     {
         var inner: Swag.TaskGroup
-        inner.spawn(func|ref total|() { total.add(1); })
+        inner.spawn(func|ref total|() { total.add(1) })
         inner.wait()
     })
     try outer.join()
@@ -31,10 +31,10 @@ func nestedGroups() fail
 func groupOfEachTurn() fail
 {
     var name = String.from("a")
-    for 3
+    for _ in 3
     {
         var group: Swag.TaskGroup
-        group.spawn(func|ref name|() { name.append("b"); })
+        group.spawn(func|ref name|() { name.append("b") })
         try group.join()
         name.append("c")
     }

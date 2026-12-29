@@ -683,7 +683,7 @@ impl PlusPlayer
             return
         }
 
-        for count
+        for _ in count
         {
             outline.addClosed(data.readPlusBox(compact).corners())
         }

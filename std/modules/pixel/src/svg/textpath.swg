@@ -17,7 +17,7 @@ impl TextPath
     mtd const length()->f32 => .lengths.isEmpty() ? 0 : .lengths.back()
 
     // Returns the point at a distance from the start, between zero and the length, and the direction there.
-    mtd const locate(distance: f32)->{ point, direction: Vector2 }
+    mtd const locate(distance: f32)->struct { point, direction: Vector2 }
     {
         // The first point that is at least as far. A gap between two contours has no length, so no segment is a gap.
         var first = 1_u64

@@ -78,7 +78,7 @@ private func nearLamps(push: *const GlassTracePush, surface: *const TraceSurface
     var best       = 0.0_f32
     var next       = 0.0_f32
     pending[0] = {0, tree.bound(0, position)}
-    for LampVisits
+    for _ in LampVisits
     {
         if waiting == 0
         {
@@ -236,7 +236,7 @@ private func traceGlass!{Mode: TraceMode}(push: *const GlassTracePush, cell: U32
     let at        = cast(F32x2, cell) + 0.5
     let size      = cast(F32x2, push.size)
     let origin    = frame.unproject(at, size, -1)
-    let direction = normalize(frame.unproject(at, size, 1) - origin)
+    let direction = frame.rayDirection(at, size, origin)
     var tracer    = Tracer!{Mode}{scene: push.scene}
     tracer.films.isReceiver = true
     let glass = tracer.closest(origin, direction, 1e27)
@@ -350,10 +350,11 @@ private func traceGlass!{Mode: TraceMode}(push: *const GlassTracePush, cell: U32
             let directions = frame.counts.z
             let back       = -reflected
             tracer.guard = [surface.geometric.x, surface.geometric.y, surface.geometric.z, 1]
+            var visibility: LampVisibility
             for i in directions + near.count
             {
                 let light = i < directions ? push.scene.lamp!{false}(i, surface.position) : near.samples[i - directions]
-                radiance += tracer.shadowedLight(ref surface, back, light)
+                radiance += tracer.shadowedLight(ref surface, back, light, ref visibility)
             }
 
             radiance += push.scene.indirectLight(ref surface, back, push.probeVolume)
@@ -368,10 +369,10 @@ private func traceGlass!{Mode: TraceMode}(push: *const GlassTracePush, cell: U32
 // Traces what the first transmitting surface of each texel reflects.
 //
 // The grid that every glass shares bounds the number of rays, whatever the size and the overlap of the draws.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func traceGlassReflections!{Mode: TraceMode}(push: GlassTracePush)
 {
-    let local       = Swag.Gpu.globalInvocationId().xy
+    let local       = Swag.Shader.globalInvocationId().xy
     let low:  U32x2 = [push.low & 0xFFFF, push.low >> 16]
     let high: U32x2 = [push.high & 0xFFFF, push.high >> 16]
     let cell        = (low & ~7_u32) + local
@@ -386,9 +387,9 @@ func traceGlassReflections!{Mode: TraceMode}(push: GlassTracePush)
         result = traceGlass!{Mode}(ref push, cell)
     }
 
-    Swag.Gpu.store(push.destination.image(), cast(S32x2, local), result.light)
+    Swag.Shader.store(push.destination.image(), cast(S32x2, local), result.light)
     if push.motion.exists()
     {
-        Swag.Gpu.store(push.motion.image(), cast(S32x2, local), result.motion)
+        Swag.Shader.store(push.motion.image(), cast(S32x2, local), result.motion)
     }
 }

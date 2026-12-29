@@ -21,6 +21,9 @@ struct ImageStreamingStats
         changes:           u64     // Changes of resident levels since the upload: raises and drops.
         evicted:           u64     // Levels dropped since the upload to stay within the memory budget.
         resident:          u64     // Bytes of GPU memory the textures of the streamed images hold.
+        tailBytes:         u64     // Bytes of the active mip tails, in their selected delivery formats, in the last plan.
+        minimumResidentBytes: u64  // Bytes reserved for tails and whole images in the last plan, before device alignment.
+        budgetDeficit:     u64     // Bytes by which the last plan's minimum exceeds the current image budget.
         mappedUploadBytes: u64     // Bytes of prepared levels uploaded from mapped reads since the scene upload.
         bc1:               u32     // Streamed images resident as BC1.
         bc5:               u32     // Streamed images resident as BC5.
@@ -37,6 +40,29 @@ internal struct ImageUsage
     nonRed:    bool
     alpha:     bool     // A color read can contribute to surface coverage.
     nonNormal: bool     // A data read needs something other than a tangent-space normal.
+    varyingMask: bool    // Some use needs opacity as authored or multiplies it by a spatial mask.
+    maskCutoffs: MaskCutoffs
+}
+
+internal impl ImageUsage
+{
+    mtd noteMask(cutoff: u32, animated = false)
+    {
+        if animated
+        {
+            .maskCutoffs = MaskCutoffs.all()
+        }
+        else if cutoff
+        {
+            .maskCutoffs.add(cutoff)
+        }
+        else
+        {
+            .varyingMask = true
+        }
+    }
+
+    mtd const cookMaskCutoffs()->MaskCutoffs => .color and not .data and not .varyingMask ? .maskCutoffs : MaskCutoffs{}
 }
 
 // Where a streamed image stands.
@@ -52,15 +78,22 @@ internal enum StreamedStage
     Failed       // It could not be read or decoded: what is resident stays.
 }
 
-// What the decode of a range of KTX2 levels needs, captured by value by its closure.
+internal enum ImageReadPhase
+{
+    All
+    Tails
+    Detail
+}
+
+// What the decode of a range of KTX2 levels reads from the request parameters.
 internal struct LevelDecode
 {
-    first:       u32      // Largest level of the range.
-    count:       u32      // Levels of the range, down to the smallest.
-    sampled:     u64      // Bit of each texture format the device samples.
-    compression: TextureCompression     // Block format universal textures are transcoded to.
-    colorUse:    bool     // Whether a material reads the image as color.
-    greenUse:    bool     // Whether a material reads more than its red channel.
+    first:       u32                    // Largest level of the range.
+    count:       u32                    // Levels of the range, down to the smallest.
+    format:      TextureFormat          // Representation selected for the whole chain.
+    compression: TextureCompression    // Block format universal textures are transcoded to.
+    options:      Pixel.DecodeOptions     // Limits inherited from the import.
+    decodeBudget: u64 = Cook.DefaultMemoryBudget
 }
 
 // Head of the data a decode delivers, followed by the levels, largest first, as the device
@@ -72,7 +105,12 @@ internal struct StreamedLevels
     height:  u32      // Height of the largest level.
     levels:  u32      // Levels held; zero for one image whose chain the device builds.
     normalZ: bool     // Each BC5 level is followed by the BC4 plane of its filtered Z.
+    colorFirst: u32 = Swag.U32.Max     // First local level followed by a distinct color mip.
 }
+
+// A packed range shares source level zero between both roles. Reduced mips have a color payload.
+internal func colorMipFirst(splitColor: bool, rangeFirst: u32)->u32
+    => splitColor ? (rangeFirst == 0 ? 1_u32 : 0_u32) : Swag.U32.Max
 
 // One texture and its descriptor, staged before replacing an image's current copies.
 internal struct ImageReplacement
@@ -91,6 +129,10 @@ internal enum TexturePlaceholder: u32
     DataNormal
 }
 
+// Packs an image publication revision without requiring 64-bit shader arithmetic.
+internal func imagePublicationWords(revision: u64)->Shading.U32x2
+    => [cast(u32, revision & 0xFFFF_FFFF_u64), cast(u32, revision >> 32)]
+
 // Where the levels of a streamed texture lie in what it is read from, largest first: a KTX2
 // file, or the texture resource of a cooked pack.
 internal struct LevelIndex
@@ -98,16 +140,16 @@ internal struct LevelIndex
     width:      u32     // Width of level zero, in texels.
     height:     u32     // Height of level zero, in texels.
     levelCount: u32
-    vkFormat:   u32      // Vulkan format of the stored levels; zero for universal texels.
+    format:     TextureFormat = .Rgba8    // Delivery format selected for the whole chain.
     normalZ:    bool     // The stored mip payload includes a BC4 plane of Z.
     ranges:     Array!{Pixel.Ktx2LevelRange}
 }
 
 internal impl LevelIndex
 {
-    func fromKtx2(levels: Pixel.Ktx2Levels)->LevelIndex
+    func fromKtx2(levels: Pixel.Ktx2Levels, format: TextureFormat)->LevelIndex
     {
-        var result = LevelIndex{levels.width, levels.height, levels.levelCount, levels.vkFormat}
+        var result = LevelIndex{levels.width, levels.height, levels.levelCount, format}
         for level in levels.levelCount
         {
             result.ranges.add(levels.range(level))
@@ -175,6 +217,9 @@ internal struct StreamedImage
     mip0Request:  Streaming.Request                // Lookup or repair of the optional pack.
     mip0State:    TextureMip0State
     mip0Retried:  bool                             // Repairs happen at most once per activation.
+    repairing:   bool                             // A failed range read is being repaired or its new pack mounted.
+    repairPublication: Cook.Publication            // The repaired chain's write can outlive decoded upload data.
+    repairRequest:     Streaming.Request           // Lookup and verified index of that publication.
 
     // Residency within the memory budget (imageresidency.swg).
     format:         TextureFormat     // Format of the resident levels, linear; meaningful once `formatKnown`.
@@ -195,6 +240,7 @@ internal struct StreamedImage
     dropTo:         u32                    // First level kept by the evictions of the current frame.
     handoffRefs:    u32                    // Hidden cells waiting for the first drawable data.
     residentBytes:  u64                    // GPU bytes its textures hold.
+    residentWhole:  bool                   // Whether its last accounting counted the whole chain as fixed.
     raisedFrame:    u64                    // Frame of its last raise: among equal priorities, the oldest drops first.
 }
 
@@ -208,6 +254,7 @@ internal impl StreamedImage
 internal struct ImageStreaming
 {
     activity:     maybe *ViewActivityLog
+    cookGeneration: u64
     loader:       Streaming.Loader
     localFiles:   Streaming.FileSource
     late source:  *Streaming.FileSource
@@ -221,21 +268,24 @@ internal struct ImageStreaming
     compression:  TextureCompression
     changes:      u64
     cache:        maybe *Cook.Cache     // Where images without levels are cooked; null for none. Borrowed from the renderer.
+    decodeBudget: u64
     onDemand:     bool     // Whether an image missing from the cache is cooked, or read whole without cooking.
     vulkanBc7:    maybe *VulkanBc7Encoder
     evicted:      u64
 
     // Residency (imageresidency.swg), kept between frames to allocate nothing in a steady state.
+    maxSamplerAnisotropy: f32 = 1                   // Device limit used when estimating the filtered footprint.
     viewDemandOnly:    bool                        // A view batch requests finer mips only for its measured demand.
     frame:             u64                         // Frames pumped since creation.
     residentBytes:     u64                         // GPU bytes the textures of every image hold.
+    wholeResidentBytes: u64                         // Bytes of the images delivered as whole chains.
     evictable:         u64                         // Of them, those of levels finer than their image's target.
     uses:              Array!{ImageUse}            // Streamed images each scene material reads, material by material.
     useFirst:          Array!{u32}                 // First of `uses` of each scene material, then their count.
     bindings:          Array!{ImageBinding}        // Material slots that read streamed images, image by image.
     bindingFirst:      Array!{u32}                 // First of `bindings` of each image, then their count.
     projections:       Array!{Decal}               // Projected materials have no draw of their own to request their maps.
-    texelScales:       Array!{[2] f32}             // Texture units per local unit of each primitive, by coordinate set.
+    texelScales:       Array!{[4] f32}             // Texture units per local unit of each primitive, by coordinate set.
     steps:             Array!{PlanStep}            // Finer levels the plan weighs.
     keys:              Array!{u64}                 // Reused for header, residency and level request ordering.
     raises:            Array!{PlannedRaise}        // Raises of the current frame.
@@ -247,8 +297,11 @@ internal struct ImageStreaming
     requestMicros:     u64
     headersRead:       u32
     requestsMade:      u32
+    requestAttempts:   u32
     updates:           u32
     dropsPending:      bool
+    tailBytes:         u64
+    minimumResidentBytes: u64
     mappedUploadBytes: u64
     drops:             PriorityQueue!{PlannedDrop}       // Finest resident levels beyond their plan, least needed first.
     ready:             PriorityQueue!{ImageDelivery}     // Next available upload per image, most urgent first.
@@ -269,12 +322,13 @@ internal impl ImageStreaming
     const ReadRetries     = 3_u32
     const ReadRetryFrames = 32_u64
 
-    func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, vulkanBc7 = false, device: maybe *VulkanDevice = null, scheduler: maybe *StreamingScheduler = null)->*ImageStreaming
+    func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, vulkanBc7 = false, device: maybe *VulkanDevice = null, scheduler: maybe *StreamingScheduler = null, decodeBudget = Cook.DefaultMemoryBudget)->*ImageStreaming
         where result from nothing
     {
         let result = Memory.new!{ImageStreaming}()
-        result.cache    = cache
-        result.onDemand = onDemand
+        result.cache        = cache
+        result.decodeBudget = decodeBudget
+        result.onDemand     = onDemand
         if not scheduler
         {
             result.localFiles = Streaming.FileSource.create()
@@ -286,17 +340,26 @@ internal impl ImageStreaming
             result.source.readsCookPacks()
         }
 
-        result.uploads.device        = device
-        result.loader                = Streaming.Loader.create({maxReadsInFlight: 32, decodePriority: .Normal, submitOnWorker: device != null}, "Texture Loader", decodeWorkers: scheduler ? Math.clamp(Hardware.processorCount() / 4, 1_u32, 4_u32) : 0)
+        // Leave one decode worker for texture reads while the serial cook is on the GPU.
+        let gpuCook = cache != null and vulkanBc7 and features.samplesFormat(.Bc7)
+        let workers = Hardware.processorCount()
+        let minimumDecoders = gpuCook ? 2_u32 : 1_u32
+        let decodes = gpuCook ? Math.max(workers, minimumDecoders) : 0_u32
+        let dedicated = scheduler ? Math.clamp(workers / 4, minimumDecoders, 4_u32) : 0_u32
+        result.uploads.device = device
+        result.loader = Streaming.Loader.create({maxReadsInFlight: 32, maxDecodesInFlight: decodes, decodePriority: .Normal, submitOnWorker: device != null},
+                                                "Texture Loader", decodeWorkers: dedicated)
         result.loader.profileCapture = scheduler?.profileCapture
         if scheduler
         {
+            result.loader.shareStagingBudget(ref scheduler.stagingBudget)
             result.planner = Memory.new!{ImagePlanner}()
             result.planner.scheduler = scheduler
         }
 
-        result.compression = features.preferredTextureCompression()
-        if cache and vulkanBc7 and features.samplesFormat(.Bc7)
+        result.compression          = features.preferredTextureCompression()
+        result.maxSamplerAnisotropy = features.maxSamplerAnisotropy
+        if gpuCook
         {
             result.vulkanBc7 = Memory.new!{VulkanBc7Encoder}()
         }
@@ -344,6 +407,14 @@ internal impl ImageStreaming
         {
             planner.demand.clear()
             planner.sample.clear()
+            planner.demanded.clear()
+            planner.cameraDemand.clear()
+            planner.edits.clear()
+            planner.demandFrame = 0
+            planner.sampleFrame = 0
+            planner.sampleCount = 0
+            planner.nextMapped = 0
+            planner.priorityChanged = false
             planner.stats = {}
         }
 
@@ -357,6 +428,7 @@ internal impl ImageStreaming
 
         .images.clear()
         .active.clear()
+        .loader.setStagingReuse(false)
         .imageCount = 0
         .uses.clear()
         .useFirst.clear()
@@ -367,7 +439,10 @@ internal impl ImageStreaming
         .changes           = 0
         .evicted           = 0
         .residentBytes     = 0
+        .wholeResidentBytes = 0
         .evictable         = 0
+        .tailBytes         = 0
+        .minimumResidentBytes = 0
         .mappedUploadBytes = 0
     }
 
@@ -397,8 +472,7 @@ internal impl ImageStreaming
 
     mtd collectPacks()
     {
-        // Idle includes reads selected by the loader that have yet to reach a pack.
-        if .retiredPacks.isEmpty() or not .loader.isIdle()
+        if .retiredPacks.isEmpty()
         {
             return
         }
@@ -436,10 +510,11 @@ internal impl ImageStreaming
         .loader.release(image.whole)
         image.whole = {}
         .finishMip0Request(image)
+        .finishPackRepair(image)
     }
 
     // Starts streaming `file` as image `index`.
-    mtd add(index: u32, file: ImageFile, usage: ImageUsage, active: bool = true, backing: maybe Streaming.ISource = null, stamps: maybe *Cook.SourceStamps = null)
+    mtd add(index: u32, file: ImageFile, usage: ImageUsage, active: bool = true, backing: maybe Streaming.ISource = null, stamps: maybe *Cook.SourceStampRequests = null)
     {
         if .images.count <= index
         {
@@ -489,6 +564,8 @@ internal impl ImageStreaming
 
             let sampled = usage.color ? candidate.srgbVariant() : candidate
             image.cook = TextureCook.create(.cache != null, format, linearLight: usage.color and not usage.data)
+            image.cook.splitColor  = usage.color and usage.data
+            image.cook.maskCutoffs = usage.cookMaskCutoffs()
             let canSample = (.sampled & (1_u64 << cast(u64, sampled))) != 0
             if canSample and (candidate != .Bc5 or bc4)
             {
@@ -496,8 +573,15 @@ internal impl ImageStreaming
             }
         }
 
+        image.cook.maxPixels       = file.maxPixels
+        image.cook.maxDecodedBytes = file.maxDecodedBytes
         if active
         {
+            if .active.items.isEmpty()
+            {
+                .loader.setStagingReuse(true)
+            }
+
             .active.add(index)
             .begin(image, stamps)
         }
@@ -508,7 +592,7 @@ internal impl ImageStreaming
     }
 
     // Requests what an image reads first: the start of a KTX2 file, or the whole of another.
-    mtd begin(image: *StreamedImage, stamps: maybe *Cook.SourceStamps = null)
+    mtd begin(image: *StreamedImage, stamps: maybe *Cook.SourceStampRequests = null)
         where ends .loader
     {
         if image.ktx2
@@ -549,36 +633,40 @@ internal impl ImageStreaming
 
         var desc = .fileRead(image)
         desc.priority = .headPriority(image)
-        desc.decode   = func(context: *Streaming.DecodeContext) fail
+        desc.parameters = image.cook.decodeParameters()
+        let budget = .decodeBudget
+        desc.decode = func|budget|(context: *Streaming.DecodeContext) fail
         {
-            try decodeWhole(context)
+            try decodeWhole(context, TextureCook.fromDecode(context), budget)
         }
 
         if image.cook.enabled
         {
             // ImageStreaming waits for its decodes before releasing their shared encoder.
-            let cook      = image.cook
-            let streaming = me
-            trackViewCook(ref desc, .activity, .Textures, retry)
-            desc.decode = func|cook, streaming|(context: *Streaming.DecodeContext) fail
+            let streaming  = me
+            let activity   = .activity
+            let generation = .cookGeneration
+            trackViewCook(ref desc, activity, .Textures, retry, generation)
+            desc.serialRead = not image.cook.cpuKey.isEmpty() and .vulkanBc7 != null
+            desc.decode = func|streaming, activity, generation|(context: *Streaming.DecodeContext) fail
             {
-                let activity = streaming.activity
+                let cook     = TextureCook.fromDecode(context)
                 let encoder  = cook.cpuKey.isEmpty() ? null : streaming.vulkanBc7
-                reportViewActivity(activity, .Textures)
-                reportViewCook(activity, .Textures, .Started)
-                defer #fail reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Failed)
+                reportViewActivity(activity, .Textures, generation: generation)
+                reportViewCook(activity, .Textures, .Started, generation: generation)
+                defer #fail reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Failed, generation: generation)
                 let cooked = try decodeCooked(context, cook, unwrap streaming.cache, encoder)
-                reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : cooked.partial ? .Failed : .Finished, cooked.format)
+                reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : cooked.partial ? .Failed : .Finished, cooked.format, generation: generation)
                 if cooked.partial and not context.isCancelled()
                 {
-                    reportViewCookProblem(activity, .Textures, "Texture cooking", "Cook cache space allows lower texture mips only. Full resolution will be retried on the next load.")
+                    reportViewCookProblem(activity, .Textures, "Texture cooking", "Cook cache space allows lower texture mips only. Full resolution will be retried on the next load.", generation: generation)
                 }
             }
 
-            // The recipe already distinguishes the filter, block format and encoder.
-            if not retry and not image.backing and not cook.key.isEmpty()
+            // A repair needs a fresh publication of the pack whose ranges failed.
+            if not retry and not image.repairing and not image.backing and not image.cook.key.isEmpty()
             {
-                image.whole = .loader.requestContent(desc, cook.key.digest)
+                image.whole = .loader.requestContent(desc, image.cook.key.digest)
                 return
             }
         }
@@ -607,7 +695,8 @@ internal impl ImageStreaming
         }
 
         var levels: Pixel.Ktx2Levels
-        let needed = parseHeader(.loader.data(image.head), image.size, ref levels)
+        let metadata = .loader.data(image.head)
+        let needed   = parseHeader(metadata, image.size, ref levels)
         if needed == Swag.U64.Max
         {
             .loader.release(image.head)
@@ -622,7 +711,35 @@ internal impl ImageStreaming
             return
         }
 
-        .startLevels(image, LevelIndex.fromKtx2(levels))
+        catch image.cook.checkOutput(cast(s32, levels.levelWidth(0)), cast(s32, levels.levelHeight(0)))
+        {
+            .loader.release(image.head)
+            image.head  = {}
+            image.stage = .Failed
+            return
+        }
+
+        .startLevels(image, LevelIndex.fromKtx2(levels, .ktx2Format(image, levels, metadata)))
+    }
+
+    private mtd const ktx2Format(image: *const StreamedImage, levels: Pixel.Ktx2Levels, metadata: [..] const u8)->TextureFormat
+    {
+        let layout = catch levels.topDownBlockFormat(metadata, transcodeTargetOf(.compression))
+        {
+            return .Rgba8
+        }
+
+        if not layout.available
+        {
+            return .Rgba8
+        }
+
+        let format = blockFormatOf(layout.format)
+        let srgb   = format.srgbVariant() != format
+        let usable = (.sampled & (1_u64 << cast(u64, format))) != 0 and
+                     (srgb or not image.colorUse) and
+                     (format != .Bc4 or not image.greenUse)
+        return usable ? format : .Rgba8
     }
 
     // The tail is every level no larger than `TailSize`, or the smallest level alone.
@@ -650,13 +767,21 @@ internal impl ImageStreaming
         image.resident = levels.levelCount
         image.target   = image.tailFirst
         image.levels   = levels
+        .openLevelRequests(image)
+        image.stage = .Levels
+    }
+
+    // Reopens requests after a complete load or a pause. Cooked ranges keep the mapped
+    // path on Vulkan even when the previous requests and their upload slots were released.
+    mtd const openLevelRequests(image: *StreamedImage)
+        where ends image.mapped
+        where ends image.requests
+    {
         image.requests.resize(image.levels.levelCount)
         if .uploads.device and image.pack
         {
             image.mapped.resize(image.levels.levelCount)
         }
-
-        image.stage = .Levels
     }
 
     // Parses the level index of a KTX2 file of `size` bytes from the start of the file in `data`.
@@ -665,13 +790,13 @@ internal impl ImageStreaming
     // KTX2 texture, or its levels do not lie smallest first, as KTX2 writers store them.
     func parseHeader(data: [..] const u8, size: u64, levels: *Pixel.Ktx2Levels)->u64
     {
-        let needed = catch Pixel.Ktx2Levels.indexSize(data) { return Swag.U64.Max; }
+        let needed = catch Pixel.Ktx2Levels.indexSize(data) { return Swag.U64.Max }
         if needed > data.count
         {
             return needed <= size ? needed : Swag.U64.Max
         }
 
-        deref levels = catch Pixel.Ktx2Levels.parse(data) { return Swag.U64.Max; }
+        deref levels = catch Pixel.Ktx2Levels.parse(data) { return Swag.U64.Max }
         if levels.metadataSize > data.count
         {
             return levels.metadataSize <= size ? levels.metadataSize : Swag.U64.Max
@@ -728,18 +853,24 @@ internal impl ImageStreaming
     }
 
     // Requests every level down to its target that an image does not hold and has not requested:
-    // the tail when it is not resident, then each finer level. Reads the header again when the
-    // image released it.
-    mtd requestLevels(image: *StreamedImage, index = Swag.U32.Max)
+    // the tail when it is not resident, then each finer level. Prefetch can admit tails and
+    // detail in separate passes. Reads the header again when the image released it.
+    mtd requestLevels(image: *StreamedImage, index = Swag.U32.Max, phase = ImageReadPhase.All)
     {
         let first = .missingLevel(image)
-        if first == NoLevel
+        if first == NoLevel or (phase == .Tails and first != image.tailFirst) or
+           (phase == .Detail and first == image.tailFirst)
         {
             return
         }
 
         if let planner = .planner where planner.planning and image.mapped.count
         {
+            if phase == .Tails
+            {
+                planner.mappedTails.add(index)
+            }
+
             planner.mapped.add(index)
             return
         }
@@ -753,7 +884,7 @@ internal impl ImageStreaming
         if first == image.tailFirst
         {
             image.requests[image.tailFirst] = .requestRange(image, image.tailFirst, image.levels.levelCount - image.tailFirst, after)
-            if not image.requests[image.tailFirst].isValid()
+            if not image.requests[image.tailFirst].isValid() or phase == .Tails
             {
                 return
             }
@@ -791,34 +922,47 @@ internal impl ImageStreaming
     mtd requestRange(image: *StreamedImage, first, count: u32, after: [..] const Streaming.Request)->Streaming.Request
         where ends .uploads
     {
-        let capped = .uploads.device != null
-        if capped and (.requestsMade >= ImageRequestsPerFrame or .requestMicros >= ImageAdmissionMicros)
+        if not .canRequestImages()
         {
             return {}
         }
 
+        let capped = .uploads.device != null
         var timer: Time.Stopwatch
         if capped
         {
-            .requestsMade += 1
+            .requestAttempts += 1
             if not .untimed
             {
                 timer.start()
             }
         }
 
-        defer .requestMicros += timer.elapsedMicroseconds()
+        var request: Streaming.Request
+        defer
+        {
+            .requestMicros += timer.elapsedMicroseconds()
+            if capped and request.isValid()
+            {
+                .requestsMade += 1
+            }
+        }
+
         if image.pack
         {
-            return .requestCookedRange(image, first, count)
+            request = .requestCookedRange(image, first, count)
+            return request
         }
 
         let low    = image.levels.range(first + count - 1).offset
         let high   = image.levels.range(first).offset + image.levels.range(first).size
-        let job    = LevelDecode{first, count, .sampled, .compression, image.colorUse, image.greenUse}
-        let decode = func|job|(context: *Streaming.DecodeContext) fail
+        let job    = LevelDecode{first, count, image.levels.format, .compression, image.cook.decodeOptions(), .decodeBudget}
+        let decode = func(context: *Streaming.DecodeContext) fail
         {
-            try decodeLevels(context, job)
+            var parameters: LevelDecode
+            Swag.assert(context.parameters.count == #sizeof(LevelDecode))
+            Memory.copy(ref parameters, context.parameters.buffer, #sizeof(LevelDecode))
+            try decodeLevels(context, parameters)
         }
 
         var desc = .fileRead(image)
@@ -826,8 +970,10 @@ internal impl ImageStreaming
         desc.size     = high - low
         desc.priority = .levelPriority(image, first, count)
         desc.after    = after
+        desc.parameters = Swag.makeSlice(cast([*] const u8, ref job), #sizeof(LevelDecode))
         desc.decode   = decode
-        return .loader.request(desc)
+        request = .loader.request(desc)
+        return request
     }
 
     // Urgency of the range of levels from `first`: the tails come first, then the finer levels of
@@ -848,7 +994,7 @@ internal impl ImageStreaming
         => image.handoffRefs and not image.residentBytes ? StreamingUpload.HandoffReadBoost : 0
 
     // Changes the priority of an image: zero stops its finer levels, a positive one resumes them.
-    mtd setPriority(index: u32, priority: f32)
+    mtd setPriority(index: u32, priority: f32, stamps: maybe *Cook.SourceStampRequests = null)
     {
         if index >= .images.count or .images[index].stage == .Idle
         {
@@ -856,6 +1002,11 @@ internal impl ImageStreaming
         }
 
         let image = ref .images[index]
+        if let planner = .planner where image.stage != .Dormant and image.priority != priority
+        {
+            planner.priorityChanged = true
+        }
+
         image.priority = priority
         if image.recovering
         {
@@ -890,11 +1041,7 @@ internal impl ImageStreaming
 
             if image.levels.levelCount
             {
-                image.requests.resize(image.levels.levelCount)
-                if .uploads.device and image.pack
-                {
-                    image.mapped.resize(image.levels.levelCount)
-                }
+                .openLevelRequests(image)
 
                 image.stage   = .Levels
                 image.urgency = .need(image)
@@ -912,7 +1059,7 @@ internal impl ImageStreaming
             {
                 .loader.release(image.head)
                 image.head = {}
-                .begin(image)
+                .begin(image, stamps)
             }
 
         default:
@@ -1003,9 +1150,34 @@ internal impl ImageStreaming
         result.changes  = .changes
         result.evicted  = .evicted
         result.resident = .residentBytes
+        if result.active
+        {
+            result.tailBytes = .tailBytes
+            result.minimumResidentBytes = .minimumResidentBytes
+        }
+
         result.loader   = .loader.stats()
         return result
     }
+}
+
+// Reserves the raw input, output construction and pixel conversion or transcode workspace.
+// The completed data belongs to the loader's staging budget as soon as the worker delivers it.
+private func reserveImageDecode(context: *Streaming.DecodeContext, bytes, budget: u64)->Shared!{Cook.MemoryCharge} fail
+{
+    if bytes > Cook.cookHeadroom(budget)
+    {
+        fail Errors.BadParameterError{"the image exceeds the CPU decode memory budget"}
+    }
+
+    let revision = Cook.processCookMemoryVersion()
+    let workspace = Cook.reserveProcessCookMemory(bytes, budget)
+    if not workspace.hasValue()
+    {
+        context.retryAfterCookMemory(revision)
+    }
+
+    return workspace
 }
 
 // Decodes a range of KTX2 levels, largest first, as GPU blocks the device samples when it can,
@@ -1014,8 +1186,26 @@ internal func decodeLevels(context: *Streaming.DecodeContext, job: LevelDecode) 
 {
     let metadata = context.dependency(0)
     let levels   = try Pixel.Ktx2Levels.parse(metadata)
-    let base     = levels.range(job.first + job.count - 1).offset
-    var head     = StreamedLevels{width: levels.levelWidth(job.first), height: levels.levelHeight(job.first), levels: job.count}
+    if not job.count or job.first >= levels.levelCount or job.count > levels.levelCount - job.first
+    {
+        fail Errors.InvalidFormatError{"the requested KTX2 levels lie outside the image"}
+    }
+
+    var bytes = Cook.addWorkingBytes(#sizeof(StreamedLevels), context.input.count, 2)
+    for level in job.first until job.first + job.count
+    {
+        let pixels = cast(u64, levels.levelWidth(level)) * levels.levelHeight(level)
+        bytes = Cook.addWorkingBytes(bytes, pixels, 32)
+    }
+
+    let workspace = try reserveImageDecode(context, bytes, job.decodeBudget)
+    if not workspace.hasValue() or context.isCancelled()
+    {
+        return
+    }
+
+    let base = levels.range(job.first + job.count - 1).offset
+    let head     = StreamedLevels{format: job.format, width: levels.levelWidth(job.first), height: levels.levelHeight(job.first), levels: job.count}
     context.output.resize(#sizeof(StreamedLevels))
     for i in job.count
     {
@@ -1026,63 +1216,52 @@ internal func decodeLevels(context: *Streaming.DecodeContext, job: LevelDecode) 
             fail Errors.InvalidFormatError{"a KTX2 level lies outside the range read"}
         }
 
-        let bytes  = Swag.makeSlice(context.input.buffer + (range.offset - base), range.size)
-        let format = try appendLevel(ref context.output, levels, metadata, level, bytes, job)
-        if i == 0
+        let bytes = Swag.makeSlice(context.input.buffer + (range.offset - base), range.size)
+        if job.format != .Rgba8
         {
-            head.format = format
+            var options = job.options
+            options.transcodeTarget = transcodeTargetOf(job.compression)
+            var source = try levels.readCompressedLevel(metadata, level, bytes, options)
+            if blockFormatOf(source.format) != job.format or not source.turnTopDown()
+            {
+                fail Errors.InvalidFormatError{"the KTX2 level disagrees with the planned block format"}
+            }
+
+            context.output.add(source.data())
         }
-        else if head.format != format
+        else
         {
-            fail Errors.InvalidFormatError{"the KTX2 levels of one texture decode to different formats"}
+            let image  = try levels.decodeLevel(metadata, level, bytes, job.options)
+            var pixels = image.convertedSamplesTo(.RGBA8)
+            pixels.flip()
+            context.output.add(pixels.pixels.toSlice())
         }
     }
 
     Memory.copy(unwrap context.output.buffer, ref head, #sizeof(StreamedLevels))
 }
 
-// Appends one level to `output` and returns its format: blocks of the transcode target or of
-// the file where the device samples them as the image is read, RGBA8 otherwise. The rules are
-// those of [[Prism.Renderer.upload]] for the blocks the importer keeps.
-internal func appendLevel(output: *Array!{u8}, levels: Pixel.Ktx2Levels, metadata: [..] const u8, level: u32, bytes: [..] const u8, job: LevelDecode)->TextureFormat fail
-{
-    if job.compression != .None
-    {
-        var options: Pixel.DecodeOptions
-        options.transcodeTarget = transcodeTargetOf(job.compression)
-        var source:  Pixel.CompressedTextureSource
-        var failure: Swag.Error
-        catch
-        {
-            source = try levels.readCompressedLevel(metadata, level, bytes, options)
-        } into failure
-        if failure.isEmpty()
-        {
-            let format = blockFormatOf(source.format)
-            let srgb   = format.srgbVariant() != format
-            let usable = (job.sampled & (1_u64 << cast(u64, format))) != 0 and
-                         (srgb or not job.colorUse) and
-                         (format != .Bc4 or not job.greenUse)
-            if usable and source.turnTopDown()
-            {
-                output.add(source.data())
-                return format
-            }
-        }
-    }
-
-    let image  = try levels.decodeLevel(metadata, level, bytes)
-    var pixels = image.convertedSamplesTo(.RGBA8)
-    pixels.flip()
-    output.add(pixels.pixels.toSlice())
-    return .Rgba8
-}
-
 // Decodes a whole image file into RGBA8 texels, as [[Prism.Renderer.upload]] uploads a decoded
 // image: the device builds its levels.
-internal func decodeWhole(context: *Streaming.DecodeContext) fail
+internal func decodeWhole(context: *Streaming.DecodeContext, cook: TextureCook, budget: u64) fail
 {
-    let image  = try Pixel.Image.decode(context.input)
+    let input = Cook.addWorkingBytes(#sizeof(StreamedLevels), context.input.count, 2)
+    if input > Cook.cookHeadroom(budget)
+    {
+        fail Errors.BadParameterError{"the image input exceeds the CPU decode memory budget"}
+    }
+
+    let (width, height) = try textureSourceExtent(context.input)
+    try cook.checkOutput(width, height)
+    let bytes = Cook.addWorkingBytes(input, cast(u64, width) * cast(u64, height), 32)
+    let workspace = try reserveImageDecode(context, bytes, budget)
+    if not workspace.hasValue() or context.isCancelled()
+    {
+        return
+    }
+
+    let image = try Pixel.Image.decode(context.input, cook.decodeOptions())
+    try cook.checkOutput(image.width, image.height)
     var pixels = image.convertedSamplesTo(.RGBA8)
     pixels.flip()
     let head = StreamedLevels{TextureFormat.Rgba8, cast(u32, pixels.width), cast(u32, pixels.height), 0}
@@ -1128,7 +1307,9 @@ impl Renderer
     {
         if let streaming = .imageStreaming
         {
-            return streaming.stats()
+            var result = streaming.stats()
+            result.budgetDeficit = result.minimumResidentBytes - Math.min(result.minimumResidentBytes, .imageMemoryBudget)
+            return result
         }
 
         return {}
@@ -1153,14 +1334,11 @@ impl Renderer
     // large. Zero means the image is not needed: the reads of its finer levels are cancelled, the
     // levels it holds stay until the memory budget needs them
     // ([[Prism.Renderer.setImageMemoryBudget]]), and a positive priority resumes them. Does
-    // nothing for an image the renderer does not stream.
+    // nothing for an image the renderer does not stream. An in-flight plan applies this change
+    // at its publication boundary.
     mtd setImagePriority(image: u32, priority: f32)
     {
-        if let streaming = .imageStreaming
-        {
-            streaming.invalidatePlan()
-            streaming.setPriority(image, priority)
-        }
+        .editStreamedImage({image: image, kind: .Priority, priority: priority})
     }
 
     // Sets direct streaming demand for the file-backed image at `index`.
@@ -1169,7 +1347,8 @@ impl Renderer
     // When direct demand and all [[Prism.WorldStreaming]] cell references are gone, reads are
     // cancelled and the image is replaced with a neutral texel. GPU allocations are reclaimed
     // after queued frames finish using them. Call on the renderer's thread between frames.
-    // Unknown images and images decoded at import are ignored.
+    // An in-flight image plan applies the change at its publication boundary. Unknown images
+    // and images decoded at import are ignored.
     mtd setImageStreamingActive(index: u32, active: bool)
     {
         let streaming = .imageStreaming
@@ -1198,10 +1377,13 @@ impl Renderer
         .applyImageStreamingActive(index, active)
     }
 
-    internal mtd applyImageStreamingActive(index: u32, active: bool)
+    internal mtd applyImageStreamingActive(index: u32, active: bool, stamps: maybe *Cook.SourceStampRequests = null)
     {
-        let streaming = unwrap .imageStreaming
-        streaming.invalidatePlan()
+        .editStreamedImage({image: index, kind: .Activation, enabled: active}, stamps)
+    }
+
+    internal mtd setImageActivity(streaming: *ImageStreaming, index: u32, active: bool, stamps: maybe *Cook.SourceStampRequests)
+    {
         let image = ref streaming.images[index]
         if image.stage == .Idle or active == (image.stage != .Dormant)
         {
@@ -1210,9 +1392,14 @@ impl Renderer
 
         if active
         {
+            if streaming.active.items.isEmpty()
+            {
+                streaming.loader.setStagingReuse(true)
+            }
+
             streaming.active.add(index)
             image.stage = .Paused
-            streaming.setPriority(index, image.priority)
+            streaming.setPriority(index, image.priority, stamps)
             return
         }
 
@@ -1222,6 +1409,11 @@ impl Renderer
         image.readRetry    = 0
         image.cook.enabled = image.cook.cacheable     // A pack may be published before the next activation.
         streaming.active.remove(index)
+        if streaming.active.items.isEmpty()
+        {
+            streaming.loader.setStagingReuse(false)
+        }
+
         streaming.loader.release(image.head)
         image.head = {}
         .releaseImageLevels(index, image)
@@ -1260,14 +1452,13 @@ internal impl Renderer
             }
 
             .swapImageTextures(index, placeholders)
-            streaming.residentBytes -= image.residentBytes
-            streaming.changes       += 1
+            streaming.changes += 1
         }
 
-        image.residentBytes = 0
-        image.resident      = image.levels.levelCount
-        image.target        = image.tailFirst
-        image.formatKnown   = false
+        image.resident    = image.levels.levelCount
+        image.target      = image.tailFirst
+        image.formatKnown = false
+        streaming.account(image)
     }
 
     // Starts streaming the images the importer left in their files and gives each a one-texel
@@ -1276,7 +1467,7 @@ internal impl Renderer
     mtd startStreaming(scene: *const Scene, uses: [..] const ImageUsage, imageFirst: u32 = 0, materialFirst: u32 = 0, primitiveFirst: u32 = 0, backing: maybe Streaming.ISource = null) fail
     {
         .imageStreaming?.invalidatePlan()
-        var stamps: Cook.SourceStamps
+        var stamps: Cook.SourceStampRequests
         for file, index in scene.imageFiles where not file.path.isEmpty() and (uses[index].color or uses[index].data)
         {
             if not .imageStreaming
@@ -1287,8 +1478,9 @@ internal impl Renderer
                     device = vulkan
                 }
 
-                .imageStreaming          = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device, .streamingScheduler())
+                .imageStreaming          = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device, .streamingScheduler(), .assetDecodeBudget)
                 .imageStreaming.activity = .activity
+                .imageStreaming.cookGeneration = .cookGeneration
                 .imageStreaming.untimed  = .fixedFrameSeconds > 0
             }
 
@@ -1414,6 +1606,11 @@ internal impl ImageStreaming
         for index in .active.items
         {
             let image = ref .images[index]
+            if let planner = .planner where planner.planning and image.transfer.sequence and not image.transfer.serves(image)
+            {
+                planner.abandoned.add(index)
+            }
+
             if image.preparation and .frame - image.preparingFrame > 2
             {
                 .cancelPreparation(image)
@@ -1490,8 +1687,11 @@ internal impl Renderer
 
         if image.stage == .Whole
         {
+            let publication = image.repairing ? streaming.loader.publication(image.whole) : Cook.Publication{}
             streaming.stop(image)
-            image.stage = .Complete
+            image.repairPublication = publication
+            image.repairing = publication.state() != .Unqueued
+            image.stage     = .Complete
             streaming.account(image)
             streaming.changes += 1
             return
@@ -1541,7 +1741,7 @@ internal impl Renderer
             var head: StreamedLevels
             if part.mapped
             {
-                head = {image.packFormat, image.levels.levelWidth(part.first), image.levels.levelHeight(part.first), part.levels, image.levels.normalZ}
+                head = {image.packFormat, image.levels.levelWidth(part.first), image.levels.levelHeight(part.first), part.levels, image.levels.normalZ, colorMipFirst(image.cook.splitColor, part.first)}
             }
             else
             {
@@ -1558,6 +1758,11 @@ internal impl Renderer
                 fail Errors.InvalidFormatError{"the levels of a streamed image decoded to different formats"}
             }
 
+            if head.colorFirst < head.levels and (head.normalZ or not (image.colorUse and image.dataUse))
+            {
+                fail Errors.InvalidFormatError{"a streamed image has incompatible color and data planes"}
+            }
+
             heads.add(head)
             delivered += head.levels
         }
@@ -1572,7 +1777,7 @@ internal impl Renderer
         let desc = TextureDesc{width: top.width, height: top.height, format: top.format, levels: delivered + held}
         var replacements: [2] ImageReplacement
         defer #fail .releaseImageReplacements(replacements)
-        let completed = try .takeImageTransfer(image, first, false, ref replacements)
+        let completed = try .takeImageTransfer(image, first, false, top.format, top.normalZ, ref replacements)
         if not completed and (image.transfer.sequence or not (try streaming.prepareReplacement(image, first, false, desc, top.normalZ, ref replacements)))
         {
             return false
@@ -1654,13 +1859,15 @@ internal impl Renderer
                             let height = Math.max(head.height >> local, 1)
                             let size   = format.byteCount(width, height)
                             let blue   = head.normalZ ? TextureFormat.Bc4.byteCount(width, height) : 0
-                            end -= size + blue
+                            let split = local >= head.colorFirst
+                            end -= size + blue + (split ? size : 0)
+                            let offset = split and color ? end + size : end
                             if not capturing
                             {
                                 upload.submitted = device.graphicsSubmitted() + 1
                             }
 
-                            try device.writeTextureFromBuffer({replacement.texture, level, 0, 0}, upload.buffer, end)
+                            try device.writeTextureFromBuffer({replacement.texture, level, 0, 0}, upload.buffer, offset)
                             if blue
                             {
                                 try device.writeTextureFromBuffer({replacement.normalZ.texture, level, 0, 0}, upload.buffer, end + size)
@@ -1679,22 +1886,24 @@ internal impl Renderer
                         let height = Math.max(head.height >> local, 1)
                         let size   = format.byteCount(width, height)
                         let blue   = top.normalZ ? TextureFormat.Bc4.byteCount(width, height) : 0
-                        if offset + size + blue > part.bytes.count or
+                        let split  = local >= head.colorFirst
+                        let stride = size + blue + (split ? size : 0)
+                        if offset + stride > part.bytes.count or
                            Math.max(top.width >> level, 1) != width or
                            Math.max(top.height >> level, 1) != height
                         {
                             fail Errors.InvalidFormatError{"a streamed image delivered levels that do not match its texture"}
                         }
 
-                        try .device.writeTexture({replacement.texture, level, 0, 0}, part.bytes[offset until offset + size])
-                        offset += size
+                        let plane = split and color ? offset + size : offset
+                        try .device.writeTexture({replacement.texture, level, 0, 0}, part.bytes[plane until plane + size])
                         if blue
                         {
-                            try .device.writeTexture({replacement.normalZ.texture, level, 0, 0}, part.bytes[offset until offset + blue])
-                            offset += blue
+                            try .device.writeTexture({replacement.normalZ.texture, level, 0, 0}, part.bytes[offset + size until offset + stride])
                         }
 
-                        level += 1
+                        offset += stride
+                        level  += 1
                     }
                 }
 
@@ -1711,8 +1920,9 @@ internal impl Renderer
 
         if capturing
         {
+            let source = image.stage == .Whole ? image.whole : image.requests[first]
             image.transfer = {sequence: streaming.uploads.device!.transferSequence(), from: image.resident,
-                              first: first, textures: replacements}
+                              first: first, source: source, format: top.format, textures: replacements}
             return false
         }
 
@@ -1763,15 +1973,31 @@ internal impl Renderer
         // Each frame reads the material table written in queue order: frames already recorded
         // keep the old entry, which is destroyed once they complete.
         let streaming = unwrap .imageStreaming
+        var changedHeight = false
+        let publication   = .imagePublication + 1
         for binding in streaming.bindingsOf(index)
         {
             let slot     = binding.slot
             let material = binding.material
             let pass     = isColorSlot(slot) ? 0 : 1
             let entry    = .slotEntry(replacements[pass].entry, slot)
-            .materials[material].maps[slot].x     = entry
-            .materialTable[material].maps[slot].x = entry
-            .materialTable[material].mappings[slot * 2 + 1].w = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
+            if slot == cast(u32, TextureSlot.MetallicRoughness) and .materials[material].maps[slot].x != entry
+            {
+                .materials[material].heightRevision += 1
+                changedHeight = true
+            }
+
+            let record  = ref .materialTable[material]
+            let normalZ = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
+            if .materials[material].maps[slot].x != entry or record.mappings[slot * 2 + 1].w != normalZ
+            {
+                .imagePublication       = publication
+                record.imagePublication = imagePublicationWords(publication)
+            }
+
+            .materials[material].maps[slot].x = entry
+            record.maps[slot].x              = entry
+            record.mappings[slot * 2 + 1].w  = normalZ
             .markMaterial(material)
             if slot != cast(u32, TextureSlot.Reflection)
             {
@@ -1780,7 +2006,7 @@ internal impl Renderer
 
             if .rayScene.uploaded
             {
-                .rayScene.retexture(material, slot, entry, .materialTable[material].mappings[slot * 2 + 1].w)
+                .rayScene.retexture(material, slot, entry, normalZ)
             }
         }
 
@@ -1810,6 +2036,11 @@ internal impl Renderer
             let image = ref streaming.images[index]
             .releaseNormalZ(image.normalZ)
             image.normalZ = replacements[1].normalZ
+        }
+
+        if changedHeight
+        {
+            discard .terrainHeightChanges.add(1)
         }
     }
 

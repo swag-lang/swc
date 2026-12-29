@@ -152,7 +152,7 @@ func callsAnUnknownFunction(callback: func(u32), value: u32)
 
 interface IShown
 {
-    mtd const show()->u32;
+    mtd const show()->u32,
 }
 
 func callsAnInterface(shown: IShown)->u32
@@ -164,7 +164,7 @@ func callsAnInterface(shown: IShown)->u32
 func writesInAClosure(counter: *Counter)
     where never writes
 {
-    let set = func|counter|() { counter.value = 1; }
+    let set = func|counter|() { counter.value = 1 }
     set()     // swc-expected-error {{strict_err_effect}}
 }
 

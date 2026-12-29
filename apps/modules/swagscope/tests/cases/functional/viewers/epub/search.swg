@@ -97,7 +97,7 @@ func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
 #test
 {
     var filler: String = "<p>"
-    for 40_000
+    for _ in 40_000
     {
         filler += 'x'_u8
     }

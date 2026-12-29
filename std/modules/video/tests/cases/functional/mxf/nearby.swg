@@ -213,7 +213,7 @@ func writePieces(path: string, from: Piece)
     }
 
     setInteger(ref piece, 17, piece.count - PackHead, 3)
-    for Copies
+    for _ in Copies
     {
         let end = bytes.count + PaddingSize
         bytes.add(piece.toSlice())

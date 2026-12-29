@@ -155,7 +155,7 @@ private impl Codebook
     mtd const powerFits(base: u32)->bool
     {
         var product = 1_u64
-        for .dimensions
+        for _ in .dimensions
         {
             product *= base
             if product > .entries
@@ -385,7 +385,7 @@ private impl Codebook
             return -1
         }
 
-        for depth until MaxCodewordBits
+        for _ in depth until MaxCodewordBits
         {
             let bit = reader.read(1)
             if reader.overran
@@ -488,7 +488,7 @@ private impl Codebook
                     fail InvalidFormatError{"Vorbis codebook length runs exceed its entries"}
                 }
 
-                for count
+                for _ in count
                 {
                     .lengths[index] = cast(u8, current)
                     index += 1
@@ -655,7 +655,7 @@ private impl Floor
         .amplitudeBits   = reader.read(6)
         .amplitudeOffset = reader.read(8)
         let count = reader.read(4) + 1
-        for count
+        for _ in count
         {
             let book = reader.read(8)
             if book >= codebooks
@@ -714,7 +714,7 @@ private impl Floor
         for index in .partitions
         {
             let cls = .partitionClass[index]
-            for .classDimensions[cls]
+            for _ in .classDimensions[cls]
             {
                 .posts.add(reader.read(rangeBits))
             }
@@ -896,7 +896,7 @@ private impl Residue
 
         let book = ref codebooks[.classbook]
         .partitionValues = 1
-        for book.dimensions
+        for _ in book.dimensions
         {
             if .partitionValues > Swag.U32.Max
             {
@@ -954,7 +954,7 @@ private impl Mapping
         {
             .couplingSteps = reader.read(8) + 1
             let bits = Math.bitWidth(channels - 1)
-            for .couplingSteps
+            for _ in .couplingSteps
             {
                 let magnitude = reader.read(bits)
                 let angle     = reader.read(bits)
@@ -1180,7 +1180,7 @@ private impl PacketDecoder
         }
 
         let timeCount = reader.read(6) + 1
-        for timeCount
+        for _ in timeCount
         {
             if reader.read(16) != 0
             {
@@ -1379,7 +1379,7 @@ private impl PacketDecoder
             var sizes: [2] u64
             for index in 2
             {
-                while true
+                for
                 {
                     if offset >= config.count
                     {
@@ -1477,7 +1477,7 @@ private impl PacketDecoder
         index = 0
         while index < floor.order
         {
-            for book.dimensions where index < floor.order
+            for _ in book.dimensions where index < floor.order
             {
                 curve[index] += last
                 index        += 1
@@ -1942,7 +1942,7 @@ private impl PacketDecoder
         var cursorOffset = reader.bitPos
         var windowBits   = 0_u64
         var available    = 0_u32
-        for count / Width
+        for _ in count / Width
         {
             if available < PrefixBits and cursorOffset < fastBoundary
             {
@@ -2578,7 +2578,7 @@ private impl PacketDecoder
     mtd interleaveSevenPcm(output: [..] u16, frames: u64)
     {
         #[Swag.Inline]
-        func storeFrames(target: [..] u16, group: {first, second, third: Simd.U16x8}, last: Simd.U16x8)
+        func storeFrames(target: [..] u16, group: struct {first, second, third: Simd.U16x8}, last: Simd.U16x8)
         {
             // Add the seventh channel to four frames whose first six channels are interleaved.
             let second = Simd.permute2(group.first, group.second, cast(Simd.U16x8, [7_u16, 8, 9, 10, 11, 12, 13, 0]))
@@ -2975,7 +2975,7 @@ private func writePcmPlane(output: [..] u16, saved, current: [..] const f32, ove
 
 // Packs the first six channels of four seven-channel frames.
 #[Swag.Inline]
-private func packSixOfSevenFrames(a, b, c: Simd.U16x8)->{first, second, third: Simd.U16x8}
+private func packSixOfSevenFrames(a, b, c: Simd.U16x8)->struct {first, second, third: Simd.U16x8}
 {
     let x      = cast #bit(Simd.U32x4, a)
     let y      = cast #bit(Simd.U32x4, b)

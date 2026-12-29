@@ -45,7 +45,7 @@ func clusterOcclusionRenderer(gpu: IDevice, scene: *const Scene, directory: stri
 func drawSettledClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->Pixel.Image
 {
     drawClustersUntil(renderer, world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
-    for 2
+    for _ in 2
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }

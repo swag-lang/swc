@@ -51,7 +51,7 @@ const PanelSize = 48_u32
             views[1].textures = texture
         }
 
-        for 2
+        for _ in 2
         {
             expect rig.renderer.renderViews(ref world, views)
             expect rig.renderer.composeViews(display, layout, {0.05, 0.05, 0.1, 1})

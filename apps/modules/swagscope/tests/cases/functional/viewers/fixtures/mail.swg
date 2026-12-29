@@ -92,7 +92,7 @@ using Core, Gui, Viewers
 #test
 {
     var source: String = "Subject: =?UTF-8?Q?Bounded=0D=0AMIME?=\r\nContent-Type: multipart/mixed; boundary=bound\r\n\r\n"
-    for 65
+    for _ in 65
     {
         source += "--bound\r\nContent-Type: text/plain\r\n\r\nA text line.\r\n"
     }
@@ -123,7 +123,7 @@ using Core, Gui, Viewers
         source += name
         source += "\r\nContent-Transfer-Encoding: base64\r\n\r\n"
         let groups = name == "first.bin" ? 65536 : 32768
-        for groups
+        for _ in groups
         {
             source += "AQID"
         }
@@ -155,13 +155,13 @@ using Core, Gui, Viewers
 #test
 {
     var value: String
-    for 1024
+    for _ in 1024
     {
         value += 'a'_u8
     }
 
     var source: String = "From: fixture@example.invalid\r\nSubject: bounded\r\n"
-    for 4
+    for _ in 4
     {
         source += " "
         source += value

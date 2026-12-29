@@ -139,7 +139,7 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     let target = expect gpu.createTarget({width: GiSize, height: GiSize})
     defer gpu.destroyTarget(target)
     let camera = giCamera({}, 1.2)
-    for 24
+    for _ in 24
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -149,7 +149,7 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     Swag.require(pixel.r < 10 and pixel.g < 10 and pixel.b < 10, "outdoor probes light a sealed room")
 }
 
-// The red cloth is black under its sheen. It sees only the ceiling, even with a bright sky.
+// The black cloth sees only the glowing ceiling. An outside sky cannot light its sheen, even while the ceiling is lit.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -165,22 +165,38 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     let target = expect gpu.createTarget({width: GiSize, height: GiSize})
     defer gpu.destroyTarget(target)
     let camera = giCamera({}, 1.2)
-    var pixels: [2] Pixel.Color
-    for glow, index in [0_f32, 4_f32]
+    var pixels: [4] Pixel.Color
+    for index in 4
     {
-        var scene = cornellRoom(glow)
+        let blue  = index >= 2
+        var scene = cornellRoom(index == 0 ? 0 : 4)
+        let sheen = blue ? Vector3{1, 1, 1} : Vector3{1, 0, 0}
         scene.materials[0] = Material{baseColor: {0, 0, 0, 1}, metallic: 0, roughness: 1, ior: 1,
-                                      sheen: {color: {1, 0, 0}, roughness: 0.8}}
+                                      sheen: {color: sheen, roughness: 0.8}}
+        if blue
+        {
+            scene.materials[3].emissive = {0, 0, 1}
+        }
+
         var renderer = expect giRenderer(gpu, [6, 6, 6], 0.5)
         renderer.settings.emissiveLights       = false
-        renderer.settings.environmentIntensity = glow == 0 ? 1 : 0
+        renderer.settings.environmentIntensity = index == 0 or index == 2 ? 1 : 0
         var sky = uniformEnvironment(1)
+        if blue
+        {
+            let colors = cast([*] f32, sky.pixels.storage())
+            for i in cast(u64, sky.width) * cast(u64, sky.height)
+            {
+                colors[i * 3 + 1] = 0
+                colors[i * 3 + 2] = 0
+            }
+        }
         expect renderer.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16,
                                              irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
         expect renderer.upload(ref scene)
         var world: RenderWorld
         world.extract(ref scene)
-        for 24
+        for _ in 24
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -191,6 +207,11 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     Console.printf("cloth red under sky % and ceiling %\n", pixels[0].r, pixels[1].r)
     Swag.require(pixels[0].r < 5, "the sky lights the sheen through a closed ceiling")
     Swag.require(pixels[1].r > 20 and pixels[1].g < 5, "the sheen loses the indirect light from the ceiling")
+    Console.printf("cloth under blue ceiling with red sky % % %, and without sky % % %\n",
+                   pixels[2].r, pixels[2].g, pixels[2].b, pixels[3].r, pixels[3].g, pixels[3].b)
+    Swag.require(pixels[2].b > 20 and pixels[3].b > 20, "the blue ceiling does not light the sheen")
+    Swag.require(pixels[2].r <= pixels[3].r + 4 and Math.abs(cast(s32, pixels[2].b) - cast(s32, pixels[3].b)) <= 4,
+                 "the red sky tints the cloth inside the closed room")
 }
 
 // An emitter outside a closed room lights its floor only when the ceiling transmits. The
@@ -224,7 +245,7 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
         expect renderer.upload(ref scene)
         var world: RenderWorld
         world.extract(ref scene)
-        for 24
+        for _ in 24
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -588,7 +609,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
         renderer.settings.globalIllumination.enabled = true
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         fillProbes(gpu, ref renderer, Shading.ProbeActive)
-        for 12
+        for _ in 12
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -647,7 +668,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
         var world: RenderWorld
         world.extract(scene)
         let camera = giCamera({0, 0, 0}, 1.5)
-        for frames
+        for _ in frames
         {
             try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -735,7 +756,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
         renderer.settings.tracedReflections.enabled = false
         var world: RenderWorld
         world.extract(scene)
-        for 8
+        for _ in 8
         {
             try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -829,7 +850,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
     camera.pitch       = Angle.fromDegrees(7)
     camera.verticalFov = Angle.fromDegrees(43)
     camera.sceneRadius = 5
-    for 32
+    for _ in 32
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -863,7 +884,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
     scene.materials.add(Material{baseColor: {0, 0, 0, 1}, metallic: 0, roughness: 1, doubleSided: true})
     var panel = giQuad({0, 1.1, 0}, {1, 0, 0}, {0, 0, 1}, material)
     var targetOffset: MorphTarget
-    for panel.positions.count
+    for _ in panel.positions.count
     {
         targetOffset.positions.add(Vector3{3, 0, 0})
     }
@@ -888,7 +909,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
         renderer.settings.tracedReflections.enabled = path == 1
         expect renderer.upload(ref scene)
         renderer.settings.tracedReflections.enabled = false
-        for 24
+        for _ in 24
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -932,7 +953,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
     // Returns the red light of the ground that the probes add to the direct light, after `frames`.
     func bounced(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, camera: OrbitCamera, target: TargetHandle, frames: u32)->f32 fail
     {
-        for frames
+        for _ in frames
         {
             try renderer.render(world, camera, target, {0, 0, 0, 1})
         }
@@ -1030,7 +1051,7 @@ func checkSunMove(gpu: IDevice, size: u32, mode: FinalGatherMode)
     }
 
     var overhead: f32
-    for 60
+    for _ in 60
     {
         overhead = expect bounced(gpu, ref renderer, ref world, camera, target, center)
     }
@@ -1107,7 +1128,7 @@ func probeWords(gpu: IDevice, renderer: *Renderer)->Array!{u32}
     defer gpu.destroyTarget(target)
 
     let start = giCamera({-4, 0, 0}, 5)
-    for 6
+    for _ in 6
     {
         expect renderer.render(ref world, start, target, {0, 0, 0, 1})
     }
@@ -1178,7 +1199,7 @@ func probeWords(gpu: IDevice, renderer: *Renderer)->Array!{u32}
     Swag.require(orbit[index * 12 + 8] == stamp)
 
     world.setTransform(world.instanceOf(0), Matrix4x4.createTranslation({0, 2.4, 0}))
-    for 3
+    for _ in 3
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -1353,7 +1374,7 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     // The first round: every probe is fresh.
     var served: Array!{u32}
     served.resize(Probes)
-    for Probes / Slots
+    for _ in Probes / Slots
     {
         let schedule = scheduledFrame(gpu, ref renderer, ref world, camera, target)
         Swag.require(schedule.full.count == Slots and schedule.partial.isEmpty(), "fresh probes do not fill the budget")
@@ -1374,7 +1395,7 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     // slots.
     var inactive = 0_u64
     var wide     = 0
-    for 8
+    for _ in 8
     {
         let schedule = scheduledFrame(gpu, ref renderer, ref world, camera, target)
         Swag.require(schedule.full.count * 64 + schedule.partial.count * ProbeVolume.FixedRays <= Slots * 64)
@@ -1412,7 +1433,7 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     Swag.require(fresh == 64)
 
     discard world.addLight(Light{kind: .Directional, intensity: 3}, Matrix4x4.createLookAt({}, {-0.3, -1, 0.2}, {0, 0, 1}).inverted())
-    for 8
+    for _ in 8
     {
         discard scheduledFrame(gpu, ref renderer, ref world, camera, target)
     }
@@ -1493,7 +1514,7 @@ struct GiTimedLayout
             expect renderer.upload(scene)
             var world: RenderWorld
             world.extract(scene)
-            for 16
+            for _ in 16
             {
                 expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
             }

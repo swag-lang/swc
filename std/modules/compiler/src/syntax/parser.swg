@@ -332,6 +332,9 @@ private impl SyntaxParser
         case .ParserErrInterfaceMethodMustUseMtd:
             .diagnostics.edit(length, "mtd")
 
+        case .ParserErrAnonymousStructNeedsKeyword:
+            .diagnostics.edit(0, "struct ")
+
         case .ParserErrReturnTypeNeedsArrow:
             .diagnostics.edit(length, length == 0 ? "-> " : "->")
 
@@ -349,6 +352,12 @@ private impl SyntaxParser
 
         case .ParserErrCaseBrace:
             .diagnostics.edit(length, ": scope")
+
+        case .ParserErrConstraintIntroducer:
+            .diagnostics.edit(length, "when")
+
+        case .ParserErrMemberSemicolon:
+            .diagnostics.edit(length, ",")
 
         case .ParserErrSliceSpelling where .kind == .SymRightBracket:
             .diagnostics.edit(length, " until ")
@@ -649,7 +658,8 @@ private impl SyntaxParser
 
     mtd expectEndStatement()
     {
-        if .startsLine() or .kind == .EndOfFile
+        if .startsLine() or .kind == .EndOfFile or
+           (.index > 0 and .lastError == .index - 1 and .kindAt(.lastError) == .SymSemiColon)
         {
             return
         }
@@ -663,12 +673,12 @@ private impl SyntaxParser
             return     // Code given to the call before it
 
         case .SymSemiColon:
-            discard .consume()
+            .reportStatementSemicolon()
             return
 
         case .SymComma:
 
-            // No statement starts with a comma, so a semicolon would not repair this one.
+            // A comma cannot start the next statement.
             .error(.ParserErrUnexpectedToken, .index)
 
         default:
@@ -683,6 +693,17 @@ private impl SyntaxParser
         }
 
         discard .skipTo(true, .SymRightCurly, .SymRightParen, .SymRightBracket, .SymSemiColon)
+    }
+
+    // Treats an old statement separator as a boundary so the next statement still parses.
+    mtd reportStatementSemicolon()
+    {
+        let token = .consume()
+        .error(.ParserErrStatementSemicolon, token)
+        if not .silenced
+        {
+            .diagnostics.edit(1, .startsLine() or .atEnd() ? "" : "\n")
+        }
     }
 
     // Finds the block that is really left open when a file ends inside one.
@@ -777,18 +798,30 @@ private impl SyntaxParser
     {
         switch kind
         {
-        case .TopLevel, .Statements:
-            .expectEndStatement()
+        case .TopLevel:
+            if not .accept(.SymComma)
+            {
+                .expectEndStatement()
+            }
+
             return true
 
-        case .Enumeration:
-            if .accept(.SymComma) or .atListEnd(close, section) or .startsLine()
+        case .Statements:
+            if not .acceptLocalDeclarationComma(.lastStatement)
             {
+                .expectEndStatement()
+            }
+
+            return true
+
+        case .Enumeration, .Aggregate, .Interface:
+            if .kind == .SymSemiColon
+            {
+                .error(.ParserErrMemberSemicolon, .consume())
                 return true
             }
 
-        case .Aggregate, .Interface:
-            if .accept(.SymComma) or .accept(.SymSemiColon) or .atListEnd(close, section) or .startsLine()
+            if .accept(.SymComma) or .atListEnd(close, section) or .startsLine()
             {
                 return true
             }
@@ -808,6 +841,32 @@ private impl SyntaxParser
         let other   = section ? TokenKind.KwdDefault : .SymComma
         discard .skipTo(false, .SymComma, close, paren, bracket, curly, word, other)
         return not .atOuterClosing()
+    }
+
+    // A comma can separate local declarations without changing how other statements end.
+    mtd acceptLocalDeclarationComma(node: NodeId)->bool
+    {
+        if .kind != .SymComma
+        {
+            return false
+        }
+
+        let kind = .tree.kindOf(node)
+        if kind != .SingleVarDecl and kind != .MultiVarDecl and kind != .VarDeclDestructuring
+        {
+            return false
+        }
+
+        switch .next()
+        {
+        case .KwdVar, .KwdConst, .KwdLet, .KwdLate, .KwdTls, .KwdGroupShared, .KwdGlobal,
+             .SymRightCurly, .KwdCase, .KwdDefault:
+            discard .consume()
+            return true
+
+        default:
+            return false
+        }
     }
 
     mtd const atOuterClosing()->bool
@@ -1691,7 +1750,7 @@ private impl SyntaxParser
             return .add(.IndexExpr, first, value, range)
         }
 
-        if .kind != .SymComma
+        if not .accept(.SymComma) or .kind == .SymRightBracket
         {
             discard .expectClosing(.SymRightBracket, open)
             return .add(.IndexExpr, first, value, low)
@@ -1699,7 +1758,7 @@ private impl SyntaxParser
 
         let mark = .scratch.count
         .pushNode(low)
-        while .accept(.SymComma)
+        for
         {
             let index = .parseExpression()
             if index == 0
@@ -1709,6 +1768,10 @@ private impl SyntaxParser
             }
 
             .pushNode(index)
+            if not .accept(.SymComma) or .kind == .SymRightBracket
+            {
+                break
+            }
         }
 
         discard .expectClosing(.SymRightBracket, open)
@@ -1908,6 +1971,7 @@ private impl SyntaxParser
 
         discard .expectToken(.SymComma, .ParserErrExpectedTokenBefore)
         let value = .parseExpression()
+        discard .accept(.SymComma)
         discard .expectClosing(.SymRightParen, open)
         return .add(.CastExpr, token, target, value, NodeFlag.CastExplicit, modifiers)
     }
@@ -2374,7 +2438,7 @@ private impl SyntaxParser
 
         switch intrinsic
         {
-        case .KindOf, .MakeAny, .MakeSlice, .MakeString, .MakeInterface, .TableOf, .ShaderOf:
+        case .KindOf, .MakeAny, .MakeSlice, .MakeString, .MakeInterface, .TableOf, .ShaderOf, .ShaderLink:
             return .add(.IntrinsicCall, name, cast(u32, intrinsic), list)
 
         case .Init:
@@ -2458,12 +2522,20 @@ private impl SyntaxParser
 
     // Returns whether the current `|` closes a capture list rather than being an operator.
     //
-    // A parameter list follows it, and then what only a function can have.
+    // A parallel loop can name its index here. A closure has a parameter list instead.
     mtd const isCaptureEnd()->bool
     {
-        if (.context & .Capture) == .Zero or
-           not .sameDepth(ref .captureStop) or
-           not .nextIs(.SymLeftParen)
+        if (.context & .Capture) == .Zero or not .sameDepth(ref .captureStop)
+        {
+            return false
+        }
+
+        if (.nextIs(.Identifier) or .nextIs(.KwdUnnamed)) and .index + 2 <= .last and .kindAt(.index + 2) == .KwdIn
+        {
+            return true
+        }
+
+        if not .nextIs(.SymLeftParen)
         {
             return false
         }
@@ -2784,6 +2856,7 @@ private impl SyntaxParser
 
         case .SymLeftCurly:
             let token = .index
+            .error(.ParserErrAnonymousStructNeedsKeyword, token)
             return .add(.AnonymousStructDecl, token, .parseAnonymousBody())
 
         case .KwdFunc, .KwdMtd:
@@ -3083,7 +3156,7 @@ private impl SyntaxParser
             return 0
 
         case .SymSemiColon:
-            discard .consume()
+            .reportStatementSemicolon()
             return 0
 
         case .CompilerFuncTest, .CompilerFuncMain, .CompilerFuncPreMain,
@@ -3183,8 +3256,11 @@ private impl SyntaxParser
         case .KwdAlias:
             return .parseAlias()
 
-        case .KwdConst, .KwdVar, .KwdLate, .KwdTls, .KwdGroupShared, .KwdGlobal:
+        case .KwdConst, .KwdVar:
             return .parseVar(false)
+
+        case .KwdLate, .KwdTls, .KwdGroupShared, .KwdGlobal:
+            return .parseTopLevelStorage()
 
         default:
             .error(.ParserErrUnexpectedToken, .index, {element: true})
@@ -3234,12 +3310,49 @@ private impl SyntaxParser
             return .parseVar(false)
         }
 
+        let first = .index
         let storage = .parseStorage()
         let saved   = .topLevelStorage
+        let hasAccess = .kind == .KwdPublic or .kind == .KwdPrivate or .kind == .KwdInternal
+        if hasAccess
+        {
+            .reportStorageBeforeAccess(first)
+        }
+
         .topLevelStorage |= storage
-        let result = .kind == .KwdPublic or .kind == .KwdPrivate or .kind == .KwdInternal ? .parseAccess() : .parseDeclaration()
+        let result = hasAccess ? .parseAccess() : .parseDeclaration()
         .topLevelStorage = saved
         return result
+    }
+
+    // Moves the access word to the start, preserving any comments between the words.
+    mtd reportStorageBeforeAccess(first: TokenId)
+    {
+        let access = .index
+        .error(.ParserErrStorageBeforeAccess, access)
+        if .silenced
+        {
+            return
+        }
+
+        let edits = ref .diagnostics.items.backPtr().edits
+        edits.add({.items[first].start, 0, String.join(.textOf(access), " ")})
+        edits.add(.removeTokenWithBlanks(access))
+    }
+
+    // Removes one token and its trailing horizontal blanks, leaving comments and line breaks.
+    mtd const removeTokenWithBlanks(token: TokenId)->DiagnosticEdit
+    {
+        let start = .items[token].start
+        var stop  = start + .tokens.lengthOf(token)
+        let next  = .items[token + 1].start
+        let text  = .source.text()
+        while stop < next and (text[stop] == ' ' or text[stop] == '\t')
+        {
+            stop += 1
+        }
+
+        return {start, stop - start, {}}
     }
 
     mtd parseStorage()->u16
@@ -3311,7 +3424,7 @@ private impl SyntaxParser
         switch .kind
         {
         case .CompilerDeclType, .SymLeftBracket, .SymLeftCurly, .SymLeftParen,
-             .KwdFunc, .KwdMtd, .KwdConst, .ModifierSimd, .SymAsterisk, .KwdMaybe:
+             .KwdStruct, .KwdFunc, .KwdMtd, .KwdConst, .ModifierSimd, .SymAsterisk, .KwdMaybe:
             break
 
         default:
@@ -3410,9 +3523,60 @@ private impl SyntaxParser
     mtd parseAttributed(kind: ListKind)->NodeId
     {
         let token = .index
-        let list  = .parseList(.Attributes, .SymAttrStart)
+        let list  = .parseDeclarationAttributes()
         let block = .kind == .SymLeftCurly and not (kind == .Statements and .atDestructuring())
         return .add(.AttributeList, token, list, block ? .parseBlockOf(kind) : .parseElement(kind))
+    }
+
+    mtd parseDeclarationAttributes()->u32
+    {
+        let open = .index
+        let list = .parseList(.Attributes, .SymAttrStart)
+        if .index <= open + 1 or .kindAt(.index - 1) != .SymRightBracket
+        {
+            return list
+        }
+
+        var next = .index
+        for
+        {
+            let kind = .kindAt(next)
+            if kind != .KwdPublic and kind != .KwdPrivate and kind != .KwdInternal and kind != .KwdReadOnly
+            {
+                break
+            }
+
+            next += 1
+        }
+
+        if .kindAt(next) == .SymAttrStart
+        {
+            .error(.ParserErrStackedAttributes, next)
+            if not .silenced
+            {
+                let left   = .items[.index - 1].start
+                let before = .kindAt(.index - 2)
+                let comma  = before == .SymAttrStart or before == .SymComma ? "" : ","
+                let indent = next == .index and .startsLine() ? "  " : ""
+                let edits  = ref .diagnostics.items.backPtr().edits
+                edits.add({left, 1, comma})
+                edits.add({.items[next].start, 2, indent})
+                if next != .index
+                {
+                    var access: String
+                    for token in .index until next
+                    {
+                        access.append(.textOf(token))
+                        access.append(" ")
+                        edits.add(.removeTokenWithBlanks(token))
+                    }
+
+                    edits.add({.items[open].start, 0, access})
+                }
+            }
+        }
+
+        return list
     }
 
     mtd parseAttributeDecl()->NodeId
@@ -3485,7 +3649,7 @@ private impl SyntaxParser
         .forwardSeen = false
         let inMethod = .inMethodParams
         .inMethodParams = (flags & NodeFlag.FuncMethod) != 0
-        let params = .parseFunctionParams()
+        let params = .parseFunctionParams(keyword)
         .inMethodParams = inMethod
         if .forwardSeen and not .abandoned
         {
@@ -3554,10 +3718,45 @@ private impl SyntaxParser
         return 0
     }
 
-    mtd parseFunctionParams()->NodeId
+    mtd parseFunctionParams(keyword = NoToken)->NodeId
     {
         let token = .index
+        if keyword != NoToken and not .inMethodParams and .kind == .SymLeftParen
+        {
+            let first = token + 1
+            if .kindAt(first) == .KwdMe or (.kindAt(first) == .KwdConst and .kindAt(first + 1) == .KwdMe)
+            {
+                .reportExplicitReceiver(keyword, first)
+            }
+        }
+
         return .add(.FunctionParamList, token, .parseList(.FunctionParams, .SymLeftParen))
+    }
+
+    // A receiver in the first position can move to the declaration without reordering arguments.
+    mtd reportExplicitReceiver(keyword, first: TokenId)
+    {
+        let isConst = .kindAt(first) == .KwdConst
+        let spelling = isConst ? "mtd const" : "mtd"
+        .error(.ParserErrExplicitReceiver, first, {value: spelling})
+        if .silenced or .kindAt(keyword) != .KwdFunc or .kindAt(keyword + 1) == .KwdConst
+        {
+            return
+        }
+
+        let receiver = first + (isConst ? 1_u32 : 0_u32)
+        let next     = receiver + 1
+        if .kindAt(next) != .SymComma and .kindAt(next) != .SymRightParen
+        {
+            return
+        }
+
+        let edits = ref .diagnostics.items.backPtr().edits
+        edits.add({.items[keyword].start, .tokens.lengthOf(keyword), spelling})
+        for token in first until next + (.kindAt(next) == .SymComma ? 1_u32 : 0_u32)
+        {
+            edits.add(.removeTokenWithBlanks(token))
+        }
     }
 
     mtd parseFunctionParam()->NodeId
@@ -3567,125 +3766,117 @@ private impl SyntaxParser
             .error(.ParserErrConstParameter, .consume())
         }
 
-        switch .kind
+        if .kind == .KwdMe or (.kind == .KwdConst and .nextIs(.KwdMe))
         {
-        case .SymAttrStart:
-            let token = .index
-            let list  = .parseList(.Attributes, .SymAttrStart)
-            return .add(.AttributeList, token, list, .parseFunctionParam())
-
-        case .KwdConst:
-            let token    = .consume()
-            let receiver = .index
-            discard .expectToken(.KwdMe, .ParserErrExpectedTokenBefore)
+            let first   = .index
+            let isConst = .accept(.KwdConst)
+            let meToken = .consume()
             if .inMethodParams
             {
-                .error(.ParserErrMeAlreadyDeclared, receiver)
+                .error(.ParserErrMeAlreadyDeclared, meToken)
             }
-
-            return .add(.FunctionParamMe, token, 0, 0, NodeFlag.MeConst)
-
-        case .KwdMe:
-            if .inMethodParams
+            else
             {
-                .error(.ParserErrMeAlreadyDeclared, .index)
+                .error(.ParserErrExplicitReceiver, first, {value: isConst ? "mtd const" : "mtd"})
             }
 
-            return .add(.FunctionParamMe, .consume())
-
-        default:
-            let context = .context
-            .context |= .FunctionParam
-            let result = .parseVar(true)
-            .context = context
-            return result
+            return 0
         }
+
+        if .kind == .SymAttrStart
+        {
+            let token = .index
+            let list  = .parseDeclarationAttributes()
+            return .add(.AttributeList, token, list, .parseFunctionParam())
+        }
+
+        let context = .context
+        .context |= .FunctionParam
+        let result = .parseVar(true)
+        .context = context
+        return result
     }
+
 
     mtd parseConstraints(isFunction = false)->u32
     {
         let mark = .scratch.count
-        while .kind == .KwdWhere
+        while .kind == .KwdWhere or (.kind == .Identifier and .textOf(.index) == "when")
         {
-            let token = .consume()
+            let isClause = .kind == .KwdWhere
+            let token    = .consume()
+            if isClause and isFunction and .kind != .SymLeftCurly
+            {
+                .pushNode(.parseSignatureClause(token))
+                continue
+            }
+
+            if isClause
+            {
+                .error(.ParserErrConstraintIntroducer, token)
+            }
+
             if .kind == .SymLeftCurly
             {
                 .pushNode(.add(.ConstraintBlock, token, .parseList(.Statements, .SymLeftCurly)))
             }
-            else if isFunction and .startsClause()
-            {
-                .pushNode(.parseClause(token))
-            }
             else
             {
-                let subject = .parseExpression()
-                if isFunction and .isWord("keeps")
-                {
-                    let word = .consume()
-                    let kept = .scratch.count
-                    .pushNode(.parsePostfix())
-                    .pushNode(.tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(kept), 0))
-                }
-                else if isFunction and .isWord("apart")
-                {
-                    let word  = .consume()
-                    let named = .scratch.count
-                    .expectWord("from")
-                    .pushNode(.parsePostfix())
-                    while .accept(.SymComma)
-                    {
-                        .pushNode(.parsePostfix())
-                    }
-
-                    .pushNode(.tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(named), 0))
-                }
-                else
-                {
-                    .pushNode(.add(.ConstraintExpr, token, subject))
-                }
+                .pushNode(.add(.ConstraintExpr, token, .parseExpression()))
             }
         }
 
         return .takeList(mark)
     }
 
-    // Returns whether the next token is `text`, a word that only means something in a clause.
+    // Returns whether the next token is a contextual word of a signature clause.
     mtd const isWord(text: string)->bool => .kind == .Identifier and not .startsLine() and .textOf(.index) == text
 
-    // Returns whether a clause of a signature comes, and not a condition.
-    //
-    // Its first word is an ordinary name anywhere else: what tells is that a name never comes right after another one, nor
-    // after a blank and a `.`, in an expression.
-    mtd const startsClause()->bool
+    // Reads the clause after 'where', including clauses whose subject comes before their verb.
+    mtd parseSignatureClause(token: TokenId)->NodeId
     {
-        if .kind != .Identifier or Slice.findLinear(ClauseWords, .textOf(.index)) == Swag.U64.Max
+        if .kind == .Identifier
         {
-            return false
+            let word = .textOf(.index)
+            if word == "result"
+            {
+                // A parameter named 'result' can also be the subject of an 'apart' or field clause.
+                if .nextIs(.Identifier) and .textOf(.index + 1) != "apart"
+                {
+                    return .parseClause(token)
+                }
+            }
+            else if Slice.findLinear(ClauseWords, word) != Swag.U64.Max
+            {
+                return .parseClause(token)
+            }
         }
 
-        // `waits` alone names nothing: what comes after it starts something else.
-        let next = ref .items[.index + 1]
-        if (next.flags & .EolBefore) != .Zero or
-           next.kind == .SymLeftCurly or
-           next.kind == .SymEqualGreater or
-           next.kind == .SymSemiColon or
-           next.kind == .KwdWhere
+        let subject = .parseExpression()
+        if .isWord("keeps")
         {
-            return .textOf(.index) == "waits"
+            let word = .consume()
+            let kept = .scratch.count
+            .pushNode(.parsePostfix())
+            return .tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(kept), 0)
         }
 
-        // `result apart from other` is about a parameter with this name.
-        if next.kind == .Identifier and .textOf(.index + 1) == "apart" and .textOf(.index + 2) == "from"
+        if .isWord("apart")
         {
-            return false
+            let word  = .consume()
+            let named = .scratch.count
+            .expectWord("from")
+            .pushNode(.parsePostfix())
+            while .accept(.SymComma)
+            {
+                .pushNode(.parsePostfix())
+            }
+
+            return .tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(named), 0)
         }
 
-        return next.kind == .Identifier or
-               next.kind == .KwdMe or
-               next.kind == .TypeAny or
-               next.kind == .KwdTls or
-               next.kind == .SymDot and
-               (next.flags & .BlankBefore) != .Zero
+        .error(.ParserErrConstraintIntroducer, token)
+        return .add(.ConstraintExpr, token, subject)
     }
 
     // Reads a clause from its first word, after the `where` that `token` is.
@@ -4009,7 +4200,7 @@ private impl SyntaxParser
             let token = .consume()
             let mark  = .scratch.count
             .pushNode(.parseExpression())
-            while .accept(.SymComma)
+            while .accept(.SymComma) and .kind != .SymColon
             {
                 .pushNode(.parseExpression())
             }
@@ -4235,103 +4426,66 @@ private impl SyntaxParser
             flags |= NodeFlag.VarUsing
         }
 
-        // `a, b: T = v, c: U` holds two groups of names.
-        let mark = .scratch.count
+        let names = .scratch.count
         for
         {
-            let names = .scratch.count
-            for
+            let named = .kind.isCompilerUniq() or (isParam and .kind == .KwdUnnamed)
+            let name  = named ? .consume() : .expectToken(.Identifier, .ParserErrExpectedTokenFamBefore)
+            if name == NoToken
             {
-                let named = .kind.isCompilerUniq() or (isParam and .kind == .KwdUnnamed)
-                let name  = named ? .consume() : .expectToken(.Identifier, .ParserErrExpectedTokenFamBefore)
-                if name == NoToken
-                {
-                    discard .skipTo(false, .SymComma, .SymColon, .SymEqual)
-                }
-
-                .scratch.add(name)
-                if not .accept(.SymComma)
-                {
-                    break
-                }
+                discard .skipTo(false, .SymComma, .SymColon, .SymEqual)
             }
 
-            if .kind != .SymColon and .kind != .SymEqual
-            {
-                .error(.ParserErrEmptyVarDecl, .index - 1)
-            }
-
-            var type, value: NodeId
-            var copies = 0_u8
-            if .accept(.SymColon)
-            {
-                let seen = .forwardSeen
-                type = .parseWrittenType()
-                if .forwardSeen and not seen and not .forwardMove
-                {
-                    copies = NodeFlag.VarForwardCopy
-                }
-            }
-
-            let count  = .scratch.count - names
-            let assign = .acceptToken(.SymEqual)
-            if assign != NoToken
-            {
-                if isParam and count > 1
-                {
-                    .error(.ParserErrGroupedParameterDefault, assign)
-                }
-
-                value = .parseInitializer(assign)
-            }
-
-            var node: NodeId
-            if count == 1
-            {
-                let name = .scratch[names]
-                .scratch.resize(names)
-                node = .tree.addWide(.SingleVarDecl, token, flags | copies, modifiers, name, type, value)
-            }
-            else
-            {
-                node = .tree.addWide(.MultiVarDecl, token, flags | copies, modifiers, .takeList(names), type, value)
-            }
-
-            .scratch.add(node)
-
-            if .kind != .SymComma
+            .scratch.add(name)
+            if not .accept(.SymComma)
             {
                 break
             }
-
-            // Leave the comma to the enclosing list when it does not continue this declaration.
-            let next = .next()
-            if not isParam and .list.kind != .Aggregate and value != 0 and next.isLiteral()
-            {
-                .error(.ParserErrMultipleInitializers, .index)
-                while .accept(.SymComma)
-                {
-                    discard .parseExpression()
-                }
-
-                break
-            }
-
-            if (isParam and (next == .SymAttrStart or next == .SymRightParen)) or
-               (.list.kind == .Aggregate and next != .Identifier and not next.isCompilerUniq())
-            {
-                break
-            }
-
-            discard .consume()
         }
 
-        if .scratch.count == mark + 1
+        if .kind != .SymColon and .kind != .SymEqual
         {
-            return .scratch.popBack()
+            .error(.ParserErrEmptyVarDecl, .index - 1)
         }
 
-        return .add(.VarDeclList, .index, .takeList(mark))
+        var type, value: NodeId
+        if .accept(.SymColon)
+        {
+            let seen = .forwardSeen
+            type = .parseWrittenType()
+            if .forwardSeen and not seen and not .forwardMove
+            {
+                flags |= NodeFlag.VarForwardCopy
+            }
+        }
+
+        let count = .scratch.count - names
+        let assign = .acceptToken(.SymEqual)
+        if assign != NoToken
+        {
+            if isParam and count > 1
+            {
+                .error(.ParserErrGroupedParameterDefault, assign)
+            }
+
+            value = .parseInitializer(assign)
+        }
+
+        if not isParam and .list.kind != .Aggregate and value != 0 and .kind == .SymComma and .next().isLiteral()
+        {
+            .error(.ParserErrMultipleInitializers, .index)
+            while .accept(.SymComma)
+            {
+                discard .parseExpression()
+            }
+        }
+
+        if count == 1
+        {
+            return .tree.addWide(.SingleVarDecl, token, flags, modifiers, .scratch.popBack(), type, value)
+        }
+
+        return .tree.addWide(.MultiVarDecl, token, flags, modifiers, .takeList(names), type, value)
     }
 
     // Reads `let (a, b) = value` and `let {field: name} = value`.
@@ -4649,7 +4803,7 @@ private impl SyntaxParser
             return .atDestructuring() ? .parseAssignment() : .parseCodeBlock()
 
         case .SymSemiColon:
-            discard .consume()
+            .reportStatementSemicolon()
             return 0
 
         case .SymRightCurly:
@@ -4880,8 +5034,52 @@ private impl SyntaxParser
     {
         let token = .consume()
         let test  = .parseTest()
+        if not test.isBinding and .kind == .SymLeftCurly
+        {
+            .reportUnconditionalWhile(token, test.node)
+        }
+
         let inner = .parseControlBlock()
         return test.isBinding ? .tree.addWide(.WhileVarDecl, token, 0, 0, test.node, test.constraint, inner) : .add(.WhileStmt, token, test.node, inner)
+    }
+
+    // Replaces a literal true condition with the unconditional form, preserving comments.
+    mtd reportUnconditionalWhile(token: TokenId, condition: NodeId)
+    {
+        var value = condition
+        while value != 0 and .tree.nodes[value].kind == .ParenExpr
+        {
+            value = .tree.slot(value, cast(u32, Slot.ParenExpr.Value))
+        }
+
+        if value == 0 or .tree.nodes[value].kind != .BoolLiteral or .kindAt(.tree.nodes[value].token) != .KwdTrue
+        {
+            return
+        }
+
+        .error(.ParserErrUnconditionalWhile, token)
+        if .silenced
+        {
+            return
+        }
+
+        let edits = ref .diagnostics.items.backPtr().edits
+        var start = .removeTokenWithBlanks(token)
+        var next  = start.start + start.length
+        for at in token + 1 until .index
+        {
+            let removed = .removeTokenWithBlanks(at)
+            if next == removed.start
+            {
+                next += removed.length
+            }
+
+            edits.add(removed)
+        }
+
+        let after = .source.text()[next]
+        start.text = after == '\n' or after == '\r' ? "for" : "for "
+        edits.add(start)
     }
 
     // Reads what an `if` or a `while` tests: a condition, or the declaration of a name.
@@ -4941,7 +5139,7 @@ private impl SyntaxParser
             discard .expectToken(.SymSemiColon, .ParserErrExpectedTokenBefore)
             let test = .parseExpression()
             discard .expectToken(.SymSemiColon, .ParserErrExpectedTokenBefore)
-            let step = .parseSimpleStatement()
+            let step = .accept(.SymSemiColon) ? 0_u32 : .parseSimpleStatement()
             .headerDepth = header
             return .tree.addWide(.ForCStyleStmt, token, 0, 0, decl, test, step, .parseControlBlock())
         }
@@ -4969,9 +5167,12 @@ private impl SyntaxParser
         else if .kind == .KwdUnnamed and (next == .KwdIn or next == .SymComma)
         {
             discard .consume()
-            flags    = NodeFlag.LoopIndexOnly
-            elements = true
-            .scratch.add(NoToken)
+            if next == .SymComma
+            {
+                flags    = NodeFlag.LoopIndexOnly
+                elements = true
+                .scratch.add(NoToken)
+            }
         }
         else if .kind == .Identifier and (next == .KwdIn or next == .SymComma)
         {
@@ -4982,7 +5183,7 @@ private impl SyntaxParser
             named = false
         }
 
-        while named and .accept(.SymComma)
+        while named and .accept(.SymComma) and .kind != .KwdIn
         {
             elements = true
             if .accept(.KwdUnnamed)
@@ -5001,12 +5202,26 @@ private impl SyntaxParser
             discard .expectToken(.KwdIn, .ParserErrExpectedTokenBefore)
         }
 
+        let first       = .index
+        let diagnostics = .diagnostics.items.count
         .checkRangeStart()
         let header = .headerDepth
         .headerDepth = .depth
         let what       = .parseRange()
         let constraint = .accept(.KwdWhere) ? .parseExpression() : 0_u32
         .headerDepth = header
+
+        if not named and what != 0 and .kind == .SymLeftCurly and .diagnostics.items.count == diagnostics
+        {
+            .error(.ParserErrForMissingBinding, first)
+            if not .silenced
+            {
+                let previous = first - 1
+                let glued = .items[first].start == .items[previous].start + .tokens.lengthOf(previous)
+                .diagnostics.edit(0, glued ? " _ in " : "_ in ")
+            }
+        }
+
         return .tree.addWide(elements ? AstKind.ForeachStmt : AstKind.ForStmt, token, flags, modifiers, names, what, constraint, .parseControlBlock())
     }
 
@@ -5027,6 +5242,8 @@ private impl SyntaxParser
     {
         let token    = .consume()
         let forToken = .expectToken(.KwdFor, .ParserErrExpectedTokenBefore)
+        let forceCpu = .accept(.CompilerCpu)
+        let forceGpu = not forceCpu and .accept(.CompilerGpu)
         var captures = 0_u32
         if .kind == .SymPipe
         {
@@ -5055,6 +5272,15 @@ private impl SyntaxParser
         let body = .parseControlBlock()
 
         var flags = fallible ? NodeFlag.ParallelFallible : 0_u8
+        if forceCpu
+        {
+            flags |= NodeFlag.ParallelCpu
+        }
+        else if forceGpu
+        {
+            flags |= NodeFlag.ParallelGpu
+        }
+
         var low: NodeId
         var high  = range
         if range != 0 and .tree.nodes[range].kind == .RangeExpr
@@ -5174,7 +5400,7 @@ private impl SyntaxParser
                 }
 
                 .pushNode(value)
-                while .accept(.SymComma)
+                while .accept(.SymComma) and .kind != .SymColon and .kind != .KwdWhere
                 {
                     .pushNode(.parseRange())
                 }
@@ -5208,7 +5434,9 @@ private impl SyntaxParser
         while .kind != .KwdCase and .kind != .KwdDefault and .kind != .SymRightCurly and not .atEnd()
         {
             let start = .index
-            .pushNode(.parseStatement())
+            let node  = .parseStatement()
+            .pushNode(node)
+            discard .acceptLocalDeclarationComma(node)
             if .index == start
             {
                 discard .consume()
@@ -5518,7 +5746,7 @@ private impl SyntaxParser
         if not isDefault
         {
             .pushNode(.parseCompilerExpression())
-            while .accept(.SymComma)
+            while .accept(.SymComma) and .kind != .SymColon
             {
                 .pushNode(.parseCompilerExpression())
             }
@@ -5614,7 +5842,7 @@ private impl SyntaxParser
         discard .expectToken(.SymLeftParen, .ParserErrExpectedTokenBefore)
         let module = .expectToken(.StringLine, .ParserErrExpectedTokenBefore)
         var location, link, version = NoToken
-        while .accept(.SymComma)
+        while .accept(.SymComma) and .kind != .SymRightParen
         {
             // These are words here only.
             let word = .textOf(.index)
@@ -5647,7 +5875,7 @@ private impl SyntaxParser
         discard .expectToken(.SymLeftParen, .ParserErrExpectedTokenBefore)
         let code = .parseExpression()
         var words, statements, names, values: Array!{u32}
-        while .accept(.SymComma)
+        while .accept(.SymComma) and .kind != .SymRightParen
         {
             if .kind == .KwdBreak or .kind == .KwdContinue
             {

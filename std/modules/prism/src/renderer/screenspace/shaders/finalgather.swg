@@ -96,11 +96,16 @@ impl Gatherer
         let scene     = .tracer.scene
         var incident: F32x3
         var meshShare = 1.0_f32
-        for k in isAlone ? 0_u32 : 1_u32 to scene.frame().counts.y
+        var lamps = scene.lampsAt()
+        var visibility: LampVisibility
+        var gatherSky = isAlone
+        for
         {
+            let fromSky = gatherSky
+            gatherSky = false
             var light: LightSample
             var weight = .intensity
-            if k == 0
+            if fromSky
             {
                 let probes = isCorner ? splat4(0) : .field.irradiance(s.position, s.geometric, s.normal)
                 incident = probes.xyz * probes.w
@@ -125,7 +130,13 @@ impl Gatherer
             }
             else
             {
-                light  = scene.lamp!{true}(k - 1, s.position)
+                let index = lamps.next(s.position)
+                if index == TraceNone
+                {
+                    break
+                }
+
+                light  = scene.lamp!{true}(index, s.position)
                 weight *= Swag.vecDot(s.normal, light.direction)
             }
 
@@ -136,9 +147,20 @@ impl Gatherer
                 continue
             }
 
-            let origin = traceOffset(s.position, s.geometric, light.direction)
-            let reach  = k == 0 ? light.distance : light.aim(s.position, origin)
-            incident += light.radiance * weight * .shareTo(origin, light.direction, reach)
+            var share = visibility.share
+            if fromSky or not visibility.matches(light.direction, light.distance)
+            {
+                let direction = light.direction
+                let origin    = traceOffset(s.position, s.geometric, direction)
+                let reach     = fromSky ? light.distance : light.aim(s.position, origin)
+                share = .shareTo(origin, light.direction, reach)
+                if not fromSky
+                {
+                    visibility = {direction, light.distance, share}
+                }
+            }
+
+            incident += light.radiance * weight * share
         }
 
         if .hasEmitters and meshShare > 0
@@ -193,7 +215,7 @@ impl Gatherer
         var links  = 0_u32
         var light:       F32x3
         var s      = deref first
-        while true
+        for
         {
             // A surface without a cell, or whose cell is empty, ends the path with the light of the probes.
             var slot      = GatherSlot{index: claimed}
@@ -224,7 +246,7 @@ impl Gatherer
                 let hasMore = links < GatherChain
                 let isDue   = hasMore and age != 0 and (count < GatherFew or age >= GatherRest)
                 let old     = slot.entry.y
-                if not isDue or Swag.Gpu.atomicCompareExchange(ref cells[slot.index].state, old, now | cast(u32, count)) != old
+                if not isDue or Swag.Shader.atomicCompareExchange(ref cells[slot.index].state, old, now | cast(u32, count)) != old
                 {
                     // A young cell does not hold its light yet: the cells that read it would settle only after it, a bounce at a
                     // time, over hundreds of frames. The path goes on through its surface, and leaves the cell to its own refresh.
@@ -360,10 +382,10 @@ impl Gatherer
 }
 
 // Refreshes the cells of the world that the rays of the frame claimed.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func refreshGather!{Mode: TraceMode}(push: GatherPush)
 {
-    let index = Swag.Gpu.globalInvocationId().x
+    let index = Swag.Shader.globalInvocationId().x
     if index == 0
     {
         // The rays of the next frame count their claims on the other side.
@@ -408,8 +430,8 @@ private struct GatherLane
 
 private func gatherLane(lane: u32)->GatherLane
 {
-    let group = Swag.Gpu.workgroupId().xy
-    if (group.x | 3) < Swag.Gpu.workgroupCount().x
+    let group = Swag.Shader.workgroupId().xy
+    if (group.x | 3) < Swag.Shader.workgroupCount().x
     {
         return {[cast(s32, (group.x & ~3_u32) + lane / 8), cast(s32, group.y)], group.x & 3}
     }
@@ -426,7 +448,7 @@ impl Gatherer
         var s = deref surface
 
         // The stream is that of the lane before the tiles are grouped.
-        let lane     = at.slot * 8 + Swag.Gpu.localInvocationId().x % 8
+        let lane     = at.slot * 8 + Swag.Shader.localInvocationId().x % 8
         var random   = TraceRandom.of(cast(U32x2, at.tile), frame, lane * 64 + index * 2 + stream)
         let emission = .hasEmitters ? splat3(0) : s.emission * .intensity
         let scatter  = s.scatter(ref random)
@@ -577,7 +599,7 @@ impl Gatherer
         let pixel    = 2 * start.w / (Swag.abs(view.projection.y) * view.viewport.y)
         var previous = 0.0_f32
         var travel   = 3 * pixel
-        for 6
+        for _ in 6
         {
             let clip = start + delta * travel
             if clip.w <= 0 or Swag.vecAny(Swag.abs(clip.xyz) >= clip.w)
@@ -704,13 +726,13 @@ private func sectorLight(push: *const GatherPush, base: S32x2, point: *const Gat
 
 // Traces the rays of the receivers. Each row of lanes traces one packet, and the first one reduces the packets in the order of their
 // samples.
-#[Swag.Shader(.Compute), Swag.Workgroup(RowLanes, 3)]
+#[Swag.Shader.Compute(RowLanes, 3)]
 func traceGather!{Mode: TraceMode}(push: GatherPush)
 {
     let view     = screenView({push.pass.x})
     let frame    = cast(u32, view.camera.w)
     let proposal = push.params.x
-    let local    = Swag.Gpu.localInvocationId()
+    let local    = Swag.Shader.localInvocationId()
     let lane     = local.x
     let packet   = local.y
     let index    = lane % FirstCount
@@ -729,7 +751,7 @@ func traceGather!{Mode: TraceMode}(push: GatherPush)
     {
         if index == 0 and packet == 0
         {
-            Swag.Gpu.store(atlas, cell, splat4(0))
+            Swag.Shader.store(atlas, cell, splat4(0))
         }
     }
     else
@@ -789,7 +811,7 @@ func traceGather!{Mode: TraceMode}(push: GatherPush)
         }
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     let first     = lane & ~7_u32
     let isReduced = packet == 0 and receiver.w != 0
     if isReduced
@@ -836,22 +858,22 @@ func traceGather!{Mode: TraceMode}(push: GatherPush)
             sector = mix(sector, old, count / (1 + count))
         }
 
-        Swag.Gpu.store(atlas, atlasRow(cell, row), sector)
+        Swag.Shader.store(atlas, atlasRow(cell, row), sector)
         switch index
         {
-        case 0:  Swag.Gpu.store(atlas, cell, [point.position.x, point.position.y, point.position.z, 1 + count])
-        case 1:  Swag.Gpu.store(atlas, atlasRow(cell, GatherRowSurface), [point.normal.x, point.normal.y, point.normal.z, point.light])
-        case 2:  Swag.Gpu.store(atlas, atlasRow(cell, GatherRowReceiver), [cast(f32, point.pixel.x), cast(f32, point.pixel.y), point.footprint, shares])
+        case 0:  Swag.Shader.store(atlas, cell, [point.position.x, point.position.y, point.position.z, 1 + count])
+        case 1:  Swag.Shader.store(atlas, atlasRow(cell, GatherRowSurface), [point.normal.x, point.normal.y, point.normal.z, point.light])
+        case 2:  Swag.Shader.store(atlas, atlasRow(cell, GatherRowReceiver), [cast(f32, point.pixel.x), cast(f32, point.pixel.y), point.footprint, shares])
         default: break
         }
 
         Ranges[lane] = sum.nearest
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if isReduced and index < 2
     {
         let place = first + index * 4
-        Swag.Gpu.store(atlas, atlasRow(cell, GatherRowHits + cast(s32, index)), [Ranges[place], Ranges[place + 1], Ranges[place + 2], Ranges[place + 3]])
+        Swag.Shader.store(atlas, atlasRow(cell, GatherRowHits + cast(s32, index)), [Ranges[place], Ranges[place + 1], Ranges[place + 2], Ranges[place + 3]])
     }
 }

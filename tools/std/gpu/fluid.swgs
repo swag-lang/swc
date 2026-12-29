@@ -1,0 +1,590 @@
+// Checks the Fluid stages from the shader showcase without opening a window.
+// CPU and SoftGpu: swc test -f tools/std/gpu/fluid.swgs -bc release --test-tag "!integration.renderer.vulkan"
+// Vulkan: swc test -f tools/std/gpu/fluid.swgs -bc release --test-tag integration.renderer.vulkan
+#global private
+#global namespace FluidChecks
+
+#load("../../../examples/scripts/shaders.swgs")
+
+using Core, Core.Math, Gpu, Gpu.Canvas
+
+const Delta       = 0.015625_f32
+const Unwritten   = Vector4{0, 0, 0, 1}
+const SourceIndex = 1_u32
+const OtherIndex  = 2_u32
+const TargetIndex = 3_u32
+
+alias Texture = Gpu.SoftGpu.Image.Texture
+
+// The descriptor fields of Fluid.FlowPush are each one index in the storage image table.
+struct Push
+{
+    frame:         Frame
+    width, height: u32
+    source:        u32 = SourceIndex
+    other:         u32 = OtherIndex
+    target:        u32 = TargetIndex
+}
+
+struct Images
+{
+    source, other, target: Texture
+    push:   Push
+    writes: u64
+}
+
+impl Gpu.SoftGpu.Spirv.IBindings for Images
+{
+    mtd impl texture(set, binding, index: u32)->maybe *Texture
+    {
+        Swag.require(set == 0 and binding == 3)
+
+        // These stages only store to the target, and SoftGpu resolves it once per store.
+        if index == .push.target
+        {
+            .writes += 1
+        }
+
+        switch index
+        {
+        case SourceIndex: return ref .source
+        case OtherIndex:  return ref .other
+        case TargetIndex: return ref .target
+        default:          return null
+        }
+    }
+
+    mtd impl pushConstants()->[..] const u8                                             => Swag.makeSlice(cast([*] const u8, ref .push), #sizeof(Push))
+    mtd impl bufferBytes(_, _, _: u32)->[..] u8                                         => []
+    mtd impl level(_, _, _: u32)->u32                                                   => 0
+    mtd impl sampler(_, _, _: u32)->maybe *Gpu.SoftGpu.Image.Sampler                    => null
+    mtd impl accelerationStructure(_, _, _: u32)->maybe *const Gpu.SoftGpu.Ray.TopLevel => null
+    mtd impl accelerationStructureAt(_: u64)->maybe *const Gpu.SoftGpu.Ray.TopLevel     => null
+    mtd impl memory(_: u64, _: *u64)->[..] u8                                           => []
+}
+
+enum Pass
+{
+    Turning
+    Whirl
+    Gain
+    Press
+    Settle
+}
+
+struct Stage { pass: Pass, code: *const Swag.ShaderCode }
+
+func stages()->[5] Stage
+{
+    return [{.Turning, Swag.shaderOf(Fluid.turning)}, {.Whirl, Swag.shaderOf(Fluid.whirl)},
+            {.Gain, Swag.shaderOf(Fluid.gain)}, {.Press, Swag.shaderOf(Fluid.press)},
+            {.Settle, Swag.shaderOf(Fluid.settle)}]
+}
+
+func expected(pass: Pass, images: *const Images, x, y: s32)->Vector4
+{
+    let leftX  = max(x - 1, 0)
+    let rightX = min(x + 1, cast(s32, images.push.width) - 1)
+    let downY  = max(y - 1, 0)
+    let upY    = min(y + 1, cast(s32, images.push.height) - 1)
+
+    switch pass
+    {
+    case .Turning, .Gain, .Press:
+        let left  = images.source.fetchFloat(leftX, y, 0, 0, 0, 0)
+        let right = images.source.fetchFloat(rightX, y, 0, 0, 0, 0)
+        let down  = images.source.fetchFloat(x, downY, 0, 0, 0, 0)
+        let up    = images.source.fetchFloat(x, upY, 0, 0, 0, 0)
+        switch pass
+        {
+        case .Turning:
+            return {(right.y - left.y) - (up.x - down.x), 0, 0, 0}
+
+        case .Gain:
+            return {(right.x - left.x + up.y - down.y) * 0.5, 0, 0, 0}
+
+        default:
+            let divergence = images.other.fetchFloat(x, y, 0, 0, 0, 0).x
+            return {(right.x + left.x + up.x + down.x - divergence) * 0.25, 0, 0, 0}
+        }
+
+    case .Whirl, .Settle:
+        let left     = images.other.fetchFloat(leftX, y, 0, 0, 0, 0).x
+        let right    = images.other.fetchFloat(rightX, y, 0, 0, 0, 0).x
+        let down     = images.other.fetchFloat(x, downY, 0, 0, 0, 0).x
+        let up       = images.other.fetchFloat(x, upY, 0, 0, 0, 0).x
+        let velocity = images.source.fetchFloat(x, y, 0, 0, 0, 0)
+        if pass == .Settle
+        {
+            return {velocity.x - (right - left) * 0.5, velocity.y - (up - down) * 0.5, 0, 0}
+        }
+
+        let dx    = abs(right) - abs(left)
+        let dy    = abs(up) - abs(down)
+        let scale = (images.other.fetchFloat(x, y, 0, 0, 0, 0).x * 5 * Delta) / (sqrt(dx * dx + dy * dy) + 0.001)
+        return {velocity.x + dy * scale, velocity.y - dx * scale, 0, 0}
+    }
+}
+
+func groupsFor(width, height: u32)->[3] u32
+{
+    // Launch one group even at zero extent to exercise the guards directly.
+    return [max(1_u32, (width + 7) / 8), max(1_u32, (height + 7) / 8), 1_u32]
+}
+
+func seedGrid(width, height: u32, groups: [3] u32)->Images
+{
+    // Keep storage for the rounded grid so padding writes leave a visible mark too.
+    var images: #returntype
+    images.source           = expect Texture.create({format: .Rgba16Float, width: max(1_u32, width), height: max(1_u32, height)})
+    images.other            = expect Texture.create({format: .Rgba16Float, width: max(1_u32, width), height: max(1_u32, height)})
+    images.target           = expect Texture.create({format: .Rgba16Float, width: groups[0] * 8, height: groups[1] * 8})
+    images.push.frame.delta = Delta
+    images.push.width       = width
+    images.push.height      = height
+    for y in cast(s32, height)
+    {
+        for x in cast(s32, width)
+        {
+            let u = cast(f32, (x * 7 + y * 3) % 17 - 8) / 16
+            let v = cast(f32, (x * 9 + y * 5) % 23 - 11) / 32
+            let p = cast(f32, (x * 3 + y * 11) % 13 - 6) / 16
+            images.source.storeFloat(x, y, 0, 0, 0, 0, {u, v, 0, 0})
+            images.other.storeFloat(x, y, 0, 0, 0, 0, {p, 0, 0, 0})
+        }
+    }
+
+    return images
+}
+
+func requireTexels(stage: Stage, images: *const Images)
+{
+    let width  = images.push.width
+    let height = images.push.height
+
+    // Allow half-float rounding in Whirl. The other passes use exact dyadic inputs.
+    let tolerance = stage.pass == .Whirl ? 0.0005 : 0.0
+    for y in cast(s32, images.target.height)
+    {
+        for x in cast(s32, images.target.width)
+        {
+            let actual = images.target.fetchFloat(x, y, 0, 0, 0, 0)
+            if x >= cast(s32, width) or y >= cast(s32, height)
+            {
+                Swag.require(actual == Unwritten, Format.toString("%: wrote padding at (%, %)", stage.code.name, x, y))
+                continue
+            }
+
+            let want = expected(stage.pass, images, x, y)
+            Swag.require(abs(actual.x - want.x) <= tolerance and
+                         abs(actual.y - want.y) <= tolerance and
+                         actual.z == 0 and
+                         actual.w == 0,
+                         Format.toString("%: (%, %) at % by % gave (%, %, %, %), expected (%, %, 0, 0)",
+                                         stage.code.name,
+                                         x,
+                                         y,
+                                         width,
+                                         height,
+                                         actual.x,
+                                         actual.y,
+                                         actual.z,
+                                         actual.w,
+                                         want.x,
+                                         want.y))
+        }
+    }
+}
+
+func checkGrid(width, height: u32)
+{
+    let groups = groupsFor(width, height)
+    var images = seedGrid(width, height, groups)
+    let bindings: Gpu.SoftGpu.Spirv.IBindings = ref images
+    for stage in stages()
+    {
+        Swag.require(stage.code.workgroup[0] == 8 and
+                     stage.code.workgroup[1] == 8 and
+                     stage.code.workgroup[2] == 1)
+        Swag.require(stage.code.constantSize == #sizeof(Push))
+        var program = expect Gpu.SoftGpu.Spirv.Module.parse(stage.code.words, checked: true)
+        let entry   = unwrap program.entry("main")
+        images.target.clear(0, 0, Unwritten)
+        images.writes = 0
+        program.runCompute(entry, bindings, groups)
+        Swag.require(program.faults().count == 0, Format.toString("%: SoftGpu fault at % by %", stage.code.name, width, height))
+
+        // Every valid texel differs from the sentinel. Combined with the exact total count,
+        // this proves one store per cell even when two invocations would write the same values.
+        Swag.require(images.writes == cast(u64, width) * height,
+                     Format.toString("%: % stores at % by %", stage.code.name, images.writes, width, height))
+        requireTexels(deref stage, ref images)
+    }
+}
+
+#test
+{
+    checkGrid(0, 0)
+    checkGrid(1, 1)
+    checkGrid(7, 9)
+    checkGrid(8, 8)
+}
+
+#test
+{
+    // A zero-size frame returns even if the canvas has no device.
+    var canvas: Context
+    expect Fluid.draw(ref canvas)
+
+    let device = expect CpuDevice.open({})
+    defer CpuDevice.close(device)
+    let gpu: IDevice = device
+    expect canvas.open(gpu)
+    defer canvas.close()
+
+    // Both scaled grid widths would truncate to zero for this positive frame.
+    let narrow = expect gpu.createTarget({width: 1, height: 4096})
+    defer gpu.destroyTarget(narrow)
+    expect canvas.begin(narrow, {})
+    expect Fluid.draw(ref canvas)
+    discard canvas.finish()
+    Swag.require(Fluid.g_Speed.now.width == 1 and Fluid.g_Ink.now.width == 1)
+
+    let target = expect gpu.createTarget({width: 16, height: 9})
+    defer gpu.destroyTarget(target)
+    expect canvas.begin(target, {})
+    expect Fluid.draw(ref canvas)
+    let list = canvas.finish()
+
+    var pipeline, previousDispatch: PipelineHandle
+    var consecutive, longest:       u32
+    var longestGroups:              [3] u32
+    var textureBarriers, copies:    u64
+    var textures:                   Array!{TextureHandle}
+    for command in list.commands
+    {
+        switch command.kind
+        {
+        case .SetPipeline:
+            pipeline = command.pipeline
+
+        case .Dispatch:
+            consecutive      = pipeline == previousDispatch ? consecutive + 1 : 1
+            previousDispatch = pipeline
+            if consecutive > longest
+            {
+                longest       = consecutive
+                longestGroups = command.groups
+            }
+
+        case .Barrier:
+            for barrier in list.barriersOf(command) where barrier.resource == .Texture
+            {
+                textureBarriers += 1
+                if Slice.findLinear(textures.toSlice(), barrier.texture) == Swag.U64.Max
+                {
+                    textures.add(barrier.texture)
+                }
+            }
+
+        case .CopyBuffer, .CopyBufferToTexture:
+            copies += 1
+
+        default:
+            continue
+        }
+    }
+
+    Swag.require(longest == 24)
+    Swag.require(longestGroups[0] == 60 and longestGroups[1] == 34 and longestGroups[2] == 1)
+    Console.printf("fluid recording: % pressure dispatches, % texture barriers over % textures, % copy commands\n",
+                   longest,
+                   textureBarriers,
+                   textures.count,
+                   copies)
+}
+
+#[Swag.TestTag("stress")]
+#test
+{
+    checkGrid(479, 270)
+    checkGrid(480, 270)
+}
+
+struct StorageImage
+{
+    texture: TextureHandle
+    entry:   Descriptor
+}
+
+impl StorageImage
+{
+    func upload(gpu: IDevice, image: *const Texture)->StorageImage fail
+    {
+        let texture = try gpu.createTexture({width: image.width, height: image.height, format: .Rgba16Float,
+                                             mipmaps: false, storage: true},
+                                            image.readBytes(0, 0))
+        defer #fail gpu.destroyTexture(texture)
+        return {texture, try gpu.createStorageTextureDescriptor(texture, 0)}
+    }
+
+    mtd const destroy(gpu: IDevice)
+    {
+        gpu.destroyDescriptor(.entry)
+        gpu.destroyTexture(.texture)
+    }
+}
+
+func checkVulkanGrid(gpu: IDevice, width, height: u32)
+{
+    let groups = groupsFor(width, height)
+    var images = seedGrid(width, height, groups)
+    let source = expect StorageImage.upload(gpu, ref images.source)
+    defer source.destroy(gpu)
+    let other = expect StorageImage.upload(gpu, ref images.other)
+    defer other.destroy(gpu)
+    images.target.clear(0, 0, Unwritten)
+    let target = expect StorageImage.upload(gpu, ref images.target)
+    defer target.destroy(gpu)
+    images.push.source = source.entry.index
+    images.push.other  = other.entry.index
+    images.push.target = target.entry.index
+
+    let handles = [source.texture, other.texture, target.texture]
+    let view    = TextureView{texture: target.texture}
+    for stage in stages()
+    {
+        let pipeline = expect gpu.createComputePipeline({shaders: {compute: stage.code}})
+        defer gpu.destroyPipeline(pipeline)
+        images.target.clear(0, 0, Unwritten)
+        expect gpu.writeTexture(view, images.target.readBytes(0, 0))
+
+        var commands: CommandList
+        for handle in handles
+        {
+            commands.barrier(Barrier.ofTexture(handle, .ShaderRead, .ShaderWrite))
+        }
+
+        commands.setPipeline(pipeline)
+        commands.setPushConstants(images.push)
+        commands.dispatch(groups[0], groups[1], groups[2])
+        for handle in handles
+        {
+            commands.barrier(Barrier.ofTexture(handle, .ShaderWrite, .ShaderRead))
+        }
+
+        let lists: [1] *const CommandList = [ref commands]
+        expect gpu.wait(expect gpu.submit({lists: lists}))
+        let readback = expect gpu.readTextureTexels(view)
+        Swag.require(readback.width == images.target.width and
+                     readback.height == images.target.height and
+                     readback.format == .Rgba16Float)
+        expect images.target.upload(0, 0, readback.bytes.toSlice())
+        requireTexels(deref stage, ref images)
+    }
+}
+
+const PressureStep   = 0.03125_f32
+const PressureWidth  = 480_u32
+const PressureHeight = 270_u32
+
+func initialPressure(x, y: s32)->f32 => cast(f32, (x * 7 + y * 3) % 17 - 8) / 16
+
+func seedPressure(groups: [3] u32)->Images
+{
+    let desc = Gpu.SoftGpu.Image.TextureDesc{format: .Rgba16Float, width: groups[0] * 8, height: groups[1] * 8}
+    var images: #returntype
+    images.source      = expect Texture.create(desc)
+    images.target      = expect Texture.create(desc)
+    images.other       = expect Texture.create({format: .Rgba16Float, width: PressureWidth, height: PressureHeight})
+    images.push.width  = PressureWidth
+    images.push.height = PressureHeight
+    images.source.clear(0, 0, Unwritten)
+    images.target.clear(0, 0, Unwritten)
+
+    for y in cast(s32, PressureHeight)
+    {
+        for x in cast(s32, PressureWidth)
+        {
+            // Choose divergence so one bounded Jacobi step adds PressureStep everywhere.
+            // The common offset survives the edge clamp, so all rounds have a closed-form result.
+            let pressure  = initialPressure(x, y)
+            let neighbors = initialPressure(max(x - 1, 0), y) + initialPressure(min(x + 1, cast(s32, PressureWidth) - 1), y) +
+                            initialPressure(x, max(y - 1, 0)) + initialPressure(x, min(y + 1, cast(s32, PressureHeight) - 1))
+            let divergence = neighbors - 4 * (pressure + PressureStep)
+            images.source.storeFloat(x, y, 0, 0, 0, 0, {pressure, 0, 0, 0})
+            images.other.storeFloat(x, y, 0, 0, 0, 0, {divergence, 0, 0, 0})
+        }
+    }
+
+    return images
+}
+
+func requirePressure(image: *const Texture, rounds: u32)
+{
+    // The chosen values are exactly representable in half precision through 24 steps.
+    let offset = cast(f32, rounds) * PressureStep
+    for y in cast(s32, image.height)
+    {
+        for x in cast(s32, image.width)
+        {
+            let actual   = image.fetchFloat(x, y, 0, 0, 0, 0)
+            let valid    = x < cast(s32, PressureWidth) and y < cast(s32, PressureHeight)
+            let expected = valid ? Vector4{initialPressure(x, y) + offset, 0, 0, 0} : Unwritten
+            Swag.require(actual == expected,
+                         Format.toString("pressure pass % at (%, %): got (%, %, %, %), expected (%, %, %, %)",
+                                         rounds,
+                                         x,
+                                         y,
+                                         actual.x,
+                                         actual.y,
+                                         actual.z,
+                                         actual.w,
+                                         expected.x,
+                                         expected.y,
+                                         expected.z,
+                                         expected.w))
+        }
+    }
+}
+
+#[Swag.TestTag("stress")]
+#test
+{
+    let groups = groupsFor(PressureWidth, PressureHeight)
+    let shader = Swag.shaderOf(Fluid.press)
+    for rounds in [23_u32, 24_u32]
+    {
+        var images  = seedPressure(groups)
+        var program = expect Gpu.SoftGpu.Spirv.Module.parse(shader.words, checked: true)
+        let entry   = unwrap program.entry("main")
+        let bindings: Gpu.SoftGpu.Spirv.IBindings = ref images
+        for iteration in rounds
+        {
+            program.runCompute(entry, bindings, groups)
+            Swag.require(program.faults().count == 0, Format.toString("pressure pass %: SoftGpu fault", iteration + 1))
+            swap(ref images.push.source, ref images.push.target)
+        }
+
+        Swag.require(images.writes == cast(u64, rounds) * PressureWidth * PressureHeight)
+        Swag.require(images.push.source == (rounds % 2 ? TargetIndex : SourceIndex))
+        requirePressure(images.push.source == SourceIndex ? ref images.source : ref images.target, rounds)
+    }
+}
+
+func pressureBarrier(commands: *CommandList, image: TextureHandle, before, after: ResourceState)
+{
+    var barrier = Barrier.ofTexture(image, before, after)
+    barrier.beforeStages = .Compute
+    barrier.afterStages  = .Compute
+    commands.barrier(barrier)
+}
+
+func checkVulkanPressure(device: *VulkanDevice, pipeline: PipelineHandle, rounds: u32)
+{
+    let gpu: IDevice = device
+    let groups       = groupsFor(PressureWidth, PressureHeight)
+    var images       = seedPressure(groups)
+    let beforeSetup  = device.graphicsSubmitted()
+    let first        = expect StorageImage.upload(gpu, ref images.source)
+    defer first.destroy(gpu)
+    let second = expect StorageImage.upload(gpu, ref images.target)
+    defer second.destroy(gpu)
+    let divergence = expect StorageImage.upload(gpu, ref images.other)
+    defer divergence.destroy(gpu)
+    images.push.other = divergence.entry.index
+
+    var commands: CommandList
+    commands.setPipeline(pipeline)
+    var source = first
+    var target = second
+    for iteration in rounds
+    {
+        // After the first pass, the previous target is readable and the previous source can be overwritten.
+        if iteration
+        {
+            pressureBarrier(ref commands, source.texture, .ShaderWrite, .ShaderRead)
+        }
+
+        pressureBarrier(ref commands, target.texture, .ShaderRead, .ShaderWrite)
+        images.push.source = source.entry.index
+        images.push.target = target.entry.index
+        commands.setPushConstants(images.push)
+        commands.dispatch(groups[0], groups[1], groups[2])
+        swap(ref source, ref target)
+    }
+
+    Swag.require(source.texture == (rounds % 2 ? second.texture : first.texture))
+
+    var dispatches, batches, barriers, copies: u64
+    for command in commands.commands
+    {
+        switch command.kind
+        {
+        case .Dispatch:
+            dispatches += 1
+
+        case .Barrier:
+            batches += 1
+            for barrier in commands.barriersOf(command)
+            {
+                Swag.require(barrier.resource == .Texture and
+                             (barrier.texture == first.texture or barrier.texture == second.texture))
+                barriers += 1
+            }
+
+        case .CopyBuffer, .CopyBufferToTexture:
+            copies += 1
+
+        default:
+            continue
+        }
+    }
+
+    Swag.require(dispatches == rounds and batches == rounds and barriers == 2 * rounds - 1 and copies == 0)
+    let lists: [1] *const CommandList = [ref commands]
+    let ticket = expect gpu.submit({queue: .Graphics, lists: lists})
+    let pressureSubmitted = device.graphicsSubmitted()
+    Swag.require(ticket.value == pressureSubmitted and pressureSubmitted > beforeSetup)
+
+    // Same queue as the compute list. The one synchronous readback orders the copy after all passes
+    // and waits for that copy. Any pending input uploads were submitted ahead of the compute list.
+    let readback = expect gpu.readTextureTexels({texture: source.texture})
+    let readbackSubmissions = device.graphicsSubmitted() - pressureSubmitted
+    Swag.require(readbackSubmissions == 1 and
+                 readback.format == .Rgba16Float and
+                 readback.width == images.target.width and
+                 readback.height == images.target.height)
+    expect images.target.upload(0, 0, readback.bytes.toSlice())
+    requirePressure(ref images.target, rounds)
+    Console.printf("fluid pressure %: % recorded texture barriers in % batches, % intermediate copies, % setup submissions, 1 compute submission, % readback submission, 1 synchronous readback (% bytes)\n",
+                   rounds,
+                   barriers,
+                   batches,
+                   copies,
+                   pressureSubmitted - beforeSetup - 1,
+                   readbackSubmissions,
+                   readback.bytes.count)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let validation = Env.variable("SWAG_GPU_VALIDATION") == "1"
+    let device     = expect VulkanDevice.open({validation: validation, rayQueries: false})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    Console.println(gpu.features().name, device.usesSoftwareAdapter() ? " (software adapter)" : "")
+    checkVulkanGrid(gpu, 0, 0)
+    checkVulkanGrid(gpu, 1, 1)
+    checkVulkanGrid(gpu, 7, 9)
+    checkVulkanGrid(gpu, 8, 8)
+    checkVulkanGrid(gpu, 479, 270)
+    checkVulkanGrid(gpu, 480, 270)
+    let pipeline = expect gpu.createComputePipeline({shaders: {compute: Swag.shaderOf(Fluid.press)}})
+    defer gpu.destroyPipeline(pipeline)
+    checkVulkanPressure(device, pipeline, 23)
+    checkVulkanPressure(device, pipeline, 24)
+    let stats = device.stats()
+    Swag.require(stats.stateMismatches == 0 and stats.validationMessages == 0)
+}

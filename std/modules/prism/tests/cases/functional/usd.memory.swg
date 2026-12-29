@@ -22,7 +22,7 @@ func requireNoKeptBlock(action: func||())
     let maxRuns = 16 + 4 * Swag.workerCount()
     var live    = liveBlocks()
     var stable  = 0
-    for maxRuns
+    for _ in maxRuns
     {
         action()
         let now = liveBlocks()

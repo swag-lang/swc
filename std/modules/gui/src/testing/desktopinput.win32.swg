@@ -58,7 +58,7 @@ func clickTrayIcon(app: *Application, surface: *Surface, button: Input.MouseButt
 
     let down = button == .Right ? 0x0008_u32 : 0x0002_u32
     let up   = button == .Right ? 0x0010_u32 : 0x0004_u32
-    for count
+    for _ in count
     {
         var press = DesktopInputPacket{kind: 0, flags: down}
         Swag.require(SendInput(1, ref press, #sizeof(DesktopInputPacket)) == 1,

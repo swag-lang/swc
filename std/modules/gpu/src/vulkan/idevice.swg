@@ -2,6 +2,16 @@
 
 using Core, Vulkan
 
+private const ColorAttachmentUsage = VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+private const DepthAttachmentUsage = VkImageUsageFlagBits.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+private const ResolvedColorUsage = ColorAttachmentUsage | .VK_IMAGE_USAGE_TRANSFER_SRC_BIT | .VK_IMAGE_USAGE_TRANSFER_DST_BIT
+private const SampledImageUsage = VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT
+
+impl ITargetSelection for VulkanDevice
+{
+    mtd impl selectTarget(desc: TargetDesc)->TargetDesc fail => try .chosenTarget(desc)
+}
+
 impl IDevice for VulkanDevice
 {
     mtd impl features()->DeviceFeatures => .caps
@@ -11,14 +21,7 @@ impl IDevice for VulkanDevice
     mtd impl createBuffer(desc: BufferDesc, data: [..] const u8)->BufferHandle fail
         => try .createDeviceBuffer(desc, data)
 
-    mtd impl destroyBuffer(buffer: BufferHandle)
-    {
-        let owned   = catch .buffer(buffer) { return; }
-        var garbage = VulkanGarbage{buffer: owned.buffer, afterStream: owned.lastStream}
-        garbage.allocations.add(owned.allocation)
-        .discardLater(#move garbage)
-        deref owned = {}
-    }
+    mtd impl destroyBuffer(buffer: BufferHandle) => .retireBuffer(buffer, tracked: false)
 
     mtd impl mapBuffer(buffer: BufferHandle)->[..] u8 fail
     {
@@ -138,7 +141,7 @@ impl IDevice for VulkanDevice
 
     mtd impl bufferAddress(buffer: BufferHandle)->u64
     {
-        let owned = catch .buffer(buffer) { return 0; }
+        let owned = catch .buffer(buffer) { return 0 }
         return owned.address
     }
 
@@ -147,7 +150,10 @@ impl IDevice for VulkanDevice
 
     mtd impl destroyTexture(texture: TextureHandle)
     {
-        let owned = catch .texture(texture) { return; }
+        let owned = catch .texture(texture)
+        {
+            return
+        }
         if owned.windowOwned
         {
             return
@@ -169,8 +175,23 @@ impl IDevice for VulkanDevice
             garbage.views.add(view)
         }
 
+        if owned.layerViews
+        {
+            for ref binding in .storageDescriptorViews where binding.texture == texture
+            {
+                garbage.views.add(binding.view)
+                deref binding = {}
+                owned.layerViews -= 1
+                if not owned.layerViews
+                {
+                    break
+                }
+            }
+        }
+
         .discardLater(#move garbage)
         deref owned = {}
+        .freeTextures.add(resourceSlot(texture.id))
     }
 
     mtd impl writeTexture(view: TextureView, pixels: [..] const u8) fail
@@ -264,27 +285,33 @@ impl IDevice for VulkanDevice
     mtd impl createSampler(desc: SamplerDesc)->SamplerHandle fail
     {
         let sampler = try .createVkSampler(desc)
-        let id      = allocate(ref .samplers, func(s: *const VkSampler)->bool => deref s == cast(VkSampler, 0))
-        .samplers[id - 1] = sampler
+        defer #fail .vkd.vkDestroySampler(.device, sampler, null)
+        let id = try allocate(ref .samplers, ref .freeSamplers)
+        .samplers[resourceSlot(id) - 1] = {id, sampler}
         return {id}
     }
 
     mtd impl destroySampler(sampler: SamplerHandle)
     {
-        if not sampler.id or sampler.id > .samplers.count or .samplers[sampler.id - 1] == 0
+        let record = findResource(ref .samplers, sampler.id)
+        if not record
         {
             return
         }
 
-        .discardLater(VulkanGarbage{sampler: .samplers[sampler.id - 1]})
-        .samplers[sampler.id - 1] = cast(VkSampler, 0)
+        .discardLater(VulkanGarbage{sampler: record.sampler})
+        deref record = {}
+        .freeSamplers.add(resourceSlot(sampler.id))
     }
 
     mtd impl createTarget(desc: TargetDesc)->TargetHandle fail => try .createTargetImpl(desc)
 
     mtd impl destroyTarget(target: TargetHandle)
     {
-        let owned = catch .target(target) { return; }
+        let owned = catch .target(target)
+        {
+            return
+        }
         var garbage: VulkanGarbage
         for index in MaxColorImages
         {
@@ -306,6 +333,7 @@ impl IDevice for VulkanDevice
         }
 
         deref owned = {}
+        .freeTargets.add(resourceSlot(target.id))
     }
 
     mtd impl targetDesc(target: TargetHandle)->TargetDesc fail
@@ -341,7 +369,7 @@ impl IDevice for VulkanDevice
     mtd impl targetMemory(desc: TargetDesc)->MemoryRequirements fail
     {
         let chosen = try .chosenTarget(desc)
-        let images = try .targetImages(chosen, chosen.samples)
+        let images = .targetImages(chosen)
         var offsets: Array!{u64}
         return try .layoutImages(images.toSlice(), ref offsets)
     }
@@ -353,24 +381,27 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"a heap has no size"}
         }
 
+        let typeIndex  = try .memory.heapType()
         let allocation = try .memory.allocateHeap(size)
-        let id         = allocate(ref .heaps, func(h: *const VulkanHeap)->bool => not h.live)
-        .heaps[id - 1] = VulkanHeap{allocation: allocation, typeIndex: try .memory.heapType(), kind: kind, live: true}
+        defer #fail .memory.free(allocation)
+        let id = try allocate(ref .heaps, ref .freeHeaps)
+        .heaps[resourceSlot(id) - 1] = VulkanHeap{handleId: id, allocation: allocation, typeIndex: typeIndex, kind: kind, live: true}
         return {id}
     }
 
     mtd impl destroyHeap(heap: HeapHandle)
     {
-        if not heap.id or heap.id > .heaps.count or not .heaps[heap.id - 1].live
+        let owned = findResource(ref .heaps, heap.id)
+        if not owned
         {
             return
         }
 
-        let owned = ref .heaps[heap.id - 1]
         var garbage: VulkanGarbage
         garbage.allocations.add(owned.allocation)
         .discardLater(#move garbage)
         deref owned = {}
+        .freeHeaps.add(resourceSlot(heap.id))
     }
 
     mtd impl placeBuffer(desc: BufferDesc, heap: HeapHandle, offset: u64)->BufferHandle fail
@@ -390,7 +421,7 @@ impl IDevice for VulkanDevice
         .vkd.vkGetBufferMemoryRequirements(.device, buffer, ref requirements)
         let allocation = try .placedRange({owner, offset}, requirements)
         try check(.vkd.vkBindBufferMemory(.device, buffer, allocation.memory, allocation.offset), "vkBindBufferMemory")
-        return {.addBuffer(buffer, allocation, desc, usage, true)}
+        return {try .addBuffer(buffer, allocation, desc, usage, true)}
     }
 
     mtd impl placeTexture(desc: TextureDesc, heap: HeapHandle, offset: u64)->TextureHandle fail
@@ -398,7 +429,8 @@ impl IDevice for VulkanDevice
         let owner   = try .heap(heap, .Images)
         let texture = try .textureInfo(desc)
         var image   = try .createImage(texture.info, texture.viewType, texture.aspect, {owner, offset})
-        return .addTexture(image, desc)
+        defer #fail .retireImage(ref image)
+        return try .addTexture(ref image, desc)
     }
 
     mtd impl placeTarget(desc: TargetDesc, heap: HeapHandle, offset: u64)->TargetHandle fail
@@ -430,7 +462,7 @@ impl IDevice for VulkanDevice
         var prepared = .takePrepared(false, preparedKey(vertexStage, fragmentStage, desc.shaders.name), ref state)
         if prepared.found
         {
-            return .trackShaders(.addPipeline(#move prepared.pipeline), desc.shaders)
+            return .trackShaders(try .addPipeline(#move prepared.pipeline), desc.shaders)
         }
 
         let cookingWork = .beginPipelineWork("Create graphics pipeline")
@@ -474,7 +506,7 @@ impl IDevice for VulkanDevice
         }
 
         var pipeline = try .buildPipeline(state, ref vertex.words, ref fragment.words)
-        let handle   = .addPipeline(#move pipeline)
+        let handle   = try .addPipeline(#move pipeline)
         if cooking
         {
             .queueCook(handle.id, #move state, vertexStage, fragmentStage)
@@ -492,32 +524,36 @@ impl IDevice for VulkanDevice
         var prepared = .takePrepared(true, preparedKey(stage.source(), {}, desc.shaders.name), null)
         if prepared.found
         {
-            return .trackShaders(.addPipeline(#move prepared.pipeline), desc.shaders)
+            return .trackShaders(try .addPipeline(#move prepared.pipeline), desc.shaders)
         }
 
         let cookingWork = .beginPipelineWork("Create compute pipeline")
         defer cookingWork.finish(asset: desc.shaders.name)
         let words = try .loadStage(stageRequest(stage.source(), .Compute, "compute"), desc.shaders.name)
-        return .trackShaders(.addPipeline(try .buildComputePipeline(words, desc.shaders.name)), desc.shaders)
+        return .trackShaders(try .addPipeline(try .buildComputePipeline(words, desc.shaders.name)), desc.shaders)
     }
 
     mtd impl destroyPipeline(pipeline: PipelineHandle)
     {
-        let owned = catch .pipeline(pipeline) { return; }
+        let owned = catch .pipeline(pipeline)
+        {
+            return
+        }
         .cancelCook(pipeline.id)
-        .reload.forget(pipeline.id)
+        .reload.forget(resourceSlot(pipeline.id))
         .discardPipeline(owned)
         deref owned = {}
+        .freePipelines.add(resourceSlot(pipeline.id))
     }
 
     mtd impl createTextureDescriptor(texture: TextureHandle)->Descriptor fail
     {
         let owned = try .texture(texture)
-        let index = try .takeIndex(.Texture)
+        let descriptor = try .takeDescriptor(.Texture)
 
         // Storage textures and streamed textures shared with other queues stay in GENERAL.
-        .writeTextureIn(index, owned.image.view, (owned.image.storage or owned.image.sharedRead) ? .VK_IMAGE_LAYOUT_GENERAL : .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-        return {.Texture, index}
+        .writeTextureIn(descriptor.index, owned.image.view, (owned.image.storage or owned.image.sharedRead) ? .VK_IMAGE_LAYOUT_GENERAL : .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+        return descriptor
     }
 
     mtd impl createTargetDescriptor(target: TargetHandle)->Descriptor fail
@@ -528,9 +564,9 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"a descriptor names a target that was not created sampled"}
         }
 
-        let index = try .takeIndex(.Texture)
-        .writeTexture(index, owned.colors[0].view)
-        return {.Texture, index}
+        let descriptor = try .takeDescriptor(.Texture)
+        .writeTexture(descriptor.index, owned.colors[0].view)
+        return descriptor
     }
 
     mtd impl createTargetColorDescriptor(target: TargetHandle, color: u32)->Descriptor fail
@@ -541,9 +577,9 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"a descriptor names a color image of a target that was not created sampled, or that it does not have"}
         }
 
-        let index = try .takeIndex(.Texture)
-        .writeTexture(index, owned.colors[color].view)
-        return {.Texture, index}
+        let descriptor = try .takeDescriptor(.Texture)
+        .writeTexture(descriptor.index, owned.colors[color].view)
+        return descriptor
     }
 
     mtd impl createTargetDepthDescriptor(target: TargetHandle)->Descriptor fail
@@ -554,9 +590,9 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"a descriptor names the depth image of a target that was not created with sampledDepth"}
         }
 
-        let index = try .takeIndex(.Texture)
-        .writeTextureIn(index, owned.depth.view, .VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL)
-        return {.Texture, index}
+        let descriptor = try .takeDescriptor(.Texture)
+        .writeTextureIn(descriptor.index, owned.depth.view, .VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL)
+        return descriptor
     }
 
     mtd impl createStorageTextureDescriptor(texture: TextureHandle, level: u32)->Descriptor fail
@@ -588,9 +624,9 @@ impl IDevice for VulkanDevice
             owned.storageViews[level] = try .createView(owned.image, viewType, level, 1, 0, owned.image.faces)
         }
 
-        let index = try .takeIndex(.StorageTexture)
-        .writeStorageImage(index, owned.storageViews[level])
-        return {.StorageTexture, index}
+        let descriptor = try .takeDescriptor(.StorageTexture)
+        .writeStorageImage(descriptor.index, owned.storageViews[level])
+        return descriptor
     }
 
     mtd impl createAccelerationStructureDescriptor(structure: AccelerationStructureHandle)->Descriptor fail
@@ -601,9 +637,9 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"rays trace top level acceleration structures only"}
         }
 
-        let index = try .takeIndex(.AccelerationStructure)
-        .writeStructure(index, owned.structure)
-        return {.AccelerationStructure, index}
+        let descriptor = try .takeDescriptor(.AccelerationStructure)
+        .writeStructure(descriptor.index, owned.structure)
+        return descriptor
     }
 
     mtd impl createAccelerationStructure(desc: AccelerationStructureDesc)->AccelerationStructureHandle fail
@@ -618,7 +654,7 @@ impl IDevice for VulkanDevice
 
     mtd impl accelerationStructureAddress(structure: AccelerationStructureHandle)->u64
     {
-        let owned = catch .structure(structure) { return 0; }
+        let owned = catch .structure(structure) { return 0 }
         return owned.address
     }
 
@@ -630,39 +666,62 @@ impl IDevice for VulkanDevice
         }
 
         let owned = try .sampler(sampler)
-        let index = try .takeIndex(.Sampler)
-        .writeSampler(index, owned)
-        return {.Sampler, index}
+        let descriptor = try .takeDescriptor(.Sampler)
+        .writeSampler(descriptor.index, owned)
+        return descriptor
     }
 
     mtd impl createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
     {
         let owned = try .buffer(buffer)
-        if offset + size > owned.size or offset >= owned.size
+        let limit = Math.min(.caps.maxStorageBufferBytes, cast(u64, .limits.maxStorageBufferRange))
+        let range = try storageDescriptorRange(owned.size, offset, size, limit)
+        let alignment = Math.max(.limits.minStorageBufferOffsetAlignment, 1)
+        if offset % alignment
         {
-            fail Errors.BadParameterError{"a buffer descriptor reaches past its buffer"}
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("the storage descriptor of buffer % starts at byte %, but the device needs % byte alignment",
+                                                                          buffer.id, offset, alignment))}
         }
 
-        if offset % Math.max(.limits.minStorageBufferOffsetAlignment, 1)
-        {
-            fail Errors.BadParameterError{"a buffer descriptor starts at an offset the device cannot address"}
-        }
-
-        let index = try .takeIndex(.Buffer)
-        .writeBuffer(index, owned.buffer, offset, size ? size : VK_WHOLE_SIZE)
-        return {.Buffer, index}
+        let descriptor = try .takeDescriptor(.Buffer)
+        .writeBuffer(descriptor.index, owned.buffer, offset, range)
+        return descriptor
     }
 
     mtd impl destroyDescriptor(descriptor: Descriptor)
     {
         let table = cast(u32, descriptor.kind)
-        if not descriptor.index or descriptor.index >= .tableNext[table]
+        if not descriptor.identity or table >= DescriptorTableCount
         {
             return
         }
 
-        // The index is reused only once no submitted work can read it.
-        .discardLater(VulkanGarbage{tableKind: table + 1, tableIndex: descriptor.index})
+        let owners = ref .tableOwners[table]
+        if descriptor.index >= owners.count or owners[descriptor.index] != descriptor.identity
+        {
+            return
+        }
+
+        // Release CPU ownership immediately. The native entry remains readable until retirement.
+        owners[descriptor.index] = 0
+        var garbage = VulkanGarbage{tableKind: table + 1, tableIndex: descriptor.index}
+        if descriptor.kind == .StorageTexture and descriptor.index < .storageDescriptorViews.count
+        {
+            let binding = ref .storageDescriptorViews[descriptor.index]
+            if binding.texture.isValid()
+            {
+                let texture = findResource(ref .textures, binding.texture.id)
+                if texture
+                {
+                    texture.layerViews -= 1
+                }
+
+                garbage.views.add(binding.view)
+                deref binding = {}
+            }
+        }
+
+        .discardLater(#move garbage)
     }
 
     mtd impl createQueryPool(count: u32)->QueryPoolHandle fail
@@ -673,9 +732,13 @@ impl IDevice for VulkanDevice
 
     mtd impl destroyQueryPool(pool: QueryPoolHandle)
     {
-        let owned = catch .queryPool(pool) { return; }
+        let owned = catch .queryPool(pool)
+        {
+            return
+        }
         .discardLater(VulkanGarbage{queryPool: owned.pool})
         deref owned = {}
+        .freeQueryPools.add(resourceSlot(pool.id))
     }
 
     mtd impl readTimestamps(pool: QueryPoolHandle, first: u32, results: [..] u64) fail
@@ -713,6 +776,11 @@ impl IDevice for VulkanDevice
 
     mtd impl isComplete(ticket: SubmitTicket)->bool
     {
+        if not .ownsTicket(ticket)
+        {
+            return false
+        }
+
         if not ticket.value
         {
             return true
@@ -725,6 +793,7 @@ impl IDevice for VulkanDevice
 
     mtd impl wait(ticket: SubmitTicket) fail
     {
+        try .checkTicket(ticket)
         if not ticket.value
         {
             return
@@ -759,7 +828,7 @@ impl IDevice for VulkanDevice
 
         let image = ref owned.colors[0]
         let value = try .submitImageCopy(image, 0, 0, owned.desc.width, owned.desc.height, image.states[0], into.buffer, offset)
-        return {.Graphics, value}
+        return {.Graphics, value, .ticketIssuer}
     }
 }
 
@@ -955,6 +1024,7 @@ internal impl VulkanDevice
 
     mtd createNativeQueryPool(info: *const VkQueryPoolCreateInfo, queue: u32)->QueryPoolHandle fail
         where ends .queryPools
+        where ends .freeQueryPools
     {
         if not info.queryCount
         {
@@ -963,10 +1033,11 @@ internal impl VulkanDevice
 
         var pool: VkQueryPool
         try check(.vkd.vkCreateQueryPool(.device, info, null, ref pool), "vkCreateQueryPool")
+        defer #fail .vkd.vkDestroyQueryPool(.device, pool, null)
         .vkd.vkResetQueryPool(.device, pool, 0, info.queryCount)
-        let id         = allocate(ref .queryPools, func(p: *const VulkanQueryPool)->bool => p.pool == cast(VkQueryPool, 0))
+        let id         = try allocate(ref .queryPools, ref .freeQueryPools)
         let statistics = info.queryType == .VK_QUERY_TYPE_PIPELINE_STATISTICS
-        .queryPools[id - 1] = {pool, info.queryCount, statistics, queue}
+        .queryPools[resourceSlot(id) - 1] = {id, pool, info.queryCount, statistics, queue}
         return {id}
     }
 
@@ -1055,7 +1126,7 @@ internal impl VulkanDevice
         var mesh     = try .loadStage(stageRequest(try .requiredMeshStage(desc.shaders.mesh), .Mesh, "mesh"), desc.shaders.name)
         var fragment = try .loadStage(stageRequest(try requiredStage(desc.shaders.fragment), .Fragment, "fragment"), desc.shaders.name)
         var pipeline = try .buildMeshPipeline(state, ref task, ref mesh, ref fragment)
-        return .trackShaders(.addPipeline(#move pipeline), desc.shaders)
+        return .trackShaders(try .addPipeline(#move pipeline), desc.shaders)
     }
 
     mtd destroyPipelineNow(pipeline: *VulkanPipeline)
@@ -1132,11 +1203,12 @@ internal impl VulkanDevice
 
     // Registers `buffer`, bound to `allocation`, as a buffer of `desc` with Vulkan `usage`, in its
     // resting state, or `Undefined` when `placed`, and returns its handle id.
-    mtd addBuffer(buffer: VkBuffer, allocation: VulkanAllocation, desc: BufferDesc, usage: VkBufferUsageFlags, placed: bool)->u32
+    mtd addBuffer(buffer: VkBuffer, allocation: VulkanAllocation, desc: BufferDesc, usage: VkBufferUsageFlags, placed: bool)->u64 fail
     {
-        let id         = allocate(ref .buffers, func(b: *const VulkanBuffer)->bool => not b.live)
-        with let owned = ref .buffers[id - 1]
+        let id = try allocate(ref .buffers, ref .freeBuffers)
+        with let owned = ref .buffers[resourceSlot(id) - 1]
         {
+            .handleId   = id
             .buffer     = buffer
             .allocation = allocation
             .size       = desc.size
@@ -1155,6 +1227,31 @@ internal impl VulkanDevice
         return id
     }
 
+    // Releases a buffer and lets a residency budget query when its native memory is reclaimed.
+    public mtd destroyTrackedBuffer(buffer: BufferHandle) => .retireBuffer(buffer, tracked: true)
+
+    // Reports whether a buffer released by [[destroyTrackedBuffer]] still holds native memory.
+    public mtd const bufferAwaitingRetirement(buffer: BufferHandle)->bool => .trackedRetirements.contains(buffer.id)
+
+    private mtd retireBuffer(buffer: BufferHandle, tracked: bool)
+    {
+        let owned   = catch .buffer(buffer)
+        {
+            return
+        }
+        var garbage = VulkanGarbage{buffer: owned.buffer, afterStream: owned.lastStream}
+        if tracked
+        {
+            garbage.trackedBuffer = buffer.id
+            discard .trackedRetirements.add(buffer.id)
+        }
+
+        garbage.allocations.add(owned.allocation)
+        .discardLater(#move garbage)
+        deref owned = {}
+        .freeBuffers.add(resourceSlot(buffer.id))
+    }
+
     public mtd createDeviceBuffer(desc: BufferDesc, data: [..] const u8, concurrentRead: bool = false)->BufferHandle fail
     {
         if not desc.size or data.count > desc.size
@@ -1162,45 +1259,135 @@ internal impl VulkanDevice
             fail Errors.BadParameterError{"a buffer has no size, or less than its initial data"}
         }
 
-        let usage           = try .bufferUsage(desc)
-        let raw             = try .createRawBuffer(desc.size, usage, desc.memory, concurrentRead: concurrentRead)
-        let buffer          = raw.buffer
-        let allocation      = raw.allocation
-        let id              = .addBuffer(buffer, allocation, desc, usage, false)
+        let handle = try .allocateBuffer(desc, concurrentRead)
         let device: IDevice = me
-        defer #fail device.destroyBuffer({id})
+        defer #fail device.destroyBuffer(handle)
+        let stored = ref .buffers[resourceSlot(handle.id) - 1]
+        let allocation = stored.allocation
 
-        if data.count and .captureTransfers
+        if let mapped = allocation.mapped
         {
-            try .captureStreamBuffer(ref .buffers[id - 1], 0, data)
-            return {id}
+            if data.count < desc.size
+            {
+                Memory.clear(mapped + data.count, desc.size - data.count)
+            }
+
+            // Preserve the stream ticket for an initial transfer requested during capture.
+            if .captureTransfers and data.count
+            {
+                if data.count < desc.size
+                {
+                    try .memory.flush(allocation, data.count, desc.size - data.count)
+                }
+
+                try .captureStreamBuffer(stored, 0, data)
+            }
+            else
+            {
+                if data.count
+                {
+                    Memory.copy(mapped, data.buffer, data.count)
+                }
+
+                try .memory.flush(allocation, 0, desc.size)
+            }
+
+            return handle
         }
 
         if data.count
         {
-            // A new buffer is not in use: mapped memory takes the data directly.
-            if let mapped = allocation.mapped
+            try .stageBufferInitialization(stored, 0, data)
+        }
+
+        try .clearBufferTail(stored, data.count, desc.size)
+        if not .captureTransfers
+        {
+            with var copied: VkMemoryBarrier2
             {
-                Memory.copy(mapped, data.buffer, data.count)
-                try .memory.flush(allocation, 0, data.count)
+                .srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT
+                .srcAccessMask = .VK_ACCESS_2_TRANSFER_WRITE_BIT
+                .dstStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                .dstAccessMask = .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT
+            }
+
+            var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref copied}
+            .vkd.vkCmdPipelineBarrier2(try .uploadCommands(), ref dependency)
+        }
+
+        return handle
+    }
+
+    // Allocates a device buffer for an upload that writes its entire contents before any read.
+    public mtd createStreamDestination(desc: BufferDesc)->BufferHandle fail
+    {
+        if not desc.size or desc.memory != .Device
+        {
+            fail Errors.BadParameterError{"a stream destination needs a nonempty buffer of device memory"}
+        }
+
+        return try .allocateBuffer(desc, concurrentRead: false)
+    }
+
+    private mtd allocateBuffer(desc: BufferDesc, concurrentRead: bool)->BufferHandle fail
+    {
+        let usage = try .bufferUsage(desc)
+        let raw   = try .createRawBuffer(desc.size, usage, desc.memory, concurrentRead: concurrentRead)
+        defer #fail
+        {
+            .vkd.vkDestroyBuffer(.device, raw.buffer, null)
+            .memory.free(raw.allocation)
+        }
+
+        return {try .addBuffer(raw.buffer, raw.allocation, desc, usage, false)}
+    }
+
+    mtd stageBufferInitialization(buffer: *VulkanBuffer, offset: u64, data: [..] const u8) fail
+    {
+        if .captureTransfers
+        {
+            try .captureStreamBuffer(buffer, offset, data)
+        }
+        else
+        {
+            try .stageBuffer(buffer.buffer, offset, data)
+        }
+    }
+
+    // Fill the aligned middle on the device. At most three bytes at either edge use staging.
+    mtd clearBufferTail(buffer: *VulkanBuffer, offset, end: u64) fail
+    {
+        if offset == end
+        {
+            return
+        }
+
+        const Zeros: [4] u8 = [0, 0, 0, 0]
+        let leading = Math.min(end - offset, (4 - offset % 4) % 4)
+        if leading
+        {
+            try .stageBufferInitialization(buffer, offset, Zeros[until leading])
+        }
+
+        let first = offset + leading
+        let size  = (end - first) & ~3_u64
+        if size
+        {
+            if .captureTransfers
+            {
+                try .captureStreamBufferClear(buffer, first, size)
             }
             else
             {
-                try .stageBuffer(buffer, 0, data)
-                with var copied: VkMemoryBarrier2
-                {
-                    .srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT
-                    .srcAccessMask = .VK_ACCESS_2_TRANSFER_WRITE_BIT
-                    .dstStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
-                    .dstAccessMask = .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT
-                }
-
-                var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref copied}
-                .vkd.vkCmdPipelineBarrier2(try .uploadCommands(), ref dependency)
+                .vkd.vkCmdFillBuffer(try .uploadCommands(), buffer.buffer, first, size, 0)
             }
         }
 
-        return {id}
+        let last = first + size
+        if last < end
+        {
+            try .stageBufferInitialization(buffer, last, Zeros[until end - last])
+        }
     }
 
     // Material textures reach both the G-buffer and ray queries through the bindless table.
@@ -1263,7 +1450,7 @@ internal impl VulkanDevice
         }
 
         try .settleImage(ref image, .ShaderRead)
-        return .addTexture(image, desc)
+        return try .addTexture(ref image, desc)
     }
 
     // Returns the image a texture of `desc` creates: its creation info, view type and aspect.
@@ -1389,16 +1576,17 @@ internal impl VulkanDevice
     }
 
     // Registers `image` as a texture of `desc` and returns its handle.
-    mtd addTexture(image: #move VulkanImage, desc: TextureDesc, prepared: bool = false)->TextureHandle
+    mtd addTexture(image: *VulkanImage, desc: TextureDesc, prepared: bool = false)->TextureHandle fail
         where ends .textures
+        where ends .freeTextures
     {
-        var owned        = image
-        let levels       = owned.levels
-        let faces        = owned.faces
-        let id           = allocate(ref .textures, func(t: *const VulkanTexture)->bool => not t.live)
-        with let texture = ref .textures[id - 1]
+        let id     = try allocate(ref .textures, ref .freeTextures)
+        let levels = image.levels
+        let faces  = image.faces
+        with let texture = ref .textures[resourceSlot(id) - 1]
         {
-            .image      = #move owned
+            .handleId   = id
+            .image      = #move deref image
             .format     = desc.format
             .dimension  = desc.dimension
             .renderable = desc.renderable
@@ -1416,41 +1604,50 @@ internal impl VulkanDevice
     // Returns the images of a target of `desc` in the order they take memory: each color image,
     // followed by its multisampled image when the target has several samples, then the depth
     // image. `samples` is the sample count the device chose.
-    mtd targetImages(desc: TargetDesc, samples: u32)->Array!{VulkanImageInfo} fail
+    // Records the concrete combinations that targetImages creates, once per device.
+    mtd describeTargets()
     {
-        if not desc.width or not desc.height
+        .targetFormatLimits.clear()
+        for format in TextureFormat
         {
-            fail Errors.BadParameterError{"target dimensions must be positive"}
+            var limits: VulkanTargetFormatLimits
+            if format != .Depth32Float and not format.isCompressed()
+            {
+                let native = vulkanFormat(format)
+                limits.attachment        = .attachmentLimits(native, ColorAttachmentUsage)
+                limits.sampledAttachment = .attachmentLimits(native, ColorAttachmentUsage | SampledImageUsage)
+                limits.resolved          = .attachmentLimits(native, ResolvedColorUsage)
+                limits.sampledResolved   = .attachmentLimits(native, ResolvedColorUsage | SampledImageUsage)
+            }
+
+            .targetFormatLimits.add(limits)
         }
 
-        if desc.width > .limits.maxFramebufferWidth or desc.height > .limits.maxFramebufferHeight
+        .depthAttachment        = .attachmentLimits(.VK_FORMAT_D32_SFLOAT, DepthAttachmentUsage)
+        .sampledDepthAttachment = .attachmentLimits(.VK_FORMAT_D32_SFLOAT, DepthAttachmentUsage | SampledImageUsage)
+    }
+
+    private mtd attachmentLimits(format: VkFormat, usage: VkImageUsageFlags)->VkImageFormatProperties
+    {
+        let query = VkPhysicalDeviceImageFormatInfo2{format: format, type: .VK_IMAGE_TYPE_2D, tiling: .VK_IMAGE_TILING_OPTIMAL, usage: usage}
+        var properties: VkImageFormatProperties2
+        if .vki.vkGetPhysicalDeviceImageFormatProperties2(.physical, ref query, ref properties) != .VK_SUCCESS
         {
-            fail Errors.BadParameterError{Errors.mkString(Format.toString("target dimensions exceed the % by % pixels the device allows", .limits.maxFramebufferWidth, .limits.maxFramebufferHeight))}
+            return {}
         }
 
-        if not desc.colorCount or desc.colorCount > .caps.maxColorImages
-        {
-            fail Errors.BadParameterError{"a target has one color image, or several up to the most the device draws into at once"}
-        }
+        return properties.imageFormatProperties
+    }
 
-        if desc.sampledDepth and
-           samples > 1 and
-           not (cast(u32, .limits.sampledImageDepthSampleCounts) & samples)
-        {
-            fail Errors.BadParameterError{"the device does not let shaders read a depth image of this sample count"}
-        }
+    private func samplesAt(limits: *const VkImageFormatProperties, width, height: u32)->u32
+        => width <= limits.maxExtent.width and height <= limits.maxExtent.height ? cast(u32, limits.sampleCounts) : 0
 
+    mtd targetImages(desc: TargetDesc)->Array!{VulkanImageInfo}
+    {
         var result: #returntype
         for index in desc.colorCount
         {
             let format = vulkanFormat(desc.colorFormat(index))
-            var properties: VkFormatProperties
-            .vki.vkGetPhysicalDeviceFormatProperties(.physical, format, ref properties)
-            if not (properties.optimalTilingFeatures & .VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) or desc.colorFormat(index) == .Depth32Float
-            {
-                fail Swag.SystemError{"the Vulkan device does not draw into color images of this format"}
-            }
-
             with var info: VkImageCreateInfo
             {
                 .imageType   = .VK_IMAGE_TYPE_2D
@@ -1460,23 +1657,20 @@ internal impl VulkanDevice
                 .arrayLayers = 1
                 .samples     = .VK_SAMPLE_COUNT_1_BIT
                 .tiling      = .VK_IMAGE_TILING_OPTIMAL
-                .usage       = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                               .VK_IMAGE_USAGE_SAMPLED_BIT |
-                               .VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                               .VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                .usage       = ResolvedColorUsage | (desc.sampled ? SampledImageUsage : cast(VkImageUsageFlags, 0))
                 .sharingMode   = .VK_SHARING_MODE_EXCLUSIVE
                 .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
             }
 
             result.add(VulkanImageInfo{info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT})
-            if samples > 1
+            if desc.samples > 1
             {
                 // A custom resolve reads the multisampled image of color image zero.
-                info.samples = cast(VkSampleCountFlagBits, samples)
-                info.usage   = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+                info.samples = cast(VkSampleCountFlagBits, desc.samples)
+                info.usage   = ColorAttachmentUsage
                 if index == 0 and desc.resolve.isValid()
                 {
-                    info.usage |= .VK_IMAGE_USAGE_SAMPLED_BIT
+                    info.usage |= SampledImageUsage
                 }
 
                 result.add(VulkanImageInfo{info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT})
@@ -1490,9 +1684,9 @@ internal impl VulkanDevice
             .extent        = {desc.width, desc.height, 1}
             .mipLevels     = 1
             .arrayLayers   = 1
-            .samples       = cast(VkSampleCountFlagBits, samples)
+            .samples       = cast(VkSampleCountFlagBits, desc.samples)
             .tiling        = .VK_IMAGE_TILING_OPTIMAL
-            .usage         = .VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | .VK_IMAGE_USAGE_SAMPLED_BIT
+            .usage         = DepthAttachmentUsage | (desc.sampledDepth ? SampledImageUsage : cast(VkImageUsageFlags, 0))
             .sharingMode   = .VK_SHARING_MODE_EXCLUSIVE
             .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
         }
@@ -1535,13 +1729,49 @@ internal impl VulkanDevice
         return result
     }
 
-    // Returns the target the device creates for `desc`: the sample count it supports, and the
-    // custom resolve only where it applies. A device that cannot sample multisampled images of
-    // that count averages the samples instead.
-    mtd chosenTarget(desc: TargetDesc)->TargetDesc fail
+    // Returns the target the device can create for `desc`. The chosen sample count fits
+    // every attachment's exact format and usage. A custom resolve requires a sampled
+    // multisampled color image, so it can fall back to the device resolve.
+    public mtd chosenTarget(desc: TargetDesc)->TargetDesc fail
     {
+        if not desc.width or not desc.height
+        {
+            fail Errors.BadParameterError{"target dimensions must be positive"}
+        }
+
+        if desc.width > .limits.maxFramebufferWidth or desc.height > .limits.maxFramebufferHeight
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("target dimensions exceed the % by % pixels the device allows", .limits.maxFramebufferWidth, .limits.maxFramebufferHeight))}
+        }
+
+        if not desc.colorCount or desc.colorCount > .caps.maxColorImages
+        {
+            fail Errors.BadParameterError{"a target has one color image, or several up to the most the device draws into at once"}
+        }
+
+        let depth = desc.sampledDepth ? ref .sampledDepthAttachment : ref .depthAttachment
+        var supported = .sampleCounts & samplesAt(depth, desc.width, desc.height)
+        if not (supported & 1)
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("Vulkan cannot create % by % depth for this target (sampled: %)", desc.width, desc.height, desc.sampledDepth))}
+        }
+
+        for index in desc.colorCount
+        {
+            let format = desc.colorFormat(index)
+            let limits = ref .targetFormatLimits[cast(u32, format)]
+            let resolved = desc.sampled ? ref limits.sampledResolved : ref limits.resolved
+            if not (samplesAt(resolved, desc.width, desc.height) & 1)
+            {
+                fail Errors.BadParameterError{Errors.mkString(Format.toString("Vulkan cannot create % by % color attachment % of format % (sampled: %)", desc.width, desc.height, index, format, desc.sampled))}
+            }
+
+            supported &= samplesAt(ref limits.attachment, desc.width, desc.height) | 1
+        }
+
         var result = desc
-        result.samples = .supportedSamples(Math.max(desc.samples, 1))
+        result.samples = samplesInMask(desc.samples, supported)
+
         if desc.resolve.isValid()
         {
             if (try .pipeline(desc.resolve)).compute
@@ -1549,7 +1779,8 @@ internal impl VulkanDevice
                 fail Errors.BadParameterError{"a target resolves its samples with a graphics pipeline"}
             }
 
-            if result.samples == 1 or not (cast(u32, .limits.sampledImageColorSampleCounts) & result.samples)
+            let limits = ref .targetFormatLimits[cast(u32, desc.format)].sampledAttachment
+            if result.samples == 1 or not (samplesAt(limits, desc.width, desc.height) & result.samples)
             {
                 result.resolve = {}
             }
@@ -1562,7 +1793,7 @@ internal impl VulkanDevice
     {
         var target: VulkanTarget
         target.desc = try .chosenTarget(desc)
-        let images = try .targetImages(target.desc, target.desc.samples)
+        let images = .targetImages(target.desc)
         var offsets: Array!{u64}
         if heap
         {
@@ -1577,11 +1808,11 @@ internal impl VulkanDevice
         {
             for index in MaxColorImages
             {
-                .destroyImage(ref target.colors[index])
-                .destroyImage(ref target.msaa[index])
+                .retireImage(ref target.colors[index])
+                .retireImage(ref target.msaa[index])
             }
 
-            .destroyImage(ref target.depth)
+            .retireImage(ref target.depth)
         }
 
         // Images take the order of `targetImages`; a placed image starts with undefined content,
@@ -1617,6 +1848,9 @@ internal impl VulkanDevice
             try .settleImage(ref target.depth, .DepthWrite)
         }
 
+        let id = try allocate(ref .targets, ref .freeTargets)
+        defer #fail .freeTargets.add(resourceSlot(id))
+
         // A custom resolve reads the samples through the texture table, in the layout it moves
         // them to while it draws.
         if target.desc.resolve.isValid()
@@ -1625,9 +1859,9 @@ internal impl VulkanDevice
             .writeTextureIn(target.samples, target.msaa[0].view, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
         }
 
-        target.live = true
-        let id = allocate(ref .targets, func(t: *const VulkanTarget)->bool => not t.live)
-        .targets[id - 1] = #move target
+        target.live     = true
+        target.handleId = id
+        .targets[resourceSlot(id) - 1] = #move target
         return {id}
     }
 }
@@ -1666,12 +1900,11 @@ internal impl VulkanDevice
             return heaps
         }
 
-        // Without the driver's count, committed Vulkan memory belongs to the first local heap.
+        // Without driver telemetry, report this device's commitments on their actual heaps.
         var result = heaps
-        for ref heap in result.heaps[0 until result.heapCount] where heap.deviceLocal
+        for ref heap, index in result.heaps[0 until result.heapCount]
         {
-            heap.usage = .memory.allocatedBytes
-            break
+            heap.usage = .memory.committedByHeap[index]
         }
 
         return result
@@ -1682,15 +1915,16 @@ internal impl VulkanDevice
 {
     mtd submitForPresentation(desc: SubmitDesc, acquire, present: VkSemaphore, presentTimeline: bool = false)->SubmitTicket fail
     {
+        try .checkWaits(desc.waits)
         .pollShaderReload()
 
         // Pipelines whose shaders cooked take the place of their fallback before any list reads them.
         .publishCompletedPipelines()
 
-        // The parts of a split pass run as one pass: a suspended list is followed by the list that
-        // resumes it, within the submission.
+        // Check before changing any resource states or encoding commands.
         for list, index in desc.lists
         {
+            try checkDispatchGroupCounts(list.dispatchGroups, .limits.maxComputeWorkGroupCount)
             let resumable = index + 1 < desc.lists.count and desc.lists[index + 1].isResumed()
             if list.isSuspended() != resumable
             {
@@ -1704,6 +1938,8 @@ internal impl VulkanDevice
         }
 
         try .flushUploads()
+        defer .submissionState.clear()
+        defer #fail .submissionState.rollback()
         let queueIndex = .kindQueue[cast(u32, desc.queue)]
         let queue      = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBuffer}
@@ -1732,6 +1968,7 @@ internal impl VulkanDevice
         let timed      = timings.count != 0
         Swag.assert(not timed or desc.timings.count == desc.lists.count, "give one timing per submitted list")
 
+        var encoded: VulkanDeviceStats
         if not inParallel
         {
             for list, index in desc.lists
@@ -1742,7 +1979,7 @@ internal impl VulkanDevice
                 var encoder = .encoder(list, queueIndex, buffers.back())
                 try .recordList(list)
                 try encoder.run()
-                .addCounts(encoder.counts)
+                addCounts(ref encoded, encoder.counts)
                 if timed
                 {
                     timings[index] = {begin, Time.monotonicTicks()}
@@ -1794,14 +2031,57 @@ internal impl VulkanDevice
 
             for counted in counts
             {
-                .addCounts(counted)
+                addCounts(ref encoded, counted)
             }
-
-            .counters.parallelLists += desc.lists.count
         }
 
         let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), acquire, present, desc.lists, presentTimeline: presentTimeline)
+        addCounts(ref .counters, encoded)
+        .counters.stateMismatches += .submissionState.mismatches
+        if inParallel
+        {
+            .counters.parallelLists += desc.lists.count
+        }
+
         .collect(false)
-        return {desc.queue, value}
+        return {desc.queue, value, .ticketIssuer}
     }
+}
+
+impl IStorageTextureLayers for VulkanDevice
+{
+    mtd impl createStorageTextureLayers(texture: TextureHandle, level, firstLayer, layerCount: u32)->Descriptor fail
+    {
+        if not .storageImages
+        {
+            fail Swag.SystemError{"the Vulkan device has no storage textures"}
+        }
+
+        let owned = try .texture(texture)
+        try checkStorageTextureLayers(owned.dimension, owned.image.storage, owned.image.levels, owned.image.faces,
+                                      level, firstLayer, layerCount)
+        let viewType = layerCount == 1 ? VkImageViewType.VK_IMAGE_VIEW_TYPE_2D : VkImageViewType.VK_IMAGE_VIEW_TYPE_2D_ARRAY
+        let view = try .createView(owned.image, viewType, level, 1, firstLayer, layerCount)
+        defer #fail .vkd.vkDestroyImageView(.device, view, null)
+        let descriptor = try .takeDescriptor(.StorageTexture)
+        if descriptor.index >= .storageDescriptorViews.count
+        {
+            .storageDescriptorViews.resize(cast(u64, descriptor.index) + 1)
+        }
+
+        .storageDescriptorViews[descriptor.index] = {texture, view}
+        owned.layerViews += 1
+        .writeStorageImage(descriptor.index, view)
+        return descriptor
+    }
+}
+
+impl ISubmissionTicketValidation for VulkanDevice
+{
+    mtd impl ownsSubmissionTicket(ticket: SubmitTicket)->bool => .ownsTicket(ticket)
+}
+
+impl ISubmissionTicketPolling for VulkanDevice
+{
+    mtd impl pollSubmissionTicket(ticket: SubmitTicket)->bool fail => try .pollTicket(ticket)
 }

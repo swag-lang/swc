@@ -1097,7 +1097,7 @@ private impl HtmlLayout
     //
     // `remapped` reports that a letter changed its length, so an offset inside the stored text no
     // longer is the offset of the same character in the source.
-    mtd storeText(text: string, kind = HtmlTextTransform.None)->{ start: u64, count: u64, remapped: bool }
+    mtd storeText(text: string, kind = HtmlTextTransform.None)->struct { start: u64, count: u64, remapped: bool }
     {
         var result: #returntype
         result.start = .textPool.length
@@ -2228,7 +2228,7 @@ impl HtmlLayout
     //
     // Only a written `height` counts. A minimum or a maximum bounds what the content produces; it
     // does not tell a child what a percentage of its parent is.
-    private mtd const definiteContentHeight(style: *const HtmlComputedStyle, styleIndex: u32, containing: HtmlContainingBlock, extraY: f32)->{ value: f32, has: bool }
+    private mtd const definiteContentHeight(style: *const HtmlComputedStyle, styleIndex: u32, containing: HtmlContainingBlock, extraY: f32)->struct { value: f32, has: bool }
     {
         var result: #returntype
         if style.height.isAuto() or
@@ -2399,7 +2399,7 @@ impl HtmlLayout
     }
 
     // Returns the horizontal room the active floats leave over a vertical range.
-    private mtd const floatBandRange(contentX, contentWidth, top, bottom: f32)->{ left: f32, right: f32 }
+    private mtd const floatBandRange(contentX, contentWidth, top, bottom: f32)->struct { left: f32, right: f32 }
     {
         var result: #returntype
         result.left  = contentX
@@ -2425,7 +2425,7 @@ impl HtmlLayout
     }
 
     // Returns the room a line box starting at `y` has between the floats.
-    private mtd const lineBand(contentX, contentWidth, y: f32)->{ left: f32, right: f32 } => .floatBandRange(contentX, contentWidth, y, y + 1)
+    private mtd const lineBand(contentX, contentWidth, y: f32)->struct { left: f32, right: f32 } => .floatBandRange(contentX, contentWidth, y, y + 1)
 
     // Returns the position just below the floats a `clear` names.
     private mtd const clearY(y: f32, clearLeft, clearRight: bool)->f32
@@ -2476,7 +2476,7 @@ impl HtmlLayout
         // or until no float narrows the flow any more, where overflow is the only option left.
         var y = .clearY(flowY, style.clearLeft, style.clearRight)
         var x = contentX
-        while true
+        for
         {
             let band = .floatBandRange(contentX, contentWidth, y, y + Math.max(bandHeight, 1))
             if bandWidth <= band.right - band.left + 0.5 or (band.left <= contentX and band.right >= contentX + contentWidth)
@@ -2509,7 +2509,7 @@ private impl HtmlLayout
 {
     // Returns the margins of an atomic inline box, resolved against the width of the block that
     // holds the line. An automatic margin counts as zero on an inline box.
-    mtd const atomicMargins(box: u32, child: u32)->{ left: f32, top: f32, right: f32, bottom: f32 }
+    mtd const atomicMargins(box: u32, child: u32)->struct { left: f32, top: f32, right: f32, bottom: f32 }
     {
         var result: #returntype
         let styleIndex = .boxes[child].style
@@ -2587,7 +2587,7 @@ private impl HtmlLayout
     }
 
     // Returns how far above and below its baseline one item reaches, leading included.
-    mtd const itemExtent(box: u32, index: u64)->{ ascent: f32, descent: f32 }
+    mtd const itemExtent(box: u32, index: u64)->struct { ascent: f32, descent: f32 }
     {
         var result: #returntype
         let item = ref .boxes[box].items[index]
@@ -3994,7 +3994,7 @@ private impl HtmlLayout
             return 1
         }
 
-        let value = catch StrConv.toU64(.document.attribute(node, "colspan")) { return 1; }
+        let value = catch StrConv.toU64(.document.attribute(node, "colspan")) { return 1 }
         return Math.clamp(value, 1_u64, HtmlTableColumnLimit)
     }
 
@@ -4006,7 +4006,7 @@ private impl HtmlLayout
             return 1
         }
 
-        let value = catch StrConv.toU64(.document.attribute(node, "rowspan")) { return 1; }
+        let value = catch StrConv.toU64(.document.attribute(node, "rowspan")) { return 1 }
         return Math.clamp(value, 1_u64, HtmlTableRowSpanLimit)
     }
 
@@ -4015,7 +4015,7 @@ private impl HtmlLayout
         let parsed = catch StrConv.toU64(.document.attribute(node, "span")) orelse 1_u64
         let span   = Math.min(Math.max(parsed, 1), count - hints.count)
         let hint   = Math.isFinite(width.value) ? width : HtmlLength{}
-        for span
+        for _ in span
         {
             hints.add(hint)
         }

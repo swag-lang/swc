@@ -790,7 +790,7 @@ private func reportPeSections(image: *BinaryImage, report: *Report, at: u64, cou
 }
 
 // Returns the address and size one data directory holds, or zeros when the image has no such entry.
-func peDirectory(image: *BinaryImage, layout: *PeLayout, index: u64)->{ rva: u32, size: u32 }
+func peDirectory(image: *BinaryImage, layout: *PeLayout, index: u64)->struct { rva: u32, size: u32 }
 {
     // The directories are read back out of the optional header rather than carried along: the
     // layout is what every caller already holds, and it is what says where the table starts.

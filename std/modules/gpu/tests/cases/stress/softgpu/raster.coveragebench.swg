@@ -32,7 +32,7 @@ using Swag, Core
 
     var watch: Time.Stopwatch
     watch.start()
-    for 1000
+    for _ in 1000
     {
         drawChecked(ref state, vertices.toSlice(), ref attachments, ref runner)
     }

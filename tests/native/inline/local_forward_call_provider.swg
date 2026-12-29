@@ -16,7 +16,7 @@ namespace InlineLocalForwardCall
         func second(visitStart, visitCount: u32, visitContextData: maybe *void)
         {
             var index = visitStart
-            for visitCount
+            for _ in visitCount
             {
                 #inject(stmt, index = index, data = visitContextData)
                 index += 1

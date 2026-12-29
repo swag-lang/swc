@@ -78,7 +78,7 @@ func expectText(source, output: string, error = "", exitCode = 0_s32, caller = #
     values.add([8388607.5, 8388609.0, -8388609.0, 4503599627370495.5, 4503599627370497.0, -4503599627370497.0, 1e300, 5e-324])
     values.add([Swag.F64.Inf, -Swag.F64.Inf])
     var bits = 0x9E37_79B9_7F4A_7C15_u64
-    for 500
+    for _ in 500
     {
         bits = bits * #wrap 0x5851_F42D_4C95_7F2D_u64 + #wrap 1
         values.add(cast(f64, cast #bit (s64, bits)) / 1e16)
@@ -117,8 +117,8 @@ func expectText(source, output: string, error = "", exitCode = 0_s32, caller = #
 #test
 {
     expectText("#main\n{\n    var x = 2_000_000_000\n    Swag.print(\"before\")\n    x += x\n}\n", "before", "a.swg:5:7: error: integer overflow\n", 102)
-    expectText("#main { var x = 0; Swag.print(1 / x) }", "", "a.swg:1:33: error: division by zero\n", 102)
-    expectText("#main { let a = [1, 2]; var i = 2; Swag.print(a[i]) }", "", "a.swg:1:49: error: index is outside the collection\n", 102)
+    expectText("#main { var x = 0\n    Swag.print(1 / x) }", "", "a.swg:2:18: error: division by zero\n", 102)
+    expectText("#main { let a = [1, 2]\n    var i = 2\n    Swag.print(a[i]) }", "", "a.swg:3:18: error: index is outside the collection\n", 102)
     expectText("\r\n\r#main\n{ Swag.assert(false) }", "", "a.swg:4:8: error: assertion does not hold\n", 102)
 }
 

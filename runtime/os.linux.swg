@@ -199,7 +199,7 @@ func __hostTryLockExclusive(lock: *maybe *void)->bool => Swag.atomicCompareExcha
 private func __linuxWaitForLock(state: *u32, observed: u32)
 {
     // Most critical sections end sooner than a thread goes to sleep.
-    for LinuxSpinRounds
+    for _ in LinuxSpinRounds
     {
         if Swag.atomicLoad(state) != observed
         {

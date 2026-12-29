@@ -34,7 +34,7 @@ private const Head =
           box.items.clear()
       }
       func needs(value: u64)->u64
-          where value != 0 => 10 / value
+          when value != 0 => 10 / value
 
       """
 
@@ -61,7 +61,7 @@ private func check(code, call, module: string)->String
 }
 
 // What the three checkers refuse, and what they accept.
-private const Wrong = "l.items.add(1); let one = ref l.items[0]; l.items.clear(); g_Sum = deref one; g_Shared = l.count; discard needs(l.count)"
+private const Wrong = "l.items.add(1)\nlet one = ref l.items[0]\nl.items.clear()\ng_Sum = deref one\ng_Shared = l.count\ndiscard needs(l.count)"
 private const Right = "discard l.count"
 
 private func holds(result, text: string)->bool => Utf8.contains(cast([..] const u8, result), text)
@@ -107,7 +107,7 @@ private func judge(form, call: string, by: Judge)
 // The first value of a field.
 #test
 {
-    judge("struct Desk { public run: func(*Box) = func(l: *Box) { % } }", "var desk: Mm.Desk; desk.run(ref box)", .Owner)
+    judge("struct Desk { public run: func(*Box) = func(l: *Box) { % } }", "var desk: Mm.Desk\ndesk.run(ref box)", .Owner)
 }
 
 // A default argument.
@@ -119,19 +119,19 @@ private func judge(form, call: string, by: Judge)
 // A constant of a function.
 #test
 {
-    judge("func act(box: *Box) { const Kept: func(*Box) = func(l: *Box) { % }; Kept(box) }", "Mm.act(ref box)", .Owner)
+    judge("func act(box: *Box) { const Kept: func(*Box) = func(l: *Box) { % }\n    Kept(box) }", "Mm.act(ref box)", .Owner)
 }
 
 // A field of a struct of a function.
 #test
 {
-    judge("func act(box: *Box) { struct Desk { run: func(*Box) = func(l: *Box) { % } }; var desk: Desk; desk.run(box) }", "Mm.act(ref box)", .Owner)
+    judge("func act(box: *Box) { struct Desk { run: func(*Box) = func(l: *Box) { % } }\n    var desk: Desk\n    desk.run(box) }", "Mm.act(ref box)", .Owner)
 }
 
 // The body that an interface gives to those that have none.
 #test
 {
-    judge("interface IRun { mtd act(l: *Box) { % } }\nstruct Desk { count: u64 }\nimpl IRun for Desk {}", "var desk: Mm.Desk; let run = cast(Mm.IRun, desk); run.act(ref box)", .Owner)
+    judge("interface IRun { mtd act(l: *Box) { % } }\nstruct Desk { count: u64 }\nimpl IRun for Desk {}", "var desk: Mm.Desk\nlet run = cast(Mm.IRun, desk)\nrun.act(ref box)", .Owner)
 }
 
 // The code given to a mixin.
@@ -143,19 +143,19 @@ private func judge(form, call: string, by: Judge)
 // The default argument of a generic function, which only its instances have.
 #test
 {
-    judge("func act!{T}(value: T, box: *Box, run: func(*Box) = func(l: *Box) { % }) { discard value; run(box) }", "Mm.act(1, ref box)", .User)
+    judge("func act!{T}(value: T, box: *Box, run: func(*Box) = func(l: *Box) { % }) { discard value\n    run(box) }", "Mm.act(1, ref box)", .User)
 }
 
 // A field of a generic struct.
 #test
 {
-    judge("struct Desk!{T} { value: T; public run: func(*Box) = func(l: *Box) { % } }", "var desk: Mm.Desk!{u32}; desk.run(ref box)", .User)
+    judge("struct Desk!{T} { value: T, public run: func(*Box) = func(l: *Box) { % } }", "var desk: Mm.Desk!{u32}\ndesk.run(ref box)", .User)
 }
 
 // A function value of a macro, which only its expansions have.
 #test
 {
-    judge("#[Swag.Macro] func act(box: *Box) { let run = func(l: *Box) { % }; run(box) }", "Mm.act(ref box)", .User)
+    judge("#[Swag.Macro] func act(box: *Box) { let run = func(l: *Box) { % }\n    run(box) }", "Mm.act(ref box)", .User)
 }
 
 // A mixin.
@@ -167,13 +167,13 @@ private func judge(form, call: string, by: Judge)
 // A block that the compiler runs. Its own box can lose its storage.
 #test
 {
-    judge("#run { var kept: Box; let l = ref kept; % }", "", .Alone)
+    judge("#run { var kept: Box\n    let l = ref kept\n    % }", "", .Alone)
 }
 
 // What a module runs when it starts. No task runs then.
 #test
 {
-    judge("#init { var kept: Box; let l = ref kept; % }", "", .Start)
+    judge("#init { var kept: Box\n    let l = ref kept\n    % }", "", .Start)
 }
 
 // A function that a constant names has no body there. What it ends is refused where the constant is written, once.

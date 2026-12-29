@@ -42,7 +42,7 @@ private func addRandomGraph(module: *IrModule, dice: *IrDice)
 {
     var b     = IrWriter.start(module, "graph", .Void, [.I8])
     let count = 2 + dice.below(14)
-    for count - 1
+    for _ in count - 1
     {
         discard b.addBlock()
     }
@@ -65,7 +65,7 @@ private func addRandomGraph(module: *IrModule, dice: *IrDice)
     var dice = IrDice{42}
     var graph:      FlowGraph
     var simplifier: CfgSimplifier
-    for 300
+    for _ in 300
     {
         var module: IrModule
         addRandomGraph(ref module, ref dice)

@@ -177,8 +177,10 @@
     let source =
         """
             struct S { a: s32 }
-            impl S { mtd opSet(v: s32) { Swag.print("set"); .a = v } }
-            func f()->s32 { Swag.print("f"); return 4 }
+            impl S { mtd opSet(v: s32) { Swag.print("set")
+                .a = v } }
+            func f()->s32 { Swag.print("f")
+                return 4 }
             #main { var a, b: S
              a, b = f()
              Swag.print(a.a, b.a, "\\n") }
@@ -191,7 +193,8 @@
     let source =
         """
             struct S { a: s32 }
-            impl S { mtd opSet(v: s32) { Swag.print("set"); .a = v } }
+            impl S { mtd opSet(v: s32) { Swag.print("set")
+                .a = v } }
             #main { var a: S
              var b: s32
              b, a = 5
@@ -477,7 +480,7 @@
             struct Str { a: maybe I
              b: [16] u8
              c: u64 }
-            interface I { mtd alloc(r: *R); }
+            interface I { mtd alloc(r: *R), }
             struct R { a: maybe I
              s: [3] maybe I }
             #main { Swag.print(#sizeof(Str), "\\n") }
@@ -553,7 +556,8 @@
     let source =
         """
             enum M { Off, Fast }
-            func add(v: M) { Swag.print(v); Swag.print("a") }
+            func add(v: M) { Swag.print(v)
+                Swag.print("a") }
             func add(v: [..] const M) { Swag.print(v.count) }
             #main {
              add([.Off, .Fast])
@@ -562,8 +566,8 @@
             """
     let expected =
         """
-            5:7 sema_err_cannot_compute_auto_scope: cannot resolve an auto scope in this context; [help] qualify the name with its type or scope
-            7:7 sema_err_cannot_compute_auto_scope: cannot resolve an auto scope in this context; [help] qualify the name with its type or scope
+            6:7 sema_err_cannot_compute_auto_scope: cannot resolve an auto scope in this context; [help] qualify the name with its type or scope
+            8:7 sema_err_cannot_compute_auto_scope: cannot resolve an auto scope in this context; [help] qualify the name with its type or scope
             """
     expectMessages(source, expected)
 }
@@ -573,7 +577,8 @@
     let source =
         """
             enum M { Off, Fast }
-            func add(v: M) { Swag.print(v); Swag.print("a") }
+            func add(v: M) { Swag.print(v)
+                Swag.print("a") }
             func add(v: [..] const M) { Swag.print(v.count) }
             #main {
              add([M.Off, .Fast]) }
@@ -699,9 +704,11 @@
     let source =
         """
             #[Swag.NoInline]
-            func f(z: u8)->u32 { let s: u32 = z > 5 ? 1 << (z & 15) : 0; return s }
+            func f(z: u8)->u32 { let s: u32 = z > 5 ? 1 << (z & 15) : 0
+                return s }
             #[Swag.NoInline]
-            func g(z: u32)->u32 { let s: u32 = z > 5 ? 1 << z : 1 << 2; return s }
+            func g(z: u32)->u32 { let s: u32 = z > 5 ? 1 << z : 1 << 2
+                return s }
             #main { Swag.print(f(8), " ", g(8), " ", g(1), "\\n") }
             """
     expectOutput(source, "256 256 4\n")
@@ -724,7 +731,10 @@
             let e = flags == 1 ? 7 : 1 << count
             Swag.print(table.size, " ", a, " ", b, " ", c, " ", d, " ", e, "\n")
             }
-            #main { show(0xF7, 8, 77); show(1, 8, 77); show(2, 5, 78); show(3, 4, 79) }
+            #main { show(0xF7, 8, 77)
+                show(1, 8, 77)
+                show(2, 5, 78)
+                show(3, 4, 79) }
             """
     expectOutput(source, "256 77 -512 9 5 256\n0 256 -256 257 256 7\n0 78 -64 128 5 32\n0 79 -32 9 5 16\n")
 }
@@ -735,7 +745,7 @@
     let source =
         #raw """
             struct Rich { text: string = "x", count: s32 }
-            impl Rich { mtd opSet(v: string) { .text = v; } }
+            impl Rich { mtd opSet(v: string) { .text = v } }
             struct Word { text: string = "w" }
             impl Word
             {
@@ -767,7 +777,7 @@
             #[Swag.Implicit]
             mtd const opCast()->string => .text
             #[Swag.Implicit]
-            mtd opSet(v: string) { .text = v; }
+            mtd opSet(v: string) { .text = v }
             }
             func made()->Word => {"made"}
             #main

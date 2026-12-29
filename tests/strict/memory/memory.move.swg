@@ -9,7 +9,7 @@ struct Thing
     value: u32
 }
 
-func consume(thing: #move Own!{Thing}) { discard thing.isEmpty(); }
+func consume(thing: #move Own!{Thing}) { discard thing.isEmpty() }
 
 func readAfterMove()
 {
@@ -32,7 +32,7 @@ func movedInOneBranch(isGiven: bool)
 func movedByEachTurn()
 {
     var thing = Own!{Thing}.create(Thing{1})
-    for 2
+    for _ in 2
     {
         consume(#move thing)     // swc-expected-error {{strict_err_moved_value}}
     }
@@ -58,7 +58,7 @@ func filledAgain()
 // Right: each turn has its own value.
 func madeByEachTurn()
 {
-    for 2
+    for _ in 2
     {
         var thing = Own!{Thing}.create(Thing{1})
         consume(#move thing)

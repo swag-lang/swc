@@ -40,6 +40,7 @@ struct ExplorerEntry
     albumTrack:     String     // First direct audio file when this folder is an album.
     archiveIndex:   u64 = Swag.U64.Max
     texture:        Texture
+    previewStart:   f32 = -1     // Grid animation time when this preview was published.
     framing:        ThumbnailFraming
     previewReader:  String
     previewFailure: ThumbnailFailure
@@ -571,7 +572,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
             {
                 let text = try Viewer.readTextPrefix(entry.path, ProbeWholeLimit)
                 var at   = 0_u64
-                while true
+                for
                 {
                     at = Utf8.indexOf(text, "\"cell_type\"", at)
                     if at == Swag.U64.Max
@@ -617,7 +618,10 @@ func probeEntry(entry: *ExplorerEntry)->bool
 // Reads the page or slide count recorded in an office package.
 private func probeOffice(entry: *ExplorerEntry)
 {
-    let zip        = catch Viewers.Archive.Zip.load(entry.path) { return; }
+    let zip        = catch Viewers.Archive.Zip.load(entry.path)
+    {
+        return
+    }
     let properties = Viewers.Package.DocumentProperties.read(entry.path, ref zip)
     entry.pages  = properties.pages
     entry.slides = properties.slides
@@ -631,7 +635,10 @@ private func probeScore(entry: *ExplorerEntry)
         return
     }
 
-    let score = catch Viewers.Midi.loadDocument(entry.path) { return; }
+    let score = catch Viewers.Midi.loadDocument(entry.path)
+    {
+        return
+    }
     entry.tracks   = score.tracks.count
     entry.duration = cast(u64, score.durationSeconds + 0.5)
 }
@@ -639,7 +646,10 @@ private func probeScore(entry: *ExplorerEntry)
 // Counts the line breaks in the resident table prefix.
 private func probeTable(entry: *ExplorerEntry)
 {
-    let source = catch Viewer.readTextPrefix(entry.path, 1024 * 1024) { return; }
+    let source = catch Viewer.readTextPrefix(entry.path, 1024 * 1024)
+    {
+        return
+    }
     for value in source.toString() where value == '\n'
     {
         entry.lines += 1

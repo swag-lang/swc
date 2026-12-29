@@ -26,7 +26,7 @@ func writeInterface(source: LoweringSource, index: u32, program: *const LoweredP
 
     for ref it in program.functions where it.source == index and not it.isKept
     {
-        writer.removeBody(it.node, Format.toString("#[Swag.Foreign(\"%\", \"%\")] ", library, it.symbol.toString()))
+        writer.removeBody(it.node, Format.toString("Swag.Foreign(\"%\", \"%\")", library, it.symbol.toString()))
     }
 
     let tree = ref source.syntax.tree
@@ -104,13 +104,13 @@ private impl InterfaceWriter
 
     // Returns the last token of the code that starts at `first` and goes at least to `last`, its delimiters included.
     //
-    // A statement without a block of its own goes to the end of the line or to its `;`.
+    // A statement without a block of its own goes to its separator or to the end of the line.
     mtd const closingToken(first, last: TokenId, isBlock: bool)->TokenId
     {
         let items = ref .syntax.tokens.items
         var depth = 0_s32
         var at    = first
-        while true
+        for
         {
             depth += depthOf(items[at].kind)
             if depth <= 0 and at >= last and (isBlock or .isStatementEnd(at))
@@ -127,7 +127,7 @@ private impl InterfaceWriter
         let next = at + 1
         switch .syntax.tokens.items[next].kind
         {
-        case .SymSemiColon, .SymRightCurly, .EndOfFile:
+        case .SymComma, .SymSemiColon, .SymRightCurly, .EndOfFile:
             return true
 
         default:
@@ -188,11 +188,78 @@ private impl InterfaceWriter
             start -= 1
         }
 
-        .changes.add(TextChange{.startOf(start), .startOf(start), attribute})
+        let close = .attributeEndBefore(start)
+        if close == NoToken
+        {
+            .changes.add(TextChange{.startOf(start), .startOf(start), String.join("#[", attribute, "] ")})
+        }
+        else
+        {
+            let previous = .syntax.tokens.items[close - 1].kind
+            let prefix = previous == .SymAttrStart ? "" : (previous == .SymComma ? " " : ", ")
+            .changes.add(TextChange{.startOf(close), .startOf(close), String.join(prefix, attribute)})
+        }
 
-        // Without the `;`, a block that comes next would be the body.
-        let isClosed = .syntax.tokens.items[last + 1].kind == .SymSemiColon
-        .changes.add(TextChange{.endOf(first - 1), .endOf(last), isClosed ? "" : ";"})
+        var end = last
+        while .syntax.tokens.items[end + 1].kind == .SymSemiColon
+        {
+            end += 1
+        }
+
+        // A following block would become the function body unless a separator intervenes.
+        let following = .syntax.tokens.items[end + 1].kind
+        let separator = following == .SymLeftCurly ? "," : (.isStatementEnd(end) ? "" : "\n")
+        .changes.add(TextChange{.endOf(first - 1), .endOf(end), separator})
+    }
+
+    // Finds the attribute list that belongs to the function, across a visibility modifier if present.
+    mtd const attributeEndBefore(start: TokenId)->TokenId
+    {
+        let items = ref .syntax.tokens.items
+        var at    = start
+        while at > 0
+        {
+            let word = items[at - 1].kind
+            if word != .KwdPublic and word != .KwdPrivate and word != .KwdInternal
+            {
+                break
+            }
+
+            at -= 1
+        }
+
+        if at == 0 or items[at - 1].kind != .SymRightBracket
+        {
+            return NoToken
+        }
+
+        let close = at - 1
+        var depth = 1_u32
+        at = close
+        while at > 0
+        {
+            at -= 1
+            let kind = items[at].kind
+            if kind == .SymRightBracket
+            {
+                depth += 1
+            }
+            else if kind == .SymLeftBracket or kind == .SymAttrStart
+            {
+                depth -= 1
+                if depth == 0
+                {
+                    if kind == .SymAttrStart and (at == 0 or items[at - 1].kind != .CompilerGlobal)
+                    {
+                        return close
+                    }
+
+                    break
+                }
+            }
+        }
+
+        return NoToken
     }
 
     // Lists the tokens of the texts that `#include` receives without a computation.
@@ -251,7 +318,12 @@ private impl InterfaceWriter
             {
             case .CompilerFunc, .CompilerShortFunc:
                 let first = tree.node(child).token
-                .changes.add(TextChange{.startOf(first), .endOf(.closingToken(first, .lastToken(child), tree.kindOf(child) == .CompilerFunc)), ""})
+                var end   = .closingToken(first, .lastToken(child), tree.kindOf(child) == .CompilerFunc)
+                while .syntax.tokens.items[end + 1].kind == .SymComma or .syntax.tokens.items[end + 1].kind == .SymSemiColon
+                {
+                    end += 1
+                }
+                .changes.add(TextChange{.startOf(first), .endOf(end), ""})
 
             case .TopLevelBlock, .NamespaceDecl, .AccessModifier, .AttributeList,
                  .CompilerIf, .CompilerSwitch, .CompilerSwitchCase:

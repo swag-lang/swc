@@ -6,7 +6,7 @@
 
     scope(Outer)
     {
-        for 10
+        for _ in 10
         {
             count += 1
             break to Outer
@@ -23,7 +23,7 @@
     var count = 0
 
     scope(Up)
-    for 10
+    for _ in 10
     {
         count += 1
         break to Up
@@ -37,7 +37,7 @@
 {
     var count = 0
 
-    for 10
+    for _ in 10
     {
         scope(Grouped)
         {

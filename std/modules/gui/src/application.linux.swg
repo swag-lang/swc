@@ -272,9 +272,15 @@ impl Application
 
     internal func unregisterNativeHotKey(modifiers: Input.KeyModifiers, key: Input.Key)
     {
-        let context       = catch LinuxDesktop.ensure() { return; }
+        let context       = catch LinuxDesktop.ensure()
+        {
+            return
+        }
         let connection    = unwrap context.connection
-        let code          = catch nativeKeyCode(context, key) { return; }
+        let code          = catch nativeKeyCode(context, key)
+        {
+            return
+        }
         let mask          = nativeModifiers(modifiers)
         let locks: [4]u16 = [0, 2, 16, 18]
         for lock in locks
@@ -294,7 +300,7 @@ impl Application
         .nativeMouseButtons   = true
         let context    = expect LinuxDesktop.ensure()
         let connection = unwrap context.connection
-        for 4096
+        for _ in 4096
         {
             let event = context.pendingEvent orelse context.xcb_poll_for_event(connection)
             context.pendingEvent = null
@@ -519,7 +525,7 @@ impl Application
         let context    = expect LinuxDesktop.ensure()
         let connection = unwrap context.connection
         var parent     = context.screen.root
-        for 64
+        for _ in 64
         {
             let reply = context.xcb_translate_coordinates_reply(connection,
                                                                 context.xcb_translate_coordinates(connection, context.screen.root, parent, cast(s16, x), cast(s16, y)),

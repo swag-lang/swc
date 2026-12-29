@@ -209,7 +209,7 @@ using Core, Gui
     Swag.require(Viewer.groupThousands("-999") == "-999" and Viewer.groupThousands("") == "")
     Swag.require(Viewer.groupThousands("0x1F40") == "0x1F40" and Viewer.groupThousands("12.5") == "12.5")
 
-    const Names: [6] { encoding: Text.Encoding, name: string } = [
+    const Names: [6] struct { encoding: Text.Encoding, name: string } = [
         {.Utf8,        "UTF-8"},
         {.Utf16Le,     "UTF-16 LE"},
         {.Utf16Be,     "UTF-16 BE"},

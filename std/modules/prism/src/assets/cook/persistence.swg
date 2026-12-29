@@ -16,6 +16,7 @@ enum PublicationState: u32
 struct Publication
 {
     outcome: Shared!{AtomicValue!{u32}}
+    key:     Key
 }
 
 impl Publication

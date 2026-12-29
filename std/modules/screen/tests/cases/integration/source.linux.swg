@@ -9,7 +9,7 @@ private func warpPointer(capture: *X11Capture, x, y: s16)
     discard warp(unwrap capture.nativeConnection(), 0, capture.rootWindow(), 0, 0, 0, 0, x, y)
 }
 
-private func pointerPosition(capture: *X11Capture)->{x: s16, y: s16} fail
+private func pointerPosition(capture: *X11Capture)->struct {x: s16, y: s16} fail
 {
     let query      = expect X11Capture.symbol!{Linux.xcb_query_pointer_fn}(unwrap capture.nativeLibrary(), "xcb_query_pointer")
     let replyQuery = expect X11Capture.symbol!{Linux.xcb_query_pointer_reply_fn}(unwrap capture.nativeLibrary(), "xcb_query_pointer_reply")
@@ -314,7 +314,7 @@ private func sharedSegmentCount()->u64 fail
     let mappings         = expect sharedMappingCount()
     let segments         = expect sharedSegmentCount()
     var usedSharedMemory = false
-    for 4
+    for _ in 4
     {
         scope
         {

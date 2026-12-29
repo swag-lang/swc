@@ -66,7 +66,7 @@ func check(result: VkResult, operation: string = "Vulkan command") fail
 func enumerate!{T}(query: func||(*u32, maybe [*] T)->VkResult)->Array!{T} fail
 {
     var result: #returntype
-    while true
+    for
     {
         var count: u32
         try check(query(ref count, null))

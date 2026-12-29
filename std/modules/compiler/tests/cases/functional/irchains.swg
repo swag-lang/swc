@@ -35,12 +35,12 @@ impl ChainWriter
         b.jump(head)
         b.begin(head)
         .pool.add(turn)
-        for 4 + .dice.below(12)
+        for _ in 4 + .dice.below(12)
         {
             const Links: [4] IrOp = [.Add, .Add, .Xor, .Or]
             let op    = .dice.pick(Links)
             var chain = .term()
-            for 1 + .dice.below(5)
+            for _ in 1 + .dice.below(5)
             {
                 if .dice.chance(15)
                 {

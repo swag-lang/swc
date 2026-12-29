@@ -6,6 +6,7 @@ private var g_PlacementRevision: Swag.AtomicValue!{u64}
 private var g_LightingRevision:  Swag.AtomicValue!{u64}
 private var g_ChangeOrigin:      Swag.AtomicValue!{u64}
 private var g_MaterialRevision:  Swag.AtomicValue!{u64}
+private var g_IrradianceBindingRevision: Swag.AtomicValue!{u64}
 
 // A node index that names no node.
 private const NoNode = Swag.U32.Max
@@ -18,8 +19,8 @@ private const NoSlot = Swag.U32.Max
 
 // Names an instance of a [[Prism.RenderWorld]]; the zero value names nothing.
 //
-// A handle stays valid until its instance is removed. The slot is then reused by a later
-// instance under another generation, so the old handle never names the new instance.
+// Within the same world lifetime, a reused slot carries a new generation. Use
+// [[Prism.InstanceReference]] for handles that may outlive that world or reach a different one.
 struct InstanceHandle
 {
     public
@@ -35,11 +36,36 @@ impl InstanceHandle
     mtd const isValid()->bool => .generation != 0
 }
 
+// A reference to an instance of one [[Prism.RenderWorld]] lifetime, including hand-off mirrors.
+// Clearing, re-extracting or copying a world starts a new lifetime. Pass the reference back to
+// [[Prism.RenderWorld.resolveInstance]] before applying delayed edits or selections.
+#[Swag.Opaque]
+struct InstanceReference
+{
+    lifetime: u64
+    handle:   InstanceHandle
+}
+
+impl InstanceReference
+{
+    // Reports whether this reference was set. Use [[Prism.RenderWorld.resolveInstance]] to check that it still names a live instance.
+    mtd const isValid()->bool => .lifetime != 0 and .handle.isValid()
+}
+
 // An axis-aligned box as a center and half extents, the form the frustum test reads.
 internal struct WorldBox
 {
     center: Vector3
     extent: Vector3     // Half the edge lengths; negative for an empty box.
+}
+
+// The transform and culling data of a static placement, computed before assigning a live slot.
+internal struct PreparedStreamPlacement
+{
+    normalMatrix: Matrix4x4
+    box:          WorldBox
+    mirrored:     bool
+    singular:     bool
 }
 
 internal impl WorldBox
@@ -290,12 +316,14 @@ struct RenderWorld
     generations:       Array!{u32}           // Generation of the handle naming each slot.
     freeSlots:         Array!{u32}
     irradianceSlots:   HashTable!{u32, u32}     // World slot to baked irradiance index plus one, for authored bindings only.
+    irradianceBindingRevision: u64           // Changes when the slots are assigned different baked irradiance.
     liveCount:         u64
-    depthRevision:     u64     // Changes when placements or wind can change the depth of the scene.
+    depthRevision:     u64     // Changes when placements, deformation or wind can change scene depth.
     localBoxes:        Array!{WorldBox}     // Box of each instance in its own space: its mesh's, or the deformed one.
 
     // Range reservations survive dropped tail slots so a returning instance can reuse them.
     deformFirst:    Array!{u32}     // First element of the slot's range.
+    deformationSerials: HashTable!{u32, u64}  // Change-log position after each live palette's last edit.
     deformCapacity: Array!{u32}     // Elements the range holds.
 
     // Deformation of live slots, as ranges of `deformation` (renderworld.deform.swg).
@@ -320,10 +348,17 @@ struct RenderWorld
     nodeParents:      Array!{u32}
     nodeWorlds:       Array!{Matrix4x4}
     nodeReached:      Array!{bool}
+    hasNodeHierarchy: bool             // Whether an extracted node has any children.
     deformedNodes:    Array!{u32}      // Nodes whose instance is deformed.
+    morphedNodes:     Array!{u32}      // Nodes whose authored weights can change independently of refresh.
+    deformJointStarts: Array!{u32}     // Starts of the lists in deformJointUsers, then their total size.
+    deformJointUsers: Array!{u32}      // Nodes skinned by each joint.
+    deformQueuedAt:   HashTable!{u32, u64}  // Refresh in which each deformed node was last queued.
+    deformJoints:     Array!{u32}      // Joint transforms visited by the current refresh.
+    deformQueue:      Array!{u32}      // Nodes to update after their transforms and those of their joints.
     nodeShown:        Array!{bool}     // Whether the node and its ancestors are visible.
-    nodeRefreshes:    Array!{u64}      // Value of `refreshes` when each node was last placed.
-    refreshes:        u64              // Refreshes since the extraction.
+    nodeRefreshes:    Array!{u64}      // Refresh revision when each node was marked or placed.
+    refreshes:        u64              // Revision of the last completed placement pass.
 
     windField:        WindField
     windSeconds:      f64
@@ -335,7 +370,8 @@ struct RenderWorld
     windMeshes:       u32
     lights:           WorldLights         // Lights placed by nodes or added, see `lights.swg`.
     fogVolumes:       WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
-    lightingRevision: u64                 // Identifies the current light and fog volume state.
+    lightingRevision: u64                 // Identifies the current direct lights.
+    fogRevision:      u64                 // Identifies the current fog volumes.
 
     // Materials of the scene that a pose changed, with their current values.
     materials:        Array!{WorldMaterial}
@@ -348,12 +384,14 @@ struct RenderWorld
     castersQueued:     bool        // Whether a list waits for `recastShadows`.
     instancesRevision: u64 = 1     // Grows when an instance comes or goes.
 
+    lifetime:     u64     // Identity shared with hand-off mirrors until the contents are replaced.
+
     // Log of the instance slots placed, deformed, added or removed, numbered by serials that only
     // grow and kept in a ring of a power of two entries, at least four per slot. Readers keep a
     // [[ChangeCursor]] and read the slots changed since with `changedSlots`.
     changeRing:   Array!{u32}
     changeOrigin: u64      // Names this log among every world and copy; zero before the first slot.
-    changeStart:  u64      // First serial the log answers for, since a clear or a ring growth.
+    changeStart:  u64      // First serial the log can still answer for after a restart or growth.
     changeEnd:    u64      // Serial of the next entry, raised atomically by parallel writers.
     extracting:   bool     // Whether `extract` fills the world, which logs nothing until done.
 }
@@ -413,36 +451,76 @@ impl RenderWorld
             for child in node.children.reversed()
             {
                 .nodeParents[child] = index
+                .hasNodeHierarchy   = true
                 pending.add(child)
             }
         }
 
         // Skins read the world transforms of joints anywhere in the hierarchy.
-        .deformNodes(scene)
+        .indexDeformations(scene)
+        for node in .deformedNodes
+        {
+            .deformNode(scene, node)
+        }
         if .transforms.count
         {
             .notePlacementChange()
         }
     }
 
-    // Updates the instances and lights of `nodes` and of every node under them after their local
-    // transforms or visibility changed in `scene`, the scene last extracted. A node hidden since
-    // loses its instances and its light, and a node shown again gets new ones where it now is.
+    // Refreshes the instances and lights of `nodes` and their descendants.
     //
-    // Only those instances are touched, so the cost follows the number of moved nodes, not the
-    // size of the scene. A change of hierarchy, mesh or node count needs a new
-    // [[Prism.RenderWorld.extract]]. Skins follow the refreshed joints wherever their node is, and
-    // changed morph weights apply to any node. Returns the number of instances updated.
+    // `scene` is the scene last extracted, with updated local transforms, visibility or baked
+    // irradiance assignments. A node hidden since the last refresh loses its instances and light.
+    // A node shown again gets new ones at its current transform.
+    //
+    // Each affected node is placed once, with its affected ancestors placed first. A change of
+    // hierarchy, mesh, skin binding or node count needs a new [[Prism.RenderWorld.extract]]. Skins follow the
+    // refreshed joints wherever their node is, and changed morph weights apply to any node.
+    // Returns the number of instance placements of the affected nodes.
     #[Swag.Discardable]
     mtd refresh(scene: *const Scene, nodes: [..] const u32)->u64
     {
         Swag.assert(scene.nodes.count == .nodeWorlds.count, "the scene is not the one extracted")
-        var result:  u64
         var pending: Array!{u32}
-        .refreshes += 1
-        for node in nodes where .nodeReached[node]
+        let scheduled = .refreshes + 1
+        .refreshes += 2
+        if nodes.count > 1 and .hasNodeHierarchy
         {
-            pending.add(node)
+            // Mark subtrees before placing them, so even an unlisted parent can cover a request.
+            for node in nodes where .nodeReached[node] and .nodeRefreshes[node] != scheduled
+            {
+                if scene.nodes[node].children.isEmpty()
+                {
+                    continue
+                }
+
+                pending.add(node)
+                while not pending.isEmpty()
+                {
+                    let index = pending.popBack()
+                    if .nodeRefreshes[index] == scheduled
+                    {
+                        continue
+                    }
+
+                    .nodeRefreshes[index] = scheduled
+                    pending.add(scene.nodes[index].children.toSlice())
+                }
+            }
+        }
+
+        var result = 0_u64
+        for node in nodes where .nodeReached[node] and .nodeRefreshes[node] != .refreshes
+        {
+            let parent = .nodeParents[node]
+            if parent != NoNode and .nodeRefreshes[parent] == scheduled
+            {
+                continue
+            }
+
+            result += .placeNode(scene, node)
+            pending.add(scene.nodes[node].children.toSlice())
             while not pending.isEmpty()
             {
                 let index = pending.popBack()
@@ -452,11 +530,11 @@ impl RenderWorld
             }
         }
 
-        .deformNodes(scene)
-        if result
+        let beforeDeformation = .changeEnd
+        .deformRefreshed(scene)
+        if result or beforeDeformation != .changeEnd
         {
-            .notePlacementChange()
-            .depthRevision += 1
+            .notePlacementChange(depthChanged: true)
         }
 
         return result
@@ -529,41 +607,52 @@ impl RenderWorld
         .instancesRevision += 1
         .liveCount         += 1
         .depthRevision     += 1
-        .place(slot, transform)
+        .place(slot, transform, deformed: jointCount != 0 or weightCount != 0)
         return {slot, .generations[slot]}
     }
 
-    // Moves the instance `instance` to `transform`.
+    // Moves the instance `instance` to `transform` when its transform changes.
     mtd setTransform(instance: InstanceHandle, transform: Matrix4x4)
     {
         Swag.assert(.contains(instance), "the instance was removed")
-        .noteMotion(instance.slot)
-        .place(instance.slot, transform)
-        .notePlacementChange()
-        .depthRevision += 1
+        if .moveIfChanged(instance.slot, transform)
+        {
+            .notePlacementChange(depthChanged: true)
+        }
     }
 
     // Removes the instance `instance`; its handle no longer names anything.
     mtd remove(instance: InstanceHandle)
         where ends .freeSlots
     {
+        .removeInstance(instance)
+        .dropFreeTail()
+        .notePlacementChange()
+    }
+
+    private mtd removeInstance(instance: InstanceHandle)
+        where ends .freeSlots
+    {
         Swag.assert(.contains(instance), "the instance was removed")
         let slot = instance.slot
-        .cellFades[slot]   = 0
-        .moving[slot]      = false
-        .meshes[slot]      = NoMesh
+        .cellFades[slot] = 0
+        .moving[slot]    = false
+        .meshes[slot]    = NoMesh
         if not .irradianceSlots.isEmpty()
         {
-            .irradianceSlots.remove(slot)
+            .updateBakedIrradiance(slot, 0)
+        }
+
+        if .isDeformed(slot)
+        {
+            .deformationSerials.remove(slot)
         }
 
         .instancesRevision += 1
         .boxes[slot]       = WorldBox.from({})
         .logChange(slot)
         .pushFreeSlot(slot)
-        .liveCount -= 1
-        .dropFreeTail()
-        .notePlacementChange()
+        .liveCount     -= 1
         .depthRevision += 1
     }
 
@@ -574,6 +663,18 @@ impl RenderWorld
                instance.slot < .meshes.count and
                .generations[instance.slot] == instance.generation and
                .meshes[instance.slot] != NoMesh
+    }
+
+    // Returns a world-scoped reference to the live instance, or an empty reference.
+    mtd const referenceOf(instance: InstanceHandle)->InstanceReference
+    {
+        return .contains(instance) ? InstanceReference{.lifetime, instance} : InstanceReference{}
+    }
+
+    // Returns the live handle if the reference still names an instance of this world, or an empty handle.
+    mtd const resolveInstance(reference: InstanceReference)->InstanceHandle
+    {
+        return .lifetime == reference.lifetime and .contains(reference.handle) ? reference.handle : InstanceHandle{}
     }
 
     // Returns the number of live instances.
@@ -665,6 +766,7 @@ impl RenderWorld
         .boxes.clear()
         .meshes.clear()
         .irradianceSlots = {}
+        .irradianceBindingRevision = 0
         .mirrored.clear()
         .singular.clear()
         .moving.clear()
@@ -673,6 +775,7 @@ impl RenderWorld
         .freeSlots.clear()
         .liveCount = 0
         .localBoxes.clear()
+        .deformationSerials.clear()
         .deformFirst.clear()
         .deformCapacity.clear()
         .jointCounts.clear()
@@ -680,6 +783,12 @@ impl RenderWorld
         .weightCounts.clear()
         .deformation.clear()
         .deformedNodes.clear()
+        .morphedNodes.clear()
+        .deformJointStarts.clear()
+        .deformJointUsers.clear()
+        .deformQueuedAt.clear()
+        .deformJoints.clear()
+        .deformQueue.clear()
         .targetFirst.clear()
         .targetBoxes.clear()
         .meshBoxes.clear()
@@ -695,6 +804,7 @@ impl RenderWorld
         .nodeParents.clear()
         .nodeWorlds.clear()
         .nodeReached.clear()
+        .hasNodeHierarchy = false
         .nodeShown.clear()
         .nodeRefreshes.clear()
         .refreshes = 0
@@ -704,6 +814,7 @@ impl RenderWorld
         .fogVolumes.freeSlots.clear()
         .fogVolumes.liveCount = 0
         .lightingRevision     = 0
+        .fogRevision          = 0
         .materials.clear()
         .materialRevision = 0
         .casters.clear()
@@ -711,33 +822,248 @@ impl RenderWorld
         .castersQueued     = false
         .instancesRevision += 1
         .changeRing.clear()
-        .restartChanges()
+        .restartChanges(newLifetime: true)
     }
 
-    // Gives a copy its own change log, so that a reader of the original reads the copy from scratch.
+    // Gives a copy its own lifetime and change log.
     mtd opPostCopy()
     {
-        .restartChanges()
+        .restartChanges(newLifetime: true)
     }
 }
 
 internal impl RenderWorld
 {
-    // Camera dithering draws both levels during a fade. Transport follows
-    // the majority representation, preferring detail at an exact tie.
-    func tracesCell(fade: f32)->bool => fade == 0 or fade >= 0.5 or (fade < 0 and fade > -0.5)
+    // Absolute X and Z in meters at the local render origin set by a streamed grid.
+    mtd const renderOriginXZ()->[2] f64 => [.windOriginX, .windOriginZ]
 
-    // Publishes a new revision after adding, removing or moving instances. Disjoint writers
-    // can publish together. The renderer reads the revision once the writers are done.
-    mtd notePlacementChange()
+    // Publishes one placement revision for the whole cell. The per-slot change log still
+    // records each added or removed instance for incremental renderer updates.
+    mtd addStreamPlacements(placements: [..] const StreamCellPlacement, offset: Vector3, handles: *Array!{InstanceHandle})
     {
-        Swag.atomicStore(ref .placementRevision, g_PlacementRevision.add(1) + 1)
+        if not placements.count
+        {
+            return
+        }
+
+        handles.reserve(handles.count + placements.count)
+        for placement in placements
+        {
+            handles.add(.appendInstance(placement.mesh, placement.translated(offset), 0, 0))
+        }
+
+        .notePlacementChange()
     }
 
-    // Updates the hand-off revision. Jobs can place disjoint lights in parallel.
-    mtd noteLightingChange()
+    // Moves live members of a streamed cell to their authored placements at the new offset.
+    // The caller publishes the placement revision after moving all affected cells.
+    mtd moveStreamPlacements(placements: [..] const StreamCellPlacement, handles: [..] const InstanceHandle, offset: Vector3)->bool
     {
+        if handles.count >= 32768
+        {
+            return .moveLargeStreamCell(placements, handles, offset)
+        }
+
+        var changed = false
+        for instance, index in handles where .contains(instance)
+        {
+            changed = .moveIfChanged(instance.slot, placements[index].translated(offset)) or changed
+        }
+
+        return changed
+    }
+
+    // Streamed cells own distinct handles. Workers update disjoint slots, then the
+    // renderer appends the changed slots to the journal in placement order.
+    private mtd moveLargeStreamCell(placements: [..] const StreamCellPlacement, handles: [..] const InstanceHandle, offset: Vector3)->bool
+    {
+        const Block = 512_u64
+        var changed: Array!{u32}
+        var counts: Array!{u32}
+        changed.resize(handles.count)
+        counts.resize((handles.count + Block - 1) / Block)
+        let slots = changed.toSlice()
+        let rows  = {world: me, placements, handles, offset, slots, counts: counts.toSlice()}
+        let input = ref rows
+        parallel for |input| block in counts.count
+        {
+            let first = block * Block
+            let end   = Math.min(first + Block, input.handles.count)
+            var count = 0_u32
+            for index in first until end
+            {
+                let instance = input.handles[index]
+                if input.world.contains(instance) and input.world.moveIfChanged(instance.slot, input.placements[index].translated(input.offset), journal: false)
+                {
+                    input.slots[first + count] = instance.slot
+                    count += 1
+                }
+            }
+
+            input.counts[block] = count
+        }
+
+        var total = 0_u64
+        for count in counts
+        {
+            total += count
+        }
+
+        if not total or .changeRing.isEmpty()
+        {
+            return total != 0
+        }
+
+        var serial = Swag.atomicAdd(ref .changeEnd, total)
+        let mask   = .changeRing.count - 1
+        for count, block in counts where count
+        {
+            let first = block * Block
+            let start = serial & mask
+            let tail  = Math.min(count, .changeRing.count - start)
+            Memory.copy(ref .changeRing[start], ref slots[first], tail * #sizeof(u32))
+            if tail < count
+            {
+                Memory.copy(ref .changeRing[0], ref slots[first + tail], (count - tail) * #sizeof(u32))
+            }
+
+            serial += count
+        }
+
+        return true
+    }
+
+    // Computes placement data without adding an instance, for a cell prepared over several frames.
+    mtd const prepareStreamPlacement(placement: *const StreamCellPlacement, offset: Vector3)->PreparedStreamPlacement
+    {
+        let transform   = placement.translated(offset)
+        let determinant = transform.determinant()
+        let box         = .meshBoxes[placement.mesh]
+        let local       = .windBoxOf(box, placement.mesh)
+        return {rasterNormalMatrix(transform, determinant), local.transformed(transform), determinant < 0, determinant == 0}
+    }
+
+    // Writes the complete cell at once. The only work here is claiming slots and copying
+    // their prepared records. Reserve one range in the change ring for all of the new slots.
+    mtd addPreparedStreamPlacements(placements: [..] const StreamCellPlacement, offset: Vector3, prepared: [..] const PreparedStreamPlacement, handles: *Array!{InstanceHandle})
+    {
+        let count = prepared.count
+        if not count
+        {
+            return
+        }
+
+        Swag.assert(placements.count == count and handles.isEmpty())
+        handles.resize(count)
+        var reused: u64
+        while reused < count
+        {
+            let slot = .popFreeSlot()
+            if slot == NoSlot
+            {
+                break
+            }
+
+            handles[reused].slot = slot
+            reused += 1
+        }
+
+        // Old slots have unique handles. The remaining instances take a contiguous suffix.
+        let tail = .meshes.count
+        .resizeSlots(tail + count - reused, writeNewSlots: true)
+        .reserveChanges()
+        let rows = {world: me, placements: placements, offset: offset, prepared: prepared, entries: handles.toSlice(),
+                    reused: reused, tail: tail, serial: Swag.atomicAdd(ref .changeEnd, count), mask: .changeRing.count - 1}
+        let input = ref rows
+        var write = func|input|(first, end: u64)
+        {
+            let world = input.world
+            for index in first until end
+            {
+                let slot      = index < input.reused ? input.entries[index].slot : cast(u32, input.tail + index - input.reused)
+                let placement = ref input.placements[index]
+                let pose      = ref input.prepared[index]
+                let mesh      = placement.mesh
+                world.meshes[slot]         = mesh
+                world.transforms[slot]     = placement.translated(input.offset)
+                world.normalMatrices[slot] = pose.normalMatrix
+                world.boxes[slot]          = pose.box
+                world.localBoxes[slot]     = world.meshBoxes[mesh]
+                world.mirrored[slot]       = pose.mirrored
+                world.singular[slot]       = pose.singular
+                world.moving[slot]         = false
+                world.jointCounts[slot]    = 0
+                world.jointSkins[slot]     = NoSkin
+                world.weightCounts[slot]   = 0
+                world.generations[slot]   += 1
+                input.entries[index] = {slot, world.generations[slot]}
+                world.changeRing[(input.serial + index) & input.mask] = slot
+            }
+        }
+
+        const Block = 512_u64
+        if count >= 32768
+        {
+            // Short blocks let the caller claim more of the copy when workers are busy.
+            parallel for |ref write, count| block in (count + Block - 1) / Block
+            {
+                let first = block * Block
+                write(first, Math.min(first + Block, count))
+            }
+        }
+        else
+        {
+            write(0, count)
+        }
+
+        .instancesRevision += count
+        .liveCount         += count
+        .depthRevision     += count
+        .notePlacementChange()
+    }
+
+    mtd removeStreamPlacements(handles: [..] const InstanceHandle)
+        where ends .freeSlots
+    {
+        let before = .liveCount
+        for handle in handles where .contains(handle)
+        {
+            .removeInstance(handle)
+        }
+
+        if .liveCount != before
+        {
+            .dropFreeTail()
+            .notePlacementChange()
+        }
+    }
+
+    // Camera dithering draws both levels during a fade. Ray tracing and
+    // shadow maps follow the majority representation, preferring detail at a tie.
+    func tracesCell(fade: f32)->bool => fade == 0 or fade >= 0.5 or (fade < 0 and fade > -0.5)
+
+    // Publishes a new revision after adding, removing or moving instances. Set `depthChanged`
+    // when the batch moved geometry. The renderer reads the revisions once the writers are done.
+    mtd notePlacementChange(depthChanged = false)
+    {
+        Swag.atomicStore(ref .placementRevision, g_PlacementRevision.add(1) + 1)
+        if depthChanged
+        {
+            discard Swag.atomicAdd(ref .depthRevision, 1)
+        }
+    }
+
+    // Marks a change to the direct lights. Jobs can place disjoint lights in parallel.
+    mtd noteLightingChange(slot: u32)
+    {
+        .lights.logChange(slot)
         Swag.atomicStore(ref .lightingRevision, g_LightingRevision.add(1) + 1)
+    }
+
+    // Marks a change to fog independently of the direct lights.
+    mtd noteFogChange()
+    {
+        Swag.atomicStore(ref .fogRevision, g_LightingRevision.add(1) + 1)
     }
 
     // Returns where a reader that has read every change so far stands.
@@ -745,9 +1071,10 @@ internal impl RenderWorld
 
     // Appends to `slots` the slots changed since `cursor`, in the order of the changes and maybe
     // several times, and returns true; or returns false when the log no longer answers for them:
-    // the cursor reads another world or a copy, the world was cleared or its catalog grew since,
-    // or more changes happened than the ring keeps. A reader then compares every slot. A world
-    // that never had a slot answers every cursor that names no log.
+    // the cursor reads another world or a copy, the world was cleared or replaced existing bounds,
+    // or more changes happened than the ring keeps. Ring growth preserves its available history.
+    // A reader without usable history compares every slot. A world that never had a slot answers
+    // every cursor that names no log.
     //
     // Call it while nothing changes the world; readers may call it together.
     mtd const changedSlots(cursor: ChangeCursor, slots: *Array!{u32})->bool
@@ -767,10 +1094,14 @@ internal impl RenderWorld
             return true
         }
 
-        let mask = .changeRing.count - 1
-        for serial in cursor.serial until .changeEnd
+        let ring  = .changeRing.toSlice()
+        let count = .changeEnd - cursor.serial
+        let first = cursor.serial & (ring.count - 1)
+        let tail  = Math.min(count, ring.count - first)
+        slots.add(ring[first until first + tail])
+        if count > tail
         {
-            slots.add(.changeRing[serial & mask])
+            slots.add(ring[0 until count - tail])
         }
 
         return true
@@ -790,10 +1121,10 @@ internal impl RenderWorld
     // Reports whether the instance of slot `slot` moved or deformed since it was added.
     mtd const isMoving(slot: u64)->bool => slot < .moving.count and (.moving[slot] or (.hasWind() and .windReach(slot) > 0))
 
-    // Records that slot `slot` changed. Writers of disjoint slots may record at the same time.
-    // A world without a ring, being extracted, records nothing.
+    // Records a slot edit and, if its palette changed, stamps that palette at the same serial.
+    // Writers of disjoint slots may record at the same time.
     #[Swag.Inline]
-    mtd logChange(slot: u32)
+    mtd logChange(slot: u32, deformed: bool = false)
     {
         if not .changeRing.count
         {
@@ -802,33 +1133,77 @@ internal impl RenderWorld
 
         let serial = Swag.atomicAdd(ref .changeEnd, 1)
         .changeRing[serial & (.changeRing.count - 1)] = slot
+        if deformed
+        {
+            // Pose writers can change disjoint instances concurrently, without moving their roots.
+            discard Swag.atomicAdd(ref .depthRevision, 1)
+            if let palette = .deformationSerials.tryFind(slot)
+            {
+                palette.value = serial + 1
+            }
+        }
+    }
+
+    // Identifies a world filled with lights or fog before any meshes are added.
+    mtd ensureLifetime()
+    {
+        if not .lifetime
+        {
+            .lifetime = g_ChangeOrigin.add(1) + 1
+        }
     }
 
     // Starts a new log: readers of the previous one compare every slot once.
-    mtd restartChanges()
+    mtd restartChanges(newLifetime: bool = false)
     {
         .changeOrigin = g_ChangeOrigin.add(1) + 1
         .changeStart  = .changeEnd
+        if newLifetime or not .lifetime
+        {
+            .lifetime = .changeOrigin
+        }
     }
 
-    // Grows the ring to at least four entries per slot. A grown ring starts a new log.
+    // Grows the ring to at least four entries per slot while keeping the serials it still holds.
     mtd reserveChanges()
         where ends .changeRing
     {
-        let needed = Math.max(.meshes.count * 4, 1024)
-        if .changeRing.count >= needed
+        let oldSize = .changeRing.count
+        let needed  = Math.max(.meshes.count * 4, 1024)
+        if oldSize >= needed
         {
             return
         }
 
-        var size = Math.max(.changeRing.count, 1024)
+        var size = Math.max(oldSize, 1024)
         while size < needed
         {
             size *= 2
         }
 
         .changeRing.resize(size)
-        .restartChanges()
+        if not oldSize
+        {
+            .restartChanges()
+            return
+        }
+
+        // Old serials already overwritten cannot be recovered by increasing the capacity.
+        .changeStart = Math.max(.changeStart, .changeEnd - Math.min(.changeEnd, oldSize))
+        var serial = .changeStart
+        while serial < .changeEnd
+        {
+            let oldOffset = serial & (oldSize - 1)
+            let newOffset = serial & (size - 1)
+            let count     = Math.min(.changeEnd - serial, oldSize - oldOffset)
+            if newOffset != oldOffset
+            {
+                // Both capacities are powers of two. A moved run lands beyond the old ring.
+                Memory.copy(ref .changeRing[newOffset], ref .changeRing[oldOffset], count * #sizeof(u32))
+            }
+
+            serial += count
+        }
     }
 
     // Adds `slot` to the free slots, a binary heap whose first entry is the lowest, so that new
@@ -869,7 +1244,7 @@ internal impl RenderWorld
         if count
         {
             var index = 0_u64
-            while true
+            for
             {
                 var child = index * 2 + 1
                 if child >= count
@@ -926,11 +1301,15 @@ internal impl RenderWorld
         .weightCounts.resize(count)
     }
 
-    // Adds only asset bounds, keeping existing instance slots and authored node placements.
+    // Appends asset bounds without changing existing slots, placements or their journal.
     mtd appendMeshCatalog(scene: *const Scene)
     {
-        .restartChanges()
-        if .meshFirst.count
+        if .meshFirst.isEmpty()
+        {
+            // A mirror of a cleared world does not have the initial sentinels.
+            .restartChanges()
+        }
+        else
         {
             discard .meshFirst.popBack()
             discard .targetFirst.popBack()
@@ -965,6 +1344,28 @@ internal impl RenderWorld
 
     // Returns the atlas binding plus one, or zero for dynamic diffuse lighting alone.
     mtd const bakedIrradianceOf(slot: u32)->u32 => .irradianceSlots.tryFind(slot)?.value orelse 0
+
+    // Updates the sparse slot binding. A zero binding removes it. Returns whether it changed.
+    #[Swag.Discardable]
+    mtd updateBakedIrradiance(slot, binding: u32)->bool
+    {
+        if binding == .bakedIrradianceOf(slot)
+        {
+            return false
+        }
+
+        if binding
+        {
+            .irradianceSlots[slot] = binding
+        }
+        else
+        {
+            .irradianceSlots.remove(slot)
+        }
+
+        .irradianceBindingRevision = g_IrradianceBindingRevision.add(1) + 1
+        return true
+    }
 
     // Returns the item of kind `kind` that node `node` of the extracted scene places: its
     // instance of placement `placement`, or its light. An item naming nothing when the node
@@ -1138,14 +1539,7 @@ internal impl RenderWorld
         switch item.kind
         {
         case .Instance:
-            if Memory.compare(ref .transforms[item.slot], ref placed, #sizeof(Matrix4x4)) == 0
-            {
-                return false
-            }
-
-            .noteMotion(item.slot)
-            .place(item.slot, placed)
-            return true
+            return .moveIfChanged(item.slot, placed)
 
         case .Light:
             .setLightTransform(item.light(), placed)
@@ -1177,14 +1571,14 @@ internal impl RenderWorld
     const MinCullBatch = CullBatch / 2
 
     // Appends to `items` the primitives of the instances in slots `first` until `end` that may be
-    // seen through `planes`.
+    // seen through `planes`. With `shadows`, only the majority side of an HLOD fade casts.
     //
     // An instance crossing a plane tests each of its primitives, so a large mesh of many parts,
     // such as a building, draws only the parts in view.
-    mtd const cull(planes: CullPlanes, first, end: u64, items: *Array!{DrawItem})
+    mtd const cull(planes: CullPlanes, first, end: u64, items: *Array!{DrawItem}, shadows = false)
         where ends items
     {
-        for slot in first until end
+        for slot in first until end where not shadows or tracesCell(.cellFades[slot])
         {
             .cullSlot(planes, slot, items)
         }
@@ -1192,14 +1586,14 @@ internal impl RenderWorld
 
     // Appends to `items` the primitives of the instances in `slots` that may be seen through
     // `planes`, except, for an undeformed instance, those `gpuDrawn` marks: the GPU culls and
-    // draws those ([[GpuCulling]]). With `moving`, a moving instance keeps every primitive too:
-    // the GPU leaves it to the CPU in the shadow views.
-    mtd const cullSlots(planes: CullPlanes, slots: [..] const u32, gpuDrawn: [..] const bool, items: *Array!{DrawItem}, moving = false)
+    // draws those ([[GpuCulling]]). Shadow views also leave moving instances on the CPU and
+    // select only the majority side of a fade.
+    mtd const cullSlots(planes: CullPlanes, slots: [..] const u32, gpuDrawn: [..] const bool, items: *Array!{DrawItem}, shadows = false)
         where ends items
     {
-        for slot in slots
+        for slot in slots where not shadows or tracesCell(.cellFades[slot])
         {
-            if .isDeformed(slot) or .cellFades[slot] != 0 or (moving and .isMoving(slot))
+            if .isDeformed(slot) or .cellFades[slot] != 0 or (shadows and .isMoving(slot))
             {
                 .cullSlot(planes, slot, items)
             }
@@ -1264,6 +1658,11 @@ private impl RenderWorld
         .nodeWorlds[index]    = world
         .nodeShown[index]     = shown
         .nodeRefreshes[index] = .refreshes
+        if not .extracting and .deformJointStarts.count and .deformJointStarts[index] != .deformJointStarts[index + 1]
+        {
+            .deformJoints.add(index)
+        }
+
         .placeNodeLight(scene, index, world, shown)
         if node.mesh == NoMesh or node.mesh >= .meshBoxes.count
         {
@@ -1278,7 +1677,7 @@ private impl RenderWorld
         if .nodePlacements[index] == NoPlacement
         {
             .nodePlacements[index] = cast(u32, .placements.count)
-            for count
+            for _ in count
             {
                 .placements.add({})
                 .placementNodes.add(index)
@@ -1289,6 +1688,11 @@ private impl RenderWorld
             {
                 .deformedNodes.add(index)
             }
+        }
+
+        if not .extracting and (jointCount or weightCount)
+        {
+            .queueDeformation(index)
         }
 
         let first = .nodePlacements[index]
@@ -1305,9 +1709,10 @@ private impl RenderWorld
             }
 
             let offset = node.instances.isEmpty() ? Matrix4x4.createIdentity() : node.instances[placement].toMatrix4x4()
+            var logged = true
             if .contains(instance)
             {
-                .placeItem(NodeItem.of(instance), offset, world)
+                logged = .placeItem(NodeItem.of(instance), offset, world)
             }
             else
             {
@@ -1315,21 +1720,42 @@ private impl RenderWorld
             }
 
             let slot = .placements[entry].slot
-            if baked
+            if .updateBakedIrradiance(slot, baked) and not logged
             {
-                .irradianceSlots[slot] = baked
-            }
-            else if not .irradianceSlots.isEmpty()
-            {
-                .irradianceSlots.remove(slot)
+                .logChange(slot)
             }
         }
 
         return count
     }
 
+    // Moves a live slot only when its placement changes, leaving batch revisions to the caller.
+    #[Swag.Inline]
+    mtd moveIfChanged(slot: u32, transform: Matrix4x4, journal = true)->bool
+    {
+        if Memory.compare(ref .transforms[slot], ref transform, #sizeof(Matrix4x4)) == 0
+        {
+            return false
+        }
+
+        .noteMotion(slot)
+        .writePlacement(slot, transform)
+        if journal
+        {
+            .logChange(slot)
+        }
+
+        return true
+    }
+
     // Sets the transform of slot `slot` and everything derived from it.
-    mtd place(slot: u32, transform: Matrix4x4)
+    mtd place(slot: u32, transform: Matrix4x4, deformed: bool = false)
+    {
+        .writePlacement(slot, transform)
+        .logChange(slot, deformed)
+    }
+
+    mtd writePlacement(slot: u32, transform: Matrix4x4)
     {
         let determinant = transform.determinant()
         .transforms[slot]     = transform
@@ -1337,7 +1763,6 @@ private impl RenderWorld
         .mirrored[slot]       = determinant < 0
         .singular[slot]       = determinant == 0
         .boxes[slot]          = .windBox(.localBoxes[slot], slot).transformed(transform)
-        .logChange(slot)
     }
 }
 

@@ -18,7 +18,7 @@ impl MemoryChecker
         }
 
         var known = .countKnown()
-        for MaxTurns
+        for _ in MaxTurns
         {
             if .graph.isOver()
             {

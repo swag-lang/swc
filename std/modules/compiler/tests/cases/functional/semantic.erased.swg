@@ -848,7 +848,7 @@
         """
             struct S { k: s32
              n: maybe *S }
-            func f(s: *S) { with unwrap s.n { .k = 4; } }
+            func f(s: *S) { with unwrap s.n { .k = 4 } }
             #main { var s: S
              s.n = ref s
              f(ref s)
@@ -863,7 +863,7 @@
         """
             struct S { k: s32
              n: maybe *S }
-            func f(s: *S) { with cast(*S, s) { .k = 4; } }
+            func f(s: *S) { with cast(*S, s) { .k = 4 } }
             #main { var s: S
              f(ref s)
              Swag.print(s.k) }
@@ -877,7 +877,7 @@
         """
             struct S { k: s32
              n: maybe *S }
-            func f(s: *S) { with deref s { .k = 4; } }
+            func f(s: *S) { with deref s { .k = 4 } }
             #main { var s: S
              f(ref s)
              Swag.print(s.k) }
@@ -890,7 +890,7 @@
     let source =
         """
             struct B { k: s32 }
-            impl B { mtd set(v: s32) { .k = v; } }
+            impl B { mtd set(v: s32) { .k = v } }
             struct S { using b: B
              z: s32 }
             impl S { func mk()->S { with var s = S{} { .set(4)
@@ -926,7 +926,7 @@
     let source =
         """
             struct S { a: s32 }
-            impl S { mtd opAssign!{op: Swag.Operator}(v: func(s32)) where op == .AddAssign { .a += 1
+            impl S { mtd opAssign!{op: Swag.Operator}(v: func(s32)) when op == .AddAssign { .a += 1
                v(2) } }
             #main { var s: S
              s += func(b: bool) { discard b } }

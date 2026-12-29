@@ -669,7 +669,7 @@ impl Panel
 
     // Turns a one-based character column into a file byte offset without assuming UTF-8 storage.
     // The read ends at the requested character or the first line break, whichever comes first.
-    mtd offsetOfColumn(lineStart, column: u64)->{offset: u64, column: u64}
+    mtd offsetOfColumn(lineStart, column: u64)->struct {offset: u64, column: u64}
     {
         if column <= 1
         {
@@ -2011,7 +2011,10 @@ impl Panel
                                    .GoTo,
                                    func|view = me|(position)
                                    {
-                                       let index = catch StrConv.toU64(position) { return; }
+                                       let index = catch StrConv.toU64(position)
+                                       {
+                                           return
+                                       }
                                        if index and index <= view.bookmarks.count
                                        {
                                            discard view.navigateToBookmark(index - 1)
@@ -2069,7 +2072,10 @@ impl Panel
                                    func|view = me|(arguments)
                                    {
                                        var options: RenameBookmarkOptions
-                                       discard catch Commands.parse(ref options, arguments) { return; }
+                                       discard catch Commands.parse(ref options, arguments)
+                                       {
+                                           return
+                                       }
                                        if options.bookmark and options.bookmark <= view.bookmarks.count
                                        {
                                            view.promptRenameBookmark(options.bookmark - 1)

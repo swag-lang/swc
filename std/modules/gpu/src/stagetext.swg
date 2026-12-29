@@ -33,7 +33,7 @@ struct ShaderStageFile
 // Returns the first line of a text made by [[swagStage]], with its line break, and its files.
 //
 // Each file is a source of its own, whose lines count from the one after its mark.
-public func splitStage!{T}(text: string)->{entry: string, files: Array!{T}}
+public func splitStage!{T}(text: string)->struct {entry: string, files: Array!{T}}
 {
     var result: #returntype = {entry: "", files: {}}
     var place = Utf8.indexOf(text, "\n") + 1

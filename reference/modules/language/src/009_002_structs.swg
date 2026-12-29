@@ -32,7 +32,7 @@ Compile-time values can determine field types and array dimensions.
 */
 
 struct GenericBuffer!{T, Count: s32}
-    where Count > 0
+    when Count > 0
 {
     values: [Count] T
 }
@@ -59,7 +59,7 @@ impl GenericBox
         return .value
     }
 
-    func pair!{U}(const me, other: U)->{first: T, second: U}
+    mtd const pair!{U}(other: U)->struct {first: T, second: U}
     {
         return {first: me.value, second: other}
     }

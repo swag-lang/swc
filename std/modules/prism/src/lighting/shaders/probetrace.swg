@@ -20,7 +20,8 @@ struct ProbeTracePush
     data:     u32     // Data of the probes.
     isFixed:  u32     // Not zero for the probes that trace their fixed rays only.
     cache:    u32     // Persistent world-space radiance cache, zero for none.
-    reserved: U32x2
+    unboundedSamples: u32     // Maximum local samples of lights without a range. Zero keeps the exhaustive query.
+    reserved: u32
     hits:     u32     // The hits whose light waits for the second pass, zero for none.
 }
 
@@ -130,28 +131,6 @@ impl TraceScene
 
         return result
     }
-
-    // Returns the light that goes through a diffuse sheet.
-    private mtd const sheetShare(sheet: *const TraceHit)->F32x3
-    {
-        let record    = .instance(sheet.instance)
-        let primitive = .primitive(record.info.x)
-        let vertices  = .triangle(sheet.triangle).xyz
-        let w: F32x3  = [1 - sheet.weights.x - sheet.weights.y, sheet.weights.x, sheet.weights.y]
-        let uv        = .firstUv(vertices.x) * w.x + .firstUv(vertices.y) * w.y + .firstUv(vertices.z) * w.z
-        let at        = TraceCoordinates{vertices: vertices, extra: primitive.w, weights: w, uv: uv}
-        let flags     = .materialFlags(primitive.z)
-        let through   = .diffuseTransmission(primitive.z, flags, ref at)
-        let material  = .material(primitive.z)
-        var metallic  = material.surface.x
-        let map       = material.textures.y
-        if map != 0
-        {
-            metallic *= .sampleMap(map, material.samplers.y, ref at, primitive.z, flags, MapMetallicRoughness).z
-        }
-
-        return through.xyz * (through.w * (1 - clamp(metallic, 0.0_f32, 1.0_f32)))
-    }
 }
 
 private struct ProbeTracer!{Mode: TraceMode}
@@ -159,36 +138,34 @@ private struct ProbeTracer!{Mode: TraceMode}
     using tracer: Tracer!{Mode}
     field:        ProbeField
     push:         *const ProbeTracePush
+    unboundedSamples: u32
 }
 
 impl ProbeTracer
 {
     // The sheets, the panes and the emitters of a scene ask for more than an opaque and diffuse one.
     private const IsRich = (Mode & .Plain) == .None
+    private const FactorsOnly = (Mode & .CoverageFactors) != .None
 
     // Returns the share of the light that crosses a segment.
     //
-    // An opaque surface blocks it. Up to two clear panes filter it, and so does the nearest diffuse sheet other than `sheet`. That
-    // one blocks it too when the segment ends on an emitter: the leg behind a sheet already brings that light.
+    // Clear panes and the diffuse sheets other than `sheet` filter the segment.
+    // Any sheet blocks a segment to an emitter: the leg behind a sheet brings that light.
     private mtd shareTo(origin, direction: F32x3, reach: f32, sheet: U32x2, isEmitter: bool)->F32x3
     {
-        if not IsRich
+        if (Mode & (.Panes | .Sheets)) == .None
         {
             return .tracer.isBlocked(origin, direction, reach) ? splat3(0) : splat3(1)
         }
 
-        .tracer.leftSheet = sheet
-        .tracer.sheet     = TraceHit.none(reach)
+        .tracer.leftSheet       = sheet
+        .tracer.sheetTint       = splat3(1)
+        .tracer.sheetStopsLight = isEmitter
+        .tracer.sheetEdgeCount  = 0
         .tracer.beginPanes(reach)
         let isBlocked = .tracer.isBlocked(origin, direction, reach)
         .tracer.isThroughPanes = false
-        if isBlocked or isEmitter and .tracer.sheet.isFound()
-        {
-            return splat3(0)
-        }
-
-        let through = .tracer.panesTransmission(reach, direction)
-        return .tracer.sheet.isFound() ? through * .tracer.scene.sheetShare(ref .tracer.sheet) : through
+        return isBlocked ? splat3(0) : .tracer.panesTransmission(reach, direction) * .tracer.sheetTint
     }
 
     // Returns the light that a surface receives through its lobes.
@@ -197,17 +174,38 @@ impl ProbeTracer
         let scene    = .tracer.scene
         let position = request.position
         let isSky    = IsRich and request.wanted == LitSky
-        let sources  = isSky ? 1_u32 : SourceLights + scene.frame().counts.y
-        var result: ProbeBounce
-        for i in sources
+        var lamps: TraceLampCursor
+        if not isSky
         {
+            lamps = scene.lampsAt(.unboundedSamples)
+        }
+
+        // Keep lamp sampling independent of the other legs of the probe ray.
+        var lampRandom: TraceRandom
+        if lamps.sampleEnd
+        {
+            lampRandom.state = pcg(random.state ^ 0x79F0A329)
+        }
+        var result: ProbeBounce
+        var lampVisibility: LampVisibility
+        var source = 0_u32
+        while not isSky or source == 0
+        {
+            let i = source
+            if source < SourceLights
+            {
+                source += 1
+            }
+
             var value: F32x3
             var origin     = position
             var direction  = request.ray
             var reach      = ProbeMissDistance
             var sheet      = NoSheet
             var isMesh     = false
+            var isLamp     = false
             var isIndirect = false
+            var inverseProbability = 1.0_f32
             if isSky
             {
                 value  = scene.surroundings(direction)
@@ -249,7 +247,7 @@ impl ProbeTracer
                 {
                     // The emissive pass gives the light of the emitters to the image. Sample it at the hit for the first bounce: the
                     // volume gives the others.
-                    if not IsRich or (request.wanted & LitMesh) == 0
+                    if not IsRich or FactorsOnly or (request.wanted & LitMesh) == 0
                     {
                         continue
                     }
@@ -263,11 +261,19 @@ impl ProbeTracer
                 }
                 else
                 {
-                    let light = scene.lamp!{true}(i - SourceLights, position)
+                    let draw = lamps.draw(position, ref lampRandom)
+                    if draw.index == TraceNone
+                    {
+                        break
+                    }
+
+                    let light = scene.lamp!{true}(draw.index, position)
                     value     = light.radiance
                     direction = light.direction
                     origin    = traceOffset(position, request.geometric, direction)
                     reach     = cast #bit (f32, cast #bit (u32, Swag.max(light.distance, 1e-8)) - 1)
+                    isLamp    = true
+                    inverseProbability = draw.inverseProbability
                 }
 
                 let isFront = Swag.vecDot(request.geometric, direction) > 0
@@ -286,7 +292,19 @@ impl ProbeTracer
                 continue
             }
 
-            value *= .shareTo(origin, direction, reach, sheet, isMesh)
+            // For a lamp the sheet side, offset and reach depend only on this hit and ray.
+            var share = lampVisibility.share
+            if not isLamp or not lampVisibility.matches(direction, reach)
+            {
+                share = .shareTo(origin, direction, reach, sheet, isMesh)
+                if isLamp
+                {
+                    lampVisibility = {direction, reach, share}
+                }
+            }
+
+            value *= share
+            value *= inverseProbability
             if isIndirect
             {
                 result.indirect += value
@@ -353,8 +371,8 @@ private struct ProbeRay
     hasEmitters:  bool     // The probe samples the emitters itself, beside its fixed rays.
 }
 
-private func packedNormal(normal: F32x3)->u32 => Swag.Gpu.packSnorm2x16(probeEncode(normal))
-private func unpackedNormal(word: u32)->F32x3 => probeDecode(Swag.Gpu.unpackSnorm2x16(word))
+private func packedNormal(normal: F32x3)->u32 => Swag.Shader.packSnorm2x16(probeEncode(normal))
+private func unpackedNormal(word: u32)->F32x3 => probeDecode(Swag.Shader.unpackSnorm2x16(word))
 
 impl ProbeTracer
 {
@@ -382,16 +400,16 @@ impl ProbeTracer
         let key    = sheetKey(cast(S32x2, Swag.floor(place.at)), place.plane)
         let slot   = .field.sheetBase(SheetAdded) + (key % SheetCells) * 2
         let texels = writableAt!{ProbeTexel}(.push.data)
-        let old    = Swag.Gpu.atomicCompareExchange(ref texels[slot].x, 0, key)
-        if old != 0 and old != key or Swag.Gpu.atomicAdd(ref texels[slot].y, 1) >= 4096
+        let old    = Swag.Shader.atomicCompareExchange(ref texels[slot].x, 0, key)
+        if old != 0 and old != key or Swag.Shader.atomicAdd(ref texels[slot].y, 1) >= 4096
         {
             return
         }
 
-        let value = cast(U32x3, Swag.Gpu.roundEven(clamp(light, splat3(0), splat3(1023)) * 1024))
-        discard Swag.Gpu.atomicAdd(ref texels[slot + 1].x, value.x)
-        discard Swag.Gpu.atomicAdd(ref texels[slot + 1].y, value.y)
-        discard Swag.Gpu.atomicAdd(ref texels[slot + 1].z, value.z)
+        let value = cast(U32x3, Swag.Shader.roundEven(clamp(light, splat3(0), splat3(1023)) * 1024))
+        discard Swag.Shader.atomicAdd(ref texels[slot + 1].x, value.x)
+        discard Swag.Shader.atomicAdd(ref texels[slot + 1].y, value.y)
+        discard Swag.Shader.atomicAdd(ref texels[slot + 1].z, value.z)
     }
 
     // Leaves a hit to the second pass.
@@ -401,10 +419,10 @@ impl ProbeTracer
     private mtd const leave(request: *const BounceRequest, base, state: u32)
     {
         let hits = writableAt!{ProbeTexel}(.push.hits)
-        let slot = Swag.Gpu.atomicAdd(ref hits[0].w, 1)
+        let slot = Swag.Shader.atomicAdd(ref hits[0].w, 1)
         if slot % 32 == 0
         {
-            discard Swag.Gpu.atomicAdd(ref hits[0].x, 1)
+            discard Swag.Shader.atomicAdd(ref hits[0].x, 1)
         }
 
         let at    = slot * 3 + 1
@@ -414,9 +432,9 @@ impl ProbeTracer
         hits[at].fill([place.x, place.y, place.z, base])
         hits[at + 1].fill([packedNormal(request.geometric), packedNormal(request.normal), request.sheet.x, request.sheet.y])
         hits[at + 2].fill([
-            Swag.Gpu.packHalf2x16(front.xy),
-            Swag.Gpu.packHalf2x16([front.z, back.x]),
-            Swag.Gpu.packHalf2x16(back.yz),
+            Swag.Shader.packHalf2x16(front.xy),
+            Swag.Shader.packHalf2x16([front.z, back.x]),
+            Swag.Shader.packHalf2x16(back.yz),
             (state & ~31_u32) | request.wanted])
     }
 
@@ -476,7 +494,8 @@ impl ProbeTracer
             let polish = (1 - surface.roughness) * (1 - smoothstep(0.1, 0.3, surface.roughness))
             let edge   = grazingOf(-Swag.vecDot(direction, surface.normal))
             path.mirror = mix(surface.baseColor, splat3(1), edge) * (surface.metallic * polish)
-            if scene.frame().environment.x > 0 or counts.x != 0 or counts.y != 0
+            // A secondary hit can see an unlit surface even in a scene with no lights.
+            if scene.frame().environment.x > 0 or counts.x != 0 or counts.y != 0 or (counts.w & FrameUnlitSurfaces) != 0
             {
                 path.legs |= 1_u32 << LegMirror
             }
@@ -528,7 +547,8 @@ impl ProbeTracer
         }
         else
         {
-            let surface = scene.surface!{SurfaceParts.Transmission | SurfaceParts.SharedEmission | SurfaceParts.FrontOnly}(hit, direction, 0.02 * hit.distance, ray.isPlacing)
+            const Parts = SurfaceParts.Transmission | .SharedEmission | .FrontOnly | (FactorsOnly ? .MaterialFactors : .None)
+            let surface = scene.surface!{Parts}(hit, direction, 0.02 * hit.distance, ray.isPlacing)
             if isFirst
             {
                 path.source   = [hit.instance, hit.triangle]
@@ -688,7 +708,7 @@ impl ProbeTracer
         // A probe across a thin partition can see the sky even when every surface in sight is indoors. Look once an update whether it
         // sees the visible side of the cell. What blocks the view farther away has no part in the interpolation. The studio is a fill
         // light: its light would change as the camera passes a partition.
-        if ray.index == ray.counts.y and
+        if not FactorsOnly and ray.index == ray.counts.y and
            (frame.counts.w & FramePanorama) != 0 and
            frame.environment.x > 0
         {
@@ -733,7 +753,7 @@ impl ProbeTracer
     }
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(32)]
+#[Swag.Shader.Compute(32)]
 func traceProbes!{Mode: TraceMode}(push: ProbeTracePush)
 {
     const IsRich = (Mode & .Plain) == .None
@@ -741,7 +761,7 @@ func traceProbes!{Mode: TraceMode}(push: ProbeTracePush)
     let passes = ProbePasses{tracer.field, push.rays}
     let rays   = tracer.field.constants().rays
     let listed = passes.listed()
-    let at     = Swag.Gpu.globalInvocationId()
+    let at     = Swag.Shader.globalInvocationId()
     let isPart = push.isFixed != 0
     let slot   = at.y + (isPart ? listed.x : 0)
     if at.x >= (isPart ? rays.y : rays.x) or slot >= listed.x + listed.y
@@ -751,9 +771,10 @@ func traceProbes!{Mode: TraceMode}(push: ProbeTracePush)
 
     let probe    = passes.probeOf(slot)
     let grid     = tracer.field.gridOf(probe)
-    let hasMesh  = IsRich and push.scene.frame().counts.x != 0
+    let hasMesh  = IsRich and (Mode & .CoverageFactors) == .None and push.scene.frame().counts.x != 0
     let isDirect = hasMesh and tracer.field.constants().schedule.z != 0
     let isFixed  = at.x < rays.y
+    tracer.unboundedSamples = isFixed ? 0 : push.unboundedSamples
     let ray      = ProbeRay{
         probe: probe,
         index: at.x,
@@ -777,10 +798,10 @@ func traceProbes!{Mode: TraceMode}(push: ProbeTracePush)
 }
 
 // Lights the hits that the trace has left, and adds what they send to the probes to their rays.
-#[Swag.Shader(.Compute), Swag.Workgroup(32)]
+#[Swag.Shader.Compute(32)]
 func lightProbeHits!{Mode: TraceMode}(push: ProbeTracePush)
 {
-    let slot = Swag.Gpu.globalInvocationId().x
+    let slot = Swag.Shader.globalInvocationId().x
     let hits = bufferAt!{U32x4}(push.hits)
     if slot >= hits[0].w
     {
@@ -790,9 +811,9 @@ func lightProbeHits!{Mode: TraceMode}(push: ProbeTracePush)
     let place   = hits[slot * 3 + 1]
     let facing  = hits[slot * 3 + 2]
     let scatter = hits[slot * 3 + 3]
-    let first   = Swag.Gpu.unpackHalf2x16(scatter.x)
-    let middle  = Swag.Gpu.unpackHalf2x16(scatter.y)
-    let last    = Swag.Gpu.unpackHalf2x16(scatter.z)
+    let first   = Swag.Shader.unpackHalf2x16(scatter.x)
+    let middle  = Swag.Shader.unpackHalf2x16(scatter.y)
+    let last    = Swag.Shader.unpackHalf2x16(scatter.z)
     let request = BounceRequest{
         position: cast #bit (F32x3, place.xyz),
         geometric: unpackedNormal(facing.x),
@@ -802,6 +823,7 @@ func lightProbeHits!{Mode: TraceMode}(push: ProbeTracePush)
         wanted: scatter.w & 31}
     var random  = TraceRandom{scatter.w}
     var tracer  = ProbeTracer!{Mode}.of(ref push)
+    tracer.unboundedSamples = (place.w & HitFixed) != 0 ? 0 : push.unboundedSamples
     let light   = tracer.received(ref request, ref random)
     let sum     = light.direct + light.indirect
     let base    = place.w & ~HitFixed

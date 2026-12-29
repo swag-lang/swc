@@ -319,21 +319,21 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     report = renderer.memoryReport()
     Swag.require(report.meshBudget == derived.mesh and report.imageBudget == derived.image)
 
-    // One set above its usual part leaves the other the rest of the share, and never less than its minimum.
+    // One above its usual part leaves the other only what remains of the share.
     for manual in [768 * MiB, 4 * GiB]
     {
         let left = 1624 * MiB - Math.min(1624 * MiB, manual)
         renderer.setMeshMemoryBudget(manual)
         renderer.followDeviceMemory()
         report = renderer.memoryReport()
-        Swag.require(report.meshBudget == manual and report.imageBudget == Math.max(left - left % StreamingBudgets.Granule, StreamingBudgets.MinImage))
+        Swag.require(report.meshBudget == manual and report.imageBudget == left - left % StreamingBudgets.Granule)
         renderer.useDeviceMemoryBudgets()
 
         renderer.setImageMemoryBudget(manual + 512 * MiB)
         renderer.followDeviceMemory()
         report = renderer.memoryReport()
         let rest = 1624 * MiB - Math.min(1624 * MiB, manual + 512 * MiB)
-        Swag.require(report.imageBudget == manual + 512 * MiB and report.meshBudget == Math.max(rest - rest % StreamingBudgets.Granule, StreamingBudgets.MinMesh))
+        Swag.require(report.imageBudget == manual + 512 * MiB and report.meshBudget == rest - rest % StreamingBudgets.Granule)
         renderer.useDeviceMemoryBudgets()
     }
 
@@ -345,6 +345,136 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     report = renderer.memoryReport()
     Swag.require(report.meshBudget == 100 * MiB and report.meshBudgetSet)
     Swag.require(report.imageBudget == larger.image and not report.imageBudgetSet)
+}
+
+// A manual target leaves only the remaining share to the other stream.
+#test
+{
+    let memory   = localMemory(4 * GiB, 4 * GiB, 4 * GiB)
+    let streamed = 2 * GiB
+    let manual   = 1504 * MiB
+    let meshes   = StreamingBudgets.beside(memory, streamed, ref manual, null)
+    let images   = StreamingBudgets.beside(memory, streamed, null, ref manual)
+    Swag.require(meshes.image == 32 * MiB and images.mesh == 32 * MiB, "an automatic floor spent the space reserved by a manual budget")
+    Swag.require(meshes.mesh == manual and images.image == manual)
+
+    let share = 1536 * MiB
+    for available in [0_u64, 1, StreamingBudgets.MinMesh - 1, StreamingBudgets.MinMesh,
+                      StreamingBudgets.MinImage - 1, StreamingBudgets.MinImage, 129 * MiB]
+    {
+        let pinned = share - available
+        let mesh = StreamingBudgets.beside(memory, streamed, null, ref pinned)
+        let image = StreamingBudgets.beside(memory, streamed, ref pinned, null)
+        let meshRoom = available < StreamingBudgets.MinMesh ? available : available - available % StreamingBudgets.Granule
+        let imageRoom = available < StreamingBudgets.MinImage ? available : available - available % StreamingBudgets.Granule
+        Swag.require(mesh.mesh == meshRoom and image.image == imageRoom)
+    }
+
+    let unknown = StreamingBudgets.beside({}, 0, ref manual, null)
+    Swag.require(unknown.mesh == manual and unknown.image == StreamingBudgets.MinImage)
+}
+
+// An explicit pair remains in force as available device memory moves. The
+// report gives its excess above the same share used for automatic admission.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    renderer.meshLevelBytes = 2 * GiB
+    device.memory = localMemory(4 * GiB, 4 * GiB, 4 * GiB)
+    renderer.setMeshMemoryBudget(1504 * MiB)
+    renderer.followDeviceMemory(settle: false)
+    var report = renderer.memoryReport()
+    Swag.require(report.streamingShare == 1536 * MiB and report.manualOvercommit == 0)
+    Swag.require(report.imageBudget == 32 * MiB and report.meshBudget == 1504 * MiB)
+
+    // One byte of additional pressure affects the automatic budget immediately.
+    device.memory.heaps[0].usage += 1
+    renderer.followDeviceMemory()
+    Swag.require(renderer.memoryReport().imageBudget == 32 * MiB - 1)
+
+    renderer.setImageMemoryBudget(128 * MiB)
+    renderer.followDeviceMemory()
+    report = renderer.memoryReport()
+    Swag.require(report.meshBudget == 1504 * MiB and report.imageBudget == 128 * MiB)
+    Swag.require(report.streamingShare == 1536 * MiB - 1 and report.manualOvercommit == 96 * MiB + 1)
+
+    renderer.setMeshMemoryBudget(Swag.U64.Max)
+    renderer.setImageMemoryBudget(Swag.U64.Max)
+    Swag.require(renderer.memoryReport().manualOvercommit == Swag.U64.Max)
+
+    renderer.useDeviceMemoryBudgets()
+    report = renderer.memoryReport()
+    Swag.require(not report.meshBudgetSet and not report.imageBudgetSet and report.manualOvercommit == 0)
+    Swag.require(report.meshBudget + report.imageBudget <= report.streamingShare)
+
+    renderer.setMeshMemoryBudget(1504 * MiB)
+    renderer.applyDeviceMemory({}, settle: false)
+    report = renderer.memoryReport()
+    Swag.require(report.streamingShare == 0 and report.manualOvercommit == 0)
+    Swag.require(report.meshBudget == 1504 * MiB and report.imageBudget == StreamingBudgets.MinImage)
+}
+
+// A scene that holds most of device memory leaves the same room for detail
+// whether its fixed bytes come from eager assets or whole streamed assets.
+#test
+{
+    const SceneBytes = 3 * GiB
+    let memory   = localMemory(4 * GiB, 4 * GiB, SceneBytes)
+    let expected = StreamingBudgets.fromDevice(memory, 0)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    for mode in 4
+    {
+        var renderer = expect Renderer.create(gpu, {quality: .Reference})
+        switch mode
+        {
+        case 0:
+            renderer.eagerMeshBytes = SceneBytes
+        case 1:
+            renderer.uploadedTextureBytes = SceneBytes
+        case 2:
+            let meshes = renderer.ensureMeshStreaming()
+            meshes.wholeBytes = SceneBytes
+        case 3:
+            let images = ImageStreaming.create({}, null, false)
+            renderer.imageStreaming = images
+            images.residentBytes = SceneBytes
+            images.wholeResidentBytes = SceneBytes
+        }
+
+        let geometry  = mode == 0 or mode == 2 ? SceneBytes : 0
+        let imageBase = mode == 3 ? SceneBytes : 0
+        renderer.applyDeviceMemory(memory, settle: false)
+        var report = renderer.memoryReport()
+        Swag.require(report.streamingShare == 512 * MiB, "fixed scene storage was credited to the streaming share")
+        Swag.require(report.meshBudget == expected.mesh + geometry and report.imageBudget == expected.image + imageBase)
+        Swag.require(report.meshFixed == geometry and report.imageFixed == SceneBytes - geometry)
+        Swag.require(report.budgetBase.mesh == geometry and report.budgetBase.image == imageBase)
+
+        // A manual budget including its own fixed assets leaves room only for detail.
+        renderer.setMeshMemoryBudget(geometry + 480 * MiB)
+        renderer.applyDeviceMemory(memory, settle: false)
+        report = renderer.memoryReport()
+        Swag.require(report.imageBudget == imageBase + 32 * MiB and report.manualOvercommit == 0)
+        renderer.setImageMemoryBudget(imageBase + 48 * MiB)
+        Swag.require(renderer.memoryReport().manualOvercommit == 16 * MiB)
+
+        // With no memory left, a fresh automatic budget still covers the fixed floor.
+        var full = memory
+        full.heaps[0].usage += 1 * GiB
+        renderer.meshBudgetSet = false
+        renderer.imageBudgetSet = false
+        renderer.applyDeviceMemory(full, settle: true)
+        report = renderer.memoryReport()
+        Swag.require(report.streamingShare == 0 and report.meshBudget == geometry and report.imageBudget == imageBase)
+
+        renderer.releaseScene()
+        renderer.applyDeviceMemory(localMemory(4 * GiB, 4 * GiB, 0), settle: false)
+        report = renderer.memoryReport()
+        Swag.require(report.meshFixed == 0 and report.imageFixed == 0 and report.streamingShare == 3584 * MiB)
+    }
 }
 
 // Each budget warns on its own key and severity, in the order they were first raised; a warning

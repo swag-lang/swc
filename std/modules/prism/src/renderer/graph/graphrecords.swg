@@ -6,10 +6,9 @@ using Core
 //
 // A record holds what every draw of a pass reads and push constants cannot carry, such as the
 // frame constants of the forward shaders: at most [[GraphRecords.RecordBytes]] bytes. Each part of
-// a pass that the execution records has [[GraphRecords.RecordsPerPart]] record slots of its own in
-// a buffer of upload memory, so that the jobs recording parts in parallel never share one, and
-// each slot has its own buffer table entry, so that a shader reads its record at index zero
-// whatever its type.
+// a pass has the number of record slots declared for it in a buffer of upload memory, so jobs
+// recording parts in parallel never share a slot. Every slot has its own buffer table entry
+// and a shader reads its record at index zero whatever its type.
 // The graph flushes the slots between the recording and the submission. A buffer is written again
 // only once the submissions of the execution that last wrote it are complete; until then, the
 // next execution takes another.
@@ -18,9 +17,16 @@ struct GraphRecords
 {
     buffers: Array!{GraphRecordBuffer}
     current: u64             // One more than the buffer of the execution in progress, zero for none.
-    slots:   u64             // Slots of the execution.
-    bases:   Array!{u32}     // First slot of the part each list of the execution is recording.
-    counts:  Array!{u32}     // Records written by that part.
+    ranges:  Array!{GraphRecordRange}     // One reserved range per command list.
+}
+
+// The slots one recording job may write and the number it did write.
+struct GraphRecordRange
+{
+    first:      u64
+    capacity:   u32
+    written:    u32
+    overflowed: bool
 }
 
 // One buffer of record slots, with an entry per slot.
@@ -37,28 +43,36 @@ impl GraphRecords
     // Bytes of one record slot, which every buffer table entry the shaders read starts on.
     const RecordBytes = 1024_u64
 
-    // Records one part of a pass writes at most.
-    const RecordsPerPart = 4_u32
-
     mtd opDrop()
     {
         Swag.assert(.buffers.isEmpty(), "release the graph records before dropping them")
     }
 
-    // Takes a buffer with slots for `parts` parts of passes, recorded into `lists` command lists,
-    // that no submitted work still reads.
-    mtd begin(device: IDevice, parts, lists: u64) fail
+    // Gives live lists the slots their passes reserved, backed by an idle upload buffer.
+    mtd begin(device: IDevice, passes: [..] const GraphPassEntry, lists: u64) fail
+        where ends .ranges
     {
         .current = 0
-        .bases.clear()
-        .counts.clear()
-        .bases.resize(lists)
-        .counts.resize(lists)
-        let slots = parts * RecordsPerPart
-        .slots = slots
+        .ranges.clear()
+        .ranges.resize(lists)
+        var slots = 0_u64
+        for pass in passes where pass.live and pass.recordSlots
+        {
+            for part in pass.listCount
+            {
+                .ranges[pass.firstList + part] = {first: slots, capacity: pass.recordSlots}
+                slots += pass.recordSlots
+            }
+        }
+
         if not slots
         {
             return
+        }
+
+        if slots >= device.features().maxBindlessBuffers
+        {
+            fail Errors.BadParameterError{"the graph reserves more record descriptors than the device supports"}
         }
 
         for ref owned, index in .buffers
@@ -86,46 +100,52 @@ impl GraphRecords
         }
 
         .buffers.add({})
-        .current = .buffers.count
         try .buffers.backPtr().create(device, slots)
+        .current = .buffers.count
     }
 
-    // Starts part `part` of the execution's parts in the list at `list`.
-    mtd startPart(list: u64, part: u32)
-    {
-        if list < .bases.count
-        {
-            .bases[list]  = part * RecordsPerPart
-            .counts[list] = 0
-        }
-    }
-
-    // Writes `value` into the next slot of the part the list at `list` records, and returns the
-    // buffer table entry that names it.
+    // Writes the next slot for `list`, returning zero if it exceeded the declared range.
+    // The graph rejects that execution before submitting any of its commands.
     mtd const write!{T}(list: u64, value: T)->u32
     {
         #assert(#sizeof(T) <= RecordBytes)
-        Swag.assert(.current != 0, "records are written once the declarations reserved them")
-        let count = (unwrap .counts.buffer) + list
-        let slot  = cast(u64, .bases[list]) + deref count
-        if .current == 0 or deref count >= RecordsPerPart or slot >= .slots
+        let range = (unwrap .ranges.buffer) + list
+        if range.written >= range.capacity
         {
-            Swag.panic("a part of a pass writes more records than the graph keeps for it", #curlocation)
+            range.overflowed = true
+            return 0
         }
 
+        let slot  = range.first + range.written
         let owned = ref .buffers[.current - 1]
         Memory.copy(owned.bytes.buffer + slot * RecordBytes, ref value, #sizeof(T))
-        deref count += 1
+        range.written += 1
         return owned.entries[slot].index
     }
 
-    // Makes the records of the execution visible to the submissions that follow.
+    // Checks every recorder's reservation and flushes the envelope of the slots it wrote.
     mtd flush(device: IDevice) fail
     {
-        if .current
+        var first = Swag.U64.Max
+        var end   = 0_u64
+        for range in .ranges
+        {
+            if range.overflowed
+            {
+                fail Errors.BadParameterError{"a graph pass wrote more records than it reserved"}
+            }
+
+            if range.written
+            {
+                first = Math.min(first, range.first)
+                end   = Math.max(end, range.first + range.written)
+            }
+        }
+
+        if end > first
         {
             let owned = ref .buffers[.current - 1]
-            try device.flushBuffer(owned.buffer, 0, .slots * RecordBytes)
+            try device.flushBuffer(owned.buffer, first * RecordBytes, (end - first) * RecordBytes)
         }
     }
 
@@ -151,8 +171,7 @@ impl GraphRecords
         }
 
         .buffers.clear()
-        .bases.clear()
-        .counts.clear()
+        .ranges.clear()
         .current = 0
     }
 }
@@ -162,6 +181,7 @@ impl GraphRecordBuffer
     mtd create(device: IDevice, slots: u64) fail
         where ends .entries
     {
+        try Gpu.requireFreeDescriptors(device, .Buffer, slots)
         let size = slots * GraphRecords.RecordBytes
         .buffer = try device.createBuffer(BufferDesc{size: size, usage: .Storage, memory: .Upload}, [])
         defer #fail .release(device)

@@ -152,7 +152,8 @@ impl ShadowCulling
             let surface = ref renderer.materials[material]
             let lit     = not surface.filtersLight and not surface.castsNoShadow and not surface.frontFaceShadow
             let seeded  = primitive < .seeds.count and .seeds[primitive].paged != PipelineCache.Missing
-            .primitives.add((eligible or seeded) and lit)
+            // Fixed streamed prototypes still contribute classic caster demand on the CPU.
+            .primitives.add(((eligible and not renderer.cullsFixedStream(primitive)) or seeded) and lit)
         }
 
         for mesh in renderer.meshFirst.count - 1
@@ -188,6 +189,36 @@ impl ShadowCulling
     }
 }
 
+private struct ShadowCullLayout
+{
+    lists:       u64
+    map:         u64
+    frustum:     u64
+    inputWords:  u64
+    scratch:     u64
+    outputWords: u64
+}
+
+private func shadowCullLayout(views, buckets, entries, primitives, treeWords: u64)->ShadowCullLayout
+{
+    let blocks  = buckets * views
+    let lists   = blocks * GpuCulling.ArgumentWords
+    let map     = lists + blocks
+    let frustum = map + primitives * 2
+    let inputs  = frustum + views * (#sizeof(Shading.CullPlanes) / #sizeof(u32))
+    let scratch = lists + views * entries
+    return {lists, map, frustum, inputs, scratch, scratch + treeWords}
+}
+
+// A bucket reserves one entry per undeformed slot of its mesh, with either winding.
+private func shadowMeshCapacity(counts: [..] const u32, mesh: u64)->u64
+{
+    let first = mesh * 2
+    let normal = first < counts.count ? cast(u64, counts[first]) : 0
+    let mirrored = first + 1 < counts.count ? cast(u64, counts[first + 1]) : 0
+    return normal + mirrored
+}
+
 // The culling of the shadow casters on the GPU ([[ShadowCulling]]).
 impl Renderer
 {
@@ -196,13 +227,24 @@ impl Renderer
     mtd prepareShadowSeeds(world: *const RenderWorld, frame: *const CameraFrame, enabled: bool) fail
     {
         let culling = ref .viewState.shadowCulling
-        culling.active = enabled and
-                         world.slotCount() != 0 and
-                         .drawTable().cullRecords.count == world.slotCount() and
-                         hasShadowRedraw(ref .shadows)
+        let slots = world.slotCount()
+        let table = .drawTable()
+        let views = enabled and slots != 0 and table.cullRecords.count == slots ? shadowRedraws(ref .shadows) : 0
+        culling.active = views != 0
         if not culling.active
         {
             return
+        }
+
+        if .shadows.virtual.marking
+        {
+            // A page bucket's indirect arguments name its compacted list with a first instance.
+            let features = .device.features()
+            if not features.indirectFirstInstance and not features.indirectCount
+            {
+                culling.active = false
+                return
+            }
         }
 
         var candidates: [..] const bool = []
@@ -229,16 +271,52 @@ impl Renderer
         {
             culling.refreshEligibility(me)
         }
+        // The CPU caster filter runs after this step. Keep all casters there if the
+        // replicated lists cannot be bound, even if the camera's lists still fit.
+        culling.active = .fitsShadowCulling(table, views)
     }
 
-    private func hasShadowRedraw(shadows: *const ShadowMaps)->bool
+    private func shadowRedraws(shadows: *const ShadowMaps)->u64
     {
+        var result = 0_u64
         for index in shadows.viewCount where not shadows.views[index].retained
         {
-            return true
+            result += 1
         }
 
-        return false
+        return result
+    }
+
+    private mtd const fitsShadowCulling(table: *const DrawTable, views: u64)->bool
+    {
+        let culling = ref .viewState.shadowCulling
+        let counts = table.meshCounts.toSlice()
+        let limit  = .device.features().maxStorageBufferBytes / #sizeof(u32)
+        var buckets, entries: u64
+        for mesh in .meshFirst.count - 1
+        {
+            let capacity = shadowMeshCapacity(counts, mesh)
+            if not capacity
+            {
+                continue
+            }
+
+            // Count every eligible regular bucket. A pending pipeline can only
+            // reduce the actual allocation once the draw lists are prepared.
+            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where culling.primitives[primitive] and .cullPrimitives[primitive]
+            {
+                buckets += 1
+                entries += capacity
+            }
+        }
+
+        if entries > limit / views
+        {
+            return false
+        }
+
+        let layout = shadowCullLayout(views, buckets, entries, .primitives.count, table.tree.scratchWords(views))
+        return layout.inputWords <= limit and layout.outputWords <= limit
     }
 
     private mtd shadowSeedPipelines(primitive: u32)->ShadowSeedPipelines fail
@@ -340,15 +418,12 @@ impl Renderer
             break
         }
 
-        // A bucket holds an entry for every undeformed slot that places its mesh, mirrored or not.
-        func countOf(counts: [..] const u32, index: u64)->u64 => index < counts.count ? counts[index] : 0
-
         let cache   = .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
         let counts  = table.meshCounts.toSlice()
         var entries = 0_u64
         for mesh in .meshFirst.count - 1
         {
-            let capacity = countOf(counts, cast(u64, mesh) * 2) + countOf(counts, cast(u64, mesh) * 2 + 1)
+            let capacity = shadowMeshCapacity(counts, mesh)
             if not capacity
             {
                 continue
@@ -373,14 +448,12 @@ impl Renderer
         // The input holds the arguments of each bucket for each view, the first entry of each,
         // the bucket of each primitive, then the planes of each view. The culled buffer holds the
         // arguments, then the lists of each view.
-        let buckets = cast(u64, culling.buckets.count)
-        let blocks  = buckets * viewCount
-        let lists   = blocks * GpuCulling.ArgumentWords
-        let map     = lists + blocks
-        let frustum = map + .primitives.count * 2
-        let inputs  = frustum + viewCount * (#sizeof(Shading.CullPlanes) / #sizeof(u32))
-        let scratch = lists + viewCount * entries
-        let words   = try GpuCullBuffer.reserve(.device, ref culling.buffers, slot, inputs, scratch + table.tree.scratchWords(viewCount))
+        let buckets = culling.buckets.count
+        let layout  = shadowCullLayout(viewCount, buckets, entries, .primitives.count, table.tree.scratchWords(viewCount))
+        let lists   = layout.lists
+        let map     = layout.map
+        let frustum = layout.frustum
+        let words   = try GpuCullBuffer.reserve(.device, ref culling.buffers, slot, layout.inputWords, layout.outputWords)
         culling.current = slot
         culling.entries = cast(u32, entries)
         culling.lists   = cast(u32, lists)
@@ -421,18 +494,20 @@ impl Renderer
         }
 
         let buffer = ref culling.buffers[slot]
-        try .device.flushBuffer(buffer.input, 0, inputs * #sizeof(u32))
+        try .device.flushBuffer(buffer.input, 0, layout.inputWords * #sizeof(u32))
         try .prepareInstanceCullPipelines(false)
+        let hierarchy = .gpuCulling.treeCulling and table.hasHierarchy()
         with ref culling.pass
         {
             .pipelines = me.instanceCullPipelines
             .buffer    = buffer.output
             .pyramid   = {}
             .groups    = cast(u32, (slots + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
-            .levels    = me.gpuCulling.treeCulling ? table.tree.levels : 0
-            .leaves    = table.tree.leaves
-            .constants = Shading.InstanceCullPush{drawTable: table.buffer.descriptor.index,
-                                                  cullTable: table.cullBuffer.descriptor.index,
+            .firstFlat = hierarchy ? cast(u32, table.firstFlatSlot()) : 0
+            .levels    = hierarchy ? table.tree.levels : 0
+            .leaves    = hierarchy ? table.tree.leaves : 0
+            .constants = Shading.InstanceCullPush{drawTable: table.binding(),
+                                                  cullTable: table.cullBinding(),
                                                   boxes: table.primitiveBoxes.descriptor.index,
                                                   meshes: table.meshPrimitives.descriptor.index,
                                                   input: buffer.inputDescriptor.index,
@@ -442,8 +517,8 @@ impl Renderer
                                                   frustum: cast(u32, frustum),
                                                   phase: .ShadowViews,
                                                   viewCount: viewCount,
-                                                  tree: me.gpuCulling.treeCulling ? table.tree.buffer.descriptor.index : Shading.NoCullTree,
-                                                  scratch: cast(u32, scratch)}
+                                                  tree: hierarchy ? table.tree.buffer.descriptor.index : Shading.NoCullTree,
+                                                  scratch: cast(u32, layout.scratch)}
             if seeding
             {
                 .constants.seedBase     = cut.cut.constants.seedBase

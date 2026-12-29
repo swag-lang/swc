@@ -158,7 +158,7 @@ func drawFence(gpu: IDevice, renderer: *Renderer, fence: *const Fence, frames: u
 {
     let target = expect gpu.createTarget({width: Width * supersample, height: Height * supersample})
     defer gpu.destroyTarget(target)
-    for frames
+    for _ in frames
     {
         expect renderer.render(ref fence.world, fence.camera, target, {0, 0, 0, 1})
     }
@@ -423,7 +423,7 @@ func slideBars(gpu: IDevice, renderer: *Renderer, fence: *Fence)->Pixel.Image
     var fence    = uploadFence(ref temporal)
     discard drawFence(gpu, ref temporal, ref fence, Frames)
     var moving: Pixel.Image
-    for BarSteps
+    for _ in BarSteps
     {
         moving = slideBars(gpu, ref temporal, ref fence)
     }
@@ -572,4 +572,110 @@ func renderMonitor(gpu: IDevice, renderer: *Renderer, settings: RenderSettings, 
     Console.printf("Feed jumping: temporal upscale error %, spatial %, anti-aliased at the target's size %\n", temporalError, spatialError, nativeError)
     Swag.require(temporalError < 20, "the upscaled screen shows the stripes before the jump")
     Swag.require(spatialError < 24 and nativeError < 14, "the anti-aliased screen shows the stripes before the jump")
+}
+
+func turningFencePanel(scene: *Scene, center, half: Vector2, depth: f32, radiance: Vector3)
+{
+    let low      = center - half
+    let high     = center + half
+    let material = cast(u32, scene.materials.count)
+    scene.materials.add({baseColor: {0, 0, 0, 1}, emissive: radiance, visibleEmissionOnly: true})
+    var primitive = primitiveOf(material)
+    addQuad(ref primitive, {low.x, low.y, depth}, {high.x - low.x, 0, 0}, {0, high.y - low.y, 0})
+    scene.meshes[0].primitives.add(#move primitive)
+}
+
+func turningFenceScene()->Scene
+{
+    var scene: Scene
+    scene.meshes.resize(1)
+    scene.nodes.add({mesh: 0})
+    scene.roots.add(0)
+    turningFencePanel(ref scene, {}, {6, 3}, -0.5, {0.037, 0.065, 0.080})
+    turningFencePanel(ref scene, {0.48, 0.06}, {1.62, 0.66}, -0.48, {0.13, 0.15, 0.16})
+    for i in 95
+    {
+        let x = -1.11 + cast(f32, i) * 0.034
+        let t = cast(f32, i % 7) * 0.012
+        turningFencePanel(ref scene, {x, 0.06}, {0.0065, 0.65}, -0.47, {0.19 + t, 0.21 + t, 0.23 + t})
+    }
+
+    for i in 44
+    {
+        let x = -2.13 + cast(f32, i) * 0.095
+        turningFencePanel(ref scene, {x, -0.10}, {0.0045 + cast(f32, i % 3) * 0.0018, 0.97}, 0.02, {0.69, 0.35, 0.12})
+    }
+
+    turningFencePanel(ref scene, {0, 0.87}, {2.13, 0.025}, 0.03, {0.44, 0.22, 0.08})
+    turningFencePanel(ref scene, {0, -1.07}, {2.13, 0.035}, 0.03, {0.44, 0.22, 0.08})
+    return scene
+}
+
+// A pan across a fine fence retains its narrow bars rather than dropping them between jitter phases.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not Upscaler.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    const TargetWidth  = 480_u32
+    const TargetHeight = 270_u32
+    const Warmup       = 32_u32
+    const TurnFrames   = 20_u32
+    const ReferenceStep = 4_u32
+    var temporal = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 8, brdfTableSamples: 4})
+    temporal.settings = {toneMapper: .PbrNeutral, samples: 1, shadows: {enabled: false},
+                         solarSky: {enabled: false}, environmentIntensity: 0,
+                         resolution: {maxPixels: 0, maxScale: 0.5, minScale: 0.25}}
+    temporal.settings.screenSpace.enabled = true
+    temporal.settings.screenSpace.antiAliasing.enabled = true
+    temporal.settings.screenSpace.occlusion.enabled = false
+    temporal.settings.screenSpace.diffuse.enabled = false
+    temporal.settings.screenSpace.reflections.enabled = false
+
+    var native = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 8, brdfTableSamples: 4})
+    native.settings = temporal.settings
+    native.settings.screenSpace.enabled = false
+    native.settings.resolution.maxScale = 1
+    let scene = turningFenceScene()
+    expect temporal.upload(ref scene)
+    expect native.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: TargetWidth, height: TargetHeight})
+    defer gpu.destroyTarget(target)
+    let reference = expect gpu.createTarget({width: TargetWidth * 3, height: TargetHeight * 3})
+    defer gpu.destroyTarget(reference)
+    let start = OrbitCamera{distance: 3.2, sceneRadius: 4, verticalFov: Angle.fromDegrees(39)}
+    let eye   = start.position()
+    let clear = Vector4{0, 0, 0, 1}
+    for _ in Warmup
+    {
+        expect temporal.render(ref world, start, target, clear)
+    }
+
+    var error: f32
+    for step in 0_u32 to TurnFrames
+    {
+        var camera = start
+        camera.orbit(Angle.fromDegrees(0.56 * cast(f32, step)), Angle.fromDegrees(0))
+        camera.target = eye - camera.axes().back * camera.distance
+        expect temporal.render(ref world, camera, target, clear)
+        if step != 0 and step % ReferenceStep == 0
+        {
+            expect native.render(ref world, camera, reference, clear)
+            let actual   = expect Prism.readTarget(gpu, target)
+            let expected = expect Prism.readTarget(gpu, reference)
+            error += meanDistance(ref actual, ref expected) / (TurnFrames / ReferenceStep)
+        }
+    }
+
+    // The old reconstruction averaged 8.61 display levels on the same captured frames.
+    Swag.check(error < 8.1, Format.toString("the panning fence differs from its supersampled reference by % levels", error))
 }

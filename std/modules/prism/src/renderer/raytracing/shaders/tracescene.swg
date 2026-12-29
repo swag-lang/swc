@@ -26,6 +26,8 @@ struct TraceFrame
     jitterStep:             F32x2          // Change of the sub-pixel offset of the image since the previous frame, in pixels.
     lens:                   F32x4          // Near plane and depth range of an orthographic view, zero in perspective.
     irradiance:             U32x4          // Irradiance atlas bindings, per-instance indices, local reflection captures and the baked light volume.
+    materialTable:          u32            // Raster materials of this frame slot, with the same indices as the traced materials.
+    punctualBounds:         u32            // Spatial index of finite-range lights, zero for exhaustive lookup.
 }
 
 // Flags of `TraceFrame.counts`.
@@ -33,6 +35,7 @@ const FrameEmittersLit    = 2_u32      // The emissive pass lights the surfaces 
 const FrameSparseEmitters = 4_u32      // Cosine rays seldom find the emitting surfaces.
 const FramePanorama       = 8_u32      // The frame uses an explicit sky panorama.
 const FrameMixedEmitters  = 16_u32     // Bright sources share the hemisphere with much dimmer panels.
+const FrameUnlitSurfaces  = 32_u32     // A traced surface can return color without any scene light.
 
 // The rows of an affine transform.
 struct TraceRows
@@ -99,6 +102,14 @@ impl TraceFrame
         let ndc   = pixel / size * 2 - 1
         let point = transform(.inverseViewProjection, [ndc.x, ndc.y, depth, 1])
         return point.xyz / point.w
+    }
+
+    // Returns the direction from the near-plane origin, including projections whose far boundary is at infinity.
+    mtd const rayDirection(pixel, size: F32x2, origin: F32x3)->F32x3
+    {
+        let ndc = pixel / size * 2 - 1
+        let far = transform(.inverseViewProjection, [ndc.x, ndc.y, 1, 1])
+        return normalize(far.xyz - origin * far.w)
     }
 }
 
@@ -170,6 +181,7 @@ const MaterialShadowless           = 262144_u32
 const MaterialFrontShadow          = 524288_u32
 const MaterialIgnoresVertexRgb     = 1_u32 << 20
 const MaterialIgnoresVertexAlpha   = 1_u32 << 21
+const MaterialSpecular             = 1_u32 << 22
 const MaterialAlpha                = MaterialMasked | MaterialBlended
 
 // What a ray hits.
@@ -240,16 +252,51 @@ struct TraceCoordinates
     uv:        F32x2     // First set.
     uvArea:    f32       // Area of the texture under the footprint of the ray, zero for a point.
     footprint: f32       // What turns an area of the coordinates of the triangle into that area.
+    uvCovariance: F32x3  // Squared footprint axes and their cross term, in UV0.
+    barycentricCovariance: F32x3   // The same footprint in the weights of vertices B and C.
 }
 
 // A place in a map.
 struct MapPlace
 {
-    uv:   F32x2
-    area: f32
+    uv:         F32x2
+    area:       f32
+    covariance: F32x3
 }
 
 func edgeArea(a, b: F32x2)->f32 => Swag.abs(a.x * b.y - a.y * b.x)
+
+// Transforms a symmetric 2×2 covariance by the two rows of the coordinate mapping.
+func transformFootprint(covariance: F32x3, u, v: F32x2)->F32x3
+{
+    let c: F32x2 = [Swag.vecDot(covariance.xz, u), Swag.vecDot(covariance.zy, u)]
+    let d: F32x2 = [Swag.vecDot(covariance.xz, v), Swag.vecDot(covariance.zy, v)]
+    return [Swag.vecDot(u, c), Swag.vecDot(v, d), Swag.vecDot(v, c)]
+}
+
+impl MapPlace
+{
+    // Returns the isotropic mip for the longest axis of the footprint in the bound texture.
+    mtd const mip(size: F32x2)->f32
+    {
+        if .area == 0
+        {
+            return 0
+        }
+
+        if Swag.vecAll(.covariance == 0)
+        {
+            return 0.5 * Swag.log2(Swag.max(1, .area * size.x * size.y))
+        }
+
+        let u     = .covariance.x * size.x * size.x
+        let v     = .covariance.y * size.y * size.y
+        let cross = .covariance.z * size.x * size.y
+        let delta = u - v
+        let major = (u + v + Swag.sqrt(delta * delta + 4 * cross * cross)) * 0.5
+        return 0.5 * Swag.log2(Swag.max(1, major))
+    }
+}
 
 impl TraceScene
 {
@@ -306,14 +353,17 @@ impl TraceScene
     {
         if set == 0 or at.extra == 0
         {
-            return {at.uv, at.uvArea}
+            return {at.uv, at.uvArea, at.uvCovariance}
         }
 
         let vertices = at.vertices + at.extra
         let a        = .extraUv(vertices.x, set)
         let b        = .extraUv(vertices.y, set)
         let c        = .extraUv(vertices.z, set)
-        return {a * at.weights.x + b * at.weights.y + c * at.weights.z, at.footprint * edgeArea(b - a, c - a)}
+        let ab       = b - a
+        let ac       = c - a
+        let footprint = transformFootprint(at.barycentricCovariance, [ab.x, ac.x], [ab.y, ac.y])
+        return {a * at.weights.x + b * at.weights.y + c * at.weights.z, at.footprint * edgeArea(ab, ac), footprint}
     }
 
     // Returns where a map of a material is read, through its transform.
@@ -321,15 +371,19 @@ impl TraceScene
     {
         if (flags & (MaterialMapped << map)) == 0
         {
-            return {at.uv, at.uvArea}
+            return {at.uv, at.uvArea, at.uvCovariance}
         }
 
-        let record   = .material(material)
-        let u        = record.mappings[map * 2]
+        let record = .material(material)
+        return .mappedPlace(at, record.mappings[map * 2], record.mappings[map * 2 + 1].xyz)
+    }
+
+    mtd const mappedPlace(at: *const TraceCoordinates, u: F32x4, v: F32x3)->MapPlace
+    {
         let place    = .setPlace(at, cast(u32, u.w))
-        let v        = record.mappings[map * 2 + 1].xyz     // Once the coordinates are there, to hold fewer registers.
         let p: F32x3 = [place.uv.x, place.uv.y, 1]
-        return {[Swag.vecDot(u.xyz, p), Swag.vecDot(v, p)], place.area * Swag.abs(u.x * v.y - u.y * v.x)}
+        return {[Swag.vecDot(u.xyz, p), Swag.vecDot(v, p)], place.area * Swag.abs(u.x * v.y - u.y * v.x),
+                transformFootprint(place.covariance, u.xy, v.xy)}
     }
 
     // Returns the largest level of a map at a point.
@@ -340,21 +394,25 @@ impl TraceScene
 
     // Returns a map over the patch that a ray sees.
     //
-    // Convert the area of its coordinates to texels of the resident map, with the transform of the map. Keep level zero for
-    // points, tests of visibility and degenerate coordinates.
+    // Use the transformed footprint and dimensions of the resident map. Points and
+    // degenerate coordinates use mip zero, as do visibility tests through [[sampleMap]].
     mtd const sampleHitMap(texture, sampler: u32, at: *const TraceCoordinates, material, flags, map: u32)->F32x4
     {
-        let place = .mapPlace(at, material, flags, map)
+        return sampleHitPlace(texture, sampler, .mapPlace(at, material, flags, map))
+    }
+
+    func sampleHitPlace(texture, sampler: u32, place: MapPlace)->F32x4
+    {
         if place.area == 0
         {
             return sampleTexture(texture, sampler, place.uv)
         }
 
         let size = cast(F32x2, Sampled{texture}.extent())
-        return sampleTexture(texture, sampler, place.uv, 0.5 * Swag.log2(Swag.max(1, place.area * size.x * size.y)))
+        return sampleTexture(texture, sampler, place.uv, place.mip(size))
     }
 
-    // Returns the tint and the factor of the diffuse transmission of a material.
+    // Returns the tint and the factor of diffuse transmission over the hit's footprint.
     mtd const diffuseTransmission(material, flags: u32, at: *const TraceCoordinates)->F32x4
     {
         let record = .material(material)
@@ -362,12 +420,12 @@ impl TraceScene
         let maps   = record.transmissionMaps
         if maps.x != 0
         {
-            value.w *= .sampleMap(maps.x, maps.y, at, material, flags, MapTransmission).w
+            value.w *= .sampleHitMap(maps.x, maps.y, at, material, flags, MapTransmission).w
         }
 
         if maps.z != 0
         {
-            let tint = .sampleMap(maps.z, maps.w, at, material, flags, MapTransmissionColor)
+            let tint = .sampleHitMap(maps.z, maps.w, at, material, flags, MapTransmissionColor)
             value *= cast(F32x4, [tint.x, tint.y, tint.z, 1])
         }
 
@@ -377,6 +435,11 @@ impl TraceScene
     // Returns the coverage of a material where a ray hits it, then its cutoff.
     mtd const coverage(material, extra, flags: u32, vertices: U32x3, weights: F32x2)->F32x2
     {
+        return .coverageWith!{true}(material, extra, flags, vertices, weights)
+    }
+
+    mtd const coverageWith!{TextureMaps: bool}(material, extra, flags: u32, vertices: U32x3, weights: F32x2)->F32x2
+    {
         let record   = .material(material)
         let w: F32x3 = [1 - weights.x - weights.y, weights.x, weights.y]
         var alpha    = record.base.w
@@ -385,24 +448,27 @@ impl TraceScene
             alpha *= .vertexColor(vertices, extra, w).w
         }
 
-        let color   = record.textures.x
         let opacity = record.coverage
-        let map     = cast #bit (u32, opacity.y)
-        if color == 0 and map == 0
+        #static if TextureMaps
         {
-            return [alpha, opacity.x]
-        }
+            let color = record.textures.x
+            let map   = cast #bit (u32, opacity.y)
+            if color == 0 and map == 0
+            {
+                return [alpha, opacity.x]
+            }
 
-        let uv = .firstUv(vertices.x) * w.x + .firstUv(vertices.y) * w.y + .firstUv(vertices.z) * w.z
-        let at = TraceCoordinates{vertices: vertices, extra: extra, weights: w, uv: uv}
-        if color != 0
-        {
-            alpha *= .sampleMap(color, record.samplers.x, ref at, material, flags, MapBaseColor).w
-        }
+            let uv = .firstUv(vertices.x) * w.x + .firstUv(vertices.y) * w.y + .firstUv(vertices.z) * w.z
+            let at = TraceCoordinates{vertices: vertices, extra: extra, weights: w, uv: uv}
+            if color != 0
+            {
+                alpha *= .sampleMap(color, record.samplers.x, ref at, material, flags, MapBaseColor).w
+            }
 
-        if map != 0
-        {
-            alpha *= .sampleMap(map, cast #bit (u32, opacity.z), ref at, material, flags, MapOpacity).x
+            if map != 0
+            {
+                alpha *= .sampleMap(map, cast #bit (u32, opacity.z), ref at, material, flags, MapOpacity).x
+            }
         }
 
         return [alpha, opacity.x]
@@ -444,10 +510,10 @@ func packDirection(n: F32x3)->u32
         p = (1 - Swag.abs(p.yx)) * cast(F32x2, [p.x >= 0 ? 1.0_f32 : -1.0_f32, p.y >= 0 ? 1.0_f32 : -1.0_f32])
     }
 
-    return Swag.Gpu.packSnorm2x16(p)
+    return Swag.Shader.packSnorm2x16(p)
 }
 
-func unpackDirection(packed: u32)->F32x3 => unfoldDirection(Swag.Gpu.unpackSnorm2x16(packed))
+func unpackDirection(packed: u32)->F32x3 => unfoldDirection(Swag.Shader.unpackSnorm2x16(packed))
 
 // Returns a light in one word: three mantissas of nine bits and the exponent that they share. `rounding` is from zero to one.
 func packLight(light: F32x3, rounding: f32)->u32

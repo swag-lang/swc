@@ -137,7 +137,7 @@ func memoProbe(m: *Memo, key: u64)->u32
     var idx   = cast(u32, (h % cast(u64, MapCap)))
     let alive = unwrap m.alive
     let keys  = unwrap m.keys
-    for MapCap
+    for _ in MapCap
     {
         if not alive[idx] or keys[idx] == key
         {
@@ -251,7 +251,7 @@ func moveCost(from: u32, dst: u32, depth: u32, isNum: bool, memo: *Memo)->u64
         if dc != 0
         {
             let hKey = dirKeyIdx(0, dc)
-            for hSteps
+            for _ in hSteps
             {
                 cost += moveCost(cur, hKey, depth - 1, false, memo)
                 cur  = hKey
@@ -263,7 +263,7 @@ func moveCost(from: u32, dst: u32, depth: u32, isNum: bool, memo: *Memo)->u64
         if dr != 0
         {
             let vKey = dirKeyIdx(dr, 0)
-            for vSteps
+            for _ in vSteps
             {
                 cost += moveCost(cur, vKey, depth - 1, false, memo)
                 cur  = vKey
@@ -290,7 +290,7 @@ func moveCost(from: u32, dst: u32, depth: u32, isNum: bool, memo: *Memo)->u64
         if dr != 0
         {
             let vKey = dirKeyIdx(dr, 0)
-            for vSteps
+            for _ in vSteps
             {
                 cost += moveCost(cur, vKey, depth - 1, false, memo)
                 cur  = vKey
@@ -302,7 +302,7 @@ func moveCost(from: u32, dst: u32, depth: u32, isNum: bool, memo: *Memo)->u64
         if dc != 0
         {
             let hKey = dirKeyIdx(0, dc)
-            for hSteps
+            for _ in hSteps
             {
                 cost += moveCost(cur, hKey, depth - 1, false, memo)
                 cur  = hKey
@@ -518,7 +518,10 @@ func solve(text: string)->SolveResult
 #test
 {
     var buf: [4] u8
-    buf[0] = '0'; buf[1] = '2'; buf[2] = '9'; buf[3] = 'A'
+    buf[0] = '0'
+    buf[1] = '2'
+    buf[2] = '9'
+    buf[3] = 'A'
     let sl = Swag.makeSlice(ref buf[0], 4_u64)
     Swag.require(codeNumericValue(sl, 4) == 29_u64)
 }
@@ -546,7 +549,10 @@ func solve(text: string)->SolveResult
     var m = memoInit()
     defer memoFree(ref m)
     var buf: [4] u8
-    buf[0] = '0'; buf[1] = '2'; buf[2] = '9'; buf[3] = 'A'
+    buf[0] = '0'
+    buf[1] = '2'
+    buf[2] = '9'
+    buf[3] = 'A'
     let sl   = Swag.makeSlice(ref buf[0], 4_u64)
     let cost = solveCode(sl, 4, 2, ref m)
     Swag.require(cost == 68_u64)

@@ -18,10 +18,10 @@ struct BloomLevel
 //
 // A graphics pass halves the resolved scene color into a transient texture, the post
 // source, with the 13-tap filter of Jimenez 2014. Bloom runs the rest of his chain as compute
-// dispatches over one storage buffer: downsamples to `BloomSettings.levels` levels, then
-// upsamples from the coarsest, each adding the tent-filtered coarser result to its own level, so
-// the upsampled level zero holds the sum of every level blurred to its own width. The output
-// pass divides it by the level count, which keeps the energy of the frame, and mixes it in.
+// dispatches over one storage buffer. It downsamples, then upsamples the weighted levels
+// with a tent filter. Above 1080 lines, weight moves from the finest level to one additional
+// coarsest level to keep the glow's spread across the view. The output pass divides by the
+// total weight to keep the energy of the frame.
 // Exposure metering counts the post source into a center and highlight-weighted 64-bin
 // log-luminance histogram, then one workgroup turns it into the exposure of the frame, kept in a
 // small buffer that the output pass reads and the next frame adapts from; the GPU never waits for
@@ -31,9 +31,14 @@ struct BloomLevel
 // textures yet; filters read texels and interpolate themselves.
 struct PostProcess
 {
-    sourcePipeline:    PipelineHandle     // Halves the scene color into `source`.
+    sourcePipeline:    PipelineHandle     // General filter and fallback while the odd pipeline cooks.
+    oddSourcePipeline: PipelineHandle
+    frameSource:       PipelineHandle     // Halves the scene color into the post source this frame.
     bloomPipeline:     PipelineHandle
+    spreadPipeline:    PipelineHandle
     histogramPipeline: PipelineHandle
+    sceneHistogramPipeline: PipelineHandle
+    directMeter:       bool
     localPipeline:     PipelineHandle
     resolvePipeline:   PipelineHandle
     sampler:           SamplerHandle     // Linear sampler for the bloom boxes. Metering uses texelFetch.
@@ -41,13 +46,16 @@ struct PostProcess
     chainTexels:       u64     // Texels in the transient bloom chain.
     levels:            Array!{BloomLevel}
     bloomOffset:       u32     // First texel of the final result.
-    histogram:         BufferHandle     // 64 bin counts, cleared by the resolve.
+    splitBloom:        bool    // The half-size bloom level is in its own storage buffer.
+    quarterBloom:      bool    // The first downsample is the finest level that the device can run.
+    bloomSpread:       f32     // Weight moved from the finest level to the extra coarsest one.
+    histogram:         BufferHandle     // Stripes of counts and weighted offsets, cleared by the resolve.
     histogramEntry:    Descriptor
     exposure:          BufferHandle     // EV100, exposure scale and the global log-luminance average.
     exposureEntry:     Descriptor
     meteredFrames:     u32     // Metering updates since the scene last changed; the first one takes the meter at once.
     clock:             Time.Stopwatch     // Time since the previous metered frame.
-    fixedFrame:        f32     // Seconds every frame lasts in place of the clock's, or zero.
+    frameSeconds:      f32 = -1     // Elapsed display time. A negative value uses the clock.
 
     // Recorders of the current frame's passes.
     sourcePass:   PostSourcePass
@@ -58,15 +66,24 @@ struct PostProcess
 
 impl PostProcess
 {
-    const SourceSwag = #run swagShader("halveScene", "postsource.swg", #include("shaders/postsource.swg"))
+    const SourceSwag    = #run swagShader("halveScene", "postsource.swg", #include("shaders/postsource.swg"))
+    const OddSourceSwag = #run swagShader("halveOddScene", "postsource.swg", #include("shaders/postsource.swg"))
 
-    // The compute shaders, in both languages.
+    // The compute stages of the optional effects.
     const BloomShaders = ShaderSources{
         compute: #run swagShader("spreadBloom", "bloom.swg", #include("shaders/bloom.swg")),
         name: "bloom.comp"}
+    const BloomSpreadShaders = ShaderSources{
+        compute: #run swagShader("spreadBloomWeighted", "bloom.swg", #include("shaders/bloom.swg")),
+        name: "bloom.weighted.comp"}
+    const HistogramFile = #run swagFile("exposure.histogram.swg", #include("shaders/exposure.histogram.swg"))
+    const HalfSourceFile = #run swagFile("postsource.swg", #include("shaders/postsource.swg"))
     const HistogramShaders = ShaderSources{
-        compute: #run swagShader("countExposure", "exposure.histogram.swg", #include("shaders/exposure.histogram.swg")),
+        compute: #run kept(swagStage("countExposure", [SwagCommon, HalfSourceFile, HistogramFile])),
         name: "exposure.histogram.comp"}
+    const SceneHistogramShaders = ShaderSources{
+        compute: #run kept(swagStage("countSceneExposure", [SwagCommon, HalfSourceFile, HistogramFile])),
+        name: "exposure.scene.comp"}
     const LocalShaders = ShaderSources{
         compute: #run swagShader("mapLocalExposure", "exposure.local.swg", #include("shaders/exposure.local.swg")),
         name: "exposure.local.comp"}
@@ -77,8 +94,12 @@ impl PostProcess
     // Level offset that names the source texture instead of a level of the chain.
     const SourceTexture = Shading.SourceTexture
 
+    const BloomGroup = 8_u32
+
     // Bins of the exposure histogram, the first for black.
-    const HistogramBins = 64_u32
+    const HistogramBins     = 64_u32
+    const HistogramStripes  = 8_u32
+    const HistogramWords    = HistogramBins * 2 * HistogramStripes
 
     // Metered range of exposed luminance, in stops: 2^-16 to 2^16.
     const MinLog2               = -16.0_f32
@@ -87,6 +108,14 @@ impl PostProcess
     const HistogramWeightAccent = 8.0_f32
     const LocalMapStep          = 8_u32
 
+    // Bounds the offset accumulator even when every texel lands in the same bin.
+    func histogramFractionScale(width, height: u32)->u32
+    {
+        let maxWeight = cast(u64, HistogramWeightBase + 2 * HistogramWeightAccent)
+        let total     = Math.max(cast(u64, width) * height * maxWeight, 1_u64)
+        return cast(u32, Math.min(256_u64, cast(u64, Swag.U32.Max) / total))
+    }
+
     // Reports whether `device` runs the passes: compute and storage buffers.
     func isSupported(device: IDevice)->bool
     {
@@ -94,61 +123,147 @@ impl PostProcess
         return features.compute and features.storageBuffers
     }
 
-    // Reports whether `create` made the passes.
-    mtd const isCreated()->bool => .sourcePipeline.isValid()
-
     // Returns the description of the pass that halves the scene color into the source.
-    func sourceDesc()->PipelineDesc
+    func sourceDesc(odd = false)->PipelineDesc
     {
-        return {shaders: {vertex: CoverScreenSwag, fragment: SourceSwag, name: "postsource.frag"},
+        return {shaders: {vertex: CoverScreenSwag, fragment: odd ? OddSourceSwag : SourceSwag, name: odd ? "postsource.odd.frag" : "postsource.frag"},
                 cullMode: .None,
                 depthTest: false,
                 attachments: {color: .Rgba16Float, samples: 1},
                 pushConstantBytes: cast(u32, #sizeof(Shading.PostSourcePush))}
     }
 
-    // Starts building the pipelines of the passes on the shared task pool of `device`.
-    internal func preparePipelines(device: *VulkanDevice)
-        where ends any DebugDraw.Hud.groups
-        where ends device
+    private func requestCompute(device: IDevice, deferred: maybe *VulkanDevice, shaders: ShaderSources, pushBytes: u32)->PipelineHandle fail
     {
-        device.preparePipeline(sourceDesc())
-        for shaders in [BloomShaders, HistogramShaders, LocalShaders, ResolveShaders]
+        let desc = ComputePipelineDesc{shaders: shaders, pushConstantBytes: pushBytes}
+        return deferred ? deferred.adoptCompute(desc) : try device.createComputePipeline(desc)
+    }
+
+    private mtd createMeteringBuffers(device: IDevice) fail
+    {
+        var bins: [HistogramWords] u32
+        let histogram = try device.createBuffer(BufferDesc{size: #sizeof(bins), usage: .Storage | .CopySource}, Swag.makeSlice(cast([*] const u8, ref bins[0]), #sizeof(bins)))
+        defer #fail device.destroyBuffer(histogram)
+        let histogramEntry = try device.createBufferDescriptor(histogram, 0, 0)
+        defer #fail device.destroyDescriptor(histogramEntry)
+
+        let state = Vector4{0, 1, 0, 0}
+        let exposure = try device.createBuffer(BufferDesc{size: #sizeof(Vector4), usage: .Storage | .CopySource}, Swag.makeSlice(cast([*] const u8, ref state), #sizeof(Vector4)))
+        defer #fail device.destroyBuffer(exposure)
+        let exposureEntry = try device.createBufferDescriptor(exposure, 0, 0)
+
+        .histogram      = histogram
+        .histogramEntry = histogramEntry
+        .exposure       = exposure
+        .exposureEntry  = exposureEntry
+    }
+
+    // Requests only the pipelines used by this view. The graph can draw with the
+    // stages already available while a deferred pipeline cooks.
+    mtd prepareFrame(device: IDevice, width, height: u32, settings: RenderSettings, deferred: maybe *VulkanDevice = null) fail
+    {
+        let limits = device.features()
+        .prepare(width, height, settings.bloom, limits: ref limits)
+        let bloom = .levels.count > 1
+        let meter = settings.autoExposure.enabled
+        .directMeter = false
+        if not bloom and not meter
         {
-            device.prepareComputePipeline({shaders: shaders})
+            return
+        }
+
+        if meter and not bloom and settings.autoExposure.localStrength <= 0 and ((width | height) & 1) == 0
+        {
+            if not .sceneHistogramPipeline.isValid()
+            {
+                .sceneHistogramPipeline = try requestCompute(device, deferred, SceneHistogramShaders, cast(u32, #sizeof(Shading.HistogramPush)))
+            }
+
+            // Keep the shared source while the direct pipeline compiles.
+            .directMeter = .sceneHistogramPipeline.isValid()
+        }
+
+        if not .directMeter
+        {
+            let odd = width > 1 and height > 1 and ((width | height) & 1) != 0
+            if odd and not .oddSourcePipeline.isValid()
+            {
+                let desc = sourceDesc(odd: true)
+                .oddSourcePipeline = deferred ? deferred.adoptGraphics(desc) : try device.createPipeline(desc)
+            }
+
+            .frameSource = odd ? .oddSourcePipeline : {}
+            if not .frameSource.isValid()
+            {
+                if not .sourcePipeline.isValid()
+                {
+                    .sourcePipeline = deferred ? deferred.adoptGraphics(sourceDesc()) : try device.createPipeline(sourceDesc())
+                }
+
+                .frameSource = .sourcePipeline
+            }
+        }
+
+        if bloom and not .bloomPipeline.isValid()
+        {
+            .bloomPipeline = try requestCompute(device, deferred, BloomShaders, cast(u32, #sizeof(Shading.BloomPush)))
+        }
+
+        if .bloomSpread > 0 and not .spreadPipeline.isValid()
+        {
+            .spreadPipeline = try requestCompute(device, deferred, BloomSpreadShaders, cast(u32, #sizeof(Shading.BloomPush)))
+            if not .spreadPipeline.isValid()
+            {
+                // Keep the regular bloom while the weighted stage is cooking.
+                .prepare(width, height, settings.bloom, allowSpread: false, limits: ref limits)
+            }
+        }
+
+        if meter
+        {
+            if not .directMeter and not .histogramPipeline.isValid()
+            {
+                .histogramPipeline = try requestCompute(device, deferred, HistogramShaders, cast(u32, #sizeof(Shading.HistogramPush)))
+            }
+
+            if not .resolvePipeline.isValid()
+            {
+                .resolvePipeline = try requestCompute(device, deferred, ResolveShaders, cast(u32, #sizeof(Shading.ExposurePush)))
+            }
+
+            if settings.autoExposure.localStrength > 0 and not .localPipeline.isValid()
+            {
+                .localPipeline = try requestCompute(device, deferred, LocalShaders, cast(u32, #sizeof(Shading.LocalExposurePush)))
+            }
+        }
+
+        let meterReady = meter and (.directMeter or .histogramPipeline.isValid()) and .resolvePipeline.isValid()
+        if (not .directMeter and not .frameSource.isValid()) or (not meterReady and (not bloom or not .bloomPipeline.isValid()))
+        {
+            return
+        }
+
+        if not .sampler.isValid()
+        {
+            let sampler = try device.createSampler({magFilter: .Linear, minFilter: .Linear, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
+            defer #fail
+            {
+                device.destroyDescriptor(.samplerEntry)
+                device.destroySampler(sampler)
+                .samplerEntry = {}
+                .sampler      = {}
+            }
+            .samplerEntry = try device.createSamplerDescriptor(sampler)
+            .sampler      = sampler
+        }
+
+        if meterReady and not .exposure.isValid()
+        {
+            try .createMeteringBuffers(device)
         }
     }
 
-    // Compiles the pipelines and creates the metering buffers on `device`.
-    func create(device: IDevice)->PostProcess fail
-    {
-        var result: #returntype
-        defer #fail result.release(device)
-
-        result.sourcePipeline = try device.createPipeline(sourceDesc())
-        result.bloomPipeline  = try device.createComputePipeline({shaders: BloomShaders,
-                                                                  pushConstantBytes: cast(u32, #sizeof(Shading.BloomPush))})
-        result.histogramPipeline = try device.createComputePipeline({shaders: HistogramShaders,
-                                                                     pushConstantBytes: cast(u32, #sizeof(Shading.HistogramPush))})
-        result.localPipeline = try device.createComputePipeline({shaders: LocalShaders,
-                                                                 pushConstantBytes: cast(u32, #sizeof(Shading.LocalExposurePush))})
-        result.resolvePipeline = try device.createComputePipeline({shaders: ResolveShaders,
-                                                                   pushConstantBytes: cast(u32, #sizeof(Shading.ExposurePush))})
-
-        result.sampler      = try device.createSampler({magFilter: .Linear, minFilter: .Linear, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
-        result.samplerEntry = try device.createSamplerDescriptor(result.sampler)
-
-        var bins: [HistogramBins] u32
-        result.histogram      = try device.createBuffer(BufferDesc{size: #sizeof(bins), usage: .Storage | .CopySource}, Swag.makeSlice(cast([*] const u8, ref bins[0]), #sizeof(bins)))
-        result.histogramEntry = try device.createBufferDescriptor(result.histogram, 0, 0)
-
-        let state = Vector4{0, 1, 0, 0}
-        result.exposure      = try device.createBuffer(BufferDesc{size: #sizeof(Vector4), usage: .Storage | .CopySource}, Swag.makeSlice(cast([*] const u8, ref state), #sizeof(Vector4)))
-        result.exposureEntry = try device.createBufferDescriptor(result.exposure, 0, 0)
-        return result
-    }
-
-    // Releases what `create` made.
+    // Releases the stages and resources created by `prepareFrame`.
     mtd release(device: IDevice)
     {
         device.destroyDescriptor(.samplerEntry)
@@ -158,8 +273,11 @@ impl PostProcess
         device.destroyBuffer(.histogram)
         device.destroyBuffer(.exposure)
         device.destroyPipeline(.sourcePipeline)
+        device.destroyPipeline(.oddSourcePipeline)
         device.destroyPipeline(.bloomPipeline)
+        device.destroyPipeline(.spreadPipeline)
         device.destroyPipeline(.histogramPipeline)
+        device.destroyPipeline(.sceneHistogramPipeline)
         device.destroyPipeline(.localPipeline)
         device.destroyPipeline(.resolvePipeline)
         .samplerEntry      = {}
@@ -169,16 +287,23 @@ impl PostProcess
         .histogram         = {}
         .exposure          = {}
         .sourcePipeline    = {}
+        .oddSourcePipeline = {}
+        .frameSource       = {}
         .bloomPipeline     = {}
+        .spreadPipeline    = {}
         .histogramPipeline = {}
+        .sceneHistogramPipeline = {}
+        .directMeter = false
         .localPipeline     = {}
         .resolvePipeline   = {}
+        .resetExposure()
     }
 
     // Returns the bloom levels of a scene color of `width` by `height`, at most `wanted`: level
     // zero at half resolution, each next one halved, none smaller than one texel. The first
-    // texel of each level from one counts from the start of the chain buffer.
-    func bloomLevels(width, height, wanted: u32, levels: *Array!{BloomLevel})
+    // texel of each level from one counts from the start of the chain buffer. Stop before
+    // exceeding the optional storage budget for those smaller levels.
+    func bloomLevels(width, height, wanted: u32, levels: *Array!{BloomLevel}, coarseLimit = Swag.U32.Max)
         where ends levels
     {
         levels.clear()
@@ -187,24 +312,57 @@ impl PostProcess
         var texels = 0_u32
         while levels.count < wanted and level.width > 1 and level.height > 1
         {
-            level  = {level.width / 2, level.height / 2, texels}
-            texels += level.width * level.height
+            level    = {level.width / 2, level.height / 2, texels}
+            let size = cast(u64, level.width) * level.height
+            if texels + size > coarseLimit
+            {
+                break
+            }
+
+            texels += cast(u32, size)
             levels.add(level)
         }
     }
 
-    // Sizes the bloom chain for a scene color of `width` by `height`.
-    mtd prepare(width, height: u32, bloom: BloomSettings)
+    private func bloomDispatchFits(width, height: u32, limits: maybe *const DeviceFeatures)->bool
+    {
+        return not limits or ((width + BloomGroup - 1) / BloomGroup <= limits.maxDispatchGroups[0] and
+                              (height + BloomGroup - 1) / BloomGroup <= limits.maxDispatchGroups[1] and
+                              limits.maxDispatchGroups[2] >= 1)
+    }
+
+    // Keeps the metering source at half resolution. If the largest bloom output is too large,
+    // use the next level and stop building smaller ones before the chain exceeds its binding.
+    mtd prepare(width, height: u32, bloom: BloomSettings, allowSpread = true, limits: maybe *const DeviceFeatures = null)
         where ends .levels
     {
-        bloomLevels(width, height, bloom.intensity > 0 ? bloom.levels : 1, ref .levels)
-        .bloomOffset = 0
-        .chainTexels = 0
+        const ReferenceHeight = 1080_u32
+        let sourceWidth  = Math.max(width / 2, 1)
+        let sourceHeight = Math.max(height / 2, 1)
+        let finalTexels  = cast(u64, sourceWidth) * sourceHeight
+        let maxTexels    = limits ? limits.maxStorageBufferBytes / #sizeof(Vector4) : Swag.U64.Max
+        let indexedLimit = Math.min(maxTexels, cast(u64, Swag.S32.Max))
+        let halfFits     = finalTexels <= indexedLimit and bloomDispatchFits(sourceWidth, sourceHeight, limits)
+        let bloomFits    = halfFits or bloomDispatchFits(sourceWidth / 2, sourceHeight / 2, limits)
+        let wanted       = bloom.intensity > 0 and bloomFits ? bloom.levels : 1
+        let extend       = halfFits and allowSpread and height > ReferenceHeight and wanted > 1 and wanted < 32
+        let coarseLimit  = halfFits ? Swag.U32.Max : cast(u32, indexedLimit)
+        bloomLevels(width, height, wanted + cast(u32, extend), ref .levels, coarseLimit)
+        .bloomSpread  = extend and .levels.count > wanted ? Math.min(Math.log2(cast(f32, height) / ReferenceHeight), 1.0_f32) : 0
+        .bloomOffset  = 0
+        .chainTexels  = 0
+        .splitBloom   = false
+        .quarterBloom = false
         if .levels.count > 1
         {
-            let last = .levels.back()
-            .bloomOffset = last.offset + last.width * last.height
-            .chainTexels = .bloomOffset + cast(u64, .levels[0].width) * .levels[0].height
+            let last   = .levels.back()
+            let coarse = last.offset + last.width * last.height
+            // When the half-size output fits, its smaller levels together occupy less than it.
+            .quarterBloom = not halfFits
+            .splitBloom   = halfFits and coarse + finalTexels > maxTexels
+            let chainOnly = .quarterBloom or .splitBloom
+            .bloomOffset  = chainOnly ? 0 : coarse
+            .chainTexels  = chainOnly ? cast(u64, coarse) : coarse + finalTexels
         }
     }
 
@@ -217,20 +375,13 @@ impl PostProcess
         where ends graph
         where ends recorders
     {
-        let auto     = settings.autoExposure
-        let bloom    = settings.bloom.intensity > 0 and .levels.count > 1
-        let metering = auto.enabled
-        if auto.enabled
+        let auto        = settings.autoExposure
+        let sourceReady = (.directMeter or .frameSource.isValid()) and .sampler.isValid()
+        let bloom       = sourceReady and .bloomPipeline.isValid() and settings.bloom.intensity > 0 and .levels.count > 1
+        let metering    = sourceReady and .exposure.isValid() and auto.enabled
+        output.setGrade(auto)
+        if metering
         {
-            output.constants.shadowRange = auto.shadowRange
-            let gain  = auto.colorGain
-            let power = auto.colorPower
-            let dark  = auto.shadowGain
-            let curve = auto.shadowPower
-            let film  = auto.filmCurve
-            output.constants.grade = [packPair(gain.x, power.x), packPair(gain.y, power.y), packPair(gain.z, power.z),
-                                      packPair(dark.x, curve.x), packPair(dark.y, curve.y), packPair(dark.z, curve.z),
-                                      packPair(film.x, film.y), packPair(film.z, auto.localContrast.z)]
             output.exposure = graph.importBuffer("exposure", .exposure)
             output.constants.exposure = .exposureEntry.index
         }
@@ -247,50 +398,72 @@ impl PostProcess
         let level = .levels[0]
         output.constants.post.y = cast(f32, level.width)
         output.constants.post.z = cast(f32, level.height)
-        let source = graph.createTexture("post source", {width: level.width, height: level.height,
-                                                         format: .Rgba16Float, mipmaps: false, renderable: true})
-        .sourcePass = {pipeline: .sourcePipeline, sceneColor: sceneColor, source: source, sampler: .samplerEntry.index}
-        let halved = graph.addPass("post source")
-        graph.read(halved, sceneColor)
-        graph.write(halved, source)
-        recorders.add(ref .sourcePass)
+        var source = sceneColor
+        if not .directMeter
+        {
+            source = graph.createTexture("post source", {width: level.width, height: level.height,
+                                                             format: .Rgba16Float, mipmaps: false, renderable: true})
+            .sourcePass = {pipeline: .frameSource, sceneColor: sceneColor, source: source, sampler: .samplerEntry.index}
+            let halved = graph.addPass("post source")
+            graph.read(halved, sceneColor)
+            graph.write(halved, source)
+            recorders.add(ref .sourcePass)
+        }
 
         if bloom
         {
             let chain = graph.createBuffer("bloom chain", {size: .chainTexels * #sizeof(Vector4), usage: .Storage | .CopySource})
+            var destination: GraphResource
+            if .splitBloom
+            {
+                let bytes = cast(u64, level.width) * level.height * #sizeof(Vector4)
+                destination = graph.createBuffer("bloom output", {size: bytes, usage: .Storage | .CopySource})
+            }
+
             .bloomPass = {pipeline: .bloomPipeline,
+                          spreadPipeline: .spreadPipeline,
                           chain: chain,
+                          destination: destination,
                           source: source,
-                          sampler: .samplerEntry,
                           levels: .levels.toSlice(),
-                          bloomOffset: .bloomOffset}
+                          firstLevel: cast(u32, .quarterBloom),
+                          bloomOffset: .bloomOffset,
+                          spread: .bloomSpread}
             let blurred = graph.addPass("bloom", .Compute)
             graph.read(blurred, source)
             graph.write(blurred, chain)
+            if destination.isValid()
+            {
+                graph.write(blurred, destination)
+            }
+
             recorders.add(ref .bloomPass)
 
-            output.bloom = chain
-            output.constants.bloomLevels = cast(s32, .levels.count)
+            output.bloom = destination.isValid() ? destination : chain
+            let weight = cast(s32, .levels.count) - cast(s32, .quarterBloom or .bloomSpread > 0)
+            output.constants.bloomLevels = .quarterBloom ? -weight : weight
             output.constants.bloomTexel  = .bloomOffset
             output.constants.post.x      = settings.bloom.intensity
         }
 
         if metering
         {
-            output.constants.post.w = auto.saturation - 1
             let histogram = graph.importBuffer("exposure histogram", .histogram)
-            .exposurePass = {histogramPipeline: .histogramPipeline, resolvePipeline: .resolvePipeline, histogram: histogram, source: source}
-            .exposurePass.counting.tables = [.histogramEntry.index, 0, .samplerEntry.index, 0]
-            .exposurePass.counting.size   = [cast(s32, level.width), cast(s32, level.height), 0, 0]
-            .exposurePass.counting.range  = [MinLog2, RangeLog2, HistogramWeightBase, HistogramWeightAccent]
-            .exposurePass.resolving       = .exposureConstants(settings)
+            let pipeline = .directMeter ? .sceneHistogramPipeline : .histogramPipeline
+            .exposurePass = {histogramPipeline: pipeline, resolvePipeline: .resolvePipeline, histogram: histogram, source: source}
+            let fractionScale              = histogramFractionScale(level.width, level.height)
+            .exposurePass.counting.tables   = [.histogramEntry.index, 0, .samplerEntry.index, fractionScale]
+            .exposurePass.counting.size     = [cast(s32, level.width), cast(s32, level.height), cast(s32, HistogramStripes), 0]
+            .exposurePass.counting.range    = [MinLog2, RangeLog2, HistogramWeightBase, HistogramWeightAccent]
+            .exposurePass.resolving         = .exposureConstants(settings)
+            .exposurePass.resolving.extra.y = fractionScale > 0 ? 1 / cast(f32, fractionScale) : 0
             let metered = graph.addPass("exposure", .Compute)
             graph.read(metered, source)
             graph.write(metered, histogram)
             graph.write(metered, output.exposure)
             recorders.add(ref .exposurePass)
 
-            if auto.localStrength > 0
+            if auto.localStrength > 0 and .localPipeline.isValid()
             {
                 let width  = (level.width + LocalMapStep - 1) / LocalMapStep
                 let height = (level.height + LocalMapStep - 1) / LocalMapStep
@@ -307,7 +480,6 @@ impl PostProcess
                 recorders.add(ref .localPass)
 
                 output.localExposure       = local
-                output.constants.localGrid = [cast(s32, width), cast(s32, height)]
                 output.constants.spacing   = cast(f32, LocalMapStep)
                 output.constants.contrast  = auto.localContrast.z > 0 ?
                                              packPair(auto.localContrast.x, auto.localContrast.y) : packPair(Math.clamp(auto.localStrength, 0, 1), 0)
@@ -341,16 +513,16 @@ private impl PostProcess
     mtd exposureConstants(settings: RenderSettings)->Shading.ExposurePush
     {
         var seconds = cast(f32, .clock.elapsedMicroseconds()) / 1_000_000
-        if .fixedFrame > 0 and .clock.isRunning()
+        if .frameSeconds >= 0 and .clock.isRunning()
         {
-            seconds = .fixedFrame
+            seconds = .frameSeconds
         }
 
         .clock.restart()
         let auto = settings.autoExposure
 
         var result: #returntype
-        result.tables  = [.histogramEntry.index, .exposureEntry.index, .meteredFrames == 0 ? 1 : 0, 0]
+        result.tables  = [.histogramEntry.index, .exposureEntry.index, .meteredFrames == 0 ? 1 : 0, HistogramStripes]
         result.range   = [MinLog2, RangeLog2, settings.exposure.scale, auto.compensation]
         result.limits  = [auto.minEv100, auto.maxEv100, adaptation(seconds, auto.adaptationSpeed), auto.lowPercentile]
         result.extra   = [auto.highPercentile, 0, 0, 0]
@@ -384,12 +556,15 @@ impl IRenderPass for PostSourcePass
 // Runs the downsamples, then the upsamples, of the bloom chain.
 struct BloomPass
 {
-    pipeline:    PipelineHandle
-    chain:       GraphResource
-    source:      GraphResource
-    sampler:     Descriptor
-    levels:      [..] const BloomLevel = []
-    bloomOffset: u32
+    pipeline:       PipelineHandle
+    spreadPipeline: PipelineHandle
+    chain:          GraphResource
+    destination:    GraphResource
+    source:         GraphResource
+    levels:         [..] const BloomLevel = []
+    firstLevel:     u32
+    bloomOffset:    u32
+    spread:         f32
 }
 
 impl IRenderPass for BloomPass
@@ -402,7 +577,8 @@ impl IRenderPass for BloomPass
         func step(commands: *CommandList, chain: BufferHandle, constants: Shading.BloomPush, written: BloomLevel, more: bool)
         {
             commands.setPushConstants(constants)
-            commands.dispatch((written.width + 7) / 8, (written.height + 7) / 8)
+            let group = PostProcess.BloomGroup
+            commands.dispatch((written.width + group - 1) / group, (written.height + group - 1) / group)
 
             // The graph supplies the final transition to the output pass.
             if not more
@@ -417,7 +593,7 @@ impl IRenderPass for BloomPass
         }
 
         var constants: Shading.BloomPush
-        constants.tables = [graph.bufferDescriptor(.chain).index, graph.textureDescriptor(.source).index, .sampler.index, 0]
+        constants.tables = [graph.bufferDescriptor(.chain).index, graph.textureDescriptor(.source).index, 0, 0]
         commands.setPipeline(.pipeline)
         for index in 1 to last
         {
@@ -425,18 +601,31 @@ impl IRenderPass for BloomPass
             let written = .levels[index]
             constants.sizes   = [cast(s32, read.width), cast(s32, read.height), cast(s32, written.width), cast(s32, written.height)]
             constants.offsets = [read.offset, written.offset, 0, 0]
-            step(commands, chain, constants, written, true)
+            step(commands, chain, constants, written, index != last or last != .firstLevel)
         }
 
-        // The coarsest level is its own upsampled result; each finer one adds the coarser one.
-        constants.tables[3] = 1
-        for index in reversed(last)
+        // The coarsest level enters the first upsample. The finest enters the last one.
+        let final = .destination.isValid() ? graph.bufferDescriptor(.destination).index + 1 : 1
+        var active = .pipeline
+        for index in reversed(last - .firstLevel)
         {
-            let coarser     = .levels[index + 1]
-            let written     = .levels[index]
+            let level       = index + .firstLevel
+            let coarser     = .levels[level + 1]
+            let written     = .levels[level]
             let destination = index == 0 ? .bloomOffset : written.offset
             constants.sizes   = [cast(s32, coarser.width), cast(s32, coarser.height), cast(s32, written.width), cast(s32, written.height)]
-            constants.offsets = [coarser.offset, destination, written.offset, 0]
+            let weightCoarser = level + 1 == last and .spread > 0
+            let weightCurrent = index == 0 and .spread > 0
+            let pipeline      = weightCoarser or weightCurrent ? .spreadPipeline : .pipeline
+            if active != pipeline
+            {
+                commands.setPipeline(pipeline)
+                active = pipeline
+            }
+
+            constants.tables[2] = cast #bit (u32, weightCoarser ? .spread : 1.0_f32)
+            constants.offsets   = [coarser.offset, destination, written.offset, cast #bit (u32, weightCurrent ? 1 - .spread : 1.0_f32)]
+            constants.tables[3] = index == 0 ? final : 1
             step(commands, chain, constants, written, index != 0)
         }
     }

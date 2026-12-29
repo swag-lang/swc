@@ -94,7 +94,7 @@ impl Fields
                 continue
             }
 
-            let source = catch layout.fieldBytes(field, size) { continue; }
+            let source = catch layout.fieldBytes(field, size) { continue }
             deref budget -= cost
             var copy = Field{tag: tag, type: field.type, count: cast(u32, field.count)}
             copy.bytes.add(source)
@@ -143,7 +143,7 @@ impl Fields
     internal func ofMetadata(metadata: [..] const ImageMetadata)->Fields
     {
         let payload = recordOf(metadata)
-        let layout  = catch Tiff.FileLayout.parse(payload) { return {}; }
+        let layout  = catch Tiff.FileLayout.parse(payload) { return {} }
         return collect(layout, layout.firstDirectory)
     }
 

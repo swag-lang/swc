@@ -16,8 +16,8 @@ struct Vec2!{T}
 
 impl Vec2
 {
-    func opUnary!{op: Swag.Operator}(const me)->Vec2!{T}
-        where op == .Pos or op == .Neg
+    mtd const opUnary!{op: Swag.Operator}()->Vec2!{T}
+        when op == .Pos or op == .Neg
     {
         #static switch op
         {
@@ -30,8 +30,8 @@ impl Vec2
         }
     }
 
-    func opBinary!{op: Swag.Operator}(const me, other: Vec2!{T})->Vec2!{T}
-        where op == .Add or op == .Sub or op == .Mul or op == .Div
+    mtd const opBinary!{op: Swag.Operator}(other: Vec2!{T})->Vec2!{T}
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -50,8 +50,8 @@ impl Vec2
         }
     }
 
-    func opBinary!{op: Swag.Operator}(const me, scalar: T)->Vec2!{T}
-        where op == .Add or op == .Sub or op == .Mul or op == .Div
+    mtd const opBinary!{op: Swag.Operator}(scalar: T)->Vec2!{T}
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -89,15 +89,15 @@ struct Rect!{T}
 impl Rect
 {
     // Unary -: reflect the rectangle through the origin
-    func opUnary!{op: Swag.Operator}(const me)->Rect!{T}
-        where op == .Neg
+    mtd const opUnary!{op: Swag.Operator}()->Rect!{T}
+        when op == .Neg
     {
         return {min: -me.max, max: -me.min}
     }
 
     // Rect + Vec2 = translate,  Rect + Rect = bounding union
-    func opBinary!{op: Swag.Operator}(const me, offset: Vec2!{T})->Rect!{T}
-        where op == .Add or op == .Sub
+    mtd const opBinary!{op: Swag.Operator}(offset: Vec2!{T})->Rect!{T}
+        when op == .Add or op == .Sub
     {
         #static switch op
         {
@@ -111,8 +111,8 @@ impl Rect
     }
 
     // Rect * scalar = scale from origin
-    func opBinary!{op: Swag.Operator}(const me, scalar: T)->Rect!{T}
-        where op == .Mul or op == .Div
+    mtd const opBinary!{op: Swag.Operator}(scalar: T)->Rect!{T}
+        when op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -125,11 +125,11 @@ impl Rect
         }
     }
 
-    func width(const me)->T  => me.max.x - me.min.x
-    func height(const me)->T => me.max.y - me.min.y
-    func area(const me)->T   => me.width() * me.height()
+    mtd const width()->T  => me.max.x - me.min.x
+    mtd const height()->T => me.max.y - me.min.y
+    mtd const area()->T   => me.width() * me.height()
 
-    func center(const me)->Vec2!{T}
+    mtd const center()->Vec2!{T}
     {
         return {x: (me.min.x + me.max.x) / 2, y: (me.min.y + me.max.y) / 2}
     }
@@ -148,15 +148,15 @@ struct Transform2D!{T}
 impl Transform2D
 {
     // Unary -: negate position, keep scale
-    func opUnary!{op: Swag.Operator}(const me)->Transform2D!{T}
-        where op == .Neg
+    mtd const opUnary!{op: Swag.Operator}()->Transform2D!{T}
+        when op == .Neg
     {
         return {pos: -me.pos, scale: me.scale}
     }
 
     // Combine two transforms: add positions, multiply scales
-    func opBinary!{op: Swag.Operator}(const me, other: Transform2D!{T})->Transform2D!{T}
-        where op == .Add or op == .Sub
+    mtd const opBinary!{op: Swag.Operator}(other: Transform2D!{T})->Transform2D!{T}
+        when op == .Add or op == .Sub
     {
         #static switch op
         {
@@ -170,21 +170,21 @@ impl Transform2D
     }
 
     // Uniform scale: multiply both pos and scale by scalar
-    func opBinary!{op: Swag.Operator}(const me, scalar: T)->Transform2D!{T}
-        where op == .Mul
+    mtd const opBinary!{op: Swag.Operator}(scalar: T)->Transform2D!{T}
+        when op == .Mul
     {
         return {pos: me.pos * scalar, scale: me.scale * scalar}
     }
 
     // Apply transform to a point
-    func apply(const me, point: Vec2!{T})->Vec2!{T}
+    mtd const apply(point: Vec2!{T})->Vec2!{T}
     {
         return {x: point.x * me.scale.x + me.pos.x,
                 y: point.y * me.scale.y + me.pos.y}
     }
 
     // Apply transform to a rectangle
-    func applyRect(const me, rect: Rect!{T})->Rect!{T}
+    mtd const applyRect(rect: Rect!{T})->Rect!{T}
     {
         return {min: {x: rect.min.x * me.scale.x + me.pos.x,
                       y: rect.min.y * me.scale.y + me.pos.y},

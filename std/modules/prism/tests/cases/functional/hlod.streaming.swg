@@ -39,7 +39,7 @@ using Core, Core.Math
 {
     var scene  = texturedSquares(2, {})
     let source = ref scene.meshes[0].primitives[0]
-    for 4
+    for _ in 4
     {
         source.tangents.add({1, 0, 0, 1})
         source.colors.add({1, 0, 0, 1})
@@ -53,7 +53,7 @@ using Core, Core.Math
     let part = ref proxy.primitives[0]
     Swag.require(part.material == 0 and part.positions.count == 8 and part.indices.count == 12)
     Swag.require(part.indices[6] == 4 and part.indices[7] == 6 and part.indices[8] == 5)
-    Swag.require(part.tangents[4].x == -1 and part.tangents[4].w == -1)
+    Swag.require(part.tangents[4].x == -2 and part.tangents[4].w == -1)
     Swag.require(part.normals[4].z == 1 and part.colors[4].x == 1)
     Swag.require(part.texCoordSets[0].count == 8 and part.texCoordSets[0][4].y == 1)
 
@@ -319,7 +319,7 @@ using Core, Core.Math
     {
         let source = ref scene.meshes[1].primitives[0]
         source.texCoordSets.resize(3)
-        for 4
+        for _ in 4
         {
             source.tangents.add({1, 0, 0, -1})
             source.colors.add({0.25, 0.5, 1, 1})
@@ -463,7 +463,7 @@ using Core, Core.Math
     var scene = texturedSquares(9, {})
     let sets  = ref scene.meshes[8].primitives[0].texCoordSets
     sets.resize(29)
-    for 4
+    for _ in 4
     {
         (deref sets)[28].add({0.25, 0.75})
     }
@@ -631,7 +631,7 @@ using Core, Core.Math
 
     discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {enabled: false})
     var scene = texturedSquares(1, {})
-    scene.materials.resize(2)
+    scene.materials.resize(512)
     var world: RenderWorld
     world.extract(ref scene)
     let original        = world.instanceOf(0)
@@ -644,6 +644,7 @@ using Core, Core.Math
     expect cells.setGridOrigin({}, 128)
     expect cells.reserveHlod(6, 12)
     let capacity = renderer.primitives.capacity
+    let eligibilityCapacity = renderer.cullPrimitives.capacity
     let traced   = renderer.rayScene.primitives.capacity
     Swag.require(renderer.rayScene.uploaded and traced >= 13)
     var a = expect HlodRegion.open(path.toString(), 128)
@@ -651,8 +652,22 @@ using Core, Core.Math
     Swag.require(a.remainingMeshes() == 3 and a.remainingPrimitives() == 6 and a.remainingNodes() == 4)
     requireError(try cells.mountHlodStep(ref a, {0, 1, 0}))
     Swag.require(world.meshBoxes.count == 1)
+    let table = renderer.rayScene.materialArray.buffer.id
+    let firstWrite = device.bufferWrites.count
     let first = expect cells.mountHlodStep(ref a, {1, 1, 0})
     Swag.require(first.isEmpty() and a.remainingPrimitives() == 4 and a.remainingNodes() == 4)
+    Swag.require(renderer.cullPrimitives.toSlice() == [true, false, false] and renderer.cullMeshes.toSlice() == [true, false],
+                 "partial HLOD mount did not extend the culling catalog")
+
+    // Advancing streaming after a geometry-only step should leave the traced material buffer alone.
+    expect renderer.publishStreaming(renderer.profiler(), false)
+    var materialBytes = 0_u64
+    for write in device.bufferWrites.toSlice()[firstWrite to] where write.buffer == table
+    {
+        materialBytes += write.size
+    }
+
+    Swag.require(materialBytes == 0, Format.toString("a geometry-only mount wrote % traced material bytes", materialBytes))
     scope
     {
         var other = expect WorldStreaming.create(ref renderer, ref world)
@@ -674,6 +689,12 @@ using Core, Core.Math
     Swag.require(left[0].placements[0].mesh == 1 and left[1].placements[0].mesh == 3)
     Swag.require(left[2].placements[0].mesh == 4 and left[3].placements[0].mesh == 1)
     Swag.require(renderer.primitives.capacity == capacity and renderer.primitives.count == 13)
+    Swag.require(renderer.cullPrimitives.capacity == eligibilityCapacity and renderer.cullPrimitives.count == 13)
+    Swag.require(renderer.cullMeshes.count == 7)
+    for eligible in renderer.cullPrimitives.toSlice()[1 until 13]
+    {
+        Swag.require(not eligible)
+    }
     Swag.require(renderer.rayScene.primitives.capacity == traced and renderer.rayScene.primitives.count == 13)
     Swag.require(world.contains(original) and not renderer.meshStreamingStats().active)
 }

@@ -21,7 +21,7 @@ impl ReversedShelfBins
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
-        where not ptr
+        when not ptr
     {
         #inject(stmt, item = .source.evening, index = 3_u64)
         #inject(stmt, item = .source.afternoon, index = 2_u64)
@@ -69,7 +69,7 @@ impl ShelfBins
 
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
-        where not ptr
+        when not ptr
     {
 
         for idx in 4

@@ -37,7 +37,7 @@ private func readDiagramDrawing(source: string, theme: *const SlideTheme, images
     var scan  = Package.Scanner.create(source)
     var token:  Package.Token
     var start = Swag.U64.Max
-    while true
+    for
     {
         let at = scan.offset
         if not scan.next(ref token)

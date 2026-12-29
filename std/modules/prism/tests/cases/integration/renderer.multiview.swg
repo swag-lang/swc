@@ -45,7 +45,7 @@ using Core.Math, Core
     let layout: [2] ViewComposition = [
         {source: left,  region: {2, 2, 32, 24}},
         {source: right, region: {36, 2, 32, 24}}]
-    for 2
+    for _ in 2
     {
         expect renderer.renderViews(ref world, views)
         expect renderer.composeViews(display, layout, {0, 0, 1, 1})
@@ -57,6 +57,83 @@ using Core.Math, Core
     Swag.require(Math.abs(cast(s32, monitor.g) - 166) <= 2 and monitor.r < 25 and monitor.b < 45)
     Swag.require(player.r > 200 and player.g < 50 and player.b < 50)
     Swag.require(image.pixelColor(35, 14).b == 255 and image.pixelColor(35, 14).g == 0)
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
+// Draws and picks through a rolled, off-axis camera before and after a viewport resize.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    const Width = 65_u32
+    const WideWidth = 255_u32
+    const Height = 95_u32
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    var scene = screenCube()
+    scene.materials[0] = Material{unlit: true, baseColor: {1, 0, 0, 1}}
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let portrait = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(portrait)
+    let wide = expect gpu.createTarget({width: WideWidth, height: Height})
+    defer gpu.destroyTarget(wide)
+    let view = renderer.createView()
+    defer renderer.destroyView(view)
+    renderer.settings.samples = 1
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.temporal.jitter = true
+    for far in [80.0_f32, 0]
+    {
+        expect renderer.resetView(view)
+        let authored = Camera{verticalFov: Angle.fromDegrees(52), aspect: 1.5, nearPlane: 0.1, farPlane: far, xShift: 0.4, yShift: -0.3}
+        let host = RenderCamera{view: Matrix4x4.createLookAt({0, 0, 4}, {}, {1, 0, 0}),
+                                projection: authored.projectionMatrix(1), effectsDistance: 2}
+        var settings = renderer.settings
+        if far == 0
+        {
+            settings.volumetricFog = {enabled: true, density: 0.02, ambient: 0, maxDistance: 3, horizon: 10, slices: 16}
+        }
+
+        for viewport, index in [portrait, wide]
+        {
+            let target = deref viewport
+            let width = index ? WideWidth : Width
+            let requests: [1] RenderView = [{view: view, target: target, explicitCamera: ref host, settings: settings}]
+            for _ in 2
+            {
+                expect renderer.renderViews(ref world, requests)
+            }
+
+            let frame = ref renderer.cameraFrames[0]
+            Swag.require(frame.usesGBuffer() and not frame.jitter.isZero() and (unwrap renderer.stateOf(view)).temporal.valid)
+            let projection = frame.outputProjection
+            requireMatrix(projection, host.view.multiplied(host.projection), 0)
+            let optical = projection.transformPoint({0, 0, 0.5})
+            let x = cast(u32, (1 + optical.x) * width * 0.5)
+            let y = cast(u32, (1 - optical.y) * Height * 0.5)
+            let image = expect Prism.readTarget(gpu, target)
+            let color = image.pixelColor(cast(s32, x), cast(s32, y))
+            let opposite = image.pixelColor(cast(s32, x), cast(s32, Height - y - 1))
+            Swag.require(color.r > 80 and opposite.r < 20)
+
+            let picking = expect renderer.renderPicking(ref world, host, target, {})
+            let hit = picking.hit(x, y)
+            Swag.require(hit.isValid() and world.contains(hit.instance) and Math.abs(hit.position.z - 0.5) < 1e-4)
+            let picked = projection.transformPoint(hit.position)
+            Swag.require(Math.abs((1 + picked.x) * width * 0.5 - (x + 0.5)) < 0.25 and
+                         Math.abs((1 - picked.y) * Height * 0.5 - (y + 0.5)) < 0.25)
+        }
+    }
+
     Swag.require(device.stats().stateMismatches == 0)
 }
 
@@ -100,7 +177,7 @@ using Core.Math, Core
         {view: renderer.createView(), camera: camera, target: second, settings: settings}]
 
     Renderer.prepareVisibilityPipelines(device)
-    for 3
+    for _ in 3
     {
         expect renderer.renderViews(ref world, views)
         device.waitForShaderCooks()
@@ -114,7 +191,7 @@ using Core.Math, Core
         view.settings.gpuCulling = true
     }
 
-    for 3
+    for _ in 3
     {
         expect renderer.renderViews(ref world, views)
         device.waitForShaderCooks()
@@ -276,4 +353,198 @@ using Core.Math, Core
     expect renderer.renderViews(ref world, request)
     Swag.require(renderer.screenSpace.gtaoPipeline.id == ao and renderer.screenSpace.tracePipelines[0].id == trace)
     Swag.require(device.stats().stateMismatches == 0)
+}
+
+// Presents two views from one device, retaining both original targets while one view resizes.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let left = expect View.openBorrowed(device)
+    defer View.close(left)
+    let right = expect View.openBorrowed(device)
+    defer View.close(right)
+    var camera: OrbitCamera
+    for view in [left, right]
+    {
+        var scene = screenCube()
+        camera.fit(scene.bounds())
+        var settings = cpuRenderSettings()
+        settings.headlight = 1
+        settings.shadows.enabled = false
+        view.setRenderSettings(settings)
+        view.setScene(#move scene)
+    }
+
+    func draw(view: *View, device: *VulkanDevice, camera: OrbitCamera, width, height: u32)->BorrowedViewFrame
+    {
+        let gpu: IDevice = device
+        let serial = view.request(camera, width, height, {0, 0, 0, 1})
+        Swag.require(expect view.drawBorrowedRequest(), view.frameFailure())
+        expect gpu.wait(device.graphicsTicket())
+        discard expect view.drawBorrowedRequest()
+        let result = view.takeBorrowedFrame()
+        Swag.require(result.lease.isValid() and result.serial == serial)
+        return result
+    }
+
+    let oldLeft = draw(left, device, camera, 48, 32)
+    defer discard left.releaseBorrowedFrame(oldLeft.lease)
+    let oldRight = draw(right, device, camera, 48, 32)
+    defer discard right.releaseBorrowedFrame(oldRight.lease)
+    Swag.require(not right.releaseBorrowedFrame(oldLeft.lease))
+    Swag.require(not left.releaseBorrowedFrame(oldRight.lease))
+
+    let resized = draw(left, device, camera, 64, 40)
+    defer discard left.releaseBorrowedFrame(resized.lease)
+    Swag.require(resized.target.id != oldLeft.target.id and resized.target.id != oldRight.target.id)
+    Swag.require((expect gpu.targetDesc(oldLeft.target)).width == 48)
+    Swag.require((expect gpu.targetDesc(oldRight.target)).width == 48)
+    Swag.require((expect gpu.targetDesc(resized.target)).width == 64)
+    Swag.require(left.releaseBorrowedFrame(oldLeft.lease))
+    Swag.require(right.releaseBorrowedFrame(oldRight.lease))
+    Swag.require(left.releaseBorrowedFrame(resized.lease))
+}
+
+// A paused simulation can present a view with adapting exposure beside a frozen view.
+#[Swag.TestTag("integration.renderer.vulkan.timing")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not PostProcess.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var scene = texturedSquares(1, {})
+    scene.materials[0] = {baseColor: {0, 0, 0, 1}, emissive: {0.5, 0.5, 0.5}, visibleEmissionOnly: true}
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let camera = OrbitCamera{distance: 1.5, sceneRadius: 2}
+    var settings = cpuRenderSettings()
+    settings.exposure = {1}
+    settings.environmentIntensity = 0
+    settings.autoExposure = {enabled: true, localStrength: 0, adaptationSpeed: 2}
+    settings.volumetricFog = {enabled: true, density: 0.1, wind: {2, 0, 0}, temporalBlend: 1, slices: 16}
+    let first  = expect gpu.createTarget({width: 32, height: 32})
+    let second = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(second)
+    defer gpu.destroyTarget(first)
+    var moving: RenderViewTiming
+    let stopped: RenderViewTiming = {}
+    var views: [2] RenderView = [
+        {view: renderer.createView(), camera, target: first, settings, timing: ref moving},
+        {view: renderer.createView(), camera, target: second, settings, timing: ref stopped}]
+    expect renderer.renderViews(ref world, views)
+
+    let adapted = unwrap renderer.stateOf(views[0].view)
+    let frozen  = unwrap renderer.stateOf(views[1].view)
+    let before  = readFloats(gpu, adapted.post.exposure, 0, 4)[0]
+    Swag.require(Math.abs(before - readFloats(gpu, frozen.post.exposure, 0, 4)[0]) < 0.001)
+    Swag.require(adapted.screenSpace.fogClock.isRunning() and frozen.screenSpace.fogClock.isRunning())
+
+    moving.displaySeconds = 0.25
+    views[0].settings.autoExposure.compensation = 1
+    views[1].settings.autoExposure.compensation = 1
+    expect renderer.renderViews(ref world, views)
+    let changed = readFloats(gpu, adapted.post.exposure, 0, 4)[0]
+    let same    = readFloats(gpu, frozen.post.exposure, 0, 4)[0]
+    Swag.require(Math.abs(changed - (before - (1 - Math.exp(-0.5_f32)))) < 0.002)
+    Swag.require(same == before)
+    Swag.require(adapted.screenSpace.fogDrift.x == 0 and frozen.screenSpace.fogDrift.x == 0)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+
+// Clears one bank of a view-sized history so it participates in real GPU use and retirement.
+struct HistoryResizePass { image: GraphResource }
+
+impl IRenderPass for HistoryResizePass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        commands.beginTexturePass({graph.texture(.image)}, {0.25, 0.125, 0.0625, 1})
+        commands.endPass()
+    }
+}
+
+func drawResizeHistory(gpu: IDevice, graph: *RenderGraph, width, height: u32)
+{
+    graph.begin()
+    let history = graph.createHistory("view history", {width, height, format: .Rgba16Float, mipmaps: false, renderable: true})
+    graph.write(graph.addPass("history"), history.current)
+    var clear = HistoryResizePass{history.current}
+    let recorders: [1] IRenderPass = [ref clear]
+    expect graph.execute(gpu, recorders)
+    for ticket in graph.submissions()
+    {
+        expect gpu.wait(ticket)
+    }
+}
+
+// Resizing one view while another keeps its 4K history releases the previous banks as soon
+// as their work completes. Measure the live Vulkan allocation rather than graph estimates.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if device.maxTextureDimension() < 3840
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var first, second: RenderGraph
+    defer first.release(gpu)
+    defer second.release(gpu)
+    drawResizeHistory(gpu, ref first, 3840, 2160)
+    drawResizeHistory(gpu, ref second, 3840, 2160)
+    let before = device.stats().usedBytes
+    drawResizeHistory(gpu, ref first, 2049, 1153)
+    let after = device.stats().usedBytes
+    const Saved = (3840_u64 * 2160 - 2049_u64 * 1153) * 2 * #sizeof(u64)
+    const Alignment = 2 * 1024 * 1024
+    Swag.require(after + Saved <= before + Alignment,
+                 Format.toString("resizing a completed history used % bytes, from % before resize", after, before))
+    drawResizeHistory(gpu, ref second, 3840, 2160)
+    Swag.require(device.stats().usedBytes <= after + Alignment)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+
+// The budget covers one pair of history images. Repeated resizes reclaim the idle banks
+// before allocating replacements.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Budget = 160_u64 * 1024 * 1024
+    let device = openTestDevice({validation: true, memoryBudget: Budget})
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    drawResizeHistory(gpu, ref graph, 3840, 2160)
+    let before = device.stats()
+
+    for _ in 3
+    {
+        drawResizeHistory(gpu, ref graph, 2049, 1153)
+        Swag.require(device.stats().allocatedBytes < before.allocatedBytes)
+        drawResizeHistory(gpu, ref graph, 3840, 2160)
+    }
+
+    let after = device.stats()
+    Swag.require(after.budgetDenials == before.budgetDenials)
+    Swag.require(after.peakAllocatedBytes == before.peakAllocatedBytes)
+    Swag.require(after.stateMismatches == 0 and after.validationMessages == 0)
 }

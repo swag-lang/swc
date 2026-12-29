@@ -13,6 +13,15 @@ func keepStreamRead(device: *VulkanDevice, loader: *Streaming.Loader, request: S
     try device.onStreamRetired(func|loader, claim|() { loader.release(claim) })
 }
 
+// Reclamation the stream owners have yet to publish after a base upload was refused.
+#[Swag.EnumFlags]
+enum StreamTrim: u8
+{
+    None   = 0
+    Images = 1
+    Meshes = 2
+}
+
 // One ready delivery eligible for the device's remaining memory.
 struct StreamingUpload
 {
@@ -20,6 +29,7 @@ struct StreamingUpload
     index:    u32
     image:    bool
     urgent:   bool     // Visible base data can reclaim optional detail when it cannot fit.
+    fallback: bool     // An alternative to the preferred image deliveries.
 }
 
 impl StreamingUpload
@@ -37,6 +47,11 @@ impl StreamingUpload
 
     func compare(left, right: StreamingUpload)->s32
     {
+        if left.fallback != right.fallback
+        {
+            return left.fallback ? 1 : -1
+        }
+
         if left.priority != right.priority
         {
             return right.priority <=> left.priority
@@ -109,20 +124,33 @@ internal impl Renderer
     mtd pumpStreaming(images: maybe *ImageStreaming, meshes: maybe *MeshStreaming, capped: bool = false, viewDemandOnly = false, budget: StreamingFrameBudget = {}) fail
     {
         .streamUploads.clear()
+        var trim           = .streamTrim
+        let trimming       = trim != .None
         var imageBaseReady = false
         var meshBaseReady  = false
         let preparing      = .frameProfiler.beginJob("stream prepare")
         let readyImages    = images and images.planAvailable() ? images : null
         if let ready = readyImages
         {
+            var published = false
             if let planner = ready.planner
             {
-                try .takeImagePlan(ready, planner, .streamTrim ? 0_u64 : .imageMemoryBudget, .imageUploadBudget, viewDemandOnly)
+                published = try .takeImagePlan(ready, planner, trimming ? 0_u64 : .imageMemoryBudget, .imageUploadBudget, viewDemandOnly)
             }
             else
             {
                 ready.viewDemandOnly = viewDemandOnly
-                try .prepareImageUploads(ready, .streamTrim, preparing)
+                try .prepareImageUploads(ready, trimming, preparing)
+                published = not ready.dropsPending
+            }
+
+            if published or ready.active.items.isEmpty()
+            {
+                trim &= ~StreamTrim.Images
+                if not trimming
+                {
+                    .imageBudgetPending = false
+                }
             }
 
             if let planner = ready.planner
@@ -138,13 +166,30 @@ internal impl Renderer
 
         if meshes
         {
-            .prepareMeshUploads(meshes, .streamTrim)
+            let earlier = meshes.ready.count
+            if .prepareMeshUploads(meshes, trimming)
+            {
+                trim &= ~StreamTrim.Meshes
+                if not trimming
+                {
+                    .meshBudgetPending = false
+                }
+            }
+
             let count = meshes.ready.count
             let first = meshes.planner and count ? meshes.planner.nextUpload % count : 0
             let batch = meshes.planner ? Math.min(count, 64) : count
-            for offset in batch
+            // Give freshly delivered bases a chance while the rotating window drains older work.
+            let recent = count > batch ? Math.min(count - earlier, 16_u64) : 0
+            for offset in batch + recent
             {
-                let index    = (first + offset) % count
+                let fresh = offset >= batch
+                let index = fresh ? earlier + offset - batch : (first + offset) % count
+                if fresh and (count + index - first) % count < batch
+                {
+                    continue
+                }
+
                 let delivery = meshes.ready[index]
                 if not .pendingMeshUpload(delivery)
                 {
@@ -185,10 +230,20 @@ internal impl Renderer
         // allocations. It can compete at its own priority on the following frame.
         let baseOnly     = capped and imageBaseReady and meshBaseReady
         var meshUploaded = 0_u64
+        var imageUploaded = 0_u64
         var blockedBase  = false
 
-        // Maintenance or planning may consume the entire window. Allow
-        // one visible base attempt, never an extra detail upload.
+        // An expired window still gets one visible base attempt. If the previous
+        // attempt stalled, start with the next urgent base in the ranked uploads.
+        var reserved = 0_u64
+        let next = .streamReserveNext
+        .streamReserveNext = 0
+        if next and next < .streamUploads.count and .streamUploads[next].urgent and not budget.hasRoom()
+        {
+            reserved = next
+            .streamUploads.swap(0, reserved)
+        }
+
         var attempted = false
         for upload in .streamUploads
         {
@@ -201,18 +256,42 @@ internal impl Renderer
             if upload.image
             {
                 let textures = unwrap images
-                if textures.dropsPending or not textures.canUpdateImages()
+                if not textures.canUpdateImages()
                 {
                     continue
                 }
 
                 var raise = textures.raises[upload.index]
-                attempted = true
-                if (expired or baseOnly) and upload.urgent and raise.partCount > 1
+                if raise.fallback and raise.uploadBytes > .imageUploadBudget - Math.min(imageUploaded, .imageUploadBudget)
                 {
-                    raise.first     = textures.images[raise.image].tailFirst
+                    continue
+                }
+
+                let image = ref textures.images[raise.image]
+                // Work that depends on a drop has to wait for the bytes to leave the resident set.
+                let other = textures.residentBytes - image.residentBytes
+                let room  = textures.dropsPending ? .imageMemoryBudget - Math.min(other, .imageMemoryBudget) : Swag.U64.Max
+                if (expired or baseOnly or raise.residentBytes > room) and upload.urgent and raise.partCount > 1
+                {
+                    raise.first     = image.tailFirst
                     raise.partFirst += raise.partCount - 1
                     raise.partCount = 1
+                    raise.uploadBytes   = raise.baseUploadBytes
+                    raise.residentBytes = raise.baseResidentBytes
+                }
+
+                if raise.residentBytes > room
+                {
+                    continue
+                }
+
+                let changes     = textures.changes
+                let preparation = image.preparation
+                let sequence    = image.transfer.sequence
+                attempted = true
+                if expired
+                {
+                    .streamReserveNext = reserved + 1
                 }
 
                 catch .raiseLevels(textures, raise, writing) as error
@@ -222,7 +301,21 @@ internal impl Renderer
                         fail error
                     }
 
+                    textures.loader.grantPeerStagingProgress()
                     blockedBase = blockedBase or upload.urgent
+                    continue
+                }
+
+                let published = textures.changes != changes
+                let transferChanged = image.transfer.sequence != sequence
+                if (transferChanged and image.transfer.sequence != 0) or (published and sequence == 0)
+                {
+                    imageUploaded += raise.uploadBytes
+                }
+
+                if expired and (published or transferChanged or image.preparation != preparation)
+                {
+                    .streamReserveNext = 0
                 }
 
                 continue
@@ -236,8 +329,18 @@ internal impl Renderer
                 continue
             }
 
+            let written  = meshUploaded
+            let resident = mesh.resident
+            let stage    = mesh.stage
+            let sequence = mesh.uploadSequence
             attempted = true
-            catch .writeDelivery(geometry, delivery, ref meshUploaded, baseOnly: (expired or baseOnly) and upload.urgent) as error
+            if expired
+            {
+                .streamReserveNext = reserved + 1
+            }
+
+            catch .writeDelivery(geometry, delivery, ref meshUploaded,
+                                 baseOnly: (expired or baseOnly) and upload.urgent, urgent: upload.urgent) as error
             {
                 if not (error is GpuMemoryBudgetError)
                 {
@@ -245,21 +348,41 @@ internal impl Renderer
                 }
 
                 // Leave the published level usable until its replacement can be written.
+                .releaseBlockedMeshDelivery(geometry, delivery)
+                geometry.loader.grantPeerStagingProgress()
                 blockedBase = blockedBase or upload.urgent
                 continue
+            }
+
+            if expired and (meshUploaded != written or mesh.resident != resident or mesh.stage != stage or mesh.uploadSequence != sequence)
+            {
+                .streamReserveNext = 0
             }
         }
 
         .frameProfiler.endJob(writing)
 
-        // A refusal of visible base data takes optional detail out of the next plan. Its memory
-        // remains charged until the GPU finishes with it, so denied deliveries remain queued.
-        .streamTrim = blockedBase
+        // A busy owner keeps its trim request until its drop work is published. The device
+        // continues to charge retired resources until the GPU finishes with them.
+        if blockedBase
+        {
+            if .imageStreaming or images
+            {
+                trim |= .Images
+            }
+
+            if .meshStreaming or meshes
+            {
+                trim |= .Meshes
+            }
+        }
+
+        .streamTrim = trim
         if meshes
         {
             if let planner = meshes.planner
             {
-                for Math.min(meshes.ready.count, 64)
+                for _ in Math.min(meshes.ready.count, 64)
                 {
                     if meshes.ready.isEmpty()
                     {
@@ -289,11 +412,15 @@ internal impl Renderer
                 meshes.ready.resize(kept)
             }
 
-            if meshes.hasClusters and budget.hasRoom()
+            let trimClusters = trimming or blockedBase
+            let clusterRoomKnown = not meshes.planner or meshes.active.items.isEmpty() or
+                                   meshes.planner.appliedPolicy.matches(MeshPlanPolicy.capture(meshes, .meshPlanBudget()))
+            // Keep the resident cut while the classic plan recalculates how much room it leaves.
+            if meshes.hasClusters and budget.hasRoom() and (trimClusters or clusterRoomKnown)
             {
                 let clusters = .frameProfiler.beginJob("stream clusters")
                 defer .frameProfiler.endJob(clusters)
-                catch .pumpMeshClusters(meshes, blockedBase ? 0 : meshes.clusterBudget, ref meshUploaded) as error
+                catch .pumpMeshClusters(meshes, trimClusters ? 0 : meshes.clusterBudget, ref meshUploaded, budget) as error
                 {
                     if not (error is GpuMemoryBudgetError)
                     {
@@ -308,7 +435,7 @@ internal impl Renderer
             let finishing = .frameProfiler.beginJob("stream finish images")
             if ready.planner
             {
-                ready.startPlan(.imageMemoryBudget, .imageUploadBudget, .streamTrim, viewDemandOnly)
+                ready.startPlan(.imageMemoryBudget, .imageUploadBudget, .streamTrim != .None, viewDemandOnly)
             }
             else
             {

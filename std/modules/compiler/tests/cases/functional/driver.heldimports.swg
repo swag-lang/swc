@@ -11,9 +11,9 @@ const Library = """
     #global public
     const Text = "abc"
     var g_Count: s32
-    interface IShape { mtd area()->s32; }
-    struct Square { side: s32; }
-    struct Circle { radius: s32; name: string; }
+    interface IShape { mtd area()->s32, }
+    struct Square { side: s32, }
+    struct Circle { radius: s32, name: string, }
     impl IShape for Square { mtd impl area()->s32 => .side * .side }
     impl IShape for Circle { mtd impl area()->s32 => .radius * 3 }
     func pick!{T}(a, b: T)->T => a > b ? a : b
@@ -91,7 +91,7 @@ func requireSame(work: *DriverWorkspace, text: string, command = Command, loc = 
     Swag.require(requireSame(ref work, Program) == first)
 
     // What the kept build did not use, in another order, with its own types, and an error between.
-    Swag.require(requireSame(ref work, "struct Mine { a: Lib.Circle; }\n#main { var it = Mine{Lib.circle(1)}; Swag.print(Lib.round(4), Lib.areaOf(it.a), Lib.sum(2)) }\n") == first)
+    Swag.require(requireSame(ref work, "struct Mine { a: Lib.Circle, }\n#main { var it = Mine{Lib.circle(1)}\n    Swag.print(Lib.round(4), Lib.areaOf(it.a), Lib.sum(2)) }\n") == first)
     work.add("app/src/app.swg", "#main { Lib.none() }\n")
     let wrong = work.run(Command)
     Swag.require(not wrong.endsWith("exit 0\n") and Utf8.contains(cast([..] const u8, wrong), "app/src/app.swg:1:"), wrong.toString())
@@ -165,10 +165,11 @@ func requireSame(work: *DriverWorkspace, text: string, command = Command, loc = 
 const Ended = """
 
     #global public
-    struct Noisy { id: s32; }
-    impl Noisy { mtd opDrop() { Swag.print("drop ", .id, " "); } }
-    struct Leading { id: s32; }
-    impl Leading { mtd opDrop() { Swag.print("end ", .id, " "); g_Behind.id += 1; } }
+    struct Noisy { id: s32, }
+    impl Noisy { mtd opDrop() { Swag.print("drop ", .id, " ") } }
+    struct Leading { id: s32, }
+    impl Leading { mtd opDrop() { Swag.print("end ", .id, " ")
+        g_Behind.id += 1 } }
     var g_One = Noisy{1}
     var g_Two = Leading{2}
     var g_Behind = Noisy{3}
@@ -302,9 +303,9 @@ func outputOf(work: *DriverWorkspace)->String
 const Leading = """
 
     #global public
-    struct Box { value: s32; other: maybe *s32; }
-    struct Pair { public first, second: Box; }
-    struct Owner { public block: maybe *s32; }
+    struct Box { value: s32, other: maybe *s32, }
+    struct Pair { public first, second: Box, }
+    struct Owner { public block: maybe *s32, }
     impl Owner
     {
     mtd opDrop() { .clear() }
@@ -345,23 +346,23 @@ func requireMistake(work: *DriverWorkspace, text: string, id: string, loc = #cal
 // own types.
 #test
 {
-    const All    = "#main { var pair: Lib.Pair; var it: Lib.Owner; Lib.keep(ref pair.first, Lib.second(ref pair)); it.block = null; Swag.print(Lib.copy(ref pair.first), Lib.deeper(3) == null) }\n"
+    const All    = "#main { var pair: Lib.Pair\n    var it: Lib.Owner\n    Lib.keep(ref pair.first, Lib.second(ref pair))\n    it.block = null\n    Swag.print(Lib.copy(ref pair.first), Lib.deeper(3) == null) }\n"
     const Escape = "sanity_err_borrow_escape"
     var work = workspaceOf()
     work.add("modules/lib/src/lib.swg", Leading)
     discard requireSame(ref work, All)
     let first = requireSame(ref work, String.join(All, "\n"))
     Swag.require(first != Time.DateTime{})
-    for 2
+    for _ in 2
     {
-        requireMistake(ref work, "func f()->*s32 { var it: Lib.Box; return Lib.open(ref it) }\n#main { discard f() }\n", Escape)
-        requireMistake(ref work, "func f()->*s32 { var it: Lib.Pair; return Lib.second(ref it) }\n#main { discard f() }\n", Escape)
-        requireMistake(ref work, "func f(box: *Lib.Box) { var it = 1; Lib.keep(box, ref it) }\n#main { var it: Lib.Box; f(ref it) }\n", Escape)
-        requireMistake(ref work, "func f()->maybe *s32 { var it = 1; return Lib.deeper(it) }\n#main { discard f() }\n", Escape)
-        requireMistake(ref work, "struct Mine { a: Lib.Pair; b: s32; }\nfunc f()->maybe *s32 { var it: Mine; return Lib.deeper(it) }\n#main { discard f() }\n", Escape)
-        requireMistake(ref work, "func f(it: *Lib.Owner)->s32 { let block = it.block; it.clear(); return block ? deref block : 0 }\n#main { var it: Lib.Owner; Swag.print(f(ref it)) }\n", "sanity_err_borrow_invalidated")
-        requireMistake(ref work, "func f(block: *s32)->s32 { Lib.release(block); return deref block }\n#main { var it = 1; Swag.print(f(ref it)) }\n", "sanity_err_use_after_free")
-        Swag.require(requireSame(ref work, "struct Mine { a: Lib.Pair; b: s32; }\n#main { var it: Mine; Swag.print(Lib.deeper(it) == null, Lib.copy(ref it.a.second)) }\n") == first)
+        requireMistake(ref work, "func f()->*s32 { var it: Lib.Box\n    return Lib.open(ref it) }\n#main { discard f() }\n", Escape)
+        requireMistake(ref work, "func f()->*s32 { var it: Lib.Pair\n    return Lib.second(ref it) }\n#main { discard f() }\n", Escape)
+        requireMistake(ref work, "func f(box: *Lib.Box) { var it = 1\n    Lib.keep(box, ref it) }\n#main { var it: Lib.Box\n    f(ref it) }\n", Escape)
+        requireMistake(ref work, "func f()->maybe *s32 { var it = 1\n    return Lib.deeper(it) }\n#main { discard f() }\n", Escape)
+        requireMistake(ref work, "struct Mine { a: Lib.Pair, b: s32, }\nfunc f()->maybe *s32 { var it: Mine\n    return Lib.deeper(it) }\n#main { discard f() }\n", Escape)
+        requireMistake(ref work, "func f(it: *Lib.Owner)->s32 { let block = it.block\n    it.clear()\n    return block ? deref block : 0 }\n#main { var it: Lib.Owner\n    Swag.print(f(ref it)) }\n", "sanity_err_borrow_invalidated")
+        requireMistake(ref work, "func f(block: *s32)->s32 { Lib.release(block)\n    return deref block }\n#main { var it = 1\n    Swag.print(f(ref it)) }\n", "sanity_err_use_after_free")
+        Swag.require(requireSame(ref work, "struct Mine { a: Lib.Pair, b: s32, }\n#main { var it: Mine\n    Swag.print(Lib.deeper(it) == null, Lib.copy(ref it.a.second)) }\n") == first)
     }
 }
 
@@ -372,9 +373,9 @@ const Started = """
     var g_Table: [4] s32
     var g_Last:  s32
     var g_Other: s32
-    #init { for i in 4_u32 { g_Table[i] = cast(s32, i) * 3 }; }
-    #init { g_Last = g_Table[3] + 1; }
-    #run { g_Other = 5; }
+    #init { for i in 4_u32 { g_Table[i] = cast(s32, i) * 3 } }
+    #init { g_Last = g_Table[3] + 1 }
+    #run { g_Other = 5 }
     func at(i: u32)->s32 => g_Table[i]
     func last()->s32 => g_Last
     func other()->s32 => g_Other
@@ -404,8 +405,8 @@ const Started = """
 // another module, changes the answer of the next build, which takes the rest from what is kept.
 #test
 {
-    const Filled = "#global #[Swag.StrictSafety]\nfunc fill%(span: *%)->u64 { span.count = 5; return span.count }\n"
-    const Struct = "struct % { public data: maybe [*] u8; public count: u64; }\n"
+    const Filled = "#global #[Swag.StrictSafety]\nfunc fill%(span: *%)->u64 { span.count = 5\n    return span.count }\n"
+    const Struct = "struct % { public data: maybe [*] u8, public count: u64, }\n"
     const Reader = "func firstOf%(span: *%)->u8 => span.data ? span.data[0] : 0\n"
     var work = workspaceOf()
     work.add("modules/lib/src/span.swg", Format.toString(cast(string, String.join("#global public\n", Struct)), "Span").toString())

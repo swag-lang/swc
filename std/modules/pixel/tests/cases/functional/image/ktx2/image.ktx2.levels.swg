@@ -14,10 +14,12 @@ using Swag, Core
         let levels = expect Ktx2Levels.parse(bytes[0 until index])
         Swag.require(levels.metadataSize <= bytes.count and levels.levelCount >= 1)
         let metadata = bytes[0 until levels.metadataSize]
+        let layout   = expect levels.topDownBlockFormat(metadata)
         var reader   = expect ImageReader.decode(name, bytes)
         Swag.require(reader.info.frames.count == levels.levelCount)
 
         var previous = Swag.U64.Max
+        var topDown = true
         for level in levels.levelCount
         {
             // Levels are stored smallest first.
@@ -30,21 +32,29 @@ using Swag, Core
             Swag.require(image.width == whole.width and image.height == whole.height)
             Swag.require(image.pixels.toSlice() == whole.pixels.toSlice())
 
-            let blocks = expect levels.readCompressedLevel(metadata, level, stored, {transcodeTarget: .BC7})
+            var blocks = expect levels.readCompressedLevel(metadata, level, stored, {transcodeTarget: .BC7})
             var wholeOptions: DecodeOptions
             wholeOptions.transcodeTarget = .BC7
             let blockReader = expect ImageReader.decode(name, bytes, wholeOptions)
             let expected    = expect blockReader.readCompressedTexture(level)
             Swag.require(blocks.data().count == expected.data().count)
             Swag.require(blocks.data() == expected.data())
+            if layout.available
+            {
+                Swag.require(layout.format == blocks.format)
+            }
+
+            topDown = blocks.turnTopDown() and topDown
         }
+
+        Swag.require(layout.available == topDown)
 
         // A level does not decode from bytes of the wrong size, or past the level count.
         let first = levels.range(0)
         var shortened: Swag.Error
-        catch { discard try levels.decodeLevel(metadata, 0, bytes[first.offset until first.offset + first.size - 1]); } into shortened
+        catch { discard try levels.decodeLevel(metadata, 0, bytes[first.offset until first.offset + first.size - 1]) } into shortened
         var beyond: Swag.Error
-        catch { discard try levels.decodeLevel(metadata, levels.levelCount, bytes[first.offset until first.offset + first.size]); } into beyond
+        catch { discard try levels.decodeLevel(metadata, levels.levelCount, bytes[first.offset until first.offset + first.size]) } into beyond
         Swag.require(not shortened.isEmpty() and not beyond.isEmpty())
     }
 

@@ -134,37 +134,84 @@ impl WorldPack
             return {}
         }
 
-        let size  = .index.resourceSize(resource)
-        let count = try .placementCount(resource, firstMesh, maxPlacements)
+        let size   = .index.resourceSize(resource)
+        let layout = try .placementLayout(resource, firstMesh, maxPlacements)
 
         var result: #returntype
-        if not count
+        if not layout.count
         {
             return result
         }
 
-        result.resize(count)
+        result.resize(layout.count)
         var files = Streaming.FileSource.create()
         var source: Streaming.Pack.Source
         source.openBorrowed(ref .index, .path.toString(), ref files)
-        try source.readInto(name.toString(), Swag.makeSlice(cast([*] u8, result.storage()), size))
-        try resolvePlacements(result.toSlice(), .scene.meshes.count, firstMesh)
+        if layout.compactSide
+        {
+            var packed: Array!{u8}
+            packed.resizeUninitialized(size)
+            try source.readInto(name.toString(), packed.toSlice())
+            try decodeCompactPlacements(result.toSlice(), packed.toSlice(), layout.compactSide, .scene.meshes.count, firstMesh)
+        }
+        else
+        {
+            try source.readInto(name.toString(), Swag.makeSlice(cast([*] u8, result.storage()), size))
+            try resolvePlacements(result.toSlice(), .scene.meshes.count, firstMesh)
+        }
+
         return result
     }
 
-    internal mtd const placementCount(resource, firstMesh, limit: u32)->u64 fail
+    internal mtd const placementLayout(resource, firstMesh, limit: u32)->struct {count: u64, compactSide: f32} fail
     {
-        let size  = .index.resourceSize(resource)
-        let count = size / #sizeof(StreamCellPlacement)
+        let descriptor  = .index.descriptor(resource)
+        var compactSide = 0.0_f32
+        if descriptor.count
+        {
+            if descriptor.count != #sizeof(CompactCell)
+            {
+                fail Errors.InvalidFormatError{"a compact world cell has an invalid descriptor size"}
+            }
+
+            let format = Streaming.Pack.readRaw!{CompactCell}(descriptor, 0)
+            if format.version != CompactCell.Version or
+               not Math.isFinite(format.side) or
+               format.side <= 0 or
+               format.side > CompactCell.MaximumCellSize
+            {
+                fail Errors.InvalidFormatError{"a compact world cell has an invalid format or size"}
+            }
+
+            compactSide = format.side
+        }
+
+        let size   = .index.resourceSize(resource)
+        let stride = compactSide ? #sizeof(CompactPlacement) : #sizeof(StreamCellPlacement)
+        let count  = size / stride
         if .index.resourceKind(resource) != CellKind or
-           size % #sizeof(StreamCellPlacement) or
+           size % stride or
            count > limit or
            cast(u64, firstMesh) + .scene.meshes.count > Swag.U32.Max
         {
             fail Errors.InvalidFormatError{"a world pack cell exceeds its placement range"}
         }
 
-        return count
+        return {count, compactSide}
+    }
+
+    internal func decodeCompactPlacements(placements: [..] StreamCellPlacement, bytes: [..] const u8, side: f32, meshes: u64, firstMesh: u32) fail
+    {
+        if bytes.count != placements.count * #sizeof(CompactPlacement)
+        {
+            fail Errors.InvalidFormatError{"a compact world cell has an invalid size"}
+        }
+
+        for ref placement, index in placements
+        {
+            let compact = Streaming.Pack.readRaw!{CompactPlacement}(bytes, index * #sizeof(CompactPlacement))
+            deref placement = try compact.decode(side, meshes, firstMesh)
+        }
     }
 
     internal func resolvePlacements(placements: [..] StreamCellPlacement, meshes: u64, firstMesh: u32) fail

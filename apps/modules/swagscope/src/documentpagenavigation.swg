@@ -8,6 +8,8 @@ struct PageGallery
     late panel: *DocumentPageNavigation
     columns:    u64        = 1
     cell:       Math.Point = {120, 160}
+    previous:   u64        = Swag.U64.Max
+    blend:      f32        = 1
     hovered:    u64        = Swag.U64.Max
 }
 
@@ -146,7 +148,7 @@ impl PageGallery
         .invalidate()
     }
 
-    mtd visibleRange()->{first: u64, end: u64}
+    mtd visibleRange()->struct {first: u64, end: u64}
     {
         let count = .panel.pageCount
         let first = cast(u64, Math.max(0.0, .scrollPos.y) / .cell.y) * .columns
@@ -162,13 +164,15 @@ impl PageGallery
     {
         .refreshLayout()
         let tile = .cellRect(.panel.currentPage)
-        if tile.y < .scrollPos.y
+        let scroll = .panel.thumbnailScroll
+        let target = Math.clamp(scroll.scrollTarget().y, Math.min(tile.y, tile.bottom() - .position.height), tile.y)
+        if Math.abs(target - .scrollPos.y) > .position.height
         {
-            .panel.thumbnailScroll.setScrollPos(0, tile.y)
+            scroll.setScrollPos(0, target)
         }
-        else if tile.bottom() > .scrollPos.y + .position.height
+        else if target != scroll.scrollTarget().y
         {
-            .panel.thumbnailScroll.setScrollPos(0, tile.bottom() - .position.height)
+            scroll.smoothScrollTo({0, target})
         }
 
         .panel.preparePreviews()
@@ -207,7 +211,8 @@ impl PageGallery
         let paper   = Math.Rectangle{tile.horzCenter() - width / 2, tile.y + 8 + (space.y - height) / 2, width, height}
         .panel.paintPreview(context, index, paper)
         let selected = index == .panel.currentPage
-        let edge     = selected ? colors.arc : colors.faintText.withAlphaF32(index == .hovered ? 0.8 : 0.22)
+        let hover    = index == .hovered ? .blend : (index == .previous ? 1 - .blend : 0)
+        let edge     = selected ? colors.arc : colors.faintText.withAlphaF32(0.22 + 0.58 * hover)
         painter.drawRect(paper, edge, selected ? 2 : 1)
         if selected and .hasVisibleFocus()
         {
@@ -251,7 +256,12 @@ impl IWnd for PageGallery
             let hovered = evt.kind == .Leave ? Swag.U64.Max : index
             if .hovered != hovered
             {
-                .hovered = hovered
+                .previous = .hovered
+                .hovered  = hovered
+                var options: AnimationOptions
+                options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
+                options.easing   = .EaseOut
+                discard .app().animator.animateF32(me, AnimationChannel.from("Scope.Gallery.Hover"), 0, 1, func(view, value) { view.blend = value }, options)
                 .invalidate()
             }
 

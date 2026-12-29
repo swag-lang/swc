@@ -349,7 +349,7 @@ impl INarrow for NarrowOwner
     Swag.require(count == 1)
     Swag.require(owner.field().isLive())
     Swag.require(count == 1)
-    for 3
+    for _ in 3
     {
         discard owner.field()
         Swag.require(narrowTake(owner.field()))

@@ -88,7 +88,7 @@ func dot(a, b: [*] const f64)->f64
 
     g_Starts[N] = cast(s32, count)
     var total = 0.0_f64
-    for 4
+    for _ in 4
     {
         for i in N
         {
@@ -98,7 +98,7 @@ func dot(a, b: [*] const f64)->f64
         }
 
         var before = dot(ref g_R[0], ref g_R[0])
-        for 50
+        for _ in 50
         {
             multiply(ref g_Q[0], ref g_P[0])
             let a = before / dot(ref g_P[0], ref g_Q[0])

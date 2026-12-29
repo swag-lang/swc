@@ -12,6 +12,7 @@ enum RenderMode
     Lit         // The picture the settings describe.
     Neutral     // The base colors of the surfaces under a bright, shadow-free camera light, with no screen-space effect.
     AmbientOcclusion     // The ambient occlusion alone: no shadows, no indirect light, no reflections, no fog and no glow.
+    Overlays             // No surface: the background, the points and lines of the scene, and the overlays alone, such as a wireframe.
 }
 
 impl RenderSettings
@@ -20,7 +21,9 @@ impl RenderSettings
     //
     // `Lit` returns the settings unchanged. `Neutral` turns on [[Prism.RenderSettings.neutralLighting]].
     // `AmbientOcclusion` turns off every term of the lighting but the ambient occlusion, which it
-    // turns on, so that the frame pays for no more than what it shows. Whatever the mode, the
+    // turns on, so that the frame pays for no more than what it shows. `Overlays` turns on
+    // [[Prism.RenderSettings.hideSurfaces]], with the neutral lighting, which leaves out every
+    // effect that nothing would show. Whatever the mode, the
     // render size, the upscaling and the exposure are those of the settings.
     mtd const inMode(mode: RenderMode)->RenderSettings
     {
@@ -32,6 +35,10 @@ impl RenderSettings
 
         case .Neutral:
             result.neutralLighting = true
+
+        case .Overlays:
+            result.neutralLighting = true
+            result.hideSurfaces    = true
 
         case .AmbientOcclusion:
             result.neutralLighting                 = false

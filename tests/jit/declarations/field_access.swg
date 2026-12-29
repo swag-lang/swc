@@ -99,7 +99,7 @@ struct Nested
 {
     private
     {
-        pair: { key: s32, value: s32 }
+        pair: struct { key: s32, value: s32 }
 
         struct Inner
         {
@@ -161,7 +161,7 @@ impl Nested
 }
 
 // A returned tuple is an anonymous aggregate too, so a caller reads what it names.
-func split(value: s32)->{ half: s32, rest: s32 } => {half: value / 2, rest: value % 2}
+func split(value: s32)->struct { half: s32, rest: s32 } => {half: value / 2, rest: value % 2}
 
 #test
 {

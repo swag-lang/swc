@@ -46,7 +46,7 @@ impl Vector3
     // Applies `+=`, `-=`, `*=`, or `/=` component by component with `other`.
     #[Swag.Inline]
     mtd opAssign!{op: Swag.Operator}(other: Vector3)
-        where op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
+        when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         #static switch op
         {
@@ -75,7 +75,7 @@ impl Vector3
     // Applies `+=`, `-=`, `*=`, or `/=` with the scalar `value` to every component.
     #[Swag.Inline]
     mtd opAssign!{op: Swag.Operator}(value: f32)
-        where op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
+        when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         #static switch op
         {
@@ -104,7 +104,7 @@ impl Vector3
     // Returns the component-wise sum, difference, product, or quotient with `other`.
     #[Swag.Inline]
     mtd const opBinary!{op: Swag.Operator}(other: Vector3)->Vector3
-        where op == .Add or op == .Sub or op == .Mul or op == .Div
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -120,7 +120,7 @@ impl Vector3
     // Addition and multiplication are commutative, so the scalar may also come first.
     #[Swag.Inline, Swag.Commutative(.Add, .Mul)]
     mtd const opBinary!{op: Swag.Operator}(value: f32)->Vector3
-        where op == .Add or op == .Sub or op == .Mul or op == .Div
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -134,7 +134,7 @@ impl Vector3
     // Returns this vector with every component negated.
     #[Swag.Inline]
     mtd const opUnary!{op: Swag.Operator}()->Vector3
-        where op == .Neg
+        when op == .Neg
     {
         return Vector3{-.x, -.y, -.z}
     }
@@ -456,7 +456,7 @@ impl Vector3
     //
     // The angles are measured as in [[Core.Math.Vector3.fromSpherical]]: `theta` lies within
     // [-π, π] and `phi` within [0, π]. `phi` is NaN for the zero vector.
-    mtd const toSpherical()->{ theta: f32, phi: f32, radius: f32 }
+    mtd const toSpherical()->struct { theta: f32, phi: f32, radius: f32 }
     {
         let radius = .length()
         let phi    = Math.acos(boundedCosine(normalizedVector3(me).y))
@@ -474,7 +474,7 @@ impl Vector3
     //
     // The coordinates are measured as in [[Core.Math.Vector3.fromCylindrical]], with `theta`
     // within [-π, π].
-    mtd const toCylindrical()->{ theta: f32, radius: f32, height: f32 }
+    mtd const toCylindrical()->struct { theta: f32, radius: f32, height: f32 }
     {
         let radius = Vector2{.x, .z}.length()
         let theta  = Math.atan2(.z, .x)

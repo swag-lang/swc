@@ -157,7 +157,10 @@ const LinkText = """
     #[Swag.NoInline]
     func __lendContext()
     {
-    if __isInterpreted != 0 or __isCompiler != 0 or Swag.atomicExchange(ref __isLent, 1) != 0 { return; }
+    if __isInterpreted != 0 or __isCompiler != 0 or Swag.atomicExchange(ref __isLent, 1) != 0
+    {
+        return
+    }
     if let place = __hostProcessStorage(__LentContextKey, 8)
     {
     __loan = {__ContextLayout, ref __findContext}
@@ -177,7 +180,7 @@ const LinkText = """
     }
 
     struct __SharedVariable { key, address: u64 }
-    struct __SharedSlot { key: u64; place: *u64; offset: u64 }
+    struct __SharedSlot { key: u64, place: *u64, offset: u64 }
 
     // Writes the addresses of the variables that the programs before this one own, then adds it to the chain.
     #[Swag.NoInline]
@@ -207,7 +210,10 @@ const LinkText = """
     }
     }
 
-    if links == chain { return; }
+    if links == chain
+    {
+        return
+    }
     var tail = chain
     while tail.next != null { tail = tail.next }
     tail.next = links
@@ -228,7 +234,7 @@ const LinkText = """
     {
     let type   = __concreteAlias(kind)
     var result = 0_u64
-    if offset >= 496 { return 0; }
+    if offset >= 496 { return 0 }
     switch type.kind
     {
     case .Native:
@@ -285,9 +291,15 @@ const LinkText = """
     #[Swag.NoInline]
     func __closeMessages(target: *Error, place, block: u64)
     {
-    if textsOf(target.kind) != target.texts { return; }
+    if textsOf(target.kind) != target.texts
+    {
+        return
+    }
     let arena = ref Swag.getContext().errorAllocator
-    if arena.capacity == 0 { return; }
+    if arena.capacity == 0
+    {
+        return
+    }
     let allocator = Swag.makeInterface(arena, ScratchAllocator, IAllocator)
     while cast(u64, arena.firstLeak) != block and arena.firstLeak != null
     {
@@ -307,7 +319,10 @@ const LinkText = """
     return
     }
 
-    if arena.used <= place { return; }
+    if arena.used <= place
+    {
+        return
+    }
 
     // What goes from there to the end is freed as one block.
     var request: AllocatorRequest
@@ -362,6 +377,7 @@ private const SelfText = """
 
     namespace Swag
     {
+    var __isInterpreted: u64
     var __process: ProcessInfo
     func __processOf()->*ProcessInfo => ref __process
 

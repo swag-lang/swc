@@ -209,7 +209,7 @@ private impl TtmlTag
     mtd const attribute(name: string)->string
     {
         var rest = .attributes
-        while true
+        for
         {
             let equal = Utf8.indexOf(rest, "=")
             if equal == Swag.U64.Max
@@ -725,7 +725,7 @@ private impl TtmlReader
     // Reads the document up to the end of its root element. Images can follow it in a container.
     mtd read() fail
     {
-        while true
+        for
         {
             if .scopes.isEmpty()
             {

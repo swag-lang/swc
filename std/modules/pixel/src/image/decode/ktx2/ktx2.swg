@@ -183,6 +183,94 @@ func copyRows(image: *Image, source: [..] const u8, sourceTopDown: bool) fail
     }
 }
 
+// Reads the vertical direction from the KTX2 key/value section.
+func topDown(buffer: [..] const u8, expectedLength: u64)->bool fail
+{
+    let kvdOffset = Math.readLittleEndian!{u32}(buffer, 56)
+    let kvdLength = Math.readLittleEndian!{u32}(buffer, 60)
+    var sourceTopDown = true
+    if kvdLength
+    {
+        if cast(u64, kvdOffset) + kvdLength > buffer.count
+        {
+            fail InvalidFormatError{"KTX2 key/value data exceeds the file"}
+        }
+
+        var kvdPosition = cast(u64, kvdOffset)
+        let kvdEnd      = kvdPosition + kvdLength
+        while kvdPosition < kvdEnd
+        {
+            if kvdEnd - kvdPosition < 4
+            {
+                fail InvalidFormatError{"KTX2 key/value length is truncated"}
+            }
+
+            let entryLength = cast(u64, Math.readLittleEndian!{u32}(buffer, kvdPosition))
+            kvdPosition += 4
+            if entryLength > kvdEnd - kvdPosition
+            {
+                fail InvalidFormatError{"KTX2 key/value entry is truncated"}
+            }
+
+            var separator = 0_u64
+            while separator < entryLength and buffer[kvdPosition + separator]
+            {
+                separator += 1
+            }
+
+            if separator == entryLength
+            {
+                fail InvalidFormatError{"KTX2 key/value entry has no key terminator"}
+            }
+
+            let key         = cast(string, buffer[kvdPosition until kvdPosition + separator])
+            let valueOffset = kvdPosition + separator + 1
+            let valueLength = entryLength - separator - 1
+            if key == "KTXorientation"
+            {
+                // KTX strings include a terminating NUL. Older files may omit it.
+                let terminated = valueLength == expectedLength + 1 and not buffer[valueOffset + expectedLength]
+                if valueLength != expectedLength and not terminated
+                {
+                    fail InvalidFormatError{"KTX2 orientation length disagrees with the texture dimensions"}
+                }
+
+                if expectedLength >= 2
+                {
+                    let vertical = buffer[valueOffset + 1]
+                    if vertical != 'd' and vertical != 'u'
+                    {
+                        fail InvalidFormatError{"KTX2 orientation has an invalid vertical direction"}
+                    }
+
+                    sourceTopDown = vertical == 'd'
+                }
+            }
+
+            kvdPosition = (kvdPosition + entryLength + 3) & ~3_u64
+        }
+
+        if kvdPosition != kvdEnd
+        {
+            fail InvalidFormatError{"KTX2 key/value padding exceeds its section"}
+        }
+    }
+
+    return sourceTopDown
+}
+
+// Reads the channels of the first sample in a validated UASTC data format descriptor.
+func uastcHasAlpha(buffer: [..] const u8, dfdOffset, dfdLength: u32)->bool fail
+{
+    if dfdLength < 44
+    {
+        fail InvalidFormatError{"KTX2 UASTC data format descriptor has no sample"}
+    }
+
+    let channels = buffer[cast(u64, dfdOffset) + 31] & 0x0F
+    return channels == UastcChannelsRgba or channels == UastcChannelsRrrg or channels == UastcChannelsRg
+}
+
 impl Decoder
 {
     mtd decodeImage(buffer: [..] const u8, options: DecodeOptions, levelIndex: u32 = 0, imageIndex: u64 = 0, compressedTarget: maybe *CompressedTextureSource = null, compressedReady: maybe *bool = null, compressedFrame: maybe *const ImageFrameInfo = null, levelData: [..] const u8 = "")->Image fail
@@ -221,8 +309,6 @@ impl Decoder
         let compression      = Math.readLittleEndian!{u32}(buffer, 44)
         let dfdOffset        = Math.readLittleEndian!{u32}(buffer, 48)
         let dfdLength        = Math.readLittleEndian!{u32}(buffer, 52)
-        let kvdOffset        = Math.readLittleEndian!{u32}(buffer, 56)
-        let kvdLength        = Math.readLittleEndian!{u32}(buffer, 60)
         if baseWidth == 0 or baseWidth > cast(u32, Swag.S32.Max) or baseHeight > cast(u32, Swag.S32.Max)
         {
             fail UnsupportedFormatError{"KTX2 dimensions exceed the image limits"}
@@ -257,75 +343,8 @@ impl Decoder
             fail UnsupportedFormatError{"unsupported KTX2 supercompression scheme"}
         }
 
-        var sourceTopDown = true
-        if kvdLength
-        {
-            if cast(u64, kvdOffset) + kvdLength > buffer.count
-            {
-                fail InvalidFormatError{"KTX2 key/value data exceeds the file"}
-            }
-
-            var kvdPosition = cast(u64, kvdOffset)
-            let kvdEnd      = kvdPosition + kvdLength
-            while kvdPosition < kvdEnd
-            {
-                if kvdEnd - kvdPosition < 4
-                {
-                    fail InvalidFormatError{"KTX2 key/value length is truncated"}
-                }
-
-                let entryLength = cast(u64, Math.readLittleEndian!{u32}(buffer, kvdPosition))
-                kvdPosition += 4
-                if entryLength > kvdEnd - kvdPosition
-                {
-                    fail InvalidFormatError{"KTX2 key/value entry is truncated"}
-                }
-
-                var separator = 0_u64
-                while separator < entryLength and buffer[kvdPosition + separator]
-                {
-                    separator += 1
-                }
-
-                if separator == entryLength
-                {
-                    fail InvalidFormatError{"KTX2 key/value entry has no key terminator"}
-                }
-
-                let key         = cast(string, buffer[kvdPosition until kvdPosition + separator])
-                let valueOffset = kvdPosition + separator + 1
-                let valueLength = entryLength - separator - 1
-                if key == "KTXorientation"
-                {
-                    let expectedLength = baseHeight ? (depth ? 3_u64 : 2_u64) : 1_u64
-
-                    // KTX strings include a terminating NUL. Older files may omit it.
-                    let terminated = valueLength == expectedLength + 1 and not buffer[valueOffset + expectedLength]
-                    if valueLength != expectedLength and not terminated
-                    {
-                        fail InvalidFormatError{"KTX2 orientation length disagrees with the texture dimensions"}
-                    }
-
-                    if expectedLength >= 2
-                    {
-                        let vertical = buffer[valueOffset + 1]
-                        if vertical != 'd' and vertical != 'u'
-                        {
-                            fail InvalidFormatError{"KTX2 orientation has an invalid vertical direction"}
-                        }
-
-                        sourceTopDown = vertical == 'd'
-                    }
-                }
-
-                kvdPosition = (kvdPosition + entryLength + 3) & ~3_u64
-            }
-
-            if kvdPosition != kvdEnd
-            {
-                fail InvalidFormatError{"KTX2 key/value padding exceeds its section"}
-            }
-        }
+        let dimensions = baseHeight ? (depth ? 3_u64 : 2_u64) : 1_u64
+        let sourceTopDown = try topDown(buffer, dimensions)
 
         // BasisLZ carries ETC1S codebooks in the global data, so its images decode apart.
         // Its compressed form is a transcode to the blocks the options select.
@@ -449,8 +468,8 @@ impl Decoder
                                    compressedFrame and
                                    (canExtractBlocks or blocks == .UASTC)
         let needsDecodedLevel = not compressedTarget and options.decodePixels
+        let uastcAlpha = blocks == .UASTC and needsCompressedLevel and (try uastcHasAlpha(buffer, dfdOffset, dfdLength))
 
-        let channels = blocks == .UASTC ? buffer[cast(u64, dfdOffset) + 4 + 24 + 3] & 0x0F : 0_u8
         var inflated: Array!{u8}
         var level    = levelData.count ? levelData : buffer[levelOffset until levelOffset + levelLength]
         if compression and (needsCompressedLevel or needsDecodedLevel)
@@ -488,27 +507,21 @@ impl Decoder
                 let source      = level[imageOffset until imageOffset + oneImageLength]
                 let count       = oneImageLength / Uastc.BlockBytes
                 let isSrgb      = transfer == 2
-                let hasAlpha    = channels == UastcChannelsRgba or
-                                  channels == UastcChannelsRrrg or
-                                  channels == UastcChannelsRg
                 var transcoded: Array!{u8}
-                var format:     CompressedTextureFormat
                 switch options.transcodeTarget
                 {
                 case .BC7:
                     transcoded = try Uastc.transcodeBlocksBc7(source, count)
-                    format     = .BC7
 
                 case .ASTC4x4:
                     transcoded = try Uastc.transcodeBlocksAstc(source, count)
-                    format     = .ASTC4x4
 
                 case .ETC2:
-                    transcoded = try Uastc.transcodeBlocksEtc2(source, count, hasAlpha)
-                    format     = hasAlpha ? .ETC2RGBA : .ETC2RGB
+                    transcoded = try Uastc.transcodeBlocksEtc2(source, count, uastcAlpha)
                 }
 
-                try compressedTarget.initialize(format, deref compressedFrame, isSrgb, hasAlpha, alphaMode, sourceTopDown, transcoded.toSlice())
+                let format = transcodedBlockFormat(options.transcodeTarget, uastcAlpha)
+                try compressedTarget.initialize(format, deref compressedFrame, isSrgb, uastcAlpha, alphaMode, sourceTopDown, transcoded.toSlice())
                 deref compressedReady = true
             }
             else if canExtractBlocks

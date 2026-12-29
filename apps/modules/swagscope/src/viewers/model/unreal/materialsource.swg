@@ -208,7 +208,7 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
         let parentPath = package.importPath(parent)
         if isContentReference(parentPath)
         {
-            let loaded = catch Package.load(try projectAsset(mounts, parentPath)) { return fallbackSurface(parameters); }
+            let loaded = catch Package.load(try projectAsset(mounts, parentPath)) { return fallbackSurface(parameters) }
             for item in loaded.exports where isSurfaceClass(loaded.className(item))
             {
                 return try readSurfaceObject(mounts, ref loaded, item, parameters, settings, depth + 1, landscape)
@@ -301,7 +301,7 @@ private func readLandscapeLayers(mounts: *ProjectMounts, package: *const Package
 
     var array = Archive{bytes: links}
     let count = try package.beginStructArray(ref array, 256)
-    for count
+    for _ in count
     {
         try checkCancellation()
         var name: String
@@ -558,7 +558,7 @@ private enum ParameterKind
 private func readParameterArray(package: *const Package, reader: *Archive, list: *Array!{Parameter}, kind: ParameterKind) fail
 {
     let count = try package.beginStructArray(reader, 4096)
-    for count
+    for _ in count
     {
         var parameter: Parameter
         var overrides = kind != .Switch
@@ -746,7 +746,8 @@ private func readMaterialInputs(package: *const Package, reader: *Archive, param
             let slot = surfaceInput(name)
             if slot != .Unknown
             {
-                let parsed = catch readMaterialInput(package, property.data, parameters, slot) { result.approximate = true; continue; }
+                let parsed = catch readMaterialInput(package, property.data, parameters, slot) { result.approximate = true
+                    continue }
                 if parsed.present
                 {
                     result.values[cast(u32, slot)] = parsed

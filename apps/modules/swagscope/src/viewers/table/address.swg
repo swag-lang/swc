@@ -18,7 +18,7 @@ impl Document
 {
     // Reads `text` as an address, and reports whether it is one. A column answers to its number or
     // to its heading, whatever its case.
-    mtd const addressOf(text: string)->{valid: bool, address: CellAddress}
+    mtd const addressOf(text: string)->struct {valid: bool, address: CellAddress}
     {
         var address: CellAddress
         let typed = Latin1.trim(text)
@@ -134,7 +134,10 @@ impl Panel
     private mtd describeHeadings(entries: *Viewer.LensEntries, query: string)
     {
         const HeadingLimit = 24_u64
-        var matcher = catch Text.NameMatcher.create(query) { return; }
+        var matcher = catch Text.NameMatcher.create(query)
+        {
+            return
+        }
         var added: u64
         for name, column in .document.columns where matcher.isMatch(name.toString())
         {

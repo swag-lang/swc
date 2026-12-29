@@ -22,7 +22,10 @@ impl ViewerWindow
             return
         }
 
-        var path = catch Path.absolute(view.fileName) { return; }
+        var path = catch Path.absolute(view.fileName)
+        {
+            return
+        }
         Path.normalize(ref path)
 
         .privacy.track(path)
@@ -76,7 +79,10 @@ impl ViewerWindow
     // Restores by path so changed metadata remains visible as a stale bookmark for the user.
     private mtd restoreTextBookmarks(view: *Viewers.PlainText.Panel)
     {
-        var path = catch Path.absolute(view.fileName) { return; }
+        var path = catch Path.absolute(view.fileName)
+        {
+            return
+        }
         Path.normalize(ref path)
         if not .privacy.mayRemember(path)
         {
@@ -161,6 +167,11 @@ impl ViewerWindow
     {
         .hideViewerRecent()
         .hideFolderCard()
+        if .nextPicture.path != fileName
+        {
+            .nextPicture.discardPicture()
+        }
+
         .pendingRecentViewer = recentViewer
         .pendingViewerVisit  = viewerVisit or remember or fileStep or preserveViewerBar
         .pendingLocation     = {}
@@ -664,6 +675,7 @@ impl ViewerWindow
         .currentFileSize.clear()
         .choices.clear()
         .activeChoiceIndex = Swag.U32.Max
+        .nextPicture.discardPicture()
         .folderFiles.clear()
         .siblings.clear()
         .siblingsDirty = true
@@ -939,6 +951,14 @@ impl ViewerWindow
 
         if .outgoingView
         {
+            if .outgoingView is Viewers.Picture.Panel as previous
+            {
+                if instance.view is Viewers.Picture.Panel as incoming
+                {
+                    incoming.imageView.fadeFromRetiringPicture(previous.imageView)
+                }
+            }
+
             .discardOutgoingViewer()
         }
 
@@ -952,6 +972,11 @@ impl ViewerWindow
         }
 
         .adoptSession(ref .instances[.activeChoiceIndex])
+        .nextPicture.discardPicture()
+        if .currentView is Viewers.Picture.Panel and not .thumbnailMode and .committedMember.isEmpty()
+        {
+            .nextPicture.armedAt = Time.monotonicMicroseconds()
+        }
         .restoreOpenedReading()
         .armSlide()
         .currentView!.dockStyle = .Center

@@ -137,7 +137,7 @@ func forEachIndex(count: u64, workers: u32, body: func||(index: u64))
     }
 
     var group: Swag.TaskGroup
-    for threads - 1
+    for _ in threads - 1
     {
         group.spawn(work)
     }
@@ -212,10 +212,16 @@ func appendDirectory(result: *Array!{String}, options: *const Options, directory
 //
 // On Linux, paths with a `..` component are resolved through the filesystem. If resolution
 // fails, the absolute spelling is preserved so later file operations resolve the same path.
-func absolutePath(directory, path: string)->String
+// Pass `resolveParentLinks: false` to collapse parents lexically for an output path.
+func absolutePath(directory, path: string, resolveParentLinks = true)->String
 {
     var whole = Path.isRooted(path) ? String.from(path) : Path.combine(directory, path)
     Path.normalize(ref whole)
+
+    #static if #os != Swag.TargetOs.Linux
+    {
+        discard resolveParentLinks
+    }
 
     let root   = Path.rootLength(whole)
     var result = String.from(whole[until root])
@@ -226,25 +232,26 @@ func absolutePath(directory, path: string)->String
         {
             #static if #os == Swag.TargetOs.Linux
             {
-                if not Path.isValidPathName(whole)
+                if resolveParentLinks
                 {
+                    if not Path.isValidPathName(whole)
+                    {
+                        return whole
+                    }
+
+                    if let resolved = Linux.realpath(whole.storage(), null)
+                    {
+                        defer Linux.free(resolved)
+                        return String.from(cast(string, cast(cstring, resolved)))
+                    }
+
                     return whole
                 }
-
-                if let resolved = Linux.realpath(whole.storage(), null)
-                {
-                    defer Linux.free(resolved)
-                    return String.from(cast(string, cast(cstring, resolved)))
-                }
-
-                return whole
             }
-            else
+
+            if not parts.isEmpty()
             {
-                if not parts.isEmpty()
-                {
-                    parts.removeBack()
-                }
+                parts.removeBack()
             }
         }
         else if part != "."

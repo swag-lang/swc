@@ -171,7 +171,7 @@ private impl IfConverter
 
         let it = function.blocks[block]
         var at = it.first + it.count - 1
-        for Swag.min(it.count - 1, MaxDistance)
+        for _ in Swag.min(it.count - 1, MaxDistance)
         {
             at -= 1
             let inst = ref function.code[at]
@@ -338,7 +338,7 @@ private impl IfConverter
     {
         const MaxSize = 10_u32
 
-        var products: [MaxSize] {variable: u32, value: u32}
+        var products: [MaxSize] struct {variable: u32, value: u32}
         var count = 0_u32
         if block.count > MaxSize
         {

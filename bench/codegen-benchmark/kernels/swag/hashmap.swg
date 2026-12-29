@@ -53,7 +53,7 @@ func erase(key: u64)->bool
     }
 
     var hole = i
-    while true
+    for
     {
         i = (i + 1) & (Slots - 1)
         if g_Entries[i].key == 0

@@ -184,7 +184,7 @@ func expand(count: s64)->s64
 {
     writeText()
     var count, size: s64
-    for 3
+    for _ in 3
     {
         Swag.memset(ref g_Table[0], 0, #sizeof(#typeof(g_Table)))
         count = compress()

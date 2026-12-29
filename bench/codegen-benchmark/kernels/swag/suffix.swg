@@ -118,7 +118,7 @@ func build()
 #main
 {
     var sum = 0_u64
-    for 12
+    for _ in 12
     {
         for i in N
         {

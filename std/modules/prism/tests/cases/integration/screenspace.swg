@@ -59,7 +59,7 @@ func addBoxes(scene: *Prism.Scene, boxes: [..] const ScreenTestBox, material: u3
 }
 
 // Returns the pixel of a `width` by `height` image where `camera` sees `point`, from its top left.
-func pixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->{x: s32, y: s32}
+func pixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->struct {x: s32, y: s32}
 {
     let m = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, width) / height))
     let p = [point.x, point.y, point.z, 1_f32]
@@ -78,7 +78,7 @@ func pixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->{x:
 }
 
 // Returns the mean red of the five by five pixels around `at`.
-func meanRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
+func meanRed(image: Pixel.Image, at: struct {x: s32, y: s32})->f32
 {
     var total = 0_f32
     for dy in 5
@@ -97,7 +97,7 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
 {
     let target = expect gpu.createTarget({width: width, height: height})
     defer gpu.destroyTarget(target)
-    for frames
+    for _ in frames
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
@@ -233,6 +233,63 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     let far         = meanRed(panelsImage, pixelOf(camera, {-1.5, 0, 0}, 256, 192))
     Console.printf("occlusion across a gap: edge %, open %\n", edge, far)
     Swag.require(far > 235 and edge > far * 0.9, "a disconnected foreground edge casts a dark halo")
+}
+
+// Resizing across the half-rate threshold keeps the occlusion grid bounded and the contact visible.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features()) or not Upscaler.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {0.8, 0.8, 0.8, 1}, roughness: 0.9})
+    let boxes: [2] ScreenTestBox = [{{-4, -0.2, -4}, {4, 0, 4}}, {{-4, 0, -1.2}, {4, 2, -1}}]
+    addBoxes(ref scene, boxes, 0)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 8, brdfTableSamples: 4})
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.debugView = .AmbientOcclusion
+    renderer.settings.screenSpace.diffuse.enabled = false
+    renderer.settings.screenSpace.reflections.enabled = false
+    renderer.settings.screenSpace.antiAliasing.enabled = false
+    renderer.settings.screenSpace.occlusion.resolution = .Half
+    renderer.settings.shadows.enabled = false
+    renderer.settings.resolution = {maxPixels: 0, minScale: 1, upscaling: .Spatial}
+    expect renderer.upload(ref scene)
+
+    let size = 960_u32
+    let target = expect gpu.createTarget({width: size, height: size})
+    defer gpu.destroyTarget(target)
+    let camera = OrbitCamera{target: {0, 0.3, 0}, distance: 4, pitch: Angle.fromDegrees(30), sceneRadius: 5}
+    let corner = pixelOf(camera, {0, 0.03, -0.97}, size, size)
+    let open   = pixelOf(camera, {0, 0, 1.2}, size, size)
+    for edge in [960_u32, 959, 958, 959, 960]
+    {
+        renderer.settings.resolution.maxScale = cast(f32, edge) / size
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        Swag.require(renderer.temporal.width == edge and renderer.temporal.height == edge)
+        var found = false
+        for ref resource in renderer.graph.resources where resource.name == "ambient occlusion"
+        {
+            found = true
+            Swag.check(resource.textureDesc.width == 480 and resource.textureDesc.height == 480,
+                       "changing the render scale inflated the occlusion grid")
+        }
+
+        Swag.require(found)
+        let image = expect Prism.readTarget(gpu, target)
+        Swag.check(meanRed(image, open) > 235 and meanRed(image, corner) < 225,
+                   "changing the render scale erased the corner or darkened the open floor")
+    }
 }
 
 // The shading reads the ambient occlusion through its one input: the lit corner of a floor and a
@@ -431,12 +488,87 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     {
         renderer.settings.screenSpace.reflections.resolution = resolution
         discard renderFrames(gpu, ref renderer, ref world, camera, 97, 64, 4)
-        for 4
+        for _ in 4
         {
             let frame = renderFrames(gpu, ref renderer, ref world, camera, 97, 64, 1)
             Swag.require(frame.pixelColor(center.x, center.y).r < 5, "no mirror light leaks onto the thin foreground")
             Swag.require(frame.pixelColor(center.x + 2, center.y).r > 60, "the mirror retains its reflection next to the thin foreground")
         }
+    }
+}
+
+// Moving the reflected emitter should shorten the mirror's history. A pan of the same scene keeps it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0.045})
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, emissive: {1, 0, 0}, emissiveStrength: 4})
+    let floor: [1] ScreenTestBox = [{{-4, -0.2, -4}, {4, 0, 4}}]
+    let cube:  [1] ScreenTestBox = [{{-0.4, 0.6, -0.4}, {0.4, 1.4, 0.4}}]
+    addBoxes(ref scene, floor, 0)
+    addBoxes(ref scene, cube, 1)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let emitter = world.instanceOf(1)
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 8, brdfTableSamples: 4})
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.antiAliasing.enabled = false
+    renderer.settings.screenSpace.reflections.resolution = .Half
+    renderer.settings.screenSpace.debugView = .Reflections
+    renderer.settings.aliasTransients = false
+    renderer.settings.tracedReflections.enabled = false
+    expect renderer.upload(ref scene)
+
+    let target = expect gpu.createTarget({width: 160, height: 96})
+    defer gpu.destroyTarget(target)
+    var camera = OrbitCamera{target: {0, 0.5, 0}, distance: 4, pitch: Angle.fromDegrees(25), sceneRadius: 5}
+    for _ in 4
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    for movingEmitter in [false, true]
+    {
+        if movingEmitter
+        {
+            world.setTransform(emitter, Matrix4x4.createTranslation({0.15, 0, 0}))
+        }
+        else
+        {
+            camera.target.x += 0.15
+        }
+
+        expect renderer.render(ref world, camera, target, {})
+        var hits, reactive: u32
+        for ref resource in renderer.graph.resources where resource.name == "reflection hit distance"
+        {
+            let distance = expect Prism.readTexture(gpu, {resource.texture})
+            for y in distance.height
+            {
+                for x in distance.width
+                {
+                    let hit = texelAt(distance, x, y).x
+                    hits     += hit != 0 ? 1 : 0
+                    reactive += hit < 0 ? 1 : 0
+                }
+            }
+        }
+
+        Console.printf("mirror hits %, reactive %, moving emitter %\n", hits, reactive, movingEmitter)
+        Swag.require(hits > 12, "the mirror must see the emitter")
+        Swag.check(movingEmitter ? reactive > 8 : reactive == 0, "only the moving emitter makes the mirror reactive")
     }
 }
 
@@ -463,7 +595,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     var panel:   Prism.Primitive
     let corners: [4] Vector3 = [{-0.7, 0, 0.7}, {0.7, 0, 0.7}, {0.7, 0, -0.7}, {-0.7, 0, -0.7}]
     panel.positions.add(corners)
-    for 4
+    for _ in 4
     {
         panel.normals.add({0, 1, 0})
     }
@@ -553,9 +685,6 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     expect renderer.upload(ref scene)
     renderer.settings.screenSpace.debugView   = .MotionVectors
     renderer.settings.screenSpace.motionRange = 0.05
-    var world: Prism.RenderWorld
-    world.extract(ref scene)
-
     var camera: Prism.OrbitCamera
     camera.target      = {0, 0.4, 0}
     camera.distance    = 4
@@ -564,19 +693,44 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
 
     let target = expect gpu.createTarget({width: 96, height: 64})
     defer gpu.destroyTarget(target)
-    let moving = world.instanceOf(1)
-    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    world.setTransform(moving, Matrix4x4.createTranslation({0.1, 0, 0}))
-    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let image = expect Prism.readTarget(gpu, target)
-
     let onCube  = pixelOf(camera, {0.1, 0.4, 0.4}, 96, 64)
     let onFloor = pixelOf(camera, {2, 0, 1.5}, 96, 64)
-    let moved   = image.pixelColor(onCube.x, onCube.y)
-    let still   = image.pixelColor(onFloor.x, onFloor.y)
-    Console.printf("screen-space motion: cube % %, floor % %\n", moved.r, moved.g, still.r, still.g)
-    Swag.require(moved.r > 150, "the cube moves toward +X")
-    Swag.require(Math.abs(cast(s32, still.r) - 128) <= 3 and Math.abs(cast(s32, still.g) - 128) <= 3, "the floor does not move")
+
+    for sparse in [false, true]
+    {
+        var world: Prism.RenderWorld
+        world.extract(ref scene)
+        var moving = world.instanceOf(1)
+        if sparse
+        {
+            var retired: [4096] InstanceHandle
+            world.remove(moving)
+            let identity = Matrix4x4.createIdentity()
+            for ref handle in retired
+            {
+                deref handle = world.add(1, identity)
+            }
+
+            moving = world.add(1, identity)
+            for handle in retired
+            {
+                world.remove(handle)
+            }
+
+            Swag.require(world.instanceCount() == 2 and moving.slot >= retired.count)
+        }
+
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        Swag.require(renderer.temporal.sparseSnapshot == sparse)
+        world.setTransform(moving, Matrix4x4.createTranslation({0.1, 0, 0}))
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let image = expect Prism.readTarget(gpu, target)
+        let moved = image.pixelColor(onCube.x, onCube.y)
+        let still = image.pixelColor(onFloor.x, onFloor.y)
+        Console.printf("screen-space motion: sparse %, cube % %, floor % %\n", sparse, moved.r, moved.g, still.r, still.g)
+        Swag.require(moved.r > 150, "the cube moves toward +X")
+        Swag.require(Math.abs(cast(s32, still.r) - 128) <= 3 and Math.abs(cast(s32, still.g) - 128) <= 3, "the floor does not move")
+    }
 }
 
 // The contact-shadow pass reads the G-buffer and feeds the selected directional light in the
@@ -738,7 +892,7 @@ func antiAliasingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, antiAliasing:
 
 // Returns how many pixels of `image` have a red between 10 and 90 percent of `full`, the red of a
 // covered pixel, and the mean absolute difference of their red with `other`.
-func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, difference: f32}
+func partialPixels(image, other: Pixel.Image, full: f32)->struct {count: u32, difference: f32}
 {
     var result: #returntype
     var sum = 0_f32
@@ -799,7 +953,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     renderer.settings.exposure.scale = 1
     let target = expect gpu.createTarget({width: 97, height: 65})
     defer gpu.destroyTarget(target)
-    for 12
+    for _ in 12
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -969,7 +1123,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     defer gpu.destroyTarget(target)
     let moving = world.instanceOf(1)
     world.setTransform(moving, Matrix4x4.createTranslation({-1.2, 0, 0}))
-    for 12
+    for _ in 12
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -1044,7 +1198,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
 
 // Returns the mean and the standard deviation of the red of the pixels of `image` from
 // `low` to `high`, excluded.
-func redMoments(image: Pixel.Image, low, high: {x: s32, y: s32})->{mean: f32, deviation: f32}
+func redMoments(image: Pixel.Image, low, high: struct {x: s32, y: s32})->struct {mean: f32, deviation: f32}
 {
     var sum     = 0_f32
     var squares = 0_f32
@@ -1066,7 +1220,7 @@ func redMoments(image: Pixel.Image, low, high: {x: s32, y: s32})->{mean: f32, de
 
 // Returns the mean linear red, from 0 to 1, of the five by five pixels around `at` of an sRGB
 // image, which compares an aliased image with an anti-aliased one by the light they show.
-func meanLinearRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
+func meanLinearRed(image: Pixel.Image, at: struct {x: s32, y: s32})->f32
 {
     var total = 0_f32
     for dy in 5
@@ -1086,11 +1240,11 @@ func meanLinearRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
 // history, so the reactive mask of the transparent draws gives the current frame the weight where
 // it is and where it was. The reference is the box resting where it arrives for all the frames:
 // without the mask, where the moving box rested shows darker than there.
-func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false)
+func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false, opacity = 0.7_f32, upscaledTolerance = 0.03_f32)
 {
     var scene: Prism.Scene
     scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, unlit: true})
-    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 0.7}, unlit: true, alphaMode: .Blend})
+    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, opacity}, unlit: true, alphaMode: .Blend})
     var bars: Array!{ScreenTestBox}
     for i in 40
     {
@@ -1180,7 +1334,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
     // phases of the jitter fewer than the reference, which can only show them brighter. A box that
     // leaves at once uncovers all its bars in that frame.
     let below = trail[0] - trail[2]
-    let apart = scale < 1 ? 0.03 : leaves ? 0.1 : 0.08
+    let apart = scale < 1 ? upscaledTolerance : leaves ? 0.1 : 0.08
     Swag.require(below <= trail[0] * 0.03 and Math.abs(below) <= trail[0] * apart, "with the mask, no trail where the box rested")
     if not leaves
     {
@@ -1201,6 +1355,22 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
         checkTransparentMotion(gpu, 0.75)
         checkTransparentMotion(gpu, 1, true)
         checkTransparentMotion(gpu, 0.75, true)
+    }
+}
+
+// A faint veil can disappear while changing the absolute reactive mask only a
+// little. Its shadow must still release on both temporal reconstruction paths.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if ScreenSpaceLighting.supports(gpu.features())
+    {
+        checkTransparentMotion(gpu, 1, true, 0.18)
+        // The small residual history can differ from a single jitter phase on the thin bars.
+        checkTransparentMotion(gpu, 0.75, true, 0.18, 0.05)
     }
 }
 
@@ -1273,7 +1443,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
             defer gpu.destroyTarget(target)
             let other = expect gpu.createTarget({width: 48, height: 32})
             defer gpu.destroyTarget(other)
-            for 12
+            for _ in 12
             {
                 expect renderer.render(ref worlds[test], test == 0 ? before : after, variant == 1 ? target : other, {0, 0, 0, 1})
             }
@@ -1301,7 +1471,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
 
 // Returns the standard deviation of the linear red of the pixels of `image` from `low` to `high`,
 // excluded: the contrast a pattern keeps.
-func linearContrast(image: Pixel.Image, low, high: {x: s32, y: s32})->f32
+func linearContrast(image: Pixel.Image, low, high: struct {x: s32, y: s32})->f32
 {
     var sum     = 0_f32
     var squares = 0_f32

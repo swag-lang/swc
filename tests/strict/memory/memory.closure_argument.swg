@@ -7,7 +7,7 @@ using Core
 func ownText()
 {
     var name = String.from("a")
-    let add  = func|ref name|(text: string) { name.append(text); }
+    let add  = func|ref name|(text: string) { name.append(text) }
     add(name.toString())     // swc-expected-error {{strict_err_shared_argument}}
 }
 
@@ -15,7 +15,7 @@ func ownText()
 func aConstant()
 {
     var name = String.from("a")
-    let add  = func|ref name|(text: string) { name.append(text); }
+    let add  = func|ref name|(text: string) { name.append(text) }
     add("b")
     add("c")
 }
@@ -25,6 +25,6 @@ func anotherText()
 {
     var name  = String.from("a")
     let other = String.from("b")
-    let add   = func|ref name|(text: string) { name.append(text); }
+    let add   = func|ref name|(text: string) { name.append(text) }
     add(other.toString())
 }

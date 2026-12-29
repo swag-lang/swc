@@ -52,10 +52,10 @@ struct CullPush
     firstArgument:  u32
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func cullBlocks(push: CullPush)
 {
-    let index = Gpu.globalInvocationId().x
+    let index = Shader.globalInvocationId().x
     if index >= push.blockCount
     {
         return
@@ -77,17 +77,17 @@ A vertex and a fragment stage share the structure that travels between them:
 ```swag
 struct PointVaryings
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
     local:    F32x2
-    #[Swag.ShaderField(.Flat)]
+    #[Swag.Shader.Flat]
     color:    F32x4
 }
 
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func pointVertex(push: DebugPush)->PointVaryings { ... }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func pointFragment(input: PointVaryings, push: DebugPush)->F32x4 { ... }
 ```
 
@@ -107,22 +107,22 @@ script writes its shaders this way. Prism itself keeps its texts, because a scen
 
 ### Rules of the surface
 
-- **Entry points.** `Swag.Shader` marks a function that a GPU starts. Any other function is usable from a shader when
+- **Entry points.** A stage attribute such as `Swag.Shader.Compute` marks a function the GPU starts. Any other function is usable from a shader when
   its code is, so a lighting formula is written once, called by a shader and by a `#test`.
 - **Task and mesh.** What these stages give is behind parameters that are pointers: `payload: *T` for a task, then
   `payload: *const T`, `vertices: *[N] V`, `triangles: *[M] #simd [3] u32` and `primitives: *[M] P` for a mesh. The type
-  gives the limits that SPIR-V declares, so no attribute repeats them. `Gpu.emitMeshTasks` and `Gpu.setMeshOutputs` tell
+  gives the limits that SPIR-V declares, so no attribute repeats them. `Shader.emitMeshTasks` and `Shader.setMeshOutputs` tell
   how many there are.
-- **Parameters.** Without them, an entry point has at most three. The one marked `#[Swag.Specialize]` is its
-  [specialization](#permutations). The one whose structure has a `ShaderField`, or that is marked
-  `#[Swag.StageInput]`, is what the previous stage gives. The remaining one is the push constants.
+- **Parameters.** Without them, an entry point has at most three. The one marked `#[Swag.Shader.Specialize]` is its
+  [specialization](#permutations). The one whose structure has a stage field attribute, or that is marked
+  `#[Swag.Shader.StageInput]`, is what the previous stage gives. The remaining one is the push constants.
 - **`Swag.shaderOf(f)`** is the address of a constant of type `Swag.ShaderCode`: the words, the stage, the
   workgroup, and the sizes of the push constants and of the specialization. The words tell the rest, such as the
   locations of the inputs and the features that the code needs, and the reflection of Prism already reads them. It asks
   for the compilation of `f`, as a call asks for the one of a generic function. All of them are compiled together once
   the program is checked, so what runs at compile time cannot read the words.
-- **Values of the stage** are functions of `Swag.Gpu`: `Gpu.globalInvocationId()`, `Gpu.fragmentPosition()`,
-  `Gpu.dFdx(v)`. One used in a stage that does not have it is an error, with the path of calls from the entry point.
+- **Values of the stage** are functions of `Swag.Shader`: `Shader.globalInvocationId()`, `Shader.fragmentPosition()`,
+  `Shader.dFdx(v)`. One used in a stage that does not have it is an error, with the path of calls from the entry point.
 - **Matrices.** `Matrix4x4` transforms row vectors and is stored by rows. GLSL reads the same bytes by columns and
   transforms column vectors. The data does not change; `m * v` in GLSL becomes the transform of `v` by `m` of
   `Core.Math`.
@@ -134,6 +134,18 @@ script writes its shaders this way. Prism itself keeps its texts, because a scen
 - **Floats.** A product and a sum may be fused, as in GLSL, and a sum may change its order. `#[Swag.StrictFloat]`, on a function or a block, replaces
   `precise`: its operations get `NoContraction`, on numbers and on lanes. A block only covers what it holds, and a
   function also covers the calls that it makes.
+
+### Linking graphics stages
+
+Use `Swag.Shader.link(vertex, fragment)` to build a pair from two named shader entries. It checks
+that each fragment input has a matching vertex output at its assigned location, with compatible
+scalar kind, bit width, lane count and array length. The fragment must use valid interpolation.
+The two stage structs can use different field names, and the vertex may expose additional outputs.
+`Swag.Shader.link!{Push}` also checks the fragment push type and any push type the vertex declares.
+
+A linked pair can be assigned to `Gpu.PipelineDesc.shaders` or passed to `canvas.drawCode`.
+The named fullscreen `canvas.draw(fragment, push)` uses the same checks against its cover vertex.
+Dynamic `Gpu.ShaderSources` still validate known stage records when resolving the pipeline.
 
 ### Additions to the language
 
@@ -171,20 +183,25 @@ change the reference, the formatter and the lexer of the editor.
 
 ### What only a GPU has
 
-The functions of `Swag.Gpu` are declared in `runtime/gpu.swg` and implemented by the compiler, as `Swag.sqrt` is.
+The functions of `Swag.Shader` are declared in `runtime/gpu.swg` and implemented by the compiler, as `Swag.sqrt` is.
 There is no module to import. They cover what no Swag code can compute: the values of a stage, derivatives, the access
 to a resource, samples of a texture, atomics, barriers and ray queries.
 
 A resource is named by its descriptor set, its binding and its index in a table. The first two are constants:
 
 ```swag
-let hits   = Gpu.buffer!{Hit}(0, 2, push.hits)               // Address of the first element, `T data[]` in SPIR-V.
-let bounds = Gpu.readBuffer!{BlockBounds}(0, 2, index)     // The same for one that nothing writes during the dispatch.
-let shared = Gpu.coherentBuffer!{u32}(0, 2, push.cache)      // The same for one where invocations see each other write.
-let color  = Gpu.sampleLevel(Gpu.texture2D(0, 0, texture), Gpu.sampler(0, 1, sampler), uv, 0)
-let target = Gpu.image2D(0, 3, push.target, .Rgba16F)          // The format is a constant too
-Gpu.store(target, id, color)
+let hits   = Shader.buffer!{Hit}(0, 2, push.hits)               // Address of the first element, `T data[]` in SPIR-V.
+let bounds = Shader.readBuffer!{BlockBounds}(0, 2, index)     // The same for one that nothing writes during the dispatch.
+let shared = Shader.coherentBuffer!{u32}(0, 2, push.cache)      // The same for one where invocations see each other write.
+let color  = Shader.sampleLevel(Shader.texture2D(0, 0, texture), Shader.sampler(0, 1, sampler), uv, 0)
+let target = Shader.image2D(0, 3, push.target, .Rgba16F)          // The format is a constant too
+Shader.store(target, id, color)
 ```
+
+`Shader.image2DArray` uses an `(x, y, layer)` coordinate local to a storage array view.
+`Shader.extent` returns the view's width, height and layer count. Use the same `load` and
+`store` calls as for a 2D image. `Swag.Shader.Resource.dimension` records the view dimension
+for these accesses in the compiled manifest. Manually described resources default to `Unknown`.
 
 `readBuffer` is `readonly` in GLSL and a shader resource view in DirectX. It is a promise about the memory, which the
 compiler cannot find by itself as soon as the shader writes in the same table: the driver then reads with scalar
@@ -193,15 +210,15 @@ instructions what is the same for all the invocations. `cull.comp` loses 18 inst
 `coherentBuffer` is `coherent` in GLSL and `globallycoherent` in DirectX. A cache that the invocations fill together
 needs it: without it, a device can keep an old copy of a value that another invocation has replaced.
 
-Atomics such as `Gpu.atomicAdd` take the address of a number in a buffer or in a `groupshared` variable. They say
-nothing about the rest of the memory, as in GLSL: `Gpu.memoryBarrier(.Buffer | .Workgroup)` orders the memories that it
-names, and `Gpu.workgroupBarrier()` waits for the workgroup.
+Atomics such as `Shader.atomicAdd` take the address of a number in a buffer or in a `groupshared` variable. They say
+nothing about the rest of the memory, as in GLSL: `Shader.memoryBarrier(.Buffer | .Workgroup)` orders the memories that it
+names, and `Shader.workgroupBarrier()` waits for the workgroup.
 
 The compiler thus knows Vulkan and not Prism. Which table holds what is a choice of Prism, which wraps it in handles
 of a few lines: `ShaderBuffer!{T}`, `ShaderTexture2D`. Another renderer writes its own, and so do the tests of the
 compiler.
 
-A function that calls `Swag.Gpu` does not run on a CPU: outside a shader, the call is an error.
+A function that calls a `Swag.Shader` intrinsic does not run on a CPU: outside a shader, the call is an error.
 
 ### What a shader cannot do
 
@@ -227,7 +244,7 @@ Swag sources --> tree --> semantic --> IR --> optimizer (x64 plan) --> x64
 | Part | Place | Content |
 | --- | --- | --- |
 | Vectors, swizzles, `groupshared` | `std/modules/compiler/src/syntax`, `semantic` and `backend/x64` | The language, for every target |
-| Attributes, `shaderOf`, `Swag.Gpu` | `runtime/gpu.swg` | Declarations of what the compiler implements |
+| Attributes, `shaderOf`, `Swag.Shader` | `runtime/gpu.swg` | Declarations of what the compiler implements |
 | Shaders of Prism | `std/modules/prism/src`, in the `shaders` folder of what uses them | `Shading`: the vectors and the tables of Prism in `device/shaders/common.swg`, then one file for each shader |
 | Device program | `std/modules/compiler/src/semantic` | Lowering for the GPU, and the refusals above |
 | Vectors and GPU plan | `std/modules/compiler/src/ir` | Types, which passes run, traits of the new operations |
@@ -351,7 +368,7 @@ IR:
 Only the *memory* has to be known at compile time. A pointer chosen between two buffers works, since it is only a pair
 of numbers, and no 64-bit arithmetic is written.
 
-A `Gpu.buffer!{T}` is a typed block, `T data[]`, as in GLSL. The operation that gives the address of an element keeps
+A `Shader.buffer!{T}` is a typed block, `T data[]`, as in GLSL. The operation that gives the address of an element keeps
 `T`, and each `Load` and `Store` keeps its type and its constant offset. The backend finds the member of `T` at this
 offset and writes the same access chain as a GLSL compiler: one load for a vector, the member of an array by its
 index.
@@ -368,7 +385,7 @@ An access that does not follow `T`, after a cast to other elements, uses a view 
 `--shader-stats` counts it, because it is slower on SoftGpu.
 
 An index of a table gets `NonUniform` unless it comes from the push constants or from constants. Today `nonuniformEXT`
-marks every access of the prelude. `Gpu.uniform(index)` states it where the compiler cannot see it.
+marks every access of the prelude. `Shader.uniform(index)` states it where the compiler cannot see it.
 
 ### Control flow
 
@@ -390,7 +407,7 @@ variant, and only those that the program names are compiled. Their arguments are
 enumeration.
 
 ```swag
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func traceProbes!{Hardware: bool}(push: ProbePush) { ... }
 ```
 
@@ -398,7 +415,7 @@ func traceProbes!{Hardware: bool}(push: ProbePush) { ... }
 these bits as one argument to the compiler that it contains, and gets a module that has only what this material needs.
 
 ```swag
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func shadeMaterial!{Key: u64, Pass: ShadingPass}(input: SurfaceVaryings, push: DrawPush)->F32x4
 {
     const Material = keyOf(Key)
@@ -419,7 +436,7 @@ that pipeline compiles, a wider one gives the same image, and a narrower one see
 Fallback pipelines, pipeline lanes and the native cache of the driver stay as they are: they answer the cost of the
 driver, which this design does not change.
 
-`#[Swag.Specialize]` gives a specialization constant of SPIR-V to a program that ships one module for several variants
+`#[Swag.Shader.Specialize]` gives a specialization constant of SPIR-V to a program that ships one module for several variants
 and leaves the work to the driver. Prism does not use it: a module made for one variant is smaller, its driver works
 less on it, and the compiler is there anyway.
 
@@ -659,7 +676,7 @@ cluster pages, the exposure, the area lights, the occlusion of the horizon, the 
 the rules of the probes are written once.
 Their constants have one declaration too. A test then checks what the GPU runs, by an ordinary call.
 
-- **What can run on both sides** calls no function of `Swag.Gpu` that a processor lacks, and gets its memory by a pointer:
+- **What can run on both sides** calls no function of `Swag.Shader` that a processor lacks, and gets its memory by a pointer:
   the shader makes it from a descriptor, and the CPU from its own array.
 - **`#static if #arch == .SpirV`** is for the rare line that differs, such as a limit that a device checks by itself.
 - **`private`** hides from the renderer what only a shader needs.
@@ -722,7 +739,7 @@ A stage in Swag is one text: a line that names the function and the bits of its 
   cook. A test compiles two frozen stages of Prism, and fails when their words change and the version does not. It does
   not see a change that leaves those two as they are.
 - **A baked set** is made and shipped as now. A program that has one opens its cache with `compile` off.
-- **Nothing is read from the disk.** The runtime, with the vectors and `Swag.Gpu`, is already inside the compiler.
+- **Nothing is read from the disk.** The runtime, with the vectors and `Swag.Shader`, is already inside the compiler.
 - **Lanes compile together.** A compilation only reads the sources, makes everything else for itself, and waits for no
   other one. The module has no variable that two compilations share: a syntax that several of them read is never written,
   and what runs at compile time for a device only uses the interpreter, since machine code would need the signals of the

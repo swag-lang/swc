@@ -222,7 +222,7 @@ impl ThumbnailFraming
         return {(width - cropWidth) * offset, (height - cropHeight) * offset, cropWidth, cropHeight}
     }
 
-    mtd const paint(host: *Wnd, painter: *Painter, texture: Texture, tile: Math.Rectangle, shape: ThumbnailShape, presentation = ThumbnailPresentation.Default)
+    mtd const paint(host: *Wnd, painter: *Painter, texture: Texture, tile: Math.Rectangle, shape: ThumbnailShape, presentation = ThumbnailPresentation.Default, opacity = 1_f32)
         where ends painter
     {
         let explorer  = presentation != .Default
@@ -237,7 +237,7 @@ impl ThumbnailFraming
         let width  = cast(f32, texture.width)
         let height = cast(f32, texture.height)
         let aspect = room.width / room.height
-        let tint   = Color.fromArgb(Argb.White)
+        let tint   = Color.fromArgb(Argb.White).withAlphaF32(opacity)
         var frame  = room
         var source: Math.Rectangle
         if .fitsWhole(width, height, aspect, shape, presentation)

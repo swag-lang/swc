@@ -523,7 +523,7 @@ impl GeometryReader
         let position = try inputs.position.indexAt(indices, corner)
         let width    = inputs.offsets.count
         var known    = .heads[position]
-        for MaxPositionEntries
+        for _ in MaxPositionEntries
         {
             if known == NoIndex
             {

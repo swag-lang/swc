@@ -6,8 +6,8 @@
 // that can be negative keeps the signed result, truncated toward zero.
 
 // The loop condition proves 'cand' before the body takes its remainder.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func follow(links: [*] const s64, start: s64)->s64
 {
     var cand  = start
@@ -22,8 +22,8 @@ func follow(links: [*] const s64, start: s64)->s64
 }
 
 // The span is tested against a positive bound before it is halved.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func middle(lo, hi: s64)->s64
 {
     if hi - lo > 16
@@ -34,16 +34,16 @@ func middle(lo, hi: s64)->s64
 }
 
 // A mask and a zero extension both leave the top bit clear.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func afterMask(value: s64)->s64
 {
     let masked = value & 0xFFFF
     return masked % 10 + masked / 16
 }
 
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func afterWidening(value: u32)->s64
 {
     let wide = cast(s64, value)
@@ -51,21 +51,21 @@ func afterWidening(value: u32)->s64
 }
 
 // Nothing is known here: the results keep the sign of the dividend.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func remainder(value: s64)->s64 => value % 8
 
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func half(value: s64)->s64 => value / 2
 
 // A remainder only tested for zero reads the low bits of the dividend, whatever its sign.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func isMultipleOf8(value: s64)->bool => value % 8 == 0
 
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func alternate(count: s64)->s64
 {
     var sum = 0_s64
@@ -85,8 +85,8 @@ func alternate(count: s64)->s64
 }
 
 // The test is on another value.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func guardedByOther(value, other: s64)->s64
 {
     if other >= 0
@@ -97,8 +97,8 @@ func guardedByOther(value, other: s64)->s64
 }
 
 // The tested value changes before the remainder.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func changedAfterTest(value: s64)->s64
 {
     var moved = value

@@ -147,7 +147,7 @@ private func failReentrantCapture(owner: *Error) fail
 
     let baseline = allocator.stats().countAlloc
     var valid    = true
-    for 64
+    for _ in 64
     {
         var owner: Error
         scope

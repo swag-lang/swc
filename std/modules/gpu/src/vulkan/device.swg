@@ -8,6 +8,15 @@ internal const MaxVertexSlots = 8_u32
 // Largest push constant block, the minimum every Vulkan device offers.
 internal const MaxPushConstantBytes = 128_u32
 
+// The optional 64-bit integer capabilities are enabled individually on the logical device.
+internal func readVulkanShaderIntegerFeatures(caps: *DeviceFeatures, core: *const VkPhysicalDeviceFeatures, features12: *const VkPhysicalDeviceVulkan12Features)
+{
+    caps.shaderInt64          = core.shaderInt64 != 0
+    caps.bufferInt64Atomics   = caps.shaderInt64 and features12.shaderBufferInt64Atomics != 0
+    caps.sharedInt64Atomics   = caps.shaderInt64 and features12.shaderSharedInt64Atomics != 0
+    caps.fragmentInt64Atomics = caps.bufferInt64Atomics and core.fragmentStoresAndAtomics != 0
+}
+
 // Largest bindless table, whatever the driver allows: the descriptor pool holds every entry.
 internal const MaxTableEntries = 16384_u32
 
@@ -32,6 +41,7 @@ struct VulkanDeviceOptions
         bakedShaders:    string = ""       // Shaders baked with the program, a read-only cook tier; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
         sharedShaders:   string = ""       // Shared tier of cooked shaders, read and written, such as a directory on a network volume; empty for none.
         compileShaders:  bool   = true     // Whether shaders that no tier holds are compiled; off, only the tiers answer.
+        rayQueries:      bool   = true     // Whether to enable acceleration structures and ray queries where the device has them; off, the device opens faster.
         shaderFallbacks: bool   = true     // Whether a pipeline whose shaders no tier holds draws with its fallback while they cook; off, they compile at once, as a frame read back must be exact.
 
         // Maximum bytes of Vulkan device memory this device may allocate. Zero allows any size.
@@ -42,6 +52,36 @@ struct VulkanDeviceOptions
 
         // Bytes of `memoryBudget` reserved for allocations outside streaming uploads.
         renderMemoryReserve: u64
+
+        // Selects an integrated or discrete GPU. Startup fails when no such adapter is suitable.
+        requireHardwareCompute: bool
+    }
+}
+
+// Bytes this Vulkan allocator holds on one physical heap.
+struct VulkanHeapAllocationStats
+{
+    public readonly
+    {
+        committedBytes: u64     // Bytes committed in native device-memory blocks.
+        usedBytes:      u64     // Bytes assigned to resources and placement heaps, including ranges awaiting reclamation.
+        retiringBytes:  u64     // Part of usedBytes awaiting GPU work or native destruction.
+    }
+}
+
+public impl VulkanHeapAllocationStats
+{
+    // Returns the unassigned bytes within committed blocks, including alignment gaps.
+    mtd const freeBytes()->u64 => .committedBytes - .usedBytes
+}
+
+// The allocator's usage on each physical heap, in the order of [[Gpu.DeviceMemory]].
+struct VulkanAllocationStats
+{
+    public readonly
+    {
+        heapCount: u32
+        heaps:     [MaxDeviceMemoryHeaps] VulkanHeapAllocationStats
     }
 }
 
@@ -50,16 +90,16 @@ struct VulkanDeviceStats
 {
     public
     {
-        validationMessages: u32     // Warnings and errors the validation layer reported.
+        validationMessages: u32     // Unexpected warnings and errors from the Vulkan validation messenger.
         variantMisses:      u32     // Pipelines specialized at their first draw for formats they did not state.
-        stateMismatches:    u32     // Barriers whose `before` state differs from the device's record.
+        stateMismatches:    u32     // Barriers in accepted lists whose `before` state differs from the device's record.
         allocatedBytes:     u64     // Bytes of device memory allocated from the driver.
         usedBytes:          u64     // Bytes of that memory given to resources.
         retiringBytes:      u64     // Of `usedBytes`, bytes awaiting queued GPU work before reclamation.
         peakAllocatedBytes: u64     // Highest `allocatedBytes` since opening the device.
         budgetDenials:      u64     // Allocation attempts refused by the device memory budget.
 
-        // What the translation of command lists recorded, since the device opened.
+        // What the translation of accepted command lists recorded.
         draws:              u64     // Draw commands.
         drawnInstances:     u64     // Instances of the direct draws: one per draw, the count of an instanced one.
         pipelineBinds:      u64     // `vkCmdBindPipeline` calls.
@@ -85,10 +125,12 @@ struct VulkanDeviceStats
 #static if #os == Swag.TargetOs.Windows
 {
     alias VulkanWindowComposition = CompositionStorageDevice
+    internal alias VulkanCompositionOpening = WindowsCompositionOpening
 }
 else
 {
     struct VulkanWindowComposition {}
+    internal struct VulkanCompositionOpening {}
 }
 
 // Reports a Vulkan allocation that would exceed [[Gpu.VulkanDeviceOptions.memoryBudget]].
@@ -104,8 +146,8 @@ struct GpuMemoryBudgetError
 // without one. The device has no thread affinity, but it is used from one thread at a time.
 //
 // Where the device has them, it also enables storage images of the extended formats
-// (`storageTextures`), and acceleration structures with ray queries (`rayQuery`); [[Gpu.IDevice.features]]
-// reports what it found. Shaders arrive in Swag ([[Gpu.ShaderSources]]). Their
+// (`storageTextures`), and acceleration structures with ray queries (`rayQuery`) unless the options
+// turn them off; [[Gpu.IDevice.features]] reports what it found. Shaders arrive in Swag ([[Gpu.ShaderSources]]). Their
 // SPIR-V is a cooked asset ([[Gpu.ShaderCache]]): the device finds it in its tiers (the local one under
 // `cacheDirectory`, the baked set shipped with the program, a shared one), and otherwise compiles
 // it. A pipeline whose shaders no tier holds and that
@@ -137,7 +179,7 @@ struct VulkanDevice
     physical:                   VkPhysicalDevice
     device:                     VkDevice
     vkd:                        DeviceTable
-    fragmentInt64Atomics:       bool
+    multiDrawIndirect:          bool     // Several draw records in one indirect command.
     indirectCount:              bool     // Indirect draws with a count, of several records, from any first instance.
     primitiveIds:               bool     // The geometry shader feature, which lets fragment shaders read `gl_PrimitiveID`.
     limits:                     VkPhysicalDeviceLimits
@@ -145,14 +187,18 @@ struct VulkanDevice
     lastStreamingDenials:       u64
     queues:                     Array!{VulkanQueue}     // Distinct queues; the first is the graphics queue.
     kindQueue:                  [3] u32     // Queue index of each queue kind.
+    ticketIssuer:               u64         // Identity of this device lifetime.
     caps:                       DeviceFeatures
     name:                       String
     identity:                   String
     counters:                   VulkanDeviceStats
+    validationLog:              VulkanValidationLog
     options:                    VulkanDeviceOptions
     cacheDirectory:             String
     sampleCounts:               u32     // Sample counts both color and depth targets support, one bit each.
-    maxAnisotropy:              f32
+    targetFormatLimits:         Array!{VulkanTargetFormatLimits}
+    depthAttachment:            VkImageFormatProperties
+    sampledDepthAttachment:     VkImageFormatProperties
     timestampPeriod:            f64
     timestampDomain:            VkTimeDomainKHR     // CPU monotonic domain, or the device domain if unavailable.
     sampleCalibratedTimestamps: maybe PFN_vkGetCalibratedTimestampsKHR
@@ -160,7 +206,7 @@ struct VulkanDevice
     storageImages:              bool     // Storage images in the tables: `storageTextures`.
     memoryBudgets:              bool     // `VK_EXT_memory_budget`: the driver reports the budget and usage of each heap.
     rayQuery:                   bool     // Acceleration structures and ray queries: `rayQuery`.
-    softwareAdapter:            bool     // This adapter compiles and executes shaders on the host CPU.
+    adapterType:                 VkPhysicalDeviceType
     warmAcceleration:           bool     // The Intel Arc driver can compile its BVH builder at the first build barrier.
     accelerationWarmupStarted:  bool
     accelerationWarmupBottoms:  bool
@@ -175,10 +221,20 @@ struct VulkanDevice
     textures:   Array!{VulkanTexture}
     targets:    Array!{VulkanTarget}
     pipelines:  Array!{VulkanPipeline}
-    samplers:   Array!{VkSampler}
+    samplers:   Array!{VulkanSampler}
     queryPools: Array!{VulkanQueryPool}
     structures: Array!{VulkanStructure}
     heaps:      Array!{VulkanHeap}
+
+    // Released slots by kind. The garbage queue retains the native objects independently.
+    freeBuffers:    Array!{u32}
+    freeTextures:   Array!{u32}
+    freeTargets:    Array!{u32}
+    freePipelines:  Array!{u32}
+    freeSamplers:   Array!{u32}
+    freeQueryPools: Array!{u32}
+    freeStructures: Array!{u32}
+    freeHeaps:      Array!{u32}
 
     shaderCache:       maybe IShaderStore
     pipelineCache:     VkPipelineCache
@@ -205,9 +261,12 @@ struct VulkanDevice
     bindless:     PipelineLayout     // Layout of set zero and the push constants.
     bindlessPool: VkDescriptorPool
     bindlessSet:  VkDescriptorSet
+    descriptorCounts: VulkanDescriptorStats
     tableSizes:   [DescriptorTableCount] u32             // Capacity of each bindless table.
     tableNext:    [DescriptorTableCount] u32             // First never used index of each table.
     tableFree:    [DescriptorTableCount] Array!{u32}     // Released indices of each table.
+    tableRetiring: [DescriptorTableCount] u32           // Released indices still held by queued work.
+    tableOwners:  [DescriptorTableCount] Array!{u64}     // CPU identities of live public descriptors.
     pushStages:   VkShaderStageFlags                     // Stages of the push constant range of every layout.
 
     // Resources behind the null entries of the tables.
@@ -218,17 +277,22 @@ struct VulkanDevice
 
     // Work recorded outside lists, such as initial uploads, submitted before the next submission.
     uploads:                VkCommandBuffer
+    uploadsClosed:          bool       // A close was attempted; retry only the queue submission.
+    uploadsCloseResult:     VkResult
     uploadsSubmitted:       u64     // Value of the graphics timeline once the last ones complete.
     captureTransfers:       bool
     streamSequence:         u64
-    streamCompleted:        u64
+    streamCompleted:        u64            // Last successful transfer the owner can publish.
+    streamRetired:          u64            // Last transfer that stopped using its staging and resources.
     streamTimeline:         VkSemaphore
     streamSubmitted:        u64
-    streamFailure:          String
+    streamFailure:          Swag.Error
     flightLog:              VulkanFlightLog
     submitLock:             Swag.Mutex     // Orders native graphics, compute and streaming submissions.
     streamDraft:            maybe *VulkanStreamBatch
     streamExecutor:         Swag.Executor
+    streamRecordings:       [VulkanDevice.StreamBatchesInFlight] VulkanStreamRecording
+    streamRecordingsBusy:   u32            // Reserved by the owner until recording and GPU use end.
     streamRetireExecutor:   Swag.Executor
     proxyExecutor:          Swag.Executor
     proxyWarmupAttempted:   bool
@@ -236,9 +300,16 @@ struct VulkanDevice
     streamBatches:          Array!{maybe *VulkanStreamBatch}
     streamReleased:         Array!{maybe *VulkanStreamBatch}
     streamChunks:           Array!{VulkanStreamChunk}
+    streamStagingBytes:     u64
+    streamStagingTrimAt:    u64
+    streamGarbage:          u64            // Garbage belonging to streaming rather than draw-only work.
     chunks:                 Array!{VulkanChunk}
     garbage:                Array!{VulkanGarbage}
+    trackedRetirements:     HashSet!{u64}
+    storageDescriptorViews: Array!{VulkanStorageDescriptorView}
     readback:               VulkanChunk     // Host buffer of readTarget and readTexture.
+
+    submissionState: VulkanSubmissionState     // Tentative resource states until the native queue accepts the lists.
 
     // Parallel translation of the lists of one submission.
     encodeLock:       Swag.Mutex      // Guards what jobs share: chunks, descriptor pools, variants, pass views.
@@ -260,7 +331,13 @@ impl VulkanDevice
     mtd const maxTextureDimension()->u32          => .limits.maxImageDimension2D
     mtd const availableMemory()->u64              => .memory.available()
     mtd const maximumAccelerationInstances()->u64 => .maxAccelerationInstances
-    mtd const usesSoftwareAdapter()->bool         => .softwareAdapter
+    // Reports whether the driver identifies the adapter as a CPU implementation.
+    mtd const usesSoftwareAdapter()->bool => .adapterType == .VK_PHYSICAL_DEVICE_TYPE_CPU
+
+    // Reports whether the driver identifies the selected adapter as an integrated or discrete GPU.
+    //
+    // Use this to validate a borrowed device against [[Gpu.VulkanDeviceOptions.requireHardwareCompute]].
+    mtd const hasHardwareCompute()->bool => isHardwareComputeAdapter(.adapterType)
     mtd const usesFallbackShaders()->bool         => .options.shaderFallbacks
     mtd const hasMemoryBudget()->bool             => .options.memoryBudget != 0
 
@@ -279,8 +356,16 @@ impl VulkanDevice
         .streamDraft!.payloads.add(#move bytes)
     }
 
-    // Reports whether any background transfer or non-warmup proxy work remains.
-    mtd const hasTransferWork()->bool => not .streamBatches.isEmpty() or not .imagePreparations.isEmpty()
+    // Reports whether uploads or their deferred resource releases still need service.
+    mtd const hasTransferWork()->bool
+    {
+        return not .streamBatches.isEmpty() or not .streamReleased.isEmpty() or
+               not .imagePreparations.isEmpty() or not .imageRetirements.isEmpty() or
+               .streamGarbage != 0
+    }
+
+    // Reports whether cached transfer staging still needs an idle cleanup pass.
+    mtd const hasPendingStagingTrim()->bool => .streamStagingBytes > StreamStagingCacheBytes
 
     mtd const hasRetiringProxyWork()->bool
     {
@@ -306,11 +391,50 @@ impl VulkanDevice
         .pipelineObserver = observer
     }
 
-    mtd const graphicsSubmitted()->u64 => .queues[0].submitted
-    mtd const graphicsCompleted()->u64 => .queues[0].completed
+    mtd const graphicsSubmitted()->u64 => Atomic.get(ref .queues[0].submitted)
+
+    // Returns the last issued graphics ticket, or an empty ticket before the first submission.
+    mtd const graphicsTicket()->SubmitTicket
+    {
+        let value = .graphicsSubmitted()
+        return value ? SubmitTicket{.Graphics, value, .ticketIssuer} : SubmitTicket{}
+    }
+    mtd const graphicsCompleted()->u64 => Atomic.get(ref .queues[0].completed)
 
     mtd pollTicket(ticket: SubmitTicket)->bool fail
-        => try .waitQueueFor(.kindQueue[cast(u32, ticket.queue)], ticket.value, 0)
+    {
+        try .checkTicket(ticket)
+        return not ticket.isValid() or try .waitQueueFor(.kindQueue[cast(u32, ticket.queue)], ticket.value, 0)
+    }
+
+    // Reports whether the ticket is empty or names an issued point on this device's timeline.
+    mtd const ownsTicket(ticket: SubmitTicket)->bool
+    {
+        if not ticket.isValid()
+        {
+            return true
+        }
+
+        let kind = cast(u32, ticket.queue)
+        return ticket.issuer != 0 and ticket.issuer == .ticketIssuer and kind < .kindQueue.count and
+               ticket.value <= Atomic.get(ref .queues[.kindQueue[kind]].submitted)
+    }
+
+    internal mtd const checkTicket(ticket: SubmitTicket) fail
+    {
+        if not .ownsTicket(ticket)
+        {
+            fail Errors.BadParameterError{"the submission ticket names no issued work on this device"}
+        }
+    }
+
+    internal mtd const checkWaits(waits: [..] const SubmitTicket) fail
+    {
+        for ticket in waits
+        {
+            try .checkTicket(ticket)
+        }
+    }
 
     // Opens a device as [[Gpu.VulkanDevice.open]] does, through `loader` in place of the loader of
     // the process when it is given: the tests lend devices to one another through theirs.
@@ -330,6 +454,7 @@ impl VulkanDevice
         result.shaderCache      = shaderCache
         result.pipelineStore    = pipelineStore
         result.pipelineProfile  = profile
+        result.ticketIssuer     = try issueResourceId(0)
         result.parallelCommands = ParallelEncodeCommands
         result.cacheDirectory   = directory
         if directory.count
@@ -367,6 +492,16 @@ impl VulkanDevice
                 })
             }
 
+            // The driver creates its D3D11 device beside the Vulkan one, on the same adapter.
+            var composition: VulkanCompositionOpening
+            #static if #os == Swag.TargetOs.Windows
+            {
+                if presentation
+                {
+                    composition.start(result.compositionLuid())
+                }
+            }
+
             try result.createDevice(presentation)
             endStage("Create graphics device and queues")
             result.pipelineLaneLimit = VulkanPipelineLane.defaultCount()
@@ -380,6 +515,14 @@ impl VulkanDevice
 
             try result.createPipelineCache(pipelineData.bytes.toSlice())
             endStage("Create Vulkan pipeline cache")
+            #static if #os == Swag.TargetOs.Windows
+            {
+                if presentation
+                {
+                    try result.openWindowsComposition(#move try composition.finish())
+                    endStage("Open Windows composition")
+                }
+            }
         }
 
         try result.createTables()
@@ -397,10 +540,19 @@ impl VulkanDevice
         Memory.delete(device)
     }
 
+    // Polls the queues and releases their completed native resources.
+    //
+    // Call on the submission thread to reclaim memory before allocating replacements.
+    mtd collectCompletedResources()
+    {
+        .collect(false)
+    }
+
     // Returns the counters of the device.
     mtd stats()->VulkanDeviceStats
     {
         var result = .counters
+        result.validationMessages = .validationLog.unexpected.load()
         result.allocatedBytes     = .memory.allocatedBytes
         result.usedBytes          = .memory.usedBytes
         result.peakAllocatedBytes = .memory.peakAllocatedBytes
@@ -411,6 +563,22 @@ impl VulkanDevice
         result.pendingPipelines = cast(u32, .cookJobs.count)
         return result
     }
+
+    // Snapshots allocation counters on the device owner without polling queues or the driver.
+    mtd const allocationStats()->VulkanAllocationStats
+    {
+        var result: #returntype
+        result.heapCount = .memory.properties.memoryHeapCount
+        for index in result.heapCount
+        {
+            result.heaps[index] = {.memory.committedByHeap[index], .memory.usedByHeap[index], .memory.retiringByHeap[index]}
+        }
+
+        return result
+    }
+
+    // Returns a copy of the recent validation diagnostics and the counts since opening.
+    mtd validationReport()->VulkanValidationReport => .validationLog.report()
 
     mtd opDrop()
     {
@@ -426,6 +594,7 @@ impl VulkanDevice
             .streamExecutor.close()
             .streamRetireExecutor.close()
             .observeStatus(.vkd.vkDeviceWaitIdle(.device), "vkDeviceWaitIdle")
+            .destroyStreamRecordings()
             .collectRetiredProxyRecordings(true)
             for block in .streamChunks
             {
@@ -454,43 +623,6 @@ impl VulkanDevice
             closeInstance(ref .vki, .instance)
         }
     }
-}
-
-#[Swag.CallingConvention(.C)]
-private func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEXT,
-                                 _: VkDebugUtilsMessageTypeFlagsEXT,
-                                 data: maybe *const VkDebugUtilsMessengerCallbackDataEXT,
-                                 user: maybe *void)->VkBool32
-{
-    // Validation layers up to 1.4.304 at least report the list after a middle part of a split pass
-    // as resuming no suspended pass: in their vkQueueSubmit2 path, a command buffer that resumes
-    // and suspends ends their tracking unsuspended. [[VulkanDevice.submit]] checks that rule
-    // itself, so that report alone is dropped.
-    //
-    // The loader reports through the messenger too, as "Loader Message". It warns about the layers
-    // of other programs, such as one an uninstalled program left registered, and not about the
-    // calls of the device.
-    let id = data ? data.pMessageIdName : null
-    if id
-    {
-        let name = cast(string, cast(const cstring, id))
-        if name == "VUID-VkSubmitInfo2-commandBuffer-06192" or
-           name == "VUID-VkSubmitInfo2KHR-commandBuffer-06192" or
-           name == "Loader Message"
-        {
-            return VK_FALSE
-        }
-    }
-
-    if severity & (.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | .VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
-    {
-        let device = cast(*VulkanDevice, unwrap user)
-        discard Swag.atomicAdd(ref device.counters.validationMessages, 1)
-        let message = data ? data.pMessage : null
-        Console.printf("vulkan validation: %\n", message ? cast(string, cast(const cstring, message)) : "")
-    }
-
-    return VK_FALSE
 }
 
 private struct VulkanRequiredFeature
@@ -524,13 +656,14 @@ internal impl VulkanDevice
         if .options.validation
         {
             let layers = try enumerate!{VkLayerProperties}(func|globalTable|(count: *u32, items: maybe [*] VkLayerProperties)->VkResult => globalTable.vkEnumerateInstanceLayerProperties(count, items))
-            var found  = false
             for layer in layers where toString(layer.layerName) == ValidationLayerName
             {
-                found = true
+                .validationLog.layerVersion = layer.specVersion
+                .validationLog.layerImplementation = layer.implementationVersion
+                break
             }
 
-            if not found
+            if not .validationLog.layerVersion
             {
                 fail Swag.SystemError{"the Khronos validation layer is not installed"}
             }
@@ -541,7 +674,7 @@ internal impl VulkanDevice
             .messageSeverity = .VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | .VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT
             .messageType     = .VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | .VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
             .pfnUserCallback = ref onValidationMessage
-            .pUserData       = me
+            .pUserData       = ref me.validationLog
         }
 
         with var application: VkApplicationInfo
@@ -664,14 +797,29 @@ internal impl VulkanDevice
             fail VulkanStartupError{"The Vulkan driver found no physical device", reason: .NoDevice}
         }
 
+        let wanted = Env.variable("SWAG_VULKAN_ADAPTER")
+        var matchedName = false
         var best: VkPhysicalDevice
         var bestDiscrete = false
+        var matchedAdapter = false
         var newestVersion: u32
         var missing      = ""
         for physical in devices
         {
             var properties: VkPhysicalDeviceProperties
             vki.vkGetPhysicalDeviceProperties(physical, ref properties)
+            if wanted.count and not Utf8.contains(toString(properties.deviceName), wanted.toString())
+            {
+                continue
+            }
+
+            matchedName = true
+            if .options.requireHardwareCompute and not isHardwareComputeAdapter(properties.deviceType)
+            {
+                continue
+            }
+
+            matchedAdapter = true
             newestVersion = Math.max(newestVersion, properties.apiVersion)
             if properties.apiVersion < VK_API_VERSION_1_3
             {
@@ -702,6 +850,17 @@ internal impl VulkanDevice
 
         if best == cast(VkPhysicalDevice, 0)
         {
+            if not matchedName
+            {
+                let message = Errors.mkString(Format.toString("Vulkan found no adapter whose name contains '%'", wanted))
+                fail VulkanStartupError{message, reason: .NoNamedAdapter}
+            }
+
+            if not matchedAdapter
+            {
+                fail VulkanStartupError{"Vulkan found no integrated or discrete GPU", reason: .NoHardwareDevice}
+            }
+
             if newestVersion < VK_API_VERSION_1_3
             {
                 let message = Errors.mkString(Format.toString("Vulkan 1.3 is required. The newest detected device supports %.%", apiVersionMajor(newestVersion), apiVersionMinor(newestVersion)))
@@ -800,7 +959,7 @@ internal impl VulkanDevice
         .vki.vkGetPhysicalDeviceProperties(.physical, ref properties)
         .limits          = properties.limits
         .timestampPeriod = cast(f64, properties.limits.timestampPeriod)
-        .softwareAdapter = properties.deviceType == .VK_PHYSICAL_DEVICE_TYPE_CPU
+        .adapterType     = properties.deviceType
         .name            = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
         .identity        = Format.toString("Vulkan %:%:% %", properties.vendorID, properties.deviceID, properties.driverVersion, toString(properties.deviceName))
         #static if #os == Swag.TargetOs.Windows
@@ -855,7 +1014,8 @@ internal impl VulkanDevice
 
         // The structures of an extension join the chain only when the device has the extension.
         let extensions    = try .deviceExtensions(.physical)
-        let rayExtensions = hasExtension(extensions, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) and
+        let rayExtensions = .options.rayQueries and
+                            hasExtension(extensions, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) and
                             hasExtension(extensions, VK_KHR_RAY_QUERY_EXTENSION_NAME) and
                             hasExtension(extensions, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)
         let meshExtension = hasExtension(extensions, VK_EXT_MESH_SHADER_EXTENSION_NAME)
@@ -876,12 +1036,11 @@ internal impl VulkanDevice
         .vki.vkGetPhysicalDeviceFeatures2(.physical, ref probe)
         .windowPresentFences = presentFeatures.swapchainMaintenance1 != 0
         .deviceAddress       = probe12.bufferDeviceAddress != 0
+        .multiDrawIndirect   = supported.multiDrawIndirect != 0
         .indirectCount       = probe12.drawIndirectCount != 0 and
-                               supported.multiDrawIndirect != 0 and
+                               .multiDrawIndirect and
                                supported.drawIndirectFirstInstance != 0
-        .fragmentInt64Atomics = probe.features.shaderInt64 != 0 and
-                                probe.features.fragmentStoresAndAtomics != 0 and
-                                probe12.shaderBufferInt64Atomics != 0
+        readVulkanShaderIntegerFeatures(ref .caps, ref probe.features, ref probe12)
         .storageImages = supported.shaderStorageImageExtendedFormats != 0 and
                          probe12.descriptorBindingStorageImageUpdateAfterBind != 0 and
                          probe12.shaderStorageImageArrayNonUniformIndexing != 0
@@ -952,7 +1111,8 @@ internal impl VulkanDevice
             .shaderStorageBufferArrayNonUniformIndexing    = probe12.shaderStorageBufferArrayNonUniformIndexing
             .bufferDeviceAddress                           = probe12.bufferDeviceAddress
             .drawIndirectCount                             = me.indirectCount ? VK_TRUE : VK_FALSE
-            .shaderBufferInt64Atomics                      = me.fragmentInt64Atomics ? VK_TRUE : VK_FALSE
+            .shaderBufferInt64Atomics                      = me.caps.bufferInt64Atomics ? VK_TRUE : VK_FALSE
+            .shaderSharedInt64Atomics                      = me.caps.sharedInt64Atomics ? VK_TRUE : VK_FALSE
         }
 
         if .storageImages
@@ -990,13 +1150,14 @@ internal impl VulkanDevice
         features.features.samplerAnisotropy                 = supported.samplerAnisotropy
         features.features.multiDrawIndirect                 = supported.multiDrawIndirect
         features.features.drawIndirectFirstInstance         = supported.drawIndirectFirstInstance
+        .caps.indirectFirstInstance                         = features.features.drawIndirectFirstInstance != 0
         features.features.pipelineStatisticsQuery           = supported.pipelineStatisticsQuery
         .caps.pipelineStatistics                            = supported.pipelineStatisticsQuery != 0
         features.features.fragmentStoresAndAtomics          = supported.fragmentStoresAndAtomics
         .caps.fragmentStores                                = supported.fragmentStoresAndAtomics != 0
         features.features.geometryShader                    = supported.geometryShader
         .primitiveIds                                       = supported.geometryShader != 0
-        features.features.shaderInt64                       = .fragmentInt64Atomics ? VK_TRUE : VK_FALSE
+        features.features.shaderInt64                       = .caps.shaderInt64 ? VK_TRUE : VK_FALSE
         features.features.vertexPipelineStoresAndAtomics    = supported.vertexPipelineStoresAndAtomics
         features.features.shaderStorageImageExtendedFormats = .storageImages ? VK_TRUE : VK_FALSE
         features.features.textureCompressionBC              = supported.textureCompressionBC
@@ -1024,7 +1185,7 @@ internal impl VulkanDevice
             .blockFormats[family] = usable
         }
 
-        .maxAnisotropy = supported.samplerAnisotropy ? properties.limits.maxSamplerAnisotropy : 1
+        .caps.maxSamplerAnisotropy = supported.samplerAnisotropy ? properties.limits.maxSamplerAnisotropy : 1
 
         var enabled: Array!{maybe [*] const u8}
         enabled.add(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer)
@@ -1205,6 +1366,11 @@ internal impl VulkanDevice
     // Fills the features the device reports.
     mtd describe()
     {
+        var floatControls: VkPhysicalDeviceFloatControlsProperties
+        var properties = VkPhysicalDeviceProperties2{pNext: ref floatControls}
+        .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties)
+        .describeTargets()
+
         var fullColor: VkFormatProperties
         .vki.vkGetPhysicalDeviceFormatProperties(.physical, .VK_FORMAT_R32G32B32A32_SFLOAT, ref fullColor)
         var singleChannel: VkFormatProperties
@@ -1217,12 +1383,16 @@ internal impl VulkanDevice
             .name                  = me.name
             .identity              = me.identity
             .compute               = true
+            .maxDispatchGroups     = me.limits.maxComputeWorkGroupCount
+            .float32Rte            = floatControls.shaderRoundingModeRTEFloat32 != 0
+            .float32DenormPreserve = floatControls.shaderDenormPreserveFloat32 != 0
+            .float32SignedZeroInfNanPreserve = floatControls.shaderSignedZeroInfNanPreserveFloat32 != 0
             .storageBuffers        = true
-            .fragmentInt64Atomics  = me.fragmentInt64Atomics
             .primitiveIds          = me.primitiveIds
             .maxStorageBufferBytes = me.limits.maxStorageBufferRange
             .indirect              = true
             .indirectCount         = me.indirectCount
+            .maxIndirectDrawCount  = me.limits.maxDrawIndirectCount
             .timestamps            = me.queues[0].timestampMask != 0
             .calibratedTimestamps  = .timestamps and
                                      me.timestampDomain != .VK_TIME_DOMAIN_DEVICE_KHR and
@@ -1236,8 +1406,8 @@ internal impl VulkanDevice
             .maxBindlessBuffers                = me.tableSizes[cast(u32, DescriptorKind.Buffer)]
             .volumeTextures                    = true
             .arrayTextures                     = true
-            .sampledDepth                      = true
-            .sampledDepthSamples               = (me.sampleCounts & cast(u32, me.limits.sampledImageDepthSampleCounts)) | 1
+            .sampledDepthSamples               = me.sampleCounts & cast(u32, me.sampledDepthAttachment.sampleCounts)
+            .sampledDepth                      = .sampledDepthSamples != 0
             .maxColorImages                    = Math.min(MaxColorImages, me.limits.maxColorAttachments)
             .r16FloatBlend                     = singleChannel.optimalTilingFeatures & blendable == blendable
             .rgba32FloatBlend                  = fullColor.optimalTilingFeatures & blendable == blendable
@@ -1270,44 +1440,44 @@ internal impl VulkanDevice
     mtd destroyEverything()
     {
         let device: IDevice = me
-        for index in .buffers.count
+        for ref record in .buffers where record.handleId
         {
-            device.destroyBuffer({cast(u32, index + 1)})
+            device.destroyBuffer({record.handleId})
         }
 
-        for index in .textures.count
+        for ref record in .textures where record.handleId
         {
-            device.destroyTexture({cast(u32, index + 1)})
+            device.destroyTexture({record.handleId})
         }
 
-        for index in .targets.count
+        for ref record in .targets where record.handleId
         {
-            device.destroyTarget({cast(u32, index + 1)})
+            device.destroyTarget({record.handleId})
         }
 
-        for index in .pipelines.count
+        for ref record in .pipelines where record.handleId
         {
-            device.destroyPipeline({cast(u32, index + 1)})
+            device.destroyPipeline({record.handleId})
         }
 
-        for index in .samplers.count
+        for ref record in .samplers where record.handleId
         {
-            device.destroySampler({cast(u32, index + 1)})
+            device.destroySampler({record.handleId})
         }
 
-        for index in .queryPools.count
+        for ref record in .queryPools where record.handleId
         {
-            device.destroyQueryPool({cast(u32, index + 1)})
+            device.destroyQueryPool({record.handleId})
         }
 
-        for index in .structures.count
+        for ref record in .structures where record.handleId
         {
-            device.destroyAccelerationStructure({cast(u32, index + 1)})
+            device.destroyAccelerationStructure({record.handleId})
         }
 
-        for index in .heaps.count
+        for ref record in .heaps where record.handleId
         {
-            device.destroyHeap({cast(u32, index + 1)})
+            device.destroyHeap({record.handleId})
         }
 
         .collect(true)
@@ -1363,4 +1533,10 @@ impl VulkanDevice
     // Opens a Vulkan device using shader code compiled with the program.
     func open(options: VulkanDeviceOptions = {}, pipelineStore: maybe IPipelineStore = null)->*VulkanDevice fail
         => try openObserved(options, null, pipelineStore: pipelineStore)
+}
+
+// The driver must identify the adapter as a physical GPU to satisfy a strict compute request.
+internal func isHardwareComputeAdapter(kind: VkPhysicalDeviceType)->bool
+{
+    return kind == .VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU or kind == .VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
 }

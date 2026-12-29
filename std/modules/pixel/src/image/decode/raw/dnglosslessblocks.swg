@@ -191,7 +191,7 @@ private func decodeDngLosslessRaster(destination: [..] u16, bytes: [..] const u8
         let shared = DngTileWork{bytes, layout}
         let work   = ref shared
         var group: Swag.TaskGroup
-        for 1 until runs.count()
+        for _ in 1 until runs.count()
         {
             let run = runs.take()
             group.spawn(func|run, work|() fail

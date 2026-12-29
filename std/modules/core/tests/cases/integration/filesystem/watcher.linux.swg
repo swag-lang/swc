@@ -16,14 +16,14 @@
     defer discard catch Directory.delete(root, recurse: true)
     var watcher = expect Directory.watch(root, {filter: .FileName})
     let path    = expect Path.nativePath(Path.combine(root, "cycle"))
-    for limit / 2 + 128
+    for _ in limit / 2 + 128
     {
         Swag.require(Linux.symlinkat("target".buffer, Linux.AT_FDCWD, path.storage()) == 0)
         Swag.require(Linux.unlinkat(Linux.AT_FDCWD, path.storage(), 0) == 0)
     }
 
     var overflow: bool
-    for limit / 64 + 16
+    for _ in limit / 64 + 16
     {
         let batch = expect watcher.next(0)
         if batch.status == .Overflow

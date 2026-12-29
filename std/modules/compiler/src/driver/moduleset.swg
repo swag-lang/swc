@@ -201,7 +201,7 @@ impl ModuleSet
 
         // The first module that is ready comes next, in the order of the names.
         states.resize(.modules.count)
-        while true
+        for
         {
             var next = count
             for i in count where states[i] == .Done and next == count

@@ -12,7 +12,7 @@ using Core
     app.setMotionPreference(.Reduced)
     let surface = expect app.createSurface(60, 50, 320, 240, surfaceId: "linux-native-keypad")
     surface.show()
-    for 4
+    for _ in 4
     {
         app.runFrame()
     }
@@ -52,14 +52,15 @@ using Core
     let id     = Format.toString("%", surface.windowId)
     var peer   = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString(), id.toString()],
                                                        standardOutput: .Pipe, standardError: .Pipe})
-    defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
+    defer { discard catch peer.kill()
+        discard catch peer.waitForExit() }
     Threading.waitUntil("the keypad peer to end", func|ref app, ref peer|()->bool
     {
         app.runFrame()
         return expect peer.tryWaitForExit(5_ms)
     })
 
-    for 8
+    for _ in 8
     {
         app.runFrame()
     }

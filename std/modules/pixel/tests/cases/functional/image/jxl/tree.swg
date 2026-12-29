@@ -39,7 +39,7 @@ using Swag, Core
         for group in 4_s32
         {
             let tree = plan.flatten(channel, group)
-            for 200
+            for _ in 200
             {
                 var properties: [Jxl.PropertyCount] s32
                 for ref value in properties

@@ -64,7 +64,7 @@ namespace InlineCrossFile
     {
         #[Swag.Inline]
         mtd opIndexAssign!{op: Swag.Operator}(index: u64, value: T)
-            where op == .AddAssign
+            when op == .AddAssign
         {
             let buffer = unwrap .data
             buffer[index] += value
@@ -87,7 +87,7 @@ namespace InlineCrossFile
         // clone of its receiver pins the symbols its identifiers resolved to.
         #[Swag.Inline]
         mtd opAssign!{op: Swag.Operator}(other: Pair)
-            where op == .AddAssign
+            when op == .AddAssign
         {
             .x += other.x
             .y += other.y
@@ -117,7 +117,7 @@ namespace InlineCrossFile
     {
         #[Swag.Inline]
         mtd const opBinary!{op: Swag.Operator}(other: Vector!{T})->Vector!{T}
-            where op == .Add or op == .Sub
+            when op == .Add or op == .Sub
         {
             #static if op == .Add
             {

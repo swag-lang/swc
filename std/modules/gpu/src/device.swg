@@ -5,49 +5,49 @@ using Core
 // Names a GPU buffer created by an [[Gpu.IDevice]]; the zero value names nothing.
 struct BufferHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a sampled GPU texture created by an [[Gpu.IDevice]]; the zero value names nothing.
 struct TextureHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names an offscreen color and depth target created by an [[Gpu.IDevice]]; the zero value names nothing.
 struct TargetHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a pipeline state created by an [[Gpu.IDevice]]; the zero value names nothing.
 struct PipelineHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a sampler state created by an [[Gpu.IDevice]]; the zero value names the texture's default sampling.
 struct SamplerHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a pool of GPU queries created by a device. The zero value names nothing.
 struct QueryPoolHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a ray tracing acceleration structure created by an [[Gpu.IDevice]]; the zero value names nothing.
 struct AccelerationStructureHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a heap of memory created by an [[Gpu.IDevice]], which placed resources share; the zero value names nothing.
 struct HeapHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 impl BufferHandle { mtd const isValid()->bool => .id != 0 }
@@ -58,6 +58,39 @@ impl SamplerHandle { mtd const isValid()->bool => .id != 0 }
 impl QueryPoolHandle { mtd const isValid()->bool => .id != 0 }
 impl AccelerationStructureHandle { mtd const isValid()->bool => .id != 0 }
 impl HeapHandle { mtd const isValid()->bool => .id != 0 }
+
+// Keep the record lookup constant-time without using a slot as the resource identity.
+// The current record must match the full id. One stamp sequence covers every resource kind
+// and device, including devices that were closed and reopened. Exhaustion fails without wrapping.
+private const ResourceSlotBits = 24
+private const ResourceSlotMask = (1_u64 << ResourceSlotBits) - 1
+private var lastResourceStamp: u64
+
+internal func resourceSlot(id: u64)->u32 => cast(u32, id & ResourceSlotMask)
+
+internal func issueResourceId(slot: u64)->u64 fail
+{
+    if slot > ResourceSlotMask
+    {
+        fail Errors.OverflowError{"the GPU resource table has no remaining slots"}
+    }
+
+    var previous = Swag.atomicLoad(ref lastResourceStamp)
+    // Software acceleration addresses reserve the high bit for their address tag.
+    while previous < (Swag.U64.Max >> (ResourceSlotBits + 1))
+    {
+        let next   = previous + 1
+        let actual = Swag.atomicCompareExchange(ref lastResourceStamp, previous, next)
+        if actual == previous
+        {
+            return (next << ResourceSlotBits) | slot
+        }
+
+        previous = actual
+    }
+
+    fail Errors.OverflowError{"the process has exhausted GPU resource identities"}
+}
 
 // Resources a heap holds.
 //
@@ -196,7 +229,7 @@ enum TextureFormat
 impl TextureFormat
 {
     // Returns the size of one texel, in bytes, or zero for a block-compressed format.
-    func bytesPerTexel(me)->u32
+    mtd bytesPerTexel()->u32
     {
         switch me
         {
@@ -219,7 +252,7 @@ impl TextureFormat
 
     // Returns the size of one four-by-four block of a block-compressed format, in bytes, or zero
     // for a format stored texel by texel.
-    func bytesPerBlock(me)->u32
+    mtd bytesPerBlock()->u32
     {
         switch me
         {
@@ -234,10 +267,10 @@ impl TextureFormat
     }
 
     // Reports whether the format stores four-by-four blocks rather than texels.
-    func isCompressed(me)->bool => me.bytesPerBlock() != 0
+    mtd isCompressed()->bool => me.bytesPerBlock() != 0
 
     // Returns the bytes of one `width` by `height` image of the format: its texels, or its blocks.
-    func byteCount(me, width, height: u32)->u64
+    mtd byteCount(width, height: u32)->u64
     {
         let block = me.bytesPerBlock()
         if block
@@ -250,7 +283,7 @@ impl TextureFormat
 
     // Returns the format that reads the same storage as sRGB-encoded color, or the format itself
     // when it has no such variant.
-    func srgbVariant(me)->TextureFormat
+    mtd srgbVariant()->TextureFormat
     {
         switch me
         {
@@ -267,14 +300,14 @@ impl TextureFormat
     }
 
     // Reports whether shaders can write the format as a storage image.
-    func supportsStorage(me)->bool => me != .Rgba8Srgb and
+    mtd supportsStorage()->bool => me != .Rgba8Srgb and
                                       me != .Bgra8 and
                                       me != .Depth32Float and
                                       me != .R16Unorm and
                                       not me.isCompressed()
 
     // Reports whether shaders read the format as unsigned integers, through a `utexture`.
-    func isInteger(me)->bool => me == .R32Uint or me == .Rg32Uint
+    mtd isInteger()->bool => me == .R32Uint or me == .Rg32Uint
 }
 
 // Shape of a texture.
@@ -326,7 +359,7 @@ enum VertexFormat
 
 internal impl VertexFormat
 {
-    func byteCount(me)->u32
+    mtd byteCount()->u32
     {
         switch #complete me
         {
@@ -397,7 +430,7 @@ enum ColorWriteMask: u32
 // A cube texture has square faces: `width` and `height` are equal. Level `i` of a texture is
 // `width >> i` by `height >> i` texels, never less than one, and `depth >> i` slices for a 3D
 // texture. A texture created with `storage` is written by shaders through the descriptors of
-// [[Gpu.IDevice.createStorageTextureDescriptor]], one per level, when the device has
+// [[Gpu.IDevice.createStorageTextureDescriptor]], when the device has
 // [[Gpu.DeviceFeatures.storageTextures]] and the format supports it.
 struct TextureDesc
 {
@@ -495,8 +528,9 @@ const MaxColorImages = 4_u32
 // [[Gpu.IDevice.createTargetDescriptor]] and [[Gpu.IDevice.createTargetColorDescriptor]]. With
 // `sampledDepth`, shaders also read its depth image, in the `DepthRead` state, through
 // [[Gpu.IDevice.createTargetDepthDescriptor]]. When it has several samples per pixel, the device
-// resolves its color images to one sample when the pass that draws into it ends: the average of
-// the samples, or for color image zero, the pipeline `resolve` names.
+// resolves its color images to one sample when the pass that draws into it ends. By default,
+// integer attachments take sample zero and other color attachments average their samples.
+// The pipeline `resolve` names can override this for color image zero.
 //
 // A custom resolve draws one full-screen triangle into color image zero, in a pass of its own
 // after the pass ends. The device keeps a texture table entry of the multisampled image for it,
@@ -554,11 +588,11 @@ struct VertexAttribute
 //
 // `Swag.shaderOf(f)` and a `string` convert to it, so the value goes straight in [[Gpu.ShaderSources]].
 //
-// - `code` is a function with `Swag.Shader` that was compiled with the program. Its mistakes are errors
+// - `code` is a function with a shader stage attribute that was compiled with the program. Its mistakes are errors
 //   of the build, it needs neither the compiler of the device nor a cook tier, and it knows its stage,
 //   its workgroup and the size of its push constants. Nothing copies the words: they stay valid as long
 //   as the device, as what `Swag.shaderOf` returns does. Its specialization constants are zero.
-// - `text` names a function with `Swag.Shader` and the bits of its generic arguments, then holds the
+// - `text` names a function with a shader stage attribute and the bits of its generic arguments, then holds the
 //   files that declare it (see the device contract). A text whose SPIR-V a cook tier holds, such as the
 //   baked set a program ships, loads without the compiler. It is borrowed during a call.
 struct StageSource
@@ -622,6 +656,16 @@ struct ShaderSources
     }
 }
 
+impl ShaderSources
+{
+    // A linked pair already names both stages of a vertex pipeline.
+    #[Swag.ConstExpr, Swag.Implicit]
+    mtd opSet(pair: *const Swag.Shader.LinkedStages)
+    {
+        deref me = {vertex: pair.vertex, fragment: pair.fragment}
+    }
+}
+
 internal impl ShaderSources
 {
     // Returns the name of a pipeline whose main stage is `main`.
@@ -648,6 +692,7 @@ internal impl ShaderSources
         let fragment = try .fragment.checkCode(.Fragment, name)
         let task     = try .task.checkCode(.Task, name)
         let mesh     = try .mesh.checkCode(.Mesh, name)
+        try checkGraphicsVaryings(.vertex.code, .fragment.code, name)
         return Math.max(Math.max(vertex, fragment), Math.max(task, mesh))
     }
 }
@@ -1104,7 +1149,9 @@ interface IDevice
 
     // Writes `size` bytes of a buffer from `offset` into the bindless buffer table.
     //
-    // A zero `size` reaches to the end of the buffer. Fails when the device has no storage buffers
+    // A zero `size` reaches to the end of the buffer. The range must be nonempty and fit within
+    // [[Gpu.DeviceFeatures.maxStorageBufferBytes]]. Fails when the offset is not aligned for the
+    // device, the range exceeds the buffer or the device has no storage buffers
     // ([[Gpu.DeviceFeatures.storageBuffers]]).
     mtd createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
 
@@ -1114,7 +1161,8 @@ interface IDevice
     // [[Gpu.DeviceFeatures.rayQuery]], or for a bottom level.
     mtd createAccelerationStructureDescriptor(structure: AccelerationStructureHandle)->Descriptor fail
 
-    // Releases a table entry; its index is reused once no submitted work can read it.
+    // Releases a descriptor issued by this device once. Its index is available for reuse after
+    // submitted work that can read it completes.
     mtd destroyDescriptor(descriptor: Descriptor)
 
     // Creates an acceleration structure, with the memory and scratch of its builds; its content is
@@ -1149,15 +1197,16 @@ interface IDevice
     // Runs the lists of `desc` in order on its queue, after the work of its waits, and returns the
     // point of the queue's timeline that completes with them.
     //
-    // Fails when a command names a resource the device does not own, and then submits nothing.
+    // Rejects a foreign wait or a command naming a resource of another device before submission.
     mtd submit(desc: SubmitDesc)->SubmitTicket fail
 
-    // Reports whether the work of `ticket` is complete; the zero ticket always is.
+    // Reports completion for an empty ticket or a completed submission of this device.
+    // Submitted tickets may be polled while another thread records or submits work.
     mtd isComplete(ticket: SubmitTicket)->bool
 
     // Blocks the calling thread until the work of `ticket` is complete.
     //
-    // Fails when the device is lost.
+    // Fails when a nonempty ticket is foreign or the device is lost.
     mtd wait(ticket: SubmitTicket) fail
 
     // Copies color image zero of `target`, resolved to one sample, into owned native texels.
@@ -1175,6 +1224,14 @@ interface IDevice
     // complete, after [[Gpu.IDevice.invalidateBuffer]]. Fails when the buffer is not of readback
     // memory or the copy does not fit in it from `offset`.
     mtd copyTargetToBuffer(target: TargetHandle, buffer: BufferHandle, offset: u64)->SubmitTicket fail
+}
+
+// Optional capability of a [[Gpu.IDevice]] that can negotiate a target before creation.
+interface ITargetSelection
+{
+    // Returns the description that createTarget would use, including the supported
+    // sample count and whether a custom resolve can run, before allocating a target.
+    mtd selectTarget(desc: TargetDesc)->TargetDesc fail
 }
 
 // Places a GPU timestamp on the CPU's monotonic clock. The zero value has no sample.

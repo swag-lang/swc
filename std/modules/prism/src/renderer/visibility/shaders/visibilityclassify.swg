@@ -18,7 +18,7 @@ struct VisibilityTilePush
     blocks:      ConstElements!{u32}     // and of the bucket of each block of identifiers.
     entries:     u32                     // Entries of the first lists.
     buckets:     u32
-    decoded:     Elements!{U32x4}     // Descriptors of the decoded pixels,
+    decoded:     u32                  // Descriptor of the decoded pixels,
     masks:       u32                  // of the permutation masks of the tiles,
     lists:       Elements!{u32}       // of the tiles of each permutation,
     arguments:   u32                  // and of the indirect draw of each permutation.
@@ -27,6 +27,7 @@ struct VisibilityTilePush
     maskWords:   u32     // Words of the mask of a tile.
     groups:      u32     // Resolve permutations.
     counters:    Elements!{u32}     // Descriptor of the counters of the classification, zero for none.
+    packedBits:  u32                 // Width of the permutation and face bits, zero for wide records.
 }
 
 private impl VisibilityTilePush
@@ -40,7 +41,7 @@ private impl VisibilityTilePush
     {
         if .counters.exists()
         {
-            discard Swag.Gpu.atomicAdd(ref .counters[counter], 1)
+            discard Swag.Shader.atomicAdd(ref .counters[counter], 1)
         }
     }
 }
@@ -59,10 +60,10 @@ private const CountWords    = 3_u32
 // Empties the permutation masks of the tiles, and sets the indirect draw of each permutation: six vertices, no tile yet.
 //
 // When the frame counts, it also empties the counters.
-#[Swag.Shader(.Compute), Swag.Workgroup(VisibilityTileInvocations)]
+#[Swag.Shader.Compute(VisibilityTileInvocations)]
 func clearVisibilityTiles(push: VisibilityTilePush)
 {
-    let word = Swag.Gpu.globalInvocationId().x
+    let word = Swag.Shader.globalInvocationId().x
     if word < push.tiles * push.maskWords
     {
         writableAt!{u32}(push.masks)[word] = 0
@@ -136,7 +137,7 @@ private func classifyPixel(push: *const VisibilityTilePush, pixel: U32x2, place:
 
     if not isStored
     {
-        let stored = Swag.Gpu.fetch(Swag.Gpu.texture2DInteger(TableSet, TextureTable, push.target), cast(S32x2, pixel)).xy
+        let stored = Swag.Shader.fetch(Swag.Shader.texture2DInteger(TableSet, TextureTable, push.target), cast(S32x2, pixel)).xy
         if stored.x == 0
         {
             return [0, 0, 0, 0]
@@ -185,13 +186,13 @@ private func classifyPixel(push: *const VisibilityTilePush, pixel: U32x2, place:
     let bit  = 1_u32 << ((group - 1) % 32)
     if word < VisibilityTileInvocations
     {
-        discard Swag.Gpu.atomicOr(ref TileMask[word], bit)
+        discard Swag.Shader.atomicOr(ref TileMask[word], bit)
     }
     else
     {
-        let corner = Swag.Gpu.workgroupId()
+        let corner = Swag.Shader.workgroupId()
         let tile   = corner.y * push.tilesPerRow + corner.x
-        discard Swag.Gpu.atomicOr(ref writableAt!{u32}(push.masks)[tile * push.maskWords + word], bit)
+        discard Swag.Shader.atomicOr(ref writableAt!{u32}(push.masks)[tile * push.maskWords + word], bit)
     }
 
     var instance   = draw.instance
@@ -210,32 +211,41 @@ private func classifyPixel(push: *const VisibilityTilePush, pixel: U32x2, place:
 //
 // The surface comes from the 64-bit buffer of a software-rasterized frame unless that buffer names the visibility texture, and
 // from the visibility texture otherwise. The identifiers past the CPU draws name the instances and clusters of the buckets.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func classifyVisibilityTile(push: VisibilityTilePush)
 {
-    let word = Swag.Gpu.localInvocationIndex()
+    let word = Swag.Shader.localInvocationIndex()
     TileMask[word] = 0
-    Swag.Gpu.workgroupBarrier()
-    let pixel = Swag.Gpu.globalInvocationId().xy
+    Swag.Shader.workgroupBarrier()
+    let pixel = Swag.Shader.globalInvocationId().xy
     if push.isInView(pixel)
     {
         let index = pixel.y * push.width + pixel.x
-        push.decoded[index] = classifyPixel(ref push, pixel, index)
+        let seen  = classifyPixel(ref push, pixel, index)
+        if push.packedBits != 0
+        {
+            let key = (seen.x << push.packedBits) | seen.w
+            writableAt!{PackedVisibilityPixel}(push.decoded)[index] = {key, seen.y, seen.z}
+        }
+        else
+        {
+            writableAt!{U32x4}(push.decoded)[index] = seen
+        }
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if word < push.maskWords
     {
-        let place = Swag.Gpu.workgroupId()
+        let place = Swag.Shader.workgroupId()
         writableAt!{u32}(push.masks)[(place.y * push.tilesPerRow + place.x) * push.maskWords + word] = TileMask[word]
     }
 }
 
 // Appends each tile to the list of each permutation of its mask, as one more instance of the draw of that permutation.
-#[Swag.Shader(.Compute), Swag.Workgroup(VisibilityTileInvocations)]
+#[Swag.Shader.Compute(VisibilityTileInvocations)]
 func listVisibilityTiles(push: VisibilityTilePush)
 {
-    let tile = Swag.Gpu.globalInvocationId().x
+    let tile = Swag.Shader.globalInvocationId().x
     if tile >= push.tiles
     {
         return
@@ -248,7 +258,7 @@ func listVisibilityTiles(push: VisibilityTilePush)
         {
             let group = word * 32 + Swag.trailingZeros(bits)
             bits &= bits - 1
-            let place = Swag.Gpu.atomicAdd(ref writableAt!{u32}(push.arguments)[group * 4 + 1], 1)
+            let place = Swag.Shader.atomicAdd(ref writableAt!{u32}(push.arguments)[group * 4 + 1], 1)
             push.lists[group * push.tiles + place] = tile
         }
     }

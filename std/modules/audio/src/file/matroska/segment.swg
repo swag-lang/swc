@@ -313,7 +313,7 @@ impl Segment
     // headers are encountered. Matroska does not require that order: blocks seen first are kept
     // as tiny element descriptors until Timestamp arrives. This avoids a full preliminary
     // pass over every block header and the repeated cursor jumps it would impose on a mapped file.
-    mtd const readCluster(cursor: *Cursor, cluster: Element, sink: IBlockSink)->{ completed: bool, timestamp: u64 } fail
+    mtd const readCluster(cursor: *Cursor, cluster: Element, sink: IBlockSink)->struct { completed: bool, timestamp: u64 } fail
     {
         var clusterTimestamp = 0_u64
         var hasTimestamp: bool
@@ -544,10 +544,10 @@ impl Segment
         {
         case 1:
             var known = 0_u64
-            for count - 1
+            for _ in count - 1
             {
                 var size = 0_u64
-                while true
+                for
                 {
                     let part = try cursor.readByte(end)
                     size += part
@@ -586,7 +586,7 @@ impl Segment
                 fail InvalidFormatError{"Matroska fixed lace has no payload"}
             }
 
-            for count
+            for _ in count
             {
                 .laceSizes.add(size)
             }
@@ -601,7 +601,7 @@ impl Segment
             .laceSizes.add(first.value)
             var known    = first.value
             var previous = cast(s64, first.value)
-            for 1 until count - 1
+            for _ in 1 until count - 1
             {
                 let delta = try cursor.readSignedVint(end)
                 if (delta > 0 and previous > Swag.S64.Max - delta) or (delta < 0 and previous < Swag.S64.Min - delta)

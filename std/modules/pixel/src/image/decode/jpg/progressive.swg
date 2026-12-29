@@ -310,7 +310,7 @@ impl Decoder
             .beginScanRow(queue, mcuRow)
             defer .endScanRow(queue, mcuRow)
             blockMcutX = [0, 0, 0, 0]
-            for .mcusPerRow
+            for _ in .mcusPerRow
             {
                 var blockMcuOfsX = 0
                 var blockMcuOfsY = 0

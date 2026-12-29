@@ -26,6 +26,7 @@ struct LitSurface
     lobe:              F32x2     // What the GGX lobe keeps of the reflectance at normal incidence, and what it adds to it.
     bentNormal:        F32x3     // Mean direction where no geometry is near.
     ambientVisibility: f32       // Of the hemisphere, past the geometry of the screen.
+    ambientDirection:  F32x3     // Unclipped direction of screen visibility for the coat, or zero.
     nearVisibility:    f32       // Of the reflections, past the same geometry.
     specularOcclusion: f32       // Of the reflections, with the occlusion of the material.
     iris:              F32x4     // Optical parameters. X is zero for an ordinary surface.
@@ -382,7 +383,7 @@ impl LitSurface
         var entry:       F32x3
 
         // Trace backwards to the cap, then refine the entry with the bent ray.
-        for 2
+        for _ in 2
         {
             let along = Swag.vecDot(pupil, ray)
             path  = Swag.sqrt(along * along + inside) - along
@@ -587,6 +588,17 @@ private func visibleBentNormal(normal, bent: F32x3, visibility: f32)->F32x3
     return square < 1e-12 ? normal : normal * limit + tangent * (Swag.sqrt(1 - visibility) / Swag.sqrt(square))
 }
 
+// The horizon search resolves only broad occlusion. Compare at least that width, even for a mirror.
+// A small obstruction uses the scalar estimate until it covers enough of the hemisphere to locate a cone.
+private func directionalReflectionVisibility(normal, bent, mirrored: F32x3, nv, alpha, visibility: f32)->f32
+{
+    let lobe   = Swag.max(alpha, 0.25)
+    let open   = coneVisibility(normal, 1, mirrored, lobe)
+    let cone   = clamp(coneVisibility(bent, visibility, mirrored, lobe) / Swag.max(open, 1e-4), 0.0_f32, 1.0_f32)
+    let spread = reflectionVisibility(nv, visibility, alpha)
+    return mix(spread, cone, smoothstep(0, 0.25, 1 - visibility))
+}
+
 impl LitSurface
 {
     // Applies the occlusion of the screen: its bent normal, zero for none, then the visibility weighted by the cosine.
@@ -595,22 +607,16 @@ impl LitSurface
         let visibility = clamp(ambient.w, 0.0_f32, 1.0_f32)
         if Swag.vecDot(ambient.xyz, ambient.xyz) > 0
         {
-            // The share of the lobe inside the cone counts against the one that the open hemisphere leaves, which the filtered light
-            // already has. The search of the horizon tells no finer direction than some tens of degrees, and the lobe of a mirror would
-            // show each of its steps: the compared lobe is at least as wide.
+            let bent     = normalize(ambient.xyz)
             let mirrored = reflectAround(-.view, .core.normal)
-            let lobe     = Swag.max(.alpha, 0.25)
-            let open     = coneVisibility(.core.normal, 1, mirrored, lobe)
             .ambientVisibility = visibility
-            .bentNormal        = visibleBentNormal(.core.normal, normalize(ambient.xyz), visibility)
-
-            // The cone puts what is hidden in a band around the horizon. A small share hides little in each direction, but the band would
-            // still remove a whole grazing reflection. Until a quarter is hidden, the estimate goes from the one that does not place the
-            // occlusion to the cone.
-            let cone   = clamp(coneVisibility(.bentNormal, visibility, mirrored, lobe) / Swag.max(open, 1e-4), 0.0_f32, 1.0_f32)
-            let spread = reflectionVisibility(.nv, visibility, .alpha)
-            .nearVisibility    = mix(spread, cone, smoothstep(0, 0.25, 1 - visibility))
+            .bentNormal        = visibleBentNormal(.core.normal, bent, visibility)
+            .nearVisibility    = directionalReflectionVisibility(.core.normal, .bentNormal, mirrored, .nv, .alpha, visibility)
             .specularOcclusion *= .nearVisibility
+            if .key.has(SurfaceKey.Clearcoat)
+            {
+                .ambientDirection = bent
+            }
         }
         else if ambient.w < 1
         {
@@ -668,6 +674,25 @@ struct ThroughLight
 // What the probes of a volume say of a pixel, and the share of it that the environment fills.
 private func skyConfidence(coverage: f32)->f32 => smoothstep(0, 0.02, coverage)
 
+// A final gather samples the entire hemisphere. Its alpha measures support, not
+// a fraction open to the sky. Compare conditional radiance before the material
+// response, and undo the GI gain so it cannot change the measured visibility.
+func gatheredSkyVisibility(indirect: F32x4, sky: F32x3, gain: f32)->f32
+{
+    let reference = Swag.vecDot(sky, Luminance) * indirect.w * gain
+    if reference <= 1e-6
+    {
+        return 1
+    }
+
+    // As with the volume estimate, only a two-to-fourfold excess
+    // distinguishes a blocked sky from normal directional variation.
+    let ratio   = clamp(Swag.vecDot(indirect.xyz, Luminance) / reference, 0.0_f32, 1.0_f32)
+    let excess  = 1 - smoothstep(0.25, 0.5, ratio)
+    let support = smoothstep(0, 0.25, indirect.w)
+    return mix(1.0_f32, ratio, excess * support)
+}
+
 // Returns the diffuse light of a white surface: the one of the probes where they cover it, and the environment for the rest.
 //
 // A probe can see a roof in its first update, before the whole cell converges. This occlusion of the sky applies to the environment too,
@@ -686,7 +711,7 @@ func diffuseLight(sky: Sky, normal: F32x3, probes: F32x4, visibility: f32)->F32x
 }
 
 // How a lobe mirrors the surroundings.
-private struct MirrorLobe
+struct MirrorLobe
 {
     direction: F32x3
     roughness: f32
@@ -697,10 +722,10 @@ private struct MirrorLobe
 
 // Returns the light that a lobe mirrors. `probes` has what the probes give there. `nearLocal` tells whether the near geometry hides their
 // local light too.
-private func mirroredLight(sky: Sky, lobe: MirrorLobe, probes: *const ProbeLight, nearLocal: bool)->F32x3
+func mirroredLight(sky: Sky, lobe: MirrorLobe, probes: *const ProbeLight, nearLocal: bool, skyLimit: f32 = 1)->F32x3
 {
     let environment = sky.mirrored(lobe.direction, lobe.roughness)
-    let fallback    = environment * lobe.open
+    let fallback    = environment * Swag.min(lobe.open, skyLimit)
     if probes.coverage == 0
     {
         return fallback
@@ -710,7 +735,7 @@ private func mirroredLight(sky: Sky, lobe: MirrorLobe, probes: *const ProbeLight
     // averages the local light across near blockers, whose visibility applies to it, but a polished one keeps its directions.
     let visible  = clamp(probes.sky.w, 0.0_f32, 1.0_f32)
     let rough    = smoothstep(0.5, 1, lobe.roughness)
-    let filtered = mix(environment * visible, probes.sky.xyz / Pi, rough)
+    let filtered = mix(environment * (visible * probes.displayGain), probes.sky.xyz / Pi, rough)
     let local    = probes.specular * ((1 - lobe.emission) * (nearLocal ? mix(1.0_f32, lobe.near, rough) : 1.0_f32) / Pi)
     return mix(fallback * mix(1.0_f32, visible, skyConfidence(probes.coverage)), local + filtered * lobe.near, probes.coverage)
 }
@@ -746,11 +771,12 @@ impl LitSurface
             return radiance * probes.coverage
         }
 
-        let around  = .sky.diffuse(.bentNormal)
-        let bright  = Swag.vecDot(around, Luminance)
-        let visible = bright > 0 ? clamp(Swag.vecDot(radiance, Luminance) / bright, 0.0_f32, 1.0_f32) : 1.0
-        let local   = Swag.max(radiance - around * visible, splat3(0))
-        return mix(fallback * mix(1.0_f32, visible, skyConfidence(probes.coverage)), environment * (visible * open) + local, probes.coverage)
+        let sky     = probes.diffuseSky / Pi
+        let bright  = Swag.vecDot(.sky.diffuse(.bentNormal), Luminance)
+        let visible = bright > 0 ? clamp(Swag.vecDot(sky, Luminance) / bright, 0.0_f32, 1.0_f32) : 1.0
+        let local   = Swag.max(radiance - sky * probes.displayGain, splat3(0))
+        return mix(fallback * mix(1.0_f32, visible, skyConfidence(probes.coverage)),
+                   environment * (visible * open * probes.displayGain) + local, probes.coverage)
     }
 
     // Returns the light that the surroundings send through the surface to the viewer.
@@ -777,8 +803,13 @@ impl LitSurface
         if hasProbes and field.volume != 0
         {
             let share      = isBlended ? 0.0_f32 : probeReflectionShare(core.roughness, core.metallic)
-            let hasDiffuse = (baked.w == 0 and screen.needsDiffuse) or .key.has(SurfaceKey.Sheen)
-            probes = field.gather({.place, .face, .bentNormal, mirrored, hasDiffuse, screen.reflection.w < 1 or share > 0, true})
+            let sheen      = .key.has(SurfaceKey.Sheen)
+            let hasDiffuse = (baked.w == 0 and screen.needsDiffuse) or sheen
+            // Interpolate sky-lit diffuse light in linear units so a dark probe does not draw its cell into a contact shadow.
+            // Keep the square-root filter where probes supply direct mesh light, which can arrive through a few bright probes.
+            var source = field
+            source.isLinear = field.isLinear or (sky.intensity() > 0 and field.constants().schedule.z != 0)
+            probes = source.gather({.place, .face, .bentNormal, mirrored, hasDiffuse, screen.reflection.w < 1 or share > 0, true, sheen})
             if baked.w == 0 and screen.isGathered and probes.sky.w > 0 and screen.indirect.w > 0.25
             {
                 // A probe across a thin wall can see an open sky at a closed corner. The screen has its own visibility where it covers the
@@ -805,7 +836,9 @@ impl LitSurface
             albedo *= clamp(core.baseColor, splat3(0), splat3(1))
         }
 
-        var diffuse = diffuseLight(sky, .bentNormal, around, core.occlusion) * albedo
+        let incident = diffuseLight(sky, .bentNormal, around, core.occlusion)
+        var diffuse  = incident * albedo
+        var skyLimit = 1.0_f32
         if isBlended and screen.openness < 1
         {
             diffuse *= bounceVisibility(screen.openness, core.baseColor)
@@ -813,7 +846,18 @@ impl LitSurface
 
         if screen.isGathered
         {
-            let open = diffuse * bounceVisibility(.ambientVisibility, core.baseColor)
+            // Where the volume cannot establish sky visibility, filling gaps in
+            // the gather with unoccluded sky puts bright speckles behind walls.
+            // Use the screen until the volume takes over, without applying the
+            // same occlusion twice or attenuating a narrow mirror direction.
+            let confidence = skyConfidence(probes.coverage)
+            if hasProbes and field.volume != 0 and baked.w == 0 and confidence < 1 and sky.intensity() > 0
+            {
+                let visible = gatheredSkyVisibility(screen.indirect, incident, field.constants().params.z)
+                skyLimit = mix(visible, 1.0_f32, confidence)
+            }
+
+            let open = diffuse * Swag.min(bounceVisibility(.ambientVisibility, core.baseColor), splat3(skyLimit))
             diffuse = screen.indirect.xyz * albedo + open * (1 - screen.indirect.w)
             if probes.coverage > 0.25 and screen.uncertainty > 0
             {
@@ -869,9 +913,10 @@ impl LitSurface
             var ambient = mapped.xyz * openness
             if mapped.w < 1
             {
-                let local = localReflection(captures, .place, mirrored, core.roughness)
+                let local    = localReflection(captures, .place, mirrored, core.roughness)
+                let limit    = mix(1.0_f32, skyLimit, smoothstep(0.5, 0.75, core.roughness))
                 let fallback = local.w == 1 ? local.xyz * openness :
-                               mix(mirroredLight(sky, lobe, ref probes, not isBlended), local.xyz * openness, local.w)
+                               mix(mirroredLight(sky, lobe, ref probes, not isBlended, limit), local.xyz * openness, local.w)
                 ambient = mix(fallback, ambient, mapped.w)
             }
             specular += (ambient + screen.emission) * (1 - screen.reflection.w)
@@ -896,6 +941,33 @@ impl LitSurface
         return .key.has(SurfaceKey.Sheen | SurfaceKey.Clearcoat) ? .covered(result, ref probes, field, hasProbes, isBlended) : result
     }
 
+    // Evaluates the screen and material occlusion along the coat's own reflection.
+    private mtd const coatLobe()->MirrorLobe
+    {
+        let normal     = .layers.coatNormal
+        let roughness  = .layers.coatRoughness
+        let mirrored   = reflectAround(-.view, normal)
+        let nv         = clamp(Swag.vecDot(normal, .view), 0.0_f32, 1.0_f32)
+        let alpha      = roughness * roughness
+        let visibility = .ambientVisibility
+        var near       = 1.0_f32
+        var occlusion  = .core.occlusion
+        if visibility < 1
+        {
+            if Swag.vecAny(.ambientDirection != 0)
+            {
+                let bent = visibleBentNormal(normal, .ambientDirection, visibility)
+                near = directionalReflectionVisibility(normal, bent, mirrored, nv, alpha, visibility)
+                return {mirrored, roughness, reflectionVisibility(nv, occlusion, alpha) * near, near, 0}
+            }
+
+            near = reflectionVisibility(nv, visibility, alpha)
+            occlusion *= visibility
+        }
+
+        return {mirrored, roughness, reflectionVisibility(nv, occlusion, alpha), near, 0}
+    }
+
     // Returns the light of the surroundings that the cloth and the coat send to the viewer over `below`, the one of the layers under them.
     private mtd const covered(below: F32x3, probes: *const ProbeLight, field: ProbeField, hasProbes, isBlended: bool)->F32x3
     {
@@ -906,16 +978,15 @@ impl LitSurface
             color = .clothLight(probes) * layers.sheen * layers.sheenAlbedo + color * (1 - largestOf(layers.sheen) * layers.sheenAlbedo)
         }
 
-        if .key.has(SurfaceKey.Clearcoat)
+        if .key.has(SurfaceKey.Clearcoat) and layers.coat > 0
         {
-            let mirrored = reflectAround(-.view, layers.coatNormal)
+            let lobe = .coatLobe()
             var around: ProbeLight
-            if hasProbes and field.volume != 0 and layers.coat > 0
+            if hasProbes and field.volume != 0
             {
-                around = field.gather({.place, .face, .core.normal, mirrored, true, true, true})
+                around = field.gather({.place, .face, .core.normal, lobe.direction, true, true, true})
             }
 
-            let lobe = MirrorLobe{mirrored, layers.coatRoughness, .specularOcclusion, .nearVisibility, 0}
             color = mix(color, mirroredLight(.sky, lobe, ref around, not isBlended), layers.coat)
         }
 

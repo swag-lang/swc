@@ -1,7 +1,5 @@
 #global private
 
-func bareWithSemicolon() { return; }
-
 func bareWithLineBreak()
 {
     return

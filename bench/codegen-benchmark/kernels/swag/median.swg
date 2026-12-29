@@ -29,7 +29,7 @@ func order(a, b: *u8)
         }
     }
 
-    for 20
+    for _ in 20
     {
         for y in 1 until H - 1
         {

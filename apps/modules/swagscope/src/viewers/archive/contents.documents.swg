@@ -385,7 +385,10 @@ func collectDataUri(uri: string, name: string, collector: *ContentsCollector)
         return
     }
 
-    let payload = catch Base64.decode(uri[marker + Marker.count to], Zip.PreviewLimit) { return; }
+    let payload = catch Base64.decode(uri[marker + Marker.count to], Zip.PreviewLimit)
+    {
+        return
+    }
     if payload.isEmpty()
     {
         return

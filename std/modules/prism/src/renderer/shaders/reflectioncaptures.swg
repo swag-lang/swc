@@ -1,7 +1,7 @@
 #global internal
 #global namespace Shading
 
-// A lookup visits the hierarchy's boxes and samples the receiver's two strongest captures.
+// A lookup visits the hierarchy's boxes and blends the captures that cover the receiver.
 // The depth-first skip links avoid a per-pixel traversal stack.
 func localReflection(table: u32, at, direction: F32x3, roughness: f32)->F32x4
 {
@@ -13,8 +13,8 @@ func localReflection(table: u32, at, direction: F32x3, roughness: f32)->F32x4
     let rows   = bufferAt!{F32x4}(table)
     let header = cast #bit(U32x2, rows[0].xy)
     var node   = 1_u32
-    var first, second: u32
-    var firstWeight, secondWeight: f32
+    var light: F32x3
+    var coverage: f32
     while node < header.x
     {
         let lo   = rows[node]
@@ -61,35 +61,21 @@ func localReflection(table: u32, at, direction: F32x3, roughness: f32)->F32x4
             }
 
             let weight = a.w > 0 ? smoothstep(0, a.w, edge) : 1
-            if weight > firstWeight
+            if weight > 0
             {
-                second       = first
-                secondWeight = firstWeight
-                first        = capture
-                firstWeight  = weight
-            }
-            else if weight > secondWeight
-            {
-                second       = capture
-                secondWeight = weight
+                light += sampleLocalCapture(table, header.y, capture, at, direction, roughness) * weight
+                coverage += weight
             }
         }
 
         node = next
     }
 
-    if firstWeight == 0
+    if coverage == 0
     {
         return splat4(0)
     }
 
-    var light = sampleLocalCapture(table, header.y, first, at, direction, roughness) * firstWeight
-    if secondWeight > 0
-    {
-        light += sampleLocalCapture(table, header.y, second, at, direction, roughness) * secondWeight
-    }
-
-    let coverage = firstWeight + secondWeight
     return withAlpha(light / coverage, Swag.min(coverage, 1))
 }
 

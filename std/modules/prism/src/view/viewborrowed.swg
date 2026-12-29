@@ -20,6 +20,7 @@ internal struct BorrowedView
     scene:             Scene
     worlds:            ViewWorlds
     output:            ViewOutput
+    pickCopy:          ViewPickCopy
     targets:           [ViewTargetExchange.Slots] BorrowedViewTarget
     exchange:          ViewTargetExchange
     graphicsCompleted: Swag.AtomicValue!{u64}
@@ -52,7 +53,6 @@ public impl View
         defer #fail Memory.delete(result)
         result.wake.init()
         result.ready.init()
-        result.pickReady.init()
         result.fallbacks = device.usesFallbackShaders()
         result.snapshot.recordStartup(.DeviceReady)
 
@@ -87,9 +87,10 @@ public impl View
     // Polls retirement and executes at most one requested frame on the device owner thread.
     //
     // Returns false when no request can start. The next frame waits for the previous write by
-    // polling on a later owner step. Commands, an initial
-    // scene upload, and at most one explicit pick run synchronously in this owner step. The presenter can
-    // continue using its previous target while the graphics queue renders the new one.
+    // polling on a later owner step. This step may also submit a pick from a retained frame, then
+    // a later step publishes the result once its copy completes. The presenter can continue using
+    // its previous target while the graphics queue renders the new one.
+    // Fails on the wrong thread or when polling the graphics queue reports a device error.
     mtd drawBorrowedRequest()->bool fail
     {
         let borrowed = .borrowed
@@ -117,7 +118,12 @@ public impl View
     // Use the last sampling ticket of this device's graphics queue, or zero if it was never sampled.
     mtd releaseBorrowedFrame(lease: ViewTargetLease, lastUse: Gpu.SubmitTicket = {})->bool
     {
-        return .borrowed?.exchange.release(lease, lastUse) orelse false
+        if let borrowed = .borrowed where borrowed.backend.ownsTicket(lastUse)
+        {
+            return borrowed.exchange.release(lease, lastUse)
+        }
+
+        return false
     }
 }
 
@@ -131,6 +137,7 @@ internal impl BorrowedView
         Swag.require(draining.ready, "release every borrowed Prism frame before closing its view")
         let gpu: Gpu.IDevice = .backend
         catch gpu.wait(draining.ticket)
+        .pickCopy.release(gpu)
         for slot in .targets where slot.target.isValid()
         {
             gpu.destroyTarget(slot.target)
@@ -147,15 +154,22 @@ internal impl BorrowedView
     mtd drawRequest(view: *View)->bool fail
     {
         let gpu: Gpu.IDevice = .backend
-        discard gpu.isComplete({.Graphics, .backend.graphicsSubmitted()})
+        let latest = .backend.graphicsTicket()
+        if not (try .backend.pollTicket(latest))
+        {
+            // Earlier submissions can finish while the latest host submission is still pending.
+            discard gpu.isComplete(latest)
+        }
+
         let completed = .backend.graphicsCompleted()
         .graphicsCompleted.store(completed)
+        .finishPick(view, gpu, completed)
         if .lastWrite > completed
         {
             return false
         }
 
-        .answerPick(view)
+        .startPick(view)
         if not view.hasRequest()
         {
             if .renderer.streamingNeedsService()
@@ -177,8 +191,9 @@ internal impl BorrowedView
         {
             if not published
             {
-                .lastWrite = .backend.graphicsSubmitted()
-                discard .exchange.cancel(lease, {.Graphics, .lastWrite})
+                let last = .backend.graphicsTicket()
+                .lastWrite = last.value
+                discard .exchange.cancel(lease, last)
             }
         }
 
@@ -207,6 +222,11 @@ internal impl BorrowedView
                 view.scene = null
                 .scene     = #move deref scene
                 Memory.delete(scene)
+                if .pickCopy.pending()
+                {
+                    .pickCopy.cancel()
+                }
+
                 .exchange.discardReady()
                 for ref rendered in .output.published.recent
                 {
@@ -252,6 +272,7 @@ internal impl BorrowedView
                 work.relight     = true
                 work.environment = #move view.environment
                 work.options     = Renderer.StudioOptions
+                work.extractSun  = view.extractSun
                 view.relight     = false
             }
 
@@ -287,6 +308,7 @@ internal impl BorrowedView
         if work.relight and work.environment.pixels.isEmpty()
         {
             work.environment = Environment.studioImage()
+            work.extractSun  = false
         }
 
         .drawn.clear()
@@ -298,7 +320,7 @@ internal impl BorrowedView
 
         .output.hudState.updateModes(ref view.hud, request.settings)
         let slot  = ref .targets[lease.slot - 1]
-        let frame = .output.hold(request, .worlds.players.toSlice(), slot.target)
+        let frame = .output.hold(request, .worlds.players.toSlice(), slot.target, mirrored)
         var failure: String
         defer .output.complete(view, ref .renderer, .backend, failure)
         catch
@@ -351,8 +373,32 @@ internal impl BorrowedView
         return try gpu.submit({lists: [ref commands]})
     }
 
-    private mtd answerPick(view: *View)
+    private mtd finishPick(view: *View, gpu: IDevice, completed: u64)
     {
+        if not .pickCopy.pending() or .pickCopy.readback.ticket.value > completed
+        {
+            return
+        }
+
+        scope
+        {
+            Sync.scopedLock(ref view.mutex)
+            if view.scene
+            {
+                .pickCopy.cancel()
+            }
+        }
+
+        .pickCopy.publish(view, gpu)
+    }
+
+    private mtd startPick(view: *View)
+    {
+        if .pickCopy.pending()
+        {
+            return
+        }
+
         var pick: PickRequest
         var changingScene = false
         scope
@@ -371,31 +417,17 @@ internal impl BorrowedView
             return
         }
 
-        var mirrored: bool
-        scope
-        {
-            Sync.scopedLock(ref view.handoffMutex)
-            mirrored = view.handoff != null
-        }
-
         let published = ref .output.published
         var result    = ViewPick{frameRequest: published.recent[published.latest].request.serial}
         if not changingScene
         {
             for ref rendered in published.recent where rendered.request.serial == pick.frame
             {
-                result = pickRenderedFrame(ref .renderer, ref .worlds, mirrored, not .scene.animations.isEmpty(), rendered, pick)
+                result = pickRenderedFrame(ref .renderer, ref .worlds, not .scene.animations.isEmpty(), rendered, pick, readback: ref .pickCopy.readback)
                 break
             }
         }
 
-        Sync.scopedLock(ref view.mutex)
-        for ref pending in view.picks where pending.request.serial == pick.serial
-        {
-            pending.result = result
-            pending.ready  = true
-            view.pickReady.signal()
-            break
-        }
+        .pickCopy.offer(view, pick.serial, result)
     }
 }

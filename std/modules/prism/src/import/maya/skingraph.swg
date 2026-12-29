@@ -68,7 +68,7 @@ impl SkinGraph
     {
         var result: #returntype
         var output = .meshInputs.getOrDefault(mesh, {})
-        for MaxSkinHistoryDepth
+        for _ in MaxSkinHistoryDepth
         {
             if not output.node.count
             {

@@ -38,3 +38,35 @@ using Core
     let readback = expect store.load(key)
     Swag.require(readback.bytes.toSlice() == next)
 }
+
+// A program that names itself neither reads nor replaces the cache that the others share.
+#test
+{
+    let directory = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-pipeline-owner-%{X016}", Guid64.random().value))
+    expect Directory.create(directory, true)
+    defer catch Directory.delete(directory, true)
+    let shared = openPipelineStore(directory)
+    defer shared.release()
+    let owned = openPipelineStore(directory, owner: "sample")
+    defer owned.release()
+    let key = Gpu.PipelineCacheKey{vendor: 4098, device: 29772, driver: 10}
+    let common: [..] const u8 = "shared pipelines"
+    let own:    [..] const u8 = "own"
+
+    let fillWith = func(store: Gpu.IPipelineStore, key: Gpu.PipelineCacheKey, bytes: [..] const u8)
+    {
+        expect store.save(key, bytes.count, func|bytes|(into: [..] u8)->u64 fail
+        {
+            Memory.copy(into.buffer, bytes.buffer, bytes.count)
+            return bytes.count
+        })
+    }
+
+    fillWith(shared, key, common)
+    let missing = catch owned.load(key) orelse Gpu.PipelineCacheData{}
+    Swag.require(missing.bytes.isEmpty())
+    fillWith(owned, key, own)
+    Swag.require((expect owned.load(key)).bytes.toSlice() == own)
+    Swag.require((expect shared.load(key)).bytes.toSlice() == common)
+    Swag.require(File.exists(Path.combine(directory, "shaders", "vulkan-sample-4098-29772-10.cache")))
+}

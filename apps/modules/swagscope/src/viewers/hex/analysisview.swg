@@ -21,7 +21,7 @@ struct HistogramView
 
 private impl HistogramView
 {
-    mtd geometry()->{origin: Math.Point, pitch, cell: f32}
+    mtd geometry()->struct {origin: Math.Point, pitch, cell: f32}
     {
         let client    = .clientRect()
         let available = Math.max(Math.min(client.width, client.height) - Inset * 2, 16)

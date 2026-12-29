@@ -2,6 +2,66 @@
 
 using Core, Core.Math
 
+// Failing to allocate a replacement must leave the warm pool and its page records usable.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var maps: VirtualShadowMaps
+    defer maps.release(gpu)
+    expect maps.prepare(gpu, {poolSize: 256})
+    let pool  = maps.pool
+    let entry = maps.poolEntry
+    maps.clearState = false
+    maps.lights[0].active = true
+    device.textureDenials = 1
+
+    requireError(try maps.prepare(gpu, {poolSize: 512}), GpuMemoryBudgetError)
+    Swag.require(maps.pool.id == pool.id and maps.poolEntry.index == entry.index)
+    Swag.require(maps.pages == 4 and maps.lights[0].active and not maps.clearState)
+
+    expect maps.prepare(gpu, {poolSize: 512})
+    Swag.require(maps.pool.id != pool.id and maps.pages == 16)
+    Swag.require(maps.clearState and not maps.lights[0].active)
+}
+
+// The renderer falls back to cascades when a cold pool is refused and keeps warm pages when a
+// resize is refused. It retries only after the cooldown or a different requested size.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.samples = 1
+    renderer.settings.shadows.virtual = {enabled: true, poolSize: 256}
+    var world: RenderWorld
+    device.textureDenials = 2
+    let cold = expect renderer.prepareVirtualShadows(ref world, 0)
+    Swag.require(not cold.active and device.textureDenials == 1)
+    let cooldown = expect renderer.prepareVirtualShadows(ref world, 0)
+    Swag.require(not cooldown.active and device.textureDenials == 1)
+
+    device.textureDenials = 0
+    renderer.shadows.virtual.poolRetryAt = 0
+    let recovered = expect renderer.prepareVirtualShadows(ref world, 0)
+    Swag.require(recovered.active and renderer.shadows.virtual.pages == 4)
+    let pool = renderer.shadows.virtual.pool
+
+    renderer.settings.shadows.virtual.poolSize = 512
+    device.textureDenials = 1
+    let refused = expect renderer.prepareVirtualShadows(ref world, 0)
+    Swag.require(refused.active and renderer.shadows.virtual.pool.id == pool.id)
+    Swag.require(renderer.shadows.virtual.pages == 4 and device.textureDenials == 0)
+
+    renderer.settings.shadows.virtual.poolSize = 384
+    renderer.settings.volumetricFog = {enabled: true, density: 0.1, tileSize: 8, slices: 128}
+    let grid = FogGridLayout.fit(3840, 2160, renderer.settings.volumetricFog, 0)
+    let smaller = expect renderer.prepareVirtualShadows(ref world, grid.tile)
+    Swag.require(smaller.active and renderer.shadows.virtual.pool.id != pool.id)
+    Swag.require(renderer.shadows.virtual.pages == 9)
+    Swag.require(smaller.lateReach == 4 and smaller.lateFar == renderer.settings.volumetricFog.maxDistance)
+}
+
 // Returns a mesh of one unit triangle in the XY plane.
 func triangle()->Mesh
 {
@@ -252,7 +312,7 @@ func slotDrawWords(bench: *PageBench)->[..] const u32
 }
 
 // Returns the page of level `level` of the sun that holds the world point `point`.
-func pageOf(maps: *const VirtualShadowMaps, level: u32, point: Vector3)->{x: s32, y: s32}
+func pageOf(maps: *const VirtualShadowMaps, level: u32, point: Vector3)->struct {x: s32, y: s32}
 {
     let light = ref maps.lights[0]
     let lit   = light.rotation.transformPoint(point)
@@ -871,7 +931,7 @@ func reachesPage(view: Matrix4x4, box: WorldBox)->bool
 {
     var maps: VirtualShadowMaps
     maps.lights[0].windows[0] = {-64, -64}
-    for VirtualShadowMaps.MaxInvalidations
+    for _ in VirtualShadowMaps.MaxInvalidations
     {
         maps.invalidations.add({0, 0, {-64, -64, -63, -63}, false})
     }

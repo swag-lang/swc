@@ -11,7 +11,7 @@ impl I for A
 {
     mtd A()->s32
     {
-        return 0;
+        return 0
     }
 }
 
@@ -19,10 +19,10 @@ namespace B {}
 
 enum ARC { A, B }
 
-interface I0 { mtd toto(); }
+interface I0 { mtd toto(), }
 struct S0 {}
 
-interface I1 { mtd toto(); }
+interface I1 { mtd toto(), }
 struct T {}
 
 struct U { t: T }
@@ -79,7 +79,7 @@ struct Point3 { x, y, z: f32 }
 
 impl IReset for Point2
 {
-    func impl set(me, val: f32)
+    mtd impl set(val: f32)
     {
         me.x = val
         me.y = val + 1

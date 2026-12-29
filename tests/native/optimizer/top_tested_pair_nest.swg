@@ -9,7 +9,7 @@
 #[Swag.NoInline]
 func pairExchange(values, flows: [*] s64, steps: u32)
 {
-    for steps
+    for _ in steps
     {
         for i in 5
         {
@@ -72,7 +72,7 @@ func pairExchangeReference(values, flows: [*] s64, steps: u32)
         }
     }
 
-    for steps
+    for _ in steps
     {
         for p in 10
         {

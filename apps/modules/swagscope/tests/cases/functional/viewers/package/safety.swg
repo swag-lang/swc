@@ -10,7 +10,7 @@ func escaped(source: string)->String
 }
 
 // Returns the text of the first text token of `source`, and whether the scanner refused the input.
-func firstText(source: string)->{ text: String, damaged: bool }
+func firstText(source: string)->struct { text: String, damaged: bool }
 {
     var scan = Package.Scanner.create(source)
     var token:  Package.Token
@@ -47,7 +47,7 @@ func firstText(source: string)->{ text: String, damaged: bool }
 // A package reference resolves inside the package or not at all.
 #test
 {
-    const Inside: [7] { base: string, reference: string, path: string } = [
+    const Inside: [7] struct { base: string, reference: string, path: string } = [
         {"OEBPS",         "chapter.xhtml",             "OEBPS/chapter.xhtml"},
         {"OEBPS",         "./text/../chapter.xhtml",   "OEBPS/chapter.xhtml"},
         {"OEBPS/Text",    "../Styles/book.css",        "OEBPS/Styles/book.css"},
@@ -60,7 +60,7 @@ func firstText(source: string)->{ text: String, damaged: bool }
         Swag.require(Package.resolvePath(row.base, row.reference) == row.path, row.reference)
     }
 
-    const Refused: [8] { base: string, reference: string } = [
+    const Refused: [8] struct { base: string, reference: string } = [
         {"OEBPS", ""},
         {"OEBPS", "/etc/passwd"},
         {"OEBPS", "..\\outside.txt"},
@@ -164,7 +164,7 @@ func firstText(source: string)->{ text: String, damaged: bool }
     Swag.require(theme.color("unknown").isEmpty() and theme.majorFont.isEmpty())
 
     var longName: String
-    for 300
+    for _ in 300
     {
         longName += "x"
     }

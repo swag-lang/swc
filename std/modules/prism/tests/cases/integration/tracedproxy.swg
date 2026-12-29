@@ -58,7 +58,7 @@ func probeRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: str
 // Renders `frames` frames of `world` and returns the last one.
 func probeFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, frames: u32)->Pixel.Image
 {
-    for frames
+    for _ in frames
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
@@ -135,7 +135,7 @@ func probeFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Pr
         var lowest  = Swag.F32.Max
         var highest = 0_f32
         var orbit   = camera
-        for 24
+        for _ in 24
         {
             orbit.orbit(Angle.fromDegrees(15), Angle.fromDegrees(0))
             let value = linearAt(probeFrames(gpu, renderer, world, orbit, target, 1), center, center)
@@ -208,7 +208,7 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
 
     // Renders the ground with the traced scene holding the level `proxyError` gives, the
     // instances carrying its error when `offsets`, and returns the frame and that error.
-    func groundFrame(gpu: Prism.IDevice, scene: *const Prism.Scene, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, directory: string, proxyError: f32, offsets: bool)->{image: Pixel.Image, error: f32}
+    func groundFrame(gpu: Prism.IDevice, scene: *const Prism.Scene, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, directory: string, proxyError: f32, offsets: bool)->struct {image: Pixel.Image, error: f32}
     {
         var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
         renderer.settings.toneMapper                = .Clamp
@@ -250,4 +250,86 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
     Console.printf("waves: proxy error %, ground darker by % codes on average without the offset, % with it\n", coarse.error, acne, remained)
     Swag.require(acne > 10, "a coarse proxy without an offset does not darken the ground: the test shows nothing")
     Swag.require(remained * 4 < acne, "the traced rays see the coarse proxy in place of the ground it stands for")
+}
+
+// A refit keeps the device buffer and updates the changed nodes in place. Read every node back
+// to catch incorrect offsets or a missed ancestor when several refits reuse the same storage.
+#[Swag.TestTag("integration.renderer.vulkan.rayrefit")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene = screenCube()
+    let emittingMaterial = cast(u32, scene.materials.count)
+    scene.materials.add(Material{emissive: {1, 0.5, 0.25}})
+    var lamp = scene.meshes[0]
+    lamp.primitives[0].material = emittingMaterial
+    let lampMesh = cast(u32, scene.meshes.count)
+    scene.meshes.add(#move lamp)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let settings = RenderSettings{globalIllumination: {enabled: true}}
+    expect renderer.upload(ref scene, [settings])
+    var world: RenderWorld
+    world.extract(ref scene)
+    let moved = world.instanceOf(0)
+    Swag.require(world.updateBakedIrradiance(moved.slot, 3))
+    world.notePlacementChange()
+    let secondary = world.add(0, Matrix4x4.createTranslation({2, 0, 0}))
+    let emitter = world.add(lampMesh, Matrix4x4.createTranslation({0, 0, 5}))
+    for i in 2 until 128
+    {
+        discard world.add(0, Matrix4x4.createTranslation({cast(f32, i % 16) * 2, cast(f32, i / 16) * 2, 0}))
+    }
+
+    var camera: OrbitCamera
+    camera.target = {1000, 1000, 1000}
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {})
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    let rays = ref renderer.rayScene
+    let buffer = rays.tlasNodeArray.buffer
+    let records = rays.instanceArray.buffer
+    let lights = rays.lightArray.buffer
+    let lightBytes = rays.lights.count * #sizeof(EmissiveTriangle)
+    let originalLights = readFloats(gpu, lights, 0, lightBytes / #sizeof(f32))
+    let irradiance = rays.irradianceArray.buffer
+    let irradianceBytes = rays.orderedIrradiance.count * #sizeof(u32)
+    let buildCost = rays.placementBuildCost
+    Swag.require(buffer.isValid() and buildCost > 0 and rays.lightWeights.count == 12)
+    for x in [-1.0_f32, -2, 0]
+    {
+        world.setTransform(moved, Matrix4x4.createTranslation({x, 0, 0}))
+        world.setTransform(secondary, Matrix4x4.createTranslation({2 + x * 0.25, 0, 0}))
+        expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+        Swag.require(rays.tlasNodeArray.buffer.id == buffer.id and rays.placementBuildCost == buildCost)
+        let size = rays.tlasNodes.count * #sizeof(Gpu.BvhNode)
+        let uploaded = readFloats(gpu, buffer, 0, size / #sizeof(f32))
+        Swag.require(Memory.compare(uploaded.toSlice().buffer, rays.tlasNodes.toSlice().buffer, size) == 0)
+        Swag.require(rays.instanceArray.buffer.id == records.id)
+        let recordBytes = rays.ordered.count * #sizeof(TracedInstance)
+        let uploadedRecords = readFloats(gpu, records, 0, recordBytes / #sizeof(f32))
+        Swag.require(Memory.compare(uploadedRecords.toSlice().buffer, rays.ordered.toSlice().buffer, recordBytes) == 0)
+        Swag.require(rays.lightArray.buffer.id == lights.id)
+        let uploadedLights = readFloats(gpu, lights, 0, lightBytes / #sizeof(f32))
+        Swag.require(Memory.compare(uploadedLights.toSlice().buffer, originalLights.toSlice().buffer, lightBytes) == 0)
+        Swag.require(rays.irradianceArray.buffer.id == irradiance.id and rays.orderedIrradiance[rays.orderedLocations[0]] == 3)
+        let uploadedIrradiance = readFloats(gpu, irradiance, 0, irradianceBytes / #sizeof(f32))
+        Swag.require(Memory.compare(uploadedIrradiance.toSlice().buffer, rays.orderedIrradiance.toSlice().buffer, irradianceBytes) == 0)
+    }
+
+    let lightRevision = rays.lightRevision
+    world.setTransform(emitter, Matrix4x4.createTranslation({0, 0, 6}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.lightRevision == lightRevision and rays.lightArray.buffer.id == lights.id)
+    let movedLights = readFloats(gpu, lights, 0, lightBytes / #sizeof(f32))
+    Swag.require(Memory.compare(movedLights.toSlice().buffer, originalLights.toSlice().buffer, lightBytes) != 0)
+    Swag.require(Memory.compare(movedLights.toSlice().buffer, rays.lights.toSlice().buffer, lightBytes) == 0)
 }

@@ -11,7 +11,7 @@ impl Noted
 {
     mtd opDrop()
     {
-        if let count = .count { count.add(1); }
+        if let count = .count { count.add(1) }
         .count = null
     }
 }
@@ -34,7 +34,7 @@ impl Noted
     {
         let (giver, receiver) = Swag.promise!{u64}()
         var group: Swag.TaskGroup
-        group.spawn(func|#move giver, i|() { giver.give(i); })
+        group.spawn(func|#move giver, i|() { giver.give(i) })
         Swag.require((expect receiver.wait()) == i)
         expect group.join()
     }
@@ -45,7 +45,7 @@ impl Noted
 {
     let (giver, receiver) = Swag.promise!{u32}()
     var group: Swag.TaskGroup
-    group.spawn(func|#move giver|() { discard giver.state; })
+    group.spawn(func|#move giver|() { discard giver.state })
     var isClosed = false
     catch { discard try receiver.wait() } as e { isClosed = e is Swag.PromiseClosed }
     Swag.require(isClosed)

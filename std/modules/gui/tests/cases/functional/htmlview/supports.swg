@@ -5,7 +5,7 @@ using Core, Pixel
 // `@supports` guards an improvement over a fallback, so only what is really laid out may pass.
 #test
 {
-    let cases: [16] { condition: string, holds: bool } = [
+    let cases: [16] struct { condition: string, holds: bool } = [
         {"(display: grid)",                                  true},
         {"(display: ruby)",                                  false},
         {"not (display: ruby)",                              true},
@@ -31,7 +31,7 @@ using Core, Pixel
     var sheet: HtmlStyleSheet
     Swag.require(not sheet.supports("") and not sheet.supports("nonsense"))
     var nested: String
-    for 5000
+    for _ in 5000
     {
         nested += "("
     }

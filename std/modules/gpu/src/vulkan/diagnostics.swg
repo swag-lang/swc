@@ -129,9 +129,24 @@ public func setAsyncCompute(device: *VulkanDevice, value: bool)
 }
 
 #[Swag.NoDoc]
+public func setIndirectFirstInstance(device: *VulkanDevice, value: bool)
+{
+    device.caps.indirectFirstInstance = value
+}
+
+#[Swag.NoDoc]
 public func setIndirectCount(device: *VulkanDevice, value: bool)
 {
     device.caps.indirectCount = value
+}
+
+#[Swag.NoDoc]
+public func limitIndirectDraws(device: *VulkanDevice, value: u32)->u32
+{
+    let previous = device.limits.maxDrawIndirectCount
+    device.limits.maxDrawIndirectCount = value
+    device.caps.maxIndirectDrawCount = value
+    return previous
 }
 
 #[Swag.NoDoc]
@@ -192,6 +207,51 @@ public func setRenderMemoryReserve(device: *VulkanDevice, value: u64)
     device.memory.renderReserve = value
 }
 
+// Substitutes the command-pool entry point while reproducing a recording error.
+#[Swag.NoDoc]
+public func exchangeCommandPoolEntry(device: *VulkanDevice, entry: Vulkan.PFN_vkCreateCommandPool)->Vulkan.PFN_vkCreateCommandPool
+{
+    return device.vkd.exchangeCommandPoolEntry(entry)
+}
+
+// Substitutes the queue submission entry point while reproducing a transfer submission error.
+#[Swag.NoDoc]
+public func exchangeQueueSubmitEntry(device: *VulkanDevice, entry: Vulkan.PFN_vkQueueSubmit2)->Vulkan.PFN_vkQueueSubmit2
+{
+    return device.vkd.exchangeQueueSubmitEntry(entry)
+}
+
+// Substitutes the image creation entry point while reproducing a preparation error.
+#[Swag.NoDoc]
+public func exchangeImageCreateEntry(device: *VulkanDevice, entry: Vulkan.PFN_vkCreateImage)->Vulkan.PFN_vkCreateImage
+{
+    return device.vkd.exchangeImageCreateEntry(entry)
+}
+
+private impl Vulkan.DeviceTable
+{
+    mtd exchangeImageCreateEntry(entry: Vulkan.PFN_vkCreateImage)->Vulkan.PFN_vkCreateImage
+    {
+        let previous = .vkCreateImage
+        .vkCreateImage = entry
+        return previous
+    }
+
+    mtd exchangeCommandPoolEntry(entry: Vulkan.PFN_vkCreateCommandPool)->Vulkan.PFN_vkCreateCommandPool
+    {
+        let previous = .vkCreateCommandPool
+        .vkCreateCommandPool = entry
+        return previous
+    }
+
+    mtd exchangeQueueSubmitEntry(entry: Vulkan.PFN_vkQueueSubmit2)->Vulkan.PFN_vkQueueSubmit2
+    {
+        let previous = .vkQueueSubmit2
+        .vkQueueSubmit2 = entry
+        return previous
+    }
+}
+
 #[Swag.NoDoc]
 public func submitTransferWork(device: *VulkanDevice, work: *Swag.Work, run: func||())
 {
@@ -201,6 +261,13 @@ public func submitTransferWork(device: *VulkanDevice, work: *Swag.Work, run: fun
     }
 
     work.submit(run, executor: ref device.streamExecutor)
+}
+
+// Queues work ahead of image jobs, so a test can hold their native destruction.
+#[Swag.NoDoc]
+public func submitImageWork(device: *VulkanDevice, work: *Swag.Work, run: func||())
+{
+    work.submit(run, executor: ref device.imageExecutor)
 }
 
 #[Swag.NoDoc]
@@ -225,7 +292,7 @@ public func waitForShaderSave(device: *VulkanDevice, timeout: Time.Duration)->bo
 public func hasWaitingShaderReload(device: *VulkanDevice)->bool => device.reload.hasWaiting
 
 #[Swag.NoDoc]
-public func checkEmbeddedSources(device: *VulkanDevice)->{tracked: u64, mismatches: Array!{String}}
+public func checkEmbeddedSources(device: *VulkanDevice)->struct {tracked: u64, mismatches: Array!{String}}
 {
     let reload = ref device.reload
     Sync.scopedLock(ref reload.lock)

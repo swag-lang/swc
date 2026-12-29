@@ -38,12 +38,12 @@ private const NotUtf8 = "source file is not valid UTF-8; [help] save the file us
     requireKinds("/*/*/*//**/*/c*/*/d", [.Identifier])
 
     var text: String
-    for 100
+    for _ in 100
     {
         text.append("/* * / ")
     }
 
-    for 100
+    for _ in 100
     {
         text.append("*/")
     }
@@ -57,7 +57,7 @@ private const NotUtf8 = "source file is not valid UTF-8; [help] save the file us
     const Unclosed = "unclosed block comment; [help] add '*/' to close it before the end of the file"
     requireDiagnostic("a /*", .LexErrUnclosedComment, 2, 2, Unclosed)
     requireDiagnostic("a /*/", .LexErrUnclosedComment, 2, 2, Unclosed)
-    requireDiagnostic("a /* /* */ b", .LexErrUnclosedComment, 2, 2, Unclosed)
+    requireDiagnostic("a /* /* */ b", .LexErrUnclosedNestedComment, 5, 2, "block comment needs another '*/' because this '/*' opens a nested comment; [help] close the outer comment, or separate '/' and '*' if they are comment text")
 }
 
 // The UTF-8 mark is skipped; the marks of other encodings are refused.
@@ -69,7 +69,7 @@ private const NotUtf8 = "source file is not valid UTF-8; [help] save the file us
     Swag.require(lexed.unit.tokens.items[0].kind == .KwdLet)
     requireKinds("\uFEFF", [])
 
-    const Marks: [?] { bytes: [4] u8, count: u32 } = [
+    const Marks: [?] struct { bytes: [4] u8, count: u32 } = [
         {[0xFE, 0xFF, 0x00, 0x61], 4},
         {[0xFF, 0xFE, 0x61, 0x00], 4},
         {[0x00, 0x00, 0xFE, 0xFF], 4},

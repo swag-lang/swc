@@ -9,6 +9,9 @@
 // `ndc.z = d * 2 - 1`. View space looks down -Z; a linear depth is the positive distance along the view axis. Normals of
 // the G-buffer are in world space.
 
+// A signal grid between one and two raster pixels per cell. Its pitch comes from the two extents.
+const FractionalSignalScale = 3_u32
+
 // The frame as the screen-space passes see it, one record of the view buffer per frame in flight.
 struct ScreenView
 {
@@ -24,6 +27,7 @@ struct ScreenView
     exposure:               F32x4          // Exposure of this frame, of the previous one, their ratio and the previous clear depth.
     samplers:               U32x4          // Nearest and linear clamped samplers, then the previous fog bounds in float bits.
     lens:                   F32x4          // Near plane and depth range of an orthographic view, then those of the previous one; zero ranges in perspective.
+    shift:                  F32x4          // Lens shifts of this frame and the previous one, in clip units.
 }
 
 // Returns the record of a view.
@@ -45,6 +49,40 @@ func transparencyChange(color, opaque: F32x4)->f32
 {
     let delta = Swag.abs(color.xyz - opaque.xyz) / ((1 + color.xyz) * (1 + opaque.xyz))
     return Swag.max(Swag.max(delta.x, delta.y), Swag.max(delta.z, Swag.abs(color.w - opaque.w)))
+}
+
+// A weak mask can disappear almost completely even when its absolute change is
+// small. Release that stale tint while keeping the history of steady coverage.
+func transparencyHistoryRejection!{Channel: u32, Symmetric: bool}(current, previous, motion: f32,
+                                                                  masks: Sampled, nearest: SamplerSlot, uv, offset: F32x2)->f32
+{
+    let most = Swag.max(current, previous)
+    if most <= 0
+    {
+        return 0
+    }
+
+    let shift     = Swag.abs(current - previous)
+    let relative  = shift / Swag.max(most, 1e-3)
+    let moved     = Swag.max(motion, smoothstep(0.15, 0.4, shift) * smoothstep(0.25, 0.6, relative))
+    let rejection = most * moved
+    let departure = previous > current ? 0.55 * smoothstep(0.6, 0.95, relative) * smoothstep(0.035, 0.22, previous) : 0
+    if departure <= rejection
+    {
+        return rejection
+    }
+
+    // At a steady silhouette, jitter can move the outer mask texels in and out
+    // of the current footprint. Require previous coverage around the pixel.
+    var coverage = Swag.Shader.gather(masks.texture(), nearest.sampler(), uv + offset, Channel)
+    if Symmetric
+    {
+        let opposite = Swag.Shader.gather(masks.texture(), nearest.sampler(), uv - offset, Channel)
+        coverage = Swag.min(coverage, opposite)
+    }
+
+    let support = Swag.vecReduceMin(coverage) / Swag.max(previous, 1e-3)
+    return Swag.max(rejection, departure * smoothstep(0.35, 0.75, support))
 }
 
 func toYCoCg(c: F32x4)->F32x4
@@ -85,10 +123,10 @@ impl NearestDepth
         let texels  = view.viewport.zw
         let low     = cast(F32x2, center) * texels
         let high    = cast(F32x2, center + 1) * texels
-        let a       = Swag.Gpu.gather(depths.texture(), sampler, low)
-        let b       = Swag.Gpu.gather(depths.texture(), sampler, [high.x, low.y])
-        let c       = Swag.Gpu.gather(depths.texture(), sampler, [low.x, high.y])
-        let d       = Swag.Gpu.gather(depths.texture(), sampler, high)
+        let a       = Swag.Shader.gather(depths.texture(), sampler, low)
+        let b       = Swag.Shader.gather(depths.texture(), sampler, [high.x, low.y])
+        let c       = Swag.Shader.gather(depths.texture(), sampler, [low.x, high.y])
+        let d       = Swag.Shader.gather(depths.texture(), sampler, high)
         .consider(a.w, center + cast(S32x2, [-1, -1]))
         .consider(a.z, center + cast(S32x2, [0, -1]))
         .consider(b.z, center + cast(S32x2, [1, -1]))
@@ -166,20 +204,35 @@ impl ScreenView
             return .lens.x + stored * .lens.y
         }
 
+        if stored >= 1 and .projection.z == -1
+        {
+            // In infinite perspective the clear depth is beyond the last surface depth
+            // representable in a 32-bit depth buffer. Keep it finite for depth histories.
+            return Swag.min(-.projection.w * 16777216, Swag.F32.Max)
+        }
+
         return .projection.w / (stored * 2 - 1 + .projection.z)
     }
+
+    // Returns the clip XY of `uv` relative to the optical axis, before removing raster jitter.
+    mtd const opticalClip(uv: F32x2)->F32x2 => uv * 2 - 1 + .shift.xy
 
     // Returns the view-space position seen at texture coordinates `uv` with a stored depth.
     mtd const viewPosition(uv: F32x2, stored: f32)->F32x3
     {
         let depth = .linearDepth(stored)
-        let at    = (uv * 2 - 1 - .jitter.xy) * .spread(depth) / .projection.xy
+        let at    = (.opticalClip(uv) - .jitter.xy) * .spread(depth) / .projection.xy
         return [at.x, at.y, -depth]
     }
 
     // Returns the world position seen at texture coordinates `uv` with a stored depth.
     mtd const worldPosition(uv: F32x2, stored: f32)->F32x3
     {
+        if stored >= 1 and .projection.z == -1 and not .isOrthographic()
+        {
+            return .worldFromLinearDepth(uv, .linearDepth(stored))
+        }
+
         let ndc   = uv * 2 - 1
         let world = transform(.inverseViewProjection, [ndc.x, ndc.y, stored * 2 - 1, 1])
         return world.xyz / world.w
@@ -215,7 +268,7 @@ impl ScreenView
             return uv - .jitter.xy * 0.5
         }
 
-        let at        = (uv * 2 - 1 - .jitter.xy) / .projection.xy
+        let at        = (.opticalClip(uv) - .jitter.xy) / .projection.xy
         let direction = turn(.inverseView, [at.x, at.y, -1])
         let clip      = transform(.previousViewProjection, [direction.x, direction.y, direction.z, 0])
         return clip.xy / clip.w * 0.5 + 0.5
@@ -244,7 +297,7 @@ impl ScreenView
             return {base: base, baseline: 0.5 * eye.xy - (base - 0.5) * eye.w}
         }
 
-        let at       = (uv * 2 - 1 - .jitter.xy) / .projection.xy
+        let at       = (.opticalClip(uv) - .jitter.xy) / .projection.xy
         let start    = transform(.previousViewProjection, transform(.inverseView, [at.x, at.y, 0, 1]))
         let axis     = .inverseView[2]
         let along    = transform(.previousViewProjection, [-axis.x, -axis.y, -axis.z, 0])
@@ -264,7 +317,8 @@ impl ScreenView
 
         let axis  = .inverseView[2]
         let along = transform(.previousViewProjection, [axis.x, axis.y, axis.z, 0])
-        return Swag.max(Swag.max(Swag.abs(eye.x), Swag.abs(eye.y)), Swag.max(Swag.abs(along.x), Swag.abs(along.y)) * .lens.y) < 1e-5
+        let centered = eye.xy + .shift.zw * eye.w
+        return Swag.max(Swag.max(Swag.abs(centered.x), Swag.abs(centered.y)), Swag.max(Swag.abs(along.x), Swag.abs(along.y)) * .lens.y) < 1e-5
     }
 
     // Returns the coordinates in the previous raster of what is at `uv`, after a motion measured without jitter.
@@ -281,13 +335,34 @@ impl ScreenView
         return Swag.vecAll(Swag.abs(previous - inside) <= 2 * edge) ? inside : previous
     }
 
+    // Reports whether a stationary receiver was behind a nearer surface that now moves away.
+    // Stationary outlines keep their history when jitter shifts samples from one side to the other.
+    mtd const isUncovered(depths, previousDepths, motions: Sampled, center: S32x2, uv: F32x2, depth, expected, tolerance: f32)->bool
+    {
+        let stored = Swag.Shader.gather(previousDepths.texture(), .nearest().sampler(), uv)
+        if Swag.vecAll(stored >= expected * (1 - tolerance))
+        {
+            return false
+        }
+
+        var nearest = NearestDepth{depth, center}
+        nearest.considerNeighbors(me, depths, center)
+        if .linearDepth(nearest.depth) >= .linearDepth(depth) * (1 - tolerance)
+        {
+            return false
+        }
+
+        let motion = motions.fetch(nearest.at).xy * .viewport.xy
+        return Swag.vecAny(Swag.abs(motion) > 0.25)
+    }
+
     // Returns how much of the bilinear footprint of the previous depth could see a receiver at depth `expected`.
     //
     // A single previous depth tap alternates between foreground and background along a moving silhouette. The previous render
     // grid serves even after a resize.
     mtd const visibleSupport(depths: Sampled, uv, motion: F32x2, expected, tolerance: f32)->f32
     {
-        let near    = Swag.Gpu.gather(depths.texture(), .nearest().sampler(), uv).wzxy
+        let near    = Swag.Shader.gather(depths.texture(), .nearest().sampler(), uv).wzxy
         var visible = Swag.vecSelect(near >= expected * (1 - tolerance), splat4(1), splat4(0))
         if Swag.vecAll(visible == 1)
         {
@@ -334,10 +409,29 @@ impl ScreenView
         return Swag.min(cell * cast(s32, scale) + offset, cast(S32x2, .viewport.xy) - 1)
     }
 
+    // Alternate between the first and last pixel of each cell on each axis, using the same four phases as at half rate.
+    mtd const fractionalSignalGrid(extent: U32x2)->struct {step, offset: F32x2}
+    {
+        let step = .viewport.xy / cast(F32x2, extent)
+        return {step, cast(F32x2, .signalOffset(2)) * (step - 1)}
+    }
+
+    mtd const signalPixel(cell: S32x2, scale: u32, extent: U32x2)->S32x2
+    {
+        if scale != FractionalSignalScale
+        {
+            return .signalPixel(cell, scale, .signalOffset(scale))
+        }
+
+        let grid  = .fractionalSignalGrid(extent)
+        let pixel = cast(S32x2, cast(F32x2, cell) * grid.step + grid.offset + 0.5)
+        return Swag.min(pixel, cast(S32x2, .viewport.xy) - 1)
+    }
+
     // Returns the world position seen at texture coordinates `uv` at a positive view depth.
     mtd const worldFromLinearDepth(uv: F32x2, depth: f32)->F32x3
     {
-        let at = (uv * 2 - 1 - .jitter.xy) * .spread(depth) / .projection.xy
+        let at = (.opticalClip(uv) - .jitter.xy) * .spread(depth) / .projection.xy
         return transform(.inverseView, [at.x, at.y, -depth, 1]).xyz
     }
 

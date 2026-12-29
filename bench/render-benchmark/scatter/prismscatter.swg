@@ -4,11 +4,15 @@ using Core, Core.Math, Prism, Pixel
 
 struct Options
 {
-    instances: u32 = 1_000_000
-    frames:    u32 = 0
+    instances: u32  = 1_000_000
+    frames:    u32  = 0
     gpu:       bool
-    cellSize:  f32 = 2
-    seed:      u32 = 91
+    cellSize:  f32  = 2
+    seed:      u32  = 91
+    side:      f32
+    density:   f32
+    cell:      bool
+    capture:   bool = true
 }
 
 // A tiled receiver with varying height and density. All runs use the same scene and camera path.
@@ -44,7 +48,7 @@ func receiver(side: f32)->Array!{Scatter.Triangle}
 }
 
 #[Swag.Propagate]
-func draw(gpu: IDevice, scene: *const Scene, world: *const RenderWorld, output: string, side: f32, frames: u32) fail
+func draw(gpu: IDevice, scene: *const Scene, world: *const RenderWorld, output: string, side: f32, options: Options) fail
 {
     let target = gpu.createTarget({width: 640, height: 360})
     defer gpu.destroyTarget(target)
@@ -63,24 +67,21 @@ func draw(gpu: IDevice, scene: *const Scene, world: *const RenderWorld, output: 
     // Start near the field and pan across it without drawing the whole world at once.
     var camera = OrbitCamera{target: {0, 0, 0}, distance: Math.min(side * 0.75, 35),
                              sceneRadius: side * 0.8, pitch: Angle.fromDegrees(27)}
-    var image: Image
     var stableFrames = 0_u32
-    for frame in frames
+    for frame in options.frames
     {
         camera.yaw = Angle.fromDegrees(cast(f32, frame) * 0.8)
         renderer.render(world, camera, target, {0.05, 0.07, 0.09, 1})
-        image = Prism.readTarget(gpu, target)
         if renderer.isStreamingSettled()
         {
             stableFrames += 1
         }
     }
 
-    image.save(output)
     let stats  = renderer.frameStats()
     let meshes = renderer.meshStreamingStats()
     Console.printf("frames=% settled_frames=% cpu_p50_ms=% gpu_p50_ms=% gpu_p95_ms=% resident_clusters=% drawn_triangles=%\n",
-                   frames,
+                   options.frames,
                    stableFrames,
                    stats.recentCpu.median,
                    stats.recentGpu.median,
@@ -91,14 +92,27 @@ func draw(gpu: IDevice, scene: *const Scene, world: *const RenderWorld, output: 
     {
         Console.printf("pass % p50_ms=% p95_ms=%\n", pass.name, pass.recent.median, pass.recent.p95)
     }
+
+    if options.capture
+    {
+        let image = Prism.readTarget(gpu, target)
+        image.save(output)
+    }
 }
 
 #[Swag.Propagate]
 func measure(path, output: string, options: Options) fail
 {
-    if not options.instances or not Math.isFinite(options.cellSize) or options.cellSize <= 0
+    if not options.instances or
+       not Math.isFinite(options.cellSize) or
+       options.cellSize <= 0 or
+       not Math.isFinite(options.side) or
+       options.side < 0 or
+       not Math.isFinite(options.density) or
+       options.density < 0 or
+       (options.cell and options.frames)
     {
-        fail Errors.BadParameterError{"Scatter benchmark needs a positive count and cell size"}
+        fail Errors.BadParameterError{"Scatter benchmark needs valid count, cell size, side and density. Cell preparation uses zero frames."}
     }
 
     var scene = Scene.load(path, {deferMeshBuffers: true})
@@ -122,8 +136,10 @@ func measure(path, output: string, options: Options) fail
         }
     }
 
-    let side      = Math.sqrt(cast(f32, options.instances)) * options.cellSize
+    let side      = options.side > 0 ? options.side : Math.sqrt(cast(f32, options.instances)) * options.cellSize
     let triangles = receiver(side)
+    let density   = options.density > 0 ? options.density : 4 / (options.cellSize * options.cellSize)
+    let layer     = Scatter.Options{density, seed: options.seed, maxInstances: options.instances}
     var device: maybe IDevice
     if options.gpu or options.frames
     {
@@ -141,15 +157,25 @@ func measure(path, output: string, options: Options) fail
         }
     }
 
+    let sampler = options.gpu ? device : null
     var watch: Time.Stopwatch
     watch.start()
     var profile: Scatter.Profile
+    if options.cell
+    {
+        let placements = Scatter.cellPlacements(ref scene, triangles.toSlice(), prototypes.toSlice(), layer, sampler, ref profile)
+        let elapsed    = watch.elapsedMicroseconds()
+        let bytes      = cast([..] const u8, placements.toSlice())
+        printProfile(profile, options, side, density, elapsed)
+        Console.printf("cell placements=% bytes=% placement_hash=%\n", placements.count, bytes.count, Hash.xxHash64(bytes))
+        return
+    }
+
     let count = Scatter.place(ref scene,
                               triangles.toSlice(),
                               prototypes.toSlice(),
-                              {density: 4 / (options.cellSize * options.cellSize), seed: options.seed,
-                               maxInstances: options.instances},
-                              options.gpu ? device : null,
+                              layer,
+                              sampler,
                               ref profile)
     let placed = watch.elapsedMicroseconds()
     var world: RenderWorld
@@ -163,6 +189,7 @@ func measure(path, output: string, options: Options) fail
         placementHash = Hash.xxHash64(bytes, placementHash ^ cast(u64, node.mesh))
     }
 
+    printProfile(profile, options, side, density, placed)
     Console.printf("placements=% prototypes=% source_triangles=% place_us=% extract_us=% dispatches=% timed=% sample_ns=% placement_hash=%\n",
                    count,
                    scene.nodes.count,
@@ -175,8 +202,35 @@ func measure(path, output: string, options: Options) fail
                    placementHash)
     if options.frames
     {
-        draw(unwrap device, ref scene, ref world, output, side, options.frames)
+        draw(unwrap device, ref scene, ref world, output, side, options)
     }
+}
+
+func printProfile(profile: Scatter.Profile, options: Options, side, density: f32, elapsed: u64)
+{
+    let rate = elapsed ? cast(f64, profile.emitted) * 1_000_000 / elapsed : 0
+    Console.printf("preparation gpu=% cell=% seed=% side=% density=% requested=% cap=% emitted=% elapsed_us=% placements_per_s=% plan_us=% setup_us=% submit_us=% wait_us=% readback_us=% transform_us=% cell_us=% uploaded_bytes=% readback_bytes=% dispatches=% sample_ns=%\n",
+                   options.gpu,
+                   options.cell,
+                   options.seed,
+                   side,
+                   density,
+                   profile.requested,
+                   options.instances,
+                   profile.emitted,
+                   elapsed,
+                   rate,
+                   profile.planUs,
+                   profile.prepareDeviceUs,
+                   profile.submitUs,
+                   profile.waitUs,
+                   profile.readbackUs,
+                   profile.transformUs,
+                   profile.cellUs,
+                   profile.uploadedBytes,
+                   profile.readbackBytes,
+                   profile.dispatches,
+                   profile.sampleNanoseconds)
 }
 
 #main

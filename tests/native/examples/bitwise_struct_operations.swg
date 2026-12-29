@@ -18,7 +18,7 @@ func computeCrc32(bytes: [..] const u8)->u32
     for ch in bytes
     {
         crc ^= cast(u32, ch)
-        for 8
+        for _ in 8
         {
             if (crc & 1_u32) != 0_u32
             {
@@ -43,7 +43,7 @@ func computeCrc64(bytes: [..] const u8)->u64
     for ch in bytes
     {
         crc ^= cast(u64, ch) << 56
-        for 8
+        for _ in 8
         {
             if (crc & 0x8000_0000_0000_0000_u64) != 0_u64
             {

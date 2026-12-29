@@ -20,15 +20,16 @@ enum RecordedKind
 // the depth image of a target.
 struct RecordedState
 {
-    main:    Prism.ResourceState
-    depth:   Prism.ResourceState
-    pending: u32     // One more than the queue a transfer released the resource to.
+    main:         Prism.ResourceState
+    depth:        Prism.ResourceState
+    pendingMain:  u32     // One more than the queue a transfer released the main image or buffer to.
+    pendingDepth: u32     // One more than the queue a transfer released the depth image to.
 }
 
 // One entry of a bindless table of a [[RecordingDevice]]; a zero id is a free entry.
 struct RecordedEntry
 {
-    id:     u32
+    id:     u64
     target: bool
     depth:  bool     // Whether a texture entry names the depth image of a target.
     level:  u32      // Level of a storage texture entry, or color image of a target entry.
@@ -59,12 +60,14 @@ struct RecordingDevice
     descriptorUses: Array!{Prism.Descriptor}       // Every entry a draw or dispatch indexed, in order.
     bufferDescs:    Array!{Prism.BufferDesc}       // Description of each buffer, at index id - 1.
     flushes:        u32                            // Upload ranges flushed.
+    lastFlush:      RecordedBufferWrite            // Range of the most recent upload flush.
     timestamps:     u32                            // Timestamps written.
     gpuClock:       u64                            // Time the recorded work has taken, in nanoseconds.
     queryValues:    Array!{Array!{u64}}            // Queries of each pool, at index id - 1; `QueryReset` once reset.
     queueValues:    [3] u64                        // Last value submitted on each queue.
     queueDone:      [3] u64                        // Last value complete on each queue.
     holdQueues:     bool                           // Whether submissions stay incomplete until waited for.
+    submissionQuota: u64 = Swag.U64.Max            // Number of submissions to accept before reporting a device error.
     lenient:        bool                           // Whether a state violation is recorded instead of failing the test.
     violations:     Array!{string}                 // State violations seen while lenient.
     waited:         u32                            // Waits that had to block.
@@ -80,15 +83,19 @@ struct RecordingDevice
                                             astcTextures: true, etc2Textures: true}
     cullModes:          Array!{Prism.CullMode}          // Cull mode of each created pipeline, in creation order.
     pipelines:          Array!{RecordedPipeline}        // Every created pipeline, in creation order.
+    refusedCompute:     string = ""                     // A named compute pipeline whose creation fails.
     textures:           Array!{RecordedTexture}         // Every created texture, in creation order.
     contents:           Array!{Array!{u8}}              // Bytes of each buffer, at index id - 1.
     targetDescs:        Array!{Prism.TargetDesc}        // Description of each target, at index id - 1.
     samplers:           Array!{Prism.SamplerDesc}       // Every created sampler, in creation order.
-    samplerIds:         Array!{u32}                     // Id of each created sampler, indexed like `samplers`.
+    samplerIds:         Array!{u64}                     // Id of each created sampler, indexed like `samplers`.
     writes:             Array!{Prism.TextureView}       // Every texture view written, in order.
     bufferWrites:       Array!{RecordedBufferWrite}     // Every range of device memory written, in order.
+    sampledDepthSampleLimit: u32                    // Maximum samples of a sampled depth target, when set.
     targetsCreated:     u32                             // Number of targets created.
     bufferQuota:        u32 = Swag.U32.Max              // Buffers created before creation starts to fail.
+    refusedBufferSize:  u64                             // A buffer size whose allocation fails.
+    refusedWriteSize:   u64                             // A staged write size that exceeds the budget.
     textureDenials:     u32                             // Creations of textures to refuse for want of GPU memory.
     bufferBudgetDenial: bool                            // Exhausting the buffer quota reports a GPU memory budget error.
     structures:         Array!{RecordedStructure}       // Every created acceleration structure, in creation order.
@@ -103,7 +110,7 @@ struct RecordingDevice
 // One heap of a [[RecordingDevice]].
 struct RecordedHeap
 {
-    id:   u32     // Id of its handle.
+    id:   u64     // Id of its handle.
     kind: Prism.HeapKind
     size: u64
 }
@@ -112,8 +119,8 @@ struct RecordedHeap
 // resource, whose last accesses still order the next resource placed over it.
 struct RecordedPlacement
 {
-    id:     u32     // Id of the resource.
-    heap:   u32     // Id of the heap.
+    id:     u64     // Id of the resource.
+    heap:   u64     // Id of the heap.
     offset: u64
     size:   u64
     stamp:  u64     // Value of the aliasing clock at the last barrier of the resource.
@@ -122,7 +129,7 @@ struct RecordedPlacement
 // One range of a buffer written by `writeBuffer` on a [[RecordingDevice]].
 struct RecordedBufferWrite
 {
-    buffer: u32     // Id of the buffer.
+    buffer: u64     // Id of the buffer.
     offset: u64     // First byte written.
     size:   u64     // Bytes written.
 }
@@ -130,8 +137,8 @@ struct RecordedBufferWrite
 // One copy of a target into a readback buffer, recorded by a [[RecordingDevice]].
 struct RecordedTargetCopy
 {
-    target:      u32     // Id of the target.
-    buffer:      u32     // Id of the buffer.
+    target:      u64     // Id of the target.
+    buffer:      u64     // Id of the buffer.
     offset:      u64     // First byte written.
     ticket:      Prism.SubmitTicket
     submissions: u32     // Command lists submitted before the copy.
@@ -140,7 +147,7 @@ struct RecordedTargetCopy
 // One acceleration structure created by a [[RecordingDevice]].
 struct RecordedStructure
 {
-    id:           u32     // Id of its handle.
+    id:           u64     // Id of its handle.
     level:        Prism.AccelerationLevel
     geometries:   Array!{Prism.AccelerationGeometry}     // Copy of the geometries of a bottom level.
     instances:    Prism.BufferHandle     // Instance buffer of a top level.
@@ -190,7 +197,7 @@ struct RecordedBatch
 // One pipeline created by a [[RecordingDevice]].
 struct RecordedPipeline
 {
-    id:              u32                 // Id of its handle.
+    id:              u64                 // Id of its handle.
     cullMode:        Prism.CullMode      // Faces it discards.
     frontFace:       Prism.FrontFace     // Winding of its front faces.
     depthTest:       bool                // Whether it tests depth.
@@ -222,7 +229,7 @@ struct RecordedSlot
 // One texture created by a [[RecordingDevice]].
 struct RecordedTexture
 {
-    id:   u32     // Id of its handle.
+    id:   u64     // Id of its handle.
     desc: Prism.TextureDesc     // Description it was created with.
 }
 
@@ -235,7 +242,7 @@ impl RecordingDevice
     const QueryReset = Swag.U64.Max
 
     // Returns the id of a new resource of `kind`, in its resting state.
-    mtd add(kind: RecordedKind)->u32
+    mtd add(kind: RecordedKind)->u64
     {
         .kinds.add(kind)
         switch kind
@@ -247,11 +254,11 @@ impl RecordingDevice
         default:       .states.add(RecordedState{})
         }
 
-        return cast(u32, .kinds.count)
+        return .kinds.count
     }
 
     // Returns the state of the image `aspect` of the resource `id`.
-    mtd const stateOf(id: u32, aspect: Prism.TargetAspect = .Color)->Prism.ResourceState
+    mtd const stateOf(id: u64, aspect: Prism.TargetAspect = .Color)->Prism.ResourceState
     {
         return aspect == .Depth ? .states[id - 1].depth : .states[id - 1].main
     }
@@ -322,7 +329,7 @@ impl RecordingDevice
     }
 
     // Returns the placement of the resource `id`, none when it owns its memory.
-    mtd placementOf(id: u32)->maybe *RecordedPlacement
+    mtd placementOf(id: u64)->maybe *RecordedPlacement
     {
         for ref placement in .placements where placement.id == id
         {
@@ -350,7 +357,7 @@ impl RecordingDevice
 
     // Requires the memory of the resource `id`, when placed, to hold it: no resource over the
     // same range had a barrier since its own.
-    mtd checkResident(id: u32)
+    mtd checkResident(id: u64)
     {
         if let placement = .placementOf(id)
         {
@@ -360,7 +367,7 @@ impl RecordingDevice
 
     // Records a resource of `kind` placed in `heap` at `offset`, with `requirements`, in the
     // undefined state.
-    mtd place(id: u32, heap: Prism.HeapHandle, kind: Prism.HeapKind, offset: u64, requirements: Prism.MemoryRequirements)
+    mtd place(id: u64, heap: Prism.HeapHandle, kind: Prism.HeapKind, offset: u64, requirements: Prism.MemoryRequirements)
     {
         var found = false
         for recorded in .heaps where recorded.id == heap.id
@@ -377,7 +384,7 @@ impl RecordingDevice
     }
 
     // Requires the resource `id` to meet `state` for a command: the list must have moved it there.
-    mtd use(id: u32, aspect: Prism.TargetAspect, state: Prism.ResourceState, message: string)
+    mtd use(id: u64, aspect: Prism.TargetAspect, state: Prism.ResourceState, message: string)
     {
         .checkResident(id)
         let held  = ref .states[id - 1]
@@ -404,14 +411,16 @@ impl RecordingDevice
         let id = barrier.resourceId()
         Swag.require(.owns(id, kind), "a barrier names a resource the device does not own")
         Swag.require(barrier.after != .Undefined, "a barrier moves a resource to the undefined state")
-        let held  = ref .states[id - 1]
-        let place = barrier.aspect == .Depth and kind == .Target ? ref held.depth : ref held.main
+        let held    = ref .states[id - 1]
+        let depth   = barrier.aspect == .Depth and kind == .Target
+        let place   = depth ? ref held.depth : ref held.main
+        let pending = depth ? ref held.pendingDepth : ref held.pendingMain
         if barrier.isQueueTransfer() and queue == barrier.toQueue
         {
             // The acquiring half of a transfer, after the releasing half moved the state.
-            .check(held.pending == cast(u32, barrier.toQueue) + 1, "a queue acquires a resource no queue released to it")
+            .check(deref pending == cast(u32, barrier.toQueue) + 1, "a queue acquires a resource no queue released to it")
             .check(deref place == barrier.after, "the halves of a queue transfer disagree")
-            held.pending = 0
+            deref pending = 0
             return
         }
 
@@ -440,7 +449,7 @@ impl RecordingDevice
         if barrier.isQueueTransfer()
         {
             .check(queue == barrier.fromQueue, "a queue releases a resource it does not own")
-            held.pending = cast(u32, barrier.toQueue) + 1
+            deref pending = cast(u32, barrier.toQueue) + 1
         }
     }
 
@@ -703,7 +712,7 @@ impl RecordingDevice
     }
 
     // Returns the acceleration structure named by `id`.
-    mtd structure(id: u32)->*RecordedStructure
+    mtd structure(id: u64)->*RecordedStructure
     {
         var index = 0_u64
         while index < .structures.count and .structures[index].id != id
@@ -740,7 +749,10 @@ impl RecordingDevice
     // Marks every submission of every queue complete.
     mtd completeAll()
     {
-        .queueDone = .queueValues
+        for value, queue in .queueValues
+        {
+            Swag.atomicStore(ref .queueDone[queue], value)
+        }
     }
 
     // Returns the bytes of the frame record that the first forward draw of `pass` reads.
@@ -803,7 +815,7 @@ impl RecordingDevice
     }
 
     // Returns the description of the sampler named by `id`.
-    mtd const sampler(id: u32)->Prism.SamplerDesc
+    mtd const sampler(id: u64)->Prism.SamplerDesc
     {
         for samplerId, index in .samplerIds where samplerId == id
         {
@@ -815,7 +827,7 @@ impl RecordingDevice
     }
 
     // Returns the pipeline named by `id`.
-    mtd const pipeline(id: u32)->RecordedPipeline
+    mtd const pipeline(id: u64)->RecordedPipeline
     {
         for pipeline in .pipelines where pipeline.id == id
         {
@@ -827,11 +839,11 @@ impl RecordingDevice
     }
 
     // Reports whether `id` names a live resource of `kind`.
-    mtd const owns(id: u32, kind: RecordedKind)->bool => id != 0 and id <= .kinds.count and .kinds[id - 1] == kind
+    mtd const owns(id: u64, kind: RecordedKind)->bool => id != 0 and id <= .kinds.count and .kinds[id - 1] == kind
 
     // Forgets the live resource `id` of `kind`. As the device contract allows, the invalid id
     // zero is ignored.
-    mtd remove(id: u32, kind: RecordedKind)
+    mtd remove(id: u64, kind: RecordedKind)
     {
         if id == 0
         {
@@ -843,7 +855,7 @@ impl RecordingDevice
     }
 
     // Returns the description of the texture named by `id`.
-    mtd const texture(id: u32)->Prism.TextureDesc
+    mtd const texture(id: u64)->Prism.TextureDesc
     {
         for texture in .textures where texture.id == id
         {
@@ -898,7 +910,7 @@ impl Prism.IDevice for RecordingDevice
     {
         Swag.require(desc.size > 0 and data.count <= desc.size, "a buffer is smaller than its data")
         Swag.require(.featureSet.storageBuffers or not desc.usage.has(.Storage), "a storage buffer is created without storage buffers")
-        if .bufferQuota == 0
+        if .bufferQuota == 0 or desc.size == .refusedBufferSize
         {
             if .bufferBudgetDenial
             {
@@ -939,12 +951,18 @@ impl Prism.IDevice for RecordingDevice
         Swag.require(.owns(buffer.id, .Buffer), "an unknown buffer is flushed")
         Swag.require(.bufferDescs[buffer.id - 1].memory == .Upload and offset + size <= .bufferDescs[buffer.id - 1].size, "the flushed range is not upload memory")
         .flushes += 1
+        .lastFlush = {buffer.id, offset, size}
     }
 
     mtd impl writeBuffer(buffer: Prism.BufferHandle, offset: u64, data: [..] const u8) fail
     {
         Swag.require(.owns(buffer.id, .Buffer), "an unknown buffer is written")
         Swag.require(.bufferDescs[buffer.id - 1].memory == .Device and offset + data.count <= .bufferDescs[buffer.id - 1].size, "the written range is not device memory")
+        if .refusedWriteSize and data.count == .refusedWriteSize
+        {
+            fail Prism.GpuMemoryBudgetError{}
+        }
+
         let bytes = ref .contents[buffer.id - 1]
         if bytes.count < offset + data.count
         {
@@ -978,6 +996,11 @@ impl Prism.IDevice for RecordingDevice
     mtd impl createComputePipeline(given: Prism.ComputePipelineDesc)->Prism.PipelineHandle fail
     {
         let desc = try given.resolved()
+        if .refusedCompute.count and desc.shaders.name == .refusedCompute
+        {
+            fail Swag.SystemError{"the recording device refused the requested compute pipeline"}
+        }
+
         if not .featureSet.compute
         {
             fail Swag.SystemError{"the recording device has no compute"}
@@ -1133,7 +1156,7 @@ impl Prism.IDevice for RecordingDevice
         .queryValues.resize(id)
         let queries = ref .queryValues[id - 1]
         queries.clear()
-        for count
+        for _ in count
         {
             queries.add(QueryReset)
         }
@@ -1160,6 +1183,11 @@ impl Prism.IDevice for RecordingDevice
 
     mtd impl submit(desc: Prism.SubmitDesc)->Prism.SubmitTicket fail
     {
+        if .batches.count >= .submissionQuota
+        {
+            fail Swag.SystemError{"recording device submission quota reached"}
+        }
+
         let queue = cast(u32, desc.queue)
         var batch = RecordedBatch{queue: desc.queue, first: cast(u32, .submissions.count), count: cast(u32, desc.lists.count)}
         for wait in desc.waits
@@ -1179,7 +1207,7 @@ impl Prism.IDevice for RecordingDevice
         .queueValues[queue] += 1
         if not .holdQueues
         {
-            .queueDone[queue] = .queueValues[queue]
+            Swag.atomicStore(ref .queueDone[queue], .queueValues[queue])
         }
 
         batch.ticket = {desc.queue, .queueValues[queue]}
@@ -1187,16 +1215,16 @@ impl Prism.IDevice for RecordingDevice
         return {desc.queue, .queueValues[queue]}
     }
 
-    mtd impl isComplete(ticket: Prism.SubmitTicket)->bool => ticket.value <= .queueDone[cast(u32, ticket.queue)]
+    mtd impl isComplete(ticket: Prism.SubmitTicket)->bool => ticket.value <= Swag.atomicLoad(ref .queueDone[cast(u32, ticket.queue)])
 
     mtd impl wait(ticket: Prism.SubmitTicket) fail
     {
         let queue = cast(u32, ticket.queue)
         Swag.require(ticket.value <= .queueValues[queue], "a wait names work never submitted")
-        if ticket.value > .queueDone[queue]
+        if not .isComplete(ticket)
         {
             .waited += 1
-            .queueDone[queue] = ticket.value
+            Swag.atomicStore(ref .queueDone[queue], ticket.value)
         }
     }
 
@@ -1321,8 +1349,10 @@ impl Prism.IDevice for RecordingDevice
         .remove(texture.id, .Texture)
     }
 
-    mtd impl createTarget(desc: Prism.TargetDesc)->Prism.TargetHandle fail
+    mtd impl createTarget(given: Prism.TargetDesc)->Prism.TargetHandle fail
     {
+        let selection: Gpu.ITargetSelection = me
+        let desc = try selection.selectTarget(given)
         Swag.require(desc.width > 0 and desc.height > 0, "an empty target is created")
         Swag.require(desc.colorCount > 0 and desc.colorCount <= Prism.MaxColorImages, "a target has no color image, or too many")
         if desc.colorCount > .featureSet.maxColorImages or (desc.sampledDepth and not .featureSet.sampledDepth)
@@ -1484,12 +1514,39 @@ impl Prism.IDevice for RecordingDevice
         .queueValues[queue] += 1
         if not .holdQueues
         {
-            .queueDone[queue] = .queueValues[queue]
+            Swag.atomicStore(ref .queueDone[queue], .queueValues[queue])
         }
 
         let ticket = Prism.SubmitTicket{.Graphics, .queueValues[queue]}
         Memory.set(.contents[buffer.id - 1].storage() + offset, cast(u8, ticket.value), bytes)
         .targetCopies.add(RecordedTargetCopy{target: target.id, buffer: buffer.id, offset: offset, ticket: ticket, submissions: cast(u32, .submissions.count)})
         return ticket
+    }
+}
+
+impl Gpu.ITargetSelection for RecordingDevice
+{
+    mtd impl selectTarget(desc: Prism.TargetDesc)->Prism.TargetDesc fail
+    {
+        var result = desc
+        if result.sampledDepth and .sampledDepthSampleLimit
+        {
+            result.samples = Math.min(result.samples, .sampledDepthSampleLimit)
+            if result.samples == 1
+            {
+                result.resolve = {}
+            }
+        }
+
+        return result
+    }
+}
+
+impl Gpu.ISubmissionTicketValidation for RecordingDevice
+{
+    mtd impl ownsSubmissionTicket(ticket: SubmitTicket)->bool
+    {
+        let queue = cast(u32, ticket.queue)
+        return queue < .queueValues.count and ticket.value <= .queueValues[queue]
     }
 }

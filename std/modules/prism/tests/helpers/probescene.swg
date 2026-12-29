@@ -110,7 +110,7 @@ impl ProbeScene
     {
         var light: Array!{Shading.F32x4}
         let small = .volume.atlasSize(ProbeVolume.IrradianceTexels)
-        for cast(u64, small.width) * small.height
+        for _ in cast(u64, small.width) * small.height
         {
             light.add([random.nextF32(), random.nextF32(0, 3), random.nextF32(), 1])
         }
@@ -118,7 +118,7 @@ impl ProbeScene
         trial.addTexture(small.width, small.height, .Rgba32Float, light.toSlice())
         let large = .volume.atlasSize(ProbeVolume.VisibilityTexels)
         light.clear()
-        for cast(u64, large.width) * large.height
+        for _ in cast(u64, large.width) * large.height
         {
             let distance = random.nextF32(0.3, 2)
             light.add([distance, distance * distance + random.nextF32(0, 0.1), 0, 0])

@@ -997,8 +997,8 @@ struct TagBinSchemaMissingTypeId
     value: u32
 }
 
-#[Serialization.TagBinTypeId("61728394-a5b6-c7d8-e9fa-0b1c2d3e4f50")]
-#[Serialization.Version(3)]
+#[Serialization.TagBinTypeId("61728394-a5b6-c7d8-e9fa-0b1c2d3e4f50"),
+  Serialization.Version(3)]
 struct TagBinTypedNested
 {
     #[Serialization.TagBinFieldId(1)]
@@ -1015,8 +1015,8 @@ enum TagBinTypedMode: u8
     Exact
 }
 
-#[Serialization.TagBinTypeId("728394a5-b6c7-d8e9-fa0b-1c2d3e4f5061")]
-#[Serialization.Version(2)]
+#[Serialization.TagBinTypeId("728394a5-b6c7-d8e9-fa0b-1c2d3e4f5061"),
+  Serialization.Version(2)]
 struct TagBinTypedRoot
 {
     #[Serialization.TagBinFieldId(1)]
@@ -1038,8 +1038,8 @@ struct TagBinTypedRoot
     fixedRaw: [4]u8
 }
 
-#[Serialization.TagBinTypeId("8394a5b6-c7d8-e9fa-0b1c-2d3e4f506172")]
-#[Serialization.Version(1)]
+#[Serialization.TagBinTypeId("8394a5b6-c7d8-e9fa-0b1c-2d3e4f506172"),
+  Serialization.Version(1)]
 struct TagBinTypedOldShape
 {
     #[Serialization.TagBinFieldId(1)]
@@ -1049,8 +1049,8 @@ struct TagBinTypedOldShape
     name: String
 }
 
-#[Serialization.TagBinTypeId("8394a5b6-c7d8-e9fa-0b1c-2d3e4f506172")]
-#[Serialization.Version(2)]
+#[Serialization.TagBinTypeId("8394a5b6-c7d8-e9fa-0b1c-2d3e4f506172"),
+  Serialization.Version(2)]
 struct TagBinTypedNewShape
 {
     #[Serialization.TagBinFieldId(1)]
@@ -1063,8 +1063,8 @@ struct TagBinTypedNewShape
     enabled: bool
 }
 
-#[Serialization.TagBinTypeId("94a5b6c7-d8e9-fa0b-1c2d-3e4f50617283")]
-#[Serialization.Version(2)]
+#[Serialization.TagBinTypeId("94a5b6c7-d8e9-fa0b-1c2d-3e4f50617283"),
+  Serialization.Version(2)]
 struct TagBinTypedFutureRecord
 {
     #[Serialization.TagBinFieldId(1)]
@@ -1074,8 +1074,8 @@ struct TagBinTypedFutureRecord
     futureText: String
 }
 
-#[Serialization.TagBinTypeId("94a5b6c7-d8e9-fa0b-1c2d-3e4f50617283")]
-#[Serialization.Version(1)]
+#[Serialization.TagBinTypeId("94a5b6c7-d8e9-fa0b-1c2d-3e4f50617283"),
+  Serialization.Version(1)]
 struct TagBinTypedOldReader
 {
     #[Serialization.TagBinFieldId(1)]
@@ -1085,8 +1085,8 @@ struct TagBinTypedOldReader
     unknown: Array!{Serialization.UnknownField}
 }
 
-#[Serialization.TagBinTypeId("a6b7c8d9-eafb-1c2d-3e4f-5061728394a5")]
-#[Serialization.Version(1)]
+#[Serialization.TagBinTypeId("a6b7c8d9-eafb-1c2d-3e4f-5061728394a5"),
+  Serialization.Version(1)]
 struct TagBinTypedPlannedSidecar
 {
     #[Serialization.TagBinFieldId(3)]
@@ -1151,8 +1151,8 @@ struct TagBinTypedCompressedChild
 #[Serialization.TagBinTypeId("1c2d3e4f-5061-7283-94a5-b6c7d8e9fa0b")]
 struct TagBinTypedCompressedRoot
 {
-    #[Serialization.TagBinFieldId(1)]
-    #[Serialization.Compress]
+    #[Serialization.TagBinFieldId(1),
+      Serialization.Compress]
     child: TagBinTypedCompressedChild
 }
 
@@ -1166,8 +1166,8 @@ struct TagBinTypedNullableString
     unknown: Array!{Serialization.UnknownField}
 }
 
-#[Serialization.Compress]
-#[Serialization.TagBinTypeId("3e4f5061-7283-94a5-b6c7-d8e9fa0b1c2d")]
+#[Serialization.Compress,
+  Serialization.TagBinTypeId("3e4f5061-7283-94a5-b6c7-d8e9fa0b1c2d")]
 struct TagBinTypedCompressedRootType
 {
     #[Serialization.TagBinFieldId(1)]
@@ -1622,7 +1622,7 @@ struct TagBinTypedCompressedRootType
     let source      = TagBinTypedBorrowedString{text: "borrowed but copied"}
     let bytes       = expect Serialization.TagBin.encodeTyped(ref source, #typeof(TagBinTypedBorrowedString))
     var destination = TagBinTypedBorrowedString{text: "default"}
-    for 5
+    for _ in 5
     {
         expect Serialization.TagBin.decodeTyped(bytes.toSlice(), ref destination, #typeof(TagBinTypedBorrowedString))
     }
@@ -1660,7 +1660,7 @@ struct TagBinTypedCompressedRootType
     var destination = TagBinTypedBorrowedString{text: "initial"}
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     let reader:  Serialization.IDecoder = ref decoder
-    for 5
+    for _ in 5
     {
         expect reader.start(bytes.toSlice())
         expect reader.read(ref destination, #typeof(TagBinTypedBorrowedString))

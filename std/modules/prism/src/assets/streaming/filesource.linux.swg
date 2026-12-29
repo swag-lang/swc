@@ -410,13 +410,14 @@ private impl FileRing
             return
         }
 
-        let file = catch .open(read.resource, read.transientFile) as e
+        let file = catch .open(read.resource, read.transientFile or read.stampFile) as e
         {
             read.setFailed(Errors.message(e))
             .finish(read, queue)
             return
         }
 
+        read.observeFile(ref file.stream)
         let index = .free.popBack()
         .slots[index] = {read, queue, file, 0, .readsDirect(read, file)}
         file.inflight += 1
@@ -451,6 +452,16 @@ private impl FileRing
 
         let fd = catch file.directStream.nativeFileDescriptor()
         {
+            file.directFailed = true
+            return false
+        }
+
+        // The path can have been replaced between opening the buffered and direct descriptors.
+        let buffered = catch file.stream.version() orelse File.Version{}
+        let direct   = catch file.directStream.version() orelse File.Version{}
+        if not buffered.sameFile(direct)
+        {
+            file.directStream.close()
             file.directFailed = true
             return false
         }
@@ -576,19 +587,28 @@ private impl FileRing
         .deliveries.clear()
     }
 
-    // Closes the open file `name` now, or once its reads in the ring have ended; the next read
-    // of `name` opens it again.
+    // Retires `name`, or every cached file when the name is empty, keeping in-flight reads alive.
     mtd retire(name: String)
     {
-        for file in .files where file.name == name and not file.retired
+        let all = name.isEmpty()
+        for index in reversed(.files.count)
         {
+            let file = .files[index]
+            if file.retired or (not all and file.name != name)
+            {
+                continue
+            }
+
             file.retired = true
             if not file.inflight
             {
                 .close(file)
             }
 
-            return
+            if not all
+            {
+                return
+            }
         }
     }
 

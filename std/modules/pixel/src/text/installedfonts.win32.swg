@@ -38,7 +38,7 @@ private func addRegistryFontFiles(files: *Array!{InstalledFontFile}, root: HKEY,
     name.resize(RegistryNameCapacity)
     text.resize(RegistryPathCapacity)
     var index = 0_u32
-    while true
+    for
     {
         var nameCount: DWORD = RegistryNameCapacity
         var textSize:  DWORD = RegistryPathCapacity * #sizeof(u16)

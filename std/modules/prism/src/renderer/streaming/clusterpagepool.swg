@@ -86,6 +86,7 @@ struct ClusterPageChunk
     storage: Descriptor     // Its storage entry, through which the shaders read it.
     runs:    RunAllocator
     pages:   u32     // Pages placed in it.
+    bytes:   u64     // Buffer allocation, including guard words and backend padding.
 }
 
 // Where the pool placed one page: the run of words it takes in its chunk.
@@ -108,6 +109,12 @@ impl ClusterPagePlace
     mtd const firstIndex()->u32 => (.words.first + ClusterPage.HeadWords) * 2
 }
 
+struct RetiredClusterChunk
+{
+    buffer: BufferHandle
+    bytes:  u64
+}
+
 // The packed pages of the cluster hierarchies of a renderer (std.prism.012, std.prism.099), as
 // the pack stores them ([[ClusterPage]]), in a few large storage buffers instead of one set per
 // page, so that the clusters of every page of one primitive draw from one indirect draw per chunk
@@ -123,7 +130,11 @@ impl ClusterPagePlace
 // read the page that occupied the run before.
 struct ClusterPagePool
 {
-    chunks: Array!{ClusterPageChunk}
+    chunks:         Array!{ClusterPageChunk}
+    payloadBytes:   u64     // Placed pages, including pending transfers.
+    committedBytes: u64     // Allocations of the live chunk buffers.
+    retired:        Array!{RetiredClusterChunk}
+    retiringBytes:  u64     // Released buffers that the device still holds for submitted work.
 }
 
 impl ClusterPagePool
@@ -142,19 +153,19 @@ impl ClusterPagePool
     #assert(ClusterPage.MaxVertices <= (1_u64 << CornerBits))
     #assert(MeshPageCook.ClusterTriangles * 3 <= (1_u64 << CornerBits))
 
-    // Writes the page `source` into a chunk, with 16-bit indices.
-    mtd place(device: IDevice, source: [..] const u8)->ClusterPagePlace fail
+    // A nonempty pool needs space for at least one set of guard words beside the pages.
+    func payloadLimit(bytes: u64)->u64 => bytes - Math.min(bytes, cast(u64, SpareWords) * 4)
+
+    // Writes the page with 16-bit indices. Existing free runs need no new allocation.
+    // Returns NoChunk when a new buffer would exceed `room` bytes of additional commitment.
+    mtd place(device: IDevice, source: [..] const u8, room = Swag.U64.Max,
+              loader: maybe *Streaming.Loader = null, request: Streaming.Request = {})->ClusterPagePlace fail
+        where device keeps loader
+        where ends loader
     {
         // A captured transfer reads its bytes after this call: the draft keeps the widened copy.
         var widened = ClusterPage.widened(source)
         let page    = widened.isEmpty() ? source : widened.toSlice()
-        defer
-        {
-            if device is VulkanDevice as vulkan where vulkan.capturesTransfers() and not widened.isEmpty()
-            {
-                vulkan.holdTransferBytes(#move widened)
-            }
-        }
 
         let words = cast(u32, page.count / 4)
         Swag.assert(page.count % 4 == 0 and words <= ChunkWords, "a page exceeds a chunk of the pool")
@@ -172,15 +183,48 @@ impl ClusterPagePool
 
         if result.chunk == NoChunk
         {
-            result = {try .addChunk(device), {0, words}}
-            discard .chunks[result.chunk].runs.allocate(words)
+            let number = try .addChunk(device, words, room)
+            if number == NoChunk
+            {
+                return result
+            }
+
+            result = {number, {0, words}}
+            discard .chunks[number].runs.allocate(words)
         }
 
         let chunk = ref .chunks[result.chunk]
-        defer #fail chunk.runs.release(result.words)
+        defer #fail
+        {
+            if chunk.pages
+            {
+                chunk.runs.release(result.words)
+            }
+            else
+            {
+                .releaseChunk(device, chunk)
+            }
+        }
+
+        var capture: maybe *VulkanDevice
+        if device is VulkanDevice as vulkan where vulkan.capturesTransfers()
+        {
+            capture = vulkan
+            if loader
+            {
+                try keepStreamRead(vulkan, loader, request)
+            }
+        }
+
         try device.writeBuffer(chunk.words, cast(u64, result.words.first) * 4, page)
-        chunk.pages  += 1
-        result.bytes = page.count
+        if capture and not widened.isEmpty()
+        {
+            capture.holdTransferBytes(#move widened)
+        }
+
+        chunk.pages   += 1
+        result.bytes   = page.count
+        .payloadBytes += result.bytes
         return result
     }
 
@@ -195,27 +239,100 @@ impl ClusterPagePool
         let chunk = ref .chunks[place.chunk]
         chunk.runs.release(place.words)
         chunk.pages -= 1
+        .payloadBytes -= place.bytes
         if not chunk.pages
         {
-            chunk.release(device)
+            .releaseChunk(device, chunk)
         }
     }
 
-    // Releases every chunk.
+    mtd const totalCommittedBytes()->u64 => .committedBytes + .retiringBytes
+
+    mtd collectRetired(device: *VulkanDevice)
+    {
+        var kept = 0_u64
+        for chunk in .retired
+        {
+            if device.bufferAwaitingRetirement(chunk.buffer)
+            {
+                .retired[kept] = chunk
+                kept += 1
+            }
+            else
+            {
+                .retiringBytes -= chunk.bytes
+            }
+        }
+
+        .retired.resize(kept)
+    }
+
+    // Releases every chunk, keeping any allocations the GPU still holds charged until retirement.
     mtd releaseAll(device: IDevice)
         where ends .chunks
     {
-        for ref chunk in .chunks
+        for ref chunk in .chunks where chunk.words.isValid()
         {
-            chunk.release(device)
+            .releaseChunk(device, chunk)
         }
 
         .chunks.clear()
+        .payloadBytes = 0
+    }
+
+    private mtd releaseChunk(device: IDevice, chunk: *ClusterPageChunk)
+    {
+        .committedBytes -= chunk.bytes
+        device.destroyDescriptor(chunk.storage)
+        if device is VulkanDevice as vulkan
+        {
+            vulkan.destroyTrackedBuffer(chunk.words)
+            .retired.add({chunk.words, chunk.bytes})
+            .retiringBytes += chunk.bytes
+        }
+        else
+        {
+            device.destroyBuffer(chunk.words)
+        }
+
+        chunk.storage = {}
+        chunk.words   = {}
+        chunk.runs.free.clear()
+        chunk.pages = 0
+        chunk.bytes = 0
     }
 
     // Creates a chunk, in the place of a released one when there is one, and returns its number.
-    private mtd addChunk(device: IDevice)->u32 fail
+    private mtd addChunk(device: IDevice, words: u32, room: u64)->u32 fail
     {
+        let minimum = cast(u64, words + SpareWords) * 4
+        var desc = BufferDesc{size: Math.min(room & ~3_u64, cast(u64, ChunkWords + SpareWords) * 4), usage: .Storage | .Index}
+        if desc.size < minimum
+        {
+            return NoChunk
+        }
+
+        var committed = desc.size
+        if device is VulkanDevice
+        {
+            let memory = try device.bufferMemory(desc)
+            committed = memory.size
+            if committed > room
+            {
+                desc.size = Math.min(desc.size, room - room % Math.max(memory.alignment, 4))
+                if desc.size < minimum
+                {
+                    return NoChunk
+                }
+
+                committed = (try device.bufferMemory(desc)).size
+                if committed > room
+                {
+                    return NoChunk
+                }
+            }
+        }
+
         var number = cast(u32, .chunks.count)
         for chunk, index in .chunks where not chunk.words.isValid()
         {
@@ -223,12 +340,14 @@ impl ClusterPagePool
             break
         }
 
-        // The shaders read the pages from storage; a device without storage buffers draws no cluster.
+        // The shaders read the pages from storage; keep the guard words outside the run allocator.
         var chunk: ClusterPageChunk
-        defer #fail chunk.release(device)
-        chunk.words   = try device.createBuffer(BufferDesc{size: cast(u64, ChunkWords + SpareWords) * 4, usage: .Storage | .Index}, [])
+        chunk.words = try device.createBuffer(desc, [])
+        chunk.bytes = committed
+        .committedBytes += committed
+        defer #fail .releaseChunk(device, ref chunk)
         chunk.storage = try device.createBufferDescriptor(chunk.words, 0, 0)
-        chunk.runs    = RunAllocator.create(ChunkWords)
+        chunk.runs    = RunAllocator.create(cast(u32, desc.size / 4) - SpareWords)
         if number == .chunks.count
         {
             .chunks.add(#move chunk)
@@ -239,18 +358,5 @@ impl ClusterPagePool
         }
 
         return number
-    }
-}
-
-impl ClusterPageChunk
-{
-    mtd release(device: IDevice)
-    {
-        device.destroyDescriptor(.storage)
-        device.destroyBuffer(.words)
-        .storage = {}
-        .words   = {}
-        .runs.free.clear()
-        .pages = 0
     }
 }

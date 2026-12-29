@@ -23,6 +23,12 @@ func shownSettings(settings: Viewers.Model.ViewerSettings, quality: Prism.Render
     let wires = shownSettings({wireframeVisible: true}, .High)
     Swag.require(wires.neutralLighting and wires.screenSpace.debugView == .None)
 
+    // Alone, the wireframe has neither surface nor sky under it; hidden, it leaves the surfaces.
+    let alone = shownSettings({wireframeVisible: true, wireframeOnly: true}, .High)
+    Swag.require(alone.hideSurfaces and alone.neutralLighting and not wires.hideSurfaces)
+    Swag.require(alone.background == .Color and wires.background == .Environment)
+    Swag.require(not shownSettings({wireframeOnly: true}, .High).hideSurfaces)
+
     let occlusion = shownSettings({}, .High, .AmbientOcclusion)
     Swag.require(not occlusion.neutralLighting and occlusion.screenSpace.debugView == .AmbientOcclusion)
     Swag.require(occlusion.screenSpace.occlusion.enabled and
@@ -30,8 +36,8 @@ func shownSettings(settings: Viewers.Model.ViewerSettings, quality: Prism.Render
                  not occlusion.globalIllumination.enabled)
 
     // Another buffer of the renderer keeps the lit model, and the wireframe does not hide it.
-    let normals = shownSettings({wireframeVisible: true}, .High, .Normals)
-    Swag.require(not normals.neutralLighting and normals.screenSpace.debugView == .Normals)
+    let normals = shownSettings({wireframeVisible: true, wireframeOnly: true}, .High, .Normals)
+    Swag.require(not normals.neutralLighting and not normals.hideSurfaces and normals.screenSpace.debugView == .Normals)
 }
 
 // The pictures that are not the lit model do not depend on the quality level: each level keeps the
@@ -60,7 +66,7 @@ func shownSettings(settings: Viewers.Model.ViewerSettings, quality: Prism.Render
     Swag.require(not third.neutralLighting and third.screenSpace.debugView == .None and third.shadows.enabled)
 }
 
-// The menu offers the four quality levels, then the three pictures, each under its own name.
+// The menu offers the four quality levels, then the four pictures, each under its own name.
 #test
 {
     var names: Array!{string}
@@ -73,8 +79,20 @@ func shownSettings(settings: Viewers.Model.ViewerSettings, quality: Prism.Render
         Swag.require(Viewers.Model.renderModeChoiceLabel(choice).count != 0)
     }
 
-    Swag.require(names.count == 7 and lit == 4)
+    Swag.require(names.count == 8 and lit == 4)
     Swag.require(Viewers.Model.RenderModes[4].mode == .Neutral)
     Swag.require(Viewers.Model.RenderModes[5].mode == .Wireframe)
-    Swag.require(Viewers.Model.RenderModes[6].mode == .AmbientOcclusion)
+    Swag.require(Viewers.Model.RenderModes[6].mode == .WireframeOnly)
+    Swag.require(Viewers.Model.RenderModes[7].mode == .AmbientOcclusion)
+}
+
+// The switch of the wireframe always draws it over the surfaces, whatever the mode before.
+#test
+{
+    var settings = Viewers.Model.ViewerSettings{wireframeVisible: true, wireframeOnly: true}
+    Swag.require(settings.showsWireframeAlone())
+    settings.setOn(.Wireframe, false)
+    Swag.require(not settings.wireframeVisible and not settings.showsWireframeAlone())
+    settings.setOn(.Wireframe, true)
+    Swag.require(settings.wireframeVisible and not settings.showsWireframeAlone())
 }

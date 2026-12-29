@@ -1,14 +1,14 @@
 #global private
 
 struct Range!{T}
-    where T == f32 or T == f64
+    when T == f32 or T == f64
 {
     min: T
     max: T
 }
 
 func clampToRange!{T}(value: T, bounds: Range!{T})->T
-    where T == f32 or T == f64
+    when T == f32 or T == f64
 {
     if value < bounds.min
     {
@@ -22,14 +22,14 @@ func clampToRange!{T}(value: T, bounds: Range!{T})->T
 }
 
 func lerp!{T, U = T}(a: T, b: U, ratio: T)->T
-    where T == U
-    where T == f32 or T == f64
+    when T == U
+    when T == f32 or T == f64
 {
     return a + (b - a) * ratio
 }
 
 func severity!{T}(delta: T)->u8
-    where T == s32 or T == s64
+    when T == s32 or T == s64
 {
     if delta >= 50
     {
@@ -43,7 +43,7 @@ func severity!{T}(delta: T)->u8
 }
 
 func severity!{T}(delta: T)->u8
-    where T == f32 or T == f64
+    when T == f32 or T == f64
 {
     if delta >= 5.0
     {
@@ -57,8 +57,8 @@ func severity!{T}(delta: T)->u8
 }
 
 struct MovingWindow!{T, Count: s32}
-    where Count > 0
-    where T == f32 or T == f64
+    when Count > 0
+    when T == f32 or T == f64
 {
     values: [Count] T
     next:   s32
@@ -67,7 +67,7 @@ struct MovingWindow!{T, Count: s32}
 
 impl MovingWindow
 {
-    func push(me, value: T)
+    mtd push(value: T)
     {
         .values[.next] = value
         .next = (.next + 1) % Count
@@ -77,21 +77,21 @@ impl MovingWindow
         }
     }
 
-    func at!{Index: s32}(const me)->T
-        where Index >= 0
-        where Index < Count
+    mtd const at!{Index: s32}()->T
+        when Index >= 0
+        when Index < Count
     {
         return .values[Index]
     }
 
-    func echoTyped!{U = T}(const me, value: U)->U
-        where T == U
+    mtd const echoTyped!{U = T}(value: U)->U
+        when T == U
     {
         return value
     }
 
-    func average(const me)->T
-        where Count >= 2
+    mtd const average()->T
+        when Count >= 2
     {
         var total: T = 0
         for var i = 0; i < .filled; i += 1
@@ -103,8 +103,8 @@ impl MovingWindow
 }
 
 struct SensorChannel!{T, Count: s32}
-    where Count > 0
-    where T == f32 or T == f64
+    when Count > 0
+    when T == f32 or T == f64
 {
     scale:  T
     offset: T
@@ -114,21 +114,21 @@ struct SensorChannel!{T, Count: s32}
 
 impl SensorChannel
 {
-    func ingest(me, raw: T)->T
+    mtd ingest(raw: T)->T
     {
         let adjusted = clampToRange(raw * .scale + .offset, .safe)
         .window.push(adjusted)
         return adjusted
     }
 
-    func deviation!{U = T}(const me, baseline: U)->T
-        where T == U
+    mtd const deviation!{U = T}(baseline: U)->T
+        when T == U
     {
         return .window.average() - baseline
     }
 
-    func latest(const me)->T
-        where Count > 0
+    mtd const latest()->T
+        when Count > 0
     {
         let index = (.window.next + Count - 1) % Count
         return .window.values[index]

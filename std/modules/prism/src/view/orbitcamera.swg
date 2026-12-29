@@ -244,7 +244,7 @@ impl OrbitCamera
     }
 
     // Returns unit vectors along the camera's right, up and backward directions.
-    mtd const axes()->{right, up, back: Vector3}
+    mtd const axes()->struct {right, up, back: Vector3}
     {
         let right = Vector3{.yaw.cos(), 0, -.yaw.sin()}
         let back  = .backDirection()
@@ -263,14 +263,18 @@ impl OrbitCamera
     // Returns the transform from world space to camera space.
     mtd const viewMatrix()->Matrix4x4 => Matrix4x4.createLookAt(.position(), .target, {0, 1, 0})
 
-    // Returns the distances from the camera of the near and far clip planes, which enclose the
-    // scene radius around the target. A finite positive [[Prism.OrbitCamera.nearClip]] below the
-    // far distance overrides the automatic near plane.
-    mtd const depthRange()->{nearPlane: f32, farPlane: f32}
+    // Returns the near and far clip distances in scene units.
+    //
+    // A growing far plane can raise the precision floor of the near plane at most halfway to
+    // the orbit target. A finite positive [[Prism.OrbitCamera.nearClip]] below the far
+    // distance overrides the automatic near plane.
+    mtd const depthRange()->struct {nearPlane: f32, farPlane: f32}
     {
-        let farPlane  = .distance + .sceneRadius * 2
-        let automatic = Math.max(.distance - .sceneRadius * 2, farPlane * 0.001)
-        let nearPlane = Math.isFinite(.nearClip) and .nearClip > 0 and .nearClip < farPlane ? .nearClip : automatic
+        let span           = .sceneRadius * 2
+        let farPlane       = .distance + span
+        let precisionFloor = Math.min(farPlane * 0.001, .distance * 0.5)
+        let automatic      = Math.max(.distance - span, precisionFloor)
+        let nearPlane      = Math.isFinite(.nearClip) and .nearClip > 0 and .nearClip < farPlane ? .nearClip : automatic
         return {nearPlane, farPlane}
     }
 

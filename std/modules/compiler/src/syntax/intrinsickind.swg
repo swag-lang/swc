@@ -8,6 +8,7 @@ using Core
 enum IntrinsicKind: u8
 {
     None                         // Not an intrinsic
+    ShaderLink                   // Internal operation of Swag.Shader.link
     X64CpuId                     // `Swag.__x64CpuId`
     X64ReadXcr0                  // `Swag.__x64ReadXcr0`
     Abs                          // `Swag.abs`
@@ -162,6 +163,7 @@ private struct IntrinsicInfo
 private const AnyCount = 255_u8
 
 private const IntrinsicInfos: [?] IntrinsicInfo = [
+    {.ShaderLink,               "__shaderLink",             2, 3},
     {.X64CpuId,                 "__x64CpuId",               3, 3},
     {.X64ReadXcr0,              "__x64ReadXcr0",            0, 0},
     {.Abs,                      "abs",                      1, 1},
@@ -230,7 +232,7 @@ private const IntrinsicInfos: [?] IntrinsicInfo = [
     {.RtFlags,                  "runtimeFlags",             0, 0},
     {.SafetyPanic,              "safetyPanic",              2, 2},
     {.SetContext,               "setContext",               1, 1},
-    {.ShaderOf,                 "shaderOf",                 1, 1},
+    {.ShaderOf,                 "shaderOf",                 1, 3},
     {.Sin,                      "sin",                      1, 1},
     {.Sinh,                     "sinh",                     1, 1},
     {.Sqrt,                     "sqrt",                     1, 1},
@@ -332,12 +334,12 @@ impl IntrinsicKind
     }
 
     // Returns the name after `Swag.`, or an empty string for [[Compiler.IntrinsicKind.None]].
-    func name(me)->string => me == .None ? "" : IntrinsicInfos[cast(u32, me) - 1].name
+    mtd name()->string => me == .None ? "" : IntrinsicInfos[cast(u32, me) - 1].name
 
     // Returns the number of arguments a call that passes `actual` of them must have.
     //
     // The result equals `actual` when the call is well formed.
-    func requiredCount(me, actual: u32)->u32
+    mtd requiredCount(actual: u32)->u32
     {
         if me == .None
         {

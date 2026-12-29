@@ -47,7 +47,7 @@ func movesLeft(desk: *Desk, isMoved: bool)
 {
     if let box = desk.box
     {
-        if isMoved { box.left = box.right; }
+        if isMoved { box.left = box.right }
         desk.last = box.left
     }
 }
@@ -56,7 +56,7 @@ func movesRight(desk: *Desk, isMoved: bool)
 {
     if let box = desk.box
     {
-        if isMoved { box.right = box.left; }
+        if isMoved { box.right = box.left }
         desk.last = box.right
     }
 }

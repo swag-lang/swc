@@ -100,7 +100,7 @@ func writeLevelsFile(tint: u32 = 0)->String
         let level = LevelsFileLevels - 1 - index
         let side  = LevelsFileSide >> level
         let color = levelColor(level, tint)
-        for side * side
+        for _ in side * side
         {
             bytes.add(color)
         }
@@ -114,6 +114,33 @@ func writeLevelsFile(tint: u32 = 0)->String
 // zero through `sampler`.
 func texturedSquare(sampler: Prism.Sampler)->Prism.Scene => texturedSquares(1, sampler)
 
+// Selects UV0 by default and UV1, UV2 or UV3 through the three variants. Their chart scales
+// relative to UV0 are sixteen, one and four.
+func textureDemandSquare(sampler: Prism.Sampler = {})->Prism.Scene
+{
+    var scene = texturedSquare(sampler)
+    scene.variants.add(["UV1", "UV2", "UV3"])
+    let primitive = ref scene.meshes[0].primitives[0]
+    for repeats, variant in [16_f32, 1, 4]
+    {
+        var coordinates: Array!{Vector2}
+        for uv in primitive.texCoords()
+        {
+            coordinates.add(uv * repeats)
+        }
+
+        primitive.texCoordSets.add(#move coordinates)
+        let material = cast(u32, variant + 1)
+        // A copy: the array may move while it grows, and its own element would move with it.
+        let first = scene.materials[0]
+        scene.materials.add(first)
+        scene.materials[material].setTexture(.BaseColor, {texture: 0, texCoord: material})
+        primitive.variants.add({cast(u32, variant), material})
+    }
+
+    return scene
+}
+
 // Builds a scene of `count` unlit squares facing +Z, two units wide, square `i` centered at
 // `i * SquareSpacing` along X, whose base color reads image `i` through `sampler`. The images
 // are left to the caller.
@@ -126,7 +153,7 @@ func texturedSquares(count: u32, sampler: Prism.Sampler)->Prism.Scene
         var primitive: Prism.Primitive
         let corners:   [4] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}]
         primitive.positions.add(corners)
-        for 4
+        for _ in 4
         {
             primitive.normals.add({0, 0, 1})
         }
@@ -226,7 +253,7 @@ func binaryGlb(json: string, binary: [..] const u8, minimumJsonBytes = 0_u64)->A
     appendLittle(ref glb, jsonBytes, 4)
     appendLittle(ref glb, 0x4E4F_534A, 4)
     glb.add(json)
-    for jsonBytes - json.count
+    for _ in jsonBytes - json.count
     {
         glb.add(' ')
     }

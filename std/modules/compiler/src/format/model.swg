@@ -51,7 +51,7 @@ enum Roles: u64
     FuncDeclStart           // First piece of a function declaration
     TernaryOp               // `?` or `:` of a conditional expression
     TypeDeclStart           // First piece of a type, `impl` or namespace
-    WhereKeyword            // `where` of a constraint
+    WhereKeyword            // `when` of a constraint or `where` of a clause
     LogicalOp               // `and` or `or`
     ClosureCaptureComma     // `,` of a capture list
     DestructuringClose      // `}` of an assigned destructuring pattern
@@ -406,12 +406,12 @@ impl Model
     mtd tabs(count: u32, spaces = 0_u32)->TextSpan
     {
         let start = .textEnd()
-        for count
+        for _ in count
         {
             .text.add('\t')
         }
 
-        for spaces
+        for _ in spaces
         {
             .text.add(' ')
         }
@@ -508,7 +508,7 @@ impl Model
     mtd const lineEndOf(piece: u32)->u32
     {
         var last = piece
-        while true
+        for
         {
             let next = .next(last)
             if next == NoPiece or .hasBreak(next)
@@ -642,7 +642,7 @@ impl Model
         let start  = .textEnd()
         .text.reserve(.text.count + indent.length + width)
         .text.add(Swag.makeSlice(.view(indent).buffer, indent.length))
-        for useTab ? 1 : width
+        for _ in useTab ? 1 : width
         {
             .text.add(useTab ? '\t'_u8 : ' '_u8)
         }
@@ -705,7 +705,7 @@ impl Model
 
         var column = .indentColumns(lineStart)
         var piece  = lineStart
-        while true
+        for
         {
             if result
             {
@@ -972,14 +972,14 @@ impl Model
         }
         else if gap.newlines == 0
         {
-            for gap.spaces
+            for _ in gap.spaces
             {
                 output.add(' ')
             }
         }
         else
         {
-            for Math.min(gap.newlines, .limitOf(index))
+            for _ in Math.min(gap.newlines, .limitOf(index))
             {
                 .writeEol(output)
             }
@@ -1121,7 +1121,7 @@ impl Model
         if isPrefixed and text.count >= 2 and text[0] == '0'
         {
             output.add('0')
-            output.add(withCase(text[1], options.hexLiteralPrefixCase))
+            output.add(text[1])
             text = text[2 until text.count]
         }
 
@@ -1162,7 +1162,7 @@ impl Model
             return
         }
 
-        output.add(withCase(text[exponent], options.floatExponentCase))
+        output.add('e')
         var digits = exponent + 1
         if digits < text.count and (text[digits] == '+' or text[digits] == '-')
         {
@@ -1190,7 +1190,7 @@ impl Model
 
         if .options.indentStyle == .Tabs
         {
-            for columns / width
+            for _ in columns / width
             {
                 output.add('\t')
             }
@@ -1198,7 +1198,7 @@ impl Model
             columns %= width
         }
 
-        for columns
+        for _ in columns
         {
             output.add(' ')
         }

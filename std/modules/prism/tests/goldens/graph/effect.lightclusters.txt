@@ -4,7 +4,7 @@ graph: 3 resources, 4 passes (4 live, 0 dropped)
 resources
   scene color target 64x64 Rgba16Float s1 sampled, transient
   display target 64x64 Rgba8 s1, imported
-  light data buffer 86448 bytes Storage | CopySource, imported
+  light data buffer 86464 bytes Storage | CopySource, imported
 passes
   pass 0 "light clusters" Compute, queue Graphics
     uses light data:StorageWrite

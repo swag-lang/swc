@@ -119,7 +119,7 @@ struct Candidate
     Swag.require(rejected > 0 and surviving.count + rejected == all.count)
     for candidate, index in surviving
     {
-        for other in surviving[index + 1 to]
+        for other, later in surviving where later > index
         {
             let delta  = candidate.ground - other.ground
             let radius = candidate.radius + other.radius

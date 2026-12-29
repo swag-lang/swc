@@ -122,7 +122,7 @@ impl Image
                     }
                 }
 
-                for fullColumns / 4
+                for _ in fullColumns / 4
                 {
                     turnPixelBlock!{ColorBytes, ReverseSourceX}(source, target, read, step, write, targetStride, unpack)
                     read  += step * 4
@@ -142,7 +142,7 @@ impl Image
                     let sourceY = ReverseSourceY ? sourceHeight - 1 - left - first : left + first
                     var read    = cast(s64, sourceY * sourceStride + sourceX * ColorBytes)
                     var write   = row * targetStride + (left + first) * ColorBytes
-                    for columns - first
+                    for _ in columns - first
                     {
                         Slice.copy(target[write to][until ColorBytes], source[cast(u64, read) to][until ColorBytes])
                         read  += step

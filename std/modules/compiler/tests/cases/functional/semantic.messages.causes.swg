@@ -61,7 +61,8 @@
             #[Swag.CallingConvention(.C)]
             alias Callback = func(s32)->s32
             func plain(value: s32)->s32 => value
-            #main { let f = cast(Callback, ref plain); discard f }
+            #main { let f = cast(Callback, ref plain)
+                discard f }
             """
     let expected =
         """4:17 sema_err_cannot_cast: cannot cast from 'func(value: s32)->s32' to '#[Swag.CallingConvention(.C)] func(s32)->s32'"""
@@ -86,7 +87,11 @@
 #test
 {
     let source =
-        """#main { let (a, b) = 42; discard a; discard b }"""
+        """
+            #main { let (a, b) = 42
+                discard a
+                discard b }
+            """
     let expected =
         """1:13 sema_err_decomposition_not_struct: cannot decompose value of type 'integer' because it is not a struct; [help] decompose a struct value instead"""
     expectMessages(source, expected)
@@ -95,7 +100,12 @@
 #test
 {
     let source =
-        """#main { let (a, b, c) = (1, 2); discard a; discard b; discard c }"""
+        """
+            #main { let (a, b, c) = (1, 2)
+                discard a
+                discard b
+                discard c }
+            """
     let expected =
         """1:20 sema_err_decomposition_too_many_names: too many bindings in decomposition; struct has 2 fields; [help] remove the extra binding names"""
     expectMessages(source, expected)
@@ -158,7 +168,7 @@
     let source =
         """
             struct Total { value: s32 }
-            impl Total { mtd const opBinary!{op: Swag.Operator}(other: Total)->Total where op == .Add => {.value + other.value} }
+            impl Total { mtd const opBinary!{op: Swag.Operator}(other: Total)->Total when op == .Add => {.value + other.value} }
             #main
             {
                 var a, b: Total
@@ -184,12 +194,12 @@
             #main
             {
                 let source = {handle: Handle{7}, count: 2}
-                var target: {count: s32, handle: Handle} = source
+                var target: struct {count: s32, handle: Handle} = source
                 discard target.count
             }
             """
     let expected =
-        """6:48 sema_err_cannot_copy_nocopy: cannot copy a value of type '{handle: Handle, count: s32}', because its member type 'Handle' is marked '#[Swag.NoCopy]'; [help] transfer ownership with '#move'"""
+        """6:55 sema_err_cannot_copy_nocopy: cannot copy a value of type '{handle: Handle, count: s32}', because its member type 'Handle' is marked '#[Swag.NoCopy]'; [help] transfer ownership with '#move'"""
     expectMessages(source, expected)
 }
 
@@ -212,7 +222,8 @@
             var g_Bias = 2
             func add(value: s32)->s32 => value + g_Bias
             func twice(value: s32)->s32 => add(add(value))
-            #main { const Y = twice(4); Swag.print(Y) }
+            #main { const Y = twice(4)
+                Swag.print(Y) }
             """
     let expected =
         """

@@ -15,9 +15,9 @@ struct VulkanSubmissionTrace
 
 struct VulkanFlightLog
 {
-    entries:  Array!{VulkanSubmissionTrace}
-    next:     u64
-    reported: bool
+    entries: Array!{VulkanSubmissionTrace}
+    next:    u64
+    lost:    Swag.AtomicFlag     // Latched before reporting, so every queue can observe the loss.
 }
 
 impl VulkanFlightLog
@@ -93,12 +93,11 @@ impl VulkanDevice
     // Never call the lost device to refine the snapshot. Completion is a lower bound.
     mtd reportLoss(operation: string, queueIndex: u32, value: u64)
     {
-        if .flightLog.reported
+        if not .flightLog.lost.raise()
         {
             return
         }
 
-        .flightLog.reported = true
         var report = Format.toString("% returned VK_ERROR_DEVICE_LOST on %\nqueue % value %\n", operation, .identity, queueIndex, value)
         for ref queue, index in .queues
         {
@@ -109,7 +108,7 @@ impl VulkanDevice
                                 Swag.atomicLoad(ref queue.completed))
         }
 
-        report.appendFormat("stream submitted % last known complete %\n", .streamSubmitted, Swag.atomicLoad(ref .streamCompleted))
+        report.appendFormat("stream submitted % last known complete %\n", Swag.atomicLoad(ref .streamSubmitted), Swag.atomicLoad(ref .streamCompleted))
         report.append("Recent queue submissions in host order (the GPU may execute queues concurrently)\n")
         .flightLog.appendTo(ref report)
         let path = Path.combine(.cacheDirectory, "vulkan-device-lost.txt")

@@ -461,7 +461,10 @@ private impl Header
     {
         let name   = words.next()
         let value  = words.next()
-        let parsed = catch StrConv.parseU64(value) { return; }
+        let parsed = catch StrConv.parseU64(value)
+        {
+            return
+        }
         if parsed.eat != value.count or parsed.ovf
         {
             return
@@ -517,7 +520,7 @@ impl Header
         var bareReturns: bool
         var offset = 0_u64
         let limit  = Math.min(bytes.count, MaxHeaderBytes)
-        while true
+        for
         {
             var end = offset
             while end < limit and bytes[end] != '\n' and bytes[end] != '\r'

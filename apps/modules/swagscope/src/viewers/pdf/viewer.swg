@@ -433,7 +433,7 @@ private func loadViewerContent(fileName: string, progress: *PdfLoadingProgress, 
 // or its millimetres otherwise.
 func paperText(size: Math.Point)->String
 {
-    let papers: [6] { name: string, width: f32, height: f32 } = [
+    let papers: [6] struct { name: string, width: f32, height: f32 } = [
         {name: "A3",      width: 842, height: 1191},
         {name: "A4",      width: 595, height: 842},
         {name: "A5",      width: 420, height: 595},
@@ -1312,7 +1312,10 @@ private impl Panel
         }
 
         var options: ExportOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if options.path.isEmpty() or options.dpi < 36 or options.dpi > 1200
         {
             return
@@ -1348,7 +1351,10 @@ private impl Panel
         }
 
         var options: ExportMetadataOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if not options.path.isEmpty()
         {
             var failure: Swag.Error
@@ -1453,7 +1459,10 @@ private impl Panel
         }
 
         var options: ExtractOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if options.path.isEmpty()
         {
             return

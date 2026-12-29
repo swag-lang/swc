@@ -20,7 +20,6 @@ watch"; its number works too.
 | `swag-health` | [7. Swag code health](#7-swag-code-health-swag-health) | Review runtime and app-used standard modules, including APIs |
 | `exe-size` | [8. Executable size](#8-executable-size-exe-size) | Reduce Release executable size across Linux and Windows without losing speed or safety |
 | `release` | [9. Official release](#9-official-release-release) | Validate a frozen snapshot of master and publish it as the next official release |
-| `gpu` | [10. Portable compute and Pixel](#10-portable-compute-and-pixel-gpu) | Run one Swag algorithm and every Pixel image operation on CPU or GPU, including on machines without Vulkan |
 
 Assign an idea by its intended result. A faster compiler belongs to 4; a mechanically equivalent
 cleanup of swc belongs to 6, even in the same file. Campaigns 4 and 5 constrain each other: speed
@@ -39,7 +38,8 @@ These rules apply to every campaign. A prompt that departs from one says so expl
 
 - Work in the main checkout on `master`, as AGENTS.md requires, with its checkout-local compiler.
   Preserve unrelated uncommitted work. Prefix every campaign commit with `[prompt N]`. Campaigns 1
-  and 9 depart from this: the first works in a clone of its own, the second on a frozen branch.
+  and 9 depart from this: the first works in a clone of its own, the second on a frozen branch
+  shared by a Windows session and a Linux one.
 - Sessions talk to each other: follow "Talking To The Other Sessions" of AGENTS.md from the start of the
   campaign to its end, with a name that says the campaign, such as `claude-release`. Read the messages
   between two steps and before every push. What no running session can take goes to the backlog of the
@@ -1051,18 +1051,35 @@ Read and follow the common rules in backlog/repo.prompts.md.
 Goal: publish a new, validated official release of Swag on GitHub. Running this prompt
 authorizes pushing to origin and publishing the release. The campaign ends with it.
 
-This checkout belongs to the release while it runs. Prompt 1, the continuous watch of master,
-works in a clone of its own and can keep running.
+Two sessions run the campaign side by side:
+
+- the Windows session is local, on the owner's machine. It owns the release: the frozen base, the only
+  branch that is released, the commits sent to origin/master and the publication. It runs only what
+  Windows alone can prove;
+- the Linux session runs in a cloud sandbox or on a native Linux host. It runs every check that does not
+  depend on Windows, and the whole Linux validation.
+
+The owner starts both with this prompt. A session knows its role from its host. Their names are
+claude-release-win and claude-release-linux, and they follow "Talking To The Other Sessions" of AGENTS.md:
+a message gives the commit, the command and the result. This checkout belongs to the release while it
+runs. Prompt 1, the continuous watch of master, works in a clone of its own, but see "Sparing the Windows
+machine" below.
 
 Frozen base
 
    master moves all the time, so a campaign that follows it never ends. Synchronize once, at
    the start, then never again.
 
-   - At the start, fetch origin, create the local branch release-campaign from origin/master,
-     and switch the main checkout to it. Record that commit as the base of the campaign. A
-     resumed session stays on this branch: the synchronization that AGENTS.md asks for at the
-     start of a session does not apply while this branch exists.
+   - The Windows session, at the start, fetches origin, creates the local branch release-campaign from
+     origin/master, switches the main checkout to it, records that commit as the base of the campaign,
+     pushes the branch as origin/release/<version> and tells the Linux session. A resumed session stays on
+     this branch: the synchronization that AGENTS.md asks for at the start of a session does not apply
+     while this branch exists.
+   - The Linux session starts from origin/release/<version>, never from origin/master. It commits its fixes
+     on a branch of its own that its sandbox lets it push, and sends the commits to the Windows session,
+     which is the only one to write origin/release/<version> and to send fixes to origin/master.
+   - The Windows session takes each Linux fix with git cherry-pick -x, pushes origin/release/<version> and
+     tells the Linux session, which merges that branch into its own.
    - From then on, never merge, rebase or pull origin/master into the campaign, whatever lands
      there. git fetch is only for reading it and for cherry-picking.
    - Fix every problem of the campaign on the campaign branch. Before writing a fix, look at
@@ -1073,64 +1090,94 @@ Frozen base
      there, run the focused check that covers it, and push. Then remove the worktree. Nothing
      comes back from there into the campaign. A fix that no longer applies to master is
      adapted there, or recorded in its backlog when master made it moot.
-   - The validated revision is the head of release-campaign. A commit of origin/master that
+   - The validated revision is the head of origin/release/<version>. A commit of origin/master that
      was not cherry-picked is left for the next release, however useful it looks.
 
-Validate that snapshot on Windows first, then on native Linux. Use the release swc for
-campaign builds and tests in the Swag workspaces. On Windows, validate the release program configuration
-in full, and the devmode one with the functional tests only: no devmode smoke, golden or integration
-pass, which would double the campaign for little more. Run the Linux plan with -bc release. Treat the compiler executable and the
-program configuration as independent choices when diagnosing a failure.
+Use the release swc for campaign builds and tests in the Swag workspaces. Treat the compiler executable
+and the program configuration as independent choices when diagnosing a failure.
+
+Who checks what
+
+   | Check | Linux session | Windows session |
+   | --- | --- | --- |
+   | swc check, builds of the workspaces, core with --debug | yes | yes, release only |
+   | Functional tests, release | yes | yes |
+   | Functional tests, devmode | yes | no |
+   | Goldens, rendered on the CPU | yes | no |
+   | Smoke | yes | yes, release only |
+   | Vulkan integrations, on lavapipe | yes | no |
+   | Native host, application journeys, desktop input | yes | yes, release only |
+   | Format, generated documentation, links, backlog | yes | no |
+   | Documentation measurements (benchmarks) | no | yes |
+   | Packages | swc package-apps | swc package, publication |
+
+   What the Windows column leaves out is not run on Windows, even to confirm a Linux result, except
+   one focused test for a failure that only Windows shows. The final report and the release notes
+   say that Vulkan was validated on lavapipe only.
+
+Sparing the Windows machine
+
+   This machine stops with a blue screen (0x9F, 0x119, both in the graphics stack) under a long heavy
+   load. A release that does less and ends is better than one that restarts the machine.
+
+   - Run one heavy command at a time: one build, one test pass or one benchmark, never two, and no
+     subagent that builds or tests. Ask the other sessions, the watch of Prompt 1 included, to run
+     nothing on this machine until the release is public.
+   - Limit the load: -j 8 on the tool.py commands, and --workers 2 for batches.
+   - No Vulkan integration and no golden pass on Windows. Run the integrations by tag, one tag per
+     command, and leave a pause between two passes that open windows:
+
+       python tools/tool.py tests integrations -bc release -j 8 --test-tag integration.host.windows
+       python tools/tool.py tests integrations -bc release -j 8 --test-tag integration.application.journey
+       python tools/tool.py tests integrations -bc release -j 8 --test-tag integration.desktop.input
+
+   - Keep the state of the campaign on disk, outside the checkout and outside temporary folders, in
+     $HOME/swag-release/<version>/progress.md: the base, the head, each command with its result, and
+     the command about to start, written before it starts. Commit each fix as soon as its focused check
+     passes.
+   - At the start of a session, read that file and the last bug checks:
+     Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-WER-SystemErrorReporting'}.
+     After a crash, resume at the command that was running, with a smaller scope (one module or one
+     target). A command that stopped the machine twice is not run again: record it, have the Linux
+     session cover what it can, and ask the owner before publishing without it.
 
 Execution order
 
-1. Prepare once.
+The two sessions work at the same time, each on its own steps.
+
+1. Prepare once, in each session.
 
    Read AGENTS.md, modify-swag-codebase, validate-swag-changes, and the applicable launcher
    guidance in tools/README.md. Set up the frozen base described above. Record the base
    commit, git status, existing local changes, and toolchain versions. Preserve local work.
    Keep logs outside the checkout.
    Review the dependency layers described in docs/portability.md when a change touches native imports.
+   Record the hash of the release swc of each host, both built from the same committed sources.
 
-   For a local Windows session, including a resumed campaign, keep the unlocked desktop
-   available throughout each validation phase. Run the long commands through
-   tools\host\with-interactive-desktop.ps1 in PowerShell and group consecutive commands in one
-   guarded block where practical. Use the same guard when running the local WSL smoke and
-   integration passes through WSLg. The guard suppresses the screen saver and requests an
-   awake display and system for the duration of the block, then restores the previous state.
-   Keep manual locking and managed policies in force. If the desktop becomes unavailable,
-   record the affected checks and resume them on the active desktop.
-
-   Record the hash of the release swc of each host. Build both from the same committed sources, each
-   one in its own checkout, and keep each host's build outputs and caches separate.
-
-2. On Windows, run shared step A to build swc and the Swag workspaces.
-   Also compile the core standard module once with `--debug` to verify debug output generation;
-   this is a compilation check, not an additional test pass.
-3. Run repository maintenance once with the release swc. Rebuild only targets whose
-   inputs changed during maintenance.
-4. On Windows, run shared step B, then the host checks in release.
-   Resolve failures and commit the validated batch on master. Prefix campaign commits with
-   [prompt 9].
-5. Run python tools/tool.py wsl sync. Verify python tools/tool.py wsl exec git rev-parse HEAD against the
-   validated Windows commit. Start Linux validation only after all required Windows checks
-   pass, the devmode functional tests among them.
-6. On native Linux, run shared steps A and B, resolve failures and run Linux integrations
-   on the private display described in tools/README.md, since WSLg gives test windows no focus.
-7. Verify the final revision. For a late correction, commit the fix on master and sync it
-   to Linux. Repeat only affected maintenance and validation checks on each host. If Swag
-   Capture changed, finish with python tools/tool.py apps build swagcapture -bc release in the main
-   checkout. Run git
-   diff --check and git status --short --branch. The validation is complete when all required
-   checks apply to the final committed tree, all discovered defects are resolved, and
-   master is clean.
-8. Publish an official release on GitHub from that validated commit, as described in
+2. Linux session: run shared steps A and B, the smoke tests and the integrations, on the private
+   display described in tools/README.md. Run repository maintenance except the measurements. Commit
+   each fix with the [prompt 9] prefix and send it to the Windows session as soon as its focused check
+   passes, so that the Windows passes meet it early.
+3. Windows session: run shared step A, then step B, then the host integrations. Compile the core
+   standard module once with `--debug` to verify debug output generation; this is a compilation check,
+   not an additional test pass. Run the native passes through tools\host\with-interactive-desktop.ps1
+   in PowerShell, one guarded block per pass. The guard suppresses the screen saver and requests an
+   awake display and system for the duration of the block, then restores the previous state. Keep
+   manual locking and managed policies in force. If the desktop becomes unavailable, record the
+   affected checks and resume them on the active desktop.
+4. Windows session: measure the documentation figures once every other Windows check is green.
+5. Verify the final revision. Each fix is committed on the campaign branch, then each session repeats
+   only the checks that the fix can reach, on its own host. If Swag Capture changed, finish with
+   python tools/tool.py apps build swagcapture -bc release in the main checkout. Run git
+   diff --check and git status --short --branch. The validation is complete when every check of the
+   table applies to the final committed tree, both sessions have reported their results on that
+   commit, all discovered defects are resolved, and master is clean.
+6. Publish an official release on GitHub from that validated commit, as described in
    Release below. The campaign ends once the release is public, the base is pinned on it
    on origin/master and the campaign branch is removed.
 
-When a host is unavailable, finish independent work on the available host and record
-exactly which checks remain pending. Do not publish a release while any check is pending,
-failing or blocked.
+When a session is unavailable, finish independent work in the other one and record exactly which
+checks remain pending. Do not publish a release while any check is pending, failing or blocked.
 
 Shared build and test pass
 
@@ -1144,7 +1191,7 @@ Shared build and test pass
       Run lexer, parser, sema, jit, safety, sanity, native and workspace fixtures with the
       release swc. Use the tests of the compiler module as a focused check for a suspected
       compiler defect.
-      Headless fixtures always render on CPU. Run the golden pass once per host in release,
+      Headless fixtures always render on CPU. Run the golden pass once, on Linux, in release,
       the configuration selected by the golden launcher.
       Clear any golden-continue override. Finish independent groups after a failure, then narrow
       the failing or unvisited scope.
@@ -1155,34 +1202,31 @@ Shared build and test pass
       --module. A panic still hides the later tests of its own file, so rerun that file after the
       fix. Lower --workers when another heavy pass shares the machine.
 
-   On Windows
+   Windows session
 
      A. python tools/tool.py swc check
-        python tools/tool.py build -bc release
-        python tools/tool.py std build core -bc release --debug
-     B. For release, then devmode:
-        python tools/tool.py batches -bc <configuration>
-        python tools/tool.py unittests -bc <configuration> --keep-going
-        python tools/tool.py examples test -bc <configuration>
-        python tools/tool.py reference test -bc <configuration>
-        Then, once:
-        python tools/tool.py batches --goldens
+        python tools/tool.py build -bc release -j 8
+        python tools/tool.py std build core -bc release --debug -j 8
+     B. python tools/tool.py batches -bc release --workers 2
+        python tools/tool.py unittests -bc release --keep-going -j 8
+        python tools/tool.py examples test -bc release -j 8
+        python tools/tool.py reference test -bc release -j 8
 
-   In WSL 2
+   Linux session
 
-     A. python tools/tool.py wsl exec python3 tools/tool.py swc check
-        python tools/tool.py wsl exec python3 tools/tool.py <workspace> build -bc release
+     A. python3 tools/tool.py swc check
+        python3 tools/tool.py <workspace> build -bc release
         Run the workspace command in order for std, examples, apps and reference.
-        python tools/tool.py wsl exec python3 tools/tool.py std build core -bc release --debug
-     B. python tools/tool.py wsl exec python3 tools/tool.py batches -bc release
-        python tools/tool.py wsl exec python3 tools/tool.py unittests -bc release --keep-going
-        python tools/tool.py wsl exec python3 tools/tool.py examples test -bc release
-        python tools/tool.py wsl exec python3 tools/tool.py reference test -bc release
-        python tools/tool.py wsl exec python3 tools/tool.py batches --goldens
+        python3 tools/tool.py std build core -bc release --debug
+     B. For release, then devmode:
+        python3 tools/tool.py batches -bc <configuration>
+        python3 tools/tool.py unittests -bc <configuration> --keep-going
+        python3 tools/tool.py examples test -bc <configuration>
+        python3 tools/tool.py reference test -bc <configuration>
+        Then, once:
+        python3 tools/tool.py batches --goldens
 
-   The WSL wrapper sets the paths. The shared tool uses the outputs of the Linux checkout for both
-   builds and tests. On a native Linux host, run the Python commands directly. tools/README.md says
-   which base builds swc on a machine that has none.
+   tools/README.md says which base builds swc on a machine that has none.
 
 Failure diagnosis and reruns
 
@@ -1227,25 +1271,19 @@ Failure diagnosis and reruns
 
 Host integrations
 
-   Run these after the functional and golden passes. Use a compatible graphical session for
+   Run these after the functional passes, in release only. Use a compatible graphical session for
    smoke, native application and OpenGL tests.
 
-   On Windows, run these in order in release only, inside the local desktop guard when
-   applicable.
+   On Windows, inside the local desktop guard, run the smoke pass, then the three integration
+   commands of "Sparing the Windows machine":
 
-     python tools/tool.py tests smoke -bc release --keep-going
-     python tools/tool.py tests integrations -bc release
+     .\tools\host\with-interactive-desktop.ps1 { python tools/tool.py tests smoke -bc release -j 8 --keep-going }
 
-   For example, to resume the Windows program integrations from PowerShell:
+   On Linux:
 
-     .\tools\host\with-interactive-desktop.ps1 { python tools/tool.py tests integrations -bc release }
+     python3 tools/tool.py tests smoke -bc release --keep-going
+     python3 tools/tool.py tests integrations -bc release
 
-   On Linux, run these in order.
-
-     python tools/tool.py wsl exec python3 tools/tool.py tests smoke -bc release --keep-going
-     python tools/tool.py wsl exec python3 tools/tool.py tests integrations -bc release
-
-   The integration pass selects OpenGL, native host tests, application journeys and desktop input.
    The smoke pass checks bounded startup for examples and apps, plus scripts on Windows.
    Select individual targets to diagnose failures.
    Record missing prerequisites as blockers. Add a specialized integration when a
@@ -1291,9 +1329,11 @@ Release
    - Skip the release, and say so, when nothing has been committed since the published
      release other than the pin of the base and the next build number.
    - On Windows, run python tools/tool.py swc package on that commit, with a clean checkout.
-   - On Linux, run python3 tools/tool.py swc package-apps on the same commit, from a
-     checkout outside the home directory, which the tool refuses. The WSL checkout under
-     ~/swag does not qualify: clone or update one elsewhere and verify its HEAD.
+   - The Linux session runs python3 tools/tool.py swc package-apps on the same commit, from a
+     checkout outside the home directory, which the tool refuses, and hands its files to the Windows
+     session, for instance through a draft release. When it cannot hand them over, the Windows
+     session runs the same command in WSL, alone on the machine, in a clone outside the home
+     directory whose HEAD it verifies.
    - Extract every archive of both package directories into an empty folder outside the
      checkout and follow its README.md. A failure is a defect: fix it, validate, push and
      package again.
@@ -1319,84 +1359,3 @@ Progress and final report
 ```
 
 ---
-
-## 10. Portable compute and Pixel (`gpu`)
-
-```
-Read and follow the common rules in backlog/repo.prompts.md.
-Read AGENTS.md, the applicable skills, tools/README.md, docs/design/gpu/README.md and
-docs/design/shaders/README.md. Start with design.gpu.012 in backlog/design.gpu.md. Read the
-entries below in backlog/<domain>.md. If an entry has gone, check its code, tests and Git
-history before choosing the next unfinished outcome.
-
-Implement portable parallel computation and shader integration. Make the entire Pixel image
-processing API usable on CPU and GPU independently of the window renderer. An agent should
-write the algorithm once. A human should see its domain, equations, mutations and dependencies.
-Keep explicit low-level GPU control available. Deliver working code, tests, examples and reference
-documentation in each round.
-
-Run multiple agents in parallel
-
-You are the coordinator. Spawn three implementation agents when capacity permits. Use fewer
-workers and take the remaining work yourself if necessary. Assign disjoint files before each
-round. Start these three jobs together.
-
-1. Compiler agent. Own std/modules/compiler and runtime shader declarations. Begin with
-   std.compiler.131 and name-resolution fixtures. Then preserve typed bindings and effects in
-   std.compiler.132. Keep F32x3 and the other Core.Math.Simd aliases. Group attributes and
-   intrinsics in Swag.Shader, separate from Gpu and Gpu.Canvas. Plan the migration of the old
-   Swag.Shader attribute with every consumer before changing its meaning.
-2. GPU agent. Own std/modules/gpu and the Fluid fixtures. Start with design.gpu.013. Check one
-   writer per valid cell, especially 480 by 270 with groups of 8 by 8. Measure actual barriers,
-   copies and waits. Extract the windowless dispatch service in design.gpu.014, then implement
-   resource tracking in design.gpu.015.
-3. Pixel agent. Own std/modules/pixel. Start with std.pixel.059. Build a testable matrix of public
-   operations, formats, alpha modes, regions and destination variants with CPU oracles. Exercise
-   Image.invert first. Cover filters, color, transforms, stats, effects, tiled chains and codec
-   pixel stages through std.pixel.060 to 064, std.pixel.012, std.pixel.019 and std.pixel.image.104.
-
-Own runtime/parallel.swg, the placement contract in language.parallelism.019, integration tests
-and cross-module decisions yourself. Start with CPU-only and missing-device tests. Agree on
-the typed manifest, execution policy, resource lifetimes and error model before hooking the
-modules together. Give each shared file one writer, including examples, tests and generated
-sources. Schedule the symbol migration as a single coordinated change. Serialize compiler
-rebuilds and shared output writes. Keep independent tests running in separate output locations.
-Only the coordinator integrates changes, manages Git and edits shared backlog entries.
-
-Integrate in dependency order
-
-- First keep examples/scripts/gpu-compute.swgs as the explicit reference. Add a windowless
-  typed call for the same 13 values, 100 + 3*i. Verify binding errors before submission and
-  preserve the last working shader on incompatible reload. Connect the first Pixel filter.
-- With typed dispatch and the runtime contract ready, implement std.compiler.133 and 134.
-  Generate native and SPIR-V variants of one parallel for with explicit captures. Use # modifiers
-  for placement and attributes for declarations. Test aliasing, empty and odd ranges, partial
-  workgroups and barriers. Keep joins, bounds, numerical semantics and visible effects intact.
-- Use design.gpu.015 for resident grids, Coral, Fluid and a Pixel crop, resize, filter and
-  histogram chain. Test both 23 and 24 pressure iterations. Keep intermediates on device
-  until observed. Never replay partially committed mutations after a device failure.
-- Measure placement before changing existing loop defaults under language.parallelism.020.
-  Extend reductions and collective algorithms in language.parallelism.021. Take fusion,
-  vectorization and tiling in std.compiler.135 only with measured gains and parity.
-  Continue Pixel coverage while these independent changes proceed.
-
-Prove the result in every round
-
-Cpu must never probe Vulkan. Auto must run headlessly without a GPU, loader, driver, display or
-software ICD. It should leave tiny host jobs on CPU. Forced Gpu must use compatible hardware
-or report an explicit failure without corrupting inputs. Test these policies in separate processes
-and verify the actual backend per stage with design.gpu.016. Use SoftGpu and lavapipe for
-additional checks only. Run on physical integrated and discrete devices. Compare exact integer
-outputs and documented floating tolerances. Include startup, transfers, peak memory and waits
-in cold and warm timings. Keep CPU goldens and test all six scenes of examples/scripts/shaders.swgs.
-
-At each handoff collect changed paths, precise commands, results, open risks and the next
-independent task. Review the combined diff, test dependent consumers and commit coherent
-batches with the [prompt 10] prefix. Reassign agents as dependencies clear. Continue while
-any independent work remains. If hardware is missing, finish the CPU and software checks,
-provide the exact remaining hardware commands and keep the affected outcomes open.
-
-Finish only when the portable examples, six scenes and full Pixel matrix meet the contracts on
-the required hosts. Report revisions, hosts, actual devices, commands, parity and performance
-evidence, and any unverified cases. A skipped or emulated hardware test cannot close a row.
-```

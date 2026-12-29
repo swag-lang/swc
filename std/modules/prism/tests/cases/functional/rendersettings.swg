@@ -264,9 +264,10 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
         var device: RecordingDevice
         let gpu:    IDevice = ref device
         var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+        var world: RenderWorld
         renderer.settings.setQuality(quality)
         renderer.settings.resolution.dynamic = false
-        renderScreenSpace(ref device, ref renderer, 2, 64, 48)
+        renderScreenSpace(ref device, ref renderer, 2, 64, 48, ref world)
         let advanced = quality == .High or quality == .UltraHigh
         Swag.require(livePasses(ref renderer, "anti-aliasing") == (advanced ? 1 : 0))
         Swag.require(livePasses(ref renderer, "temporal upscale") == 0)
@@ -278,7 +279,7 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
         Swag.require(livePasses(ref renderer, "volumetric fog composite") == 0)
 
         renderer.settings.resolution.maxScale = 0.5
-        renderScreenSpace(ref device, ref renderer, 2, 64, 48)
+        renderScreenSpace(ref device, ref renderer, 2, 64, 48, ref world)
         Swag.require(livePasses(ref renderer, "anti-aliasing") == 0)
         Swag.require(livePasses(ref renderer, "temporal upscale") == 1)
         Swag.require(livePasses(ref renderer, "sharpen") == 1)
@@ -294,13 +295,14 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
         var device: RecordingDevice
         let gpu:    IDevice = ref device
         var renderer        = expect Renderer.create(gpu, {quality: quality})
+        var world: RenderWorld
         Swag.require(renderer.settings.volumetricFog.enabled)
-        renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+        renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
         Swag.require(livePasses(ref renderer, "volumetric fog column depth") == 0, "no medium, no fog")
         Swag.require(livePasses(ref renderer, "volumetric fog composite") == 0)
 
         renderer.settings.volumetricFog.density = 0.02
-        renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+        renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
         Swag.require(livePasses(ref renderer, "volumetric fog column depth") == 1, "a density is a medium")
         Swag.require(livePasses(ref renderer, "volumetric fog composite") == 1)
     }
@@ -351,7 +353,7 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
     }
 
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    Swag.require(renderer.screenSpace.fogVolumeTexels.count == MaxFogVolumes * FogVolumeTexels)
+    Swag.require(((renderer.screenSpace.fogFrame.inject.slices >> 16) & 255) == MaxFogVolumes)
     for i in MaxFogVolumes
     {
         Swag.require(renderer.screenSpace.fogVolumeTexels[i * FogVolumeTexels + 3].x == cast(f32, i + 1))
@@ -387,6 +389,64 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     Swag.require(renderer.screenSpace.fogVolumeTexels.count == FogVolumeTexels)
     Swag.require(renderer.screenSpace.fogVolumeTexels[3].x == 7)
+}
+
+// Matches the sorted reference when thousands of candidates compete for a 32-volume upload.
+#[Swag.TestTag("stress")]
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Medium})
+    renderer.settings.volumetricFog.maxDistance = 300
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(target)
+    let eye     = camera.position()
+    let forward = (camera.target - eye).normalized()
+    let side    = forward.cross({0, 1, 0}).normalized()
+    var handles: Core.Array!{FogVolumeHandle}
+    const Count = 4096_u32
+    const Moved = 3_u32
+    for index in Count
+    {
+        let rank = (index * 97) % 257 + 4
+        let position = eye + forward * rank + side * (index & 3 ? 0 : 1000)
+        handles.add(world.addFogVolume({density: cast(f32, index + 1)}, Matrix4x4.createTranslation(position)))
+    }
+
+    var removed = Swag.U32.Max
+    for changed in [false, true]
+    {
+        if changed
+        {
+            world.removeFogVolume(handles[removed])
+            world.setFogVolumeTransform(handles[Moved], Matrix4x4.createTranslation(eye + forward * 2))
+        }
+
+        var expected: Core.Array!{u64}
+        for index in Count where index & 3 and index != removed
+        {
+            let rank = changed and index == Moved ? 2 : (index * 97) % 257 + 4
+            expected.add(cast(u64, rank) << 32 | index)
+        }
+
+        expected.sort()
+        removed = cast(u32, expected[0] & Swag.U32.Max)
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let actual = renderer.screenSpace.fogVolumeTexels.toSlice()
+        Swag.require(((renderer.screenSpace.fogFrame.inject.slices >> 16) & 255) == MaxFogVolumes)
+        for index in MaxFogVolumes
+        {
+            let slot = cast(u32, expected[index] & Swag.U32.Max)
+            Swag.require(actual[index * FogVolumeTexels + 3].x == cast(f32, slot + 1))
+        }
+    }
 }
 
 // A fog that ends before the near plane keeps a range past it: a volume without depth would sample
@@ -452,4 +512,44 @@ func requireReferenceSettings(settings: RenderSettings)
                  not settings.softwareRaster and
                  not settings.meshShaders and
                  not settings.shadowMeshShaders)
+}
+
+// The fog grid reserves the full volume and column textures, including optional resources.
+#test
+{
+    const MiB = 1024_u64 * 1024
+    var settings = VolumetricFogSettings{tileSize: 8, slices: 128}
+    for scale in [1_u32, 2]
+    {
+        let layout = FogGridLayout.fit(3840 * scale, 2160 * scale, settings, 0)
+        Swag.require(layout.tile == 11 * scale and layout.slices == 128)
+        Swag.require(layout.columns == 350 and layout.rows == 197)
+        let bytes = cast(u64, layout.columns) * layout.rows * (128 * 28 + 8)
+        Swag.require(bytes <= 256 * MiB)
+        Swag.require(bytes * 10 < 480_u64 * 270 * (128 * 28 + 8) * 7)
+    }
+
+    let hd = FogGridLayout.fit(1920, 1080, settings, 0)
+    Swag.require(hd.tile == 8 and hd.columns == 240 and hd.rows == 135)
+    settings.tileSize = 16
+    settings.slices   = 64
+    let high = FogGridLayout.fit(3840, 2160, settings, 0)
+    Swag.require(high.tile == 16 and high.slices == 64)
+
+    settings.gridMemoryBudget = 1
+    let column = FogGridLayout.fit(3840, 2160, settings, 0)
+    Swag.require(column.columns == 1 and column.rows == 1 and column.slices == 64)
+}
+
+// A scale change must leave headroom before restoring a tile that just exceeded the budget.
+#test
+{
+    let settings = VolumetricFogSettings{tileSize: 8, slices: 16, gridMemoryBudget: 256 * (16 * 28 + 4)}
+    let enlarged = FogGridLayout.fit(129, 128, settings, 8)
+    Swag.require(enlarged.tile == 9)
+    let nearLimit = FogGridLayout.fit(128, 128, settings, enlarged.tile)
+    Swag.require(nearLimit.tile == 9)
+    let room = FogGridLayout.fit(120, 120, settings, nearLimit.tile)
+    Swag.require(room.tile == 8)
+    Swag.require(FogGridLayout.fit(128, 128, settings, room.tile).tile == 8)
 }

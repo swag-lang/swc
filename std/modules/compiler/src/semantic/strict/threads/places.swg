@@ -136,7 +136,7 @@ impl ThreadPlaces
         let code   = unwrap .code
         var at     = value
         var offset = 0_u64
-        for MaxSteps
+        for _ in MaxSteps
         {
             if at >= .defined.count or .defined[at] == Many
             {
@@ -247,7 +247,7 @@ impl ThreadPlaces
     mtd const originOf(value: IrValue, isExact: *bool)->ThreadPlace
     {
         var at = value
-        while true
+        for
         {
             let place = .placeOf(at)
             if place.root != .Value or .defined[place.index] == 0

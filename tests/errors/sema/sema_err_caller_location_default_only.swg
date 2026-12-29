@@ -2,11 +2,12 @@
 
 #test
 {
-    var a: Swag.SourceCodeLocation; discard a
+    var a: Swag.SourceCodeLocation
+    discard a
 }
 
 const A = #curlocation
-#assert(A.lineStart == 8)
+#assert(A.lineStart == 9)
 #assert(A.colStart == 11)
 #assert(A.fileName != null)
 

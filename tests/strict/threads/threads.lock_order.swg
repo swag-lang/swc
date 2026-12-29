@@ -35,7 +35,7 @@ func takenTogether(left, right: *Cache)
 func joinedUnderALock(cache: *Cache) fail
 {
     var group: Swag.TaskGroup
-    group.spawn(func|cache|() { Swag.scopedLock(ref cache.lock); })
+    group.spawn(func|cache|() { Swag.scopedLock(ref cache.lock) })
     Swag.scopedLock(ref cache.lock)
     try group.join()     // swc-expected-error {{strict_err_lock_order}}
 }

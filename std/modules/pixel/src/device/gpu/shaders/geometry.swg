@@ -23,10 +23,10 @@ struct TextureMapping
 // attributes are only read by stages that use them.
 struct PaintVertex
 {
-    #[Swag.ShaderField(.Smooth, 0)]
+    #[Swag.Shader.Smooth(0)]
     position: F32x2
 
-    #[Swag.ShaderField(.Smooth, 2)]
+    #[Swag.Shader.Smooth(2)]
     bgra: F32x4
 }
 

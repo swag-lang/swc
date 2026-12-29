@@ -7,10 +7,12 @@ using Core
 {
     const Source  = """
 
-        func f()->s32 { Swag.print("f ", 5, " ", -6, " ", 7_u8, " ", 1.5, " ", true, "\\n"); return 1 }
+        func f()->s32 { Swag.print("f ", 5, " ", -6, " ", 7_u8, " ", 1.5, " ", true, "\\n")
+            return 1 }
         const A = #run f()
         #[Swag.ConstExpr]
-        func g()->s32 { Swag.print("g\\n"); return 2 }
+        func g()->s32 { Swag.print("g\\n")
+            return 2 }
         const B = g()
         #main { Swag.print(A + B, "\\n") }
 
@@ -29,7 +31,8 @@ using Core
 {
     const Source = """
 
-        func f()->s32 { Swag.print("f\\n"); return 1 }
+        func f()->s32 { Swag.print("f\\n")
+            return 1 }
         const A = #run f()
         #main { Swag.print(A, "\\n") }
 
@@ -40,7 +43,7 @@ using Core
     work.add("compiler", "1")
     work.options.cacheDirectory = Path.combine(work.directory, "cache")
     work.options.compiler       = Path.combine(work.directory, "compiler")
-    for 2
+    for _ in 2
     {
         work.require("a.swgs", "f\n1\nexit 0\n")
     }
@@ -51,10 +54,12 @@ using Core
 {
     const Source = """
 
-        func f()->s32 { Swag.print("f\\n"); return 1 }
+        func f()->s32 { Swag.print("f\\n")
+            return 1 }
         const A = #run f()
         var g_Value = 1
-        #run { g_Value = #run f() + 2; Swag.print("ran ", g_Value, "\\n") }
+        #run { g_Value = #run f() + 2
+            Swag.print("ran ", g_Value, "\\n") }
         #run { Swag.print("second\\n") }
         #main { Swag.print(A, g_Value, "\\n") }
         #test { Swag.assert(g_Value == 3) }

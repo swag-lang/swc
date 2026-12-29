@@ -11,7 +11,7 @@ func readSpeakerNotes(source: string, theme: *const SlideTheme)->String fail
     var token:  Package.Token
     var start  = Swag.U64.Max
     var shapes = 0_u32
-    while true
+    for
     {
         let at = scan.offset
         if not scan.next(ref token)

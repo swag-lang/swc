@@ -46,6 +46,8 @@ struct RayTracingScene
     pendingProxies:   bool
     placements:       Array!{RayPlacement}     // Instances of the top level of the frame.
     instanceRevision: u64     // Instance table these placements represent.
+    geometryRevision: u64     // Published software geometry checked for this instance table.
+    incompleteProxies: bool   // A placed software proxy has no native bottom level yet.
     instanceBuffer:   BufferHandle             // An AccelerationInstance per placement.
     top:              AccelerationStructureHandle
     topAddress:       u64      // Device address of the top level.
@@ -73,6 +75,16 @@ struct RayProxyBuild
     positions: BufferHandle
     indices:   BufferHandle
     triangles: u32
+    retried:   bool
+}
+
+// Queue entries consumed by a batch once recording starts. The retained order of
+// the queue is unchanged until then.
+struct RayProxyBatch
+{
+    sample:        Gpu.ProxyBuildSample
+    prefixCount:   u64     // Consecutive entries consumed before the first deferred build.
+    lookaheadMask: u32     // Consumed entries from the window that starts at that build.
 }
 
 // Submissions have a cost per structure as well as a cost that grows with the geometry.
@@ -173,6 +185,9 @@ impl RayTracingScene
     // Keep the cheaper constructor to small workloads on devices that need it.
     const FastBuildTriangleLimit = 4096
 
+    // Number of entries to examine from the first build that has to wait.
+    const ProxyLookahead = 16_u64
+
     // Reports whether `device` traces acceleration structures with ray queries.
     func isSupported(device: IDevice)->bool => device.features().rayQuery
 
@@ -234,6 +249,7 @@ impl RayTracingScene
         .proxyInputs.clear()
         .building.clear()
         .pendingProxies = false
+        .incompleteProxies = false
         .proxyPace      = {}
         .releaseTop(device)
         device.destroyBuffer(.positions)
@@ -372,6 +388,7 @@ impl RayTracingScene
             .bottoms[primitive] = bottom
             .building.add(primitive)
             .placements.clear()
+            .incompleteProxies = false
         }
     }
 
@@ -430,6 +447,7 @@ impl RayTracingScene
         }
 
         .placements.clear()     // Even a masked placeholder may refer to this bottom.
+        .incompleteProxies = false
         device.destroyAccelerationStructure(.bottoms[primitive])
         var retained = false
         for build in .proxyBuilding where build.bottom == inputs.pending
@@ -473,22 +491,35 @@ impl RayTracingScene
         }
 
         let vulkan = assume cast(*VulkanDevice, device)
-        defer #fail .finishProxyBuilds(device, false)
-        if not try vulkan.proxyRecordingComplete(recording)
+        let complete = catch vulkan.proxyRecordingComplete(recording) as error
+        {
+            let retry = recording.hasRetryableFailure()
+            let exhausted = .finishProxyBuilds(device, false, retry)
+            if not retry or exhausted
+            {
+                fail error
+            }
+
+            return
+        }
+
+        if not complete
         {
             return
         }
 
+        defer #fail discard .finishProxyBuilds(device, false)
         for build in .proxyBuilding
         {
             try vulkan.markAccelerationBuilt(build.bottom)
         }
 
         .proxyPace.observe(recording.measurements())
-        .finishProxyBuilds(device, true)
+        discard .finishProxyBuilds(device, true)
     }
 
-    mtd finishProxyBuilds(device: IDevice, publish: bool)
+    // Keeps a still-resident build eligible for one retry. Returns whether a retry was exhausted.
+    mtd finishProxyBuilds(device: IDevice, publish: bool, retry = false)->bool
     {
         if device is VulkanDevice as vulkan where .proxyRecording
         {
@@ -496,29 +527,40 @@ impl RayTracingScene
             .proxyRecording = null
         }
 
+        var exhausted = false
         for build in .proxyBuilding
         {
             let inputs = ref .proxyInputs[build.primitive]
-            if publish and inputs.pending == build.bottom
+            let current = inputs.pending == build.bottom
+            if current and publish
             {
                 device.destroyAccelerationStructure(.bottoms[build.primitive])
                 .bottoms[build.primitive] = build.bottom
                 inputs.pending = {}
                 .placements.clear()
+                .incompleteProxies = false
+            }
+            else if current and retry and not build.retried
+            {
+                var queued: RayProxyBuild = build
+                queued.retried = true
+                .proxyBuilds.add(queued)
             }
             else
             {
                 device.destroyAccelerationStructure(build.bottom)
                 device.destroyBuffer(build.positions)
                 device.destroyBuffer(build.indices)
-                if inputs.pending == build.bottom
+                if current
                 {
                     deref inputs = {}
+                    exhausted = exhausted or retry
                 }
             }
         }
 
         .proxyBuilding.clear()
+        return exhausted
     }
 
     // Starts builds whose inputs are resident and whose estimated time fits the GPU budget.
@@ -530,44 +572,98 @@ impl RayTracingScene
             return
         }
 
-        let vulkan = catch cast(*VulkanDevice, device) { return; }
-        var handles: Array!{AccelerationStructureHandle}
-        .proxyBuilding.clear()
-        defer #fail .proxyBuilding.clear()
-        var sample   = Gpu.ProxyBuildSample{budgetNs: budget.gpuNs}
-        var consumed = 0_u64
-        for build in .proxyBuilds
+        let vulkan = catch cast(*VulkanDevice, device)
         {
-            let inputs = ref .proxyInputs[build.primitive]
-            if inputs.pending != build.bottom
+            return
+        }
+        var batch = .selectProxyBuilds(budget, func|vulkan|(sequence: u64)->bool => vulkan.streamDone(sequence))
+        defer #fail .proxyBuilding.clear()
+        if not .proxyBuilding.isEmpty()
+        {
+            var handles: Array!{AccelerationStructureHandle}
+            handles.reserve(.proxyBuilding.count)
+            for build in .proxyBuilding
             {
-                consumed += 1
-                continue
+                handles.add(build.bottom)
             }
 
-            let triangles = sample.triangles + build.triangles
-            if not vulkan.streamDone(inputs.uploadSequence) or
-               not .proxyPace.admits(sample.count + 1, triangles, sample.budgetNs) or
-               (sample.count and not budget.hasRoom())
+            batch.sample.admissionNs = .proxyPace.admissionNs(batch.sample.budgetNs)
+            batch.sample.predictedNs = .proxyPace.estimateNs(batch.sample.count, batch.sample.triangles)
+            .proxyRecording          = try vulkan.recordProxyBuilds(handles.toSlice(), batch.sample, profile)
+        }
+
+        .consumeProxyBuilds(batch)
+    }
+
+    // Selects a batch without removing its entries from the queue. Once a build
+    // has to wait, examine only the nearby builds and leave the deferred ones in
+    // place. A ready build at the head can still have a batch to itself.
+    mtd selectProxyBuilds(budget: StreamingFrameBudget, uploadDone: func||(u64)->bool)->RayProxyBatch
+        where ends .proxyBuilding
+    {
+        .proxyBuilding.clear()
+        var batch = RayProxyBatch{sample: {budgetNs: budget.gpuNs}}
+        for build, index in .proxyBuilds
+        {
+            let fromDeferred = index - batch.prefixCount
+            if fromDeferred >= ProxyLookahead
             {
                 break
             }
 
-            consumed         += 1
-            sample.count     += 1
-            sample.triangles = triangles
-            handles.add(build.bottom)
-            .proxyBuilding.add(build)
+            let inputs = ref .proxyInputs[build.primitive]
+            if inputs.pending == build.bottom
+            {
+                if batch.sample.count and not budget.hasRoom()
+                {
+                    break
+                }
+
+                let triangles = batch.sample.triangles + build.triangles
+                if not uploadDone(inputs.uploadSequence) or not .proxyPace.admits(batch.sample.count + 1, triangles, batch.sample.budgetNs)
+                {
+                    continue
+                }
+
+                batch.sample.count     += 1
+                batch.sample.triangles  = triangles
+                .proxyBuilding.add(build)
+            }
+
+            // Stale inputs have already been retired. Consume their old queue
+            // entries along with the recorded builds.
+            if not fromDeferred
+            {
+                batch.prefixCount += 1
+            }
+            else
+            {
+                batch.lookaheadMask |= 1_u32 << fromDeferred
+            }
         }
 
-        if not .proxyBuilding.isEmpty()
+        return batch
+    }
+
+    // Drops accepted and stale entries in one shift, leaving the deferred entries in order.
+    mtd consumeProxyBuilds(batch: RayProxyBatch)
+        where ends .proxyBuilds
+    {
+        if not batch.lookaheadMask
         {
-            sample.admissionNs = .proxyPace.admissionNs(sample.budgetNs)
-            sample.predictedNs = .proxyPace.estimateNs(sample.count, sample.triangles)
-            .proxyRecording    = try vulkan.recordProxyBuilds(handles.toSlice(), sample, profile)
+            .proxyBuilds.removeAtOrdered(0, batch.prefixCount)
+            return
         }
 
-        .proxyBuilds.removeAtOrdered(0, consumed)
+        let end = batch.prefixCount + Math.min(.proxyBuilds.count - batch.prefixCount, ProxyLookahead)
+        var kept = 0_u64
+        for index in batch.prefixCount until end where not (batch.lookaheadMask & (1_u32 << (index - batch.prefixCount)))
+        {
+            .proxyBuilds[kept] = .proxyBuilds[index]
+            kept += 1
+        }
+
+        .proxyBuilds.removeAtOrdered(kept, end - kept)
     }
 
     // Lists the instances of the top level from the instance records of `scene`, prepared for the
@@ -577,7 +673,8 @@ impl RayTracingScene
         where ends .placements
     {
         Swag.assert(.isBuilt(), "build the ray tracing scene before preparing a frame")
-        if .placements.count and .instanceRevision == scene.instanceRevision
+        if (.placements.count or .incompleteProxies) and
+           .instanceRevision == scene.instanceRevision and .geometryRevision == scene.revision
         {
             return
         }
@@ -585,6 +682,9 @@ impl RayTracingScene
         .placements.clear()
         defer #fail .placements.clear()
         .rebuild = false
+        .incompleteProxies = false
+        .instanceRevision = scene.instanceRevision
+        .geometryRevision = scene.revision
 
         // The instance record packs its custom index into the 24 bits below the ray mask.
         var limit = 0x1000000_u32
@@ -594,7 +694,7 @@ impl RayTracingScene
         }
 
         // Retain every placement in the software hierarchy when the top level cannot fit.
-        if scene.ordered.isEmpty() or scene.ordered.count > limit
+        if not scene.instances.count or scene.ordered.isEmpty() or scene.ordered.count > limit
         {
             return
         }
@@ -608,14 +708,28 @@ impl RayTracingScene
             break
         }
 
-        if not scene.instances.count or not anyBottom.isValid()
+        let hasBottom = anyBottom.isValid()
+        if hasBottom
         {
-            return
+            .placements.reserve(scene.ordered.count)
         }
 
-        .placements.reserve(scene.ordered.count)
         for instance in scene.ordered
         {
+            // The shader chooses one traversal for the scene. A masked placeholder
+            // can stand for an empty primitive, but hides a published software proxy.
+            if not .bottomOf(instance.primitive).isValid() and scene.primitives[instance.primitive].triangleCount
+            {
+                .placements.clear()
+                .incompleteProxies = true
+                return
+            }
+
+            if not hasBottom
+            {
+                continue
+            }
+
             var placement = RayPlacement{primitive: instance.primitive}
             for row in 3
             {
@@ -627,6 +741,11 @@ impl RayTracingScene
             }
 
             .placements.add(placement)
+        }
+
+        if not hasBottom
+        {
+            return
         }
 
         let count = cast(u32, .placements.count)
@@ -649,7 +768,7 @@ impl RayTracingScene
         placed.reserve(.placements.count)
         for placement, index in .placements
         {
-            let bottom = .bottoms[placement.primitive]
+            let bottom = .bottomOf(placement.primitive)
 
             // traceHardware in tracerays.swg uses bit 0 for rigid instances and bit 1 for the rest pose.
             let mask = bottom.isValid() ? (scene.ordered[index].deforming() ? 2_u32 : 1_u32) : 0
@@ -678,8 +797,12 @@ impl RayTracingScene
         }
 
         try device.writeBuffer(.instanceBuffer, 0, Swag.makeSlice(cast([*] const u8, placed.toSlice().buffer), placed.count * #sizeof(AccelerationInstance)))
-        .instanceRevision = scene.instanceRevision
         .rebuild = true
+    }
+
+    private mtd const bottomOf(primitive: u32)->AccelerationStructureHandle
+    {
+        return primitive < .bottoms.count ? .bottoms[primitive] : AccelerationStructureHandle{}
     }
 
     // Adds pending builds to the graph and imports the top level even when it is reused, so

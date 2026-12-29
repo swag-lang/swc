@@ -10,7 +10,7 @@ using Core, Viewers
     {
         var source = Format.toString("<styleSheet><%>", table)
         let item   = table == "fonts" ? "<font/>" : table == "fills" ? "<fill/>" : "<border/>"
-        for 4097
+        for _ in 4097
         {
             source += item
         }

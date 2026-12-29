@@ -4,20 +4,21 @@
 // The push constants of the shader that turns the histogram into an exposure.
 struct ExposurePush
 {
-    tables: U32x4     // Histogram and state buffer entries, then 1 to take the metered value at once.
+    tables: U32x4     // Histogram, state, 1 for instant metering, and the number of histogram stripes.
     range:  F32x4     // Lowest log2 luminance, width of the range, manual exposure scale, compensation.
     limits: F32x4     // Lowest and highest EV100, share of the change applied this frame, low percentile.
-    extra:  F32x4     // High percentile.
+    extra:  F32x4     // High percentile and inverse fixed-point sub-bin scale.
 }
 
-private groupshared var Bins: [64] u32
+private const BinCount = 64_u32
+private groupshared var Bins, Moments: [BinCount] u32
 
 // Returns the mean log2 luminance of the bins of a histogram between its two percentiles, and the EV100 that it asks for, or `before` and
 // `average` for a black frame.
-func meteredExposure(push: *const ExposurePush, bins: [64] u32, before, average: f32)->{ev, average: f32}
+func meteredExposure(push: *const ExposurePush, bins, moments: [BinCount] u32, before, average: f32)->struct {ev, average: f32}
 {
     var total = 0.0_f32
-    for i in 1_u32 until 64
+    for i in 1_u32 until BinCount
     {
         total += cast(f32, bins[i])
     }
@@ -32,12 +33,13 @@ func meteredExposure(push: *const ExposurePush, bins: [64] u32, before, average:
     var seen      = 0.0_f32
     var sumWeight = 0.0_f32
     var sumLog    = 0.0_f32
-    for i in 1_u32 until 64
+    for i in 1_u32 until BinCount
     {
         let count  = cast(f32, bins[i])
         let weight = clamp(seen + count, low, high) - clamp(seen, low, high)
+        let offset = push.extra.y > 0 ? cast(f32, moments[i]) * push.extra.y / Swag.max(count, 1) : 0.5
         sumWeight += weight
-        sumLog    += weight * (push.range.x + (cast(f32, i) - 0.5) / 63 * push.range.y)
+        sumLog    += weight * (push.range.x + (cast(f32, i - 1) + offset) / 63 * push.range.y)
         seen      += count
     }
 
@@ -49,14 +51,24 @@ func meteredExposure(push: *const ExposurePush, bins: [64] u32, before, average:
 }
 
 // Turns the exposure histogram into the exposure of the frame, then clears the histogram for the next frame.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func resolveExposure(push: ExposurePush)
 {
-    let index     = Swag.Gpu.localInvocationIndex()
+    let index     = Swag.Shader.localInvocationIndex()
     let histogram = writableAt!{u32}(push.tables.x)
-    Bins[index]      = histogram[index]
-    histogram[index] = 0
-    Swag.Gpu.workgroupBarrier()
+    var count, moment: u32
+    for stripe in push.tables.w
+    {
+        let first = stripe * BinCount * 2 + index
+        count  += histogram[first]
+        moment += histogram[first + BinCount]
+        histogram[first]            = 0
+        histogram[first + BinCount] = 0
+    }
+
+    Bins[index]    = count
+    Moments[index] = moment
+    Swag.Shader.workgroupBarrier()
     if index != 0
     {
         return
@@ -65,7 +77,7 @@ func resolveExposure(push: ExposurePush)
     // EV100, factor on exposed radiance, global log average.
     let state   = writableAt!{F32x4}(push.tables.y)
     let before  = state[0]
-    let metered = meteredExposure(ref push, Bins, before.x, before.z)
+    let metered = meteredExposure(ref push, Bins, Moments, before.x, before.z)
     let scale   = 1 / (1.2 * Swag.exp2(metered.ev))
     state[0] = [metered.ev, scale / push.range.z, metered.average, 0]
 }

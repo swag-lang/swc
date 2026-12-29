@@ -109,7 +109,7 @@ impl FactSet
     // Visits the paths in their order. None can be removed meanwhile: see [[after]].
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: u32))
-        where not ptr
+        when not ptr
     {
         scope(Up)
         for i in .count != 0 ? .words.count : 0

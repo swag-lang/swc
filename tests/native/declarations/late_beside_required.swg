@@ -1,6 +1,6 @@
 #global private
 struct Node { value: s32 }
-struct Wide { x: s32; late link: *Node; depth: u64 = Swag.U64.Max; last: string }
+struct Wide { x: s32, late link: *Node, depth: u64 = Swag.U64.Max, last: string }
 impl Wide { mtd bind(node: *Node) { .link = node } }
 #[Swag.NoInline]
 func scribble()->u64
@@ -20,7 +20,8 @@ func isSet()->bool
     wide.last  = "end"
     return wide.link != null
 }
-#test { discard scribble(); Swag.require(not isSet()) }
+#test { discard scribble()
+    Swag.require(not isSet()) }
 #test
 {
     var node = Node{3}

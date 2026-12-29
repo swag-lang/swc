@@ -31,7 +31,7 @@ using Core
     func measure(renderer: *Renderer, streaming: *ImageStreaming, primitive: u32, draws: u32 = 1)->ImageDemand
     {
         streaming.resetDemand()
-        for draws
+        for _ in draws
         {
             renderer.addImageDemand(streaming, primitive, scale: 8, coverage: 0.25)
         }
@@ -69,4 +69,67 @@ using Core
         let unused = measure(ref renderer, ref streaming, 1)
         Swag.require(unused.scale == UnseenDemand and unused.coverage == 0)
     }
+}
+
+// A working set that exceeds the tail budget admits no finer levels and reports the
+// minimum in delivery bytes. Removing active images gives the remainder detail again.
+#test
+{
+    const Images = 10_000_u32
+    const Bc7Tail = 21_872_u64
+    const RgbaTail = 87_380_u64
+    var streaming: ImageStreaming
+    streaming.images.resize(Images)
+    streaming.imageCount = Images
+    for ref image, index in streaming.images
+    {
+        image.stage = .Levels
+        image.levels = {1024, 1024, 11, .Bc7}
+        image.colorUse = true
+        image.priority = 1
+        image.demand = 10
+        image.resident = 11
+        image.tailFirst = 3
+        streaming.active.add(cast(u32, index))
+    }
+
+    streaming.plan(Images * Bc7Tail - 1)
+    let compressed = streaming.readStats()
+    Swag.require(compressed.tailBytes == Images * Bc7Tail and compressed.minimumResidentBytes == compressed.tailBytes)
+    Swag.require(streaming.steps.capacity == 0)
+    for image in streaming.images
+    {
+        Swag.require(image.target == 3)
+    }
+
+    for ref image in streaming.images
+    {
+        image.format = .Rgba8
+        image.formatKnown = true
+    }
+
+    let budget = Images * RgbaTail - 1
+    streaming.plan(budget)
+    Swag.require(streaming.readStats().minimumResidentBytes == Images * RgbaTail)
+    Swag.require(streaming.steps.capacity == 0)
+
+    // One active texture is shared by color and data. A second has odd extents
+    // and stores a BC4 plane beside its BC5 normal, including full 4x4 blocks.
+    let shared = ref streaming.images[0]
+    shared.dataUse = true
+    let normal = ref streaming.images[1]
+    normal.formatKnown = false
+    normal.levels = {1023, 551, 10, .Bc5, true}
+    normal.resident = 10
+    normal.colorUse = false
+    normal.dataUse = true
+    for image in 2_u32 until Images
+    {
+        streaming.active.remove(image)
+    }
+
+    streaming.plan(budget)
+    let recovered = streaming.readStats()
+    Swag.require(recovered.active == 2 and recovered.tailBytes == 2 * RgbaTail + 17_760)
+    Swag.require(shared.target == 0 and normal.target == 0)
 }

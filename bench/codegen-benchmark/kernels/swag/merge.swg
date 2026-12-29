@@ -82,7 +82,7 @@ func sort(a, b: [*] Item, n: s64)
 #main
 {
     var sum = 0_u64
-    for 4
+    for _ in 4
     {
         for i in N
         {

@@ -172,7 +172,7 @@ internal
     {
         // Decodes a code too long for the direct lookup from the `available` low bits of `buffer`.
         #[Swag.Inline]
-        mtd const findLongCode(buffer: u64, available: u32)->{ symbol: u16, width: u32 } fail
+        mtd const findLongCode(buffer: u64, available: u32)->struct { symbol: u16, width: u32 } fail
         {
             let prefix = Math.reverse(cast(u16, (buffer & 0xFFFF)))
             var width  = RootBits + 1
@@ -523,7 +523,7 @@ impl Inflate
                     // Finish a group of five without revisiting the refill and output checks.
                     if nb >= 4 * LiteralBits and literalEnd - count >= 4
                     {
-                        for 4
+                        for _ in 4
                         {
                             let next = repeatHt.fast[cb & LiteralMask]
                             if not next or (next & SymbolMask) >= 256

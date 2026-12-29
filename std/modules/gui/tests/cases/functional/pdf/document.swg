@@ -323,7 +323,7 @@ private func checkEncryptedPdfInfo(handler, info, author: string)
     func occurrences(text: *const String, term: string)->u64
     {
         var count, start: u64
-        while true
+        for
         {
             let next = text.indexOf(term, start)
             if next == Swag.U64.Max

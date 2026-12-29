@@ -299,16 +299,16 @@
             struct Rev!{T} { values: [..] T }
             impl Rev {
              #[Swag.Macro]
-             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) where not ptr
+             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) when not ptr
              { for i in .values.count { #inject(stmt, item = .values[i], index = i) } }
              #[Swag.Macro]
-             mtd const opVisit!{ptr: bool}(stmt: #code(item: *T, index: u64)) where ptr
+             mtd const opVisit!{ptr: bool}(stmt: #code(item: *T, index: u64)) when ptr
              { for i in .values.count { #inject(stmt, item = ref .values[i], index = i) } }
             }
             struct CRev!{T} { values: [..] const T }
             impl CRev {
              #[Swag.Macro]
-             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) where not ptr
+             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) when not ptr
              { for i in .values.count { #inject(stmt, item = .values[i], index = i) } }
             }
             struct Arr!{T} { v: [3] T }
@@ -336,16 +336,16 @@
             struct Rev!{T} { values: [..] T }
             impl Rev {
              #[Swag.Macro]
-             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) where not ptr
+             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) when not ptr
              { for i in .values.count { #inject(stmt, item = .values[i], index = i) } }
              #[Swag.Macro]
-             mtd opVisit!{ptr: bool}(stmt: #code(item: *T, index: u64)) where ptr
+             mtd opVisit!{ptr: bool}(stmt: #code(item: *T, index: u64)) when ptr
              { for i in .values.count { #inject(stmt, item = ref .values[i], index = i) } }
             }
             struct CRev!{T} { values: [..] const T }
             impl CRev {
              #[Swag.Macro]
-             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) where not ptr
+             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) when not ptr
              { for i in .values.count { #inject(stmt, item = .values[i], index = i) } }
             }
             struct Arr!{T} { v: [3] T }
@@ -477,7 +477,7 @@
         """
             struct P { a: s32 }
             impl P { #[Swag.Macro]
-             mtd const opVisit!{ptr: bool}(stmt: #code(left, right, index: u64)) where not ptr
+             mtd const opVisit!{ptr: bool}(stmt: #code(left, right, index: u64)) when not ptr
              { for i in 2 { #inject(stmt, left = i, right = .a, index = i) } } }
             #main { var p = P{7}
              for a, b, c in p { Swag.print(a, b, c) }
@@ -493,7 +493,7 @@
         """
             struct P { a: s32 }
             impl P { #[Swag.Macro]
-             mtd const opVisit!{ptr: bool}(stmt: #code(left, right, index: u64)) where not ptr
+             mtd const opVisit!{ptr: bool}(stmt: #code(left, right, index: u64)) when not ptr
              { for i in 2 { #inject(stmt, left = i, right = .a, index = i) } } }
             #main { var p = P{7}
              for a, b, c, d in p { Swag.print(a, b, c, d) } }
@@ -673,7 +673,7 @@
 {
     let source =
         """
-            interface I { mtd get()->s32; }
+            interface I { mtd get()->s32, }
             struct A { a: s32 }
             impl I for A { mtd impl get()->s32 => .a }
             struct B { x: s32
@@ -796,7 +796,16 @@
              default: Swag.print(n, "other ")
              } }
             #main {
-             f!{maybe *S}(1); f!{*S}(2); f!{*const S}(3); f!{A}(4); f!{Z}(5); f!{maybe [..] const u8}(6); f!{[..] const u8}(7); f!{[..] u8}(8); f!{S}(9); f!{maybe *const S}(10) }
+             f!{maybe *S}(1)
+             f!{*S}(2)
+             f!{*const S}(3)
+             f!{A}(4)
+             f!{Z}(5)
+             f!{maybe [..] const u8}(6)
+             f!{[..] const u8}(7)
+             f!{[..] u8}(8)
+             f!{S}(9)
+             f!{maybe *const S}(10) }
             """
     expectOutput(source, "1other 2ptr 3cptr 4s32 5Z 6other 7cs 8other 9S 10other ")
 }
@@ -814,7 +823,10 @@
              case any: Swag.print(n, "a ")
              default: Swag.print(n, "other ")
              } }
-            #main { f!{string}(1); f!{maybe string}(2); f!{any}(3); f!{maybe any}(4) }
+            #main { f!{string}(1)
+                f!{maybe string}(2)
+                f!{any}(3)
+                f!{maybe any}(4) }
             """
     expectOutput(source, "1s 2ms 3a 4ma ")
 }
@@ -1010,7 +1022,8 @@
     let source =
         """
             struct P { x, y: s32 }
-            impl P { mtd opAssign!{op: Swag.Operator}(o: P) { .x += o.x; .y += o.y } }
+            impl P { mtd opAssign!{op: Swag.Operator}(o: P) { .x += o.x
+                .y += o.y } }
             #main { var p = P{1, 2}
              p += {3, 4}
              Swag.print(p.x, p.y) }
@@ -1064,13 +1077,14 @@
     let source =
         """
             #main { var a = 3
-             Swag.check(a == 3); Swag.check(a > 2, "m")
+             Swag.check(a == 3)
+             Swag.check(a > 2, "m")
              let p: maybe *s32 = ref a
              Swag.check(p != null)
              Swag.print(deref p) }
             """
     let expected =
-        """5:19 sema_err_nullable_deref: cannot dereference 'maybe *s32', which can still be null; [help] test the pointer against null before dereferencing. Use '!' only when null would break an invariant"""
+        """6:19 sema_err_nullable_deref: cannot dereference 'maybe *s32', which can still be null; [help] test the pointer against null before dereferencing. Use '!' only when null would break an invariant"""
     expectMessages(source, expected)
 }
 

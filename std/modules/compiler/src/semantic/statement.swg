@@ -312,7 +312,7 @@ private func followsCall(body: *Body, statement, node: NodeId)->bool
     }
 
     var item = statement
-    while true
+    for
     {
         switch tree.kindOf(item)
         {

@@ -93,7 +93,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         let worker   = cast(*AllocatorExchangeWorker, param)
         let exchange = unwrap worker.exchange
         var state    = worker.seed
-        for 20000
+        for _ in 20000
         {
             let slot = exchangeNext(ref state) % ExchangeSlots
             let old  = Swag.atomicExchange(ref exchange.slots[slot], 0)
@@ -1109,7 +1109,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         Swag.require(first.revisitQueued == 1)
 
         var reused = false
-        for Count
+        for _ in Count
         {
             var req: AllocatorRequest
             req.size = 64

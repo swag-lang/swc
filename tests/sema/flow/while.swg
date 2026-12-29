@@ -2,7 +2,7 @@
 
 func semaTest001()
 {
-    while true
+    for
     {
         var x = 0
         discard x
@@ -11,9 +11,9 @@ func semaTest001()
 
 func semaTest002()
 {
-    while true
+    for
     {
-        while true
+        for
         {
             var x = 0
             discard x

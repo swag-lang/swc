@@ -31,6 +31,20 @@
 //
 // The spatial pass is a separable Lanczos-2 filter of the sixteen texels around the center, held within the four nearest, on one frame.
 
+// Encodes one weight in two UNORM channels. Their linear combination also decodes
+// the bilinear interpolation of the weights across texels.
+func packUpscaleWeight(weight, maximum: f32)->F32x2
+{
+    let code = Swag.floor(clamp(weight / maximum, 0.0_f32, 1.0_f32) * 65535 + 0.5)
+    let high = Swag.floor(code / 256)
+    return cast(F32x2, [high, code - high * 256]) / 255
+}
+
+func unpackUpscaleWeight(packed: F32x2, maximum: f32)->f32
+{
+    return (packed.x * 256 + packed.y) * (maximum / 257)
+}
+
 struct UpscalePush
 {
     view:              ConstElements!{ScreenView}     // Record of the view, at the size of the render.
@@ -39,8 +53,10 @@ struct UpscalePush
     motion:            Sampled               // Motion of the G-buffer, previous depth and reactive mask.
     history:           Sampled               // Previous color of the output.
     weights:           Sampled               // Previous weights and locks.
+    lockLuminance:     Sampled               // Associated linear luminance of the locks.
     destination:       Texels!{.Rgba16F}     // Color that the pass writes,
-    weightDestination: Texels!{.Rgba16F}     // then its weights and locks.
+    weightDestination: Texels!{.Rgba8}       // then its weights and locks.
+    lockDestination:   Texels!{.R16F}        // Current luminance of the locks.
     hasHistory:        u32                   // Whether the previous images hold the last frame.
     width, height:     u32                   // Size of the output.
     clipGamma:         f32                   // Deviations of the neighborhood that the history can be from its mean.
@@ -75,10 +91,10 @@ private func spatialWeights(place: f32)->F32x4
 }
 
 // Brings one frame to the size of the output.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func upscaleFrame(push: UpscalePush)
 {
-    let id = Swag.Gpu.globalInvocationId().xy
+    let id = Swag.Shader.globalInvocationId().xy
     let size: U32x2 = [push.width, push.height]
     if Swag.vecAny(id >= size)
     {
@@ -103,7 +119,7 @@ func upscaleFrame(push: UpscalePush)
     if Swag.vecAll(low == high)
     {
         // The other taps cannot change a texel whose bounds meet.
-        Swag.Gpu.store(output, p, low)
+        Swag.Shader.store(output, p, low)
         return
     }
 
@@ -114,7 +130,7 @@ func upscaleFrame(push: UpscalePush)
     sum += (color.fetch([x.x, y.y]) * wx.x + a * wx.y + b * wx.z + color.fetch([x.w, y.y]) * wx.w) * wy.y
     sum += (color.fetch([x.x, y.z]) * wx.x + c * wx.y + d * wx.z + color.fetch([x.w, y.z]) * wx.w) * wy.z
     sum += (color.fetch([x.x, y.w]) * wx.x + color.fetch([x.y, y.w]) * wx.y + color.fetch([x.z, y.w]) * wx.z + color.fetch([x.w, y.w]) * wx.w) * wy.w
-    Swag.Gpu.store(output, p, clamp(sum, low, high))
+    Swag.Shader.store(output, p, clamp(sum, low, high))
 }
 
 private func splat4s(x: s32)->S32x4 => [x, x, x, x]
@@ -255,30 +271,6 @@ private struct UpscaleMotion
 
 impl UpscalePush
 {
-    // Tells whether a surface at rest was hidden in the previous frame by a surface that moves away from it: a previous depth around
-    // `uv` is in front of it, and the nearest surface in front of it around the texel moves.
-    //
-    // An outline at rest, whose samples also fall on the surface in front, and a feature thinner than a texel, which the samples of this
-    // frame can miss, keep their history. Only the texels beside a nearer surface search their neighborhood.
-    private mtd const isUncovered(view: *const ScreenView, center: S32x2, depth: f32, uv: F32x2, expected: f32)->bool
-    {
-        let stored = Swag.Gpu.gather(.previousDepth.texture(), view.nearest().sampler(), uv)
-        if Swag.vecAll(stored >= expected * (1 - .depthTolerance))
-        {
-            return false
-        }
-
-        var nearest = NearestDepth{depth, [-1, -1]}
-        nearest.considerNeighbors(view, .depth, center)
-        if view.linearDepth(nearest.depth) >= view.linearDepth(depth) * (1 - .depthTolerance)
-        {
-            return false
-        }
-
-        let motion = .motion.fetch(nearest.at).xy * view.viewport.xy
-        return Swag.vecAny(Swag.abs(motion) > 0.25)
-    }
-
     // Returns the motion of the texel at `uv`, whose place in the jittered render is `jittered`.
     private mtd const motionOf(view: *const ScreenView, texel: S32x2, depth: f32, uv, jittered: F32x2)->UpscaleMotion
     {
@@ -340,7 +332,7 @@ impl UpscalePush
         {
             let half      = 0.5 / cast(F32x2, .previousDepth.extent())
             let raster    = clamp(m.previous + 0.5 * view.jitter.zw, half, 1 - half)
-            let depths    = Swag.Gpu.gather(.previousDepth.texture(), view.nearest().sampler(), raster)
+            let depths    = Swag.Shader.gather(.previousDepth.texture(), view.nearest().sampler(), raster)
             let tolerance = depth >= 1 ? 1e-6_f32 : .depthTolerance
             return Swag.vecAny(depths >= m.depth * (1 - tolerance)) ? 1.0_f32 : 0.0_f32
         }
@@ -355,15 +347,15 @@ impl UpscalePush
             return view.visibleSupport(.previousDepth, depthUv, m.motion, m.depth, .depthTolerance)
         }
 
-        return .isUncovered(view, center, depth, depthUv, m.depth) ? 0.0_f32 : 1.0_f32
+        return view.isUncovered(.depth, .previousDepth, .motion, center, depthUv, depth, m.depth, .depthTolerance) ? 0.0_f32 : 1.0_f32
     }
 }
 
 // Brings a frame to the size of the output with the samples of the frames before.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func upscaleTemporal(push: UpscalePush)
 {
-    let id = Swag.Gpu.globalInvocationId().xy
+    let id = Swag.Shader.globalInvocationId().xy
     let wide: U32x2 = [push.width, push.height]
     if Swag.vecAny(id >= wide)
     {
@@ -432,7 +424,13 @@ func upscaleTemporal(push: UpscalePush)
         // away, or whose light has changed, frees its texels within half a sequence. Move the confidence with the color, so that the
         // length of the history does not jump at each half pixel. The neighbors weigh by their remaining lifetime.
         let lock       = push.weights.sample(view.linear(), m.previous)
-        let locked     = lock.z * 16 * view.exposure.z / Swag.max(lock.y, 1e-5)
+        var locked: f32
+        if lock.y > 0
+        {
+            let lockLuma = push.lockLuminance.sample(view.linear(), m.previous).x
+            locked = lockLuma * 16 * view.exposure.z / Swag.max(lock.y, 1e-5)
+        }
+
         var compressed = compressLuma(locked)
         let lowLuma    = compressLuma(lumas.low)
         let highLuma   = compressLuma(lumas.high)
@@ -448,9 +446,8 @@ func upscaleTemporal(push: UpscalePush)
         // the pixel, or where its mask changed.
         let speed    = Swag.vecLength(m.motion * size)
         let settling = smoothstep(0.0, 0.25, speed)
-        let turned   = Swag.abs(reactive - lock.w)
-        let moved    = Swag.max(settling, smoothstep(0.15, 0.4, turned) * smoothstep(0.25, 0.6, turned / Swag.max(Swag.max(reactive, lock.w), 1e-3)))
-        keep = 1 - Swag.max(m.mask, Swag.max(reactive, lock.w) * moved)
+        let reject   = transparencyHistoryRejection!{3_u32, true}(reactive, lock.w, settling, push.weights, view.nearest(), m.previous, 0.5 / output)
+        keep = 1 - Swag.max(m.mask, reject)
 
         // Free the pixels that are really uncovered, and keep part of the evidence where the jitter only moved an edge.
         keep     *= smoothstep(0.1, 0.5, support)
@@ -458,15 +455,17 @@ func upscaleTemporal(push: UpscalePush)
         var held = clamp(lifetime * 4, 0.0_f32, 1.0_f32)
         if m.isMoving
         {
-            held = isHeld ? smoothstep(0.12, 0.55, lifetime) : 0.0_f32
+            // The same ray can miss a narrow feature in the jittered raster during a turn. Fade a missed lock
+            // quickly so it does not persist without new evidence.
+            held = isHeld ? smoothstep(0.12, 0.55, lifetime) : m.isRotating ? smoothstep(0.65, 0.92, lifetime) : 0.0_f32
         }
 
-        // A slightly steeper cubic keeps the fine lines. In a fast turn, the same samples are sampled again many more times: use less
-        // overshoot there, or the grain grows. At rest the texel itself is exact.
+        // A steeper cubic keeps fine lines that reproject along the same ray. Limit the overshoot in a fast turn,
+        // especially where the history has no thin feature. At rest the texel itself is exact.
         let pace      = Swag.vecLength(m.motion * output)
         let fast      = smoothstep(4.0, 16.0, pace)
         let contrast  = (lumas.high - lumas.low) / Swag.max(lumas.high, 1e-4)
-        let sharpness = (m.isRotating ? mix(0.61_f32, 0.565_f32, fast) : 0.61_f32) + 0.09 * m.stationary * keep * smoothstep(0.5, 0.9, contrast)
+        let sharpness = (m.isRotating ? mix(0.61_f32, 0.90_f32, held) - 0.045 * fast : 0.61_f32) + 0.09 * m.stationary * keep * smoothstep(0.5, 0.9, contrast)
         history = Swag.vecAll(m.motion == 0) ? push.history.fetch(p) : sampleCubicHistory(push.history, view.linear(), m.previous, output, sharpness)
         history = Swag.max(history, 0)
         let exposed = history.xyz * view.exposure.z
@@ -563,7 +562,8 @@ func upscaleTemporal(push: UpscalePush)
         let decay    = m.isRotating ? 0.125_f32 : 2.5_f32
         let tracked  = m.isRotating ? keep : Swag.max(held, m.stationary * keep * support * fast)
         let capacity = Swag.max(push.maxWeight / (1 + pace * decay), m.isRotating ? 4.0_f32 : 0.5 + tracked)
-        accumulated = Swag.min(lock.x / (1 + Swag.max(worst - 1, 0)), capacity)
+        let historyWeight = unpackUpscaleWeight(lock.xz, push.maxWeight)
+        accumulated = Swag.min(historyWeight / (1 + Swag.max(worst - 1, 0)), capacity)
 
         // Once a pixel at rest has enough history, accumulate the jittered samples themselves: a filter of each would blur the detail that
         // they bring. In motion, keep the detail of the samples near the center, and reconstruct the others.
@@ -618,8 +618,12 @@ func upscaleTemporal(push: UpscalePush)
         result = mix(current, history, keep * historyWeight / Swag.max(currentWeight + historyWeight, 1e-30))
     }
 
-    // Leave four stops above, and keep the interpolation linear, by the lifetime.
-    let packed = lifetime > 0 ? Swag.min(lifetime * (lockedAt / 16), 65504) : 0.0_f32
-    Swag.Gpu.store(push.destination.image(), p, Swag.min(result, 65504))
-    Swag.Gpu.store(push.weightDestination.image(), p, [weight, lifetime, packed, reactive])
+    let packedWeight = packUpscaleWeight(weight, push.maxWeight)
+
+    // Use the same quantized lifetime to store and reconstruct the associated luminance.
+    let storedLifetime = Swag.floor(lifetime * 255 + 0.5) / 255
+    let packed = storedLifetime > 0 ? Swag.min(storedLifetime * (lockedAt / 16), 65504) : 0.0_f32
+    Swag.Shader.store(push.destination.image(), p, Swag.min(result, 65504))
+    Swag.Shader.store(push.weightDestination.image(), p, [packedWeight.x, storedLifetime, packedWeight.y, reactive])
+    Swag.Shader.store(push.lockDestination.image(), p, [packed, 0, 0, 0])
 }

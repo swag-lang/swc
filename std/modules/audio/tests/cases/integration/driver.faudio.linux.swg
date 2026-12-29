@@ -144,7 +144,7 @@ func audioRenderDisk(path: string, routing: u32, pitch: f32)->AudioDiskMeasureme
     let path = audioMakeTestTone()
     defer discard catch File.delete(path)
     var file = expect SoundFile.load(path, preloadData: false)
-    for 3
+    for _ in 3
     {
         audioStartDiskEngine()
         let voice = expect Voice.create(ref file)
@@ -262,7 +262,7 @@ func audioRenderDisk(path: string, routing: u32, pitch: f32)->AudioDiskMeasureme
 #test
 {
     Swag.require(Env.variable("SDL_AUDIODRIVER") == "swag-unavailable")
-    for 3
+    for _ in 3
     {
         requireError(try g_Driver.create(.FAudio), Swag.SystemError)
         Swag.require(not isEngineCreated())

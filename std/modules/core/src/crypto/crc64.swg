@@ -66,7 +66,7 @@ private impl Crc64
             var value = cast(u64, index)
             if reflected
             {
-                for 8
+                for _ in 8
                 {
                     value = value & 1 ? (value >> 1) ^ polynomial : value >> 1
                 }
@@ -74,7 +74,7 @@ private impl Crc64
             else
             {
                 value <<= 56
-                for 8
+                for _ in 8
                 {
                     value = value >> 63 ? (value << 1) ^ polynomial : value << 1
                 }
@@ -103,7 +103,7 @@ private impl Crc64
     func foldPower(bits: u64, polynomial: u64, reflected: bool)->u64
     {
         var power = 1_u64
-        for reflected ? bits - 1 : bits
+        for _ in reflected ? bits - 1 : bits
         {
             power = power >> 63 ? (power << 1) ^ polynomial : power << 1
         }
@@ -116,7 +116,7 @@ private impl Crc64
     {
         var remainder = polynomial
         var quotient  = 0_u64
-        for 64
+        for _ in 64
         {
             let bit = remainder >> 63
             remainder = bit ? (remainder << 1) ^ polynomial : remainder << 1
@@ -436,7 +436,7 @@ private impl Crc64
     // Folds the groups of 256 bytes of `input` across the four lanes of `state`. Six rows also shuffle the input.
     #[Swag.Inline]
     func foldQuadGroups!{Rows: u64}(state: *Crc64FoldQuadState, input: [..] const u8)
-        where Rows == 5 or Rows == 6
+        when Rows == 5 or Rows == 6
     {
         #[Swag.Trusted("The state is six rows of eight words, and the input has the count of groups that is given")]
         {

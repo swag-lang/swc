@@ -54,7 +54,7 @@ func advance(dt: f64)
         g_Bodies[i].m  = 1.0 + 0.1 * f
     }
 
-    for 10000000
+    for _ in 10000000
     {
         advance(0.001)
     }

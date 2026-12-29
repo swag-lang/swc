@@ -182,13 +182,15 @@ impl VulkanDevice
         return false
     }
 
-    public mtd takeStreamedTexture(job: *VulkanImagePreparation, index: u32)->TextureHandle
+    // Transfers a prepared image from `job` to a device texture. If allocating its handle fails,
+    // the job still owns the image.
+    public mtd takeStreamedTexture(job: *VulkanImagePreparation, index: u32)->TextureHandle fail
         where ends .textures
     {
         Swag.assert(job.stage == .Views and not job.work.isPending())
-        var image = #move job.images[index]
+        let result = try .addTexture(ref job.images[index], job.descs[index], prepared: true)
         job.images[index] = {}
-        return .addTexture(#move image, job.descs[index], prepared: true)
+        return result
     }
 
     mtd collectImagePreparations(all: bool)

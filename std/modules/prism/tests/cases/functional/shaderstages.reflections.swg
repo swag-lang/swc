@@ -33,6 +33,26 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
     Swag.require(after[0] == 0 and after[1] == 1 and after[2] == 1 and after[3] == 0)
 }
 
+// A pan can move a hit off the current screen before its history reaches an edge. Exchanging
+// the two rasters must preserve the transfer to scene lighting, including a stationary camera.
+#test
+{
+    let inside: Shading.F32x2 = [0.5, 0.5]
+    let edge: Shading.F32x2 = [0.025, 0.5]
+    let departing = Shading.reflectionHistoryCoverage(edge, inside)
+    Swag.require(departing > 0 and departing < 1)
+    Swag.require(departing == Shading.reflectionHistoryCoverage(inside, edge))
+    Swag.require(departing == Shading.reflectionHistoryCoverage(edge, edge))
+    Swag.require(Shading.reflectionHistoryCoverage([0, 0.5], inside) == 0)
+
+    var parameters = Shading.ReflectionParameters{maxRoughness: 1, screenRoughness: 0.4}
+    Swag.require(parameters.screenShare(0.25) == 1)
+    Swag.require(Swag.abs(parameters.screenShare(0.35) - 0.5) < 1e-5)
+    Swag.require(parameters.screenShare(0.4) == 0 and parameters.screenShare(0.55) == 0)
+    parameters.maxRoughness = 0.25
+    Swag.require(parameters.screenShare(0.39) == 1 and parameters.screenShare(0.41) == 0)
+}
+
 // Rays that the screen answers, and those that it leaves to the scene.
 #test
 {
@@ -52,7 +72,8 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
         }
 
         list.add(header)
-        list.resize(4 * (1 + cast(u64, SceneWidth) * SceneHeight))
+        let cells = cast(u64, SceneWidth / scale) * (SceneHeight / scale)
+        list.resize(Shading.ReflectionMissOffset + cells)
         var trial: StageTrial
         trial.add(views)
         trial.add(parameters)
@@ -82,10 +103,25 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
             push.radiance      = tables[11]
         }, [12 / scale, 8 / scale, 1])
 
-        // Some rays hit in the screen, and some go to the scene.
-        let count = cast([*] const u32, trial.results[2].toSlice().buffer)[3]
+        // Some rays hit in the screen, and some go to the scene. The compact list
+        // selects each scene ray once, with its unit direction stored at the same cell.
+        let words = cast([*] const u32, trial.results[2].toSlice().buffer)
+        let count = words[3]
+        let rays  = Swag.makeSlice(cast([*] const Shading.F32x4, trial.results[3].toSlice().buffer), cells)
+        var seen: Array!{bool}
+        seen.resize(cells)
+        Swag.require(count <= cells)
+        for i in count
+        {
+            let cell = words[Shading.ReflectionMissOffset + i]
+            Swag.require(cell < cells and not seen[cell])
+            seen[cell] = true
+            let ray = rays[cell]
+            Swag.require(ray.w == 0 and Math.abs(Swag.vecDot(ray.xyz, ray.xyz) - 1) < 1e-3)
+        }
+
         var hits: u32
-        for ray in Swag.makeSlice(cast([*] const Shading.F32x4, trial.results[3].toSlice().buffer), SceneWidth / scale * (SceneHeight / scale))
+        for ray in rays
         {
             hits += ray.w == 1 ? 1 : 0
         }
@@ -226,4 +262,98 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
         push.destination = tables[2]
         push.depth       = tables[3]
     }, [5, 3, 1])
+}
+
+// Probes with the same reflected energy can trade a local light for the sky without drawing a dark band.
+#test
+{
+    const Stage = #run stageOver("sampleProbeHandoff", [SwagCommon, SwagProbes], """
+        struct HandoffPush
+        {
+            volume: u32
+            data: u32
+            result: u32
+        }
+
+        #[Swag.Shader.Compute(1)]
+        func sampleProbeHandoff(push: HandoffPush)
+        {
+            let field = ProbeField{volume: push.volume, data: push.data}
+            let light = field.gather({position: [0.5, 0.5, 0.5], normal: [0, 1, 0], diffuse: [0, 1, 0], specular: [0, 1, 0],
+                                      hasDiffuse: true, hasSpecular: true, hasLocal: true, hasDiffuseSky: true})
+            let result = writableAt!{F32x4}(push.result)
+            result[0] = withAlpha(light.specular, light.coverage)
+            result[1] = light.sky
+            result[2] = withAlpha(light.diffuseSky, light.displayGain)
+        }
+        """)
+
+    let volume = ProbeVolume{counts: [2, 2, 2], storageCounts: [2, 2, 2], cascadeCount: 1, baseSpacing: 1,
+                             spacing: [1, 0, 0, 0], raysPerProbe: 64, rayBudget: 512, atlasColumns: 4}
+    var constants: [1] Shading.ProbeConstants
+    volume.fillConstants(ref constants[0], {}, 1)
+    var probes: [8 * Shading.ProbeDataTexels] Shading.U32x4
+    for index in 8_u32
+    {
+        let at   = index * Shading.ProbeDataTexels
+        let grid = Shading.probeCoordinate(index, [2, 2, 2])
+        probes[at]     = [0, 0, 0, Shading.ProbeActive]
+        probes[at + 1] = [grid.x, grid.y, grid.z, 8]
+    }
+
+    const Texels = ProbeVolume.IrradianceTexels
+    let size     = volume.atlasSize(Texels)
+    let rows     = constants[0].tiles.y
+    let skyRow   = rows * (Texels * 3 + 4)
+    let localRow = rows * (Texels * 2 + 2)
+    let distance: [1] Shading.F32x4 = [[4, 16, 0, 0]]
+    let energy: Shading.F32x3 = [1, 2, 4]
+    for test in 4_u32
+    {
+        // All sky, all local, or adjacent columns that see different sources, with and without a display gain.
+        let source = Math.min(test, 2)
+        let gain   = test == 3 ? 0.25_f32 : 1.0_f32
+        constants[0].params.z = gain
+        var atlas: Array!{Shading.F32x4}
+        for y in size.height
+        {
+            for x in size.width
+            {
+                let fromSky = source == 0 or source == 2 and (x / (Texels + 2)) % 2 == 1
+                let diffuse = y < rows * (Texels + 2)
+                let lit = diffuse or (fromSky ? y >= skyRow : y >= localRow and y < skyRow)
+                atlas.add(lit ? cast(Shading.F32x4, [energy.x, energy.y, energy.z, fromSky ? 1.0_f32 : 0.0_f32]) : cast(Shading.F32x4, [0, 0, 0, 0]))
+            }
+        }
+
+        var trial: StageTrial
+        trial.add(constants)
+        trial.add(probes)
+        trial.addEmpty(3 * #sizeof(Shading.F32x4))
+        trial.addTexture(size.width, size.height, .Rgba32Float, atlas.toSlice())
+        trial.addTexture(1, 1, .Rgba32Float, distance)
+        for table, index in [3_u32, 4, 5, 1]
+        {
+            trial.links.add({0, cast(u32, ProbeScene.Atlases + index), table})
+        }
+
+        trial.run!{[3] u32}({compute: Stage, name: "test.probeHandoff"}, [0, 0, 0], func(push, tables)
+        {
+            deref push = [tables[0], tables[1], tables[2]]
+        })
+        let result = cast([*] const Shading.F32x4, trial.results[2].toSlice().buffer)
+        let openness = source == 0 ? 1.0_f32 : (source == 1 ? 0.0_f32 : 0.5_f32)
+        for channel in 3_u32
+        {
+            Swag.check(Math.abs(result[0][channel] - energy[channel] * gain * (1 - openness)) < 0.002,
+                       Format.toString("local reflection for source % channel %: %", source, channel, result[0][channel]))
+            Swag.check(Math.abs(result[1][channel] - energy[channel] * gain * openness) < 0.002,
+                       Format.toString("sky reflection for source % channel %: %", source, channel, result[1][channel]))
+            Swag.check(Math.abs(result[2][channel] - energy[channel] * openness) < 0.002,
+                       Format.toString("diffuse sky for source % channel %: %", source, channel, result[2][channel]))
+        }
+
+        Swag.require(Math.abs(result[0].w - 1) < 0.002 and Math.abs(result[1].w - openness) < 0.002)
+        Swag.require(result[2].w == gain)
+    }
 }

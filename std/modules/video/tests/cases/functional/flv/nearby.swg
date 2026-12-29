@@ -68,7 +68,7 @@ func listKeyframes(size, stride, error: u64)->Array!{u8}
 
     addNumbers(ref body, "filepositions", positions.toSlice())
     addNumbers(ref body, "times", times.toSlice())
-    for 2
+    for _ in 2
     {
         addInteger(ref body, 9, 3)
     }

@@ -88,7 +88,7 @@ impl Quaternion
     // Multiplies quaternions using the Hamilton product, composing rotations for unit inputs.
     #[Inline]
     mtd const opBinary!{op: Swag.Operator}(other: Quaternion)->Quaternion
-        where op == .Mul
+        when op == .Mul
     {
         return .multiply(other)
     }
@@ -153,7 +153,7 @@ impl Quaternion
     }
 
     // Converts this rotation to an axis and angle in radians. Identity uses the X axis and zero angle.
-    mtd const toAxisAngle()->{ axis: Vector3, angle: f32 }
+    mtd const toAxisAngle()->struct { axis: Vector3, angle: f32 }
     {
         let q        = .normalized()
         let angle    = 2 * Math.acos(Math.clamp(q.w, -1_f32, 1_f32))

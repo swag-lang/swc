@@ -551,7 +551,7 @@ impl Panel
         return true
     }
 
-    private mtd analysisRange()->{range: AnalysisRange, selection: bool}
+    private mtd analysisRange()->struct {range: AnalysisRange, selection: bool}
     {
         var result: #returntype
         result.selection = .grid.hasSelection()
@@ -704,7 +704,10 @@ impl Panel
                                    .Copy,
                                    func|view = me|(position)
                                    {
-                                       let index = catch StrConv.toU64(position) { return; }
+                                       let index = catch StrConv.toU64(position)
+                                       {
+                                           return
+                                       }
                                        if index and index <= view.inspectorView.readings.count
                                        {
                                            let reading = view.inspectorView.readings[index - 1]
@@ -754,7 +757,9 @@ impl Panel
         }
 
         entries.addCommand(Action.SelectAll, .grid)
-        entries.add(strings.ui_SetBookmark, .GoTo, func|view = me|() { view.bookmarkOffset = view.grid.caret; view.grid.bookmarkOffset = view.bookmarkOffset; view.hasBookmark = true }, disabled: not .grid.doc.fileSize, defaultKey: {modifiers: Input.KeyModifiers.Control | .Shift, key: .B}, bindId: "scope.hex.setBookmark")
+        entries.add(strings.ui_SetBookmark, .GoTo, func|view = me|() { view.bookmarkOffset = view.grid.caret
+            view.grid.bookmarkOffset = view.bookmarkOffset
+            view.hasBookmark = true }, disabled: not .grid.doc.fileSize, defaultKey: {modifiers: Input.KeyModifiers.Control | .Shift, key: .B}, bindId: "scope.hex.setBookmark")
         if .hasBookmark
         {
             let bookmark = .bookmarkOffset

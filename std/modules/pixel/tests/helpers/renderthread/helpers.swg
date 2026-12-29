@@ -57,7 +57,7 @@ impl IRenderer for PresentProbe
         .cpu.clearImpl()
     }
 
-    mtd impl targetSize()->{ width, height: s32 } => .cpu.targetSizeImpl()
+    mtd impl targetSize()->struct { width, height: s32 } => .cpu.targetSizeImpl()
 
     mtd impl setScissorRect(rect: Math.Rectangle)
     {

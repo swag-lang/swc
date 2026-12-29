@@ -61,12 +61,12 @@ private func dtsVqPacket()->Array!{u8}
     bits.add(6, 3)     // Direct seven-bit scale factors.
     bits.add(6, 3)     // Direct five-bit allocation indices.
     bits.add(1, 1)
-    for 1_u32 until 5
+    for _ in 1_u32 until 5
     {
         bits.add(3, 2)
     }
 
-    for 5_u32 until 10
+    for _ in 5_u32 until 10
     {
         bits.add(7, 3)
     }
@@ -121,12 +121,12 @@ private func dtsScalarPacket(huffman = false, frameBytes = 32_u32, predictorHist
     bits.add(6, 3)     // Direct seven-bit scale factors.
     bits.add(6, 3)     // Direct five-bit allocation indices.
     bits.add(huffman ? 0 : 1, 1)
-    for 1_u32 until 5
+    for _ in 1_u32 until 5
     {
         bits.add(3, 2)
     }
 
-    for 5_u32 until 10
+    for _ in 5_u32 until 10
     {
         bits.add(7, 3)
     }
@@ -156,7 +156,7 @@ private func dtsScalarPacket(huffman = false, frameBytes = 32_u32, predictorHist
     if wideResidual
     {
         bits.add(cast #bit(u32, wideResidual) & 0x7F_FFFF, 23)
-        for 7
+        for _ in 7
         {
             bits.add(0, 23)
         }
@@ -164,7 +164,7 @@ private func dtsScalarPacket(huffman = false, frameBytes = 32_u32, predictorHist
     else if huffman
     {
         bits.add(0b10, 2)     // Symbol +1 in the three-level codebook.
-        for 7
+        for _ in 7
         {
             bits.add(0, 1)
         }     // Symbol 0.
@@ -172,7 +172,7 @@ private func dtsScalarPacket(huffman = false, frameBytes = 32_u32, predictorHist
     else
     {
         bits.add(1, 5)     // A directly coded impulse and seven zero residuals.
-        for 7
+        for _ in 7
         {
             bits.add(0, 5)
         }

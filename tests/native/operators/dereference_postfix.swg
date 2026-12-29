@@ -152,7 +152,7 @@ impl DerefPlaceReceiver
     mtd opSet(value: string) { .seen = cast(s64, value.count) }
 
     mtd opAssign!{op: Swag.Operator}(value: s64)
-        where op == .AddAssign
+        when op == .AddAssign
     {
         .seen += value
     }

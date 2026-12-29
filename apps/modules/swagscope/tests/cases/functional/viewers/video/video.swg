@@ -611,7 +611,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
 
     // Replace each decoder while it still owns its playback queue. Repeated replacements
     // exercise allocation and retirement on the actual decoder thread.
-    for 8
+    for _ in 8
     {
         Swag.require(previous.hasFrame and previous.decode.isPending())
 
@@ -1328,7 +1328,7 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
 
     // Tab can still reach the transport explicitly.
     let order = FocusOrder.around(second.playButton)
-    for order.stops.count
+    for _ in order.stops.count
     {
         if second.playButton.hasFocus()
         {

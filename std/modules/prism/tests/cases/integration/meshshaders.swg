@@ -23,15 +23,15 @@ const TriangleMesh = #run testStage("buildTriangle", """
 
     struct ColorVertex
     {
-        #[Swag.ShaderField(.Position)]
+        #[Swag.Shader.Position]
         position: F32x4
         color:    F32x4
     }
 
-    #[Swag.Shader(.Mesh), Swag.Workgroup(1)]
+    #[Swag.Shader.Mesh(1)]
     func buildTriangle(push: MeshPush, vertices: *[3] ColorVertex, triangles: *[1] U32x3)
     {
-        Swag.Gpu.setMeshOutputs(3, 1)
+        Swag.Shader.setMeshOutputs(3, 1)
         for corner in 3_u32
         {
             (deref vertices)[corner] = {bufferAt!{F32x4}(push.positions)[corner], push.color}
@@ -52,7 +52,7 @@ const BandsTask = #run testStage("launchBands", """
 
     struct ColorVertex
     {
-        #[Swag.ShaderField(.Position)]
+        #[Swag.Shader.Position]
         position: F32x4
         color:    F32x4
     }
@@ -62,11 +62,11 @@ const BandsTask = #run testStage("launchBands", """
         count: u32
     }
 
-    #[Swag.Shader(.Task), Swag.Workgroup(1)]
+    #[Swag.Shader.Task(1)]
     func launchBands(push: MeshPush, payload: *Bands)
     {
         payload.count = push.halves
-        Swag.Gpu.emitMeshTasks([push.halves, 1, 1])
+        Swag.Shader.emitMeshTasks([push.halves, 1, 1])
     }
     """)
 
@@ -82,7 +82,7 @@ const BandsMesh = #run testStage("buildBand", """
 
     struct ColorVertex
     {
-        #[Swag.ShaderField(.Position)]
+        #[Swag.Shader.Position]
         position: F32x4
         color:    F32x4
     }
@@ -92,12 +92,12 @@ const BandsMesh = #run testStage("buildBand", """
         count: u32
     }
 
-    #[Swag.Shader(.Mesh), Swag.Workgroup(4)]
+    #[Swag.Shader.Mesh(4)]
     func buildBand(_: MeshPush, payload: *const Bands, vertices: *[4] ColorVertex, triangles: *[2] U32x3)
     {
-        Swag.Gpu.setMeshOutputs(4, 2)
-        let corner = Swag.Gpu.localInvocationId().x
-        let band   = Swag.Gpu.workgroupId().x
+        Swag.Shader.setMeshOutputs(4, 2)
+        let corner = Swag.Shader.localInvocationId().x
+        let band   = Swag.Shader.workgroupId().x
         let x      = 2 / cast(f32, payload.count) * cast(f32, band + (corner & 1)) - 1
         let y      = (corner & 2) != 0 ? 1.0_f32 : -1
         (deref vertices)[corner] = {[x, y, 0, 1], band == 0 ? [1, 0, 0, 1] : [0, 1, 0, 1]}
@@ -119,18 +119,18 @@ const MeshColorFragment = #run testStage("paintVertex", """
 
     struct ColorVertex
     {
-        #[Swag.ShaderField(.Position)]
+        #[Swag.Shader.Position]
         position: F32x4
         color:    F32x4
     }
 
-    #[Swag.Shader(.Fragment)]
-    func paintVertex(#[Swag.StageInput] point: ColorVertex)->F32x4 => point.color
+    #[Swag.Shader.Fragment]
+    func paintVertex(#[Swag.Shader.StageInput] point: ColorVertex)->F32x4 => point.color
     """)
 
 // Draws into `target` after clearing it to blue, with `record` recording the draw, and returns
 // the colors of the left and right quarters of the middle row.
-func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, constants: MeshTestConstants, record: func||(*CommandList))->{left: u32, right: u32}
+func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, constants: MeshTestConstants, record: func||(*CommandList))->struct {left: u32, right: u32}
 {
     var commands: CommandList
     commands.beginPass(target, {0, 0, 1, 1})
@@ -247,7 +247,7 @@ func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, meshS
 
 // Draws one frame of `world` into `target` with `renderer` and returns it, with the draws the
 // device recorded for it.
-func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->{image: Pixel.Image, draws: u64}
+func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->struct {image: Pixel.Image, draws: u64}
 {
     let gpu: IDevice = device
     let before       = device.stats().draws
@@ -353,7 +353,7 @@ func cutRenderer(gpu: IDevice, scene: *const Scene, directory: string, meshShade
 func settleCut(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)
 {
     drawClustersUntil(renderer, world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
-    for 4
+    for _ in 4
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
@@ -896,8 +896,8 @@ func meshCounts(gpu: IDevice, renderer: *Renderer)->MeshClusterCounts
 
 // Lime where the triangle is front facing, red where it is not.
 const FacingFragment = #run testStage("paintSide", """
-    #[Swag.Shader(.Fragment)]
-    func paintSide()->F32x4 => Swag.Gpu.isFrontFacing() ? [0, 1, 0, 1] : [1, 0, 0, 1]
+    #[Swag.Shader.Fragment]
+    func paintSide()->F32x4 => Swag.Shader.isFrontFacing() ? [0, 1, 0, 1] : [1, 0, 0, 1]
     """)
 
 // A mesh pipeline takes the front face of its description as a vertex pipeline does: the same

@@ -43,7 +43,7 @@ func fillProfiledRange(values: [..] u64, begin, count, rounds: u64)
         {
             var values: [2048] u64
             let begin = 0xFFFF_FFFF_FFFF_0000_u64
-            for 3
+            for _ in 3
             {
                 fillProfiledRange(values, begin, count, cost)
             }
@@ -75,7 +75,7 @@ func fillProfiledRange(values: [..] u64, begin, count, rounds: u64)
         {
             group.spawn(func|ref grid, row|()
             {
-                for 64
+                for _ in 64
                 {
                     fillProfiledRange(grid[row], 100, 257, row % 3)
                 }
@@ -175,7 +175,7 @@ func fillProfiledRange(values: [..] u64, begin, count, rounds: u64)
 {
     var total: Swag.AtomicValue!{u64}
 
-    for 20
+    for _ in 20
     {
         parallel for |ref total| 50
         {

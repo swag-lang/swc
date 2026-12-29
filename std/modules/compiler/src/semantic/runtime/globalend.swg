@@ -318,7 +318,7 @@ private func findReached(program: *Program, result: *const LoweredProgram, links
     // What drops a variable can use others.
     var isEnded: Array!{bool}
     isEnded.resize(program.globals.count)
-    while true
+    for
     {
         follow(module, links, ref isKnown, ref waiting, program.workers)
         for ref it, i in program.globals where not isEnded[i] and lifetimeOf(program, it.type) & .Drop

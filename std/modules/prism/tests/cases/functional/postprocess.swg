@@ -37,7 +37,8 @@ using Core, Core.Math
     func meter(bins: [PostProcess.HistogramBins] u32, settings: AutoExposure, scale, current: f32)->f32
     {
         let push = meteringPush(settings, scale)
-        return Shading.meteredExposure(ref push, bins, current, 0).ev
+        var offsets: [PostProcess.HistogramBins] u32
+        return Shading.meteredExposure(ref push, bins, offsets, current, 0).ev
     }
 
     bins[binOf(0.25)] = 1000
@@ -66,21 +67,101 @@ using Core, Core.Math
     let twice = PostProcess.adaptation(0.1, 3)
     Swag.require(Math.abs(once - (1 - (1 - twice) * (1 - twice))) < 0.0001)
     Swag.require(PostProcess.adaptation(1, 0) == 1)
+
+    // A flat field can put every weighted sample in one bin.
+    Swag.require(PostProcess.histogramFractionScale(640, 360) == 256)
+    Swag.require(PostProcess.histogramFractionScale(1920, 1080) == 64)
+    Swag.require(PostProcess.histogramFractionScale(8192, 8192) == 1)
 }
 
-// Metering alone keeps the source but needs no bloom storage. Enabling bloom
-// on the same odd-sized frame needs exactly one copy of each level.
+// An odd frame still needs the shared source dimensions without bloom storage.
+// Enabling bloom on the same frame needs exactly one copy of each level.
 #test
 {
-    var device: RecordingDevice
-    let gpu:    IDevice = ref device
-    var post = expect PostProcess.create(gpu)
-    defer post.release(gpu)
+    var post: PostProcess
     post.prepare(67, 55, {})
     Swag.require(post.levels.count == 1 and post.chainTexels == 0)
     post.prepare(67, 55, {intensity: 0.025, levels: 4})
     Swag.require(post.bloomOffset == 16 * 13 + 8 * 6 + 4 * 3)
     Swag.require(post.chainTexels == post.bloomOffset + 33 * 27)
+}
+
+// Odd 8K output keeps the full half-size source. Only its final level needs a separate binding.
+#test
+{
+    var post: PostProcess
+    let bloom = BloomSettings{intensity: 0.025, levels: 6}
+    var limits = DeviceFeatures{maxStorageBufferBytes: 128 * 1024 * 1024, maxDispatchGroups: [480, 270, 1]}
+    post.prepare(7681, 4321, bloom, limits: ref limits)
+    Swag.require(post.levels[0].width == 3840 and post.levels[0].height == 2160)
+    let finalBytes = 3840_u64 * 2160 * #sizeof(Vector4)
+    let chainBytes = post.chainTexels * #sizeof(Vector4)
+    Swag.require(post.splitBloom and post.bloomOffset == 0 and post.levels.count >= 6)
+    Swag.require(finalBytes <= limits.maxStorageBufferBytes and chainBytes <= limits.maxStorageBufferBytes)
+    Swag.require(finalBytes + chainBytes > limits.maxStorageBufferBytes)
+
+    limits.maxStorageBufferBytes = finalBytes - 1
+    post.prepare(7681, 4321, bloom, limits: ref limits)
+    Swag.require(post.levels.count == 6 and post.chainTexels > 0 and not post.splitBloom,
+                 "the quarter-size chain still fits when the final half-size level cannot be bound")
+    Swag.require(post.bloomOffset == 0 and post.bloomSpread == 0 and post.chainTexels * #sizeof(Vector4) <= limits.maxStorageBufferBytes)
+
+    limits.maxStorageBufferBytes = 128 * 1024 * 1024
+    limits.maxDispatchGroups[0] = 240
+    limits.maxDispatchGroups[1] = 135
+    post.prepare(7681, 4321, bloom, limits: ref limits)
+    Swag.require(post.levels.count == 6 and post.bloomOffset == 0 and not post.splitBloom)
+
+    // With only two levels requested, the first downsample is also the final output.
+    post.prepare(7681, 4321, {intensity: 0.025, levels: 2}, limits: ref limits)
+    Swag.require(post.levels.count == 2 and post.chainTexels == 1920_u64 * 1080)
+
+    limits.maxStorageBufferBytes = 1920_u64 * 1080 * #sizeof(Vector4)
+    post.prepare(7681, 4321, bloom, limits: ref limits)
+    Swag.require(post.levels.count == 2 and post.chainTexels == 1920_u64 * 1080,
+                 "drop smaller levels when their storage would exceed the quarter-size binding")
+
+    limits.maxStorageBufferBytes = 128 * 1024 * 1024
+    limits.maxDispatchGroups[0] -= 1
+    post.prepare(7681, 4321, bloom, limits: ref limits)
+    Swag.require(post.levels.count == 1 and post.chainTexels == 0 and not post.splitBloom)
+
+    limits.maxDispatchGroups[0] = 480
+    limits.maxDispatchGroups[1] = 270
+    post.prepare(7681, 4321, {intensity: 0.025, levels: 1}, limits: ref limits)
+    Swag.require(post.levels.count == 1 and post.chainTexels == 0 and not post.splitBloom)
+}
+
+// An unused pipeline may be unavailable even though the requested effect can draw.
+#test
+{
+    for bloom in [true, false]
+    {
+        var device: RecordingDevice
+        let gpu: IDevice = ref device
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+        var scene = screenCube()
+        expect renderer.upload(ref scene)
+        renderer.settings.bloom.intensity = bloom ? 0.04 : 0
+        renderer.settings.bloom.levels = 4
+        renderer.settings.autoExposure.enabled = not bloom
+        renderer.settings.autoExposure.localStrength = 0
+        device.refusedCompute = bloom ? "exposure.local.comp" : "bloom.comp"
+
+        var world: RenderWorld
+        world.extract(ref scene)
+        var camera: OrbitCamera
+        camera.fit(scene.bounds())
+        let target = expect gpu.createTarget({width: 32, height: 24})
+        defer gpu.destroyTarget(target)
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+
+        Swag.require(livePasses(ref renderer, "post source") == (bloom ? 1 : 0))
+        Swag.require(livePasses(ref renderer, "bloom") == (bloom ? 1 : 0))
+        Swag.require(livePasses(ref renderer, "exposure") == (bloom ? 0 : 1))
+        Swag.require(not renderer.post.localPipeline.isValid())
+        Swag.require(renderer.post.histogram.isValid() == not bloom)
+    }
 }
 
 // A metered exposure restarts after frames without any post-processing.
@@ -105,7 +186,7 @@ using Core, Core.Math
     camera.fit(scene.bounds())
     let target = expect gpu.createTarget({width: 32, height: 24})
     defer gpu.destroyTarget(target)
-    for 3
+    for _ in 3
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }

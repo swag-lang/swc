@@ -45,6 +45,60 @@ private struct WaterBreakerImpact
     offset, height, plunge: f32
 }
 
+impl WaterBreaker
+{
+    // Interpolates two poses of the same crest, including the heights of its fitted sections.
+    // A calm endpoint fades the other pose at its own position. Fractions zero and one
+    // return the endpoints exactly. Fails if a pose is invalid or the fraction is outside [0, 1].
+    func interpolate(previous, current: WaterBreaker, fraction: f64)->WaterBreaker fail
+    {
+        try previous.validate()
+        try current.validate()
+        if not (fraction >= 0 and fraction <= 1)
+        {
+            fail Errors.BadParameterError{"breaker interpolation needs a fraction from 0 to 1"}
+        }
+
+        if fraction == 0
+        {
+            return previous
+        }
+
+        if fraction == 1
+        {
+            return current
+        }
+
+        let blend = cast(f32, fraction)
+        let height = Math.lerp(previous.height, current.height, blend)
+        if previous.height == 0 or current.height == 0
+        {
+            var pose = previous.height > 0 ? previous : current
+            pose.height = height
+            return pose
+        }
+
+        let before = previous.offshore.normalized()
+        let after  = current.offshore.normalized()
+        let axis   = Vector2.lerp(before, after, blend)
+        let offshore = axis.lengthSquared() >= 1e-8 ? axis.normalized() : (blend < 0.5 ? before : after)
+        var pose = WaterBreaker{center: Vector2.lerp(previous.center, current.center, blend), offshore: offshore,
+                                 halfWidth: Math.lerp(previous.halfWidth, current.halfWidth, blend),
+                                 elevation: Math.lerp(previous.elevation, current.elevation, blend), height: height,
+                                 speed: Math.lerp(previous.speed, current.speed, blend),
+                                 plunge: Math.lerp(previous.plunge, current.plunge, blend)}
+        for ref section, i in pose.sections
+        {
+            let a = previous.sections[i]
+            let b = current.sections[i]
+            let crest = Math.lerp(previous.height * (1 + a.y), current.height * (1 + b.y), blend)
+            deref section = {Math.lerp(a.x, b.x, blend), crest / height - 1, Math.lerp(a.z, b.z, blend)}
+        }
+
+        return pose
+    }
+}
+
 internal impl WaterBreaker
 {
     private mtd const impact(section: Vector3)->WaterBreakerImpact
@@ -381,7 +435,7 @@ impl WaterSprayEmitter
         .remainder = integrated - whole
         let count   = cast(u64, Math.min(whole, cast(f64, storage.count)))
         var written = 0_u64
-        for count
+        for _ in count
         {
             let choice  = cast(f64, .rng.nextF32()) * total
             var section = 0_u64

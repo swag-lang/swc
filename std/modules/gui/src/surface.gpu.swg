@@ -4,7 +4,7 @@ using Core, Core.Math.Simd
 
 private struct PresentPoint
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
 }
 
@@ -13,19 +13,19 @@ private struct PresentConstants
     source: u32
 }
 
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 private func presentVertex()->PresentPoint
 {
-    let index = Swag.Gpu.vertexIndex()
+    let index = Swag.Shader.vertexIndex()
     return {position: [index == 1 ? 3.0_f32 : -1.0_f32, index == 2 ? 3.0_f32 : -1.0_f32, 0, 1]}
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 private func presentFragment(push: PresentConstants)->F32x4
 {
-    let texture = Swag.Gpu.texture2D(0, 0, push.source)
-    let pixel   = cast(S32x2, Swag.Gpu.fragmentPosition().xy)
-    return Swag.Gpu.fetch(texture, pixel)
+    let texture = Swag.Shader.texture2D(0, 0, push.source)
+    let pixel   = cast(S32x2, Swag.Shader.fragmentPosition().xy)
+    return Swag.Shader.fetch(texture, pixel)
 }
 
 public impl Application
@@ -35,6 +35,8 @@ public impl Application
     // The first window opens the device on the application thread. The application owns the
     // device and shares it with subsequent surfaces. Creating a surface fails if Vulkan cannot
     // open the device or present to the window.
+    // An application that makes no call to this method gets a device without ray queries, which
+    // opens faster.
     // With `services`, the first window asks the factory for the device's stores and optional profiler.
     mtd useVulkan(options: Gpu.VulkanDeviceOptions = {}, services: maybe Gpu.WindowDeviceServicesFactory = null) fail
         where .vulkanServices keeps services

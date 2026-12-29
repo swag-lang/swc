@@ -39,7 +39,7 @@ func addProducts(module: *IrModule, dice: *IrDice)->u32
     b.copy(base, b.op(.Add, .I64, slot, b.integer(.I64, 16)))
     b.jump(head)
     b.begin(head)
-    for 2 + dice.below(5)
+    for _ in 2 + dice.below(5)
     {
         let factor = dice.pick(Factors)
         switch dice.below(5)
@@ -121,7 +121,7 @@ func addProducts(module: *IrModule, dice: *IrDice)->u32
 }
 
 // Returns the largest scale of the addresses of a function that reads an element of an array, and the factor that is left of its product.
-func scaleOf(size: u64, isShared: bool)->{scale: u8, rest: u64}
+func scaleOf(size: u64, isShared: bool)->struct {scale: u8, rest: u64}
 {
     var module: IrModule
     var b       = IrWriter.start(ref module, "main", .I64, [.I64, .I64, .I64, .I64])

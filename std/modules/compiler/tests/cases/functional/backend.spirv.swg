@@ -9,8 +9,8 @@ private const Header =
         alias F32x3 = #simd [3] f32
         alias F32x4 = #simd [4] f32
         alias U32x3 = #simd [3] u32
-        struct Item { position: F32x3; size: f32; color: F32x3; kind: u32 }
-        struct Push { matrix: [4] F32x4; count, source, target: u32; scale: f32 }
+        struct Item { position: F32x3, size: f32, color: F32x3, kind: u32 }
+        struct Push { matrix: [4] F32x4, count, source, target: u32, scale: f32 }
     """
 
 private func shaders(text: string)->ShaderReport
@@ -43,10 +43,10 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func choose(push: Push)
             {
-                let index        = Gpu.globalInvocationId().x
+                let index        = Shader.globalInvocationId().x
                 let value: F32x3 = [cast(f32, index), push.scale, 1]
                 let weights      = push.scale == 0 ? cast(F32x3, [0, 1, 0]) : value / push.scale
                 var sum          = 0_f32
@@ -55,7 +55,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                     sum += weights[lane]
                 }
 
-                Gpu.buffer!{f32}(0, 2, push.target)[index] = sum
+                Shader.buffer!{f32}(0, 2, push.target)[index] = sum
             }
         """)
     Swag.require(report.shaders.count == 1 and report.shaders[0].name == "choose")
@@ -65,12 +65,12 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            #[Swag.Shader(.Compute), Swag.Workgroup(8, y: 4)]
+            #[Swag.Shader.Compute(8, y: 4)]
             func scale(push: Push)
             {
-                let index = Gpu.globalInvocationId().x
-                let item  = Gpu.buffer!{Item}(0, 2, push.source)[index]
-                Gpu.buffer!{F32x4}(0, 2, push.target)[index] = [item.position * item.size + item.color, push.scale]
+                let index = Shader.globalInvocationId().x
+                let item  = Shader.buffer!{Item}(0, 2, push.source)[index]
+                Shader.buffer!{F32x4}(0, 2, push.target)[index] = [item.position * item.size + item.color, push.scale]
             }
         """)
     Swag.require(report.shaders.count == 1 and report.shaders[0].name == "scale")
@@ -136,15 +136,18 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 return x
             }
 
-            #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+            #[Swag.Shader.Compute(64)]
             func walk(push: Push)
             {
-                let index = Gpu.globalInvocationId().x
-                let items = Gpu.buffer!{Item}(0, 2, push.source)
+                let index = Shader.globalInvocationId().x
+                let items = Shader.buffer!{Item}(0, 2, push.source)
                 let first = firstOf(items, push.count, index)
-                if first == push.count { return; }
+                if first == push.count
+                {
+                    return
+                }
                 let value = depthOf(items[first].size, push.count) + choose(items[first].kind, push.scale)
-                Gpu.buffer!{f32}(0, 2, push.target)[index] = value
+                Shader.buffer!{f32}(0, 2, push.target)[index] = value
             }
         """)
     Swag.require(report.count(.LoopMerge) == 4)
@@ -155,11 +158,11 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func numbers(push: Push)
             {
-                let index  = Gpu.globalInvocationId()
-                let source = Gpu.buffer!{F32x3}(0, 2, push.source)
+                let index  = Shader.globalInvocationId()
+                let source = Shader.buffer!{F32x3}(0, 2, push.source)
                 let a      = source[index.x]
                 let b      = source[index.y]
                 let near   = Swag.vecSelect(a < b, a, b)
@@ -169,11 +172,16 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 sum.x = Swag.pow(sum.y, 2.5_f32) + Swag.atan2(sum.z, 2.0_f32)
                 let bits = Swag.countOnes(index.x) + Swag.trailingZeros(index.y) + Swag.leadingZeros(index.z)
                 sum.z += cast(f32, bits) + cast(f32, cast(s32, index.x) >> 3)
-                Gpu.buffer!{F32x3}(0, 2, push.target)[index.z * 2 + 1] = sum
+                Shader.buffer!{F32x3}(0, 2, push.target)[index.z * 2 + 1] = sum
             }
         """)
     Swag.require(report.count(.Any) == 1 and report.count(.All) == 1)
-    Swag.require(report.shaders[0].statistics.wordAccesses == 0)
+    Swag.require(report.shaders[0].statistics.wordAccesses != 0)
+    let strides = numbersOf(ref report.shaders[0], .ArrayStride)
+    for stride in strides
+    {
+        Swag.require(stride != 12)
+    }
 }
 
 // An index into a table of constants, a local array and push constants.
@@ -182,14 +190,14 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     let report = shaders("""
             const Weights: [4] f32 = [0.1, 0.2, 0.3, 0.4]
 
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func tables(push: Push)
             {
-                let index = Gpu.localInvocationIndex()
+                let index = Shader.localInvocationIndex()
                 var values: [8] f32
                 for i in 8_u32 { values[i] = Weights[i & 3] * push.scale }
                 let row = push.matrix[index & 3]
-                Gpu.buffer!{f32}(0, 2, push.target)[index] = values[index & 7] + row.w
+                Shader.buffer!{f32}(0, 2, push.target)[index] = values[index & 7] + row.w
             }
         """)
     Swag.require(report.shaders[0].statistics.wordAccesses == 0)
@@ -199,10 +207,10 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func choose(push: Push)
             {
-                let index = Gpu.globalInvocationId()
+                let index = Shader.globalInvocationId()
                 let limit = index.x < 8 ? index.y : index.z
                 var color: F32x4
                 if index.x == 4 or index.x == 5
@@ -210,7 +218,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                     color = index.y > 3 ? [push.scale, 1, 2, push.scale] : [0, push.scale, push.scale, 1]
                 }
 
-                Gpu.buffer!{F32x4}(0, 2, push.target)[limit] = color
+                Shader.buffer!{F32x4}(0, 2, push.target)[limit] = color
             }
         """)
     Swag.require(report.count(.LogicalOr) == 1 and report.count(.Select) == 1)
@@ -224,16 +232,16 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func product(push: Push)
             {
-                let index = Gpu.globalInvocationId().x
+                let index = Shader.globalInvocationId().x
                 var rows: [4] F32x4
                 for i in 4 { rows[i] = push.matrix[i] * push.scale }
 
                 var sum: F32x4
                 for i in push.count { sum += rows[1] * cast(f32, i) + push.matrix[0] * push.scale }
-                Gpu.buffer!{F32x4}(0, 2, push.target)[index] = sum + rows[0] + rows[3]
+                Shader.buffer!{F32x4}(0, 2, push.target)[index] = sum + rows[0] + rows[3]
             }
         """)
     Swag.require(report.count(.LoopMerge) == 1 and
@@ -245,12 +253,12 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let text   = """
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func copy(push: Push)
             {
-                let index  = Gpu.globalInvocationId().x
-                let source = Gpu.%!{F32x4}(0, 2, push.source)
-                let target = Gpu.buffer!{F32x4}(0, 2, push.target)
+                let index  = Shader.globalInvocationId().x
+                let source = Shader.%!{F32x4}(0, 2, push.source)
+                let target = Shader.buffer!{F32x4}(0, 2, push.target)
                 target[index] = source[index]
             }
         """
@@ -262,27 +270,27 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     Swag.require(apart.count(.MemberDecorate) == shared.count(.MemberDecorate) + 2)
 
     let wrong = lowerShaderText(Format.toString("%\n%", Header, """
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func write(push: Push)
             {
-                let source = Gpu.readBuffer!{F32x4}(0, 2, push.source)
+                let source = Shader.readBuffer!{F32x4}(0, 2, push.source)
                 cast #unconst([*] F32x4, source)[0] = [1, 2, 3, 4]
             }
         """))
-    Swag.require(wrong.shaders[0].failure == "a write to a buffer that 'Gpu.readBuffer' gives", wrong.message)
+    Swag.require(wrong.shaders[0].failure == "a write to a buffer that 'Shader.readBuffer' gives", wrong.message)
 }
 
 // A buffer where each invocation sees what the others write says so, whether the shader writes it or not.
 #test
 {
     let text   = """
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func claim(push: Push)
             {
-                let index  = Gpu.globalInvocationId().x
-                let source = Gpu.%!{u32}(0, 2, push.source)
-                let target = Gpu.buffer!{F32x4}(0, 2, push.target)
-                if Gpu.atomicExchange(ref source[index], 1) == 0
+                let index  = Shader.globalInvocationId().x
+                let source = Shader.%!{u32}(0, 2, push.source)
+                let target = Shader.buffer!{F32x4}(0, 2, push.target)
+                if Shader.atomicExchange(ref source[index], 1) == 0
                 {
                     target[index] = [1, 2, 3, 4]
                 }
@@ -300,18 +308,18 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
             alias F32x2 = #simd [2] f32
             alias S32x2 = #simd [2] s32
 
-            #[Swag.Shader(.Compute), Swag.Workgroup(8, y: 8)]
+            #[Swag.Shader.Compute(8, y: 8)]
             func images(push: Push)
             {
-                let at      = cast(S32x2, Gpu.globalInvocationId().xy)
-                let texture = Gpu.texture2D(0, 0, push.source)
-                let linear  = Gpu.sampler(0, 1, push.count)
-                let uv      = (cast(F32x2, at) + 0.5) / cast(F32x2, Gpu.extent(texture))
-                var sum     = Gpu.sampleLevel(texture, linear, uv, 0) + Gpu.gather(texture, linear, uv, 2)
-                sum += Gpu.fetch(texture, at) + Gpu.fetch(texture, at)
-                let image = Gpu.image2D(0, 3, push.target, .Rgba16F)
-                Gpu.store(image, at, sum + Gpu.load(image, at))
-                Gpu.store(Gpu.image2D(0, 3, push.target + Gpu.localInvocationId().x, .Rg32F), at, sum)
+                let at      = cast(S32x2, Shader.globalInvocationId().xy)
+                let texture = Shader.texture2D(0, 0, push.source)
+                let linear  = Shader.sampler(0, 1, push.count)
+                let uv      = (cast(F32x2, at) + 0.5) / cast(F32x2, Shader.extent(texture))
+                var sum     = Shader.sampleLevel(texture, linear, uv, 0) + Shader.gather(texture, linear, uv, 2)
+                sum += Shader.fetch(texture, at) + Shader.fetch(texture, at)
+                let image = Shader.image2D(0, 3, push.target, .Rgba16F)
+                Shader.store(image, at, sum + Shader.load(image, at))
+                Shader.store(Shader.image2D(0, 3, push.target + Shader.localInvocationId().x, .Rg32F), at, sum)
             }
         """)
 
@@ -324,17 +332,45 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     Swag.require(report.count(.TypeImage) == 3 and report.shaders[0].statistics.splitVectors == 0)
 }
 
+// A storage image with array layers has a three-component coordinate but a two-dimensional image type.
+#test
+{
+    let report = shaders("""
+            #[Swag.Shader.Compute]
+            func layers(push: Push)
+            {
+                let src = Shader.image2DArray(0, 3, push.source, .R32F)
+                let dst = Shader.image2DArray(0, 3, push.target, .R32F)
+                Shader.store(dst, Shader.extent(src) - 1, Shader.load(src, [0, 0, 0]))
+            }
+        """)
+    Swag.require(report.count(.TypeImage) == 1 and report.count(.ImageQuerySize) == 1)
+    Swag.require(report.count(.ImageRead) == 1 and report.count(.ImageWrite) == 1)
+    let words = report.shaders[0].words.toSlice()
+    var at = 5_u64
+    while at < words.count
+    {
+        if words[at] & 0xFFFF == cast(u32, SpvOp.TypeImage)
+        {
+            // Dim 2D, no depth, arrayed, single sample, storage, R32f.
+            Swag.require(words[at + 3] == 1 and words[at + 4] == 0 and words[at + 5] == 1)
+            Swag.require(words[at + 6] == 0 and words[at + 7] == 2 and words[at + 8] == 3)
+        }
+        at += words[at] >> 16
+    }
+}
+
 // A texture is read where the program does it, and not for a choice that does not need it.
 #test
 {
     let report = shaders("""
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func choose(push: Push)
             {
-                let at      = cast(#simd [2] s32, Gpu.globalInvocationId().xy)
-                let texture = Gpu.texture2D(0, 0, push.source)
-                let value   = push.count == 0 ? push.scale : Gpu.fetch(texture, at).x
-                Gpu.buffer!{f32}(0, 2, push.target)[at.x] = value
+                let at      = cast(#simd [2] s32, Shader.globalInvocationId().xy)
+                let texture = Shader.texture2D(0, 0, push.source)
+                let value   = push.count == 0 ? push.scale : Shader.fetch(texture, at).x
+                Shader.buffer!{f32}(0, 2, push.target)[at.x] = value
             }
         """)
     Swag.require(report.count(.SelectionMerge) == 1 and report.count(.ImageFetch) == 1)
@@ -345,14 +381,14 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 {
     for turns in [1_u32, 8]
     {
-        var text = String.from("#[Swag.Shader(.Compute)] func add(push: Push)\n{\n")
-        text += "let items = Gpu.buffer!{F32x4}(0, 2, push.source)\nlet more = items[1]\nvar sum = items[0]\nif sum.w < push.scale\n{\n"
-        for turns
+        var text = String.from("#[Swag.Shader.Compute] func add(push: Push)\n{\n")
+        text += "let items = Shader.buffer!{F32x4}(0, 2, push.source)\nlet more = items[1]\nvar sum = items[0]\nif sum.w < push.scale\n{\n"
+        for _ in turns
         {
             text += "sum = sum * sum + more\n"
         }
 
-        text += "}\nGpu.buffer!{F32x4}(0, 2, push.target)[0] = sum\n}\n"
+        text += "}\nShader.buffer!{F32x4}(0, 2, push.target)[0] = sum\n}\n"
         let report = shaders(text)
         Swag.require(report.count(.SelectionMerge) == (turns == 1 ? 0 : 1) and report.count(.Select) == (turns == 1 ? 1 : 0))
     }
@@ -362,16 +398,16 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func blur(push: Push)
             {
-                let at      = cast(#simd [2] s32, Gpu.globalInvocationId().xy)
-                let texture = Gpu.texture2D(0, 0, push.source)
-                var sum     = Gpu.fetch(texture, at) * push.scale
-                sum += Gpu.fetch(texture, [at.x + 1, at.y]) * 0.5
-                sum += Gpu.fetch(texture, [at.x, at.y + 1]) * 0.25
-                let last = Gpu.fetch(texture, [cast(s32, sum.x), at.y])
-                Gpu.buffer!{F32x4}(0, 2, push.target)[at.x] = sum + last
+                let at      = cast(#simd [2] s32, Shader.globalInvocationId().xy)
+                let texture = Shader.texture2D(0, 0, push.source)
+                var sum     = Shader.fetch(texture, at) * push.scale
+                sum += Shader.fetch(texture, [at.x + 1, at.y]) * 0.5
+                sum += Shader.fetch(texture, [at.x, at.y + 1]) * 0.25
+                let last = Shader.fetch(texture, [cast(s32, sum.x), at.y])
+                Shader.buffer!{F32x4}(0, 2, push.target)[at.x] = sum + last
             }
         """)
 
@@ -386,18 +422,18 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func total(push: Push)
             {
-                let at      = cast(#simd [2] s32, Gpu.globalInvocationId().xy)
-                let texture = Gpu.texture2D(0, 0, push.source)
+                let at      = cast(#simd [2] s32, Shader.globalInvocationId().xy)
+                let texture = Shader.texture2D(0, 0, push.source)
                 var sum: F32x4
                 for i in 8_u32
                 {
-                    sum += Gpu.fetch(texture, [at.x + cast(s32, i), at.y])
+                    sum += Shader.fetch(texture, [at.x + cast(s32, i), at.y])
                 }
 
-                Gpu.buffer!{F32x4}(0, 2, push.target)[at.x] = sum
+                Shader.buffer!{F32x4}(0, 2, push.target)[at.x] = sum
             }
         """)
 
@@ -412,8 +448,8 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 {
     for steps in [4_u32, 64]
     {
-        var text = String.from("#[Swag.Shader(.Compute)] func repeat(push: Push)\n{\n")
-        text += "let out = Gpu.buffer!{F32x4}(0, 2, push.target)\nvar value = push.scale\nfor i in 4_u32\n{\n"
+        var text = String.from("#[Swag.Shader.Compute] func repeat(push: Push)\n{\n")
+        text += "let out = Shader.buffer!{F32x4}(0, 2, push.target)\nvar value = push.scale\nfor i in 4_u32\n{\n"
         for step in steps
         {
             text += Format.toString("value = value * out[i * 64 + %].x + out[i * 64 + %].y\n", step, step)
@@ -428,23 +464,23 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func shapes(push: Push)
             {
-                let out                    = Gpu.buffer!{F32x4}(0, 2, push.target)
-                let linear                 = Gpu.sampler(0, 1, push.count)
+                let out                    = Shader.buffer!{F32x4}(0, 2, push.target)
+                let linear                 = Shader.sampler(0, 1, push.count)
                 let at: #simd [3] f32      = [push.scale, 0.5, 2]
                 let texel: #simd [2] s32   = [3, 4]
-                let samples                = Gpu.texture2DMultisampled(0, 0, push.source)
-                out[0]   = Gpu.sampleLevel(Gpu.texture3D(0, 0, push.source), linear, at, 1)
-                out[1]   = Gpu.sampleLevel(Gpu.textureCube(0, 0, push.source), linear, at, 1)
-                out[2]   = Gpu.sampleLevel(Gpu.texture2DArray(0, 0, push.source), linear, at, 1)
-                out[3]   = Gpu.sampleGradient(Gpu.texture2D(0, 0, push.source), linear, at.xy, at.yz, at.zy)
-                out[4].x = Gpu.sampleCompare(Gpu.texture2D(0, 0, push.source), linear, at.xy, at.z)
-                out[5]   = Gpu.fetch(samples, texel, cast(s32, Gpu.sampleCount(samples)) - 1)
-                out[6].x = cast(f32, Gpu.fetch(Gpu.texture2DInteger(0, 0, push.source), texel).y)
-                let volume = Gpu.image3D(0, 3, push.source, .Rgba16F)
-                Gpu.store(volume, Gpu.extent(volume) - 1, out[7])
+                let samples                = Shader.texture2DMultisampled(0, 0, push.source)
+                out[0]   = Shader.sampleLevel(Shader.texture3D(0, 0, push.source), linear, at, 1)
+                out[1]   = Shader.sampleLevel(Shader.textureCube(0, 0, push.source), linear, at, 1)
+                out[2]   = Shader.sampleLevel(Shader.texture2DArray(0, 0, push.source), linear, at, 1)
+                out[3]   = Shader.sampleGradient(Shader.texture2D(0, 0, push.source), linear, at.xy, at.yz, at.zy)
+                out[4].x = Shader.sampleCompare(Shader.texture2D(0, 0, push.source), linear, at.xy, at.z)
+                out[5]   = Shader.fetch(samples, texel, cast(s32, Shader.sampleCount(samples)) - 1)
+                out[6].x = cast(f32, Shader.fetch(Shader.texture2DInteger(0, 0, push.source), texel).y)
+                let volume = Shader.image3D(0, 3, push.source, .Rgba16F)
+                Shader.store(volume, Shader.extent(volume) - 1, out[7])
             }
         """)
     Swag.require(report.count(.ImageSampleExplicitLod) == 4 and report.count(.ImageSampleDrefExplicitLod) == 1)
@@ -459,15 +495,15 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct Nearest { word: u32; pad: u32; nearest: u64 }
+            struct Nearest { word: u32, pad: u32, nearest: u64 }
 
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func pack(push: Push)
             {
-                let items = Gpu.buffer!{Nearest}(0, 2, push.target)
-                let index = Gpu.globalInvocationId().x
-                Gpu.atomicMin(ref items[0].nearest, cast(u64, push.count) << 32 | index)
-                items[index].word = Gpu.packHalf2x16(Gpu.unpackSnorm2x16(push.count)) ^ Gpu.reverseBits(index)
+                let items = Shader.buffer!{Nearest}(0, 2, push.target)
+                let index = Shader.globalInvocationId().x
+                Shader.atomicMin(ref items[0].nearest, cast(u64, push.count) << 32 | index)
+                items[index].word = Shader.packHalf2x16(Shader.unpackSnorm2x16(push.count)) ^ Shader.reverseBits(index)
             }
         """)
     Swag.require(report.count(.AtomicUMin) == 1 and
@@ -482,10 +518,10 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     for isWhole in [true, false]
     {
         let text   = Format.toString("""
-                #[Swag.Shader(.Compute)]
+                #[Swag.Shader.Compute]
                 func fill(push: Push)
                 {
-                    let out         = Gpu.buffer!{F32x4}(0, 2, push.target)
+                    let out         = Shader.buffer!{F32x4}(0, 2, push.target)
                     let edge        = Swag.sqrt(push.scale)
                     var line: F32x4 = [1, 2, 3, 4]
                     for i in push.count
@@ -510,25 +546,25 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct Count { total: u32; lowest: s32; parts: [4] u32 }
+            struct Count { total: u32, lowest: s32, parts: [4] u32 }
             groupshared var Shared: [8] u32
             groupshared var Seen: u32
 
-            #[Swag.Shader(.Compute), Swag.Workgroup(32)]
+            #[Swag.Shader.Compute(32)]
             func count(push: Push)
             {
-                let counts = Gpu.buffer!{Count}(0, 2, push.target)
-                let index  = Gpu.localInvocationIndex()
-                Gpu.atomicAdd(ref counts[0].total, 1)
-                Gpu.atomicAdd(ref counts[0].total, 1)
-                Gpu.atomicMin(ref counts[0].lowest, -cast(s32, index))
-                Gpu.atomicMax(ref counts[index].parts[index & 3], 7)
+                let counts = Shader.buffer!{Count}(0, 2, push.target)
+                let index  = Shader.localInvocationIndex()
+                Shader.atomicAdd(ref counts[0].total, 1)
+                Shader.atomicAdd(ref counts[0].total, 1)
+                Shader.atomicMin(ref counts[0].lowest, -cast(s32, index))
+                Shader.atomicMax(ref counts[index].parts[index & 3], 7)
                 Shared[index & 7] = index
-                Gpu.atomicOr(ref Seen, 1_u32 << (index & 31))
-                Gpu.memoryBarrier(.Buffer | .Workgroup)
-                Gpu.workgroupBarrier()
-                let old = Gpu.atomicCompareExchange(ref counts[1].total, 3, Seen)
-                counts[2].total = old + Shared[(index + 1) & 7] + Gpu.atomicExchange(ref counts[3].total, 4)
+                Shader.atomicOr(ref Seen, 1_u32 << (index & 31))
+                Shader.memoryBarrier(.Buffer | .Workgroup)
+                Shader.workgroupBarrier()
+                let old = Shader.atomicCompareExchange(ref counts[1].total, 3, Seen)
+                counts[2].total = old + Shared[(index + 1) & 7] + Shader.atomicExchange(ref counts[3].total, 4)
             }
         """)
     Swag.require(report.count(.AtomicIAdd) == 2 and
@@ -545,11 +581,11 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func shift(push: Push)
             {
-                let index  = Gpu.globalInvocationId().x
-                let target = Gpu.buffer!{u32}(0, 2, push.target)
+                let index  = Shader.globalInvocationId().x
+                let target = Shader.buffer!{u32}(0, 2, push.target)
                 target[index] = 1 << (index & 31)
             }
         """)
@@ -562,17 +598,17 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func decide(push: Push)
             {
-                let index  = Gpu.globalInvocationId().x
-                let source = Gpu.buffer!{u32}(0, 2, push.source)
-                let target = Gpu.buffer!{u32}(0, 2, push.target)
+                let index  = Shader.globalInvocationId().x
+                let source = Shader.buffer!{u32}(0, 2, push.source)
+                let target = Shader.buffer!{u32}(0, 2, push.target)
                 var result = 0_u32
-                if source[index] < 4 and source[index + 1] > 5 { result = source[7]; }
-                else { result = source[8] * 3; }
-                if (source[index + 2] == 0 or source[index + 3] == 3) and source[index + 4] == 5 { result += source[9]; }
-                while result < push.count and target[result] != 0 { result += 1; }
+                if source[index] < 4 and source[index + 1] > 5 { result = source[7] }
+                else { result = source[8] * 3 }
+                if (source[index + 2] == 0 or source[index + 3] == 3) and source[index + 4] == 5 { result += source[9] }
+                while result < push.count and target[result] != 0 { result += 1 }
                 target[index] = result
             }
         """)
@@ -590,11 +626,11 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
             #[Swag.StrictFloat]
             func around(a, b: f32)->f32 => free(b, a)
 
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func round(push: Push)
             {
-                let index  = Gpu.globalInvocationId().x
-                let target = Gpu.buffer!{F32x4}(0, 2, push.target)
+                let index  = Shader.globalInvocationId().x
+                let target = Shader.buffer!{F32x4}(0, 2, push.target)
                 let value  = target[index]
                 var result = value * value.x + value
                 #[Swag.StrictFloat]
@@ -616,15 +652,15 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct State { planes: [4] F32x4; count: u32; isOpen: bool; low: [3] f32 }
+            struct State { planes: [4] F32x4, count: u32, isOpen: bool, low: [3] f32 }
 
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func split(push: Push)
             {
-                let index  = Gpu.globalInvocationId().x
-                let target = Gpu.buffer!{F32x4}(0, 2, push.target)
+                let index  = Shader.globalInvocationId().x
+                let target = Shader.buffer!{F32x4}(0, 2, push.target)
                 var state: State
-                for i in 4_u32 { state.planes[i] = target[i]; }
+                for i in 4_u32 { state.planes[i] = target[i] }
                 state.count  = push.count
                 state.isOpen = push.count > 3
                 state.low[0] = cast(f32, index)
@@ -641,16 +677,22 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func leave(push: Push)
             {
-                let index  = Gpu.globalInvocationId().x
-                let target = Gpu.buffer!{u32}(0, 2, push.target)
-                if target[index] == 0 { return; }
+                let index  = Shader.globalInvocationId().x
+                let target = Shader.buffer!{u32}(0, 2, push.target)
+                if target[index] == 0
+                {
+                    return
+                }
                 if push.count > 2
                 {
                     target[index] = 3
-                    if target[index + 1] == 4 { return; }
+                    if target[index + 1] == 4
+                    {
+                        return
+                    }
                     target[index + 1] = 5
                 }
 
@@ -667,24 +709,24 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     let report = shaders("""
             func search(items: [*] const u32, count, wanted: u32)->u32
             {
-                if count == 0 { return 7; }
+                if count == 0 { return 7 }
                 var sum = 0_u32
                 for i in count
                 {
-                    if items[i] == wanted { return sum; }
-                    if items[i] == 1 { continue; }
+                    if items[i] == wanted { return sum }
+                    if items[i] == 1 { continue }
                     sum += items[i] * i
                 }
 
                 return sum ^ wanted
             }
 
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func find(push: Push)
             {
-                let index  = Gpu.globalInvocationId().x
-                let source = Gpu.buffer!{u32}(0, 2, push.source)
-                let target = Gpu.buffer!{u32}(0, 2, push.target)
+                let index  = Shader.globalInvocationId().x
+                let source = Shader.buffer!{u32}(0, 2, push.source)
+                let target = Shader.buffer!{u32}(0, 2, push.target)
                 target[index] = search(source, push.count, index)
             }
         """)
@@ -700,13 +742,13 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 var x = a
                 for i in b & 3
                 {
-                    if x & 7 == i { return x + 1; }
+                    if x & 7 == i { return x + 1 }
                     if x & 1 == 0
                     {
-                        if x & 4 == 0 { return x; }
+                        if x & 4 == 0 { return x }
                         x += 3
                     }
-                    else if x & 2 == 0 { break; }
+                    else if x & 2 == 0 { break }
 
                     x = x * 5 + i
                 }
@@ -720,21 +762,21 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 if a & 1 == 0
                 {
                     y = inner(a, y)
-                    if y & 3 == 1 { return y; }
+                    if y & 3 == 1 { return y }
                     y += inner(y, a)
                 }
-                else if a & 6 == 2 { y += 9; }
+                else if a & 6 == 2 { y += 9 }
 
                 y *= 3
-                if y & 5 == 0 { return y ^ a; }
+                if y & 5 == 0 { return y ^ a }
                 return y + inner(y, b)
             }
 
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func cross(push: Push)
             {
-                let index  = Gpu.globalInvocationId().x
-                let target = Gpu.buffer!{u32}(0, 2, push.target)
+                let index  = Shader.globalInvocationId().x
+                let target = Shader.buffer!{u32}(0, 2, push.target)
                 target[index] = outer(index, push.count)
             }
         """)
@@ -745,17 +787,17 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func turns(push: Push)
             {
-                let index  = Gpu.globalInvocationId().x
-                let source = Gpu.buffer!{F32x4}(0, 2, push.source)
-                let target = Gpu.buffer!{f32}(0, 2, push.target)
+                let index  = Shader.globalInvocationId().x
+                let source = Shader.buffer!{F32x4}(0, 2, push.source)
+                let target = Shader.buffer!{f32}(0, 2, push.target)
                 var isIn   = true
                 for i in 6_u32
                 {
                     let plane = source[index + i]
-                    if Swag.vecDot(plane, source[index]) < -Swag.abs(plane.w) { isIn = false; }
+                    if Swag.vecDot(plane, source[index]) < -Swag.abs(plane.w) { isIn = false }
                 }
 
                 target[index] = isIn ? 1 : 0
@@ -768,23 +810,23 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct Vertex { position: F32x3; #[Swag.ShaderField(.Smooth, 5)] weights: [2] f32; kind: u32 }
+            struct Vertex { position: F32x3, #[Swag.Shader.Smooth(5)] weights: [2] f32, kind: u32 }
             struct Varyings
             {
-                #[Swag.ShaderField(.StrictPosition)]
+                #[Swag.Shader.StrictPosition]
                 position: F32x4
                 ray:      F32x3
-                #[Swag.ShaderField(.Linear)]
+                #[Swag.Shader.Linear]
                 shade:    f32
-                #[Swag.ShaderField(.Sample)]
+                #[Swag.Shader.Sample]
                 edge:     f32
                 kind:     u32
             }
 
-            #[Swag.Shader(.Vertex)]
-            func place(#[Swag.StageInput] input: Vertex, push: Push)->Varyings
+            #[Swag.Shader.Vertex]
+            func place(#[Swag.Shader.StageInput] input: Vertex, push: Push)->Varyings
             {
-                let shift = cast(f32, Gpu.vertexIndex() + Gpu.instanceIndex())
+                let shift = cast(f32, Shader.vertexIndex() + Shader.instanceIndex())
                 return {
                     position: [input.position + push.matrix[0].xyz, 1],
                     ray: input.position * shift,
@@ -793,16 +835,16 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                     kind: input.kind}
             }
 
-            #[Swag.Shader(.Fragment)]
+            #[Swag.Shader.Fragment]
             func paint(input: Varyings, push: Push)->F32x4
             {
-                let light = input.kind == Gpu.primitiveIndex() and Gpu.isFrontFacing() ? input.shade : input.edge
-                return [input.ray * light, Gpu.fragmentPosition().z * push.scale]
+                let light = input.kind == Shader.primitiveIndex() and Shader.isFrontFacing() ? input.shade : input.edge
+                return [input.ray * light, Shader.fragmentPosition().z * push.scale]
             }
 
-            struct Painted { color: F32x4; #[Swag.ShaderField(.Depth)] depth: f32 }
+            struct Painted { color: F32x4, #[Swag.Shader.Depth] depth: f32 }
 
-            #[Swag.Shader(.Fragment), Swag.EarlyDepthTest]
+            #[Swag.Shader.Fragment, Swag.Shader.EarlyDepthTest]
             func paintDepth(input: Varyings)->Painted => {color: [input.ray, 1], depth: input.shade}
         """)
     Swag.require(report.shaders.count == 3)
@@ -836,22 +878,22 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 {
     const Text =
         """
-            % #[Swag.Shader(.Compute)]
+            #[%Swag.Shader.Compute]
             func gather(push: Push)
             {
-                let i      = Gpu.globalInvocationId().x
-                let source = Gpu.buffer!{Item}(0, 2, push.source)
+                let i      = Shader.globalInvocationId().x
+                let source = Shader.buffer!{Item}(0, 2, push.source)
                 let a      = source[i]
                 let b      = source[i + 1]
                 let sum    = a.position * b.size + b.color * a.size - a.color
                 let shift  = b.size - (a.size * b.position.x + a.position.x * b.color.y)
-                Gpu.buffer!{F32x4}(0, 2, push.target)[i] = [sum, shift]
+                Shader.buffer!{F32x4}(0, 2, push.target)[i] = [sum, shift]
             }
         """
     let free = shaders(Format.toString(Text, "").toString())
     Swag.require(free.count(.ExtInst) == 1 and free.count(.FAdd) == 0 and free.count(.FSub) == 3)
 
-    let strict = shaders(Format.toString(Text, "#[Swag.StrictFloat]").toString())
+    let strict = shaders(Format.toString(Text, "Swag.StrictFloat, ").toString())
     Swag.require(strict.count(.ExtInst) == 0 and strict.count(.FAdd) == 2 and strict.count(.FSub) == 2)
 }
 
@@ -859,17 +901,17 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct Varyings { uv: #simd [2] f32; low: f32 }
+            struct Varyings { uv: #simd [2] f32, low: f32 }
 
-            #[Swag.Shader(.Fragment)]
-            func paint(#[Swag.StageInput] input: Varyings, push: Push)->F32x4
+            #[Swag.Shader.Fragment]
+            func paint(#[Swag.Shader.StageInput] input: Varyings, push: Push)->F32x4
             {
-                let change = Gpu.dFdx(input.uv) + Gpu.dFdy(input.uv)
-                let size   = Gpu.fwidth(input.low)
-                let color  = Gpu.sample(Gpu.texture2D(0, 0, push.source), Gpu.sampler(0, 1, push.count), input.uv)
+                let change = Shader.dFdx(input.uv) + Shader.dFdy(input.uv)
+                let size   = Shader.fwidth(input.low)
+                let color  = Shader.sample(Shader.texture2D(0, 0, push.source), Shader.sampler(0, 1, push.count), input.uv)
                 if input.low < 0
                 {
-                    Gpu.discardFragment()
+                    Shader.discardFragment()
                 }
 
                 if color.w > 0.5
@@ -879,7 +921,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 
                 if color.x == 0
                 {
-                    Gpu.demoteFragment()
+                    Shader.demoteFragment()
                 }
 
                 return [change.x, change.y, 0, 1]
@@ -901,13 +943,13 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct Key { flags: u32; scale: f32; mode: u8; isFast: bool; table: [4] f32; tint: F32x3 }
+            struct Key { flags: u32, scale: f32, mode: u8, isFast: bool, table: [4] f32, tint: F32x3 }
 
-            #[Swag.Shader(.Compute), Swag.Workgroup(64)]
-            func choose(push: Push, #[Swag.Specialize] key: Key)
+            #[Swag.Shader.Compute(64)]
+            func choose(push: Push, #[Swag.Shader.Specialize] key: Key)
             {
-                let i      = Gpu.globalInvocationId().x
-                let source = Gpu.readBuffer!{f32}(0, 2, push.source)
+                let i      = Shader.globalInvocationId().x
+                let source = Shader.readBuffer!{f32}(0, 2, push.source)
                 var value  = source[i] * key.scale
                 if key.flags & 1 != 0
                 {
@@ -919,7 +961,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                     value *= 2
                 }
 
-                Gpu.buffer!{f32}(0, 2, push.target)[i] = value
+                Shader.buffer!{f32}(0, 2, push.target)[i] = value
             }
         """)
     let shader = ref report.shaders[0]
@@ -939,11 +981,11 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     let report = shaders("""
             struct Key { table: [6] u32 }
 
-            #[Swag.Shader(.Compute), Swag.Workgroup(64)]
-            func choose(push: Push, #[Swag.Specialize] key: Key)
+            #[Swag.Shader.Compute(64)]
+            func choose(push: Push, #[Swag.Shader.Specialize] key: Key)
             {
-                let i = Gpu.globalInvocationId().x
-                Gpu.buffer!{u32}(0, 2, push.target)[i] = key.table[i % 6]
+                let i = Shader.globalInvocationId().x
+                Shader.buffer!{u32}(0, 2, push.target)[i] = key.table[i % 6]
             }
         """)
     Swag.require(report.count(.SpecConstant) == 6)
@@ -956,12 +998,12 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     let report  = shaders("""
             struct Varyings { uv: #simd [2] f32 }
 
-            #[Swag.Shader(.Fragment)]
-            func paint(#[Swag.StageInput] input: Varyings, push: Push)->F32x4
+            #[Swag.Shader.Fragment]
+            func paint(#[Swag.Shader.StageInput] input: Varyings, push: Push)->F32x4
             {
-                let texture = Gpu.texture2D(0, 0, push.source)
-                let sampler = Gpu.sampler(0, 1, push.count)
-                return Gpu.sample(texture, sampler, input.uv) + Gpu.sample(texture, sampler, input.uv, push.scale)
+                let texture = Shader.texture2D(0, 0, push.source)
+                let sampler = Shader.sampler(0, 1, push.count)
+                return Shader.sample(texture, sampler, input.uv) + Shader.sample(texture, sampler, input.uv, push.scale)
             }
         """)
     let lengths = report.lengthsOf(.ImageSampleImplicitLod)
@@ -973,37 +1015,37 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct RayPush { scene: u64; target, mask: u32; origin: F32x3; reach: f32; direction: F32x3 }
+            struct RayPush { scene: u64, target, mask: u32, origin: F32x3, reach: f32, direction: F32x3 }
 
-            #[Swag.Shader(.Compute), Swag.Workgroup(8, y: 8)]
+            #[Swag.Shader.Compute(8, y: 8)]
             func trace(push: RayPush)
             {
-                let target = Gpu.buffer!{F32x4}(0, 2, push.target)
-                var query: Gpu.RayQuery
-                Gpu.startRay(ref query, push.scene, .FirstHit | .SkipBack, push.mask, push.origin, 0, push.direction, push.reach)
-                while Gpu.nextCandidate(ref query)
+                let target = Shader.buffer!{F32x4}(0, 2, push.target)
+                var query: Shader.RayQuery
+                Shader.startRay(ref query, push.scene, .FirstHit | .SkipBack, push.mask, push.origin, 0, push.direction, push.reach)
+                while Shader.nextCandidate(ref query)
                 {
-                    if Gpu.hitKind(ref query, .Candidate) == .Box
+                    if Shader.hitKind(ref query, .Candidate) == .Box
                     {
-                        Gpu.acceptBox(ref query, 2)
+                        Shader.acceptBox(ref query, 2)
                     }
-                    else if Gpu.hitCustomIndex(ref query, .Candidate) + Gpu.hitInstance(ref query, .Candidate) > 4
+                    else if Shader.hitCustomIndex(ref query, .Candidate) + Shader.hitInstance(ref query, .Candidate) > 4
                     {
-                        Gpu.stopRay(ref query)
+                        Shader.stopRay(ref query)
                         break
                     }
-                    else if Gpu.isHitFrontFacing(ref query, .Candidate) and Gpu.hitDistance(ref query, .Candidate) > 1
+                    else if Shader.isHitFrontFacing(ref query, .Candidate) and Shader.hitDistance(ref query, .Candidate) > 1
                     {
-                        Gpu.acceptCandidate(ref query)
+                        Shader.acceptCandidate(ref query)
                     }
                 }
 
-                if Gpu.hitKind(ref query, .Committed) == .Triangle
+                if Shader.hitKind(ref query, .Committed) == .Triangle
                 {
-                    let weights = Gpu.hitWeights(ref query, .Committed)
-                    let place   = Gpu.hitObjectOrigin(ref query, .Committed) + Gpu.hitObjectDirection(ref query, .Committed)
-                    let index   = Gpu.hitPrimitive(ref query, .Committed) + Gpu.hitGeometry(ref query, .Committed)
-                    target[index] = [weights.x, weights.y, place.x, cast(f32, Gpu.hitTableOffset(ref query, .Committed))]
+                    let weights = Shader.hitWeights(ref query, .Committed)
+                    let place   = Shader.hitObjectOrigin(ref query, .Committed) + Shader.hitObjectDirection(ref query, .Committed)
+                    let index   = Shader.hitPrimitive(ref query, .Committed) + Shader.hitGeometry(ref query, .Committed)
+                    target[index] = [weights.x, weights.y, place.x, cast(f32, Shader.hitTableOffset(ref query, .Committed))]
                 }
             }
         """)
@@ -1030,23 +1072,23 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     for reads, i in [2, 6]
     {
         let text = Format.toString("""
-                #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+                #[Swag.Shader.Compute(64)]
                 func place(push: Push)
                 {
-                    let i      = Gpu.globalInvocationId().x
-                    let rows   = Gpu.readBuffer!{F32x4}(0, 2, push.source)
-                    let values = Gpu.readBuffer!{f32}(0, 2, push.count)
+                    let i      = Shader.globalInvocationId().x
+                    let rows   = Shader.readBuffer!{F32x4}(0, 2, push.source)
+                    let values = Shader.readBuffer!{f32}(0, 2, push.count)
                     let row    = rows[i]
                     var at     = cast(u32, row.w)
                     if push.scale > 0
                     {
-                        for % { at = cast(u32, values[at]); }
+                        for _ in % { at = cast(u32, values[at]) }
                     }
 
                     if at != 0
                     {
                         let point: F32x3 = [cast(f32, at), values[at], 1]
-                        Gpu.buffer!{f32}(0, 2, push.target)[i] = Swag.vecDot(row.xyz, point)
+                        Shader.buffer!{f32}(0, 2, push.target)[i] = Swag.vecDot(row.xyz, point)
                     }
                 }
             """, reads)
@@ -1061,30 +1103,30 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 {
     let report = shaders("""
             struct Payload { rows: [8] F32x4 }
-            struct Vertex { #[Swag.ShaderField(.Position)] place: F32x4; color: F32x3; layer: u32 }
-            struct Primitive { #[Swag.ShaderField(.PrimitiveIndex)] number: u32; tint: F32x4 }
+            struct Vertex { #[Swag.Shader.Position] place: F32x4, color: F32x3, layer: u32 }
+            struct Primitive { #[Swag.Shader.PrimitiveIndex] number: u32, tint: F32x4 }
             struct Fragment
             {
-                #[Swag.ShaderField(.Position)] place: F32x4
+                #[Swag.Shader.Position] place: F32x4
                 color: F32x3
                 layer: u32
-                #[Swag.ShaderField(.PerPrimitive)] tint: F32x4
+                #[Swag.Shader.PerPrimitive] tint: F32x4
             }
 
-            #[Swag.Shader(.Task), Swag.Workgroup(8)]
+            #[Swag.Shader.Task(8)]
             func launch(push: Push, payload: *Payload)
             {
-                let lane = Gpu.localInvocationIndex()
-                payload.rows[lane] = Gpu.readBuffer!{F32x4}(0, 2, push.source)[lane]
-                Gpu.emitMeshTasks([push.count, 1, 1])
+                let lane = Shader.localInvocationIndex()
+                payload.rows[lane] = Shader.readBuffer!{F32x4}(0, 2, push.source)[lane]
+                Shader.emitMeshTasks([push.count, 1, 1])
             }
 
-            #[Swag.Shader(.Mesh), Swag.Workgroup(4)]
+            #[Swag.Shader.Mesh(4)]
             func build(push: Push, payload: *const Payload, vertices: *[12] Vertex, triangles: *[4] U32x3, primitives: *[4] Primitive)
             {
-                let lane = Gpu.localInvocationIndex()
-                let row  = payload.rows[Gpu.workgroupId().x]
-                Gpu.setMeshOutputs(12, 4)
+                let lane = Shader.localInvocationIndex()
+                let row  = payload.rows[Shader.workgroupId().x]
+                Shader.setMeshOutputs(12, 4)
                 for corner in 3_u32
                 {
                     let vertex = ref (deref vertices)[lane * 3 + corner]
@@ -1099,10 +1141,10 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 primitive.tint   = row
             }
 
-            #[Swag.Shader(.Fragment)]
-            func paint(#[Swag.StageInput] input: Fragment)->F32x4
+            #[Swag.Shader.Fragment]
+            func paint(#[Swag.Shader.StageInput] input: Fragment)->F32x4
             {
-                let color: F32x4 = [input.color, cast(f32, input.layer + Gpu.primitiveIndex())]
+                let color: F32x4 = [input.color, cast(f32, input.layer + Shader.primitiveIndex())]
                 return color * input.tint
             }
         """)
@@ -1161,7 +1203,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct State { seed: u32 = 7; total: f32 }
+            struct State { seed: u32 = 7, total: f32 }
             tls var G_State: State
             tls var G_Table: [4] u32 = [3, 5, 7, 9]
 
@@ -1172,20 +1214,20 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 return G_State.seed
             }
 
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func values(push: Push)
             {
-                G_State.seed ^= Gpu.globalInvocationId().x
+                G_State.seed ^= Shader.globalInvocationId().x
                 let sum = next() ^ next()
-                Gpu.buffer!{u32}(0, 2, push.target)[sum & 1] = cast(u32, G_State.total) + G_Table[2]
+                Shader.buffer!{u32}(0, 2, push.target)[sum & 1] = cast(u32, G_State.total) + G_Table[2]
             }
 
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func table(push: Push)
             {
-                let index = Gpu.globalInvocationId().x
+                let index = Shader.globalInvocationId().x
                 G_Table[index & 3] += next()
-                Gpu.buffer!{u32}(0, 2, push.target)[index] = G_Table[push.count & 3]
+                Shader.buffer!{u32}(0, 2, push.target)[index] = G_Table[push.count & 3]
             }
         """)
     let values = ShaderReport{shaders: [report.shaders[0]]}
@@ -1200,53 +1242,54 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     for it in [
-        ("#[Swag.Shader(.Compute)] func f()->u32 { return 1 }", "a shader cannot have a compute entry point that returns a value"),
-        ("#[Swag.Shader(.Compute)] func f(x: u32) { discard x }", "a shader cannot have a parameter that is not a structure in its entry point"),
-        ("struct P { x: u32 }\n#[Swag.Shader(.Compute)] func f(a, b: P) { discard a; discard b }", "a shader cannot have two parameters for its push constants"),
-        ("struct P { x: u32 }\n#[Swag.Shader(.Compute)] func f(#[Swag.Specialize] a: P, #[Swag.Specialize] b: P) { discard a; discard b }", "a shader cannot have two parameters for its specialization"),
-        ("struct P { x: *u32 }\n#[Swag.Shader(.Compute)] func f(#[Swag.Specialize] a: P) { discard a }", "a shader cannot have a specialization with something else than numbers, vectors, arrays and structures"),
-        ("struct P { x: u32 }\n#[Swag.Shader(.Compute)] func f(#[Swag.StageInput] a: P) { discard a }", "a shader cannot have what a previous stage gives, since nothing comes before a compute entry point"),
-        ("struct P { x: u32 }\n#[Swag.Shader(.Vertex)] func f()->P => {1}", "a shader cannot have a vertex entry point that gives no position"),
-        ("#[Swag.Shader(.Vertex)] func f() {}", "a shader cannot have a vertex entry point that gives no position"),
-        ("struct P { #[Swag.ShaderField(.Position)] x: u32 }\n#[Swag.Shader(.Vertex)] func f()->P => {1}", "a shader cannot have a position that is not a vector of four floats"),
-        ("#[Swag.Shader(.Task)] func f()->u32 { return 1 }", "a shader cannot have a task or a mesh entry point that returns a value"),
-        ("#[Swag.Shader(.Task)] func f(x: *const u32) { discard x }", "a shader cannot have a pointer to a constant in a task entry point"),
-        ("#[Swag.Shader(.Mesh)] func f(x: *u32) { discard x }", "a shader cannot have a pointer to something else than an array in what a mesh entry point gives"),
-        ("#[Swag.Shader(.Mesh)] func f(x: *[4] #simd [3] u32) { discard x }", "a shader cannot have a mesh entry point without a parameter for its vertices and one for its triangles"),
-        ("#[Swag.Shader(.Mesh)] func f(x: *[4] #simd [2] u32) { discard x }", "a shader cannot have triangles that are not vectors of three integers"),
-        ("#[Swag.Shader(.Mesh)] func f(x, y: *[4] #simd [3] u32) { discard x; discard y }", "a shader cannot have two parameters for the same thing that a stage gives to the next one"),
-        ("struct V { #[Swag.ShaderField(.Position)] p: #simd [4] f32 }\nstruct P { x: f32 }\n#[Swag.Shader(.Mesh)] func f(v: *[4] V, t: *[2] #simd [3] u32, p: *[4] P) { discard v; discard t; discard p }", "a shader cannot have two arrays of different lengths for the triangles of a mesh"),
-        ("struct P { x: f64 }\n#[Swag.Shader(.Fragment)] func f(#[Swag.StageInput] a: P) { discard a }", "a shader cannot have a field that goes from a stage to another one and is not a number of 32 bits, a vector or an array of them")]
+        ("#[Swag.Shader.Compute] func f()->u32 { return 1 }", "a shader cannot have a compute entry point that returns a value"),
+        ("#[Swag.Shader.Compute] func f(x: u32) { discard x }", "a shader cannot have a parameter that is not a structure in its entry point"),
+        ("struct P { x: u32 }\n#[Swag.Shader.Compute] func f(a, b: P) { discard a\n    discard b }", "a shader cannot have two parameters for its push constants"),
+        ("struct P { x: u32 }\n#[Swag.Shader.Compute] func f(#[Swag.Shader.Specialize] a: P, #[Swag.Shader.Specialize] b: P) { discard a\n    discard b }", "a shader cannot have two parameters for its specialization"),
+        ("struct P { x: *u32 }\n#[Swag.Shader.Compute] func f(#[Swag.Shader.Specialize] a: P) { discard a }", "a shader cannot have a specialization with something else than numbers, vectors, arrays and structures"),
+        ("struct P { x: u32 }\n#[Swag.Shader.Compute] func f(#[Swag.Shader.StageInput] a: P) { discard a }", "a shader cannot have what a previous stage gives, since nothing comes before a compute entry point"),
+        ("struct P { x: u32 }\n#[Swag.Shader.Vertex] func f()->P => {1}", "a shader cannot have a vertex entry point that gives no position"),
+        ("#[Swag.Shader.Vertex] func f() {}", "a shader cannot have a vertex entry point that gives no position"),
+        ("struct P { #[Swag.Shader.Position] x: u32 }\n#[Swag.Shader.Vertex] func f()->P => {1}", "a shader cannot have a position that is not a vector of four floats"),
+        ("#[Swag.Shader.Task] func f()->u32 { return 1 }", "a shader cannot have a task or a mesh entry point that returns a value"),
+        ("#[Swag.Shader.Task] func f(x: *const u32) { discard x }", "a shader cannot have a pointer to a constant in a task entry point"),
+        ("#[Swag.Shader.Mesh] func f(x: *u32) { discard x }", "a shader cannot have a pointer to something else than an array in what a mesh entry point gives"),
+        ("#[Swag.Shader.Mesh] func f(x: *[4] #simd [3] u32) { discard x }", "a shader cannot have a mesh entry point without a parameter for its vertices and one for its triangles"),
+        ("#[Swag.Shader.Mesh] func f(x: *[4] #simd [2] u32) { discard x }", "a shader cannot have triangles that are not vectors of three integers"),
+        ("#[Swag.Shader.Mesh] func f(x, y: *[4] #simd [3] u32) { discard x\n    discard y }", "a shader cannot have two parameters for the same thing that a stage gives to the next one"),
+        ("struct V { #[Swag.Shader.Position] p: #simd [4] f32 }\nstruct P { x: f32 }\n#[Swag.Shader.Mesh] func f(v: *[4] V, t: *[2] #simd [3] u32, p: *[4] P) { discard v\n    discard t\n    discard p }", "a shader cannot have two arrays of different lengths for the triangles of a mesh"),
+        ("struct P { x: f64 }\n#[Swag.Shader.Fragment] func f(#[Swag.Shader.StageInput] a: P) { discard a }", "a shader cannot have a field that goes from a stage to another one and is not a number of 32 bits, a vector or an array of them")]
     {
         let report = lowerShaderText(it.item0)
         Swag.require(report.message == it.item1, report.message.toString())
     }
 
     for it in [
-        ("Gpu.store(Gpu.image2D(0, 3, 0, push.count == 0 ? Swag.Gpu.ImageFormat.R32F : .Rgba8), [1, 2], [1, 2, 3, 4])", "a shader cannot have an image whose format is not a constant"),
-        ("Gpu.buffer!{F32x4}(0, 2, 0)[0] = Gpu.gather(Gpu.texture2D(0, 0, 0), Gpu.sampler(0, 1, 0), [0, 0], push.count)", "a channel that is not a constant"),
-        ("Gpu.memoryBarrier(cast(Swag.Gpu.MemoryKind, push.count))", "a barrier whose memories are not a constant"),
-        ("var x = 1_u32; Gpu.atomicAdd(ref x, push.count)", "an atomic on something else than a buffer or a 'groupshared' variable"),
-        ("var ray: Gpu.RayQuery; Gpu.startRay(ref ray, 0, .None, 1, [0, 0, 0], 0, [0, 0, 1], push.scale); Gpu.buffer!{f32}(0, 2, 0)[0] = Gpu.hitDistance(ref ray, push.count == 0 ? Swag.Gpu.RayHit.Candidate : .Committed)", "a hit that is not a constant"),
-        ("var rays: [2] Gpu.RayQuery; Gpu.startRay(ref rays[push.count], 0, .None, 1, [0, 0, 0], 0, [0, 0, 1], push.scale)", "a ray that is not in a variable of its own"),
-        ("discard push; Gpu.discardFragment()", "a function of 'Swag.Gpu' that its stage does not have"),
-        ("Gpu.buffer!{f32}(0, 2, 0)[0] = Gpu.dFdx(push.scale)", "a function of 'Swag.Gpu' that its stage does not have"),
+        ("Shader.store(Shader.image2D(0, 3, 0, push.count == 0 ? Swag.Shader.ImageFormat.R32F : .Rgba8), [1, 2], [1, 2, 3, 4])", "a shader cannot have an image whose format is not a constant"),
+        ("Shader.store(Shader.image2DArray(0, 3, 0, push.count == 0 ? Swag.Shader.ImageFormat.R32F : .Rgba8), [1, 2, 0], [1, 2, 3, 4])", "a shader cannot have an image whose format is not a constant"),
+        ("Shader.buffer!{F32x4}(0, 2, 0)[0] = Shader.gather(Shader.texture2D(0, 0, 0), Shader.sampler(0, 1, 0), [0, 0], push.count)", "a channel that is not a constant"),
+        ("Shader.memoryBarrier(cast(Swag.Shader.MemoryKind, push.count))", "a barrier whose memories are not a constant"),
+        ("var x = 1_u32\nShader.atomicAdd(ref x, push.count)", "an atomic on something else than a buffer or a 'groupshared' variable"),
+        ("var ray: Shader.RayQuery\nShader.startRay(ref ray, 0, .None, 1, [0, 0, 0], 0, [0, 0, 1], push.scale)\nShader.buffer!{f32}(0, 2, 0)[0] = Shader.hitDistance(ref ray, push.count == 0 ? Swag.Shader.RayHit.Candidate : .Committed)", "a hit that is not a constant"),
+        ("var rays: [2] Shader.RayQuery\nShader.startRay(ref rays[push.count], 0, .None, 1, [0, 0, 0], 0, [0, 0, 1], push.scale)", "a ray that is not in a variable of its own"),
+        ("discard push\nShader.discardFragment()", "a function of 'Swag.Shader' that its stage does not have"),
+        ("Shader.buffer!{f32}(0, 2, 0)[0] = Shader.dFdx(push.scale)", "a function of 'Swag.Shader' that its stage does not have"),
         ("Local = \"a\"", "a shader cannot have a 'tls' variable with something else than numbers, vectors, arrays and structures")]
     {
-        let text   = Format.toString("%\ntls var Local: string = \"b\"\n#[Swag.Shader(.Compute)] func f(push: Push) { %; }", Header, it.item0)
+        let text   = Format.toString("%\ntls var Local: string = \"b\"\n#[Swag.Shader.Compute] func f(push: Push) { % }", Header, it.item0)
         let report = lowerShaderText(text.toString())
         let told   = report.shaders.isEmpty() ? report.message.toString() : report.shaders[0].failure.toString()
         Swag.require(told == it.item1, told)
     }
 
-    let endless = lowerShaderText("#[Swag.Shader(.Task)] func f() {}")
-    Swag.require(endless.shaders[0].failure == "a task that can end without 'Swag.Gpu.emitMeshTasks'")
+    let endless = lowerShaderText("#[Swag.Shader.Task] func f() {}")
+    Swag.require(endless.shaders[0].failure == "a task that can end without 'Swag.Shader.emitMeshTasks'")
 
     let report = lowerShaderText("""
             struct Push { depth, target: u32 }
             func climb(depth: u32)->u32 => depth == 0 ? 1_u32 : climb(depth - 1) * depth + climb(depth / 2)
-            #[Swag.Shader(.Compute)]
-            func f(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = climb(push.depth); }
+            #[Swag.Shader.Compute]
+            func f(push: Push) { Swag.Shader.buffer!{u32}(0, 2, push.target)[0] = climb(push.depth) }
         """)
     Swag.require(report.shaders[0].failure == "a call to a function that is not known when it is compiled, or that calls itself")
 }
@@ -1255,16 +1298,16 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func find(push: Push)
             {
-                let key    = Gpu.globalInvocationId().x
-                let source = Gpu.coherentBuffer!{u32}(0, 2, push.source)
+                let key    = Shader.globalInvocationId().x
+                let source = Shader.coherentBuffer!{u32}(0, 2, push.source)
                 var place  = 0_u32
                 for i in 16_u32
                 {
                     let at    = (key * #wrap 7919 + #wrap i) & 1023
-                    let state = Gpu.atomicAdd(ref source[at], 0)
+                    let state = Shader.atomicAdd(ref source[at], 0)
                     let mixed = (state ^ (state >> 7) ^ (state >> 13)) * #wrap 73856093
                     let other = (mixed ^ (mixed >> 5) ^ (mixed >> 11)) * #wrap 19349663
                     if other == key or state == 0 or (other ^ mixed) % 77 == key % 77
@@ -1274,7 +1317,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                     }
                 }
 
-                Gpu.buffer!{u32}(0, 2, push.target)[key] = place
+                Shader.buffer!{u32}(0, 2, push.target)[key] = place
             }
         """)
     Swag.require(report.count(.LoopMerge) == 1 and report.count(.AtomicIAdd) == 1)
@@ -1286,16 +1329,16 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 {
     const Start =
         """
-            #[Swag.Shader(.Compute)]
+            #[Swag.Shader.Compute]
             func follow(push: Push)
             {
-                let source = Gpu.buffer!{f32}(0, 2, push.source)
-                let id     = Gpu.globalInvocationId()
+                let source = Shader.buffer!{f32}(0, 2, push.source)
+                let id     = Shader.globalInvocationId()
                 let width  = cast(f32, id.x) + push.scale
                 var sum    = id.y
                 var total  = 0.0
                 var i      = 0_u32
-                while true
+                for
                 {
                     total += source[(id.z ^ id.x) & 15]
                     total += Swag.sqrt(width) * cast(f32, sum & 7)
@@ -1310,13 +1353,13 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                     }
                 }
 
-                Gpu.buffer!{f32}(0, 2, push.target)[id.x] = total
+                Shader.buffer!{f32}(0, 2, push.target)[id.x] = total
             }
         """
     for turns in [1_u32, 200]
     {
         var text = String.from(Start)
-        for turns
+        for _ in turns
         {
             text += Turn
         }
@@ -1329,5 +1372,40 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
         Swag.require(loop.count == 1)
         Swag.require((roots[0] < loop[0]) == (turns == 1))
         Swag.require(xors[0] < loop[0])
+    }
+}
+
+// A helper that splats a dynamic scalar used to store its input in one slot
+// and read four undefined lanes from another. Each construct must instead
+// reference the very same value four times, for integers and floats alike.
+#test
+{
+    let report = shaders("""
+            alias U32x4 = #simd [4] u32
+            func spread(value: u32)->U32x4 => Swag.vecSplat(value)
+            #[Swag.Shader.Compute]
+            func packed(push: Push)
+            {
+                let i = Shader.globalInvocationId().x
+                Shader.buffer!{U32x4}(0, 2, push.target)[i] = spread(push.count) ^ Swag.vecSplat(4_u32)
+                Shader.buffer!{F32x4}(0, 2, push.target)[i + 1] = Swag.vecSplat(push.scale)
+            }
+        """)
+    Swag.require(report.count(.Store) == 2 and report.count(.CompositeConstruct) == 2)
+    let words = report.shaders[0].words.toSlice()
+    var at    = 5_u64
+    while at < words.count
+    {
+        let size = words[at] >> 16
+        if words[at] & 0xFFFF == cast(u32, SpvOp.CompositeConstruct)
+        {
+            Swag.require(size == 7)
+            for lane in 1_u64 until 4
+            {
+                Swag.require(words[at + 3 + lane] == words[at + 3])
+            }
+        }
+
+        at += size
     }
 }

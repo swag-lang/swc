@@ -179,12 +179,12 @@ const PublicApi = #raw """
         #[Swag.NoDoc]
         mtd hiddenMethod() {}
 
-        #[Swag.Inline]
-        #[Swag.NoDoc]
+        #[Swag.Inline,
+          Swag.NoDoc]
         mtd hiddenAfterInline() {}
 
-        #[DocLabel("]")]
-        #[Swag.NoDoc]
+        #[DocLabel("]"),
+          Swag.NoDoc]
         mtd hiddenAfterBracket() {}
 
         // Attribute arguments do not name documentation attributes.
@@ -588,9 +588,9 @@ private func pageOf(source, runtime: string, isRuntime = false)->String
         enum Kind { Add, Sub }
         attr Takes(first: s32 = 0, kind: Kind = .Add)
         attr Lists(kinds: Kind...)
-        func apply!{op: Kind}() where op == .Sub {}
+        func apply!{op: Kind}() when op == .Sub {}
         struct Holder!{op: Kind} {}
-        impl Holder { func inner() where .Add == op {} }
+        impl Holder { func inner() when .Add == op {} }
         #[Takes(kind: .Sub), Lists(.Add, .Sub)]
         func marked() {}
 
@@ -608,7 +608,7 @@ private func pageOf(source, runtime: string, isRuntime = false)->String
 {
     var known = KnownNames{}
     var sample: DocSample
-    sample.add("a.swg", "#global public\nconst X: s32 = #run { let a = other(); return a.count(.Fast) }")
+    sample.add("a.swg", "#global public\nconst X: s32 = #run { let a = other()\n    return a.count(.Fast) }")
     Swag.require(Doc.makeModel(ref sample.input).unknown == 2)
     requireNoPart(sample.makePage(), "\">count</a>")
 

@@ -105,7 +105,7 @@ private impl Crc32
         for index in 256
         {
             var value = cast(u32, index)
-            for 8
+            for _ in 8
             {
                 value = value & 1 ? (value >> 1) ^ Polynomial : value >> 1
             }
@@ -150,7 +150,7 @@ private
         // Divide x^95 by the degree-32 polynomial and reflect the 64-bit quotient.
         var remainder = 1_u32
         var quotient  = 0_u64
-        for 95
+        for _ in 95
         {
             let top = remainder >> 31
             remainder = (remainder << 1) ^ (top != 0 ? polynomial : 0_u32)
@@ -177,7 +177,7 @@ private
     func reflectedFoldPower(bits: u64, polynomial = CrcPolynomial)->u64
     {
         var value = 1_u32
-        for bits
+        for _ in bits
         {
             value = value >> 31 ? (value << 1) ^ polynomial : value << 1
         }
@@ -386,7 +386,7 @@ private
     // Returns the state that starts at the first aligned place of `scratch`, whose bytes are zero.
     #[Swag.Inline]
     internal func alignedFoldState!{State}(scratch: [..] u8)->*State
-        where Slice.isRecordValue(State)
+        when Slice.isRecordValue(State)
         where result from scratch
     {
         const Alignment = #alignof(State)

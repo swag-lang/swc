@@ -513,7 +513,7 @@ private func collectVariable(program: *Program, item: Symbol, token: TokenId)
 }
 
 // Adds a function record without a name, and reserves its place in the module.
-func addFunction(program: *Program, info: FunctionInfo)->u32
+func addFunction(program: *Program, info: FunctionInfo, mayBeShader = false)->u32
 {
     var added = info
     if info.kind == .Host
@@ -526,7 +526,7 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
             info.kind == .Prototype or
             info.kind == .Attribute or
             info.kind == .Group or
-            (info.isLazy and (info.kind == .Normal or info.kind == .Fields))
+            ((info.isLazy or mayBeShader) and (info.kind == .Normal or info.kind == .Fields))
     {
         // Its first call gives it one, or its calls give one to each list of argument types.
         added.target = NoValue
@@ -687,14 +687,13 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         return
     }
 
-    let isShader = item.attributes.uses != 0 and hasAttribute(program, ref item.attributes, "Shader")
-    info.isLazy = info.isLazy or isShader
-    added.index = addFunction(program, info)
+    let mayBeShader = item.attributes.uses != 0 and namesStage(program, item.attributes.uses)
+    added.index = addFunction(program, info, mayBeShader)
     let id = declareUnique(program, added)
     program.function(added.index).symbol = id
-    if isShader
+    if mayBeShader
     {
-        program.shaders.add(added.index)
+        program.waitingShaders.add(added.index)
     }
 }
 
@@ -731,7 +730,7 @@ private func collectEntry(program: *Program, item: Symbol, before: NodeId)
     var kind: FunctionKind
     if program.machine.isDevice
     {
-        // Nothing starts there but the functions with `Swag.Shader`.
+        // Nothing starts there but the functions with a shader stage attribute.
         return
     }
 

@@ -272,7 +272,7 @@ func requireEqual!{T}(actual, expected: Array!{T}, loc = #callerlocation)
     Swag.require(decodeFailure(document.json(indexedPrimitive(outside, 5))) ==
                  Format.toString("glTF accessor % holds the index 8 beyond the 8 vertices of mesh 0 primitive 0", outside))
 
-    let restarts: [3] {size, value: u32} = [{1, 0xFF}, {2, 0xFFFF}, {4, 0xFFFFFFFF}]
+    let restarts: [3] struct {size, value: u32} = [{1, 0xFF}, {2, 0xFFFF}, {4, 0xFFFFFFFF}]
     for restart in restarts
     {
         let accessor = document.addIndices([0, 1, 2, restart.value, 3, 4, 5], restart.size)

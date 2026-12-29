@@ -259,7 +259,7 @@ impl FastWriter
 
     // Starts a packed array payload of up to `payloadBytes` bytes. Returns the offsets of the two
     // lengths to close once the elements are written.
-    private mtd openPacked(field: *const FastField, subtype: u8, count, payloadBytes: u64)->{ wire, length: u64 }
+    private mtd openPacked(field: *const FastField, subtype: u8, count, payloadBytes: u64)->struct { wire, length: u64 }
     {
         let wireOffset = .openLength(field.hintIndex)
         .room(payloadBytes + 48)
@@ -699,7 +699,7 @@ impl FastWriter
                 let nested = unwrap field.record
                 let size   = (unwrap nested.structType).sizeof
                 var item   = buffer
-                for count
+                for _ in count
                 {
                     .writeRecordNode(field.record, item, field.hintIndex + 2, depth)
                     if .invalid

@@ -252,7 +252,7 @@ private func variableHash(input: [..] const u8, destination: [..] u8) fail
     // length into its state and the two do not agree.
     const StrideSize = Hash.Blake2bMaxDigestSize / 2
     var remaining = destination
-    while true
+    for
     {
         Slice.copy(remaining[until StrideSize], current[until StrideSize])
         remaining = remaining[StrideSize to]

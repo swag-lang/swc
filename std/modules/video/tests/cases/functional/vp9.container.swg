@@ -231,7 +231,7 @@ func hasMessage(outcome: *Swag.Error, message: string)->bool
 {
     var bytes  = readFixture("vp9-keyframes.webm")
     var offset = findBytes(bytes.toSlice(), KeyStart)
-    for 3
+    for _ in 3
     {
         offset += 1
         offset += findBytes(bytes.toSlice()[offset to], KeyStart)

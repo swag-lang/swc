@@ -61,8 +61,7 @@ enum ShortBlockStyle: u8
 enum AttributePlacement: u8
 {
     Preserve
-    OwnLine     // Each list on its own line, above the declaration
-    Grouped     // One list that holds them all, above the declaration
+    OwnLine     // The list on its own line, above the declaration
     Inline      // On the line of the declaration
 }
 
@@ -302,10 +301,8 @@ struct Options
         uniformClosureBodies:  AlignMode = .AcrossBlanks     // Give sibling closures one body layout: all on one line, or all expanded
         uniformFunctionBodies: AlignMode = .None             // Put sibling single-statement functions on one line when some already are
 
-        removeRedundantSemicolons:  Toggle = .Yes     // Drop `;` at end of line (same-line separators stay)
         removeTrailingCommas:       Toggle = .Yes     // Drop a `,` sitting directly before its closing bracket
         removeConditionParentheses: Toggle = .Yes     // Drop `( ... )` wrapping a whole control condition
-        oneStatementPerLine:        Toggle = .Yes     // Split independent statements separated by `;`
         oneEnumValuePerLine:        Toggle = .Yes     // Put every value of a multi-value enum on its own line
         oneStructFieldPerLine:      Toggle = .Yes     // Put every field declaration of a multi-field struct on its own line
         inlineAccessModifiers:      Toggle = .Yes     // Join an unbraced access modifier to the declaration it governs
@@ -369,8 +366,6 @@ struct Options
         blankLineAfterGlobalBlock: BlankLineStyle = .Always        // Blank line after the leading `#global` directives
 
         hexLiteralCase:                 LiteralCase = .Upper     // Case of hex digits (`0xABCD` vs `0xabcd`)
-        hexLiteralPrefixCase:           LiteralCase = .Lower     // `0x` vs `0X` (also applies to `0b` / `0B`)
-        floatExponentCase:              LiteralCase = .Lower     // `1e10` vs `1E10`
         normalizeDigitSeparators:       Toggle      = .No        // Rewrite literals to use canonical `_` digit separators
         hexDigitSeparatorGroupSize:     u32         = 4          // Group size for `0x` / `0b` literals when normalizing separators
         decimalDigitSeparatorGroupSize: u32         = 3          // Group size for decimal and float literals when normalizing separators

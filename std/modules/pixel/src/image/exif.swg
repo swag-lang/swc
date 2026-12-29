@@ -183,7 +183,7 @@ func orientationOf(metadata: [..] const ImageMetadata)->u32
 // without a timezone; OffsetTimeOriginal is not applied, so the returned value remains local time.
 // When `found` is false, ignore `value`. Malformed EXIF records fail through
 // [[Exif.decodeMetadata]].
-func captureTime(properties: [..] const Property)->{found: bool, value: Time.DateTime} fail
+func captureTime(properties: [..] const Property)->struct {found: bool, value: Time.DateTime} fail
 {
     for tag in [0x9003_u16, 0x9004, 0x0132]
     {
@@ -219,7 +219,7 @@ func captureTime(properties: [..] const Property)->{found: bool, value: Time.Dat
 // without a timezone; OffsetTimeOriginal is not applied. The result's `found` field is false when
 // no supported time is present; ignore `value` in that case. The function fails when the retained
 // EXIF record is malformed.
-func captureTimeOf(metadata: [..] const ImageMetadata)->{found: bool, value: Time.DateTime} fail
+func captureTimeOf(metadata: [..] const ImageMetadata)->struct {found: bool, value: Time.DateTime} fail
 {
     let properties = try decodeMetadata(metadata)
     return try captureTime(properties.toSlice())

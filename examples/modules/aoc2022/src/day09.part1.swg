@@ -246,7 +246,7 @@ func day9A()
 {
     let lines = expect File.readAllLines(puzzleInputPath("day09.txt"))
 
-    var set: HashSet!{{ x, y: s32 }}
+    var set: HashSet!{struct { x, y: s32 }}
 
     struct W
     {
@@ -269,7 +269,7 @@ func day9A()
         case "D": incy += 1
         }
 
-        for cpt
+        for _ in cpt
         {
             H.x += incx
             H.y += incy

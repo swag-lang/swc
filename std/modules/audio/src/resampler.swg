@@ -16,8 +16,8 @@ private const ResamplerFractionUnit = 4_294_967_296_u64
 // remaining samples using the final input frame at the right boundary. A 96-tap Blackman-windowed
 // sinc filter uses a fixed table of 1024 fractional phases; the internal input history is fixed.
 // Changing the input clock drift preserves the fractional sample position and needs no reset.
-#[Swag.NoCopy]
-#[Swag.Opaque]
+#[Swag.NoCopy,
+  Swag.Opaque]
 struct Resampler
 {
     internal

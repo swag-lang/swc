@@ -130,6 +130,7 @@ struct VirtualCamera
     toWorld:      Matrix4x4     // From view space, looking down minus Z, to the world.
     tanX:         f32           // Half the field of view across and down, as tangents; zero bounds nothing.
     tanY:         f32
+    shift:        Vector2  // Lens shift in clip units.
     gridScale:    f32      // Finest display footprint for a stable clipmap origin, zero for the current footprint.
     orthographic: bool     // Whether the view and its pixels keep their size at every depth.
 }
@@ -294,6 +295,8 @@ struct VirtualShadowMaps
     pool:          TextureHandle
     poolEntry:     Descriptor
     poolSize:      u32
+    poolRetrySize: u32            // Requested pool size whose allocation was refused.
+    poolRetryAt:   u64            // Earliest millisecond to retry that size.
     staticPool:    TextureHandle     // The depths of the still casters of each page, laid out as the pool, while `layered`.
     staticEntry:   Descriptor
     pages:         u32     // Physical pages of the pool.
@@ -387,6 +390,7 @@ impl VirtualShadowMaps
     const MaxLevels    = Shading.VirtualLevels
     const PagesAcross  = Shading.VirtualPagesAcross
     const PageTexels   = Shading.VirtualPageTexels
+    internal const PoolRetryMs = 500_u64
     const PageBorder   = Shading.VirtualPageBorder
     const PageInterior = Shading.VirtualPageInterior
     const LevelPages   = Shading.VirtualLevelPages
@@ -488,9 +492,12 @@ impl VirtualShadowMaps
             return
         }
 
+        let pool = try device.createTexture({width: size, height: size, format: .Depth32Float, mipmaps: false, renderable: true}, [])
+        defer #fail device.destroyTexture(pool)
+        let entry = try device.createTextureDescriptor(pool)
         .releasePool(device)
-        .pool      = try device.createTexture({width: size, height: size, format: .Depth32Float, mipmaps: false, renderable: true}, [])
-        .poolEntry = try device.createTextureDescriptor(.pool)
+        .pool      = pool
+        .poolEntry = entry
         .poolSize  = size
         .resetPool(columns * columns)
     }
@@ -559,7 +566,7 @@ impl VirtualShadowMaps
 
     private func swagMode(entry: string)->string
     {
-        return kept(swagStage(entry, [SwagCommon, ClusterPagePool.SwagFile, SwagState, swagFile("virtualpages.swg", #include("shaders/virtualpages.swg"))]))
+        return kept(swagStage(entry, [SwagCommon, SwagCullRecords, ClusterPagePool.SwagFile, SwagState, swagFile("virtualpages.swg", #include("shaders/virtualpages.swg"))]))
     }
 
     private func swagCopy(entry: string, args: [..] const u64 = [])->string
@@ -654,6 +661,8 @@ impl VirtualShadowMaps
     mtd release(device: IDevice)
     {
         .releasePool(device)
+        .poolRetryAt   = 0
+        .poolRetrySize = 0
         .releaseFilters(device)
         for ref frame in .frames
         {
@@ -944,6 +953,16 @@ impl VirtualShadowMaps
         }
     }
 
+    // Restarts page state after cancelling a captured frame before submission.
+    mtd discardPending()
+    {
+        for ref frame in .frames where frame.pending
+        {
+            frame.pending = false
+            .clearState = true
+        }
+    }
+
     // Brings the virtual shadow maps of `lights` up to the camera `camera` and to the instances of
     // `world`, sizes the page slots of the frame and writes its input. A light absent from `lights`
     // loses its pages. The instances of `streamed`, whose streamed geometry changed, invalidate the
@@ -1147,7 +1166,7 @@ impl VirtualShadowMaps
 
     // Returns the light-space center of page `x`, `y` of level `level` of `light`, and the size of
     // its texels.
-    mtd const pageCenter(light: *const VirtualLight, level: u32, x, y: s32)->{center: Vector2, texel: f32}
+    mtd const pageCenter(light: *const VirtualLight, level: u32, x, y: s32)->struct {center: Vector2, texel: f32}
     {
         let texel = levelTexel(light, level)
         let size  = texel * PageInterior
@@ -1168,7 +1187,7 @@ impl VirtualShadowMaps
     // Returns the transform from the world to the clip space of the shadow view whose casters the
     // page slots of `group` draw: every page of its level the frame may ask for, with its border,
     // and the texels across it at the level's texel.
-    mtd const groupView(group: VirtualSlotGroup)->{viewProjection: Matrix4x4, texels: u32}
+    mtd const groupView(group: VirtualSlotGroup)->struct {viewProjection: Matrix4x4, texels: u32}
     {
         let light  = ref .lights[group.light]
         let region = light.regions[group.level]
@@ -1340,8 +1359,8 @@ internal impl VirtualShadowMaps
             let spread = camera.orthographic ? 1 : depth
             for corners in 4
             {
-                let x = (corners & 1) != 0 ? camera.tanX : -camera.tanX
-                let y = (corners & 2) != 0 ? camera.tanY : -camera.tanY
+                let x = ((corners & 1 ? 1 : -1) + camera.shift.x) * camera.tanX
+                let y = ((corners & 2 ? 1 : -1) + camera.shift.y) * camera.tanY
                 box.add(light.rotation.transformPoint(camera.toWorld.transformPoint({x * spread, y * spread, -depth})))
             }
         }
@@ -1400,6 +1419,17 @@ private impl VirtualShadowMaps
             let reach     = Math.sqrt(camera.tanX * camera.tanX + camera.tanY * camera.tanY + halfDepth * halfDepth)
             let across    = cast(f32, (PagesAcross - 2) * PageInterior)
             coarsest = Math.max(finest, Math.floorS32(Math.log2(Math.max(2 * reach / across, 1e-30))) + 1)
+        }
+
+        else if not camera.shift.isZero()
+        {
+            // The perspective windows are centered at the eye; the far corners can move outside
+            // the coarsest level selected for a centered lens.
+            let wide   = (1 + Math.abs(camera.shift.x)) * camera.tanX
+            let high   = (1 + Math.abs(camera.shift.y)) * camera.tanY
+            let reach  = camera.farPlane * Math.sqrt(1 + wide * wide + high * high)
+            let across = cast(f32, (PagesAcross - 2) * PageInterior)
+            coarsest   = Math.max(coarsest, Math.floorS32(Math.log2(Math.max(2 * reach / across, 1e-30))) + 1)
         }
 
         if camera.gridScale > 0 and camera.gridScale < camera.pixelScale
@@ -1858,7 +1888,7 @@ private impl VirtualShadowMaps
 
             // The full slots are shared evenly between the levels that want them, the coarsest
             // first when they do not divide, so that no level waits for all the others.
-            while true
+            for
             {
                 let budget  = round & 1 ? remaining : Math.min(remaining, full)
                 var wanting = 0_u32

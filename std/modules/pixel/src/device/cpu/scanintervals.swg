@@ -69,7 +69,7 @@ internal impl ScanScratch
         return rows
     }
 
-    mtd resolveIntervals(rows: [..] StrokeIntervalRow, row, width: s32)->{values: [*] f32, first, end: u64}
+    mtd resolveIntervals(rows: [..] StrokeIntervalRow, row, width: s32)->struct {values: [*] f32, first, end: u64}
         where ends .coverage
     {
         .coverage.growResize(cast(u64, width))
@@ -167,7 +167,7 @@ private struct IntervalEdge
 
 // Projects a quad's four vertices onto the same sample grid as the scalar collector.
 #[Swag.Inline]
-private func projectStrokeQuad(source: [*] const Vector2, transform: *const Transform2, origin: Vector2, start, end: s32, points: [*] Vector2, samples: [*] s32)->{valid: bool, low, high: s32, top, bottom: u64}
+private func projectStrokeQuad(source: [*] const Vector2, transform: *const Transform2, origin: Vector2, start, end: s32, points: [*] Vector2, samples: [*] s32)->struct {valid: bool, low, high: s32, top, bottom: u64}
 {
     using Math.Simd
     #assert(#sizeof(Vector2) == 2 * #sizeof(f32))
@@ -266,7 +266,7 @@ internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: [..] cons
     let count      = source.count
     var previous   = top
     var increasing = true
-    for count
+    for _ in count
     {
         let next = previous + 1 == count ? 0_u64 : previous + 1
         if previous == bottom

@@ -27,7 +27,7 @@ private func writeInteger(result: *ConcatBuffer, value: u32)
     var groups: [5] u8
     var count     = 0_u32
     var remaining = value
-    while true
+    for
     {
         groups[count] = cast(u8, remaining & 0x7F)
         count         += 1

@@ -13,10 +13,10 @@ struct SortOptions
     descending: bool
 }
 
-func sortColumnArguments(arguments: [..] const string, count: u64, current: u32, descending: bool)->{column: u32, descending: bool}
+func sortColumnArguments(arguments: [..] const string, count: u64, current: u32, descending: bool)->struct {column: u32, descending: bool}
 {
     var options: SortOptions
-    let parsed = catch Commands.parse(ref options, arguments) { return {Swag.U32.Max, false}; }
+    let parsed = catch Commands.parse(ref options, arguments) { return {Swag.U32.Max, false} }
     if not options.column or options.column > count
     {
         return {Swag.U32.Max, false}

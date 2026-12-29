@@ -369,9 +369,10 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
         cook.enabled = false
         let owner   = ref cache
         let request = loader.request({source: ref files, resource: "stored", size: file.count,
-                                      decode: func|cook, owner|(context: *Streaming.DecodeContext) fail
+                                      parameters: cook.decodeParameters(),
+                                      decode: func|owner|(context: *Streaming.DecodeContext) fail
                                       {
-                                          discard try decodeCooked(context, cook, owner, null)
+                                          discard try decodeCooked(context, TextureCook.fromDecode(context), owner, null)
                                       }})
 
         loader.waitFor(request)
@@ -776,7 +777,7 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
             renderer.setImageMemoryBudget(Swag.U64.Max)
             drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => streamed(renderer, 0).residentBytes == TailBytes)
             Swag.require(image.stage == .Paused and image.resident == 1 and not image.recovering)
-            for 4
+            for _ in 4
             {
                 expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
             }
@@ -912,7 +913,7 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
 
     // The levels are read once a pass has seen their header. Under the JIT a read ends inside its
     // request, so the first pass can publish an image.
-    for 2
+    for _ in 2
     {
         waitForStreamLoader(ref streaming.loader)
         expect renderer.pumpImages()
@@ -1013,7 +1014,8 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     streaming.active.add(1)
 
     discard streaming.planRaises(4, 8)
-    Swag.require(streaming.raises.count == 1 and streaming.raises[0].image == 1)
+    Swag.require(streaming.raises.count == 2 and streaming.raises[0].image == 1 and
+                 streaming.raises[1].image == 0 and streaming.raises[1].fallback)
 
     // After a turn, a broad visible tail beats a tiny, highly magnified whole image.
     streaming.images[0].demand   = MaxDemand
@@ -1025,7 +1027,8 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     // Reconsider deferred uploads with the next frame's coverage and caller weights.
     streaming.images[0].priority = 100
     discard streaming.planRaises(4, 8)
-    Swag.require(streaming.raises.count == 1 and streaming.raises[0].image == 0)
+    Swag.require(streaming.raises.count == 2 and streaming.raises[0].image == 0 and
+                 streaming.raises[1].image == 1 and streaming.raises[1].fallback)
     streaming.images[0].priority = 1
     streaming.images[0].demand   = UnseenDemand
     streaming.images[0].coverage = 0
@@ -1140,6 +1143,59 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     }
 }
 
+// A mixed-role cook shares base bytes and packs each odd-sized reduced level exactly as the
+// independent color and data cooks do. The staged read preserves both streams and their order.
+#test
+{
+    var image = Pixel.Image.create(131, 9, .RGBA8)
+    for ref byte, index in image.pixels
+    {
+        deref byte = cast(u8, (index * 53) & 255)
+    }
+
+    let data = TextureCook.create(true, .Rgba8, linearLight: false)
+    let color = TextureCook.create(true, .Rgba8, linearLight: true)
+    var mixed = data
+    mixed.splitColor = true
+    let digests = [Hash.Md5.compute(image.pixels.toSlice())]
+    let mixedKey = mixed.recipe("", 0, 0).sourceKey(digests, [])
+    Swag.require(mixedKey != data.recipe("", 0, 0).sourceKey(digests, []))
+    Swag.require(mixedKey != color.recipe("", 0, 0).sourceKey(digests, []))
+
+    let dataMips = expect data.cook(image)
+    let colorMips = expect color.cook(image)
+    let mixedMips = expect mixed.cook(image)
+    Swag.require(mixedMips.levels[0].toSlice() == dataMips.levels[0].toSlice())
+    Swag.require(mixedMips.levels[0].toSlice() == colorMips.levels[0].toSlice())
+    Swag.require(mixedMips.colorFirst == 1 and mixedMips.levels.count == dataMips.levels.count)
+    var packed: Array!{u8}
+    for index in reversed(mixedMips.levels.count - 1)
+    {
+        let level = index + 1
+        let bytes = mixedMips.levels[level].toSlice()
+        let size = dataMips.levels[level].count
+        Swag.require(bytes.count == 2 * size)
+        Swag.require(bytes[0 until size] == dataMips.levels[level].toSlice())
+        Swag.require(bytes[size until bytes.count] == colorMips.levels[level].toSlice())
+        packed.add(bytes)
+    }
+
+    let count = cast(u32, mixedMips.levels.count) - 1
+    let job = CookedLevelDecode{1, count, .Rgba8, 131, 9, splitColor: true}
+    var context = Streaming.DecodeContext{input: packed.toSlice()}
+    expect decodeCookedLevels(ref context, job)
+    let header = readLevelsHeader(context.output.toSlice())
+    Swag.require(header.colorFirst == 0 and header.width == 65 and header.height == 4 and header.levels == count)
+    var offset = cast(u64, #sizeof(StreamedLevels))
+    for level in mixedMips.levels.toSlice()[1 until mixedMips.levels.count]
+    {
+        Swag.require(context.output.toSlice()[offset until offset + level.count] == level.toSlice())
+        offset += level.count
+    }
+
+    Swag.require(offset == context.output.count)
+}
+
 // The device admits mapped reads from the front. A camera turn must reorder the
 // candidates before that cap, even when a background tail is first in the catalog.
 #test
@@ -1220,9 +1276,10 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
         var loader = Streaming.Loader.create({manual: true})
         let owner = ref cache
         let load = loader.request({source: ref files, resource: "texture", size: bytes.count,
-                                   decode: func|cook, owner|(context: *Streaming.DecodeContext) fail
+                                   parameters: cook.decodeParameters(),
+                                   decode: func|owner|(context: *Streaming.DecodeContext) fail
                                    {
-                                       discard try decodeCooked(context, cook, owner, null)
+                                       discard try decodeCooked(context, TextureCook.fromDecode(context), owner, null)
                                    }})
         loader.waitFor(load)
         Swag.require(loader.state(load) == .Ready, loader.error(load))
@@ -1308,6 +1365,40 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     Swag.require((expect File.readAllBytes(detail)).toSlice() == mipData.toSlice())
 }
 
+// A whole decoded image consumes fixed storage until its source is deactivated.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = Path.combine(directory, "whole.png")
+    let pixels = checkerAlpha(17, 4)
+    discard expect File.writeAllBytes(path.toString(), expect pixels.encode("whole.png"))
+    var scene = texturedSquare({})
+    addImageFile(ref scene, path)
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 1)
+
+    renderer.followDeviceMemory(settle: false)
+    let bytes = renderer.imageStreamingStats().resident
+    let resident = renderer.memoryReport()
+    Swag.require(bytes > 0 and resident.imageFixed == bytes and resident.budgetBase.image == bytes)
+
+    renderer.setImageStreamingActive(0, false)
+    renderer.followDeviceMemory(settle: false)
+    let released = renderer.memoryReport()
+    Swag.require(released.imageResident == 0 and released.imageFixed == 0 and released.budgetBase.image == 0)
+}
+
 // A renderer without a streaming thread also stops asking for service once its images and meshes hold what they need, and asks
 // again when a budget or a priority changes.
 #test
@@ -1336,28 +1427,17 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     expect renderer.upload(ref scene)
 
+    // A mesh pack is written in the background, and streaming acknowledges it in a later step, so
+    // the loaders being idle does not say that the streaming is done: step it until it is.
     func settle(renderer: *Renderer)
     {
-        for 200
+        Threading.waitUntil("the streaming settles", func|renderer|()->bool
         {
-            if not (expect renderer.serviceStreaming())
-            {
-                Swag.require(not renderer.streamingNeedsService() and not (expect renderer.serviceStreaming()))
-                return
-            }
+            discard Swag.drainWork()
+            return not (expect renderer.serviceStreaming())
+        })
 
-            if let images = renderer.imageStreaming
-            {
-                waitForStreamLoader(ref images.loader)
-            }
-
-            if let meshes = renderer.meshStreaming
-            {
-                waitForStreamLoader(ref meshes.loader)
-            }
-        }
-
-        Swag.require(false, "the streaming never settles")
+        Swag.require(not renderer.streamingNeedsService() and not (expect renderer.serviceStreaming()))
     }
 
     Swag.require(renderer.imageStreaming != null, "no image streams")
@@ -1375,4 +1455,93 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     renderer.setImageMemoryBudget(TailBytes + LevelBytes)
     settle(ref renderer)
     Swag.require((unwrap renderer.imageStreaming).residentBytes == TailBytes + LevelBytes)
+}
+
+// A whole replacement releases its old tail at publication, while the nearby
+// image's fine mip still needs its full upload allowance.
+#test
+{
+    const TailBytes   = 20_u64    // 2x2 and 1x1 RGBA8 levels.
+    const DetailBytes = 64_u64    // A 4x4 RGBA8 level.
+    const FullBytes   = TailBytes + DetailBytes
+    let whole = StreamedLevels{.Rgba8, 4, 4, 3}
+    let mip   = StreamedLevels{.Rgba8, 4, 4, 1}
+    var source: Streaming.MemorySource
+    var bytes: Array!{u8}
+    bytes.add(Swag.makeSlice(cast([*] const u8, cast(*const void, ref whole)), #sizeof(StreamedLevels)))
+    bytes.resize(bytes.count + FullBytes)
+    source.add("repaired chain", bytes.toSlice())
+    bytes.clear()
+    bytes.add(Swag.makeSlice(cast([*] const u8, cast(*const void, ref mip)), #sizeof(StreamedLevels)))
+    bytes.resize(bytes.count + DetailBytes)
+    source.add("other fine mip", bytes.toSlice())
+
+    var streaming: ImageStreaming
+    streaming.loader = Streaming.Loader.create({})
+    let repair = streaming.loader.request({source: ref source, resource: "repaired chain", size: #sizeof(StreamedLevels) + FullBytes})
+    let detail = streaming.loader.request({source: ref source, resource: "other fine mip", size: #sizeof(StreamedLevels) + DetailBytes})
+    streaming.loader.waitFor(repair)
+    streaming.loader.waitFor(detail)
+    var replacement = StreamedImage{stage: .Whole, whole: repair, colorUse: true, residentBytes: TailBytes, demand: 8, coverage: 1}
+    var other = StreamedImage{stage: .Levels, colorUse: true, levels: {width: 4, height: 4, levelCount: 3}, tailFirst: 1,
+                             resident: 1, residentBytes: TailBytes, target: 0, format: .Rgba8, formatKnown: true, demand: 3}
+    other.requests.resize(3)
+    other.requests[0] = detail
+    streaming.images.add(#move replacement)
+    streaming.images.add(#move other)
+    streaming.active.add(0)
+    streaming.active.add(1)
+    streaming.residentBytes = TailBytes * 2
+
+    let needed = streaming.planRaises(Swag.U64.Max, FullBytes + TailBytes)
+    Swag.require(needed == 0 and streaming.raises.count == 1 and streaming.raises[0].image == 0,
+                 "the logical plan still charges the tail that the whole replacement releases")
+    let shortage = streaming.planRaises(Swag.U64.Max, FullBytes + TailBytes - 1)
+    Swag.require(shortage == 1, "the plan must report an actual byte of excess residency")
+    let combined = streaming.planRaises(FullBytes + DetailBytes, FullBytes * 2)
+    Swag.require(combined == 0 and streaming.raises.count == 2, "the second image's fine mip fits after the swap")
+    discard streaming.planRaises(FullBytes + DetailBytes - 1, FullBytes * 2)
+    Swag.require(streaming.raises.count == 1, "the replacement must still upload every byte of its new chain")
+}
+
+// A refused whole image must leave the upload allowance available to a ready tail.
+#test
+{
+    var files = documentFiles()
+    var pixel = Pixel.Image.create(512, 512, .RGBA8)
+    pixel.fill(Pixel.Color.fromRgb(255, 0, 0))
+    var encoded = expect pixel.encode("whole.png")
+    encoded.makeLinear()
+    let whole = files.write("whole.png", unwrap encoded.toSlice())
+    let tail = writeLevelsFile()
+    defer catch File.delete(tail.toString())
+    var scene = texturedSquares(2, {})
+    addImageFile(ref scene, whole)
+    addImageFile(ref scene, tail)
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {enabled: false}})
+    renderer.setImageUploadBudget(TailBytes)
+    expect renderer.upload(ref scene)
+    let images = unwrap renderer.imageStreaming
+    waitForStreamLoader(ref images.loader)
+    images.prepareReads(Swag.U64.Max)
+    waitForStreamLoader(ref images.loader)
+    let large = ref images.images[0]
+    let small = ref images.images[1]
+    Swag.require(images.loader.state(large.whole) == .Ready and images.loader.state(small.requests[small.tailFirst]) == .Ready)
+    large.demand = 8
+    large.coverage = 1
+    small.demand = 8
+    small.coverage = 0.25
+    device.textureDenials = 1
+    expect renderer.pumpImages()
+    Console.printf("refused whole: % remaining refusals, % small mip, % changed images\n",
+                   device.textureDenials, small.resident, images.changes)
+    Swag.require(device.textureDenials == 0 and large.stage == .Whole)
+    Swag.require(small.resident == small.tailFirst and images.changes == 1)
+
+    expect renderer.pumpImages()
+    Swag.require(large.stage == .Complete and images.changes == 2,
+                 "the first successful upload may still exceed its allowance")
 }

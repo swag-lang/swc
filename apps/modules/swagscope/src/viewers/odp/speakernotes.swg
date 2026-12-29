@@ -12,7 +12,7 @@ func readSpeakerNotes(source: string, styles: *const Odf.StyleCatalog)->String f
     var start   = Swag.U64.Max
     var include = false
     var frames  = 0_u32
-    while true
+    for
     {
         let at = scan.offset
         if not scan.next(ref token)

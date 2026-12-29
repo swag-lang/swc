@@ -71,8 +71,8 @@ internal func retireCookFile(path: string)
 }
 
 // One I/O thread of a [[Prism.Streaming.FileSource]] and the reads waiting for it.
-#[Swag.NoDoc]
-#[Swag.NoCopy]
+#[Swag.NoDoc,
+  Swag.NoCopy]
 struct FileLane
 {
     executor: Executor
@@ -188,6 +188,10 @@ impl FileSource
         }
     }
 
+    // Drops the cached handles at a scene boundary. Reads already in flight keep their handles.
+    internal mtd reopenAll()
+        => .reopen("")
+
     // Returns how the reads are performed: `Ring` or `Threads`, never `Automatic`.
     //
     // A source created for `Ring` where the ring is unavailable answers `Ring`, and fails its reads.
@@ -231,7 +235,7 @@ impl ISource for FileSource
             defer .laneMutex.unlock()
             if not .lanes.count
             {
-                for .options.threads
+                for _ in .options.threads
                 {
                     let lane = Memory.new!{FileLane}()
                     lane.executor.start("Prism File I/O", .Background)
@@ -275,6 +279,12 @@ private impl FileLane
 
     mtd retire(name: string)
     {
+        if not name.count
+        {
+            .files.clear()
+            return
+        }
+
         for i in .files.count where .files[i].name == name
         {
             .files.removeAtOrdered(i)
@@ -382,12 +392,13 @@ private impl FileLane
         let span = read.beginProfile("Read streamed asset")
         defer span.finish()
         var transient: File.FileStream
-        let stream = catch .open(read.resource, read.transientFile ? ref transient : null) as e
+        let stream = catch .open(read.resource, (read.transientFile or read.stampFile) ? ref transient : null) as e
         {
             read.setFailed(Errors.message(e))
             return
         }
 
+        read.observeFile(stream)
         let complete = catch stream.readExactAt(read.offset, read.destination[0 until read.size]) as e
         {
             read.setFailed(Errors.message(e))

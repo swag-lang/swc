@@ -16,7 +16,7 @@ const ExactMantissaLimit = 1_u64 << (Swag.F64.MantBits + 1)
 
 // Converts with one correctly rounded multiplication or division when both the mantissa and the
 // power of ten are exact `f64` values (Clinger's fast path).
-func exact(neg: bool, mantissa: u64, exponent: s64)->{ f: f64, ok: bool }
+func exact(neg: bool, mantissa: u64, exponent: s64)->struct { f: f64, ok: bool }
 {
     const Pow10: [?] f64 = [
         1e0_f64, 1e1_f64, 1e2_f64, 1e3_f64, 1e4_f64, 1e5_f64, 1e6_f64, 1e7_f64, 1e8_f64, 1e9_f64, 1e10_f64, 1e11_f64, 1e12_f64, 1e13_f64, 1e14_f64, 1e15_f64, 1e16_f64, 1e17_f64, 1e18_f64, 1e19_f64, 1e20_f64, 1e21_f64, 1e22_f64]
@@ -758,7 +758,7 @@ var PowersOfTen: [696, 2] u64 = [
     [0x6F8E118F0F0E2195, 0xA7655D1D2103911F],     // 1e346
     [0x4B7195F2D2D1A9FB, 0xD13EB46469447567]]
 
-func eiselLemire64(neg: bool, mantissa: u64, exp10: s64)->{ f: f64, ok: bool }
+func eiselLemire64(neg: bool, mantissa: u64, exp10: s64)->struct { f: f64, ok: bool }
 {
     const PowersOfTenMinExp10 = -348
     const PowersOfTenMaxExp10 = 347
@@ -859,7 +859,7 @@ func eiselLemire64(neg: bool, mantissa: u64, exp10: s64)->{ f: f64, ok: bool }
 }
 
 #[Swag.Safety(.NaN, false)]
-func special(s: [..] const u8)->{ value: f64, eat: u32 }
+func special(s: [..] const u8)->struct { value: f64, eat: u32 }
 {
     var result: #returntype
 
@@ -891,7 +891,7 @@ func special(s: [..] const u8)->{ value: f64, eat: u32 }
 // fit in an `f64`. `NaN`, `Inf`, `+Inf` and `-Inf` are accepted, ignoring case, when they make up
 // the whole of `s`. Fails with [[Core.Errors.SyntaxError]] when `s` is empty, like the integer
 // parsers.
-public func parse(s: [..] const u8)->{ value: f64, eat: u32, ovf: bool } fail
+public func parse(s: [..] const u8)->struct { value: f64, eat: u32, ovf: bool } fail
 {
     // One read, so that both readers see the same culture.
     let format = currentNumberFormat()
@@ -912,7 +912,7 @@ public func parse(s: [..] const u8)->{ value: f64, eat: u32, ovf: bool } fail
 // Reads the number at the start of `s` in one pass when its mantissa has at most nineteen digits
 // and its exponent at most three, stopping where the general reader stops. Leaves every other
 // token, every malformed one and every exponent of four digits or more to the general reader.
-private func shortNumber(s: [..] const u8, numberFormat: NumberFormatInfo)->{ f: f64, eat: u64, ok: bool }
+private func shortNumber(s: [..] const u8, numberFormat: NumberFormatInfo)->struct { f: f64, eat: u64, ok: bool }
 {
     let unmatched: #returntype = {0, 0, false}
 
@@ -1019,7 +1019,7 @@ private func shortNumber(s: [..] const u8, numberFormat: NumberFormatInfo)->{ f:
 }
 
 // Parses a floating-point number using the supplied separators and signs.
-public func parse(s: [..] const u8, numberFormat: NumberFormatInfo)->{ value: f64, eat: u32, ovf: bool } fail
+public func parse(s: [..] const u8, numberFormat: NumberFormatInfo)->struct { value: f64, eat: u32, ovf: bool } fail
 {
     if s.count
     {
@@ -1034,7 +1034,7 @@ public func parse(s: [..] const u8, numberFormat: NumberFormatInfo)->{ value: f6
 }
 
 // Parses what the short reader leaves: special values, long mantissas and malformed tokens.
-internal func parseGeneral(s: [..] const u8, numberFormat: NumberFormatInfo)->{ value: f64, eat: u32, ovf: bool } fail
+internal func parseGeneral(s: [..] const u8, numberFormat: NumberFormatInfo)->struct { value: f64, eat: u32, ovf: bool } fail
 {
     var result: #returntype
     if s.count == 0

@@ -605,9 +605,9 @@ func decodeRle(result: *Image, header: Header, palette: Palette, src: [..] const
 
 internal impl IImageDecoder for Decoder
 {
-    func impl format(me)->ImageFormat => {"TGA - Truevision Targa", ".tga;.icb;.vda;.vst"}
+    mtd impl format()->ImageFormat => {"TGA - Truevision Targa", ".tga;.icb;.vda;.vst"}
 
-    func impl decode(me, buffer: [..] const u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         if buffer.count < #sizeof(Header)
         {

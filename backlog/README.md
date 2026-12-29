@@ -92,14 +92,18 @@ file. Do not add status, dates, or progress summaries to the index.
 | [std.neural.md](std.neural.md) | `std/neural` local neural network inference |
 | [std.pixel.image.md](std.pixel.image.md) | Image codecs and SVG decoding in `std/pixel` |
 | [std.pixel.md](std.pixel.md) | `std/pixel` |
+| [std.prism.animation.md](std.prism.animation.md) | Prism animation, deformation and crowds |
 | [std.prism.atmosphere.md](std.prism.atmosphere.md) | Prism sky, atmosphere and clouds |
+| [std.prism.frame.md](std.prism.frame.md) | Prism frame graph, RenderWorld, large worlds, scheduling and game engine integration |
 | [std.prism.geometry.md](std.prism.geometry.md) | Prism virtualized geometry |
 | [std.prism.gi.md](std.prism.gi.md) | Prism global illumination |
-| [std.prism.import.md](std.prism.import.md) | Prism scene import and format conformance |
+| [std.prism.gpu.md](std.prism.gpu.md) | Prism graphics backend and GPU abstraction |
+| [std.prism.import.md](std.prism.import.md) | Prism scene import, reimport and asset cooking |
 | [std.prism.materials.md](std.prism.materials.md) | Prism materials and transparency |
 | [std.prism.md](std.prism.md) | Prism renderer, devices, scene, import, and backlog index |
+| [std.prism.particles.md](std.prism.particles.md) | Prism particle simulation and rendering |
 | [std.prism.postprocess.md](std.prism.postprocess.md) | Prism post-processing and display |
-| [std.prism.shaders.md](std.prism.shaders.md) | Prism shaders |
+| [std.prism.shaders.md](std.prism.shaders.md) | Prism shaders, GPU compiler and pipeline preparation |
 | [std.prism.shadows.md](std.prism.shadows.md) | Prism shadows and light shapes |
 | [std.prism.streaming.md](std.prism.streaming.md) | Prism streaming and cooking |
 | [std.prism.validation.md](std.prism.validation.md) | Prism validation and benchmarks |

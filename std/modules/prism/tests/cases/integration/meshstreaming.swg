@@ -8,9 +8,15 @@ func drawFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Pri
 {
     var world: Prism.RenderWorld
     world.extract(scene)
-    for count
+    return drawFrames(gpu, renderer, ref world, camera, target, count)
+}
+
+// Draws consecutive frames of the same world, preserving the view's history.
+func drawFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, count: u32)->Pixel.Image
+{
+    for _ in count
     {
-        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
 
     return expect Prism.readTarget(gpu, target)
@@ -96,7 +102,7 @@ func requireSameFrame(a, b: Pixel.Image)
     let completed = func||(failure: string) { Swag.require(failure == "") }
     let request   = Prism.RenderView{camera: camera, target: target, settings: renderer.settings, background: {0, 0, 1, 1}}
     expect renderer.renderPrepared(ref world, prepare, request, completed, prepareScene: prepare)
-    for 20
+    for _ in 20
     {
         Swag.require(renderer.hasFrameInFlight())
         expect renderer.renderPrepared(ref world, prepare, request, completed)
@@ -320,12 +326,12 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     renderer.setMeshLevelFade(4, .Frames)
     renderer.setMeshLevelError(0)
     drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
-    let fine = drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
+    let fine = drawFrames(gpu, ref renderer, ref world, camera, target, 1)
 
     // Toward the coarsest level: a quarter, a half, three quarters, then the coarsest alone.
     renderer.setMeshLevelError(1e6)
-    discard drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
-    let middle = drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
+    discard drawFrames(gpu, ref renderer, ref world, camera, target, 1)
+    let middle = drawFrames(gpu, ref renderer, ref world, camera, target, 1)
     var stats  = renderer.meshStreamingStats()
     Swag.require(stats.fading == 1, "the change of level did not crossfade")
 
@@ -342,19 +348,19 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     swap(ref transition.shown, ref transition.target)
     transition.progress = 1 - transition.progress
     transition.frame    = renderer.levelFades.frame + 1
-    requireSameFrame(middle, drawFrames(gpu, ref renderer, ref scene, camera, target, 1))
+    requireSameFrame(middle, drawFrames(gpu, ref renderer, ref world, camera, target, 1))
     deref transition = original
     transition.frame = renderer.levelFades.frame
 
-    discard drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
-    let coarse = drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
+    discard drawFrames(gpu, ref renderer, ref world, camera, target, 1)
+    let coarse = drawFrames(gpu, ref renderer, ref world, camera, target, 1)
     Swag.require(renderer.meshStreamingStats().fading == 0)
 
     var alone = streamingRenderer(gpu, ref scene, directory.toString())
     alone.setMeshLevelFade(0)
     alone.setMeshLevelError(1e6)
     drawMeshesUntil(ref alone, ref world, camera, target, func(_: *Prism.Renderer)->bool => true)
-    requireSameFrame(coarse, drawFrames(gpu, ref alone, ref scene, camera, target, 1))
+    requireSameFrame(coarse, drawFrames(gpu, ref alone, ref world, camera, target, 1))
 
     // Where the levels differ, the middle frame shows one of them at each pixel, each about half.
     var fromFine   = 0_u32
@@ -429,9 +435,13 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
         coarsest += streamed.levels.back().bytes
     }
 
-    for level in streaming.meshes[0].levels.count - 1
+    // This fixture budgets the page pool for one sphere's detail. The classic cuts now
+    // report the size of their decoded buffers, which is larger than the packed pages.
+    let dag = ref streaming.meshes[0].clusters
+    let cuts = ClusterLevel.levelsOf(dag.groups.toSlice(), dag.clusters.toSlice())
+    for level in cuts.count - 1
     {
-        finer += streaming.meshes[0].levels[level].bytes
+        finer += cuts[level].bytes
     }
 
     free.setMeshLevelError(1)
@@ -516,7 +526,7 @@ func darkerPixels(image, reference: Pixel.Image, size: u32, step: u8)->u32
 
     func frame(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, gpu: Prism.IDevice)->Pixel.Image
     {
-        for 2
+        for _ in 2
         {
             expect renderer.render(world, camera, target, {0, 0, 0, 1})
         }
@@ -578,4 +588,127 @@ func darkerPixels(image, reference: Pixel.Image, size: u32, step: u8)->u32
     let stats = renderer.meshStreamingStats()
     Swag.require(stats.drawnTriangles > 0 and stats.drawnTriangles < plain.meshes[0].primitives[0].indices.count / 12)
     requireSameFrame(drawFrames(gpu, ref renderer, ref deferred, camera, target, 1), expected)
+}
+
+// A settled mesh replans its classic levels for a new cap without drawing another frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var files = documentFiles()
+    let path = writeSpheresDocument(ref files, 1, 3)
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let scene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+    var renderer = streamingRenderer(gpu, ref scene, directory.toString())
+    renderer.setMeshLevelFade(0)
+    renderer.setMeshLevelError(0)
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Prism.Renderer)->bool
+    {
+        let stats = renderer.meshStreamingStats()
+        return stats.levels > 1 and stats.residentLevels == stats.levels
+    })
+
+    renderer.finishFrames()
+    let quiet = func|renderer = ref renderer|()->bool => not (expect renderer.serviceStreaming())
+    Threading.waitUntil("all geometry levels settle", quiet)
+    let fine = renderer.meshStreamingStats()
+    renderer.setMeshMemoryBudget(1)
+    Swag.require(expect renderer.serviceStreaming(), "the new mesh budget was ignored while idle")
+    Threading.waitUntil("optional classic levels retire without another draw", quiet)
+    let reduced = renderer.meshStreamingStats()
+    Swag.require(reduced.resident == 1 and reduced.residentLevels < fine.residentLevels)
+    Swag.require(reduced.evicted > fine.evicted)
+
+    renderer.setMeshMemoryBudget(fine.memoryBudget)
+    Swag.require(expect renderer.serviceStreaming())
+    Threading.waitUntil("the full geometry returns without another draw", quiet)
+    Swag.require(renderer.meshStreamingStats().residentLevels == fine.residentLevels,
+                 "a reopened mesh pack must replan detail without another draw")
+    Swag.require(renderer.isStreamingSettled())
+}
+
+// A warm classic cut can occupy more GPU bytes than its packed pages. Reject it in the
+// residency plan after learning its cost, then allow it once those decoded bytes fit.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var files = documentFiles()
+    let path = writeSpheresDocument(ref files, 1, 4)
+    let scene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    func settle(renderer: *Prism.Renderer)
+    {
+        Threading.waitUntil("the classic geometry settles", func|renderer|()->bool => not (expect renderer.serviceStreaming()))
+    }
+
+    scope
+    {
+        var cold = streamingRenderer(gpu, ref scene, directory.toString())
+        settle(ref cold)
+        Swag.require(cold.meshStreamingStats().resident == 1)
+        cold.cookCache!.waitPublications()
+    }
+
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {directory: directory.toString(), racyWindow: 0}})
+    expect renderer.upload(ref scene)
+    renderer.setMeshStreamingActive(0, true)
+    settle(ref renderer)
+    let streaming = unwrap renderer.meshStreaming
+    let mesh = ref streaming.meshes[0]
+    Swag.require(mesh.pack and mesh.cuts and mesh.levels.count >= 2)
+    let tail = cast(u32, mesh.levels.count - 1)
+    Swag.require(mesh.resident == tail and mesh.proxy == tail)
+    let level = ref mesh.levels[tail - 1]
+    let packed = level.bytes
+    var decoded: u64
+    scope
+    {
+        let sample = streaming.requestCut(mesh, level.threshold, 1)
+        defer streaming.loader.release(sample)
+        streaming.loader.waitFor(sample)
+        let geometry = expect geometryOf(streaming.loader.data(sample))
+        decoded = geometry.view.byteCount()
+    }
+
+    Swag.require(packed < decoded, "the fixture needs a cut that expands on decode")
+    Console.printf("classic cut: % packed bytes, % decoded GPU bytes\n", packed, decoded)
+    let base = renderer.meshStreamingStats().residentBytes
+    mesh.seen = true
+    mesh.scale = 4096
+    renderer.setMeshLevelError(0)
+    renderer.setMeshMemoryBudget(base + packed + (decoded - packed) / 2)
+    let costSeen = func|renderer = ref renderer, level|()->bool
+    {
+        let pending = expect renderer.serviceStreaming()
+        return level.ready or not pending
+    }
+
+    Threading.waitUntil("a warm classic cut is decoded", costSeen)
+    Swag.require(level.bytes == decoded, "the classic cut kept its packed cost after decoding")
+    settle(ref renderer)
+    Swag.require(mesh.resident == tail and mesh.target == tail and not level.request.isValid())
+    Swag.require(renderer.isStreamingSettled())
+
+    renderer.setMeshMemoryBudget(base + decoded)
+    settle(ref renderer)
+    Swag.require(mesh.resident == tail - 1)
+    Swag.require(renderer.meshStreamingStats().residentBytes == base + decoded)
 }

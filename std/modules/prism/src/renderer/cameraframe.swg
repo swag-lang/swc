@@ -37,13 +37,20 @@ struct CameraFrame
     outputHeight:      u32
     width:             u32
     height:            u32
+    samples:           u32     // Effective sample count of the scene color and depth.
     view:              Matrix4x4
     projection:        Matrix4x4
     outputProjection:  Matrix4x4
     viewProjection:    Matrix4x4
+    eye, forward, right: Vector3
+    nearPlane:         f32
+    farPlane:          f32         // Far clip distance, or the finite effects distance of an infinite projection.
+    lodPixels:         f32         // Output pixels per scene unit at depth one.
+    explicitCamera:    bool        // Whether the projection came directly from the host.
     lens:              Vector2     // Near plane and depth range of an orthographic projection, zero in perspective.
     planes:            CullPlanes
     resolution:        DynamicResolution     // The render scale, from the frames before, then the frame's own.
+    fogGrid:           FogGridLayout          // Chosen from the view's previous tile and this frame’s render size.
     measuredFrame:     u64
     measured:          FrameMeasure     // The last frame published as this one starts.
     requestedScale:    f32
@@ -66,6 +73,7 @@ impl CameraFrame
     mtd follow(state: *const RenderViewState)
     {
         .resolution     = state.dynamicResolution
+        .fogGrid.tile   = state.fogTile
         .measuredFrame  = state.measuredFrame
         .measured       = state.fixedPacing ? FrameMeasure{} : FrameMeasure.of(ref state.frameProfiler)
         .requestedScale = state.requestedScale
@@ -78,6 +86,7 @@ impl CameraFrame
     mtd followFrame(previous: *const CameraFrame, requestedScale: f32, measured: FrameMeasure)
     {
         .resolution     = previous.resolution
+        .fogGrid.tile   = previous.fogGrid.tile
         .measuredFrame  = previous.measuredFrame
         .measured       = measured
         .requestedScale = requestedScale
@@ -86,28 +95,49 @@ impl CameraFrame
 
     // Prepares the projections and the culling planes of the frame, which [[CameraFrame.follow]]
     // or [[CameraFrame.followFrame]] started.
-    mtd prepare(camera: OrbitCamera, settings: *const RenderSettings, features: DeviceFeatures, lighting: bool)
+    mtd prepare(camera: OrbitCamera, settings: *const RenderSettings, features: DeviceFeatures, lighting: bool,
+                explicitCamera: maybe *const RenderCamera = null, device: maybe IDevice = null, water = false) fail
     {
+        .explicitCamera = explicitCamera != null
+        if explicitCamera
+        {
+            try explicitCamera.configure(me)
+        }
+        else
+        {
+            let range = camera.depthRange()
+            .eye        = camera.position()
+            .forward    = (camera.target - .eye).normalized()
+            .right      = .forward.cross({0, 1, 0}).normalized()
+            .view       = camera.viewMatrix()
+            .projection = camera.projectionMatrix(cast(f32, .outputWidth) / .outputHeight)
+            .nearPlane  = range.nearPlane
+            .farPlane   = range.farPlane
+            .lens       = camera.isOrthographic() ? {range.nearPlane, range.farPlane - range.nearPlane} : {}
+            .lodPixels  = Renderer.viewPixels(camera, .outputHeight)
+        }
+
         let resolution = settings.resolution.forTarget(.outputWidth, .outputHeight)
         if resolution.dynamic and resolution.targetMs > 0
         {
-            .resolution.observeCamera(camera)
+            if explicitCamera
+            {
+                let distance = Math.max(.nearPlane, 1)
+                let height = 2 / .projection.m[1, 1]
+                let fov = .lens.y != 0 ? height / distance : 2 * Math.atan(height * 0.5)
+                .resolution.observePose(.eye, -.forward, .right, distance, fov)
+            }
+            else
+            {
+                .resolution.observeCamera(camera)
+            }
         }
 
         .updateScale(resolution)
         let size = renderSize(.outputWidth, .outputHeight, resolution.clampScale(.resolution.scale), Upscaler.supports(features))
         .width            = size.width
         .height           = size.height
-        .view             = camera.viewMatrix()
-        .projection       = camera.projectionMatrix(cast(f32, .outputWidth) / .outputHeight)
         .outputProjection = .view.multiplied(.projection)
-        .lens             = {}
-        if camera.isOrthographic()
-        {
-            let range = camera.depthRange()
-            .lens = {range.nearPlane, range.farPlane - range.nearPlane}
-        }
-
         .viewProjection = .outputProjection
 
         // The probe diagnostics show current measurements. The temporal upscaler resolves
@@ -124,6 +154,28 @@ impl CameraFrame
         .motionBlur  = not settings.neutralLighting and .probeDebug == .None and
                        (not .screenSpace or settings.screenSpace.debugView == .None) and
                        MotionBlur.requested(settings.motionBlur, features)
+
+        .samples = Math.max(settings.samples, 1)
+        if let gpu = device
+        {
+            if gpu is Gpu.ITargetSelection as selection
+            {
+                var desc = TargetDesc{width: .width, height: .height, samples: .samples, format: .Rgba16Float, sampled: true}
+                desc = try selection.selectTarget(desc)
+                .samples = desc.samples
+
+                // Optional depth readers already switch off when they cannot read this
+                // sample count. Where they can, verify the sampled depth at the scene size.
+                let occludes = settings.gpuOcclusion and (settings.gpuCulling or settings.meshShaders)
+                let readsDepth = water or (settings.shadows.enabled and settings.shadows.virtual.enabled) or
+                                 (not .usesGBuffer() and (occludes or settings.depthOfField.enabled))
+                if readsDepth and (features.sampledDepthSamples & .samples)
+                {
+                    desc.sampledDepth = true
+                    .samples = (try selection.selectTarget(desc)).samples
+                }
+            }
+        }
 
         // A dynamic view with temporal AA keeps the same reconstruction at full scale so
         // that reaching it does not switch to a different history.
@@ -146,13 +198,26 @@ impl CameraFrame
             .viewProjection = TemporalState.jittered(.outputProjection, .jitter)
         }
 
+        .fogGrid = .screenSpace and settings.volumetricFog.enabled and features.volumeTextures
+                   ? FogGridLayout.fit(.width, .height, settings.volumetricFog, .fogGrid.tile) : FogGridLayout{}
         .planes = CullPlanes.from(.viewProjection)
+    }
+
+    mtd const isOrthographic()->bool => .lens.y != 0
+
+    // Bounds the near-plane corners by the sum of their maximum offsets along each axis.
+    mtd const nearSectionExtent()->f32
+    {
+        let shift = projectionShift(.projection)
+        let across = (1 + Math.abs(shift.x)) / .projection.m[0, 0]
+        let up     = (1 + Math.abs(shift.y)) / .projection.m[1, 1]
+        return .nearPlane + (.isOrthographic() ? 1 : .nearPlane) * (across + up)
     }
 
     // Both the screen lighting and shutter blur use the opaque depth and motion of the view.
     mtd const usesGBuffer()->bool => .screenSpace or .motionBlur
 
-    func renderSize(width, height: u32, scale: f32, upscaling: bool)->{width: u32, height: u32}
+    func renderSize(width, height: u32, scale: f32, upscaling: bool)->struct {width: u32, height: u32}
     {
         if not upscaling or scale >= 1
         {
@@ -208,12 +273,20 @@ impl ViewCulling
     // The jobs read the slot count of `world` when they run, so a job before them in the graph
     // may change the instances; its count at scheduling only chooses how the jobs are spread.
     // With an active `filter`, one job culls only the draws the GPU does not ([[CpuCullSlots]]).
-    mtd schedule(graph: *TaskGraph, world: *const RenderWorld, planes: *const CullPlanes, items: *Array!{DrawItem}, profiler: *FrameProfiler, viewCount: u64, filter: CullFilter = {})->TaskNode
-        where result from graph
-        where ends graph
+    // A `filter` that hides the instances leaves `items` empty.
+    mtd schedule(jobs: FrameJobs, world: *const RenderWorld, planes: *const CullPlanes, items: *Array!{DrawItem}, profiler: *FrameProfiler, viewCount: u64, filter: CullFilter = {})->TaskNode
+        where result from jobs
+        where ends any TaskGraph
+        where ends any TaskGraphNode
     {
         let cull = me
         .filter = filter
+        if filter.hidden
+        {
+            let body = func|items|(_: TaskJob) fail { items.clear() }
+            return viewCount > 1 ? jobs.pool(body) : jobs.caller(body)
+        }
+
         if filter.active
         {
             let body = func|cull, world, planes, items, profiler|(_: TaskJob) fail
@@ -224,7 +297,7 @@ impl ViewCulling
                 profiler.endJob(mark)
             }
 
-            return viewCount > 1 ? graph.add(body) : graph.addCaller(body)
+            return viewCount > 1 ? jobs.pool(body) : jobs.caller(body)
         }
 
         if world.slotCount() < RenderWorld.CullBatch * 2
@@ -237,19 +310,20 @@ impl ViewCulling
                 profiler.endJob(mark)
             }
 
-            return viewCount > 1 ? graph.add(body) : graph.addCaller(body)
+            return viewCount > 1 ? jobs.pool(body) : jobs.caller(body)
         }
 
         // Several cameras already share the pool. Split a lone camera more finely when its
         // normal batches would leave workers idle.
-        let workers = cast(u64, Swag.workerCount())
+        let workers = cast(u64, jobs.workers ? Math.min(jobs.workers, Swag.workerCount()) : Swag.workerCount())
         let share   = (workers + viewCount - 1) / viewCount
-        return graph.add(func|cull, world, planes, items, profiler, share|(job)
+        return jobs.pool(func|cull, world, planes, items, profiler, share, limited = jobs.workers != 0|(job)
         {
             let mark    = profiler.beginJob("cull")
             let slots   = world.slotCount()
             let batches = (slots + RenderWorld.CullBatch - 1) / RenderWorld.CullBatch
-            let ranges  = Math.max(Math.max(batches, Math.min(share, slots / RenderWorld.MinCullBatch)), 1)
+            let desired = Math.max(batches, Math.min(share, slots / RenderWorld.MinCullBatch))
+            let ranges  = Math.max(limited ? Math.min(desired, share) : desired, 1)
             if cull.batches.count < ranges - 1
             {
                 cull.batches.resize(ranges - 1)

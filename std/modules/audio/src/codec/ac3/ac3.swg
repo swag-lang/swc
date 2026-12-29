@@ -273,7 +273,7 @@ private func decodeExponentGroups!{GroupSize: u32}(reader: *BitReader, groups, a
         written        = 1
     }
 
-    for groups
+    for _ in groups
     {
         let code    = reader.read(7)
         let decoded = cast(u32, Ac3ExponentGroups[previous, code])

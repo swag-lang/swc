@@ -813,6 +813,11 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Next: sparse textures or an indirection page table of 128 by 128 texel pages, filled from the
   pages a feedback pass records as sampled, with tile-based transcoding from the cooked pack and
   a fixed physical page cache.
+- Next: First verify whole-mip demand and filtering against std.prism.streaming.018
+  and std.prism.streaming.019.
+  Use std.prism.streaming.162 for packs and std.prism.streaming.163 for
+  demand. Compare fixed-cache bytes, sampling cost and visible misses to ordinary textures in
+  std.prism.validation.036. Keep a direct path for small maps whose full chains are cheaper.
 - Done when: a scene whose textures exceed GPU memory several times renders without visible
   blur at the camera, within a fixed texture memory budget.
 - Related: std.prism.streaming.001
@@ -921,516 +926,49 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   while the next demand sample is still being measured.
 - Related: std.prism.streaming.001, std.prism.141
 
-### std.prism.streaming.006 — Measure image demand in the authored texture coordinate set
+### std.prism.streaming.018 — Measure separate residency for color and data uses
 
-- Tags: #bug #memory #rendering #image #3d #streaming
-- Evidence: `imageresidency.swg` records the set each texture slot uses, then
-  clamps it to UV1 when estimating demand. The cooked geometry headers also
-  carry only UV0 and UV1 scales. A square covering 512 pixels with UV1
-  spanning 16 units per side and the selected UV2 spanning one unit is
-  measured at 32 pixels per UV unit instead of 512, a four-mip difference.
-- Next: compare identical UV2 and UV3 charts against a UV0 control with
-  different unused charts, using both resident meshes and cooked geometry.
-  Carry the selected set's scale across pack publication and define a
-  compatible fallback for existing packs.
-- Done when: changing an unused coordinate set has no effect on the target
-  mip and selecting a different set uses that set's scale in both paths.
-- Related: std.prism.streaming.001
-
-### std.prism.streaming.010 — Account for committed memory in the cluster page pool
-
-- Tags: #bug #memory #gpu #3d #streaming
-- Evidence: each `ClusterPagePool` chunk allocates an 8 MiB GPU buffer.
-  The mesh residency budget and statistics count page payloads instead.
-  A single surviving 4 KiB page can thus keep an 8 MiB chunk allocated
-  while contributing only 4 KiB to the budget. A failed first write
-  releases its run but can leave an empty chunk allocated.
-- Next: track committed and payload bytes separately, charge allocations
-  at chunk creation and reclaim an empty chunk after a failed placement.
-  Compare low-budget churn across several partially occupied chunks.
-  In a separate case, let a new chunk allocate but refuse its first
-  upload staging allocation. After the failure and GPU retirement,
-  check that another request can use the recovered capacity.
-- Done when: the budget reflects actual allocations, failed placements
-  leave no empty allocations, and residency still preserves fallback
-  geometry under the existing mandatory-tail rules.
-- Related: std.prism.geometry.001, std.prism.streaming.001
-
-### std.prism.streaming.011 — Service pending residency plans without another draw
-
-- Tags: #bug #memory #3d #streaming
-- Evidence: neither `setMeshMemoryBudget` nor
-  `setImageMemoryBudget` marks its planner pending. A lowered
-  cap on settled geometry or images can leave service idle with
-  fine levels still resident. The Vulkan idle check also omits
-  pending or unapplied mesh plans. A cluster plan can have new
-  page admissions with no reads queued until it is applied.
-- Next: lower each budget in a settled Vulkan scene and drive
-  only `serviceStreaming`. Hold a cluster plan with measured
-  demand and no budget change, then release it with all loaders
-  idle. Track useful work through plan application.
-- Done when: service-only operation applies budget changes and
-  issues planned page reads, retains mandatory bases and returns
-  to idle when no plan can change residency.
-- Related: std.prism.streaming.003
-
-### std.prism.streaming.014 — Admit usable cluster roots under a tight page budget
-
-- Tags: #bug #memory #rendering #3d #streaming
-- Evidence: the cluster planners stop at the first page that will not
-  fit the remaining budget. GPU seeding requires every page of the root.
-  With 6 KiB free, a higher-priority root of two 4 KiB pages admits one
-  unusable page and prevents a lower-priority 2 KiB root from loading,
-  leaving both meshes on classic fallback.
-- Next: compare admitting missing root pages as a residency unit with
-  the current prefix rule. Keep transfers incremental and measure
-  root readiness and draw paths across steady and changing budgets.
-- Done when: a root that cannot fit does not strand a usable smaller
-  root, and admitted roots can become drawable without exceeding the
-  residency budget.
-- Related: std.prism.geometry.006, std.prism.streaming.010
-
-### std.prism.streaming.015 — Retire superseded asynchronous image replacements
-
-- Tags: #bug #memory #gpu #image #3d #streaming
-- Evidence: a Vulkan mip upgrade stores the new textures in
-  `image.transfer` until a later admission publishes them. Cancelling
-  the finer requests or pausing the image leaves this transfer intact.
-  If no new raise or drop follows, the finished replacement still owns
-  GPU memory outside the image's reported resident bytes.
-- Next: pause an image and reverse its requested mip while an upgrade is
-  in flight. Retire replacements that no longer serve the current target
-  after their tickets complete, keeping the published texture available.
-- Done when: both cases recover the replacement memory at the device
-  boundary and the old texture remains drawable until a valid new
-  residency is published.
-- Related: std.prism.streaming.001, std.prism.streaming.003
-
-### std.prism.streaming.016 — Use one planned and decoded format for streamed KTX2 mips
-
-- Tags: #bug #conformance #memory #rendering #image #3d #streaming
-- Evidence: `appendLevel` selects native blocks or RGBA8 separately
-  for each mip. A bottom-up BC1 tail can mix block-compatible and
-  decoded levels and reject the combined result. Before publication,
-  `expectedFormat` can also budget a BC4 image used as color at
-  eight bytes per block even when the decode must deliver RGBA8.
-- Next: choose the representation for the entire chain before
-  requesting levels and use it to estimate residency. Compare eager
-  and deferred loading of bottom-up BC1, native top-down BC1 and a
-  BC4 color binding that requires decoding.
-- Done when: all streamed mips agree with eager orientation and
-  the pre-admission byte costs match the delivered format.
-- Related: std.prism.streaming.001
-
-### std.prism.streaming.017 — Read back only measured instance demand
-
-- Tags: #optim #gpu #3d #streaming
-- Evidence: GPU instance culling allocates, clears and copies three
-  demand words per scene primitive for each measured view.
-  `GpuCulling.readDemand` then scans every record, including ones left
-  at zero. A catalog of one million primitives copies 12 MB per view
-  even if only a few hundred primitives contribute demand.
-- Next: benchmark compacting nonzero primitive IDs and their accumulated
-  demand against the dense path on sparse and dense views. Preserve
-  coverage across both culling phases and the existing per-view weights.
-- Done when: sparse views transfer and scan fewer records, with the same
-  texture and geometry priorities as the dense path.
-- Related: std.prism.streaming.003, std.prism.geometry.001
-
-### std.prism.streaming.018 — Cook color and data mip chains with their own transfer functions
-
-- Tags: #bug #conformance #rendering #image #3d #streaming
-- Evidence: when one streamed image is used as both color and data,
-  `ImageStreaming` cooks one chain without linear-light filtering and
-  copies it into both GPU textures. Averaging equal black and white
-  gives a stored value of 128 in RGBA8. That is correct for linear
-  data, but the sRGB copy decodes it to about 0.216 instead of 0.5.
-- Next: compare a shared image with separate copies bound as color
-  and data. Distinguish the generated mip payloads and their cache
-  keys where the interpretations differ.
-- Done when: both interpretations match their separate-image controls
-  through cold cooking, warm cache loading and streamed mip changes.
+- Tags: #optim #rendering #image #3d #streaming
+- Progress: mixed texture cooks store separate data and linear-light color mips, with
+  linear alpha and shared base bytes. The mixed recipe has a distinct cache key.
+  The checker yields data code 128 and color code 188 on cold and warm Vulkan loads.
+  Odd extents match separate cooks byte for byte, and authored KTX2 levels are preserved.
+- Next: compare memory and upload costs when the two roles of a shared streamed image
+  have different screen footprints. Evaluate independent eviction and reacquisition.
+- Done when: each use can keep the level it needs without forcing the other use to hold it.
 - Related: std.prism.streaming.001
 
 ### std.prism.streaming.019 — Preserve cutout coverage in cooked mask mips
 
 - Tags: #bug #rendering #image #3d #streaming
-- Evidence: `TextureCook` averages alpha without knowing the mask
-  cutoff. At a cutoff of 0.5, a footprint with one opaque and three
-  transparent texels becomes alpha 0.25 and loses all covered area.
-  Texture usage metadata groups masked and blended base color under
-  the same alpha flag.
-- Next: measure surviving coverage across mips of a foliage card with
-  varying density. Compare coverage-preserving mask mips with plain
-  averaging, including a blended control and a shared image with
-  multiple cutoffs.
+- Evidence: The texture cook selects the nearest attainable coverage at each fixed material
+  cutoff. One cutoff uses alpha rescaling. Several cutoffs share an ordered remap of filtered
+  alpha. An image-space pattern splits ties when needed, offset per tile to resist aliasing
+  as the view moves. Zero padding stays clear. The cook uses RGBA8
+  if BC7 changes which texels pass any cutoff. The recipe keys the set of cutoffs separately
+  from ordinary opacity, including for two images of the same source.
+  Animated material opacity and alpha cutoff use coverage targets across the byte range,
+  so an interpolated pose keeps the same chain. Vertex alpha, opacity maps and blended
+  materials use ordinary alpha filtering.
+  Eagerly uploaded decoded images use the same coverage adjustment when on-demand texture
+  cooking is enabled. Supplied block-compressed chains retain their authored mip levels.
+  The Vulkan moving chart stays within two percentage points of 25% authored coverage with
+  point sampling inside each mip, including when adjacent mips are blended.
+- Evidence: when a cooked mip splits equal alpha values at a single cutoff, moving the more
+  common rank toward the cutoff retains the point classifications and improves trilinear coverage.
+  In the moving chart at 960 x 540, past the first mip transition at cutoff 0.5, the mean
+  coverage error against the authored 25% falls from 13.91 to 1.43 percentage points. At cutoffs
+  0.25 and 0.75 the new chain has errors of 1.30 and 1.73 points in that interval.
+  A matched fence panel goes from 11.31% to 24.46% visible coverage for a 21.875% source.
+  Four alternating 28-frame lavapipe runs per scene at 960 x 540 measure median GPU times
+  of 30.18 to 34.82 ms on the fence and 46.10 to 44.01 ms on the fern route. The two
+  fern baseline run medians span 44.51 to 49.53 ms.
+- Next: Check the first transition from the authored level and compare anisotropic sampling
+  on leaves, fences and hair cards. Measure visible area, shadows and ray hits, including
+  atlas padding. Target under two percentage points of mean coverage drift.
 - Done when: masked silhouettes retain representative coverage as
   mips change and blended materials preserve their intended opacity.
 - Related: std.prism.streaming.001, std.prism.materials.003
-
-### std.prism.streaming.020 — Keep image planning waits off cell transitions
-
-- Tags: #optim #concurrency #3d #streaming
-- Evidence: `setImagePriority` and `setImageStreamingActive` join the
-  in-flight image plan before applying an edit, even before activation
-  checks for a no-op. World streaming invokes those edits as cells
-  gain or lose their first or last image references, so a cell
-  transition can wait on an entire plan outside the admission budget.
-- Next: profile a boundary crossing with a large image plan still
-  running. Skip no-op edits and compare queuing real edits at plan
-  boundaries with versioned inputs and publication.
-- Done when: steady cell transitions do not wait for the full plan
-  and late plan results cannot publish a superseded texture.
-- Related: std.prism.streaming.003
-
-### std.prism.streaming.021 — Surface asynchronous Vulkan failures in service-only streaming
-
-- Tags: #bug #robustness #gpu #3d #streaming
-- Evidence: an asynchronous batch that fails before submission
-  records a device streaming error without signalling its timeline.
-  The normal graphics submit checks that error, but
-  `serviceStreaming` continues reporting pending work while that
-  unsignalled batch remains in the queue.
-- Next: inject a recoverable recording failure in a service-only Vulkan
-  session. Report the original error at the service boundary and
-  retire failed and skipped batches after their worker work ends.
-- Done when: service reports the original failure, retained leases
-  are released safely and failed copies are never published.
-- Related: std.prism.streaming.003, std.prism.streaming.011
-
-### std.prism.streaming.022 — Budget classic cuts by their decoded GPU footprint
-
-- Tags: #bug #memory #gpu #3d #streaming
-- Evidence: a warm paged pack sets the classic LOD's planned size to
-  the sum of its packed page bytes. The Vulkan admission check uses
-  the actual decoded vertex and index bytes. With a 2 MiB packed cut,
-  a 5 MiB decoded cut and only 3 MiB free, the plan can repeatedly
-  request a ready level that admission cannot upload.
-- Next: keep packed read bytes separate from decoded allocation
-  bytes and update the planner when a cut is decoded. Compare cold
-  and warm residency under a budget between the two sizes.
-- Done when: the planner settles using actual allocation costs and
-  no rejected ready cut keeps competing indefinitely for unavailable
-  memory.
-- Related: std.prism.streaming.010
-
-### std.prism.streaming.026 — Reuse physical chunks across nearby world-pack reads
-
-- Tags: #optim #archive #3d #streaming
-- Evidence: a pack source submits one physical read per logical
-  range, even when distinct ranges cover the same compressed
-  chunk. Each result then copies, verifies and decompresses that
-  chunk again. Sixteen disjoint 1 KiB requests in one 64 KiB chunk
-  can repeat the physical read and decompression sixteen times.
-- Next: compare batch coalescing and a bounded decoded-chunk
-  cache by mounted source and chunk. Exercise separate request
-  cancellations and compare delivered bytes and check failures.
-- Done when: overlapping chunk work decreases without changing
-  any request's bytes, cancellation or error result.
-- Related: std.assets.002
-
-### std.prism.streaming.027 — Bound idle staging memory across mounted packs
-
-- Tags: #optim #memory #archive #3d #streaming
-- Evidence: `Pack.Source.giveStaging` trims free blocks against each
-  source's historical peak. Mounted sources survive until the
-  renderer's catalog is released, so sequential visits can keep
-  several inactive packs' previous staging allocations. A hundred
-  idle sources that each retain 8 MiB can hold 800 MiB of CPU memory.
-- Next: measure staging memory across a region walk and revisit.
-  Compare sharing arenas among mounts with trimming inactive
-  arenas against a common ceiling.
-- Done when: idle staging remains bounded by the shared policy and
-  revisiting a pack still delivers the same data within a measured
-  latency budget.
-- Related: std.prism.streaming.001, std.prism.streaming.026
-
-### std.prism.streaming.028 — Reclaim retired Vulkan resources during uncapped service-only streaming
-
-- Tags: #bug #memory #gpu #3d #streaming
-- Evidence: with the default uncapped allocator,
-  `beginStreamingUploads` collects transfer tickets and proxy
-  recordings without running the general garbage collector.
-  Replaced textures and descriptors enter that collector's queue,
-  which can remain pending indefinitely when the client services
-  streaming without submitting a graphics frame.
-- Next: stream several replacements without rendering or waiting on
-  a graphics frame. Process completed retirements on the service
-  path and include genuinely pending retirement in its idle check.
-- Done when: texture memory and descriptor slots become reusable
-  after their fences while service still reaches idle.
-- Related: std.prism.streaming.003, std.prism.streaming.015,
-  std.prism.streaming.021
-
-### std.prism.streaming.030 — Keep urgent memory trim active across busy planner passes
-
-- Tags: #bug #memory #concurrency #3d #streaming
-- Evidence: a denied visible base upload sets `streamTrim` so the
-  next image plan trims optional detail. If the image planner is
-  still busy, the next boundary can pump only meshes and clear
-  that flag without retrying the image. When the trimmed image
-  plan arrives, admission compares its zero budget with the normal
-  budget and discards the trim.
-- Next: hold the image worker across an intervening mesh-only
-  service pass after a denied tail upload. Track the trim request
-  until its drop work is applied or the denied upload is no longer
-  needed.
-- Done when: temporary planner contention does not cancel pending
-  reclamation, and the visible tail can use the space once its
-  retirements complete.
-- Related: std.prism.streaming.003, std.prism.streaming.021
-
-### std.prism.streaming.032 — Recover fine classic levels after an in-memory cook loses residency
-
-- Tags: #bug #robustness #memory #rendering #3d #streaming
-- Evidence: when a cooked pack cannot be reopened,
-  `keepCookedLevels` marks the mesh packless and leaves its existing
-  GPU levels drawable. The budget planner can still evict its fine
-  levels. On returning near the mesh, packless demand is limited to
-  the remaining resident level and no reopen or recook is attempted.
-- Next: force a cooked mesh to retain its in-memory levels without
-  a readable pack. Apply budget pressure, then restore room at the
-  same near view. Protect unrecoverable levels or add a demand-
-  driven recook with bounded retries.
-- Done when: the mesh can regain its earlier detail after pressure
-  subsides, or the necessary levels are explicitly kept and charged.
-- Related: std.prism.streaming.022
-
-### std.prism.streaming.035 — Retain intermediate classic levels within the recent-demand window
-
-- Tags: #bug #optim #memory #3d #streaming
-- Evidence: the classic planner keeps one finest level and its
-  age. If level 0 was needed on plan 0, level 1 on plan 110 and
-  level 2 when level 0 expires, it replaces the retained level
-  directly with level 2. Level 1 can be evicted even with ample
-  budget, although its own demand is still recent.
-- Next: exercise this sequence at the 120-plan boundary.
-  Track last demand by resident level or use a bounded window
-  that preserves intermediate requests.
-- Done when: expiration releases level 0 alone, level 1 remains
-  eligible until its own age or budget pressure, and retention
-  alone does not reread an already evicted level.
-- Related: std.prism.streaming.001, std.prism.streaming.022
-
-### std.prism.streaming.037 — Restore mapped uploads when evicted texture levels return
-
-- Tags: #bug #optim #gpu #image #3d #streaming
-- Evidence: reaching mip zero clears both level requests and
-  mapped upload slots. Dropping residency reopens requests
-  without restoring the mapped slots. `requestCookedRange` sends
-  compatible cooked mips through CPU staging on reacquisition.
-  The low-memory path that releases the whole texture does the same.
-- Next: restore mapped slots with requests when reopening level
-  streaming. Load a cooked block-compressed image to mip zero,
-  evict its fine levels and request them again on Vulkan.
-- Done when: reacquired levels are identical and the mapped byte
-  counter increases again for compatible mips.
-- Related: std.prism.streaming.003, std.prism.streaming.015
-
-### std.prism.streaming.039 — Retire packs independently of unrelated loader traffic
-
-- Tags: #bug #memory #concurrency #3d #streaming
-- Evidence: the image and mesh pack collectors require the whole
-  loader to be idle. Requests from other packs can indefinitely
-  retain a retired pack whose reads and callbacks are complete.
-  The source's own idle flag currently cannot see reads selected
-  by the loader that have yet to reach it.
-- Next: track outstanding work per source from selection through
-  completion. Stress repeated retirements while another source
-  stays busy, including a pause between selection and submission.
-- Done when: each retired pack is reclaimed after its own work
-  drains and stays alive across delayed submission.
-- Related: std.prism.streaming.003, std.prism.streaming.027
-
-### std.prism.streaming.040 — Reserve the staging cost of compressed reads before allocation
-
-- Tags: #bug #memory #3d #streaming
-- Evidence: for CPU decompression, `decodeEntry` acquires an
-  inflation block before accounting
-  for it. World-pack reads can also allocate an extra stored span
-  in `Pack.Source.submit` and charge it to the loader only in `harvest`.
-- Next: account for temporary storage at read and decode admission.
-  Exercise CPU Zstd and a mounted pack with a held ready result.
-- Done when: measured peak staging includes concurrent compressed
-  inputs and destinations, with the budget exceeded only for
-  documented progress cases.
-- Related: std.prism.streaming.001, std.prism.streaming.027
-
-### std.prism.streaming.041 — Let cluster admissions skip pages with nothing to retire
-
-- Tags: #optim #startup #3d #streaming
-- Evidence: `ClusterPlanner.select` leaves every out-of-budget
-  candidate in its drop list. `pumpClusterPlan` visits at most
-  32 entries per pass and waits for that list to finish before
-  issuing or publishing selected loads. With 32,000 unrequested
-  and nonresident rejected pages, a fitting cold root can wait
-  at least 1,000 passes even if there is no memory to reclaim.
-- Next: build a retirement list from rejected pages with a
-  residency, read or upload to release. Compare first-root
-  latency in a cold scene with a large rejected set.
-- Done when: admission waits only for outstanding retirement work
-  and retains the current budget and cancellation behavior.
-- Related: std.prism.streaming.003, std.prism.streaming.014
-
-### std.prism.streaming.042 — Refresh queued cluster reads when demand changes
-
-- Tags: #bug #optim #concurrency #3d #streaming
-- Evidence: `pumpMeshCluster` passes the projected priority when
-  creating a request. It polls an existing request without
-  updating that priority, even when the next cut raises it.
-  Under I/O contention a newly important page can wait behind
-  pages whose current demand is lower.
-- Next: hold read slots busy, keep two sets of pages in the
-  residency plan and invert their demand. Apply the same
-  priority-change threshold used for classic mesh reads.
-- Done when: the loader reorders queued cluster reads for the new
-  demand while shared classic-cut consumers keep their own priority.
-- Related: std.prism.streaming.001, std.prism.geometry.006
-
-### std.prism.streaming.045 — Apply cluster residency plans against the current trim budget
-
-- Tags: #bug #memory #concurrency #3d #streaming
-- Evidence: the asynchronous cluster plan snapshots the space
-  left for pages, but validates only the hierarchy revision before
-  applying retirements. A zero-room trim plan can drop usable
-  pages after room has returned. An earlier permissive plan can
-  also publish a finished page after admission switches to zero
-  room, because publication precedes the room check.
-- Next: keep a cluster plan in flight while switching into and
-  out of trim. Revalidate its budget before retirement and
-  publication, and reclaim superseded transfers after their fence.
-- Done when: budget changes take effect at application, retained
-  pages survive an abandoned trim and already queued transfers
-  preserve correct ownership until they finish.
-- Related: std.prism.streaming.030, std.prism.streaming.041
-
-### std.prism.streaming.047 — Read replaced source files through current file handles
-
-- Tags: #bug #dataloss #robustness #archive #3d #streaming
-- Evidence: a scene reload clears streamed entries and retains
-  the file source, whose ring and worker lanes reuse open files
-  by path. After an atomic file replacement, that handle can
-  still read the old file. The cooking lookup compares two
-  stable path stamps for the new file and can associate its
-  stamp with bytes from the old handle.
-- Next: keep a renderer alive across replacement of an external
-  image with an equal-length file. Compare the reloaded pixels,
-  with and without cooking, through the ring and threaded paths.
-  Tie the read and its recorded source stamp to the same file.
-- Done when: reloading reads the replacement and the source index
-  cannot record one file's content under another file's stamp.
-- Related: std.prism.streaming.001, std.assets.001
-
-### std.prism.streaming.049 — Respect base-level-only samplers in texture residency demand
-
-- Tags: #bug #memory #rendering #image #3d #streaming
-- Evidence: the Vulkan and CPU samplers with mipmapping disabled
-  sample the first mip of the bound texture. Image streaming ranks
-  finer levels by screen footprint without the sampler mode.
-  A minified draw can settle with a tail as its first mip even
-  when enough residency budget exists for the authored base mip.
-- Next: include base-level-only use when deriving demand. Draw a
-  texture with distinct authored mips under a non-mipmapped sampler
-  and a trilinear control, using view-only demand and spare budget.
-- Done when: the base-level-only binding can reach the same
-  sampled level as the resident image while normal mipmapped
-  bindings retain their footprint-based residency policy.
-- Related: std.prism.streaming.006
-
-### std.prism.streaming.050 — Admit urgent mesh deliveries before draining an older batch
-
-- Tags: #optim #concurrency #3d #streaming
-- Evidence: the loader sorts all ready tickets under its lock
-  before the mesh planner's clock can bound delivery processing.
-  A shared load can finish thousands of tickets together. The
-  planner then waits for that batch to drain before pumping
-  again, delaying a later, more urgent visible base.
-- Next: complete a burst of tickets from one shared load and make
-  a visible base ready during its drain. Measure the initial sort
-  and route deliveries through a bounded merge.
-- Done when: a later visible base can advance during the drain,
-  preparation stays within its budget, and older work progresses.
-- Related: std.prism.streaming.003
-
-### std.prism.streaming.051 — Include directional UV stretch in streamed mip demand
-
-- Tags: #bug #optim #memory #rendering #image #3d #streaming
-- Evidence: image demand collapses a slot's texture transform
-  to the square root of its area scale. A transform of (16, 1/16)
-  therefore leaves demand unchanged. On a head-on quad under
-  isotropic mip filtering it increases the largest texture
-  derivative by sixteen and shifts sampling by four mip levels.
-- Next: compare two such bindings with identical projected
-  coverage and an isotropic mip sampler. Use directional texture
-  footprint and the actual sampler when ranking detail, or
-  use measured mip feedback where available.
-- Done when: the residency plan can drop unused fine mips for
-  the stretched binding while preserving detail required by
-  anisotropic sampling.
-- Related: std.prism.streaming.001, std.prism.streaming.006
-
-### std.prism.streaming.052 — Give visible base meshes a turn during long detail uploads
-
-- Tags: #bug #optim #3d #streaming
-- Evidence: a classic mesh larger than one frame's upload
-  budget occupies the single incremental transfer slot. A
-  newly ready base mesh that also needs multiple slices cannot
-  start while the optional detail owns the slot, even when it
-  ranks first in the upload queue.
-- Next: start a large fine LOD under a small per-frame budget
-  and make a smaller visible base mesh ready. Allow bounded
-  progress for the base while preserving the partial detail
-  transfer's ownership and retirement rules.
-- Done when: the base becomes drawable before the optional
-  detail finishes, and the renderer publishes only complete levels.
-- Related: std.prism.streaming.003, std.prism.streaming.050
-
-### std.prism.streaming.055 — Service unsampled texture demand and priority edits
-
-- Tags: #bug #3d #streaming
-- Evidence: a frame can publish new demand after streaming
-  finishes the previous sample. Raising the priority of a
-  partially resident image only changes priorities of existing
-  requests. The service predicate can see neither new input
-  when there is no loader work or prepared upload yet.
-- Next: drive service without another draw after a new camera
-  sample, then after a priority increase with unchanged camera.
-  Track each input until a residency plan processes it.
-- Done when: both changes can request and publish the appropriate
-  detail, and service returns to idle once it settles.
-- Related: std.prism.streaming.003, std.prism.streaming.011
-
-### std.prism.streaming.058 — Skip Vulkan submissions for copyless streaming drafts
-
-- Tags: #bug #optim #gpu #3d #streaming
-- Evidence: a streamed mesh can retain its source ticket and
-  open a transfer draft before allocating the first GPU buffer.
-  When that allocation is denied, sealing the draft still
-  records barriers and submits it without a copy. The draft
-  occupies one of the four in-flight slots until the GPU
-  releases its ticket.
-- Next: reject the first allocation with no other transfer work,
-  then test a refusal after another delivery recorded a copy.
-  Release copyless drafts without a GPU submission and handle
-  their retirement bookkeeping.
-- Done when: failed empty drafts release their claims promptly
-  and batches with recorded copies still complete in order.
-- Related: std.prism.streaming.003
-
-### std.prism.streaming.059 — Preserve the mesh upload budget after a failed allocation
-
-- Tags: #bug #optim #memory #3d #streaming
-- Evidence: an unchunked delivery debits the frame's upload
-  budget before allocating geometry. If the first allocation
-  fails, admission retains the debit even though no data was
-  written. With 16 MiB of upload room, a rejected 12 MiB
-  delivery can defer a separate 6 MiB base that fits on the device.
-- Next: inject a budget refusal before the first copy and
-  attempt the fitting base on the same pass. Account for bytes
-  actually recorded, including an error after a partial write.
-- Done when: failed first allocations leave room for other
-  deliveries and recorded copies still count against the budget.
-- Related: std.prism.streaming.052, std.prism.streaming.058
 
 ### std.prism.streaming.061 — Reuse verified source reads on cold cook misses
 
@@ -1438,6 +976,11 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Evidence: when the source index has no digest, the lookup
   reads the range to compute the key. A subsequent miss reads
   that range again for cooking and verifies it before publishing.
+- Progress: Graph cooks also verify source bytes against the digest used to build their key.
+  A source replaced between keying and reading fails the cook before any pack is written.
+  The next cook can publish the replacement under its own key. Packed lookups share digest work
+  within the same mounted source. Two mounts with the same resource name and range can produce
+  different cook keys, while duplicate requests within either mount still share their read.
 - Next: count repeated logical reads for cold mesh and texture
   cooks. Reuse unchanged input data from the lookup under a
   bounded lease, and test replacement while a cook is queued.
@@ -1445,430 +988,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   staging budget, and each pack still names the bytes cooked.
 - Related: std.prism.streaming.047, std.assets.001
 
-### std.prism.streaming.062 — Keep small-instance coverage in GPU streaming feedback
-
-- Tags: #bug #gpu #rendering #image #3d #streaming
-- Evidence: the instance culler rounds every primitive placement's
-  coverage to a multiple of 1/65536 before summing it. At 3840 ×
-  2160, a 32-pixel contribution becomes zero. Thirty thousand
-  such placements of one primitive can lose over a tenth of the
-  view's measured coverage and fall behind other read requests.
-- Next: compare CPU and GPU demand for small repeated placements.
-  Increase accumulation precision or aggregate before rounding,
-  retaining the carry into the high word.
-- Done when: small placements retain their combined coverage and
-  the GPU's read priorities agree with the CPU control.
-- Related: std.prism.streaming.017
-
-### std.prism.streaming.064 — Share source verification across texture cook variant lookups
-
-- Tags: #optim #image #3d #streaming
-- Evidence: a CPU recipe miss can trigger a separate Vulkan BC7
-  lookup after the first lookup has released its source dependencies.
-  A recently written texture cannot reuse an indexed digest and
-  may be reread just to test the second recipe. This includes
-  BC5 normal maps whose cook cannot use the Vulkan BC7 encoder.
-- Next: verify a fresh source once for the ordered CPU and Vulkan
-  lookups and skip variants that cannot supply the chosen format.
-  Measure read and hash bytes on a cold BC7 image and a BC5 control.
-- Done when: the two lookups share source verification, the CPU
-  pack remains preferred and normal maps skip the redundant lookup.
-- Related: std.prism.streaming.061
-
-### std.prism.streaming.066 — Admit smaller image uploads when the first delivery is blocked
-
-- Tags: #bug #optim #image #3d #streaming
-- Evidence: the image residency planner spends the frame's upload
-  allowance on its first ready whole image even if the transfer
-  exceeds the allowance. If its allocation is refused or its
-  preparation or fence is still pending, lower-ranked deliveries
-  were already left out of the plan. The same decoded image can
-  take the first slot again on the next update.
-- Next: hold an oversized whole image at the head of the queue
-  with a per-image allocation refusal or a delayed fence. Let an
-  independent small texture tail fit and check its publication.
-- Done when: ready transfers can use the allowance left by a
-  blocked delivery, and the first actual transfer can still
-  exceed the allowance to make progress.
-- Related: std.prism.streaming.059
-
-### std.prism.streaming.068 — Apply classic mesh eviction under the current budget
-
-- Tags: #bug #memory #concurrency #3d #streaming
-- Evidence: the background classic mesh planner captures the
-  memory budget and the mesh and shadow error tolerances.
-  Publishing checks membership, level revision, stage and
-  priority, then immediately releases levels for each output
-  entry. Raising the budget before publication can still evict
-  a fine level that remains needed and fits the new budget.
-- Next: pause publication of a trim plan, raise the budget with
-  the camera fixed and then let it finish. Revalidate the policy
-  used by the plan before applying releases and publishing the
-  remaining budget for cluster pages.
-- Done when: neither eviction nor the reported cluster allowance
-  can come from an earlier budget or error policy, including when
-  the policy changes between two publication batches.
-- Related: std.prism.streaming.011, std.prism.streaming.045
-
-### std.prism.streaming.070 — Admit texture tails before fine mips during prefetch
-
-- Tags: #optim #startup #image #3d #streaming
-- Evidence: the texture planner ranks each image by its next
-  missing mip, but read admission can use the remaining quota
-  on finer mips from that same image before visiting the next
-  one. Under the 48-request cap, twelve textures with a tail
-  and three fine reads each can leave four other textures
-  without even a tail request in the same service pass.
-- Next: start with sixteen textures whose headers are ready and
-  prefetch with enough memory for them all. Give the ranked
-  tails a turn before admitting fine reads in both the mapped
-  pack and ordinary read paths.
-- Done when: the first pass reserves a tail read for each
-  eligible texture in the fixture, then uses the remaining
-  admission slots for detail.
-- Related: std.prism.streaming.050
-
-### std.prism.streaming.072 — Publish image raises that fit during an unrelated drop
-
-- Tags: #bug #optim #memory #image #3d #streaming
-- Evidence: the renderer suppresses every planned image raise
-  while any image drop is incomplete. An independent 1 MiB
-  texture tail may already be prepared with 2 MiB of current
-  logical room and enough GPU memory. It still waits for the
-  drop that a larger raise needs.
-- Next: hold the unrelated drop's preparation or transfer
-  ticket and let the small texture use the room available
-  before the drop completes. Keep admission of the larger
-  raise tied to the bytes actually reclaimed.
-- Done when: the small texture becomes resident during the
-  pending drop, and both the logical and GPU budgets hold.
-- Related: std.prism.streaming.066
-
-### std.prism.streaming.074 — Reserve geometry residency while uploads are in flight
-
-- Tags: #bug #memory #gpu #3d #streaming
-- Evidence: the admission check counts published geometry bytes.
-  Cluster uploads hold space in the page pool before their fence
-  completes. Classic LOD uploads can use the same reported
-  headroom while those pages are pending and then publish along
-  with them, exceeding a fixed mesh residency budget.
-- Next: hold page transfers behind a fence, then deliver a
-  classic upgrade that only fits before their reservations are
-  counted. Include the reverse ordering and a cancelled transfer.
-- Done when: both upload paths reserve from the same headroom,
-  publication moves the reservation into resident bytes once
-  and cancellation releases it when the storage is safe to reuse.
-- Related: std.prism.streaming.010, std.prism.streaming.045
-
-### std.prism.streaming.078 — Keep existing placement deltas valid when mounting catalog entries
-
-- Tags: #optim #3d #streaming
-- Evidence: every batch of regional HLOD descriptors calls
-  `appendMeshCatalog` and restarts the world change log. Existing
-  instance slots can remain identical, yet the next handoff copies
-  the whole world and the draw tables compare every slot. A mount
-  spread across frames can repeat the work at each step.
-- Next: mount a large region in small batches beside a large
-  static world. Measure copied snapshot bytes and slot scans.
-  Carry append-only catalog changes separately from the live
-  placement journal and preserve ordering before the first placement
-  references a new entry.
-- Done when: attaching a small batch adds work proportional to
-  the new catalog rows and actual slot changes, and later handoffs
-  render the new meshes with matching bounds.
-
-### std.prism.streaming.079 — Trim completed Vulkan transfer staging after a burst
-
-- Tags: #optim #memory #gpu #3d #streaming
-- Evidence: Vulkan keeps the upload blocks added by each
-  streaming burst. Fence completion makes them reusable but
-  schedules no trim. With an explicit memory cap a later
-  denial can free a completed block. Without a cap, an idle
-  burst's high watermark can stay allocated and compete for
-  shared memory on an integrated GPU.
-- Next: stream a large temporary asset, retire it and service
-  transfers until its fence completes. Measure retained staging
-  while rendering a small stable set. Trim idle blocks above
-  a bounded cache while continuing to reuse active sizes.
-- Done when: staging shrinks after the burst without freeing
-  blocks still referenced by transfers or reallocating on
-  every steady-state upload.
-- Related: std.prism.streaming.027, std.prism.streaming.028
-
-### std.prism.streaming.080 — Keep texture residency decodes moving during Vulkan BC7 cooks
-
-- Tags: #bug #optim #concurrency #gpu #image #3d #streaming
-- Evidence: cold texture cooks and ready mip decodes share the
-  texture loader's decode slots. The optional Vulkan BC7 encoder
-  serializes its calls through a mutex held through GPU completion
-  and readback. Several cold cooks can fill the slots while only
-  one encodes, leaving a higher-priority texture tail waiting.
-- Next: hold the first BC7 encode ticket, fill the cook queue
-  and introduce a ready tail from a cached texture. Schedule
-  encoder waits separately from short decodes or reserve bounded
-  decode capacity for residency.
-- Done when: the independent tail can become resident before
-  the blocked encode finishes and the cook queue stays bounded.
-- Related: std.prism.streaming.064
-
-### std.prism.streaming.081 — Keep the traced proxy drawable during classic mesh recooking
-
-- Tags: #bug #rendering #3d #streaming
-- Evidence: a completed replacement raster base can publish before
-  its traced proxy is ready. Releasing the old levels schedules a
-  proxy withdrawal, and staging a replacement can also schedule
-  that withdrawal while the proxy worker is still building.
-- Next: fail a fine-level read with a drawable traced proxy,
-  let the replacement raster base publish, then hold the new
-  proxy build. Preserve the old traced store until the matching
-  replacement is ready to publish.
-- Done when: rays keep the previous proxy throughout the rebuild,
-  the replacement takes over when ready, and old storage retires safely.
-- Related: std.prism.streaming.074
-
-### std.prism.streaming.082 — Admit fitting mapped tails after larger reservations fail
-
-- Tags: #bug #memory #3d #streaming
-- Evidence: mapped texture admission counts a request before
-  it acquires a staging lease. An acquisition that returns no
-  lease still uses a request slot. With 48 oversized tails
-  ahead of a smaller fitting one, a service pass can use its
-  entire quota without submitting a read.
-- Next: keep 16 KiB free in the mapped pool, queue 48 tails
-  larger than 16 KiB, then add a ready 4 KiB tail. Charge
-  actual submissions to the request quota and bound candidate
-  scanning separately, preserving another turn for larger tails.
-- Done when: the small tail starts using the available space
-  and higher-priority tails resume when their leases fit.
-- Related: std.prism.streaming.070
-
-### std.prism.streaming.083 — Avoid ordering uploads to disjoint cluster page ranges
-
-- Tags: #optim #gpu #3d #streaming
-- Evidence: a second copy into the same Vulkan buffer in one
-  stream batch is ordered with a global memory barrier even
-  if its range is disjoint. The cluster page pool packs many
-  such writes into one 8 MiB buffer, so N disjoint writes can
-  insert N minus one internal barriers.
-- Next: count barriers and time a batch of disjoint page writes.
-  Use range dependencies and retain ordering for overlapping
-  writes, reused slots and reads of the copied prefix.
-- Done when: disjoint copies use fewer barriers and the
-  overlapping and prefix-copy controls still publish identical
-  geometry with synchronization validation enabled.
-- Related: std.prism.streaming.074, std.prism.streaming.079
-
-### std.prism.streaming.084 — Move cook source metadata reads off cell activation
-
-- Tags: #optim #concurrency #3d #streaming
-- Evidence: activating a deferred asset can start a cache lookup
-  that obtains a file stamp for each recipe range on the caller's
-  thread. One burst of lookups reads a path once, but each cell
-  reads it again. A slow file server can stall cell activation
-  before the lookup enters the queue with its timeout.
-- Next: hold the metadata read of a multi-range mesh source,
-  activate the cell and measure activation latency and per-path
-  stat calls. Move source generation capture into queued work
-  and share it across compatible inputs.
-- Done when: independent cell changes progress while metadata is
-  pending, and stale source generations cannot produce cache hits
-  for different input bytes.
-- Related: std.prism.streaming.020, std.prism.streaming.064
-
-### std.prism.streaming.086 — Consume final GPU demand while servicing without draws
-
-- Tags: #bug #gpu #3d #streaming
-- Evidence: a completed instance-demand or cluster-cut readback
-  is consumed when a later draw reuses the frame slot. Streaming
-  service alone uses earlier CPU and cached GPU samples. Assets
-  first selected by the final GPU-culling pass can therefore
-  stay below the requested residency while the camera is idle.
-- Next: render a last view containing a newly visible GPU-seeded
-  mesh, finish its GPU work and then call only streaming service.
-  Collect its completed feedback once and associate it with the
-  view batch that produced it.
-- Done when: textures and cluster pages from the last view
-  advance without another draw and service reaches idle after
-  consuming its final feedback.
-- Related: std.prism.streaming.055
-
-### std.prism.streaming.087 — Reject stale GPU demand after a view discontinuity
-
-- Tags: #bug #gpu #3d #streaming
-- Evidence: instance demand readbacks check the primitive count
-  and culling revision. Cluster readbacks check the table
-  generation. Neither separates the previous camera from the
-  new one after a cut in the same view. Old coverage can enter
-  the new batch with the view's current weighting and take
-  priority over the newly visible geometry or textures.
-- Next: teleport one of two named GPU-culled cameras from one
-  asset set to another, leaving the other camera fixed. Repeat
-  with a sharp resolution change and preserve the producing
-  view's extent and demand generation in each readback.
-- Done when: obsolete feedback cannot raise demand after the
-  discontinuity and valid feedback from the fixed view survives.
-- Related: std.prism.streaming.086
-
-### std.prism.streaming.088 — Finish retiring idle pack sources during deferred service
-
-- Tags: #bug #memory #archive #3d #streaming
-- Evidence: a mesh plan can retire one pack per service pass
-  while the loader is idle. The service predicate omits the
-  retirement queue and worker, so further idle packs can remain
-  allocated after all deliveries settle. A cancelled image read
-  can also free a lease without increasing the delivery count
-  used to schedule another collection.
-- Next: queue two mesh pack retirements and complete a cancelled
-  image read while continuing only service calls. Track eligible
-  retirements as pending service work until their source leases
-  and staging memory are released.
-- Done when: every eligible pack retires before service reports
-  settled with no new render or asset requests.
-- Related: std.prism.streaming.028, std.prism.streaming.039
-
-### std.prism.streaming.090 — Charge the residency delta of a recooked texture
-
-- Tags: #bug #memory #image #3d #streaming
-- Evidence: when a cooked mip read fails, the texture can retain
-  its resident tail until a whole-image replacement is published.
-  The planner adds the full replacement size to the logical
-  budget even though the old tail leaves during the swap.
-  With a 2 MiB tail and 10 MiB of other textures, an 8 MiB
-  replacement should fit an 18 MiB logical budget but the plan
-  can evict 2 MiB from unrelated textures.
-- Next: reproduce the replacement with enough GPU memory for
-  both old and new allocations during the transfer. Admit the
-  net logical growth and keep the transient allocation check.
-- Done when: the replacement publishes without evicting
-  unrelated detail when the resulting residency fits.
-- Related: std.prism.streaming.072
-
-### std.prism.streaming.091 — Restore mip residency planning after repairing a texture pack
-
-- Tags: #bug #robustness #memory #image #3d #streaming
-- Evidence: repairing a pack after a fine mip read fails
-  clears the mip index. The whole cooked replacement then
-  becomes Complete without an index and is treated as fixed
-  residency. Later demand and budget changes cannot release
-  its fine mips during the same activation.
-- Next: fail a fine read after its tail is visible, complete
-  the recook and then move away or lower the budget. Reattach
-  the repaired mip index and matching residency after the
-  drawable replacement is published.
-- Done when: repair preserves the drawable base and the fine
-  mips can be dropped and requested again like those in a
-  warm pack.
-- Related: std.prism.streaming.090
-
-### std.prism.streaming.097 — Keep streamed proxies traceable during hardware builds
-
-- Tags: #bug #concurrency #gpu #rendering #3d #streaming
-- Evidence: the renderer publishes the software proxy tables
-  before the matching bottom-level hardware builds complete.
-  A scene with an existing valid bottom level can keep a
-  nonzero hardware top address and give the new proxy a zero
-  ray mask. Rays then miss an already published proxy because
-  they select the hardware traversal for the entire scene.
-- Next: hold one streamed opaque blocker in the hardware
-  build queue after publishing its software tables. Compare
-  the same segment with hardware queries enabled and disabled.
-  Keep a complete traversal available during the handoff.
-- Done when: the blocker stays visible to rays from software
-  publication through hardware completion, and settled scenes
-  still use hardware traversal.
-- Related: std.prism.streaming.003
-
-### std.prism.streaming.098 — Retry recoverable asynchronous hardware proxy build failures
+### std.prism.streaming.098 — Retry recoverable asynchronous hardware proxy build failures (done)
 
 - Tags: #bug #robustness #gpu #3d #streaming
-- Evidence: a proxy leaves the waiting queue when recording
-  starts. If the worker then fails to allocate its command
-  buffer, completion cleanup destroys that proxy's bottom
-  level and inputs. The software scene has already published
-  the arrival, and normal service has no pending build to retry.
-- Next: fail one command-buffer allocation after the proxy
-  leaves the queue. Preserve or reconstruct current inputs
-  for a bounded retry, and check cancellation if the region
-  leaves before that retry.
-- Done when: a resident proxy reaches hardware tracing after
-  a transient failure without reloading the region, while
-  withdrawn proxies release their inputs and stay withdrawn.
-- Related: std.prism.streaming.021, std.prism.streaming.097
+- Outcome: If Vulkan refuses memory before submitting a proxy batch, each still-resident
+  proxy can retry once with its existing geometry and bottom level. Withdrawn or replaced
+  builds retire with the failed recording. A second refusal for the same proxy releases its
+  inputs and reports the original typed Vulkan result.
+- Validation: A native command-pool allocation failure leaves a queued proxy eligible and
+  releases a withdrawn neighbor. The next batch publishes the original bottom level. Two
+  consecutive failures retire the exhausted build while the published neighbor stays usable.
+- Related: std.prism.streaming.097, std.prism.gi.164
 
-
-### std.prism.streaming.099 — Preserve staging room for an incremental base mesh upload
-
-- Tags: #bug #robustness #memory #gpu #3d #streaming
-- Evidence: a cold mesh upload can reserve all destination
-  buffers before asking for its first staging slice. Under a
-  hard Vulkan cap, a 24 MiB destination can leave only 1 MiB
-  free for a 2 MiB slice. When no suitable staging chunk can
-  be reused, the failed write keeps the destination and the
-  single incremental transfer slot. The next attempt requests
-  the same slice and can stall other large uploads as well.
-- Next: inject that cap with no evictable allocations and a
-  second visible mesh. Reserve destination and initial staging
-  together, or adapt the slice and release an unstartable
-  reservation before accepting another delivery.
-- Done when: a fitting mesh advances across the boundary,
-  other visible base meshes still get a turn and the hard
-  cap remains enforced.
-- Related: std.prism.streaming.052, std.prism.streaming.059, std.prism.streaming.074
-
-### std.prism.streaming.103 — Prepare streamed draw bounds before device publication
-
-- Tags: #optim #gpu #3d #streaming
-- Evidence: when a mesh delivery becomes drawable, Vulkan
-  publication scans every vertex to compute draw bounds on
-  the device thread. This also happens after an asynchronous
-  upload. The service clock is checked between deliveries,
-  so one large mesh can exceed that window on its own.
-- Next: time the bounds scan separately from allocations and
-  traced proxy staging on a cold large mesh. Carry the bounds
-  of the delivered vertex stream from the loader or cooker,
-  including when loading a pack written by an older version.
-- Done when: Vulkan publication avoids the full vertex scan
-  and draw occlusion still uses bounds covering the actual
-  delivered geometry.
-- Related: std.prism.streaming.003
-
-
-### std.prism.streaming.104 — Retire completed transfer batches before service goes idle
-
-- Tags: #bug #memory #gpu #3d #streaming
-- Evidence: timeline completion removes the last Vulkan
-  transfer from the active list and queues lease and command
-  pool cleanup. Only a later collection deletes the batch
-  and releases its host copies and payload arrays. The idle
-  predicate ignores that release queue and can skip collection
-  even if the caller continues to service without drawing.
-- Next: block the cleanup worker after the final transfer
-  leaves the active list, then release it and continue with
-  service calls alone. Track the host payload retained by
-  the finished batch.
-- Done when: release work and host payloads retire without
-  another frame or scene teardown, and the renderer can
-  settle normally afterwards.
-- Related: std.prism.streaming.028, std.prism.streaming.088
-
-### std.prism.streaming.105 — Invalidate streaming depth when an animated occluder moves
-
-- Tags: #bug #rendering #3d #streaming
-- Evidence: historical streaming depth is accepted when
-  the world and depth revision still match. Updating joint
-  matrices or morph weights without moving the placement
-  leaves that revision unchanged. Animated placement through
-  the rig can also move an otherwise rigid occluder without
-  changing the depth revision. Demand can still omit a
-  mesh that the old pose covered, even though its current
-  draw is visible.
-- Next: capture depth behind a skinned or morphed opaque
-  panel, then uncover a streamed object using only its pose
-  at a fixed camera. Repeat with a rigid panel moved by a
-  translation track and use a direct placement edit as a control.
-- Done when: the uncovered object's detail can be requested
-  immediately and a stationary panel still suppresses demand.
-- Related: std.prism.streaming.087
 
 ### std.prism.streaming.109 — Avoid queue-wide waits for independent asset uploads
 
@@ -1883,181 +1014,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   compute pass on a multi-queue device. Scope the waits to
   resources touched by the batch and keep explicit cases
   for overwrites and copies from live allocations.
+  Pair a fresh buffer range with a disjoint page upload, then repeat with overlapping
+  ranges and different queue families. Compare timeline dependencies, queue ownership
+  barriers, submission count, compute overlap and first-use latency under validation.
 - Done when: unrelated queue work can overlap the upload,
   and transfers that access published data remain correctly
   ordered with their readers and writers.
 - Related: std.prism.streaming.003, std.prism.streaming.083
-
-### std.prism.streaming.114 — Batch sparse traced material updates from a streamed texture
-
-- Tags: #optim #gpu #image #3d #streaming
-- Evidence: `swapImageTextures` dirties each matching traced
-  material. `publishStreaming` flushes those rows after the
-  timed admission and transfer capture end. The dirty writer
-  groups adjacent rows only, so 256 alternating dirty rows
-  produce 256 staging copies and two Vulkan buffer transitions
-  per run even when the image upload ran asynchronously.
-- Next: promote one shared texture in two scenes with the same
-  number of affected rows, adjacent in one and interleaved in
-  the other. Profile `stream traced materials` and group the
-  sparse ranges under shared transitions within the frame
-  budget. Preserve descriptor lifetime and table ordering.
-- Done when: sparse placement no longer adds a barrier pair
-  for every run, and raster and traced draws see valid entries
-  in frame order.
-- Related: std.prism.streaming.083, std.prism.streaming.109
-
-### std.prism.streaming.115 — Refresh cached virtual shadows when caster textures stream in
-
-- Tags: #bug #gpu #rendering #image #3d #streaming
-- Evidence: `swapImageTextures` replaces bindings for masked
-  and light-filtering materials without notifying the virtual
-  shadow maps. Their cache tracks world changes and streamed
-  geometry. A mapped page can retain the solid footprint of a
-  cutout placeholder after its texture tail opens holes in
-  the visible surface.
-- Next: draw a static masked quad with its image read held
-  until a virtual page is warm. Release the tail and compare
-  the lit receiver before and after a forced page redraw.
-  Route changes in shadow-relevant material bindings to the
-  affected casters in each atlas.
-- Done when: overlapping depth or filter pages follow the
-  new binding while unrelated pages stay cached, including
-  across eviction to a placeholder.
-- Related: std.prism.streaming.019, std.prism.shadows.006
-
-### std.prism.streaming.116 — Bound cluster demand capture on the frame thread
-
-- Tags: #optim #concurrency #3d #streaming
-- Evidence: the Vulkan cluster planner sorts on a worker.
-  Before scheduling it, `pumpClusterPlan` still walks every
-  demanded page and builds two arrays on the frame thread.
-  The clock bounds applying an older plan but does not bound
-  this capture. `keepPreviousClusters` also walks the entire
-  previous demand even after its drop quota is exhausted.
-- Next: hold the resident budget fixed while raising the
-  demanded page count. Time capture and previous-demand
-  processing separately from sorting and uploads. Hand off
-  an immutable demand batch or capture it in bounded slices
-  while retaining its generation and retirement state.
-- Done when: device preparation stops within its admission
-  window under dense cuts, ready bases keep progressing and
-  applying the resulting plan preserves priority and residency.
-- Related: std.prism.streaming.003, std.prism.streaming.041
-
-### std.prism.streaming.118 — Give another visible base a turn after an unsuccessful reserved attempt
-
-- Tags: #bug #3d #streaming
-- Evidence: the expired-window reserve counts a base attempt
-  before checking if it wrote anything. A permanently refused
-  high-coverage mesh stays first in a small ready set and uses
-  every reserve. A smaller drawable base behind it never gets
-  an attempt even though the rejected mesh holds no GPU slot.
-- Next: keep the window expired with two ready meshes. Refuse
-  the larger mesh before destination allocation and allow the
-  smaller one. Bound failed attempts or rotate the next base
-  after a refusal or a zero-progress result.
-- Done when: the smaller base draws within a bounded number
-  of service ticks and successful reserved work stays bounded.
-- Related: std.prism.streaming.052, std.prism.streaming.099
-
-### std.prism.streaming.119 — Admit hidden prefetched bases before an HLOD switch
-
-- Tags: #bug #rendering #3d #streaming
-- Evidence: prefetched cells have no draw instances until the
-  HLOD transition confirms their residency. The expired-window
-  reserve requires a visible base, so it cannot make a hidden
-  prefetched child drawable while each window stays expired.
-  The visible proxy then remains active despite a ready CPU
-  delivery for the child.
-- Next: keep a proxy visible, prefetch a hidden child and hold
-  the publication window expired after the child's decode.
-  Reserve bounded progress for bases needed by a prefetched
-  cell without placing the child early.
-- Done when: the child reaches readiness and the transition
-  starts while the proxy continues covering pending geometry.
-- Related: std.prism.streaming.050
-
-### std.prism.streaming.120 — Keep new mesh reads moving behind a destination that cannot fit
-
-- Tags: #bug #memory #3d #streaming
-- Evidence: decoded geometry stays charged to the mesh loader
-  until GPU publication. An oversized decoded mesh can fill
-  the staging budget by itself. If its base destination is
-  repeatedly refused before any copy can start, its ready
-  delivery is kept and even a small independent read can stay
-  queued with zero reads and decodes in flight.
-- Next: reduce the loader budget in a fixture and let a large
-  pending base finish decoding above that budget. Refuse only
-  that GPU allocation, then request a small fitting base.
-  Bound the bytes held by a blocked delivery and preserve a
-  way to retry it after the GPU budget changes.
-- Done when: the fitting mesh publishes without losing the
-  oversized mesh's recoverability, and retained CPU data is
-  reclaimed or remains within its budget.
-- Related: std.prism.streaming.099
-
-### std.prism.streaming.125 — Scope mesh and texture cook progress to its source scene
-
-- Tags: #bug #concurrency #3d #streaming
-- Evidence: the view resets cook counters for a replacement
-  scene before the old streaming loaders are joined. Old
-  mesh and image jobs still report through the shared view
-  log. A late outcome can count a cook for the new scene or
-  attach the previous scene's failure to its HUD.
-- Next: hold an old-scene mesh or texture cook until after
-  the counter reset, then let it complete during teardown.
-  Tag asset cook events with their scene or move the reset
-  to a boundary after the old work and before the new cooks.
-- Done when: late successes and failures stay attached to
-  the scene that issued them, and current-scene counters
-  still report its own results.
-
-### std.prism.streaming.126 — Count a resident cluster root only when the view can draw it
-
-- Tags: #bug #gpu #3d #streaming
-- Evidence: the missing-base counter accepts a root from the
-  shared GPU cut tables without checking the view's active draw
-  route. With GPU culling off, those tables can remain in use
-  and report an evicted root as resident. A view without a
-  classic level can then report no missing base even though
-  its CPU draw path rejected the primitive.
-- Next: publish the root but hold the classic merge, then
-  switch one view to CPU culling and compare a mixed GPU/CPU
-  view batch. Evaluate coverage for the view that needs the
-  base and include a pending exact pipeline as a control.
-- Done when: a view reports an absent base in both cases,
-  and a view drawing a paged root counts the mesh as ready.
-
-### std.prism.streaming.129 — Bound classic cut request construction during mesh demand updates
-
-- Tags: #optim #3d #streaming
-- Evidence: the Vulkan demand loop checks elapsed time between
-  meshes. One call to `updateLevels` can still enumerate several
-  fine cuts and create a loader dependency for every page before
-  it returns. A dense primitive demanding its exact traced
-  level can exceed the window after its base has started.
-- Next: warm a paged hierarchy, publish its base, then raise its
-  target to the finest cut. Time page enumeration and ticket
-  creation in the regular demand loop. Move or split that work
-  while keeping valid pack references and the coarsest-first order.
-- Done when: one dense primitive's finer cuts do not monopolize
-  frame-boundary preparation and an independent base still advances.
-- Related: std.prism.streaming.116
-
-### std.prism.streaming.131 — Preserve frame preparation overlap for inactive HLOD reserves
-
-- Tags: #optim #concurrency #3d #streaming
-- Evidence: reserving HLOD table capacity creates a mesh
-  streaming controller before a cell is mounted. Early frame
-  preparation treats controller existence as active streaming,
-  so it gives up overlap even when there are no cell loads.
-- Next: profile an overlapped readback view with an empty HLOD
-  reserve and compare its frame dependencies before and after
-  reservation. Apply the same check after retiring the last cell.
-- Done when: empty reserves keep frame preparation overlapped,
-  and pending changes still publish at a safe frame boundary.
-- Related: std.prism.streaming.003, std.prism.streaming.078
 
 ### std.prism.streaming.132 — Prepare streamed geometry buffers off the frame thread
 
@@ -2067,29 +1030,19 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   it can record those copies. Vertex, index and extra streams
   create and bind native buffers synchronously, including the
   first slice of a large incremental delivery.
-- Next: profile native buffer creation and binding separately
-  from copies when a large cold mesh becomes ready. Prepare
-  destination buffers on a device worker and keep their memory
-  reservations visible to the admission policy.
+- Fixed: incremental destinations that will be completely overwritten skip
+  the inherited zero fill. The Vulkan regression reads back every vertex and
+  index byte after interleaving a 512 KiB slice with an independent geometry.
+- Measured: on Lavapipe, across seven warm replays, the median p95 for batches
+  of four 2,949,216-byte destinations fell from 2.36 ms to 16.5 us with
+  transfer capture. The single-destination p95 fell from 401 us to 4.4 us.
+- Next: profile the remaining native creation, allocation and binding on a
+  hardware Vulkan driver. If those calls still dominate frame admission,
+  prepare destinations on a device worker and keep the reservations visible.
 - Done when: ready mesh arrivals no longer wait on native
   buffer creation in the frame admission window, and cancelled
   or superseded allocations retire without publishing geometry.
 - Related: std.prism.streaming.003, std.prism.streaming.099
-
-### std.prism.streaming.134 — Reclaim retired streamed image memory before service goes idle
-
-- Tags: #bug #memory #gpu #image #3d #streaming
-- Evidence: Vulkan sends retired streamed images to an image worker
-  for native destruction. Their memory and descriptors are reclaimed
-  only during a subsequent collection. The service predicate omits
-  that second phase, including when a device memory cap is enabled.
-- Next: replace one streamed texture under a Vulkan cap, hold its
-  destruction worker and continue service without rendering. Release
-  the worker after the last upload and observe the memory commitment
-  and descriptor reclamation.
-- Done when: service remains available through final reclamation,
-  the committed bytes fall and the renderer can then settle.
-- Related: std.prism.streaming.028, std.prism.streaming.104
 
 ### std.prism.streaming.139 — Reuse the single-image path during HLOD prefetch
 
@@ -2105,57 +1058,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   a texture used for both BaseColor and a secondary slot
   always retains its required role.
 - Related: std.prism.streaming.078, std.prism.streaming.084
-
-### std.prism.streaming.140 — Record opening stream completion during continuous frame requests
-
-- Tags: #bug #test #3d #streaming
-- Evidence: overlapped frames can now publish streamed assets
-  at handover. The view records the opening settlement marker
-  only from its idle service poll or while waiting on a shared
-  target. Continuous readback requests can finish uploading
-  without either path recording when the opening settled.
-- Next: profile a cold scene with continuous non-picking
-  readback requests and check whether it records settlement
-  after the last publication. Include an idle-poll control and
-  preserve the requirement for a first presentation.
-- Done when: the opening trace records its streaming milestone
-  promptly in both presentation paths and pending work does not
-  produce an early milestone.
-- Related: std.prism.streaming.003, std.prism.streaming.104
-
-### std.prism.streaming.143 — Skip traced material uploads for geometry-only HLOD mounts
-
-- Tags: #optim #gpu #3d #streaming
-- Evidence: `appendHlodBatch` reuses existing material indices,
-  but `RayScene.appendStreamedCatalog` calls
-  `materialsDirty.markAll` even for a batch containing no material
-  records. The next `publishStreaming` rewrites the entire traced
-  material array after timed transfer admission, once per frame
-  with a mounted batch.
-- Next: mount a region in small steps beside a large resident
-  material table and measure the bytes in `stream traced materials`.
-  Preserve new and edited material updates while skipping the
-  rewrite for a geometry-only append.
-- Done when: an HLOD append that reuses materials uploads no
-  traced material bytes, and mounts with new materials and streamed
-  texture updates still publish their records.
-- Related: std.prism.streaming.078, std.prism.streaming.114
-
-### std.prism.streaming.145 — Reuse Vulkan command pools across streaming batches
-
-- Tags: #optim #gpu #3d #streaming
-- Evidence: each recorded streaming batch creates a Vulkan
-  command pool and allocates a command buffer, then destroys
-  the pool when released. Many small mesh and mip deliveries
-  repeat those driver calls even though recording is serial
-  and at most four batches are in flight.
-- Next: count pool creations for successive single-delivery
-  batches and test reusing slots on the stream executor after
-  the corresponding timeline value completes. Exercise drains
-  and submission failures.
-- Done when: driver allocations scale with concurrent batches
-  instead of total deliveries, and resets never touch commands
-  still in use.
 
 ### std.prism.streaming.147 — Preserve visible Bistro geometry through the first cold camera turn
 
@@ -2190,6 +1092,10 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   and nearby pavement. Compare identical camera poses and
   record classic draw, page draw, pipeline readiness, repair
   state, eviction and culling decisions when coverage disappears.
+  Replay the captured route with warm packs and cold pipelines, then cold packs
+  and warm pipelines. Match stable primitive IDs to depth and material output for the
+  road and hedge. Measure uncovered pixel-frames, frames at fallback detail and time
+  from the first submitted draw to the first correctly shaded sample.
 - Done when: under the same cold camera route, each already
   drawn, still-visible primitive keeps coverage while its
   replacement streams or cooks, without a frame-path wait.
@@ -2203,6 +1109,10 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   `Streaming.Loader.requestInto`, validate the pages in place, and record
   Vulkan buffer copies into `ClusterPagePool`. Keep each upload range alive
   through transfer completion and account for it in the staging budget.
+  Compare raw mapped reads with CPU Zstd and ordinary staged copies at equal
+  page coverage. Count storage amplification, CPU bytes copied, mapped padding and
+  p99 submission delay. Delay a transfer while reusing its source pack and test
+  misalignment, truncation and fallback without exposing an incomplete destination.
 - Done when: eligible cluster pages reach the pool with identical bytes and
   draw results, with no CPU decompression or intermediate CPU copy into
   upload memory. Compare time to the first drawable cut, CPU streaming time
@@ -2232,45 +1142,355 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   and a failed or cancelled read never publishes a partial page. Compare the time to the
   first drawable cut, CPU streaming time, storage bytes and GPU time against the mapped
   upload path on each target.
-- Related: std.assets.013, std.prism.streaming.074, std.prism.streaming.153
+  Report GPU decompression time and interference with concurrent rendering.
+  Verify unsupported codecs, unavailable interop and device pressure select a working
+  fallback. Keep identical camera and shadow coverage through a mid-stream switch.
+- Related: std.assets.013, std.prism.streaming.153
 
 ### std.prism.streaming.157 — Bound the cost of making a dense cell visible
 
 - Tags: #optim #memory #3d #streaming
-- Next: time resource discovery, instance insertion and removal separately in
-  [WorldStreaming](../std/modules/prism/src/renderer/streaming/worldstreaming.swg).
-  Activation calls `world.add` for every placement after prefetch. Compare one large cell
-  with many small cells of equal total count, then queue preparation by instance and time
-  budgets. Keep the previous representation visible until the incoming set can draw.
+- Evidence: [budgeted preparation](../bench/render-benchmark/reports/cooking.md#budgeted-dense-cell-activation)
+  computes transforms and bounds while the cell is hidden and publishes its slots together.
+  The forest replay shares the budget across incoming cells and keeps the outgoing level until
+  its replacement is ready. The 100,000-placement steady replay brought the median peak down
+  from 17.25 ms to 6.26 ms, with a staged p95 of 15.70 ms and p99 of 29.34 ms.
+- Evidence: a follow-up paired replay reduced median slot publication from 5.13 ms to 3.68 ms
+  with partitioned copies. Its four cold allocations finished in 10.17–13.49 ms. The warm
+  publication p99 stayed near 39 ms in that replay.
+- Evidence: a [draw-table replay](../bench/render-benchmark/reports/cooking.md#uploading-the-tables-after-a-burst-of-arrivals)
+  takes the world from 100,000 to 200,000 placements before retiring the old cells. Bounded buffer
+  headroom reduced median arrival upload time from 20.11 ms to 3.98 ms on the CPU backend.
+  Software Vulkan measured 50.41 ms after the change, including 44.94 ms median hierarchy work.
+- Evidence: a follow-up software Vulkan replay reduced median hierarchy ordering and rebuild
+  time from 51.04 ms to 30.93 ms by ordering disjoint subtrees in parallel. The reference leaf
+  memberships still agree and the rebuild itself remains over budget.
+- Evidence: deferring dense hierarchy builds reduced the software Vulkan median arrival
+  upload from 52.90 ms to 13.74 ms and its p95 from 149.36 ms to 103.20 ms. The GPU scans
+  the current slots while the hierarchy rebuilds, then uses the new tree 2–4 frames after
+  retirement. Peak sampled device bytes in use rose from 58.7 to 85.6 MiB, with 193 MiB reserved.
+- Evidence: growing the Vulkan draw buffers now copies their unchanged prefix on the GPU.
+  The paired arrival p95 fell from 102.48 ms to 42.57 ms. The median time to write draw
+  records on growth frames fell from 25.62 ms to 0.20 ms.
+- Evidence: retaining the change log through growth and preallocating the CPU mirrors reduced
+  the paired arrival p95 from 74.82 ms to 20.50 ms. The median arrival with log growth fell
+  from 50.99 ms to 2.29 ms.
+- Evidence: waiting for a quiet update before taking the hierarchy snapshot and parallelizing
+  draw record preparation brought the paired arrival p95 from 40.90 ms to 20.55 ms.
+  The median first arrival fell from 16.70 to 3.58 ms.
+- Evidence: across 120 Release arrivals with the updated code, the table upload measured
+  3.79 ms at p50, 15.14 ms at p95 and 23.80 ms at p99. Five arrivals exceeded 18 ms.
+  A separate diagnostic found CPU mirror and upload work in the remaining outliers.
+- Evidence: reusing the hierarchy over unchanged slots during a burst reduced the llvmpipe
+  culling median from 19.50 to 10.34 ms and its p95 from 36.75 to 21.05 ms. The GPU scans
+  the new slots alongside the tree and switches to a full scan if the old prefix changes.
+  The paired replay kept all 40 draw-table uploads under 18 ms after this change.
+- Next: reduce the remaining publication outliers. Measure fallback culling, GPU handoff
+  and residency on a camera teleport on a physical GPU.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation
   budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.
 - Related: std.prism.streaming.084, std.prism.geometry.084, std.prism.validation.019
 
-### std.prism.streaming.158 — Compact cell-local scatter transforms in world packs
+### std.prism.streaming.162 — Cook independently readable virtual texture pages
 
-- Tags: #optim #memory #3d #streaming
-- Next: prototype a versioned 16–24 byte record for uniform-scale scatter with a local
-  prototype index, quantized position, rotation and scale. Compare with the 68-byte
-  `StreamCellPlacement` layout. Keep the full affine path for unsupported transforms.
-- Done when: legacy packs still load, malformed ranges fail cleanly and eligible records
-  fit the target. For a 24 m cell check each decoded position component within 0.5 mm,
-  bound crown-tip displacement at maximum scale, and verify tilted normals, pivots, cell
-  seams and rebasing. Report disk, decoded and resident bytes plus decode time at 1 M and 10 M.
-- Related: std.prism.validation.018
+- Tags: #feature #memory #image #3d #streaming
+- Next: Split an 8K atlas into 128 × 128 useful texels per page. Store mip and page coordinates,
+  format, usage, border policy and byte ranges in a versioned pack. Generate gutters from the
+  correct neighbors for repeat, clamp and mirrored repeat. Keep a coarse mip tail readable
+  without fine pages.
+- Evidence: Four texels on each side turn 128 into 136, adding 12.89% texels before alignment.
+  Validate this width against 16× anisotropic sampling and measure alternative gutters.
+- Done when: Random page reads match whole-chain decoding across seams, corners, odd extents and
+  BC block boundaries. Verify color, scalar, alpha and normal planes independently. Recover from
+  one corrupt page via its parent and retain compatibility with existing packs.
+- Related: std.prism.streaming.002, std.prism.streaming.018, std.prism.streaming.019,
+  std.prism.streaming.163
 
-### std.prism.streaming.161 — Bound terrain catalogue growth during long journeys
+### std.prism.streaming.163 — Keep virtual page demand bounded across views and offscreen hits
 
-- Tags: #optim #memory #3d #streaming
-- Next: mount successive 1 m regions along a one-way route, then revisit the start.
-  Keep the active window fixed. Measure CPU catalogue, error tables and mount time
-  separately from live, reserved and retiring geometry, images and traced proxies.
-  Compare contiguous and interleaved mounts. Track clear and full teardown separately.
-- Evidence: TerrainStreaming.clear keeps mounted indexes. At 32 m cells a single
-  32,768 m region needs 1,398,101 nodes and 138.67 MiB under checkHlodIndex, exceeding
-  the default 64 MiB limit. Use aligned smaller regions for the traversal.
-- Done when: report permanent bytes per region and enforce a declared working-set bound.
-  If growth exceeds it, retire distant catalogues after the last reader and remount on
-  demand. Verify shared material lifetime, cancellation, old handles and repeat visits
-  with no missing roots, stale proxies or unbounded growth across repeated loops.
-- Related: std.prism.geometry.002, std.prism.streaming.001, std.prism.validation.020
+- Tags: #feature #optim #memory #gpu #rendering #image #3d #streaming
+- Next: Collect and compact page IDs with a bounded GPU feedback buffer. Combine requests from
+  visibility and forward shading, masked shadows, mirrors and indirect hits. Weight projected
+  demand, prefetch adjacent pages and retain a usable parent while fine data is absent. Publish
+  mappings only after all planes arrive and protect slots in flight.
+  Partition requests by producing view and generation before merging. Saturate
+  feedback with one mirror and measure the main camera's coarsest visible misses.
+  Test late feedback after atlas slot reuse and page eviction during a trilinear
+  transition. Include table storage and both sides of any mapping swap in peak bytes.
+- Evidence: Whole-level demand misses spatial sparsity. Screen-only feedback would also miss
+  textures visible solely in a mirror or shadow.
+- Done when: With two cameras, fast reversals, a cut and forced feedback overflow, no view
+  samples another page or loses the coarse fallback. Track duplicate IDs, misses, overflow,
+  arrival latency, evictions, wasted reads and GPU feedback time under a fixed byte cap.
+- Related: std.prism.streaming.002, std.prism.streaming.162, std.prism.streaming.115,
+  std.prism.validation.036
+
+### std.prism.streaming.164 — Select normal and mask compression by shading error and bytes
+
+- Tags: #optim #validate #memory #gpu #rendering #image #3d #streaming
+- Next: Compare BC5 XY with BC4 Z, reconstructed Z, a reduced variance plane and variance folded
+  into roughness. Test constant tilt, alternating slopes and animated normal scale. For color
+  sweep the BC1 error cutoff against BC7, with separate cutout tests. Measure decode, upload,
+  sample counts and rendered error per mip.
+- Evidence: One complete 4K BC5 chain uses about 21.33 MiB plus 10.67 MiB for BC4 Z.
+  texturecook.swg can reject BC1 for the entire chain when one level exceeds its channel or
+  squared-error limit.
+- Done when: Select a recipe only within stated angular, coverage, energy and flicker tolerances
+  against uncompressed sources. Keep high-fidelity fallback and include the recipe in cache
+  keys. Report cold and warm performance, device format support and final allocation.
+- Related: std.prism.materials.043, std.prism.streaming.019
+
+### std.prism.streaming.165 — Keep texture delivery within budget on devices without desktop BC formats
+
+- Tags: #design #validate #memory #gpu #image #3d #streaming
+- Next: Build a format matrix for native blocks, KTX2 transcoding and RGBA8 decode. On a target
+  without BC compare ASTC and ETC2 delivery where supported. Separate offline pack size, CPU
+  decode, worker contention, staging, upload and first usable mip for the same source assets.
+- Evidence: The streamed compressed-level path in imagestreaming.swg may expand unsupported
+  input to RGBA8. A 4K chain then needs 85.33 MiB compared with about 21.33 MiB for BC7.
+- Done when: Publish the supported device and format combinations and measured crossover for
+  adding a delivery variant. Verify sRGB, normal orientation, mask coverage and descriptor
+  replacement against decoded controls. Unsupported inputs have a deterministic budgeted
+  fallback.
+- Related: std.prism.streaming.080, std.prism.streaming.164
+
+### std.prism.streaming.166 — Reconcile resource lifetimes with physical memory
+
+- Tags: #feature #test #memory #gpu #3d #streaming
+- Progress: Vulkan allocation statistics reconcile committed, assigned, unassigned and
+  retiring bytes per physical heap on the device owner, without polling the driver.
+  Placed buffers and images count through their owning heap. The fixture checks that
+  two buffers at one offset add one commitment, retirement preserves the assigned bytes,
+  and collection restores the previous usage. A separate two-heap fixture verifies
+  the dedicated and pooled paths and accounts for free bytes within the host pool.
+- Validation: In the warmed fragmented-pool replay, median allocation and free cost
+  per 16 KiB pair was 35.4 ns before accounting and 35.9 ns after,
+  over 160 batches of 2,048 pairs per path. The Vulkan test retains the prior buffer
+  across a slot replacement and reconciles the readback and the retirement counters.
+- Next: Give each request generation a trace ID through read, decode, staging, destination
+  reservation, submission, fence, publication, last use and destruction. Join logical mesh
+  and image ownership to Vulkan block, heap, offset and size. Replay a shared source with
+  two consumers, a cancelled upgrade and a replacement still referenced by an older frame.
+- Evidence: Renderer.memoryReport reports logical residency. Device allocation counters also
+  include unused ranges, upload buffers and deferred releases. Their peaks can occur apart.
+- Done when: At every sampled instant reconcile unique committed blocks with live ranges,
+  pending and retiring ranges, padding and free space. Count shared and aliased ranges once.
+  Attribute the difference from driver telemetry and show peak contributors at the same
+  timestamp. Verify tracing overhead and a return to the expected idle owners after teardown.
+- Related: std.prism.streaming.010
+
+### std.prism.streaming.168 — Derive pressure from the heap an upload can use
+
+- Tags: #optim #test #validate #robustness #memory #gpu #3d #streaming
+- Progress: An allocation refused by a local heap can try another heap compatible with its
+  memory type mask and chosen flags. A driver refusal of a pool block can also commit only
+  the resource's aligned size. A two-heap dispatch fixture verifies that a 64 MiB image can
+  reach its alternate heap and that a 4 KiB buffer fits after a refused 64 MiB commitment.
+  The allocation limit, incompatible type masks and device-loss results remain enforced.
+- Progress: Without driver budget telemetry, Vulkan reports each heap's tracked commitments
+  by memory type. The streaming budget sees nonlocal staging on its own heap.
+  A two-heap fixture holds a 64 MiB image and a 64 MiB upload pool with two live ranges.
+  The previous fallback attributed 128 MiB to the local heap. The fixture now reports
+  64 MiB on each heap.
+  Releasing one upload retains the pool commitment. Releasing both and the image returns
+  the two usage values to zero. Measured budgets still use the driver's values.
+- Next: Restrict an image and a mapped buffer to different memory types. Compare aggregate
+  headroom with compatible heap headroom and record sample age, intervening commitments and
+  per-heap refusals in the streaming scheduler.
+- Evidence: DeviceMemory sums local heaps. StreamingScheduler samples measured budgets
+  asynchronously at intervals of at least 100 ms. An older sample may outlive several frames.
+- Done when: Replay an external allocation between sample and submission, a stalled query
+  and a driver without measured budgets. Avoid repeated impossible admissions, retain
+  drawable bases and resume when pressure clears. Verify shared RAM is counted once on
+  integrated hardware and the configured Vulkan allocation limit remains enforced.
+- Related: std.prism.streaming.166
+
+### std.prism.streaming.170 — Bound aggregate host memory during concurrent asset preparation
+
+- Tags: #optim #memory #concurrency #3d #streaming
+- Next: Simultaneously import a scene, cook geometry and BC textures, load world cells and
+  retain ready deliveries. Test two renderers with different cook limits. Trace process
+  reservations, loader arenas, working arrays, mapped ranges and retained source files.
+- Evidence: Cook limits estimated work across participants to the smallest configured
+  allowance and sampled host headroom. Each GPU streaming scheduler now shares
+  a 256 MiB staging allowance across its mesh and image loaders.
+- Progress: two 64 MiB staging reservations and a 96 MiB cook held 224 MiB
+  concurrently in a native replay. Inactive mesh and image loaders now release
+  free staging immediately and return borrowed blocks when cancellation completes.
+  The replay's reusable staging fell from 128 MiB to zero after release, and RSS
+  fell from 301,596 to 203,284 KiB. A Vulkan world-unload regression frees the
+  10,551,296 image staging bytes formerly retained. With a 64 MiB staging
+  allowance shared between the two loaders, the same native replay held
+  160 MiB concurrently and sampled 236,024 KiB RSS. A denied Vulkan
+  texture allocation still lets the mesh base become resident and the
+  texture resumes once memory is available. Cook and other renderers
+  still have independent admission.
+- Done when: Enforce a declared shared admission policy with bounded progress for a single
+  oversized request. Report private committed bytes, RSS or PSS, page faults and admission
+  wait p99 under pressure. Release one consumer mid-decode and verify no deadlock, double
+  charge or growth across three identical load and unload cycles.
+- Related: std.prism.streaming.040, std.prism.streaming.161
+
+### std.prism.streaming.171 — Measure Vulkan fragmentation under Prism allocation churn
+
+- Tags: #optim #validate #memory #gpu #3d #streaming
+- Progress: A failed first-fit search records the largest free range in that block.
+  Larger requests can skip the block until a free range grows. The bound is independent
+  of alignment, and coalescing widens it before the next allocation.
+- Validation: In a simulated two-block replay with 8,192 holes of 4 KiB in the first
+  block, each allocation/free pair reuses a range in the appropriate block. Across
+  80 warmed batches of 2,048 pairs per size, median cost per pair for 16 KiB fell from
+  8.14 µs to 35 ns, and for 1 MiB from 8.15 µs to 35 ns. The respective p95 fell
+  from 9.53 to 0.076 µs and 9.97 to 0.079 µs. The 4 KiB control stayed near 3.1 µs
+  and peak commitment stayed at 128 MiB. A smaller-cap test verifies that alignment
+  changes and coalescing both make a formerly skipped block eligible again.
+- Next: Replay mesh, texture, staging and readback allocations from a recorded fly-through.
+  Interleave long-lived small allocations with requests just below, at and above 32 MiB
+  for a 64 MiB block. Repeat under a smaller explicit cap and noncoherent alignment.
+- Evidence: VulkanMemory uses separate linear and image blocks, first-fit free ranges
+  and dedicated allocations from half a block. Empty blocks can retire after the last user.
+- Done when: Report used and committed bytes by type, largest compatible hole, allocation
+  count, search p99, retirement delay and denials. Compare size classes or lifetime grouping
+  against first fit on the same trace. Keep a change only with lower cost or peak memory
+  and identical resource contents after reuse, including independently flushed uploads.
+- Related: std.prism.streaming.010, std.prism.streaming.079, std.prism.streaming.166
+
+### std.prism.streaming.172 — Scale publication work with the remaining frame time
+
+- Tags: #optim #validate #concurrency #gpu #rendering #3d #streaming
+- Next: Instrument advanceStreaming from enqueue through publishing.wait. Separate time
+  queued behind presentation, CPU admission, driver calls, transfer execution and proxy
+  builds. Compare the current window with one based on frame slack and outstanding bytes
+  at 30, 60 and 120 Hz. Exercise interactive, fixed-step and service-only paths separately.
+- Evidence: StreamingFrameBudget.hasRoom checks 3 ms between publications when limited.
+  That represents 9%, 18% and 36% of those frame intervals. The proxy GPU allowance does
+  not bound general uploads or the duration of a single driver call.
+- Done when: Report p50/p95/p99 wait and frame times, missed presentations, bytes admitted
+  and oldest visible base age. Lower tail latency without permanent starvation or longer
+  time to useful detail. Preserve deterministic fixed-step output under repeated replays.
+- Related: std.prism.streaming.003, std.prism.streaming.050, std.prism.streaming.109,
+  std.prism.streaming.157
+
+### std.prism.streaming.173 — Measure the cost of the last mile from demand to visible pixels
+
+- Tags: #test #validate #gpu #rendering #image #3d #streaming
+- Next: Correlate request generations with the first drawable base, pipeline readiness,
+  first submission, depth contribution and first shading at requested detail. Distinguish
+  culled, genuinely occluded, placeholder, failed, coarse and correctly shaded samples.
+  Compare a fixed resident reference with repeated resident and streamed Bistro frames.
+- Evidence: imageSettled includes failures. The [Bistro samples](../bench/render-benchmark/reports/bistro-convergence.csv)
+  at frame 895 show MAE 1.5908 for stream and 0.1641 for repeat against resident. Aggregate
+  color error alone cannot identify the missing stage.
+- Done when: Explain sampled outliers by stable primitive, material and view. Publish time
+  to first coverage and target detail, uncovered pixel-frames, visible mip deficit and
+  temporal error before and after resolve. Match camera, shadow and reflected cutouts
+  during replacement and distinguish intentional budget reductions from failed delivery.
+- Related: std.prism.streaming.115, std.prism.streaming.147, std.prism.geometry.112,
+  std.prism.validation.036
+
+### std.prism.streaming.174 — Decide when to merge reads or bypass the file cache
+
+- Tags: #optim #validate #linux #windows #archive #3d #streaming
+- Next: Replay the same pack offsets with threaded FileSource, available io_uring modes
+  and Windows batched reads. Compare adjacent-range merging at 4 KiB, 64 KiB, 256 KiB
+  and 1 MiB with aligned and unaligned requests. Separate cold storage, warm OS cache
+  and warm packs after GPU eviction. Cancel a subset while the merged read is pending.
+- Evidence: FileSource can fall back to blocking workers. A warm direct read can reissue
+  device I/O for a range already cached by the OS.
+- Done when: Record actual backend, physical and useful bytes, CPU per MiB, faults,
+  queue depth, p99 latency and first drawable time. Choose defaults from measured
+  crossovers on local SSD and slower storage. Preserve byte identity, priority and
+  cancellation for every surviving consumer, including short reads and backend fallback.
+- Related: std.prism.streaming.026, std.prism.streaming.047, std.prism.streaming.153,
+  std.prism.streaming.154
+
+### std.prism.streaming.175 — Bound cold-cache work when shared storage stalls
+
+- Tags: #test #validate #robustness #startup #archive #3d #streaming
+- Fixed: shared lookup, metadata and range workers report completed file reads before a
+  full 4 MiB transfer block is ready. A metadata worker shares only its progress state.
+- Measured: on a read-only local FUSE mount, a 9 MiB pack with continuous 150 ms reads
+  timed out at 650 ms before the fix. With 200 ms reads, raw and Zstd-envelope copies and
+  in-place reads completed in 1.91 to 2.80 seconds without timing out. Halting after 6 MiB
+  failed both routes with one timeout, no local entry and no remaining memory reservation.
+  A Linux FIFO control serves an unrelated local hit during the stall and installs the
+  recovered pack after retry. The cache suite covers truncated packs and disk limits.
+- Next: Attribute bytes and time to verification, recooking and publication on a physical
+  share. Replace the authoring source during verification and repeat with adaptiveLocal,
+  an explicit disk limit and a free-space reserve varied independently.
+- Done when: Attribute bytes and time to metadata, verification, transfer, recook and
+  publication. Preserve a valid previous entry on failure, remove abandoned temporary
+  files and respect read-only tiers. Verify bounded cancellation and successful retry
+  with the current source, without delaying unrelated visible requests.
+- Related: std.prism.streaming.047, std.prism.streaming.061, std.prism.streaming.064,
+  std.prism.streaming.084
+
+### std.prism.streaming.176 — Detect when even the active texture tails exceed the budget
+
+- Tags: #design #test #memory #gpu #rendering #image #3d #streaming
+- Next: Exercise two competing cameras under a physical heap cap that cannot fit
+  the active tails. Compare whole tails and virtual parents at equal physical commitment.
+- Evidence: At one layer, before device alignment, each such tail takes 21,872 bytes
+  in BC7 or 87,380 in RGBA8. Ten thousand cost about 208.6 or 833.3 MiB. The planner
+  accounts for tails before allocating finer levels.
+- Progress: Image streaming counters expose the active tail bytes, the minimum
+  including whole images and the deficit against the current image budget. The
+  planner reserves the floor first and skips finer candidates when there is no
+  space for them. A 10,000-image replay verifies BC7 and RGBA8 delivery, shared
+  color and data uses and odd BC5 extents with a BC4 plane. Across 56 warmed
+  samples, median planning time below the minimum fell from 731 to 311
+  microseconds. The Vulkan idle-service fixture preserves the tail without
+  extra reads and regains mip zero when the budget grows.
+- Done when: Expose the true floor by delivered format and the resulting deficit.
+  Define admission and fallback for an impossible working set. Retain valid color,
+  normal and alpha samples, bound repeated reads and recover detail when demand falls.
+  Compare whole tails and virtual parents at the same physical commitment.
+- Related: std.prism.streaming.002, std.prism.streaming.070, std.prism.streaming.162,
+  std.prism.streaming.165
+
+### std.prism.streaming.177 — Predict arrivals without starving visible bases
+
+- Tags: #optim #validate #gpu #rendering #3d #streaming
+- Next: Compare current priority with time-to-visibility estimated from trajectory and
+  measured read, decode and upload latency. Allocate a bounded speculative share after
+  visible bases. Replay turns, stops, reversal, HLOD handoffs and teleports with a second
+  view travelling in the opposite direction. Cancel obsolete generations.
+- Done when: Report useful prefetch fraction, bytes never drawn, rereads, oldest waiting
+  base, time below requested detail and p99 frame time at equal memory limits. Adopt
+  prediction only where visible misses fall without regression on abrupt cuts or
+  starvation of the other view. Preserve a usable parent across every handoff.
+- Related: std.prism.streaming.042, std.prism.streaming.087, std.prism.streaming.119,
+  std.prism.geometry.111
+
+### std.prism.streaming.178 — Coordinate persistent render memory with streaming headroom
+
+- Tags: #optim #design #validate #memory #gpu #rendering #3d #streaming
+- Next: During a dense upload alternate 1080p and UHD internal sizes with one, two and
+  four views. Toggle aliasTransients and asynchronous compute independently. Attribute
+  simultaneous peaks to live graph intervals, old and replacement heaps, histories,
+  visibility, fog, virtual shadows, ReSTIR, particle pools, poses and ray structures.
+- Evidence: RenderGraph aliases eligible single-queue resources by kind. Pool retention
+  spans three unused frames and a replaced heap can coexist with its successor.
+- Done when: Reconcile graph statistics with physical peaks through resize, view removal
+  and GPU retirement. Define a pressure order and recovery hysteresis for optional
+  resources. Verify valid history resets, no alias hazards or lost bases, and no repeated
+  stream eviction cycle during resolution oscillation. Report frame and quality costs.
+- Related: std.prism.streaming.166, std.prism.postprocess.023, std.prism.gi.105,
+  std.prism.shadows.020, std.prism.geometry.114, std.prism.geometry.120
+
+### std.prism.streaming.179 — Exercise memory pressure from cold start through idle recovery
+
+- Tags: #test #validate #robustness #memory #gpu #rendering #3d #streaming
+- Next: Extend the functional and Vulkan memory budget cases with one deterministic trace.
+  Hold a cluster transfer, admit a classic LOD and a texture, cut the budget while a
+  decode is live, cancel one replacement and stop drawing. Continue service alone, then
+  restore headroom and resume the same view. Inject a failure at each handoff separately.
+- Done when: At 100%, 75%, 50% and 25% of measured working set, report unmet floors,
+  denials, retry counts, simultaneous RAM and device peaks and frames to regain detail.
+  Require no invalid binding, silent failure, stranded reservation or loss of the previous
+  drawable representation during replacement. On integrated and discrete GPUs compare
+  telemetry enabled and fallback modes. Separate cold runs from A/B/B/A runs with 120
+  warm-up and 600 measured frames, fixed packs, trajectory, internal size and driver.
+- Related: std.prism.streaming.166,
+  std.prism.streaming.173

@@ -58,7 +58,7 @@ using Swag, Core
     var bytes: Array!{u8}
     bytes.reserve(metadata.dataOffset + metadata.payloadSize() * Repeats)
     bytes.add(original.toSlice()[until metadata.dataOffset])
-    for Repeats
+    for _ in Repeats
     {
         bytes.add(original.toSlice()[metadata.dataOffset to])
     }

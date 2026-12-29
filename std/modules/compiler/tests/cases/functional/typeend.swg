@@ -34,16 +34,21 @@ private func endedBy(program: *Semantic.Program, name: string)->String
     const Text = """
         struct Leaf { value: u64 }
         impl Leaf { mtd opDrop() where never panics { .value = 0 } }
-        struct Plain { value: u64; other: maybe *Leaf }
-        struct Holder { leaf: Leaf; plain: Plain }
+        struct Plain { value: u64, other: maybe *Leaf }
+        struct Holder { leaf: Leaf, plain: Plain }
         struct Row { leaves: [3] Leaf }
         struct Bag { items: maybe [*] Leaf }
         impl Bag { mtd opDrop() { .items = null } }
-        struct Tree { #[Swag.Owns] under: maybe *Tree; other: maybe *Bag; leaf: Leaf }
+        struct Tree { #[Swag.Owns] under: maybe *Tree, other: maybe *Bag, leaf: Leaf }
         impl Tree { mtd opDrop() where never panics { .under = null } }
         struct Pool { bytes: maybe [*] u8 }
         impl Pool { mtd opDrop() where drops Bag where never panics { .bytes = null } }
-        #main { var a: Holder; var b: Row; var c: Tree; var d: Pool; discard a.plain.value + b.leaves[0].value + c.leaf.value; discard d.bytes }
+        #main { var a: Holder
+            var b: Row
+            var c: Tree
+            var d: Pool
+            discard a.plain.value + b.leaves[0].value + c.leaf.value
+            discard d.bytes }
         """
 
     var file = SourceFile.fromText("t.swg", Text)
@@ -53,7 +58,7 @@ private func endedBy(program: *Semantic.Program, name: string)->String
     lowering.start([LoweringSource{ref file, ref unit}], {})
     let program = ref lowering.program
     Swag.require(program.errors == 0)
-    const Cases: [..] const {name, types: string} = [
+    const Cases: [..] const struct {name, types: string} = [
         {"Leaf",   "Leaf never panics"},
         {"Plain",  " never panics"},
         {"Holder", "Leaf never panics"},

@@ -26,7 +26,7 @@ impl StringRunes
     // Visits each decoded rune with its zero-based character index and UTF-8 byte offset.
     #[Macro, Swag.CalleeReturn]
     mtd const opVisit!{ptr: bool}(stmt: #code(value: rune, charIndex: u64, byteIndex: u64))
-        where not ptr
+        when not ptr
     {
         Utf8.visitRunes(.bytes, stmt)
     }
@@ -76,8 +76,8 @@ impl String
     // A String with no buffer returns a non-null sentinel aligned for bytes. That address must
     // not be dereferenced. An empty String may still own storage; check 'isNullOrEmpty' before
     // reading bytes.
-    #[Swag.NeedsTrust("nothing says how many bytes this address has, nor when it ends")]
-    #[Inline]
+    #[Swag.NeedsTrust("nothing says how many bytes this address has, nor when it ends"),
+      Inline]
     mtd const storage()->[*] u8 => .buffer orelse cast([*] u8, cast(u64, 1))
 
     // Selects the allocator of the storage, for a string that has no storage yet.
@@ -210,7 +210,7 @@ impl String
 
     // Adds `value` to, or subtracts it from, the byte at `index`, wrapping around.
     mtd opIndexAssign!{op: Swag.Operator}(index: u64, value: u8)
-        where op == .AddAssign or op == .SubAssign
+        when op == .AddAssign or op == .SubAssign
     {
         Debug.safetyBoundCheck(index < .length, "index out of range")
         let bytes = .toSlice()
@@ -230,7 +230,7 @@ impl String
 
     // Appends `value` with `+=`: a string, a rune or a byte, or a slice of them appended in order.
     mtd opAssign!{op: Swag.Operator}(value: [..] const string)
-        where op == .AddAssign
+        when op == .AddAssign
         where ends .buffer
     {
         // Each string can be a view of this one, whose storage ends when it grows: they are all read before.
@@ -244,7 +244,7 @@ impl String
     }
 
     mtd opAssign!{op: Swag.Operator}(value: [..] const rune)
-        where op == .AddAssign
+        when op == .AddAssign
         where ends .buffer
     {
         for v in value
@@ -254,28 +254,28 @@ impl String
     }
 
     mtd opAssign!{op: Swag.Operator}(value: [..] const u8)
-        where op == .AddAssign
+        when op == .AddAssign
         where ends .buffer
     {
         .append(cast(string, value))
     }
 
     mtd opAssign!{op: Swag.Operator}(value: maybe string)
-        where op == .AddAssign
+        when op == .AddAssign
         where ends .buffer
     {
         .append(value)
     }
 
     mtd opAssign!{op: Swag.Operator}(value: rune)
-        where op == .AddAssign
+        when op == .AddAssign
         where ends .buffer
     {
         .append(value)
     }
 
     mtd opAssign!{op: Swag.Operator}(value: u8)
-        where op == .AddAssign
+        when op == .AddAssign
         where ends .buffer
     {
         .append(value)
@@ -583,8 +583,8 @@ impl String
     //
     // The first bytes stay as they are, and a growth follows [[Core.String.grow]]: reserve before to choose the capacity.
     // A byte that was written through [[Core.String.storage]] below the capacity stays as it was written.
-    #[Swag.NeedsTrust("nothing wrote the new bytes")]
-    #[Swag.Inline]
+    #[Swag.NeedsTrust("nothing wrote the new bytes"),
+      Swag.Inline]
     mtd resizeUninitialized(newLength: u64)
         where ends .buffer
     {
@@ -1072,7 +1072,7 @@ impl String
 
 impl Hash.IHash32 for String
 {
-    func impl compute(const me)->u32
+    mtd const impl compute()->u32
     {
         // Same function as the one used for 'string', so a 'String' and the text it
         // holds always hash alike.

@@ -59,7 +59,7 @@ struct PassTally
 // A pipeline of a pass, with the draws it made there.
 struct PassPipeline
 {
-    id:        u32
+    id:        u64
     draws:     u32
     triangles: u64
 }
@@ -68,7 +68,7 @@ struct PassPipeline
 struct GraphDump
 {
     text:       String
-    pipelines:  Array!{u32}        // Ids of the pipelines in the order the dump met them.
+    pipelines:  Array!{u64}        // Ids of the pipelines in the order the dump met them.
     names:      Array!{String}     // Display name of each graph resource.
     options:    GraphDumpOptions
     timestamps: u32
@@ -103,7 +103,7 @@ impl GraphDump
         result += scaled < 0 ? "-" : ""
         result += Format.toString("%", magnitude / 10000)
         result += "."
-        for fraction.count until 4
+        for _ in fraction.count until 4
         {
             result += "0"
         }
@@ -127,7 +127,7 @@ impl GraphDump
     }
 
     // Counts one more draw or dispatch of pipeline `id` in `used`.
-    func bump(used: *Array!{PassPipeline}, id: u32, triangles: u64)
+    func bump(used: *Array!{PassPipeline}, id: u64, triangles: u64)
     {
         for ref entry in deref used where entry.id == id
         {
@@ -141,7 +141,7 @@ impl GraphDump
 
     // Returns the name the dump gives the pipeline `id`: `P` and its rank of first use, which is
     // allocated on the first mention.
-    mtd pipelineName(id: u32)->String
+    mtd pipelineName(id: u64)->String
     {
         for known, index in .pipelines where known == id
         {
@@ -152,7 +152,7 @@ impl GraphDump
         return Format.toString("P%", .pipelines.count)
     }
 
-    mtd nameOfBuffer(graph: *const RenderGraph, id: u32)->String
+    mtd nameOfBuffer(graph: *const RenderGraph, id: u64)->String
     {
         for entry, index in graph.resources where entry.kind == .Buffer and entry.buffer.id == id
         {
@@ -162,7 +162,7 @@ impl GraphDump
         return "buffer?"
     }
 
-    mtd nameOfTexture(graph: *const RenderGraph, id: u32)->String
+    mtd nameOfTexture(graph: *const RenderGraph, id: u64)->String
     {
         for entry, index in graph.resources where entry.kind == .Texture and entry.texture.id == id
         {
@@ -172,7 +172,7 @@ impl GraphDump
         return "texture?"
     }
 
-    mtd nameOfTarget(graph: *const RenderGraph, id: u32)->String
+    mtd nameOfTarget(graph: *const RenderGraph, id: u64)->String
     {
         for entry, index in graph.resources where entry.kind == .Target and entry.physical.id == id
         {
@@ -182,7 +182,7 @@ impl GraphDump
         return "target?"
     }
 
-    mtd nameOfStructure(graph: *const RenderGraph, id: u32)->String
+    mtd nameOfStructure(graph: *const RenderGraph, id: u64)->String
     {
         for entry, index in graph.resources where entry.kind == .AccelerationStructure and entry.structure.id == id
         {
@@ -219,7 +219,7 @@ impl GraphDump
     // Writes `line` indented by `depth` levels.
     mtd line(depth: u32, line: string)
     {
-        for depth
+        for _ in depth
         {
             .text += "  "
         }
@@ -229,7 +229,7 @@ impl GraphDump
     }
 
     // Returns the description of a pipeline of the device: the state it was created with.
-    mtd describePipeline(device: *const RecordingDevice, id: u32)->String
+    mtd describePipeline(device: *const RecordingDevice, id: u64)->String
     {
         let pipeline = device.pipeline(id)
         var result: #returntype
@@ -453,7 +453,7 @@ impl GraphDump
         for part in entry.listCount
         {
             let list = ref graph.lists[entry.firstList + part]
-            var current: u32
+            var current: u64
             for command in list.commands
             {
                 switch command.kind
@@ -921,6 +921,7 @@ struct GraphRun
     dump:         GraphDumpOptions
     primitiveIds: bool     // Whether the device gives fragment shaders their triangle index.
     int64:        bool     // Whether the device has 64-bit atomics in fragment shaders.
+    indirectFirstInstance: bool     // Whether indirect draws can name a nonzero first instance.
     meshShaders:  bool     // Whether the device draws through task and mesh stages.
     lenient:      bool     // Whether a state violation of the device is listed in the dump instead of failing the test.
     camera:       maybe *OrbitCamera     // Camera of every frame; the scene's fitted camera by default.
@@ -933,6 +934,7 @@ func dumpScene(title: string, scene: *Scene, settings: RenderSettings, run: Grap
     var device: RecordingDevice
     device.featureSet.primitiveIds         = run.primitiveIds
     device.featureSet.fragmentInt64Atomics = run.int64
+    device.featureSet.indirectFirstInstance = run.indirectFirstInstance
     device.featureSet.meshShaders          = run.meshShaders
     device.lenient = run.lenient
     if run.meshShaders
@@ -960,7 +962,7 @@ func dumpScene(title: string, scene: *Scene, settings: RenderSettings, run: Grap
 
     let target = try gpu.createTarget({width: run.size, height: run.size})
     defer gpu.destroyTarget(target)
-    for run.frames
+    for _ in run.frames
     {
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }

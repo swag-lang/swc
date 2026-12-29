@@ -38,7 +38,7 @@ func crc(from, size: u64)->u32
     for i in 256
     {
         var c = cast(u32, i)
-        for 8
+        for _ in 8
         {
             c = c & 1 ? (c >> 1) ^ 0xEDB88320 : c >> 1
         }

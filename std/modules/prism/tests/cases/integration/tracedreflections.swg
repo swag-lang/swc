@@ -2,6 +2,58 @@
 
 using Core, Core.Math
 
+// A full-rate reflection frame can run on a device whose storage descriptor range
+// fits the compact indices but would reject the same number of 16-byte ray records.
+#[Swag.TestTag("integration.renderer.vulkan.reflectionrange")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    const Limit = 1024_u64 * 1024
+    let previousLimit = gpu.features().maxStorageBufferBytes
+    Gpu.Diagnostics.setStorageBufferLimit(device, Math.min(previousLimit, Limit))
+    defer Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
+
+    var scene = screenCube()
+    scene.materials[0].roughness = 0.1
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.reflections.enabled = false
+    renderer.settings.screenSpace.diffuse.enabled = false
+    renderer.settings.globalIllumination.enabled = false
+    renderer.settings.autoExposure.enabled = false
+    renderer.settings.solarSky.enabled = false
+    renderer.settings.tracedReflections = {enabled: true, resolution: .Full}
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    const Width  = 512_u32
+    const Height = 256_u32
+    let target = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let image = expect Prism.readTarget(gpu, target)
+    Swag.require(image.width == Width and image.height == Height)
+
+    var traced = false
+    for pass in renderer.graph.passes where pass.live and pass.name == "traced reflection trace"
+    {
+        traced = true
+    }
+
+    Swag.require(traced and device.stats().stateMismatches == 0)
+}
+
 // Reads the same vertex table while growing it across two descriptor boundaries.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -23,12 +75,12 @@ using Core, Core.Math
             params: U32x4
         }
 
-        #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+        #[Swag.Shader.Compute(4)]
         func readRows(push: RowPush)
         {
             const Rows: [2] [4] u32 = [[0, 3, 7, 14], [15, 16, 31, 34]]
-            let lane = Swag.Gpu.localInvocationId().x
-            Swag.Gpu.store(imageAt!{.Rgba32F}(push.tables.x), [cast(s32, lane), 0], push.scene.vertexRow(Rows[push.tables.y][lane]))
+            let lane = Swag.Shader.localInvocationId().x
+            Swag.Shader.store(imageAt!{.Rgba32F}(push.tables.x), [cast(s32, lane), 0], push.scene.vertexRow(Rows[push.tables.y][lane]))
         }
 
         """, files: [SwagScreenSpace, RayScene.SwagRays])
@@ -131,7 +183,7 @@ func addTracedBox(scene: *Prism.Scene, low, high: Vector3, material: u32)
 }
 
 // Returns the pixel of a `width` by `height` image where `camera` sees `point`, from its top left.
-func tracedPixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->{x: s32, y: s32}
+internal func tracedPixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->struct {x: s32, y: s32}
 {
     let m = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, width) / height))
     let p = [point.x, point.y, point.z, 1_f32]
@@ -148,7 +200,7 @@ func tracedPixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32
 }
 
 // Returns the mean color of the five by five pixels around `at`, from 0 to 255.
-func tracedMeanColor(image: Pixel.Image, at: {x: s32, y: s32})->Vector3
+internal func tracedMeanColor(image: Pixel.Image, at: struct {x: s32, y: s32})->Vector3
 {
     var total: Vector3
     for dy in 5
@@ -165,7 +217,7 @@ func tracedMeanColor(image: Pixel.Image, at: {x: s32, y: s32})->Vector3
 
 // A glossy floor and, above the top of the image, a red emissive slab that only its reflection
 // shows; the camera looks down at the floor.
-func glossyFloorScene()->Prism.Scene
+internal func glossyFloorScene()->Prism.Scene
 {
     var result: #returntype
     result.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0.2})
@@ -175,7 +227,7 @@ func glossyFloorScene()->Prism.Scene
     return result
 }
 
-func glossyFloorCamera()->Prism.OrbitCamera
+internal func glossyFloorCamera()->Prism.OrbitCamera
 {
     var result: #returntype
     result.target      = {0, 0, 0.5}
@@ -183,6 +235,64 @@ func glossyFloorCamera()->Prism.OrbitCamera
     result.pitch       = Angle.fromDegrees(45)
     result.sceneRadius = 8
     return result
+}
+
+// A depth-walk hit on a bright bar's silhouette must stay within the reflected
+// ray's footprint. Otherwise the tolerance for solid surfaces lengthens the bar.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0})
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, roughness: 1, emissive: {0, 0.12, 0.45}})
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, roughness: 1, emissive: {0.9, 0, 0}})
+    addTracedBox(ref scene, {-4, -0.1, -3}, {4, 0, 5}, 0)
+    addTracedBox(ref scene, {-4, 0, -2.10}, {4, 3.6, -2.04}, 1)
+    addTracedBox(ref scene, {-0.11, 0.83, -1.35}, {0.11, 2.13, -1.32}, 2)
+
+    const Width  = 256_u32
+    const Height = 144_u32
+    let camera = OrbitCamera{target: {0, 0.55, -0.65}, distance: 5.2, pitch: Angle.fromDegrees(27),
+                             sceneRadius: 9, nearClip: 0.05, verticalFov: Angle.fromDegrees(51)}
+    let beyond = tracedPixelOf(camera, {0, -0.55, -1.32}, Width, Height)
+    let inside = tracedPixelOf(camera, {0, -1.25, -1.32}, Width, Height)
+    let target = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(target)
+    for mode in [false, true]
+    {
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                    brdfTableSize: 8, brdfTableSamples: 4})
+        renderer.settings = cpuRenderSettings()
+        renderer.settings.exposure.scale                = 1
+        renderer.settings.screenSpace.enabled           = true
+        renderer.settings.screenSpace.reflections       = {enabled: mode, resolution: .Full}
+        renderer.settings.tracedReflections              = {enabled: true, resolution: .Full, maxRoughness: 0.17, samples: 1}
+        expect renderer.upload(ref scene)
+        var world: RenderWorld
+        world.extract(ref scene)
+        for _ in 8
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        let image = expect Prism.readTarget(gpu, target)
+        let outsideColor = tracedMeanColor(image, beyond)
+        let insideColor  = tracedMeanColor(image, inside)
+        Swag.require(insideColor.x > 130 and insideColor.x > insideColor.z, "the bar is visible in the reflection")
+        Swag.require(outsideColor.x < 22 and outsideColor.z > 65,
+                     Format.toString("the reflection extends past the bar: %", outsideColor.x))
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
 }
 
 // Renders `frames` frames of `scene` with the screen-space lighting, and the traced reflections
@@ -199,7 +309,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
 
     let target = expect gpu.createTarget({width: 96, height: 64})
     defer gpu.destroyTarget(target)
-    for frames
+    for _ in frames
     {
         expect renderer.render(ref world, glossyFloorCamera(), target, {0, 0, 0, 1})
     }
@@ -304,7 +414,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
 
     var camera = glossyFloorCamera()
     let eye    = camera.position()
-    for 64
+    for _ in 64
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -394,19 +504,19 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     defer gpu.destroyTarget(target)
     var camera = glossyFloorCamera()
     camera.target.x = -1
-    for 64
+    for _ in 64
     {
         expect renderer.render(ref world, camera, target, {})
     }
 
-    for 32
+    for _ in 32
     {
         camera.target.x += 0.0625
         expect renderer.render(ref world, camera, target, {})
     }
 
     let moving = expect Prism.readTarget(gpu, target)
-    for 80
+    for _ in 80
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -470,19 +580,19 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     defer gpu.destroyTarget(target)
     var camera = glossyFloorCamera()
     camera.target.x = -0.4
-    for 76
+    for _ in 76
     {
         expect renderer.render(ref world, camera, target, {})
     }
 
-    for 32
+    for _ in 32
     {
         camera.target.x += 0.025
         expect renderer.render(ref world, camera, target, {})
     }
 
     let moving = expect Prism.readTarget(gpu, target)
-    for 80
+    for _ in 80
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -585,7 +695,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     // UV0 remains opaque. Only the second set addresses the gap.
     let slab = ref scene.meshes[1].primitives[0]
     var second: Array!{Vector2}
-    for slab.positions.count
+    for _ in slab.positions.count
     {
         second.add(Vector2{0.75, 0.5})
     }
@@ -597,7 +707,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     Swag.require(Math.abs(masked.x - clear.x) <= 5, "a masked ray hit uses the base color map's own coordinate set")
 
     scene.materials[1].setTexture(.BaseColor, {})
-    for slab.positions.count
+    for _ in slab.positions.count
     {
         slab.colors.add(Vector4{1, 1, 1, 0})
     }
@@ -617,6 +727,26 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     Swag.require(secondSet.x <= clear.x + 5, "the reflected emitter samples its second coordinate set")
 }
 
+internal func addReflectionPane(scene: *Scene, height: f32, material: u32)
+{
+    var pane: Primitive
+    let corners: [4] Vector3 = [{-2, height, -0.5}, {2, height, -0.5}, {2, height, -2.2}, {-2, height, -2.2}]
+    let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
+    pane.positions.add(corners)
+    pane.indices.add(indices)
+    for _ in 4
+    {
+        pane.normals.add({0, 1, 0})
+    }
+
+    pane.material = material
+    var mesh: Mesh
+    mesh.primitives.add(#move pane)
+    scene.nodes.add(Node{mesh: cast(u32, scene.meshes.count)})
+    scene.meshes.add(#move mesh)
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+}
+
 // A mirror sees a white emitter through the back of a thin green pane. The pane should filter
 // its light, while an opaque pane in the same position should block it.
 #[Swag.TestTag("integration.renderer.vulkan.long")]
@@ -634,22 +764,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     var scene = glossyFloorScene()
     scene.materials[1].emissive = {1, 1, 1}
     scene.materials.add(Material{baseColor: {0.1, 0.9, 0.1, 1}, metallic: 0, roughness: 0, transmission: 1})
-    var pane:    Primitive
-    let corners: [4] Vector3 = [{-2, 1.2, -0.5}, {2, 1.2, -0.5}, {2, 1.2, -2.2}, {-2, 1.2, -2.2}]
-    let indices: [6] u32     = [0, 1, 2, 0, 2, 3]
-    pane.positions.add(corners)
-    pane.indices.add(indices)
-    for 4
-    {
-        pane.normals.add({0, 1, 0})
-    }
-
-    pane.material = 2
-    var mesh: Mesh
-    mesh.primitives.add(#move pane)
-    scene.meshes.add(#move mesh)
-    scene.nodes.add(Node{mesh: 2})
-    scene.roots.add(2)
+    addReflectionPane(ref scene, 1.2, 2)
 
     let camera  = glossyFloorCamera()
     let eye     = camera.position()
@@ -704,7 +819,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
         camera.distance    = distance
         camera.pitch       = Angle.fromDegrees(30)
         camera.sceneRadius = 16
-        for 8
+        for _ in 8
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -771,7 +886,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
         camera.distance    = mirror ? 4 : 5.612
         camera.pitch       = Angle.fromDegrees(mirror ? 7.125 : -7.125)
         camera.sceneRadius = 8
-        for 12
+        for _ in 12
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -815,7 +930,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
         world.extract(ref scene)
         let target = expect gpu.createTarget({width: 320, height: 180})
         defer gpu.destroyTarget(target)
-        for 12
+        for _ in 12
         {
             expect renderer.render(ref world, glossyFloorCamera(), target, {0, 0, 0, 1})
         }
@@ -836,4 +951,83 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     }
 
     Console.printf("traced reflection cost at 320x180: frame GPU median % ms without, % ms with\n", gpuMs[0], gpuMs[1])
+}
+
+// Hybrid reflections need only the base radiance. Switching a screen-space resolve on
+// reads a new complete mip chain, including when diffuse tracing shares the hybrid history.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene = glossyFloorScene()
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 8, brdfTableSamples: 4})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.reflections.enabled = true
+    renderer.settings.tracedReflections.enabled = true
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 137, height: 79})
+    defer gpu.destroyTarget(target)
+
+    for mode in 4_u32
+    {
+        let diffuse = mode == 1
+        let hybrid  = mode != 2
+        let mips    = diffuse or not hybrid
+        renderer.settings.screenSpace.diffuse.enabled = diffuse
+        renderer.settings.tracedReflections.enabled   = hybrid
+        for _ in 3
+        {
+            expect renderer.render(ref world, glossyFloorCamera(), target, {0, 0, 0, 1})
+        }
+
+        let graph = ref renderer.graph
+        var banks = 0_u32
+        for resource in graph.resources where resource.name == "lit scene"
+        {
+            Swag.require(resource.texture.isValid() and resource.textureDesc.mipmaps == mips,
+                         Format.toString("mode %, previous %, bound %, mipmaps %, expected %", mode, resource.previous,
+                                         resource.texture.isValid(), resource.textureDesc.mipmaps, mips))
+            banks += 1
+        }
+
+        var copies, builds: u32
+        var screenTrace, screenResolve, diffuseResolve: bool
+        for pass in graph.passes where pass.live
+        {
+            switch pass.name
+            {
+            case "lit scene copy":
+                copies += 1
+                for i in pass.firstList until pass.firstList + pass.listCount
+                {
+                    for command in graph.lists[i].commands where command.kind == .GenerateMipmaps
+                    {
+                        builds += 1
+                    }
+                }
+
+            case "traced reflection screen": screenTrace = true
+            case "reflection resolve": screenResolve = true
+            case "diffuse resolve": diffuseResolve = true
+            }
+        }
+
+        Swag.require(banks == 2 and copies == 1 and builds == (mips ? 1 : 0))
+        Swag.require(screenTrace == hybrid and screenResolve == not hybrid and diffuseResolve == diffuse)
+    }
+
+    discard expect Prism.readTarget(gpu, target)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }

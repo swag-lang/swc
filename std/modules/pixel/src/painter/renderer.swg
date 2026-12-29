@@ -70,7 +70,7 @@ interface IRenderer
     mtd clear()
 
     // Returns the active target size in pixels.
-    mtd targetSize()->{ width, height: s32 }
+    mtd targetSize()->struct { width, height: s32 }
 
     // Restricts following direct writes to a surface-space rectangle.
     mtd setScissorRect(rect: Math.Rectangle)

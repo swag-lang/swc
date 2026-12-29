@@ -15,7 +15,8 @@ using Core, Gui, Pixel, Win32
     let script = "Add-Type -AssemblyName System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.Text='Swag Capture Cross Process Focus Fixture'; $f.StartPosition='Manual'; $f.SetBounds(20,20,110,85); $f.TopMost=$true; $f.ShowInTaskbar=$false; [Windows.Forms.Application]::Run($f)"
     var peer   = expect Env.startProcess("powershell.exe",
                                          ["-NoProfile", "-Sta", "-WindowStyle", "Hidden", "-Command", script])
-    defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
+    defer { discard catch peer.kill()
+        discard catch peer.waitForExit() }
 
     var peerWindow: Win32.HWND
     Threading.waitUntil("the owned external window", func|journey = ref journey, ref peer, ref peerWindow|()->bool
@@ -32,7 +33,7 @@ using Core, Gui, Pixel, Win32
     journey.main.showHub()
     let panel      = unwrap journey.main.residentPanel
     let hubSurface = unwrap panel.surface
-    for 8
+    for _ in 8
     {
         journey.app.runFrame()
     }
@@ -47,7 +48,7 @@ using Core, Gui, Pixel, Win32
         return Win32.GetForegroundWindow() == peerWindow
     })
 
-    for 12
+    for _ in 12
     {
         journey.app.runFrame()
     }

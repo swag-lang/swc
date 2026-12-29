@@ -173,14 +173,14 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
         view.camera     = start
         view.orbitPivot = start.target
         host.setKeyState(.Z, true)
-        for cadence
+        for _ in cadence
         {
             view.advanceNavigation(1.0 / cast(f32, cadence))
         }
 
         host.setKeyState(.Z, false)
         let released = view.camera.position()
-        for cadence / 2
+        for _ in cadence / 2
         {
             view.advanceNavigation(1.0 / cast(f32, cadence))
         }
@@ -274,7 +274,7 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     let view = assume cast(*Viewers.Model.ModelView, window.currentView)
     Swag.require(view.nodeCount == 1 and view.meshCount == 1 and view.triangleCount == 682)
 
-    func countColors(image: *const Image, rect: Math.Rectangle)->{green, brown: u32}
+    func countColors(image: *const Image, rect: Math.Rectangle)->struct {green, brown: u32}
     {
         let ground = image.pixelColor(cast(s32, rect.x + 4), cast(s32, rect.y + 4))
         var counts: #returntype
@@ -304,7 +304,7 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
 
     // The first presented image can precede the material pipelines and the streamed texture.
     var testedFrame = Swag.U64.Max
-    var counts: {green, brown: u32}
+    var counts: struct {green, brown: u32}
     Threading.waitUntil("the avocado to show its textured materials", func|host = ref host, window, view, ref testedFrame, ref counts|()->bool
     {
         if view.framesShown != testedFrame

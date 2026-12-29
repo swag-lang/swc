@@ -1033,7 +1033,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     {
         var half = expect Vp9.startRangeReader(Payload[until size + 1])
         var base = half
-        for size * 8 + 1
+        for _ in size * 8 + 1
         {
             let bit = expect half.readHalf()
             Swag.require(bit == (expect base.read(128)))
@@ -1228,7 +1228,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     let packet = expect ivfPacket(source.toSlice(), 0)
     let layout = expect Vp9.parseKeyFrameLayout(packet)
     var cursor = layout.tileCursor()
-    for 3
+    for _ in 3
     {
         discard expect cursor.next(packet)
     }

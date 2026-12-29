@@ -161,7 +161,7 @@ private func evaluateOthers(program: *Program, others: *Array!{u32})
 private func evaluateStarted(program: *Program, runs: *Array!{u32})
 {
     // A function that starts a module can need a library that is not here: the others run again without it.
-    while true
+    for
     {
         let count = program.unstarted.count
         var all   = startsOfRuns(program, runs.toSlice())

@@ -271,7 +271,7 @@ impl HtmlDocumentText
 
     // Returns where a non-empty passage begins and ends in the tree. A passage outside the text, or
     // one made of separators alone, has no place.
-    internal mtd const locate(offset, length: u64)->{ first: HtmlTextPlace, last: HtmlTextPlace }
+    internal mtd const locate(offset, length: u64)->struct { first: HtmlTextPlace, last: HtmlTextPlace }
     {
         var result: #returntype
         if not length or offset >= .text.length or length > .text.length - offset

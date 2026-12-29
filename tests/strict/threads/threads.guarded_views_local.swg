@@ -40,7 +40,7 @@ func fieldTakenBefore() fail
     var first: First
     let names = ref first.names
     var group: Swag.TaskGroup
-    group.spawn(func|ref first|() { addsToFirst(ref first); })
+    group.spawn(func|ref first|() { addsToFirst(ref first) })
     names.clear()     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }
@@ -51,7 +51,7 @@ func onOnePath(test: bool) fail
     var group: Swag.TaskGroup
     if test
     {
-        group.spawn(func|ref first|() { addsToFirst(ref first); })
+        group.spawn(func|ref first|() { addsToFirst(ref first) })
     }
 
     first.names.clear()     // swc-expected-error {{strict_err_unguarded_storage}}
@@ -62,7 +62,7 @@ func anotherLock() fail
 {
     var first, other: First
     var group:        Swag.TaskGroup
-    group.spawn(func|ref first|() { addsToFirst(ref first); })
+    group.spawn(func|ref first|() { addsToFirst(ref first) })
     scope
     {
         Swag.scopedLock(ref other.lock)
@@ -75,7 +75,7 @@ func anotherLock() fail
 
 func throughAFunction(group: *Swag.TaskGroup, first: *First)
 {
-    group.spawn(func|first|() { addsToFirst(first); })
+    group.spawn(func|first|() { addsToFirst(first) })
 }
 
 func startedElsewhere() fail
@@ -92,7 +92,7 @@ func apart() fail
 {
     var first, other: First
     var group:        Swag.TaskGroup
-    group.spawn(func|ref first|() { addsToFirst(ref first); })
+    group.spawn(func|ref first|() { addsToFirst(ref first) })
     other.names.clear()
     try group.join()
     first.names.clear()
@@ -104,7 +104,7 @@ func copiedBefore()->u32 fail
     var shared: First
     let count = cast(u32, shared.names.count)
     var group:  Swag.TaskGroup
-    group.spawn(func|ref shared|() { addsToFirst(ref shared); })
+    group.spawn(func|ref shared|() { addsToFirst(ref shared) })
     try group.join()
     return count
 }
@@ -113,11 +113,11 @@ func copiedBefore()->u32 fail
 func eachTurnJoins() fail
 {
     var first: First
-    for 3
+    for _ in 3
     {
         first.names.clear()
         var group: Swag.TaskGroup
-        group.spawn(func|ref first|() { addsToFirst(ref first); })
+        group.spawn(func|ref first|() { addsToFirst(ref first) })
         try group.join()
     }
 }
@@ -125,7 +125,7 @@ func eachTurnJoins() fail
 func sharedHasAPlainField(shared: *Shared) fail
 {
     var group: Swag.TaskGroup
-    group.spawn(func|shared|() { adds(shared); })
+    group.spawn(func|shared|() { adds(shared) })
     shared.count = 1     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }

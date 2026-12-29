@@ -355,7 +355,7 @@ public impl TypeFace
     }
 
     // Returns the metrics of what [[Pixel.TypeFace.takeField]] renders, without rendering it.
-    internal mtd const measureField(glyphIndex, size, spread: u32, forceBold, forceItalic: bool)->{left, top: s32, width, rows: u32, advance: Vector} fail =>
+    internal mtd const measureField(glyphIndex, size, spread: u32, forceBold, forceItalic: bool)->struct {left, top: s32, width, rows: u32, advance: Vector} fail =>
         try .work.measureField(glyphIndex, size, spread, .boldStrength(size, forceBold), .forceItalic or forceItalic)
 
     // Returns the movement of the pen after a glyph, in 26.6 pixels.
@@ -442,7 +442,7 @@ public impl TypeFace
     //
     // Coordinates are in pixels with the baseline at zero and `y` growing downward. `embolden`
     // widens the outline and the advance by that many pixels.
-    mtd const buildRuneOutline(c: rune, size: u32, embolden: u32 = 0)->{outline: LinePathList, advance: f32} fail
+    mtd const buildRuneOutline(c: rune, size: u32, embolden: u32 = 0)->struct {outline: LinePathList, advance: f32} fail
     {
         return try .buildGlyphOutline(.face.glyphIndex(c), size, embolden)
     }
@@ -451,7 +451,7 @@ public impl TypeFace
     //
     // Coordinates are in pixels with the baseline at zero and `y` growing downward.
     // Emboldening widens the outline and advance by the given number of pixels.
-    mtd const buildGlyphOutline(glyphIndex: u32, size: u32, embolden: u32 = 0)->{outline: LinePathList, advance: f32} fail
+    mtd const buildGlyphOutline(glyphIndex: u32, size: u32, embolden: u32 = 0)->struct {outline: LinePathList, advance: f32} fail
     {
         var result: #returntype
         let glyph = try .work.takeOutline(glyphIndex, size, .boldStrength(size, false) + embolden, .forceItalic)
@@ -530,7 +530,7 @@ impl FaceWork
     }
 
     // Returns the outline of a glyph, moved right by `offsetX`, and its advance, both in 26.6 pixels.
-    mtd takeOutline(glyphIndex, size, strength: u32, isSlanted: bool, offsetX = 0_s32)->{commands: Array!{OutlineCommand}, advance: s32} fail
+    mtd takeOutline(glyphIndex, size, strength: u32, isSlanted: bool, offsetX = 0_s32)->struct {commands: Array!{OutlineCommand}, advance: s32} fail
         where locks TypeFace
     {
         Sync.scopedLock(ref .mutex)
@@ -559,7 +559,7 @@ impl FaceWork
     }
 
     // Measures the distance field of a glyph, without rendering it.
-    mtd measureField(glyphIndex, size, spread, strength: u32, isSlanted: bool)->{left, top: s32, width, rows: u32, advance: Vector} fail
+    mtd measureField(glyphIndex, size, spread, strength: u32, isSlanted: bool)->struct {left, top: s32, width, rows: u32, advance: Vector} fail
         where locks TypeFace
     {
         Sync.scopedLock(ref .mutex)

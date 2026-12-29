@@ -12,8 +12,8 @@ struct Vector3!{T}
 impl Vector3
 {
     // Unary operators: +, -, ~
-    func opUnary!{op: Swag.Operator}(const me)->Vector3!{T}
-        where op == .Pos or op == .Neg or op == .BitNot
+    mtd const opUnary!{op: Swag.Operator}()->Vector3!{T}
+        when op == .Pos or op == .Neg or op == .BitNot
     {
         #static switch op
         {
@@ -30,8 +30,8 @@ impl Vector3
     }
 
     // Binary operators: vector op vector
-    func opBinary!{op: Swag.Operator}(const me, other: Vector3!{T})->Vector3!{T}
-        where op == .Add or op == .Sub or op == .Mul or op == .Div
+    mtd const opBinary!{op: Swag.Operator}(other: Vector3!{T})->Vector3!{T}
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -52,8 +52,8 @@ impl Vector3
 
     // Binary operators: vector op scalar
     #[Swag.Commutative(.Add, .Mul)]
-    func opBinary!{op: Swag.Operator}(const me, scalar: T)->Vector3!{T}
-        where op == .Add or op == .Sub or op == .Mul or op == .Div
+    mtd const opBinary!{op: Swag.Operator}(scalar: T)->Vector3!{T}
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -73,8 +73,8 @@ impl Vector3
     }
 
     // Binary operators that need a distinct scalar op vector order
-    func opBinaryRight!{op: Swag.Operator}(const me, scalar: T)->Vector3!{T}
-        where op == .Sub or op == .Div
+    mtd const opBinaryRight!{op: Swag.Operator}(scalar: T)->Vector3!{T}
+        when op == .Sub or op == .Div
     {
         #static switch op
         {
@@ -94,7 +94,7 @@ impl Vector3
     }
 
     // Squared length helper
-    func lengthSq(const me)->T
+    mtd const lengthSq()->T
     {
         return me.x * me.x + me.y * me.y + me.z * me.z
     }

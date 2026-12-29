@@ -77,7 +77,7 @@ func autoNumberLabel(type: string, value: u32)->String
     {
         // Past the end of the alphabet the letter repeats: z, aa, bb.
         let letter = cast(u8, 'A'_u8 + cast(u8, (value - 1) % 26))
-        for 0 until Math.min((value - 1) / 26 + 1, 32)
+        for _ in 0 until Math.min((value - 1) / 26 + 1, 32)
         {
             number += letter
         }
@@ -335,8 +335,14 @@ impl SlideText
     {
         func readPictureExtent(token: *const Package.Token, width, height: *u32)
         {
-            let cx = catch StrConv.toU64(token.attribute("cx") orelse "") { return; }
-            let cy = catch StrConv.toU64(token.attribute("cy") orelse "") { return; }
+            let cx = catch StrConv.toU64(token.attribute("cx") orelse "")
+            {
+                return
+            }
+            let cy = catch StrConv.toU64(token.attribute("cy") orelse "")
+            {
+                return
+            }
             if cx >= 9525 and cy >= 9525 and cx <= 39_014_400 and cy <= 39_014_400
             {
                 deref width  = cast(u32, (cx + 4762) / 9525)

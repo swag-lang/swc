@@ -176,7 +176,7 @@ impl CaptionService
     private mtd const text()->String
     {
         var result: #returntype
-        var order:  Array!{{ anchor, index: u32 }}
+        var order:  Array!{struct { anchor, index: u32 }}
         for ref window, index in .windows where window.isDefined and window.isVisible
         {
             order.add({window.anchor, cast(u32, index)})

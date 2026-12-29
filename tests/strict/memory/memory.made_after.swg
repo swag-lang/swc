@@ -54,7 +54,7 @@ func inALoop()->u64
     var list:  Array!{u64}
     var last:  maybe *Note = null
     var count: u64
-    for 3
+    for _ in 3
     {
         list.add(5)
         if last
@@ -127,7 +127,7 @@ func byAClosure()->u64
 {
     var list: Array!{u64}
     let note = Memory.new!{Note}()
-    let put  = func|note, ref list|() { note.numbers = list.toSlice(); }
+    let put  = func|note, ref list|() { note.numbers = list.toSlice() }
     put()
     list.add(5)
     let numbers = note.numbers     // swc-expected-error {{strict_err_ended_view}}
@@ -268,7 +268,7 @@ func inOwnListOfTurns()->u64
 {
     var list:  Array!{u64}
     var views: Array!{[..] const u64}
-    for 3
+    for _ in 3
     {
         list.add(5)
         views.add(list.toSlice())     // swc-expected-error {{strict_err_ended_view}}

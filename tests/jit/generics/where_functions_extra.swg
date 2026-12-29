@@ -9,25 +9,25 @@ struct Pair!{A, B}
 }
 
 func kind!{T}(value: T)->u8
-    where T == f32 or T == f64
+    when T == f32 or T == f64
 {
     return 1
 }
 
 func kind!{T}(value: T)->u8
-    where T == s32 or T == s64
+    when T == s32 or T == s64
 {
     return 2
 }
 
 func onlyFloat!{T}(value: T)->T
-    where T == f32 or T == f64
+    when T == f32 or T == f64
 {
     return value
 }
 
 func onlyIntegersBlock!{T}(value: T)->T
-    where
+    when
     {
         if T == s32 or T == s64
         {
@@ -40,32 +40,32 @@ func onlyIntegersBlock!{T}(value: T)->T
 }
 
 func head!{T, N: s32}(values: [N] T)->T
-    where N > 0
-    where T == s32 or T == s64
+    when N > 0
+    when T == s32 or T == s64
 {
     return values[0]
 }
 
 func mustBePositive!{N: s32}()->s32
-    where N > 0
+    when N > 0
 {
     return N
 }
 
 func defaultFloatValue!{T = Real32}()->T
-    where T == f32 or T == f64
+    when T == f32 or T == f64
 {
     return cast(T, 2)
 }
 
 func sameTypePair!{T, U = T}(left: T, right: U)->U
-    where T == U
+    when T == U
 {
     return right
 }
 
 func sameTypeBlock!{T, U = T}(left: T, right: U)->bool
-    where
+    when
     {
         if T == U
         {
@@ -78,20 +78,20 @@ func sameTypeBlock!{T, U = T}(left: T, right: U)->bool
 }
 
 func interpolateWithWhere!{T, U = T}(left: T, right: U, ratio: T)->T
-    where T == U
-    where T == f32 or T == f64
+    when T == U
+    when T == f32 or T == f64
 {
     return left + (right - left) * ratio
 }
 
 func secondIfLeftIsSigned!{T, U}(pair: Pair!{T, U})->U
-    where T == s32 or T == s64
+    when T == s32 or T == s64
 {
     return pair.second
 }
 
 func fixedTail!{T, N: s32 = 4}(values: [N] T)->T
-    where N >= 2
+    when N >= 2
 {
     return values[N - 1]
 }
@@ -103,20 +103,20 @@ struct Wrapper!{T}
 
 impl Wrapper
 {
-    func pairValue!{U}(const me, other: U)->U
-        where T == f32 and U == s32
+    mtd const pairValue!{U}(other: U)->U
+        when T == f32 and U == s32
     {
         return other
     }
 
-    func mirrorType!{U = T}(const me, other: U)->U
-        where T == U
+    mtd const mirrorType!{U = T}(other: U)->U
+        when T == U
     {
         return other
     }
 
-    func copyIfFloat(const me)->T
-        where T == f32 or T == f64
+    mtd const copyIfFloat()->T
+        when T == f32 or T == f64
     {
         return me.value
     }
@@ -128,31 +128,31 @@ struct Window!{T, Count: s32}
 }
 
 struct InterpolationWindow!{T, Count: s32}
-    where Count >= 3
-    where T == f32 or T == f64
+    when Count >= 3
+    when T == f32 or T == f64
 {
     values: [Count] T
 }
 
 impl Window
 {
-    func at!{Index: s32}(const me)->T
-        where Index >= 0
-        where Index < Count
+    mtd const at!{Index: s32}()->T
+        when Index >= 0
+        when Index < Count
     {
         return me.values[Index]
     }
 
-    func sameSample!{U = T}(const me, other: U)->U
-        where Count > 0
-        where T == U
+    mtd const sameSample!{U = T}(other: U)->U
+        when Count > 0
+        when T == U
     {
         return other
     }
 
-    func firstIfFloat(const me)->T
-        where Count >= 2
-        where T == f32 or T == f64
+    mtd const firstIfFloat()->T
+        when Count >= 2
+        when T == f32 or T == f64
     {
         return me.values[0]
     }
@@ -160,8 +160,8 @@ impl Window
 
 impl InterpolationWindow
 {
-    func midpoint(const me)->T
-        where Count >= 3
+    mtd const midpoint()->T
+        when Count >= 3
     {
         return interpolateWithWhere!{T}(me.values[0], me.values[Count - 1], cast(T, 0.5))
     }

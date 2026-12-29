@@ -8,7 +8,7 @@ const DebugSize = 64_u32
 #[Swag.TestTag("integration.renderer.vulkan.hud")]
 #test
 {
-    const sizes: [?] {width, height: u32, scale, density: f32} = [
+    const sizes: [?] struct {width, height: u32, scale, density: f32} = [
         {640, 180, 1, 1}, {344, 148, 0.5, 1}, {568, 156, 0.85, 1.5}, {480, 212, 0.67, 2}]
 
     let device = openTestDevice()
@@ -392,7 +392,7 @@ func gridOcclusionScene()->Scene
 
     let overlays: [1] IRenderOverlay = [drawn]
     let (lineX, lineY) = pixelOf(camera, {1.5, -2, 0})
-    for 2
+    for _ in 2
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
         let line = (expect Prism.readTarget(gpu, target)).pixelColor(lineX, lineY)
@@ -509,7 +509,7 @@ func gridOcclusionScene()->Scene
     var frame: DebugDraw.Frame
     frame.reset({})
     var writer = frame.writer()
-    for 8 * DebugDraw.BlockRecords
+    for _ in 8 * DebugDraw.BlockRecords
     {
         writer.line({-3, -40, 0}, {3, -40, 0}, {0, 0, 1, 1}, 3)
     }

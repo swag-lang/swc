@@ -128,7 +128,7 @@ private func unpackLzwStrip!{MODE: LzwMode}(dst: [..] u8, src: [..] const u8, wo
     // Until then a dictionary reference is necessarily greater than nextCode.
     var nextCode = LZW_EOI_CODE
 
-    while true
+    for
     {
         #static if MODE != LzwMode.History
         {

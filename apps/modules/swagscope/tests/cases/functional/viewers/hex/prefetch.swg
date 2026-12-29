@@ -69,7 +69,7 @@ const PrefetchFileSize = Hex.WindowSize * 6 + 1234_u64
     {
         var windows = 0_u32
         var start   = grid.doc.windowStart
-        while true
+        for
         {
             let previous = grid.topRow
             grid.scrollByRows(direction)

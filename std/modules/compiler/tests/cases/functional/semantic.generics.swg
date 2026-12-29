@@ -152,9 +152,9 @@
 {
     let source =
         """
-            func kind!{T}(_: T)->string where T == f32 or T == f64 => "float"
-            func kind!{T}(_: T)->string where T == s32 => "int"
-            func kind!{T}(_: T)->string where { return #sizeof(T) == 1 } => "byte"
+            func kind!{T}(_: T)->string when T == f32 or T == f64 => "float"
+            func kind!{T}(_: T)->string when T == s32 => "int"
+            func kind!{T}(_: T)->string when { return #sizeof(T) == 1 } => "byte"
             #main { Swag.print(kind(1.5), " ", kind(1), " ", kind(1_u8)) }
             """
     expectOutput(source, "float int byte")
@@ -164,7 +164,7 @@
 {
     let source =
         """
-            func at!{I: u32, N: u32}(list: [N] s32)->s32 where I < N => list[I]
+            func at!{I: u32, N: u32}(list: [N] s32)->s32 when I < N => list[I]
             #main { Swag.print(at!{1}([4, 5, 6])) }
             """
     expectOutput(source, "5")
@@ -287,8 +287,8 @@
     let source =
         """
             struct R!{T} { a: T }
-            impl R { mtd const get()->T where T == s32 => .a
-             mtd const get()->s32 where T == string => 7 }
+            impl R { mtd const get()->T when T == s32 => .a
+             mtd const get()->s32 when T == string => 7 }
             #main { let x: R!{s32} = {3}
              let y: R!{string} = {"a"}
              Swag.print(x.get(), y.get()) }
@@ -456,15 +456,15 @@
 {
     let source =
         """
-            struct S!{T, N: u64} where N > 2 { v: [N] T }
+            struct S!{T, N: u64} when N > 2 { v: [N] T }
             #main { var s: S!{u8, 1}
              discard s }
             """
     let expected =
         """
-            2:16 sema_err_generic_struct_where_failed: cannot instantiate generic struct 'S' because its 'where' constraint evaluated to false; [help] choose generic arguments that satisfy the constraint
+            2:16 sema_err_generic_struct_where_failed: cannot instantiate generic struct 'S' because its 'when' constraint evaluated to false; [help] choose generic arguments that satisfy the constraint
             2:16 sema_note_generic_instantiated_with: generic arguments: T = u8, N = 1
-            1:22 sema_note_generic_where_declared_here: the constraint 'where N > 2' is declared here
+            1:22 sema_note_generic_where_declared_here: the constraint 'when N > 2' is declared here
             """
     expectMessages(source, expected)
 }
@@ -597,14 +597,14 @@
 {
     let source =
         """
-            func f!{T}(x: T)->T where T == f32 => x
+            func f!{T}(x: T)->T when T == f32 => x
             #main { discard f(1) }
             """
     let expected =
         """
-            2:17 sema_err_function_where_failed: cannot use function 'f' because its 'where' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint
+            2:17 sema_err_function_where_failed: cannot use function 'f' because its 'when' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint
             2:17 sema_note_generic_instantiated_with: generic arguments: T = s32
-            1:21 sema_note_generic_where_declared_here: the constraint 'where T == f32' is declared here
+            1:21 sema_note_generic_where_declared_here: the constraint 'when T == f32' is declared here
             """
     expectMessages(source, expected)
 }
@@ -613,14 +613,14 @@
 {
     let source =
         """
-            func f!{T}(x: T)->T where #sizeof(T) => x
+            func f!{T}(x: T)->T when #sizeof(T) => x
             #main { discard f(1) }
             """
     let expected =
         """
-            2:17 sema_err_function_where_not_bool: 'where' constraint for function 'f' produces 'u64', not 'bool'; [help] return 'bool' from the constraint expression
+            2:17 sema_err_function_where_not_bool: 'when' constraint for function 'f' produces 'u64', not 'bool'; [help] return 'bool' from the constraint expression
             2:17 sema_note_generic_instantiated_with: generic arguments: T = s32
-            1:21 sema_note_generic_where_declared_here: the constraint 'where #sizeof(T)' is declared here
+            1:21 sema_note_generic_where_declared_here: the constraint 'when #sizeof(T)' is declared here
             """
     expectMessages(source, expected)
 }
@@ -731,15 +731,15 @@
 {
     let source =
         """
-            func f!{T}(_: T)->s32 where T == f32 => 1
-            func f!{T}(_: T)->s32 where T == f64 => 2
+            func f!{T}(_: T)->s32 when T == f32 => 1
+            func f!{T}(_: T)->s32 when T == f64 => 2
             #main { discard f(1) }
             """
     let expected =
         """
-            3:17 sema_err_generic_function_instantiation_failed: cannot instantiate generic function 'f': its constraint 'where T == f32' evaluated to false for generic arguments 'T = s32'
+            3:17 sema_err_generic_function_instantiation_failed: cannot instantiate generic function 'f': its constraint 'when T == f32' evaluated to false for generic arguments 'T = s32'
             3:17 sema_note_generic_instantiated_with: generic arguments: T = s32
-            1:23 sema_note_generic_where_declared_here: the constraint 'where T == f32' is declared here
+            1:23 sema_note_generic_where_declared_here: the constraint 'when T == f32' is declared here
             """
     expectMessages(source, expected)
 }
@@ -839,13 +839,13 @@
 {
     let source =
         """
-            struct S!{T} where #sizeof(S!{T}) > 0 { v: T }
+            struct S!{T} when #sizeof(S!{T}) > 0 { v: T }
             #main { var s: S!{u8} = {1}
              Swag.print(s.v) }
             """
     let expected =
         """
-            1:28 sema_err_cyclic_dependency: cyclic dependency detected for symbol 'S'
+            1:27 sema_err_cyclic_dependency: cyclic dependency detected for symbol 'S'
             1:8 sema_note_generic_context: while checking generic struct 'S' with T = u8
             2:16 sema_note_generic_requested_here: this specialization originates here
             """
@@ -857,14 +857,14 @@
     let source =
         """
             var g: bool
-            func f!{T}(x: T)->T where g => x
+            func f!{T}(x: T)->T when g => x
             #main { discard f(1) }
             """
     let expected =
         """
-            3:17 sema_err_function_where_not_const: function 'f' has a 'where' constraint that is not a compile-time constant; [help] make the constraint depend only on generic parameters and other compile-time values
+            3:17 sema_err_function_where_not_const: function 'f' has a 'when' constraint that is not a compile-time constant; [help] make the constraint depend only on generic parameters and other compile-time values
             3:17 sema_note_generic_instantiated_with: generic arguments: T = s32
-            2:21 sema_note_generic_where_declared_here: the constraint 'where g' is declared here
+            2:21 sema_note_generic_where_declared_here: the constraint 'when g' is declared here
             """
     expectMessages(source, expected)
 }
@@ -874,15 +874,15 @@
     let source =
         """
             var g: bool
-            struct S!{T} where g { v: T }
+            struct S!{T} when g { v: T }
             #main { var s: S!{u8} = {1}
              discard s }
             """
     let expected =
         """
-            3:16 sema_err_generic_struct_where_not_const: generic struct 'S' has a 'where' constraint that is not a compile-time constant; [help] make the constraint depend only on generic parameters and other compile-time values
+            3:16 sema_err_generic_struct_where_not_const: generic struct 'S' has a 'when' constraint that is not a compile-time constant; [help] make the constraint depend only on generic parameters and other compile-time values
             3:16 sema_note_generic_instantiated_with: generic arguments: T = u8
-            2:14 sema_note_generic_where_declared_here: the constraint 'where g' is declared here
+            2:14 sema_note_generic_where_declared_here: the constraint 'when g' is declared here
             """
     expectMessages(source, expected)
 }
@@ -915,8 +915,8 @@
 {
     let source =
         """
-            func f(x: s32)->s32 where #sizeof(s32) == 8 { return x }
-            func f(x: s64)->s64 where #sizeof(s32) == 4 { return x + 1 }
+            func f(x: s32)->s32 when #sizeof(s32) == 8 { return x }
+            func f(x: s64)->s64 when #sizeof(s32) == 4 { return x + 1 }
             #main { Swag.print(f(1)) }
             """
     expectOutput(source, "2")
@@ -960,7 +960,8 @@
                 struct Encoder!{T, N: u32 = 3} { value: T, count: u32 = N }
             }
             struct Server { first: Store.Encoder!{Store.Kind.Json}, second: Store.Encoder!{s32, 5} }
-            #main { var s: Server; Swag.print(s.first.count, " ", s.second.count, " ", #typeof(s.second).name) }
+            #main { var s: Server
+                Swag.print(s.first.count, " ", s.second.count, " ", #typeof(s.second).name) }
             """
     expectOutput(source, "3 5 Encoder!{s32, 5}")
 }
@@ -971,8 +972,12 @@
     let source =
         """
             struct List!{T} { count: u64 }
-            func swap!{T}(a, b: *List!{T}) { let t = a.count; a.count = b.count; b.count = t }
-            namespace Lib { func swap!{T}(a, b: *T) { let t = deref a; deref a = deref b; deref b = t } }
+            func swap!{T}(a, b: *List!{T}) { let t = a.count
+                a.count = b.count
+                b.count = t }
+            namespace Lib { func swap!{T}(a, b: *T) { let t = deref a
+                deref a = deref b
+                deref b = t } }
             using Lib
             #main
             {
@@ -1002,10 +1007,16 @@
                 {
                     #[Swag.Mixin]
                     mtd inner!{K: PF}() { Swag.print(K == .A ? 1 : 2) }
-                    switch .p { case .A: .inner!{A}(); .go!{B}(); default: .inner!{B}(); .go!{.A}() }
+                    switch .p { case .A: .inner!{A}()
+                        .go!{B}()
+                        default: .inner!{B}()
+                        .go!{.A}() }
                 }
             }
-            #main { var s: S; s.run(); s.p = .B; s.run() }
+            #main { var s: S
+                s.run()
+                s.p = .B
+                s.run() }
             """
     expectOutput(source, "1120")
 }
@@ -1047,10 +1058,13 @@
     // The alias can be declared before its function is used, in a function or in a namespace.
     let source =
         """
-            func rep!{T, N: s32}(v: T)->[N] T { var r: [N] T; for i in N { r[i] = v }; return r }
+            func rep!{T, N: s32}(v: T)->[N] T { var r: [N] T
+                for i in N { r[i] = v }
+                return r }
             alias R4 = rep!{u8, 4}
             alias R5 = rep!{s32}
-            #main { let b = R4(5); Swag.print(b[3], b.count, #typeof(b)) }
+            #main { let b = R4(5)
+                Swag.print(b[3], b.count, #typeof(b)) }
             """
     expectOutput(source, "54[4] u8")
 }
@@ -1059,9 +1073,11 @@
 {
     let source =
         """
-            func two!{T, U}(v: T, u: U)->T { discard u; return v }
+            func two!{T, U}(v: T, u: U)->T { discard u
+                return v }
             alias R5 = two!{u8}
-            #main { let b = R5(5, "a"); Swag.print(b, #typeof(b)) }
+            #main { let b = R5(5, "a")
+                Swag.print(b, #typeof(b)) }
             """
     expectOutput(source, "5u8")
 }

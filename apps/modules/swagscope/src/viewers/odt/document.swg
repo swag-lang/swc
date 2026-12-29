@@ -212,7 +212,7 @@ impl SectionFlow
 
         var low  = tallest
         var high = total
-        for 48
+        for _ in 48
         {
             let middle = (low + high) * 0.5
             if .fits(middle, columns)
@@ -343,7 +343,7 @@ private func wrapText(html: string, perLine: f64)->Wrapped
 }
 
 // The tags that are open at `offset` of the paragraph markup: `closing` ends them and `reopening` starts them again.
-private func openTags(html: string, offset: u64)->{ closing: String, reopening: String }
+private func openTags(html: string, offset: u64)->struct { closing: String, reopening: String }
 {
     var result: #returntype
     var open:   Array!{String}
@@ -1948,7 +1948,7 @@ private impl Reader
 
             for hint in table.hints
             {
-                for hint.count
+                for _ in hint.count
                 {
                     if shared
                     {
@@ -2854,7 +2854,7 @@ private impl Reader
                     fail Errors.UnsupportedFormatError{texts().err_TooLarge}
                 }
 
-                for count
+                for _ in count
                 {
                     .runText += "\u00A0"
                 }

@@ -24,6 +24,13 @@ func morphTestPaint(device: *CpuDevice, buffer: BufferHandle)->[..] const Vector
     return Swag.makeSlice(cast([*] const Vector4, bytes.buffer), MorphTestCount)
 }
 
+func requireMorphAnchor(terrain: *const TerrainStreaming, scatter: *WorldStreaming, height: f32)
+{
+    expect terrain.alignScatterCell(scatter, 1)
+    let cell = unwrap scatter.cells.tryFind(1)
+    Swag.require(Math.abs(cell.value.placements[0].transform.m[3, 1] - height) < 1e-5)
+}
+
 // Publish the four resident children at the parent's actual triangulated surface.
 // Reverse before reaching the fine endpoint, then verify both complete transitions.
 #test
@@ -32,6 +39,12 @@ func morphTestPaint(device: *CpuDevice, buffer: BufferHandle)->[..] const Vector
     let path  = Path.combine(files.directory, "morph.terrain")
     files.names.add("morph.terrain")
     var scene: Scene
+    var marker: Mesh
+    var triangle: Primitive
+    triangle.positions.add([Vector3{-0.05, 0, 0}, {0, 0.1, 0}, {0.05, 0, 0}])
+    triangle.indices.add([0_u32, 1, 2])
+    marker.primitives.add(#move triangle)
+    scene.meshes.add(#move marker)
     expect scene.writeTerrain(path, {0, 0}, 1, ref morphTestSurface, {cellSize: 4, quads: MorphTestQuads})
     var region = expect TerrainRegion.open(path, 4)
     let device = expect openCpuTestDevice()
@@ -65,6 +78,15 @@ func morphTestPaint(device: *CpuDevice, buffer: BufferHandle)->[..] const Vector
     })
     let coarseVertices = morphTestVertices(device, renderer.primitives[primitive].vertices)
     let coarsePaint    = morphTestPaint(device, renderer.primitives[primitive].extras)
+    let coarseHeight   = (coarseVertices[1].position.y + coarseVertices[MorphTestSide].position.y) * 0.5
+    let cookedHeight   = (expect morphTestSurface(1, 1)).height
+    Swag.require(coarseHeight > cookedHeight)
+    var scatter = expect WorldStreaming.create(ref renderer, ref world)
+    expect terrain.setScatterOrigin(ref scatter, 2)
+    var placements: Array!{StreamCellPlacement}
+    placements.add({0, Matrix4x4.createTranslation({1, cookedHeight, 1})})
+    expect scatter.prefetchCell(1, {0, 0}, #move placements)
+    requireMorphAnchor(ref terrain, ref scatter, coarseHeight)
     func drive(camera: OrbitCamera, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld,
                target: TargetHandle, step = 0.0625_f32)->TerrainStreamingStats
     {
@@ -85,6 +107,7 @@ func morphTestPaint(device: *CpuDevice, buffer: BufferHandle)->[..] const Vector
 
     let group = ref terrain.morph.groups[0]
     Swag.require(group.share == 0 and not terrain.hasCoverage({0, 0}))
+    requireMorphAnchor(ref terrain, ref scatter, coarseHeight)
     let first = group.targets[0].grid.primitive
     let fine = morphTestVertices(device, group.targets[0].base.vertices)[MorphTestSide + 1].position.y
     let bound = renderer.meshStreamingStats().residentBytes - group.bytes
@@ -136,12 +159,14 @@ func morphTestPaint(device: *CpuDevice, buffer: BufferHandle)->[..] const Vector
     discard drive(near, ref renderer, ref terrain, ref world, target)
     let partial = morphTestVertices(device, renderer.primitives[first].vertices)[MorphTestSide + 1].position.y
     Swag.require(partial < before and partial > fine and not terrain.hasCoverage({0, 0}))
+    requireMorphAnchor(ref terrain, ref scatter, partial)
     Swag.require(terrain.hasCoverage({0, 0}, 0, tolerance))
     discard drive(far, ref renderer, ref terrain, ref world, target)
     let turn = morphTestVertices(device, renderer.primitives[first].vertices)[MorphTestSide + 1].position.y
     discard drive(far, ref renderer, ref terrain, ref world, target, 0)
     let reversed = morphTestVertices(device, renderer.primitives[first].vertices)[MorphTestSide + 1].position.y
     Swag.require(reversed > turn and world.instanceCount() == 4)
+    requireMorphAnchor(ref terrain, ref scatter, reversed)
 
     Threading.waitUntil("the reversed morph returns to the parent", func|renderer = ref renderer, terrain = ref terrain,
                         world = ref world, far = ref far, target|()->bool
@@ -149,6 +174,7 @@ func morphTestPaint(device: *CpuDevice, buffer: BufferHandle)->[..] const Vector
         return drive(deref far, renderer, terrain, world, target).morphedMerges == 1
     })
     Swag.require(world.instanceCount() == 1 and not terrain.hasCoverage({0, 0}))
+    requireMorphAnchor(ref terrain, ref scatter, coarseHeight)
     Swag.require(renderer.meshStreamingStats().residentBytes < bound)
 
     Threading.waitUntil("the children reach their cooked surfaces", func|renderer = ref renderer, terrain = ref terrain,
@@ -157,6 +183,7 @@ func morphTestPaint(device: *CpuDevice, buffer: BufferHandle)->[..] const Vector
         return drive(deref near, renderer, terrain, world, target).morphedSplits == 1
     })
     Swag.require(world.instanceCount() == 4 and terrain.hasCoverage({0, 0}))
+    requireMorphAnchor(ref terrain, ref scatter, fine)
     Swag.require(morphTestVertices(device, renderer.primitives[first].vertices)[MorphTestSide + 1].position.y == fine)
     Swag.require(renderer.meshStreamingStats().residentBytes == bound)
 
@@ -166,5 +193,6 @@ func morphTestPaint(device: *CpuDevice, buffer: BufferHandle)->[..] const Vector
         return drive(deref far, renderer, terrain, world, target).morphedMerges == 2
     })
     terrain.clear()
+    requireMorphAnchor(ref terrain, ref scatter, cookedHeight)
     Swag.require(world.instanceCount() == 0 and renderer.meshStreamingStats().residentBytes == eager)
 }

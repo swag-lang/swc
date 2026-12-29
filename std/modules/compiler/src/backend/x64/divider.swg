@@ -135,7 +135,7 @@ private func divideHigh(high, divisor: u64)->u64
 {
     var rest   = high
     var result = 0_u64
-    for 64
+    for _ in 64
     {
         let isLarge = rest >> 63
         rest   = rest << 1
@@ -227,7 +227,7 @@ impl Body
 
         var limit = .widths.widthAtMost(value, 8_u32 << sizeLog2(.values[value].type))
         var at    = value
-        for MaxDepth
+        for _ in MaxDepth
         {
             let info = ref .values[at]
             if info.defs != 1 or not info.lastDef

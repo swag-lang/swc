@@ -102,7 +102,7 @@ func polarCap()->Primitive
     var expected: Array!{Vector4}
     for face in faces
     {
-        for 3
+        for _ in 3
         {
             expected.add(face)
         }

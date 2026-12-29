@@ -420,7 +420,7 @@ private impl LosslessFrame
         var result: #returntype = {entropy: {bytes: bytes}}
         var offset = 2_u64
         let end    = bytes.count - 2
-        for 256
+        for _ in 256
         {
             if end - offset < 4 or bytes[offset] != 0xFF
             {
@@ -886,7 +886,7 @@ internal func decodeDngLosslessJpeg(bytes: [..] const u8, sampleCount: u64, bits
 private impl LosslessFrame
 {
     #[Swag.NoInline]
-    mtd readSonyBayerRowStart(table0, table1, table2, table3: *const LosslessHuffman, first0, first1, first2, first3: s32, limit: u32)->{lane0, lane1, lane2, lane3: s32} fail
+    mtd readSonyBayerRowStart(table0, table1, table2, table3: *const LosslessHuffman, first0, first1, first2, first3: s32, limit: u32)->struct {lane0, lane1, lane2, lane3: s32} fail
     {
         let lane0 = try .entropy.reconstructSample(table0, first0, limit)
         let lane1 = try .entropy.reconstructSample(table1, first1, limit)
@@ -1059,7 +1059,7 @@ private impl LosslessFrame
 
         var slice, column, row, origin: u32
         var width = layout.fullCount ? layout.fullWidth : layout.lastWidth
-        for .height
+        for _ in .height
         {
             try Jpg.checkDecodeCancellation()
 
@@ -1232,7 +1232,7 @@ private func openCanonSmallLossless(bytes: [..] const u8, layout: *const CanonSl
 private impl LosslessFrame
 {
     #[Swag.NoInline]
-    mtd readCanonSmallRowStart(lumaTable, blueTable, redTable: *const LosslessHuffman, firstY, firstCb, firstCr: s32, limit: u32)->{y0, y1, cb, cr: s32} fail
+    mtd readCanonSmallRowStart(lumaTable, blueTable, redTable: *const LosslessHuffman, firstY, firstCb, firstCr: s32, limit: u32)->struct {y0, y1, cb, cr: s32} fail
     {
         let y0 = try .entropy.reconstructSample(lumaTable, firstY, limit)
         let y1 = try .entropy.reconstructSample(lumaTable, y0, limit)
@@ -1250,7 +1250,7 @@ private impl LosslessFrame
         var firstY, firstCb, firstCr = 16384_s32
         var slice, column, row, origin: u32
         var width = layout.fullCount ? layout.fullWidth : layout.lastWidth
-        for .height
+        for _ in .height
         {
             try Jpg.checkDecodeCancellation()
 

@@ -8,7 +8,7 @@ struct WhereRestrictedOperator
 impl WhereRestrictedOperator
 {
     mtd const opBinary!{op: Swag.Operator}(other: WhereRestrictedOperator)->WhereRestrictedOperator
-        where op == .Add
+        when op == .Add
     {
         return WhereRestrictedOperator{.value + other.value}
     }

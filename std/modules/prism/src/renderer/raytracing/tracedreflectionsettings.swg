@@ -9,7 +9,9 @@ using Core
 // A ray that hits a surface brings its emission, the punctual lights with traced shadows, and the
 // probe volume's light for further bounces. A miss brings the environment. Up to
 // [[Prism.TracedReflectionSettings.screenRoughness]], screen-space hits supply the portion of the
-// lobe they cover. The probe volume supplies rough lobes beyond the tracing limit where it has coverage.
+// lobe they cover. When scene rays also reach that roughness, they take over smoothly across up
+// to 0.1 of perceptual roughness. The probe volume supplies rough lobes beyond the tracing limit
+// where it has coverage.
 //
 // They read the G-buffer of the screen-space lighting, so they run in frames that run it
 // ([[Prism.ScreenSpaceSettings.enabled]]) over a scene uploaded for tracing. Rays use hardware

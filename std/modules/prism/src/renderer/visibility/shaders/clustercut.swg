@@ -247,11 +247,11 @@ private groupshared var RemovedGroups: u32
 
 private func workgroupIndex()->u32
 {
-    let group = Swag.Gpu.workgroupId()
-    return group.y * Swag.Gpu.workgroupCount().x + group.x
+    let group = Swag.Shader.workgroupId()
+    return group.y * Swag.Shader.workgroupCount().x + group.x
 }
 
-private func invocationIndex()->u32 => workgroupIndex() * CutGroup + Swag.Gpu.localInvocationId().x
+private func invocationIndex()->u32 => workgroupIndex() * CutGroup + Swag.Shader.localInvocationId().x
 
 // Returns the arguments of a dispatch of some workgroups.
 private func rowsOf(groups: u32)->[3] u32 => [Swag.min(groups, CutRow), Swag.max((groups + CutRow - 1) / CutRow, 1), 1]
@@ -461,6 +461,11 @@ private func widenReach(group: *const ClusterGroup)->CornerBox
 private func unitPlane(plane: F32x4)->F32x4
 {
     let size   = Swag.max(Swag.max(Swag.abs(plane.x), Swag.abs(plane.y)), Swag.abs(plane.z))
+    if size == 0
+    {
+        return [0, 0, 0, -plane.w]
+    }
+
     let v      = plane.xyz / size
     let length = size * Swag.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
     return [plane.x / length, plane.y / length, plane.z / length, -plane.w / length]
@@ -502,7 +507,8 @@ private impl ClusterCutPush
             return 0
         }
 
-        let response = bufferAt!{F32x4}(.drawTable)[slot * 9 + 8]
+        let location = drawRecordLocation(.drawTable, slot)
+        let response = bufferAt!{F32x4}(location.x)[location.y * DrawRecordVectors + 8]
         return windReachOf(response)
     }
 
@@ -537,7 +543,7 @@ private impl ClusterCutPush
     {
         let outputs = .outputs.items()
         let bucket  = recordAt!{CutBucket}(bufferAt!{u32}(.views), .bucketTable + bucketIndex * 4)
-        let draw    = Swag.Gpu.atomicAdd(ref outputs[bucket.count], 1)
+        let draw    = Swag.Shader.atomicAdd(ref outputs[bucket.count], 1)
         if draw >= bucket.capacity
         {
             return CutNone
@@ -551,7 +557,7 @@ private impl ClusterCutPush
         if draw % 32 == 0
         {
             let record = .meshRecords + bucketIndex * 3
-            discard Swag.Gpu.atomicMax(ref outputs[record], draw / 32 + 1)
+            discard Swag.Shader.atomicMax(ref outputs[record], draw / 32 + 1)
             outputs[record + 1] = 1
             outputs[record + 2] = 1
         }
@@ -581,7 +587,7 @@ private struct ClusterDraw
 }
 
 // Clears the counts of the cut buffer, and opens its work: the first dispatch has the views that the CPU wrote until the seeds raise it.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func resetCut(push: ClusterCutPush)
 {
     let word    = invocationIndex()
@@ -600,7 +606,7 @@ func resetCut(push: ClusterCutPush)
 }
 
 // Tests a cluster that the cut listed against the depth of the first phase.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func testClusters(push: ClusterCutPush)
 {
     let entry = invocationIndex()
@@ -629,7 +635,7 @@ func testClusters(push: ClusterCutPush)
     }
 
     let bits = view.visibility + ClusterVisibilityHeader + number / 32
-    discard Swag.Gpu.atomicOr(ref push.visibility[bits], 1_u32 << (number % 32))
+    discard Swag.Shader.atomicOr(ref push.visibility[bits], 1_u32 << (number % 32))
     if packed & IsDrawn == 0
     {
         let place = recordAt!{ClusterPlace}(push.residency.items(), mesh.placements + number * 2)
@@ -712,7 +718,7 @@ private impl ClusterCutPush
         view.values = 0
         if seed.view != 0
         {
-            let taken   = Swag.Gpu.atomicAdd(ref .header().casterPool, words)
+            let taken   = Swag.Shader.atomicAdd(ref .header().casterPool, words)
             let hasRoom = taken + words <= frame.casterWords
             if hasRoom
             {
@@ -724,12 +730,12 @@ private impl ClusterCutPush
 
         // The gated views have a part of the pool. The rest holds every view of the other primitives.
         let isGated = seeding.gates[1] != CutNone
-        if isGated and Swag.Gpu.atomicAdd(ref .work().gatedPool, words) + words > frame.gatedPool
+        if isGated and Swag.Shader.atomicAdd(ref .work().gatedPool, words) + words > frame.gatedPool
         {
             return false
         }
 
-        let taken = Swag.Gpu.atomicAdd(ref .work().pool, words)
+        let taken = Swag.Shader.atomicAdd(ref .work().pool, words)
         view.values = frame.pool + taken
         return isGated or taken + words <= frame.poolWords
     }
@@ -805,10 +811,11 @@ private impl ClusterCutPush
         }
 
         // The rows of the instance, then those of the transform to clip.
-        let draws = bufferAt!{F32x4}(.drawTable)
+        let location = drawRecordLocation(.drawTable, seed.slot)
+        let draws    = bufferAt!{F32x4}(location.x)
         for i in 4_u32
         {
-            view.model[i] = draws[seed.slot * 9 + i]
+            view.model[i] = draws[location.y * DrawRecordVectors + i]
         }
 
         view.shadow = isSeen ? 0 : frame.shadows + (seed.view - 1) * cast(u32, #sizeof(CutShadow) / 4)
@@ -819,11 +826,18 @@ private impl ClusterCutPush
             toClip[i] = vectorAt(words, base + i * 4)
         }
 
-        clipPlanes(view, toClip)
-        view.scale     = lodStretch(view.model[0].xyz, view.model[1].xyz, view.model[2].xyz)
         view.mesh      = seeding.mesh
         view.slot      = seed.slot
         view.windReach = .windReach(view.slot)
+        view.tables    = deref recordAt!{ClusterMesh}(.tables.items(), view.mesh * ClusterMeshWords)
+        if not view.tables.groupCount
+        {
+            return false
+        }
+
+        let root = .groupOf(view, view.tables.groupCount - 1)
+        clipPlanes(view, toClip, {vectorOf(root.reachLow), vectorOf(root.reachHigh)})
+        view.scale     = lodStretch(view.model[0].xyz, view.model[1].xyz, view.model[2].xyz)
         view.demand    = seeding.demand
         if isSeen
         {
@@ -949,11 +963,11 @@ private impl ClusterCutPush
         let isHidden   = .isBoxHidden({vectorOf(record.reachLow), vectorOf(record.reachHigh)}, view.model, view.windReach)
         if isHidden
         {
-            discard Swag.Gpu.atomicOr(ref visibility[word], bit)
+            discard Swag.Shader.atomicOr(ref visibility[word], bit)
         }
         else
         {
-            discard Swag.Gpu.atomicAnd(ref visibility[word], ~bit)
+            discard Swag.Shader.atomicAnd(ref visibility[word], ~bit)
         }
 
         return isHidden
@@ -974,7 +988,7 @@ private impl ClusterCutPush
         let isHidden = .isReachHidden(view, group)
         if isHidden
         {
-            discard Swag.Gpu.atomicAdd(ref .header().hiddenGroups, 1)
+            discard Swag.Shader.atomicAdd(ref .header().hiddenGroups, 1)
         }
 
         return isHidden
@@ -997,7 +1011,7 @@ private impl ClusterCutPush
         let pixels = view.pixels * view.scale
         if view.error == 0 or not (pixels > 0)
         {
-            discard Swag.Gpu.atomicOr(ref record.hidden, Unbounded)
+            discard Swag.Shader.atomicOr(ref record.hidden, Unbounded)
             return
         }
 
@@ -1024,13 +1038,13 @@ private impl ClusterCutPush
             }
         }
 
-        let sum = Swag.Gpu.atomicAdd(ref record.high, most)
+        let sum = Swag.Shader.atomicAdd(ref record.high, most)
         if sum > 0xFFFFFFFF - most or not (upper >= 0)
         {
-            discard Swag.Gpu.atomicOr(ref record.hidden, Unbounded)
+            discard Swag.Shader.atomicOr(ref record.hidden, Unbounded)
         }
 
-        discard Swag.Gpu.atomicAdd(ref record.hidden, 1)
+        discard Swag.Shader.atomicAdd(ref record.hidden, 1)
         let center = reach.low * 0.5 + reach.high * 0.5
         let extent = Swag.max(center - reach.low, reach.high - center)
         for i in 6_u32
@@ -1055,7 +1069,7 @@ private impl ClusterCutPush
             }
         }
 
-        discard Swag.Gpu.atomicMax(ref record.low, least)
+        discard Swag.Shader.atomicMax(ref record.low, least)
     }
 
     mtd const valueOf(view: *const ClusterView, group: u32)->u32 => .outputs[view.values + group]
@@ -1063,13 +1077,20 @@ private impl ClusterCutPush
     // Tells whether the resident cut refines a group.
     mtd const keeps(view: *const ClusterView, group: u32)->bool => .outputs[view.residentOf(group)] != 0
 
+    // Pruning lanes can clear this word while their neighbors read it. Those
+    // passes use atomics throughout; the emission pass reads the settled cut.
+    mtd const keepsDuringPruning(view: *const ClusterView, group: u32)->bool
+    {
+        return Swag.Shader.atomicOr(ref .outputs[view.residentOf(group)], 0) != 0
+    }
+
     // Tells whether the traversal of the frame visited a group. The groups below a hidden one can have no visit.
     mtd const isVisited(view: *const ClusterView, group: u32)->bool => .outputs[view.stampOf(group)] == .cutStamp
 
     // Queues a group with its marks.
     mtd const enqueue(view, entry: u32)
     {
-        let at    = Swag.Gpu.atomicAdd(ref .work().queued, 1)
+        let at    = Swag.Shader.atomicAdd(ref .work().queued, 1)
         let frame = .frame()
         if at < frame.queueSize
         {
@@ -1083,7 +1104,7 @@ private impl ClusterCutPush
     mtd const visit(view: *const ClusterView, group: u32)
     {
         let outputs = .outputs.items()
-        if Swag.Gpu.atomicExchange(ref outputs[view.stampOf(group)], .cutStamp) == .cutStamp
+        if Swag.Shader.atomicExchange(ref outputs[view.stampOf(group)], .cutStamp) == .cutStamp
         {
             return
         }
@@ -1113,7 +1134,7 @@ private impl ClusterCutPush
         }
 
         outputs[view.values + group] = cast #bit (u32, value)
-        let place = Swag.Gpu.atomicAdd(ref .resolvedOf(view.index).visited, 1)
+        let place = Swag.Shader.atomicAdd(ref .resolvedOf(view.index).visited, 1)
         outputs[view.listOf(place)] = group
         .enqueue(view.index, group | marks)
     }
@@ -1131,7 +1152,7 @@ private impl ClusterCutPush
         for i in record.parentCount
         {
             let above = tables[parents + i]
-            if .isVisited(view, above) and not .keeps(view, above)
+            if .isVisited(view, above) and not .keepsDuringPruning(view, above)
             {
                 return false
             }
@@ -1148,7 +1169,7 @@ private impl ClusterCutPush
             let cluster = .clusterOf(view, child)
             if cluster.source != CutNone and
                .isVisited(view, cluster.source) and
-               .keeps(view, cluster.source)
+               .keepsDuringPruning(view, cluster.source)
             {
                 continue
             }
@@ -1166,7 +1187,7 @@ private impl ClusterCutPush
     mtd const entriesOf(count: u32)->[3] u32
     {
         let groups = (count + CutGroup - 1) / CutGroup
-        discard Swag.Gpu.atomicMax(ref .header().widest, groups)
+        discard Swag.Shader.atomicMax(ref .header().widest, groups)
         return rowsOf(groups)
     }
 
@@ -1263,11 +1284,11 @@ private impl ClusterCutPush
 
         if isHidden
         {
-            discard Swag.Gpu.atomicAdd(ref .header().hiddenGroups, 1)
+            discard Swag.Shader.atomicAdd(ref .header().hiddenGroups, 1)
         }
         else if view.gate == CutNone or view.choice == ChoseClusters
         {
-            discard Swag.Gpu.atomicAdd(ref .header().revivedGroups, 1)
+            discard Swag.Shader.atomicAdd(ref .header().revivedGroups, 1)
             .enqueue(view.index, (entry & GroupMask) | Expands | IsRevived)
         }
     }
@@ -1280,7 +1301,7 @@ private impl ClusterCutPush
         let entry = .loadEntry(invocationIndex(), .work().descendBegin, ref view)
         if entry != CutNone and view.descends and entry & IsHidden != 0
         {
-            discard Swag.Gpu.atomicAdd(ref .work().descended, 1)
+            discard Swag.Shader.atomicAdd(ref .work().descended, 1)
             .enqueue(view.index, (entry & GroupMask) | Expands | IsRevived)
         }
     }
@@ -1329,7 +1350,7 @@ private impl ClusterCutPush
         for i in record.parentCount
         {
             let above = .tables[parents + i]
-            discard Swag.Gpu.atomicMax(ref .outputs[view.values + above], value)
+            discard Swag.Shader.atomicMax(ref .outputs[view.values + above], value)
         }
     }
 
@@ -1355,6 +1376,19 @@ private impl ClusterCutPush
         outputs[view.residentOf(group)] = view.has(CutView.Resident) and (isRoot or outputs[view.values + group] != 0) ? 1 : 0
     }
 
+    // A group that fails can only cause more failures. Seeing a neighbor before
+    // it clears delays propagation to another iteration, which ends only when
+    // nothing changed.
+    mtd const pruneGroup(view: *const ClusterView, group: u32)->bool
+    {
+        if not .keepsDuringPruning(view, group) or .canStay(view, group)
+        {
+            return false
+        }
+
+        return Swag.Shader.atomicExchange(ref .outputs[view.residentOf(group)], 0) != 0
+    }
+
     mtd const removeFailing()
     {
         var view: ClusterView
@@ -1364,11 +1398,9 @@ private impl ClusterCutPush
             return
         }
 
-        let group = entry & GroupMask
-        if .keeps(ref view, group) and not .canStay(ref view, group)
+        if .pruneGroup(ref view, entry & GroupMask)
         {
-            .outputs[view.residentOf(group)] = 0
-            .work().removed = 1
+            discard Swag.Shader.atomicOr(ref .work().removed, 1)
         }
     }
 
@@ -1389,7 +1421,7 @@ private impl ClusterCutPush
         }
 
         let outputs = .outputs.items()
-        let place   = Swag.Gpu.localInvocationId().x
+        let place   = Swag.Shader.localInvocationId().x
         let visited = .resolvedOf(index).visited
         var hasMore = true
         while hasMore
@@ -1399,24 +1431,23 @@ private impl ClusterCutPush
                 RemovedGroups = 0
             }
 
-            Swag.Gpu.workgroupBarrier()
+            Swag.Shader.workgroupBarrier()
             var at = place
             while at < visited
             {
                 let group = outputs[view.listOf(at)]
-                if .keeps(ref view, group) and not .canStay(ref view, group)
+                if .pruneGroup(ref view, group)
                 {
-                    outputs[view.residentOf(group)] = 0
-                    discard Swag.Gpu.atomicOr(ref RemovedGroups, 1)
+                    discard Swag.Shader.atomicOr(ref RemovedGroups, 1)
                 }
 
                 at += CutGroup
             }
 
-            Swag.Gpu.memoryBarrier(.Buffer | .Workgroup)
-            Swag.Gpu.workgroupBarrier()
+            Swag.Shader.memoryBarrier(.Buffer | .Workgroup)
+            Swag.Shader.workgroupBarrier()
             hasMore = RemovedGroups != 0
-            Swag.Gpu.workgroupBarrier()
+            Swag.Shader.workgroupBarrier()
         }
     }
 
@@ -1424,16 +1455,16 @@ private impl ClusterCutPush
     mtd const reserveRun(run, count, room: u32, asked: *u32)->bool
     {
         let outputs = .outputs.items()
-        var taken   = Swag.Gpu.atomicAdd(ref outputs[run], 0)
-        while true
+        var taken   = Swag.Shader.atomicAdd(ref outputs[run], 0)
+        for
         {
-            discard Swag.Gpu.atomicMax(asked, taken + count)
+            discard Swag.Shader.atomicMax(asked, taken + count)
             if taken + count > room
             {
                 return false
             }
 
-            let seen = Swag.Gpu.atomicCompareExchange(ref outputs[run], taken, taken + count)
+            let seen = Swag.Shader.atomicCompareExchange(ref outputs[run], taken, taken + count)
             if seen == taken
             {
                 return true
@@ -1474,7 +1505,7 @@ private impl ClusterCutPush
     // Raises the demand of a cluster to the value of its group.
     mtd const demandCluster(view: *const ClusterView, cluster: u32, value: f32)
     {
-        discard Swag.Gpu.atomicMax(ref .outputs[view.demand + cluster], cast #bit (u32, Swag.min(value, RootPriority)))
+        discard Swag.Shader.atomicMax(ref .outputs[view.demand + cluster], cast #bit (u32, Swag.min(value, RootPriority)))
     }
 
     // Lists the children of a refined group: those that the view needs, as [[Prism.MeshClusterDag.demand]], then those that its cuts draw.
@@ -1513,7 +1544,7 @@ private impl ClusterCutPush
         if isGated and isShadow and not isKept
         {
             let shadow = recordAt!{CutShadow}(bufferAt!{u32}(.views), view.shadow)
-            discard Swag.Gpu.atomicOr(ref .feedbackOf(.gateOf(ref view)).lacksClusters, shadow.levelBit)
+            discard Swag.Shader.atomicOr(ref .feedbackOf(.gateOf(ref view)).lacksClusters, shadow.levelBit)
         }
 
         let record  = .groupOf(ref view, group)
@@ -1580,7 +1611,7 @@ private impl ClusterCutPush
             {
                 if not view.has(CutView.Measure)
                 {
-                    let place = Swag.Gpu.atomicAdd(ref .header().drawn, 1)
+                    let place = Swag.Shader.atomicAdd(ref .header().drawn, 1)
                     if place < .listCapacity
                     {
                         outputs[.listBase + place * 2]     = view.index
@@ -1602,7 +1633,7 @@ private impl ClusterCutPush
             {
                 if not isWanted and not isShadow
                 {
-                    discard Swag.Gpu.atomicOr(ref resolved.missing, 1)
+                    discard Swag.Shader.atomicOr(ref resolved.missing, 1)
                 }
 
                 drawn += 1
@@ -1623,21 +1654,21 @@ private impl ClusterCutPush
             {
                 if not .isBoxHidden({vectorOf(cluster.low), vectorOf(cluster.high)}, view.model, view.windReach) and (not hasGate or .reserveRoom(ref view))
                 {
-                    discard Swag.Gpu.atomicOr(ref visibility[word], bit)
+                    discard Swag.Shader.atomicOr(ref visibility[word], bit)
                     .appendSecond(view.bucket + chunk, cluster.indices, place.corner, view.slot)
                 }
 
                 continue
             }
 
-            // The first phase draws what was visible in the frame before, and the second one tests every cluster in view.
+            // Keep the first-phase draw when a cluster cannot be tested later.
             var isEarly = true
-            if occludes
+            if occludes and .testCapacity != 0
             {
-                isEarly = not isKnown or visibility[word] & bit != 0
-                let test = Swag.Gpu.atomicAdd(ref .header().tested, 1)
+                let test = Swag.Shader.atomicAdd(ref .header().tested, 1)
                 if test < .testCapacity
                 {
+                    isEarly = not isKnown or visibility[word] & bit != 0
                     outputs[.testBase + test * 2]     = view.index | (isEarly ? IsDrawn : 0)
                     outputs[.testBase + test * 2 + 1] = child
                 }
@@ -1653,22 +1684,22 @@ private impl ClusterCutPush
 
         if wanted != 0 and view.index < .viewCount
         {
-            discard Swag.Gpu.atomicAdd(ref outputs[CutHeaderWords + view.index], wanted)
+            discard Swag.Shader.atomicAdd(ref outputs[CutHeaderWords + view.index], wanted)
         }
 
         if wanted != 0 and hasGate
         {
-            discard Swag.Gpu.atomicAdd(ref resolved.wanted, wanted)
+            discard Swag.Shader.atomicAdd(ref resolved.wanted, wanted)
         }
 
         if drawn != 0
         {
-            discard Swag.Gpu.atomicAdd(ref resolved.drawn, drawn)
+            discard Swag.Shader.atomicAdd(ref resolved.drawn, drawn)
         }
 
         if faced != 0
         {
-            discard Swag.Gpu.atomicAdd(ref .header().faced, faced)
+            discard Swag.Shader.atomicAdd(ref .header().faced, faced)
         }
     }
 
@@ -1676,6 +1707,16 @@ private impl ClusterCutPush
     // reads. A bit left from an older frame only lets a cluster draw in the first phase.
     mtd const clearVisibility()
     {
+        // Emission is complete. A nonempty late list had at least one queued group,
+        // so the first invocation can size its dispatch. The reset covers an empty queue.
+        if not .isSecond() and invocationIndex() == 0
+        {
+            let count = Swag.min(.header().tested, .testCapacity)
+            let groups = (count + CutGroup - 1) / CutGroup
+            let rows = Swag.max((groups + CutRow - 1) / CutRow, 1)
+            .work().lateTests = [(groups + rows - 1) / rows, rows, 1]
+        }
+
         var view: ClusterView
         let entry = .loadOwnEntry(ref view)
         if entry == CutNone or
@@ -1748,11 +1789,11 @@ private impl ClusterCutPush
             else
             {
                 record.descends = 1
-                discard Swag.Gpu.atomicAdd(ref .work().undecided, 1)
+                discard Swag.Shader.atomicAdd(ref .work().undecided, 1)
                 return
             }
 
-            discard Swag.Gpu.atomicAdd(ref .work().decided, 1)
+            discard Swag.Shader.atomicAdd(ref .work().decided, 1)
         }
 
         // A coarser cluster that stands for missing ones can be far from the wanted cut. Draw the original level when it is there, while they
@@ -1774,17 +1815,17 @@ private impl ClusterCutPush
         discard .appendDraw(runs.y + level, classic.indices, classic.first, 0, record.slot, offset: offset)
 
         // What it drew is streamed as the draws of the CPU ask: the texels of its measure and its level.
-        discard Swag.Gpu.atomicAdd(ref feedback.classic, 1)
+        discard Swag.Shader.atomicAdd(ref feedback.classic, 1)
         if not hasValues or (isCheaper and not prefetches)
         {
-            discard Swag.Gpu.atomicAdd(ref feedback.overflow, 1)
+            discard Swag.Shader.atomicAdd(ref feedback.overflow, 1)
         }
 
-        discard Swag.Gpu.atomicMax(ref feedback.texels, cast #bit (u32, record.texels))
-        discard Swag.Gpu.atomicMax(ref feedback.level, gate.levels - level)
+        discard Swag.Shader.atomicMax(ref feedback.texels, cast #bit (u32, record.texels))
+        discard Swag.Shader.atomicMax(ref feedback.level, gate.levels - level)
         if isCaster and level != 0 and level == gate.resident
         {
-            discard Swag.Gpu.atomicOr(ref feedback.lacksLevels, recordAt!{CutShadow}(bufferAt!{u32}(.views), record.shadow).levelBit)
+            discard Swag.Shader.atomicOr(ref feedback.lacksLevels, recordAt!{CutShadow}(bufferAt!{u32}(.views), record.shadow).levelBit)
         }
     }
 
@@ -1848,7 +1889,7 @@ private impl ClusterCutPush
 
 // Sets the planes of the frustum of a view, from its transform and the one to clip, as [[Prism.Frustum3.fromMatrix]] of their product.
 #[Swag.StrictFloat]
-private func clipPlanes(view: *ClusterView, toClip: Columns4x4)
+private func clipPlanes(view: *ClusterView, toClip: Columns4x4, bounds: CornerBox)
 {
     // The columns of the product.
     let m        = view.model
@@ -1860,16 +1901,25 @@ private func clipPlanes(view: *ClusterView, toClip: Columns4x4)
     let y        = a * toClip[0].y + b * toClip[1].y + c * toClip[2].y + d * toClip[3].y
     let z        = a * toClip[0].z + b * toClip[1].z + c * toClip[2].z + d * toClip[3].z
     let w        = a * toClip[0].w + b * toClip[1].w + c * toClip[2].w + d * toClip[3].w
-    view.planes[0] = unitPlane(x + w)
-    view.planes[1] = unitPlane(w - x)
-    view.planes[2] = unitPlane(y + w)
-    view.planes[3] = unitPlane(w - y)
-    view.planes[4] = unitPlane(z + w)
-    view.planes[5] = unitPlane(w - z)
+    // A vertex first rounds its world position, even when the composed
+    // plane cancels the translation. Bound the rounding in clip units.
+    let p     = Swag.max(Swag.abs(bounds.low), Swag.abs(bounds.high)) + view.windReach
+    let world = Swag.abs(m[0]) * p.x + Swag.abs(m[1]) * p.y + Swag.abs(m[2]) * p.z + Swag.abs(m[3])
+    let clip  = Swag.abs(toClip[0]) * world.x + Swag.abs(toClip[1]) * world.y + Swag.abs(toClip[2]) * world.z + Swag.abs(toClip[3]) * world.w
+    let guard = (clip.xyz + clip.w) * CutView.ClipRoundoff
+    let dx: F32x4 = [0, 0, 0, guard.x]
+    let dy: F32x4 = [0, 0, 0, guard.y]
+    let dz: F32x4 = [0, 0, 0, guard.z]
+    view.planes[0] = unitPlane(x + w + dx)
+    view.planes[1] = unitPlane(w - x + dx)
+    view.planes[2] = unitPlane(y + w + dy)
+    view.planes[3] = unitPlane(w - y + dy)
+    view.planes[4] = unitPlane(z + w + dz)
+    view.planes[5] = unitPlane(w - z + dz)
 }
 
 // Runs a step of the cut.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func cutClusters(push: ClusterCutPush)
 {
     let step     = push.step & 0x3F

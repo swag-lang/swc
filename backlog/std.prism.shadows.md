@@ -74,6 +74,22 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   spreads that 0.32 m shift over about ten rows, whose largest row-to-row step is 0.12 m, the
   texel staircase within the farthest cascade. With the blend removed the edge jumps 0.33 m
   between two rows and the test fails.
+- Evidence: a configured cascade distance fades classic directional visibility over the last
+  15% of the covered depth interval. The surface, fog and water use the same fade. In a
+  moving 960 × 540 pergola scene with a 21 m range, the largest red-channel step across
+  the cutoff on an evenly colored strip went from 108 to 6 levels. The fade took 24 rows
+  with the same atlas views and shadow samples. The Vulkan roof test checks near shadows,
+  the fade against the open ground, and full illumination beyond the configured distance.
+  On lavapipe at 960 × 540, two runs per variant of 24 frames each at 21 m measured
+  median frame times of 71.4 and 74.3 ms, and forward times of 58.4 and 58.7 ms.
+  The uncapped control captures match pixel for pixel.
+- Evidence: local cube shadows blend across the overlap of their filtered views. In a
+  960 by 540 moving view of a roof with 128 texels per face, the largest adjacent red
+  step across the join fell from 50 to 5 levels for a point source and from 34 to 3
+  for a sphere. The mix covers about one and a half texels on either side. The Vulkan
+  roof test checks continuity through the -Y and +X join for both source sizes.
+  In four alternating lavapipe runs per source, with 24 timed frames per run, median
+  GPU time went from 40.51 to 42.09 ms for a point and from 85.41 to 88.72 ms for a sphere.
 - Evidence: on Vulkan the light data is a storage buffer of the bindless table (set 0, binding
   2) reached through the prelude's `PRISM_BUFFER` macros, and the atlas a `D32_SFLOAT` image drawn
   by depth-only passes clipped to its tiles. `tests/cases/integration/lights.swg` checks the depth
@@ -471,6 +487,12 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   Deferring residency invalidations for up to three updates left 325 differences. Using
   the classic tolerance for the cut cost test left only one level drawing clusters. Both
   experiments were discarded. Keep the classic fallback tolerance separate from the cut cost.
+- Cached pages could stop drawing before the requested classic caster level reached the GPU.
+  The upload plan then forgot the demand and the waves settled with 660 pixels shadowed and
+  587 differences from cascades on Vulkan lavapipe. Keep recent classic caster demand across
+  page redraws, including demand from GPU cut feedback, with the same bounded history as
+  atlas casters. Memory pressure bypasses the history. The original wave fixture now has
+  1022 pixels shadowed and 49 differences, with 1098 pixels shadowed by cascades.
 - The page raster still repeats indirect draws. Empty page slots, coarse fallback coverage,
   soft redraws and global resets are distinct costs. Inspect `prism.view.virtualShadows`
   and `prism.view.memory` alongside `prism.view.frameStats`. Subtract stale from waiting
@@ -604,80 +626,77 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   changing the renderer's shadow mode, and a light with shadows disabled submits no map work.
 - Related: std.prism.shadows.001, std.prism.032
 
-### std.prism.shadows.015 — Keep compact lights finely clustered when one influence is broad
+### std.prism.shadows.015 — Keep compact lights finely clustered beside visible broad lights
 
 - Tags: #optim #gpu #rendering #3d
-- Next: Exercise LightGrid.tileSubdivision at 1280 × 720, vertical FOV 90°, with 10,000 points
-  of range 1 at depth 50. Add one range-8 point at x = 1,000 then move it on screen. Reject
-  lateral misses conservatively before subdivision. Compare separate broad lists and a choice
-  based on the distribution of list lengths.
-- Evidence: In lightgrid.swg the early visible flag checks depth. A single bound exceeding the
-  coarse tile slope or ending at the brightness cutoff can force 16 × 9 tiles for the whole view
-  before lateral clipping.
-- Done when: The invisible outlier preserves 64 × 36 tiles and identical radiance. Check 575 and
-  576 lights, narrow spots, orthographic views, camera crossings and CPU/GPU membership. Report
-  p95 candidates, index bytes and frame time for mixed reaches.
+- Evidence: LightGrid bounds the extra broad entries before choosing fine tiles. In the 720p
+  fixture, a range-8 point crossing 10,000 range-1 points at depth 50 keeps the receiver p95
+  at 35 candidates versus 160 on coarse tiles. Index bytes rise from 68,088 to 189,904 at the
+  center. The sampled incident light and the CPU and Vulkan fine lists agree.
+- Next: Compare separate broad lists and choices based on measured list lengths. Sweep broad
+  source count, cutoff-bound sources and receiver coverage on physical GPUs.
+- Done when: Report p95 candidates, index bytes and frame time for mixed reaches while
+  preserving incident light and CPU/GPU membership.
 - Related: std.prism.shadows.016, std.prism.validation.029
 
-### std.prism.shadows.016 — Keep the cheap point-light loop for mixed scenes
+### std.prism.shadows.016 — Measure the crossover for splitting visible point and complex lights
 
 - Tags: #optim #gpu #rendering #3d
-- Next: In renderer.draws.swg test the pointLightsOnly decision with 10,000 simple points plus
-  one offscreen spot, then a sized point, rectangle, active sun and mapped shadow. Compare
-  splitting simple and complex lists with a single general loop. Separate pipeline compilation
-  from warm draws.
+- Next: Compare splitting visible simple and complex lists with a single general loop. Sweep the
+  share of shaded pixels reached by a spot, sized point or rectangle alongside 10,000 simple
+  points. Separate pipeline compilation from warm draws.
 - Evidence: The [point
   specialization](../bench/render-benchmark/reports/intel-arc-scale.md#specializing-forward-shaders-for-punctual-point-lights)
-  reached 2.43–2.47 ms forward on Arc at 720p without sun or shadow maps. One live spot
-  disqualifies the whole view.
+  reached 2.43–2.47 ms forward on Arc at 720p without sun or shadow maps. Only a spot whose
+  bound reaches the view now disqualifies it.
 - Done when: Report the crossover including draw preparation, shader variants, divergence and
-  uploads. The offscreen spot adds no per-pixel general lighting work. Compare low-exposure HDR
-  and shadow coverage on both sides of the viewport.
+  uploads. Compare low-exposure HDR and shadow coverage with the general loop.
 - Related: std.prism.shadows.015, std.prism.validation.029
 
-### std.prism.shadows.017 — Bound aggregate illumination lost to per-source cutoffs
+### std.prism.shadows.017 — Reduce the work of tightly bounded light cutoffs
 
 - Tags: #investigate #gpu #rendering #3d
-- Next: Place 1, 100, 1,000 and 10,000 coincident white 1 cd points at the eye without range.
-  Use near 64.5 m, far 70 m and a facing card at 65 m. Sweep exposure.scale from 1 to 1.04 with
-  metering disabled. Compare incident light to an exhaustive sum and TraceScene lamp evaluation.
-  Test spatially distributed dim lights next.
-- Evidence: At scale 1, reach is 64 m and all points miss the first slice. At scale 1.04 it is
-  65.27 m. The uncut axial sum at 10,000 points is 10,000 / 65² ≈ 2.367 lux. This is an
-  analytical stress case.
-- Done when: Record linear error and discontinuity after compensating exposure. Set an aggregate
-  error budget per region and compare a conservative residual bound with sampling the remainder.
-  Verify declared range still wins and bound extra list work.
+- Evidence: The [cutoff sweep](../bench/render-benchmark/README.md#punctual-light-cutoff) shows
+  that an equal share of the exposed error budget removes the 2.367 lux coincident step and
+  the 1.352 lux spread step for 10,000 unbounded lamps. It keeps all 10,000 in the receiving
+  cluster. Depth slices covered by all their visible lights without an authored range share
+  one exact list, including in views with shorter-ranged lights in other slices.
+- Next: Compare candidate work with a spatial residual bound and with sampling omitted sources,
+  against exhaustive traced illumination. Include mixed views where a shared list cannot serve
+  all receivers.
+- Done when: Reduce candidate work within the aggregate exposed budget, preserving authored
+  ranges. Report error, noise, storage and frame time on the two layouts and a moving mixed view.
 - Related: std.prism.shadows.015, std.prism.gi.157, std.prism.validation.029
 
-### std.prism.shadows.018 — Bound cluster storage for overlapping lights and simultaneous views
+### std.prism.shadows.018 — Reduce the cost of bounded lists for overlapping lights
 
 - Tags: #optim #memory #gpu #rendering #3d
-- Next: Instrument packClusterInputs and upload in lightgrid.swg. Track indexCapacity, actual
-  writes, input words and retained buffer bytes by frame slot and view. Exercise one crowded
-  slice, all depths, two cameras and a burst followed by sparse frames. Check storage range
-  before dispatch.
-- Evidence: 10,000 full-grid rectangles on 16 × 9 × 24 cells imply 34.56 million u32 indices or
-  131.84 MiB for one list before other sections. GPU capacity counts rectangle area before fine
-  tests.
-- Done when: Show bounded allocation under a reduced device limit, an explicit fallback
-  preserving all contributions and recovery after the burst. Compare compact count and scan with
-  conservative rectangle reservation including synchronization costs.
+- Evidence: The GPU reservation still counts whole rectangle areas. At 10,000 full-grid
+  rectangles this is 131.84 MiB of indices alone. Under pressure, tiles share candidate lists,
+  which raises shader work and can include unbounded lights below the ordinary cutoff in that tile.
+  The [mixed-depth fixture](../std/modules/prism/tests/cases/integration/lightgrid.swg) reserves and
+  writes 167,002 indices with shared slices, compared with at least 3,456,000 repeated wide-light
+  indices with separate tile lists. The Vulkan and CPU lists agree for each tile.
+- Next: Track reserved and written indices, input words, peak CPU allocation and retained GPU
+  bytes per view. Compare the shared-list path with a compact count and scan on crowded and
+  sparse depth slices and two simultaneous views.
+- Done when: Report quota, synchronization costs and p95 in each path across a transient burst
+  and recovery. Preserve contributions from authored ranges and measure any discontinuity for
+  unbounded lights as the limit is reached.
 - Related: std.prism.shadows.015, std.prism.validation.029
 
-### std.prism.shadows.019 — Prioritize local shadow coverage by visible light energy
+### std.prism.shadows.019 — Stabilize local shadow coverage by visible light energy
 
 - Tags: #feature #optim #gpu #rendering #3d
-- Next: Move a camera across a wall lit by 1,000 competing points and spots. Compare screen
-  extent with projected contribution, temporal retention and sparse cached cube faces. Track
-  rejected energy and time to refresh moving lights. Respect individual shadow choices and
-  evaluate static reuse before allocating more pages.
+- Next: Move a camera across a wall lit by 1,000 competing points and spots. Compare the current
+  footprint weighted by peak intensity with measured receiver energy, temporal retention and
+  sparse cached cube faces. Track rejected energy and time to refresh moving lights.
 - Evidence: High budgets 48 local views and UltraHigh 96, enough for at most 8 and 16 complete
   point cubes before atlas constraints. Rejected lights retain direct lighting.
 - Done when: Plot unoccluded light leaking through the wall against exhaustive visibility,
   admission churn, memory and p95. Check spot versus cube cost, one-sided panel masks, atlas
   saturation and a dominant lamp crossing the admission boundary. Preserve direct illumination
-  for intentionally unshadowed lights.
+  for intentionally unshadowed lights and respect individual shadow choices (std.prism.shadows.014).
 - Related: std.prism.shadows.007, std.prism.shadows.014, std.prism.validation.029
 
 ### std.prism.shadows.020 — Fit virtual sun shadow pools to memory and refresh budgets
@@ -688,24 +707,25 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   Measure cold coverage and oldest stale depth separately on cuts and stationary frames.
 - Evidence: 4096² and 8192² D32 pools use 64 and 256 MiB each. Layering can double this. Filling
   all 4,096 UltraHigh pages at 256 pages per frame takes at least 16 frames, or 64 for full
-  redraws capped at 64.
+  redraws capped at 64. A refused primary pool allocation leaves its resident size in use, or
+  uses cascades while a cold view waits. The requested size still needs a byte budget that
+  accounts for layering, staging, filters and multiple views.
 - Done when: Publish peak resident bytes and frames to recover for High and UltraHigh with
   static layering on and off. Under pressure retain a valid shadow fallback, avoid resize
   oscillation and meet the moving-scene checks of std.prism.shadows.006.
 - Related: std.prism.shadows.005, std.prism.shadows.006, std.prism.shadows.010
 
-### std.prism.shadows.021 — Accumulate colored visibility through overlapping thin casters
+### std.prism.shadows.021 — Measure colored visibility beyond two thin casters
 
 - Tags: #feature #conformance #gpu #rendering #3d
-- Next: Stack two red diffuse-transmission sheets with factor 0.5 between a white source and
-  receiver. Disable secondary light. Compare nearest-layer filtering with bounded layered
-  transmission in classic and virtual maps, then with probe rays. Exercise mirrored blended
-  foliage, reversed order and an opaque blocker.
-- Evidence: The thin-caster filter in std.prism.shadows.001 keeps the nearest thin surface, so
-  overlapping sheets can be filtered only once.
-- Done when: The red channel reaches 0.5 through one ideal sheet and 0.25 through two within
-  sampling tolerance. Opaque depth blocks every channel. Quantify error, bytes and cost beyond
-  supported layer count.
+- Evidence: The classic and virtual maps retain two layers. The
+  [layered shadow fixture](../std/modules/prism/tests/cases/integration/shadows.transmission.swg)
+  measures red shares of 0.4986, 0.2482 and 0.2482 with one, two and three half-transmitting
+  sheets in both modes on lavapipe. The third sheet would reduce the share to 0.125.
+- Next: Compare the two-layer limit with probe rays and an exhaustive visibility reference.
+  Exercise mirrored foliage and three or more layers at different depths and opacities.
+- Done when: Report the error, bytes and cost of retaining or approximating the additional
+  layers while preserving the opaque blocker and reversed-order results.
 - Related: std.prism.gi.137, std.prism.shadows.001
 
 ### std.prism.shadows.022 — Match anisotropic and textured area highlights to integrated light
@@ -716,7 +736,8 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   distance. Evaluate anisotropic LTC and prefiltered image emission on rectangular screens at
   fixed total flux.
 - Evidence: The raster tube uses a facing rectangle and the sphere a silhouette disk. Error near
-  contact cannot be inferred from nominal candela alone.
+  contact cannot be inferred from nominal candela alone. The rectangular form factor clips its contour at
+  the horizon and agrees with dense cosine integration across that boundary in the functional test.
 - Done when: Report integrated energy, peak location, penumbra width and p95 error by shape and
   roughness. Rotation follows the tangent and emitter axes. Uniform textures reproduce constant
   emitters and the far field preserves total power.

@@ -493,7 +493,7 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
 
     deref stage = "frames"
     var samples: Array!{u64}
-    for frames
+    for _ in frames
     {
         watch.restart()
         image = try view.render(camera, width, height, background)
@@ -725,7 +725,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
 
     let cooked = cookWatch.elapsedMicroseconds()
     deref stage = "settle"
-    for options.settleFrames
+    for _ in options.settleFrames
     {
         try renderer.render(world, camera, target, background)
     }
@@ -741,7 +741,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     watch.restart()
     var meshPeak   = renderer.meshStreamingStats().residentBytes
     var orbitFades = 0_u64
-    for options.orbitFrames
+    for _ in options.orbitFrames
     {
         orbit.orbit(Angle.fromDegrees(360.0 / options.orbitFrames), Angle.fromDegrees(0))
         try renderer.render(world, orbit, target, background)
@@ -906,7 +906,7 @@ func measureLevelChange(device: Prism.IDevice, renderer: *Prism.Renderer, world:
 
     // Returns the largest change of a channel at a pixel and of the mean of a channel over a
     // block of 8 by 8 pixels, in codes.
-    func changeOf(a, b: Pixel.Image)->{pixel: u32, block: f32}
+    func changeOf(a, b: Pixel.Image)->struct {pixel: u32, block: f32}
     {
         var result: #returntype
         for blockY in a.height / 8
@@ -942,7 +942,7 @@ func measureLevelChange(device: Prism.IDevice, renderer: *Prism.Renderer, world:
     var watch: Time.Stopwatch
     var still: Array!{u64}
     var previous = try renderFrame(device, renderer, world, camera, target, background)
-    for 8
+    for _ in 8
     {
         watch.restart()
         previous = try renderFrame(device, renderer, world, camera, target, background)
@@ -958,7 +958,7 @@ func measureLevelChange(device: Prism.IDevice, renderer: *Prism.Renderer, world:
     var maxFading  = 0_u32
     var frames     = 0_u32
     var triangles  = renderer.meshStreamingStats().drawnTriangles
-    for 1000
+    for _ in 1000
     {
         watch.restart()
         let image = try renderFrame(device, renderer, world, camera, target, background)
@@ -1249,7 +1249,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
         }
 
         world.setLightTransform(sun, lightTransform({}, Vector3{options.beforeSun[0], options.beforeSun[1], options.beforeSun[2]} * -1))
-        for options.beforeFrames
+        for _ in options.beforeFrames
         {
             image = try renderFrame(device, ref renderer, world, camera, target, background)
         }
@@ -1259,7 +1259,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
 
     deref stage = "frames"
     var samples: Array!{u64}
-    for frames
+    for _ in frames
     {
         watch.restart()
         image = try renderFrame(device, ref renderer, world, camera, target, background)
@@ -1315,7 +1315,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
             renderer.settings = settings
 
             // A temporal history needs a few frames to forget the last exposure.
-            for settings.screenSpace.antiAliasing.enabled ? 8 : 1
+            for _ in settings.screenSpace.antiAliasing.enabled ? 8 : 1
             {
                 image = try renderFrame(device, ref renderer, world, camera, target, background)
             }

@@ -108,12 +108,40 @@ impl TextureTransform
     }
 
     // Returns the shares of U and V that give the transformed U and V, before the offset.
-    internal mtd const axes()->{u, v: Vector2}
+    internal mtd const axes()->struct {u, v: Vector2}
     {
         let cosine = .rotation.cos()
         let sine   = .rotation.sin()
         return {{cosine * .scale.x, (cosine * .skew + sine) * .scale.y},
                 {-sine * .scale.x, (cosine - sine * .skew) * .scale.y}}
+    }
+
+    // Estimates mip selection from the axes of a transformed circular footprint.
+    // Filtering shortens the major axis up to the sampler's anisotropy limit.
+    internal mtd const mipScale(maxAnisotropy: f32)->f32
+    {
+        var u = cast(f64, .scale.x)
+        var v = cast(f64, .scale.y)
+        var shear = cast(f64, .skew) * v
+        let peak = Math.max(Math.abs(shear), Math.max(Math.abs(u), Math.abs(v)))
+        if peak == 0 or not Math.isFinite(peak)
+        {
+            return peak == 0 ? 0 : 1
+        }
+
+        // Rotation preserves the singular values. Normalize the scale and skew before
+        // finding the eigenvalues of their Gram matrix.
+        u /= peak
+        v /= peak
+        shear /= peak
+        let uu    = u * u
+        let vv    = v * v + shear * shear
+        let uv    = u * shear
+        let delta = uu - vv
+        let major = Math.sqrt((uu + vv + Math.sqrt(delta * delta + 4 * uv * uv)) * 0.5)
+        let minor = Math.abs(u * v) / major
+        let scale = peak * Math.max(minor, major / Math.max(cast(f64, maxAnisotropy), 1))
+        return cast(f32, Math.min(scale, cast(f64, Swag.F32.Max)))
     }
 
     // Returns the transform with these shares of U and V, and without offset. The inverse of

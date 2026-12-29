@@ -4,8 +4,8 @@
 // 'T' reads as its bound, so a callback is typed with the caller's struct without a cast.
 
 struct ErasedWnd { id: s32 }
-struct ErasedSlider { using wnd: ErasedWnd; progress: f32 }
-struct ErasedCounter { using wnd: ErasedWnd; count: s32 }
+struct ErasedSlider { using wnd: ErasedWnd, progress: f32 }
+struct ErasedCounter { using wnd: ErasedWnd, count: s32 }
 
 alias ErasedUpdate = func||(*ErasedWnd, f32)
 

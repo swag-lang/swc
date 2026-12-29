@@ -226,7 +226,7 @@ impl Image
         return D
     }
 
-    func estimatePercentiles(buf: *Array!{f32}, N: s32, pLow, pHigh: f32)->{ a: f32, b: f32 }
+    func estimatePercentiles(buf: *Array!{f32}, N: s32, pLow, pHigh: f32)->struct { a: f32, b: f32 }
     {
         const K = 4096_s32
         var tmp: Array!{f32}
@@ -264,7 +264,7 @@ impl Image
     }
 
     // Core saliency builder that reuses extracted lum/sat and Sobel edges
-    mtd const buildSaliencyAndEdges(w, h: s32, weights: SaliencyWeights)->{ S: Array!{f32}, Eedge: Array!{f32} }
+    mtd const buildSaliencyAndEdges(w, h: s32, weights: SaliencyWeights)->struct { S: Array!{f32}, Eedge: Array!{f32} }
     {
         let N = cast(s32, (w * h))
 
@@ -447,7 +447,7 @@ impl Image
         return ctx
     }
 
-    func scoreWindow(ctx: *ScoreCtx, x0, y0, cw, ch: s32)->{ score: f32, d2: f32 }
+    func scoreWindow(ctx: *ScoreCtx, x0, y0, cw, ch: s32)->struct { score: f32, d2: f32 }
     {
         let x1   = x0 + cw
         let y1   = y0 + ch
@@ -475,9 +475,10 @@ impl Image
         return {score: s, d2: d2}
     }
 
-    func fitAspect(cw, ch, w, h: s32, aspect, imgAspect: f32)->{ w0: s32, h0: s32 }
+    func fitAspect(cw, ch, w, h: s32, aspect, imgAspect: f32)->struct { w0: s32, h0: s32 }
     {
-        var w0 = cw, h0 = ch
+        var w0 = cw
+        var h0 = ch
         if imgAspect > aspect
         {
             h0 = Math.min(h, Math.max(4, h0))
@@ -492,11 +493,12 @@ impl Image
         return {w0: w0, h0: h0}
     }
 
-    func refinePosition(ctx: *ScoreCtx, bestX, bestY, bestW, bestH: s32, range: s32 = 2)->{ x: s32, y: s32, score: f32, d2: f32 }
+    func refinePosition(ctx: *ScoreCtx, bestX, bestY, bestW, bestH: s32, range: s32 = 2)->struct { x: s32, y: s32, score: f32, d2: f32 }
     {
         let maxX        = ctx.w - bestW
         let maxY        = ctx.h - bestH
-        var bx          = bestX, by = bestY
+        var bx          = bestX
+        var by          = bestY
         var bScore: f32 = -1.0e30
         var bD2:    f32 = 1.0e30
 
@@ -527,11 +529,14 @@ impl Image
         return {x: bx, y: by, score: bScore, d2: bD2}
     }
 
-    func tryScaledVariants(ctx: *ScoreCtx, aspect, imgAspect: f32, bestX, bestY, bestW, bestH: s32)->{ x: s32, y: s32, w: s32, h: s32, score: f32, d2: f32 }
+    func tryScaledVariants(ctx: *ScoreCtx, aspect, imgAspect: f32, bestX, bestY, bestW, bestH: s32)->struct { x: s32, y: s32, w: s32, h: s32, score: f32, d2: f32 }
     {
         let scales: [5] f32 = [0.88, 0.94, 1.00, 1.06, 1.12]
 
-        var bx = bestX, by = bestY, bw = bestW, bh = bestH
+        var bx = bestX
+        var by = bestY
+        var bw = bestW
+        var bh = bestH
         var bScore: f32 = -1.0e30
         var bD2:    f32 = 1.0e30
 
@@ -794,7 +799,8 @@ impl Image
 
     mtd const evaluateCropScoreFast(rect: Math.Rectangle, opts: SmartCropSearchOpts)->f32
     {
-        let w = .width, h = .height
+        let w = .width
+        let h = .height
 
         // No edge penalty, light-third blending if requested
         var pack = .buildFeaturePack(w, h, opts, false)
@@ -815,7 +821,8 @@ impl Image
 
     mtd const evaluateCropScoreFull(rect: Math.Rectangle, opts: SmartCropSearchOpts)->f32
     {
-        let w    = .width, h = .height
+        let w    = .width
+        let h    = .height
         var pack = .buildFeaturePack(w, h, opts, true)
         var ctx  = prepareScoreCtx(w, h, ref pack, cast(f32, (w * h)), opts, cast(f32, opts.shrinkPrior))
         let r    = scoreWindow(ref ctx, cast(s32, rect.x), cast(s32, rect.y), cast(s32, rect.width), cast(s32, rect.height))

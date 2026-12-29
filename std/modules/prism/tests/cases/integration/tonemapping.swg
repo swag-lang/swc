@@ -115,7 +115,7 @@ impl IRenderPass for FillPass
     defer graph.release(gpu)
 
     // Draws the scene color `color` through the output pass and returns the displayed pixel.
-    func show(graph: *RenderGraph, gpu: IDevice, renderer: *const Renderer, display: TargetHandle, color: Vector4, mapper: ToneMapper)->Pixel.Color
+    func show(graph: *RenderGraph, gpu: IDevice, renderer: *const Renderer, display: TargetHandle, color: Vector4, mapper: ToneMapper, effects = 0_u32)->Pixel.Color
     {
         graph.begin()
         let scene  = graph.createTarget("scene", {width: 4, height: 4, format: .Rgba16Float, sampled: true}, descriptors: true)
@@ -126,6 +126,7 @@ impl IRenderPass for FillPass
         // Use exact display codes so the check does not depend on how the GPU rounds 127.5.
         output.background = {64.0 / 255.0, 128.0 / 255.0, 191.0 / 255.0, 1}
         output.constants.toneAndGrain = packToneAndGrain(mapper)
+        output.constants.effects = effects
         graph.write(graph.addPass("fill"), scene)
         let mapped = graph.addPass("output")
         graph.read(mapped, scene)
@@ -182,6 +183,16 @@ impl IRenderPass for FillPass
     // Nothing covers the scene color: the background shows as given.
     let empty = show(ref graph, gpu, ref renderer, display, {0, 0, 0, 0}, .PbrNeutral)
     Swag.require(empty.r == 64 and empty.g == 128 and empty.b == 191)
+
+    // The device applies its own sRGB transfer on this attachment. The clear
+    // and tone-mapped colors should have the same encoded values as above.
+    let srgb = expect gpu.createTarget({width: 4, height: 4, format: .Rgba8Srgb})
+    defer gpu.destroyTarget(srgb)
+    let effects = displayEffects(.Rgba8Srgb, 0)
+    let shaded = show(ref graph, gpu, ref renderer, srgb, {0.02, 0.15, 0.43, 1}, .Clamp, effects)
+    requireShown(shaded, {0.02, 0.15, 0.43})
+    let clear = show(ref graph, gpu, ref renderer, srgb, {}, .Clamp, effects)
+    Swag.require(clear.r == empty.r and clear.g == empty.g and clear.b == empty.b)
 }
 
 // The glow falls on the background even when no scene sample covers it. A small positive
@@ -262,4 +273,101 @@ impl IRenderPass for FillPass
             Swag.require(Math.abs(actual.w - (background.w * (1 - coverage) + coverage)) < 0.000002)
         }
     }
+}
+
+
+// A fractional display code of bloom on an empty background is shared between
+// neighboring integer codes. Floating targets keep the original light level.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().storageBuffers
+    {
+        reportSkippedCase()
+        return
+    }
+
+    const Size = 32_u32
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 8, brdfTableSamples: 4})
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    let glow = Vector4{5.25, 5.25, 5.25, 0}
+    let bytes = Swag.makeSlice(cast([*] const u8, ref glow), #sizeof(Vector4))
+    let buffer = expect gpu.createBuffer({size: #sizeof(Vector4), usage: .Storage}, bytes)
+    defer gpu.destroyBuffer(buffer)
+    let entry = expect gpu.createBufferDescriptor(buffer, 0, 0)
+    defer gpu.destroyDescriptor(entry)
+
+    let formats: [3] TextureFormat = [.Rgba8, .Rgb10A2, .Rgba32Float]
+    for format in formats
+    {
+        let display = expect gpu.createTarget({width: Size, height: Size, format: format})
+        defer gpu.destroyTarget(display)
+        let codes = format == .Rgb10A2 ? 1023.0_f32 : 255.0_f32
+        for alpha in [0.0_f32, 1]
+        {
+            for lit in [false, true]
+            {
+                graph.begin()
+                let source = graph.createTarget("empty scene", {width: Size, height: Size, format: .Rgba16Float, sampled: true}, descriptors: true)
+                let shown = graph.importTarget("display", display)
+                var fill = FillPass{source, {}}
+                var output = ToneMapPass{pipeline: renderer.toneMapPipeline, sceneColor: source, display: shown, sampler: renderer.clampEntry.index}
+                output.background = {0, 0, 0, alpha}
+                output.constants.toneAndGrain = packToneAndGrain(.Clamp)
+                output.constants.effects = displayEffects(format, 0)
+                graph.write(graph.addPass("fill"), source)
+                let mapped = graph.addPass("output")
+                graph.read(mapped, source)
+                graph.write(mapped, shown)
+                if lit
+                {
+                    output.constants.bloom = entry.index
+                    output.constants.bloomLevels = 1
+                    output.constants.post = [1 / (12.92 * codes), 1, 1, 0]
+                    graph.read(mapped, graph.importBuffer("constant glow", buffer))
+                }
+
+                let recorders: [2] IRenderPass = [ref fill, ref output]
+                expect graph.execute(gpu, recorders)
+                let read = expect gpu.readTargetTexels(display)
+                var sum: f32
+                for texel in Size * Size
+                {
+                    let rgba = Gpu.readTexel(read.format, read.bytes.storage(), texel)
+                    let code = rgba[0] * codes
+                    Swag.require(rgba[3] == alpha)
+                    if not lit
+                    {
+                        Swag.require(code == 0)
+                    }
+                    else if format == .Rgba32Float
+                    {
+                        Swag.require(Math.abs(code - 5.25) < 0.0001)
+                    }
+                    else if alpha == 0
+                    {
+                        Swag.require(Math.abs(code - 5) < 0.0001)
+                    }
+                    else
+                    {
+                        Swag.require(code >= 4.9999 and code <= 6.0001, Format.toString("uncovered bloom writes display code % in %", code, format))
+                    }
+
+                    sum += code
+                }
+
+                if lit and alpha == 1
+                {
+                    let mean = sum / (Size * Size)
+                    Swag.require(Math.abs(mean - 5.25) < 0.06, Format.toString("uncovered bloom has mean display code %", mean))
+                }
+            }
+        }
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
 }

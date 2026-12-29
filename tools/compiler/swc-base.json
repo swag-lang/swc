@@ -12,5 +12,9 @@
             "program": "swag-0.1.1202-linux-x86_64/swc",
             "sha256": "f559564fa9c41b94cc8c69a3eccd77548a6879b44c99495538bdd7fa8c8dec2e"
         }
-    }
+    },
+    "step": [
+        "6fdce62555ffae75edda59bc1d1b1d5bf94be37c",
+        "d0787fee8a79e1033ec7c85458d80fb2f834af2d"
+    ]
 }

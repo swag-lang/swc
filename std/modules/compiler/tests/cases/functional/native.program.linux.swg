@@ -21,7 +21,7 @@ func requireRefused(sources: [..] const LoweringSource, options: ProgramOptions,
 func repeated(text: string, count: u32)->String
 {
     var result: String
-    for count
+    for _ in count
     {
         result.append(text)
     }
@@ -67,7 +67,7 @@ func repeated(text: string, count: u32)->String
 // The least signed integer is the last float that has all its digits.
 #test
 {
-    let parsed    = ParsedSources.from(["#main { var x = -9223372036854775808.0; Swag.print(x, x * 2) }"])
+    let parsed    = ParsedSources.from(["#main { var x = -9223372036854775808.0\n    Swag.print(x, x * 2) }"])
     let program   = expect compileProgram(parsed.sources.toSlice())
     let directory = ElfDirectory.create()
     let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
@@ -175,7 +175,7 @@ func requireStop(texts: [..] const string, level: OptimizationLevel, place: stri
 // The tests run in place of `#main`, and the functions of the host come from where the options say.
 #test
 {
-    let parsed    = ParsedSources.from(["namespace Libc { func getpid()->s32; func mine()->s64; }", """
+    let parsed    = ParsedSources.from(["namespace Libc { func getpid()->s32\n    func mine()->s64 }", """
 
         #main { Swag.print("main") }
         #test { Swag.print("test ", Libc.getpid() == cast(s32, Libc.mine())) }

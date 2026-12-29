@@ -139,7 +139,7 @@ func representativeThumbnail(candidates: [..] const ThumbnailCandidate)->u64
 // is read as a key picture: the clean point the container indexes near it, read alone.
 const ThumbnailPositions: [5] f64 = [0.3, 0.5, 0.15, 0.7, 0.9]
 
-func presentedVideoSize(reader: *const Reader)->{width, height: s32}
+func presentedVideoSize(reader: *const Reader)->struct {width, height: s32}
 {
     let width  = reader.displayWidth()
     let height = reader.displayHeight()
@@ -179,7 +179,7 @@ func rotatePresentedVideoImage(image: *Image, turns: u32)
 //
 // Some streams change the size of their pictures. All of them are shown in the frame of the film,
 // as large as it allows, and one with another shape keeps its own.
-func shownPictureSize(reader: *const Reader, width, height: s32)->{width, height: s32}
+func shownPictureSize(reader: *const Reader, width, height: s32)->struct {width, height: s32}
 {
     let frameWidth  = cast(f32, reader.displayWidth())
     let frameHeight = cast(f32, reader.displayHeight())

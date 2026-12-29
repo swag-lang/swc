@@ -159,6 +159,106 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     return limit
 }
 
+// A page bucket names its compacted instances with a first instance in the indirect arguments.
+// On a reduced device profile the CPU lists still feed virtual pages and camera culling stays on.
+#[Swag.TestTag("integration.renderer.vulkan.indirectprofile")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let features = gpu.features()
+    if not features.compute or not features.indirect or not features.sampledDepth
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene = virtualShadowScene()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let camera = virtualShadowCamera()
+    let target = expect gpu.createTarget({width: VirtualSize, height: VirtualSize})
+    defer gpu.destroyTarget(target)
+    Gpu.Diagnostics.setIndirectCount(device, false)
+    defer Gpu.Diagnostics.setIndirectCount(device, features.indirectCount)
+    if features.indirectFirstInstance
+    {
+        var capable = virtualShadowRenderer(gpu, ref scene, true)
+        capable.settings.gpuCulling = true
+        capable.settings.gpuOcclusion = false
+        let stats = renderVirtualFrame(ref capable, ref world, camera, target)
+        Swag.require(stats.drawn != 0 and capable.viewState.shadowCulling.buckets.count != 0)
+    }
+
+    Gpu.Diagnostics.setIndirectFirstInstance(device, false)
+    defer Gpu.Diagnostics.setIndirectFirstInstance(device, features.indirectFirstInstance)
+    var reduced = virtualShadowRenderer(gpu, ref scene, true)
+    reduced.settings.gpuCulling = true
+    reduced.settings.gpuOcclusion = false
+    let stats = renderVirtualFrame(ref reduced, ref world, camera, target)
+    Swag.require(stats.drawn != 0 and stats.casterDraws != 0)
+    Swag.require(not reduced.viewState.shadowCulling.active and reduced.viewState.shadowCulling.buckets.isEmpty())
+    Swag.require(livePasses(ref reduced, "instance culling") == 1)
+    let fallback = expect Prism.readTarget(gpu, target)
+
+    var reference = virtualShadowRenderer(gpu, ref scene, true)
+    reference.settings.gpuCulling = true
+    reference.settings.gpuOcclusion = false
+    reference.settings.gpuShadowCulling = false
+    discard renderVirtualFrame(ref reference, ref world, camera, target)
+    let expected = expect Prism.readTarget(gpu, target)
+    Swag.require(differingPixels(fallback, expected, 0) == 0)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+// A page with several compatible casters preserves its coverage across indirect command splits.
+#[Swag.TestTag("integration.renderer.vulkan.drawlimit")]
+#test
+{
+    const Boxes = 8_u32
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let features = gpu.features()
+    if not features.compute or not features.sampledDepth or not features.indirectCount or features.maxIndirectDrawCount < Boxes
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene = virtualShadowScene()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    for index in Boxes - 1
+    {
+        let offset = Vector3{cast(f32, index % 4) * 0.6 - 1.8, 0, cast(f32, index / 4) * 0.8 - 1}
+        discard world.add(1, Matrix4x4.createTranslation(offset))
+    }
+
+    let camera = virtualShadowCamera()
+    let target = expect gpu.createTarget({width: VirtualSize, height: VirtualSize})
+    defer gpu.destroyTarget(target)
+    let saved = Gpu.Diagnostics.limitIndirectDraws(device, 2)
+    defer discard Gpu.Diagnostics.limitIndirectDraws(device, saved)
+    var limited = virtualShadowRenderer(gpu, ref scene, true)
+    let before = device.stats().draws
+    let stats = renderVirtualFrame(ref limited, ref world, camera, target)
+    let limitedDraws = device.stats().draws - before
+    let limitedImage = expect Prism.readTarget(gpu, target)
+    Swag.require(stats.drawn != 0 and stats.casterDraws >= Boxes)
+
+    discard Gpu.Diagnostics.limitIndirectDraws(device, saved)
+    var reference = virtualShadowRenderer(gpu, ref scene, true)
+    let referenceBefore = device.stats().draws
+    let referenceStats = renderVirtualFrame(ref reference, ref world, camera, target)
+    let expected = expect Prism.readTarget(gpu, target)
+    Swag.require(referenceStats.drawn == stats.drawn and referenceStats.casterDraws == stats.casterDraws)
+    Swag.require(device.stats().draws - referenceBefore < limitedDraws)
+    Swag.require(differingPixels(limitedImage, expected, 0) == 0)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // A sunlit scene shadows its ground through the pages of a virtual shadow map from its first
 // frame: the GPU allocates and draws the pages the depth of the frame marks before the shading
 // reads them, with no cascade, and a static frame after it draws none, every page cached, through
@@ -187,7 +287,7 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     let camera = virtualShadowCamera()
 
     var cascades = virtualShadowRenderer(gpu, ref scene, false)
-    for 3
+    for _ in 3
     {
         expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -381,7 +481,7 @@ func swungBar(step: u32)->Matrix4x4
 
     // Moves the boxes for a few frames, and returns the last image, and the draws and the moving page
     // slots those frames took. The coarse levels take their moving slots in their turn alone.
-    func moveBoxes(merges: bool)->{image: Pixel.Image, draws: u64, slots: u32, merges: bool}
+    func moveBoxes(merges: bool)->struct {image: Pixel.Image, draws: u64, slots: u32, merges: bool}
     {
         let device = openTestDevice()
         defer closeTestDevice(device)
@@ -487,7 +587,7 @@ func swungBar(step: u32)->Matrix4x4
                  first.waiting == first.requested - first.drawn,
                  "the first frame does not fill the pool")
 
-    for 3
+    for _ in 3
     {
         let stats = renderVirtualFrame(ref virtual, ref world, camera, target)
         Swag.require(stats.evicted == 0 and stats.drawn == 0, "a full pool evicts a page the frame asks for")
@@ -521,7 +621,7 @@ func swungBar(step: u32)->Matrix4x4
 
     var cascades = virtualShadowRenderer(gpu, ref scene, false, .High)
     cascades.settings.volumetricFog.enabled = false
-    for 3
+    for _ in 3
     {
         expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -547,7 +647,7 @@ func swungBar(step: u32)->Matrix4x4
 
     // The temporal resolve of High quality converges over as many frames as the cascades took.
     var stats = virtual.virtualShadowStats()
-    for frames until 3
+    for _ in frames until 3
     {
         stats = renderVirtualFrame(ref virtual, ref world, camera, target)
         Swag.require(stats.drawn == 0, "a static frame at High quality draws pages")
@@ -641,7 +741,7 @@ func reddish(image: Pixel.Image, margin: s32)->u32
 
     var cascades = virtualShadowRenderer(gpu, ref scene, false, .High)
     cascades.settings.volumetricFog.enabled = false
-    for 3
+    for _ in 3
     {
         expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -657,7 +757,7 @@ func reddish(image: Pixel.Image, margin: s32)->u32
 
     // The temporal resolve of High quality converges over as many frames as the cascades took.
     var stats = virtual.virtualShadowStats()
-    for frames until 3
+    for _ in frames until 3
     {
         stats = renderVirtualFrame(ref virtual, ref world, camera, target)
     }
@@ -730,7 +830,7 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
     let camera = virtualShadowCamera()
 
     var cascades = foggyShadowRenderer(gpu, ref scene, false)
-    for 3
+    for _ in 3
     {
         expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -830,7 +930,7 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
     // The blended slab changes from one frame to the next: every image is the same frame.
     var cascades = virtualShadowRenderer(gpu, ref scene, false, .High)
     cascades.settings.volumetricFog.enabled = false
-    for frames
+    for _ in frames
     {
         expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -839,7 +939,7 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
     var unshadowed = virtualShadowRenderer(gpu, ref scene, false, .High)
     unshadowed.settings.volumetricFog.enabled = false
     unshadowed.settings.shadows.enabled       = false
-    for frames
+    for _ in frames
     {
         expect unshadowed.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -962,7 +1062,7 @@ func largestDifference(a, b: Pixel.Image)->s32
 
     var cascades = virtualShadowRenderer(gpu, ref scene, false)
     cascades.settings.shadows.softShadows = true
-    for 3
+    for _ in 3
     {
         expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -1029,7 +1129,7 @@ func largestDifference(a, b: Pixel.Image)->s32
 
     var cascades = virtualShadowRenderer(gpu, ref scene, false)
     cascades.settings.samples = 4
-    for 3
+    for _ in 3
     {
         expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -1103,7 +1203,7 @@ func largestDifference(a, b: Pixel.Image)->s32
         {view: renderer.createView(), camera: far,  target: second, settings: renderer.settings, background: {0, 0, 0, 1}}]
     var nearStats, farStats: Prism.VirtualShadowStats
     var frames = 0_u32
-    for 12
+    for _ in 12
     {
         expect renderer.renderViews(ref world, views)
         discard expect Prism.readTarget(gpu, first)
@@ -1169,7 +1269,7 @@ func streamedShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, directory: 
 // Draws frames of `world` until the clusters of `renderer` stop streaming and its virtual shadow
 // maps, if any, settle, and returns the frames it took and the pages the streamed clusters
 // invalidated along the way.
-func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: TargetHandle)->{frames: u32, invalidated: u32}
+func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: TargetHandle)->struct {frames: u32, invalidated: u32}
 {
     var result: #returntype
     var quiet  = 0_u32
@@ -1331,7 +1431,7 @@ func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.Render
     defer Prism.View.close(view)
     view.setScene(virtualShadowScene())
     var camera = virtualShadowCamera()
-    for 6
+    for _ in 6
     {
         discard expect view.render(camera, VirtualSize, VirtualSize, {0, 0, 0, 1})
     }

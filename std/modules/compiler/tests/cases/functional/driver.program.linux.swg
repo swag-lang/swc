@@ -95,7 +95,7 @@ using Core
         func copied(a, b, c: f64)->f64
         {
         var sum = 0.0_f64
-        for 3
+        for _ in 3
         {
         sum += strict(a, b, c)
         }
@@ -336,7 +336,7 @@ using Core
 #test
 {
     var work: DriverWorkspace
-    work.add("count.swg", "#main\n{\n    var count = 3\n    count -= 6\n    for count {}\n    Swag.print(\"end\")\n}\n")
+    work.add("count.swg", "#main\n{\n    var count = 3\n    count -= 6\n    for _ in count {}\n    Swag.print(\"end\")\n}\n")
     work.add("shift.swg", "#main\n{\n    var count = 3\n    count -= 6\n    Swag.print(1 << count)\n}\n")
     for name, i in ["count", "shift"]
     {

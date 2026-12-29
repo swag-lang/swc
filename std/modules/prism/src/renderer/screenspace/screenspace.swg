@@ -198,14 +198,17 @@ struct ScreenSpaceLighting
     fogFrame:               FogFrame     // The fog of the frame declared before its injection.
     fogCompose:             FogComposePass
     fogClock:               Time.Stopwatch      // Time since the previous fogged frame, which the wind moves the medium by.
-    fixedFrame:             f32                 // Seconds every frame lasts in place of the clock's, or zero.
+    fogSeconds:             f32 = -1            // Elapsed fog simulation time. A negative value uses the clock.
     fogDrift:               Vector3             // Distance the wind has carried the medium's noise.
+    fogLightRevision:       u64                 // Direct lights used for the last fogged frame.
+    fogLightResponse:       f32                 // Time to keep the faster light response after an edit.
     fogIrradiance:          TextureHandle       // Environment irradiance the fog reads its sky light from.
     fogIrradianceEntry:     Descriptor          // Its descriptor in the texture table.
     fogVolumeBuffer:        BufferHandle        // The fog volumes of the frame, FogVolumeTexels each.
     fogVolumeEntry:         Descriptor          // Its descriptor in the buffer table.
     fogVolumeCapacity:      u64                 // Bytes of the buffer.
     fogVolumeTexels:        Array!{Vector4}     // The fog volumes as uploaded.
+    previousFogVolumes:     Array!{FogVolumeSnapshot} // Authored shapes whose old cells can still hold history.
     previousParticleFog:    Array!{Vector4}     // Selected particle spheres whose old cells can still hold history.
     nearestSampler:         SamplerHandle
     linearSampler:          SamplerHandle
@@ -226,8 +229,8 @@ struct ScreenSpaceLighting
     lit:                    GraphResource           // Current image of the lit history.
     previousDepth:          GraphResource           // Previous frame's linear depth, for temporal rejection.
     previousDepthValid:     bool
-    history:                {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
-    guides:                 [2] GraphResource     // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
+    history:                struct {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
+    guides:                 [3] GraphResource     // Guides at full rate, half rate and the intermediate occlusion rate.
     probes:                 ScreenProbes          // Probe volume that lights diffuse ray hits, set each frame; none by default.
     occlusionTracing:       ScreenTracing         // The traced scene the ambient occlusion traces, set each frame; none by default.
     tracedOcclusionHistory: bool                  // Whether the previous occlusion used the traced estimator.
@@ -813,9 +816,26 @@ impl ScreenSpaceLighting
         .fogVolumeEntry    = {}
         .fogVolumeBuffer   = {}
         .fogVolumeCapacity = 0
-        .previousParticleFog.clear()
         device.destroySampler(.nearestSampler)
         device.destroySampler(.linearSampler)
+        .resetScene(device)
+        device.destroyBuffer(.views)
+        .prepared = false
+    }
+
+    // Drops scene data while keeping the pipelines and samplers available to the next scene.
+    mtd resetScene(device: IDevice)
+    {
+        .fogBounds = {}
+        .fogDrift  = {}
+        .fogClock.reset()
+        .fogLightRevision = 0
+        .fogLightResponse = 0
+        .previousParticleFog.clear()
+        .previousFogVolumes.clear()
+        .reflectionAge  = 0
+        .reflectionHash = 0
+
         device.destroyDescriptor(.surfaceEntry)
         if .worldGatherDescriptor.index != 0
         {
@@ -823,33 +843,13 @@ impl ScreenSpaceLighting
         }
 
         device.destroyBuffer(.worldGatherCache)
+        device.destroyBuffer(.surfaceCache)
         .worldGatherCache      = {}
         .worldGatherDescriptor = {}
-
-        device.destroyBuffer(.surfaceCache)
-        .surfaceEntry = {}
-        .surfaceCache = {}
-        .surfaceFrame = 0
-        .claimParity  = 0
-        device.destroyBuffer(.views)
-        .prepared = false
-    }
-
-    // Drops the light the gather keeps at world cells, which another scene cannot reuse. The next
-    // gather starts from an empty table.
-    mtd forgetSurfaces(device: IDevice)
-    {
-        if not .surfaceCache.isValid()
-        {
-            return
-        }
-
-        device.destroyDescriptor(.surfaceEntry)
-        device.destroyBuffer(.surfaceCache)
-        .surfaceEntry = {}
-        .surfaceCache = {}
-        .surfaceFrame = 0
-        .claimParity  = 0
+        .surfaceEntry          = {}
+        .surfaceCache          = {}
+        .surfaceFrame          = 0
+        .claimParity           = 0
     }
 
     // Returns the description of the G-buffer of a frame of `width` by `height` pixels.
@@ -898,13 +898,14 @@ impl ScreenSpaceLighting
         record.exposure               = [temporal.exposure, temporal.previousExposure, temporal.exposure / Math.max(temporal.previousExposure, 1e-8), .clearDepth]
         record.samplers               = [.nearest.index, .linear.index, cast #bit (u32, .fogBounds.x), cast #bit (u32, .fogBounds.y)]
         record.lens                   = [temporal.lens.x, temporal.lens.y, temporal.previousLens.x, temporal.previousLens.y]
+        record.shift                  = [temporal.shift.x, temporal.shift.y, temporal.previousShift.x, temporal.previousShift.y]
         try device.writeBuffer(.views, 0, Swag.makeSlice(cast([*] const u8, ref record), #sizeof(Shading.ScreenView)))
-        .clearDepth = temporal.lens.y != 0 ? temporal.lens.x + temporal.lens.y : record.projection.w / (1 + record.projection.z)
+        .clearDepth = record.linearDepth(1)
     }
 
     // Returns the guide of the signals of `size`, adding its dispatch to `dispatches` the first
     // time this frame needs it.
-    mtd guide(graph: *RenderGraph, size: {width: u32, height: u32, scale: u32}, dispatches: *Array!{ScreenDispatch})->GraphResource
+    mtd guide(graph: *RenderGraph, size: struct {width: u32, height: u32, scale: u32}, dispatches: *Array!{ScreenDispatch})->GraphResource
         where ends dispatches
         where ends graph
     {
@@ -914,7 +915,8 @@ impl ScreenSpaceLighting
             return .guides[index]
         }
 
-        let name      = size.scale == 1 ? "signal guide" : "half-resolution signal guide"
+        let name      = size.scale == 1 ? "signal guide" :
+                        (size.scale == 2 ? "half-resolution signal guide" : "ambient occlusion guide")
         let result    = graph.createTexture(name, {width: size.width, height: size.height, format: .Rgba32Float, mipmaps: false, storage: true})
         let constants = Shading.GuidePush{view: .viewDescriptor.index, scale: size.scale, size: [size.width, size.height]}
         var dispatch  = ScreenDispatch.of(.guidePipeline, constants, size.width, size.height)
@@ -931,7 +933,7 @@ impl ScreenSpaceLighting
 
     // Declares the shared temporal denoiser for `signal`, at full resolution, and returns its
     // history image. A separate depth history rejects samples from a different surface.
-    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, signal, hitDistance: GraphResource, size: {width: u32, height: u32, scale: u32}, width, height: u32, kind: ScreenTemporalSignal, previousDepth: GraphResource, depthValid: bool, dispatches: *Array!{ScreenDispatch}, gatherState: {current: GraphResource, previous: GraphResource} = {{}, {}})->GraphResource
+    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, signal, hitDistance: GraphResource, size: struct {width: u32, height: u32, scale: u32}, width, height: u32, kind: ScreenTemporalSignal, previousDepth: GraphResource, depthValid: bool, dispatches: *Array!{ScreenDispatch}, gatherState: struct {current: GraphResource, previous: GraphResource} = {{}, {}})->GraphResource
         where ends dispatches
         where ends graph
     {
@@ -1022,7 +1024,7 @@ impl ScreenSpaceLighting
         .surfaceFrame = .surfaceFrame == Swag.U32.Max ? 1 : .surfaceFrame + 1
         .dispatches.clear()
         .gbuffer = gbuffer
-        .guides  = [{}, {}]
+        .guides  = [{}, {}, {}]
         .cut     = {}
         .opaque  = {}
         let view   = .viewDescriptor.index
@@ -1035,15 +1037,18 @@ impl ScreenSpaceLighting
         .previousDepth      = linearDepth.previous
         .previousDepthValid = depthValid
 
-        // Only ray hits use the mipmapped lit scene. After a gap, capture the
-        // new frame before tracing against it.
+        // The hybrid reflection shader samples level zero. Screen-space resolves
+        // need coarser levels, including when diffuse tracing runs alongside it.
         .lit = {}
         var previousLit: GraphResource
         .diagnostics = {}
-        let gather = .gatherTracing.active and .probes.volume != 0
-        if settings.reflections.enabled or (settings.diffuse.enabled and not gather)
+        let gather            = .gatherTracing.active and .probes.volume != 0
+        let screenReflections = settings.reflections.enabled and not hybridReflections
+        let screenDiffuse     = settings.diffuse.enabled and not gather
+        if settings.reflections.enabled or screenDiffuse
         {
-            let lit = graph.createReprojectedHistory("lit scene", {width: width, height: height, format: .Rgba16Float, mipmaps: true, renderable: true})
+            let lit = graph.createReprojectedHistory("lit scene", {width: width, height: height, format: .Rgba16Float,
+                                                                  mipmaps: screenReflections or screenDiffuse, renderable: true})
             .lit = lit.current
             if depthValid and graph.isHistoryValid(lit.previous)
             {
@@ -1062,7 +1067,7 @@ impl ScreenSpaceLighting
         }
 
         var level = 0_u32
-        while true
+        for
         {
             let size      = layout.levelSize(level)
             let levels    = Math.min(layout.levels - level, 4)
@@ -1123,7 +1128,7 @@ impl ScreenSpaceLighting
             result.occlusion = .declareOcclusion(graph, settings, width, height, linearDepth.previous, depthValid)
         }
 
-        if previousLit.isValid() and settings.reflections.enabled and not hybridReflections
+        if previousLit.isValid() and screenReflections
         {
             let traced = settings.reflections
             let trace  = Shading.ScreenTracePush{view: view, iterations: traced.iterations, maxRoughness: traced.maxRoughness, thickness: traced.thickness, distance: traced.distance}
@@ -1136,7 +1141,7 @@ impl ScreenSpaceLighting
             result.diffuse     = gathered.radiance
             result.gatherState = gathered.state
         }
-        else if previousLit.isValid() and settings.diffuse.enabled
+        else if previousLit.isValid() and screenDiffuse
         {
             let traced = settings.diffuse
             let trace  = Shading.ScreenTracePush{view: view, iterations: traced.iterations, maxRoughness: 1, thickness: traced.thickness, distance: traced.distance}
@@ -1193,7 +1198,7 @@ impl ScreenSpaceLighting
         // The reactive mask of the transparent draws, kept for the next frame.
         let response = settings.antiAliasing.transparencyResponse
         let reactive = .opaque.isValid() and response > 0
-        var mask: {current: GraphResource, previous: GraphResource}
+        var mask: struct {current: GraphResource, previous: GraphResource}
 
         // The last transparent draw may have left the viewport. Read the
         // previous mask once more, without producing a new one or copying color.
@@ -1284,7 +1289,9 @@ impl ScreenSpaceLighting
     mtd declareLitCopy(graph: *RenderGraph, pipeline: PipelineHandle, sceneColor: GraphResource)->*TransmissionCopyPass
         where ends graph
     {
-        .litCopy = TransmissionCopyPass{pipeline: pipeline, sceneColor: sceneColor, copy: .lit, gbuffer: .gbuffer}
+        let lit = ref graph.resources[.lit.id - 1]
+        .litCopy = TransmissionCopyPass{pipeline: pipeline, sceneColor: sceneColor, copy: .lit, gbuffer: .gbuffer,
+                                        baseLevelOnly: not lit.textureDesc.mipmaps}
         let pass = graph.addPass("lit scene copy")
         graph.read(pass, sceneColor)
         graph.read(pass, .gbuffer)
@@ -1336,7 +1343,7 @@ impl ScreenSpaceLighting
 
     // Declares the pass that shows `settings.debugView` over `display`, after the output pass;
     // returns the recorder to add, or null when the view shows nothing the frame computed.
-    mtd declareDebug(graph: *RenderGraph, settings: ScreenSpaceSettings, display: GraphResource, width, height: u32, exposure: f32)->maybe *ScreenDebugPass
+    mtd declareDebug(graph: *RenderGraph, settings: ScreenSpaceSettings, display: GraphResource, width, height: u32, exposure: f32, background: Vector4)->maybe *ScreenDebugPass
         where ends graph
     {
         var source = GraphResource{}
@@ -1377,7 +1384,7 @@ impl ScreenSpaceLighting
             return null
         }
 
-        .debugPass = ScreenDebugPass{pipeline: .debugPipeline, display: display, source: source, kind: kind, color: color}
+        .debugPass = ScreenDebugPass{pipeline: .debugPipeline, display: display, source: source, kind: kind, color: color, background: background}
         .debugPass.constants = Shading.DebugViewPush{mode: .diagnostics.isValid() ? 8 : cast(u32, settings.debugView) - 1,
                                                      nearest: .nearest.index,
                                                      exposure: exposure,
@@ -1385,8 +1392,7 @@ impl ScreenSpaceLighting
                                                      range: settings.motionRange}
         let pass = graph.addPass("screen-space debug view")
         graph.read(pass, source)
-        graph.read(pass, display)
-        graph.write(pass, display)
+        graph.use(pass, display, .ColorTarget, replaces: true)
         return ref .debugPass
     }
 }
@@ -1396,7 +1402,7 @@ private const MinSignalEdge = 480_u32
 
 // Half-rate signals alternate the four pixels of a block. Keep all pixels
 // when that pattern would leave fewer samples than the minimum.
-func signalSize(resolution: ScreenSpaceResolution, width, height: u32)->{width: u32, height: u32, scale: u32}
+func signalSize(resolution: ScreenSpaceResolution, width, height: u32)->struct {width: u32, height: u32, scale: u32}
 {
     if resolution == .Half and (Math.min(width, height) + 1) / 2 >= MinSignalEdge
     {
@@ -1406,8 +1412,30 @@ func signalSize(resolution: ScreenSpaceResolution, width, height: u32)->{width: 
     return {width, height, 1}
 }
 
+// Cap each axis at the minimum between full and half rate. Shrinking either dimension can
+// never increase the sample count, even when a window changes aspect ratio.
+func occlusionSignalSize(resolution: ScreenSpaceResolution, width, height: u32)->struct {width: u32, height: u32, scale: u32}
+{
+    if resolution != .Half
+    {
+        return {width, height, 1}
+    }
+
+    let halfWidth  = (width + 1) / 2
+    let halfHeight = (height + 1) / 2
+    let columns    = Math.clamp(MinSignalEdge, halfWidth, width)
+    let rows       = Math.clamp(MinSignalEdge, halfHeight, height)
+    if columns == width and rows == height
+    {
+        return {columns, rows, 1}
+    }
+
+    let scale = columns == halfWidth and rows == halfHeight ? 2 : Shading.FractionalSignalScale
+    return {columns, rows, scale}
+}
+
 // Reflection presets use their selected ray rate at every viewport size.
-func reflectionSignalSize(resolution: ScreenSpaceResolution, width, height: u32)->{width: u32, height: u32, scale: u32}
+func reflectionSignalSize(resolution: ScreenSpaceResolution, width, height: u32)->struct {width: u32, height: u32, scale: u32}
 {
     if resolution == .Half
     {
@@ -1419,7 +1447,7 @@ func reflectionSignalSize(resolution: ScreenSpaceResolution, width, height: u32)
 
 // Glass and transparent visibility sample normalized coordinates. Their grid
 // can stop between quarter and full rate without changing the sampling pattern.
-func transparentSignalSize(resolution: ScreenSpaceResolution, width, height: u32)->{columns: u32, rows: u32}
+func transparentSignalSize(resolution: ScreenSpaceResolution, width, height: u32)->struct {columns: u32, rows: u32}
 {
     let step    = resolution == .Full ? 2_u32 : 4_u32
     let edge    = Math.min(width, height)
@@ -1460,7 +1488,7 @@ private impl ScreenSpaceLighting
     // blurs it.
     mtd declareOcclusion(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32, previousDepth: GraphResource, depthValid: bool)->GraphResource
     {
-        let size      = signalSize(settings.occlusion.resolution, width, height)
+        let size      = occlusionSignalSize(settings.occlusion.resolution, width, height)
         let raw       = graph.createTexture("ambient occlusion", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
         let occlusion = settings.occlusion
         let dispatch  = .occlusionTracing.active ? .tracedOcclusion(occlusion, raw, size) : .horizonOcclusion(occlusion, raw, size)
@@ -1482,7 +1510,7 @@ private impl ScreenSpaceLighting
 
     // Returns the dispatch that searches the horizons of the ambient occlusion `raw`, of `size`, in
     // the depth of the G-buffer.
-    mtd horizonOcclusion(occlusion: AmbientOcclusionSettings, raw: GraphResource, size: {width: u32, height: u32, scale: u32})->ScreenDispatch
+    mtd horizonOcclusion(occlusion: AmbientOcclusionSettings, raw: GraphResource, size: struct {width: u32, height: u32, scale: u32})->ScreenDispatch
     {
         let constants = Shading.GtaoPush{view: .viewDescriptor.index,
                                          size: [size.width, size.height],
@@ -1501,7 +1529,7 @@ private impl ScreenSpaceLighting
 
     // Returns the dispatch that traces the ambient occlusion `raw`, of `size`, through the traced
     // scene, in the layout of `shaders/tracedocclusion.swg`.
-    mtd tracedOcclusion(occlusion: AmbientOcclusionSettings, raw: GraphResource, size: {width: u32, height: u32, scale: u32})->ScreenDispatch
+    mtd tracedOcclusion(occlusion: AmbientOcclusionSettings, raw: GraphResource, size: struct {width: u32, height: u32, scale: u32})->ScreenDispatch
     {
         let constants = Shading.TracedOcclusionPush{scene: .occlusionTracing.scene, view: .viewDescriptor.index, radius: occlusion.radius,
                                                     size: size.width | (size.height << 16),
@@ -1517,7 +1545,7 @@ private impl ScreenSpaceLighting
     // The diagnostic pass evaluates each receiver directly. The adaptive pass shares one
     // workgroup across a jittered 16 by 16 tile, including the partial tiles on both edges.
     // The shading pass reads the filtered radiance and its temporal state together.
-    mtd declareGather(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32)->{radiance: GraphResource, state: GraphResource}
+    mtd declareGather(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32)->struct {radiance: GraphResource, state: GraphResource}
     {
         let mode      = settings.diffuse.finalGather
         let verify    = mode != .Adaptive

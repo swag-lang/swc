@@ -334,7 +334,7 @@ impl Decoder
             fail InvalidFormatError{"JPEG arithmetic conditioning segment has an invalid length"}
         }
 
-        for (left - 2) / 2
+        for _ in (left - 2) / 2
         {
             let kind  = .getBits1(4)
             let table = .getBits1(4)

@@ -123,7 +123,7 @@ impl VulkanDevice
     }
 
     // Returns the SPIR-V of `request` when no compilation is needed for it.
-    mtd findStage(request: StageRequest)->{found: bool, words: StageWords}
+    mtd findStage(request: StageRequest)->struct {found: bool, words: StageWords}
     {
         var result: #returntype
         if request.code
@@ -181,6 +181,8 @@ impl VulkanDevice
     // of Vulkan objects when the instance has VK_EXT_debug_utils.
     mtd createModule(words: [..] const u32, name: string)->VkShaderModule fail
     {
+        try checkShaderIntegerCapabilities(words, .caps)
+        try checkShaderFloat32Controls(words, .caps)
         var info = VkShaderModuleCreateInfo{codeSize: words.count * 4, pCode: words.buffer}
         var result: VkShaderModule
         try check(.vkd.vkCreateShaderModule(.device, ref info, null, ref result), "vkCreateShaderModule")
@@ -198,22 +200,18 @@ impl VulkanDevice
         }
     }
 
-    // Returns the largest supported sample count not above `samples`.
-    public mtd supportedSamples(samples: u32)->u32
-    {
-        var result = 1_u32
-        var count  = 2_u32
-        while count <= Math.min(samples, 64)
-        {
-            if .sampleCounts & count
-            {
-                result = count
-            }
+    // Returns the largest general framebuffer sample count within `samples`.
+    public mtd supportedSamples(samples: u32)->u32 => samplesInMask(samples, .sampleCounts)
 
-            count *= 2
+    func samplesInMask(samples, mask: u32)->u32
+    {
+        var count = 64_u32
+        while count > 1 and (count > samples or not (mask & count))
+        {
+            count /= 2
         }
 
-        return result
+        return count
     }
 
     // Returns the variant of `pipeline` for a pass of these formats, compiling it on first use.
@@ -323,6 +321,17 @@ impl VulkanDevice
         blendAttachment.colorWriteMask = cast(VkColorComponentFlags, pipeline.colorWriteMask)
         if pipeline.blend != .Opaque
         {
+            for index in colors.count
+            {
+                let format = colors.formats[index]
+                var properties: VkFormatProperties
+                .vki.vkGetPhysicalDeviceFormatProperties(.physical, format, ref properties)
+                if not (properties.optimalTilingFeatures & .VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)
+                {
+                    fail Errors.BadParameterError{Errors.mkString(Format.toString("the Vulkan color attachment format % does not support blending", format))}
+                }
+            }
+
             let destination = pipeline.blend == .Additive or pipeline.blend == .Maximum ? VkBlendFactor.VK_BLEND_FACTOR_ONE : VkBlendFactor.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA
             blendAttachment.blendEnable = VK_TRUE
             let source = pipeline.blend == .DestinationOut ? VkBlendFactor.VK_BLEND_FACTOR_ZERO : VkBlendFactor.VK_BLEND_FACTOR_ONE
@@ -415,13 +424,20 @@ impl VulkanDevice
         var properties12: VkPhysicalDeviceVulkan12Properties
         var properties = VkPhysicalDeviceProperties2{pNext: ref properties12}
         .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties)
-        var limits: [DescriptorTableCount] u32
-        limits[cast(u32, DescriptorKind.Texture)] = Math.min(properties12.maxDescriptorSetUpdateAfterBindSampledImages, properties12.maxPerStageDescriptorUpdateAfterBindSampledImages)
-        limits[cast(u32, DescriptorKind.Sampler)] = Math.min(properties12.maxDescriptorSetUpdateAfterBindSamplers, properties12.maxPerStageDescriptorUpdateAfterBindSamplers)
-        limits[cast(u32, DescriptorKind.Buffer)]  = Math.min(properties12.maxDescriptorSetUpdateAfterBindStorageBuffers, properties12.maxPerStageDescriptorUpdateAfterBindStorageBuffers)
+        let constraints = ref .descriptorCounts
+        constraints.maxAllPools       = properties12.maxUpdateAfterBindDescriptorsInAllPools
+        constraints.maxStageResources = properties12.maxPerStageUpdateAfterBindResources
+        constraints.maxTableEntries   = MaxTableEntries
+        constraints.tables[cast(u32, DescriptorKind.Texture)] = {maxPerSet: properties12.maxDescriptorSetUpdateAfterBindSampledImages,
+                                                                maxPerStage: properties12.maxPerStageDescriptorUpdateAfterBindSampledImages}
+        constraints.tables[cast(u32, DescriptorKind.Sampler)] = {maxPerSet: properties12.maxDescriptorSetUpdateAfterBindSamplers,
+                                                                maxPerStage: properties12.maxPerStageDescriptorUpdateAfterBindSamplers}
+        constraints.tables[cast(u32, DescriptorKind.Buffer)]  = {maxPerSet: properties12.maxDescriptorSetUpdateAfterBindStorageBuffers,
+                                                                maxPerStage: properties12.maxPerStageDescriptorUpdateAfterBindStorageBuffers}
         if .storageImages
         {
-            limits[cast(u32, DescriptorKind.StorageTexture)] = Math.min(properties12.maxDescriptorSetUpdateAfterBindStorageImages, properties12.maxPerStageDescriptorUpdateAfterBindStorageImages)
+            constraints.tables[cast(u32, DescriptorKind.StorageTexture)] = {maxPerSet: properties12.maxDescriptorSetUpdateAfterBindStorageImages,
+                                                                           maxPerStage: properties12.maxPerStageDescriptorUpdateAfterBindStorageImages}
         }
 
         if .rayQuery
@@ -429,18 +445,19 @@ impl VulkanDevice
             var accelProperties = VkPhysicalDeviceAccelerationStructurePropertiesKHR{}
             var properties2     = VkPhysicalDeviceProperties2{pNext: ref accelProperties}
             .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties2)
-            limits[cast(u32, DescriptorKind.AccelerationStructure)] = Math.min(accelProperties.maxDescriptorSetUpdateAfterBindAccelerationStructures, accelProperties.maxPerStageDescriptorUpdateAfterBindAccelerationStructures)
+            constraints.tables[cast(u32, DescriptorKind.AccelerationStructure)] = {maxPerSet: accelProperties.maxDescriptorSetUpdateAfterBindAccelerationStructures,
+                                                                                   maxPerStage: accelProperties.maxPerStageDescriptorUpdateAfterBindAccelerationStructures}
         }
 
         // All tables are visible to every stage and come from the same update-after-bind pool.
-        // Apply the shared budget before each binding's own limit.
-        let tables = 3_u32 + cast(u32, .storageImages) + cast(u32, .rayQuery)
-        let budget = Math.min(properties12.maxPerStageUpdateAfterBindResources, properties12.maxUpdateAfterBindDescriptorsInAllPools)
-        let share  = Math.min(MaxTableEntries, budget / tables)
-        for limit, index in limits
+        var limits: [DescriptorTableCount] u32
+        for ref table, index in constraints.tables
         {
-            .tableSizes[index] = Math.min(share, limit)
+            limits[index] = Math.min(table.maxPerSet, table.maxPerStage)
         }
+
+        let budget = Math.min(constraints.maxStageResources, constraints.maxAllPools)
+        .tableSizes = chooseVulkanDescriptorTableSizes(limits, budget)
 
         // Every stage sees every table and the whole push constant block.
         var stages = Vulkan.Shader.StageFlags.Vertex | .Fragment | .Compute
@@ -466,6 +483,11 @@ impl VulkanDevice
         for binding in layout.bindings
         {
             let count = .tableSizes[binding.binding]
+            if not count
+            {
+                fail Swag.SystemError{Errors.mkString(Format.toString("the Vulkan descriptor limits cannot reserve index zero for %", binding.kind))}
+            }
+
             counts.add({set: binding.set, binding: binding.binding, count: count})
             sizes.add({type: descriptorType(binding.kind), descriptorCount: count})
         }
@@ -589,8 +611,8 @@ impl VulkanDevice
             .addressModeV     = addressMode(desc.addressV)
             .addressModeW     = addressMode(desc.addressW)
             .maxLod           = desc.mipFilter == .None ? 0.25 : VK_LOD_CLAMP_NONE
-            .anisotropyEnable = desc.maxAnisotropy > 1 and me.maxAnisotropy > 1 ? VK_TRUE : VK_FALSE
-            .maxAnisotropy    = Math.clamp(desc.maxAnisotropy, 1, me.maxAnisotropy)
+            .anisotropyEnable = desc.maxAnisotropy > 1 and me.caps.maxSamplerAnisotropy > 1 ? VK_TRUE : VK_FALSE
+            .maxAnisotropy    = Math.clamp(desc.maxAnisotropy, 1, me.caps.maxSamplerAnisotropy)
             .compareEnable    = desc.compare ? VK_TRUE : VK_FALSE
             .compareOp        = .VK_COMPARE_OP_LESS_OR_EQUAL
         }
@@ -649,27 +671,49 @@ impl VulkanDevice
         .vkd.vkUpdateDescriptorSets(.device, 1, ref write, 0, null)
     }
 
+    // Associates a CPU identity with a shader-visible table entry handed to a caller.
+    mtd takeDescriptor(kind: DescriptorKind)->Descriptor fail
+    {
+        let identity = try issueResourceId(0)
+        let index    = try .takeIndex(kind)
+        let owners   = ref .tableOwners[cast(u32, kind)]
+        if index >= owners.count
+        {
+            owners.resize(cast(u64, index) + 1)
+        }
+
+        owners[index] = identity
+        return {kind, index, identity}
+    }
+
     // Takes a free index of a table.
     mtd takeIndex(kind: DescriptorKind)->u32 fail
     {
         let table = cast(u32, kind)
-        if not .tableFree[table].count
+        if not .tableFree[table].count and .tableRetiring[table]
         {
             .collect(false)
         }
 
+        var result: u32
         if .tableFree[table].count
         {
-            return .tableFree[table].popBack()
+            result = .tableFree[table].popBack()
         }
-
-        if .tableNext[table] >= .tableSizes[table]
+        else
         {
-            fail Swag.SystemError{Errors.mkString(Format.toString("the bindless table % is full (% entries, % free)", kind, .tableNext[table], .tableFree[table].count))}
+            if .tableNext[table] >= .tableSizes[table]
+            {
+                fail Swag.SystemError{Errors.mkString(Format.toString("the bindless table % is full (% entries, % free)", kind, .tableNext[table], .tableFree[table].count))}
+            }
+
+            result = .tableNext[table]
+            .tableNext[table] += 1
         }
 
-        let result = .tableNext[table]
-        .tableNext[table] += 1
+        let occupied = .tableNext[table] - 1 - cast(u32, .tableFree[table].count)
+        let counts = ref .descriptorCounts.tables[table]
+        counts.peakOccupied = Math.max(counts.peakOccupied, occupied)
         return result
     }
 }

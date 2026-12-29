@@ -5,7 +5,7 @@ using Core, Core.Math
 // Waits for the clustered path to draw actual pages while fine detail may still be arriving.
 func drawScatteredCut(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->u64
 {
-    for 80
+    for _ in 80
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         if renderer.viewState.gpuCulling.buckets.count > 0 and renderer.meshStreamingStats().residentRegions > 0
@@ -74,7 +74,9 @@ func drawScatteredCut(gpu: IDevice, renderer: *Renderer, world: *const RenderWor
     expect stream.prefetchCell(cell, #move placements)
     Swag.require(stream.setVisible(cell.id(), true))
 
-    let target = expect gpu.createTarget({width: 128, height: 96})
+    // A narrow viewport clips enough of the prototype for the cut to beat its classic level.
+    // Keep the height, and thus the projected size of its triangles, fixed.
+    let target = expect gpu.createTarget({width: 48, height: 96})
     defer gpu.destroyTarget(target)
     let camera = OrbitCamera{target: {-0.3, 0, -0.3}, distance: 3.8, sceneRadius: 4, pitch: Angle.fromDegrees(75)}
     let draws  = drawScatteredCut(gpu, ref renderer, ref world, camera, target)

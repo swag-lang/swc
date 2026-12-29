@@ -71,6 +71,7 @@ struct GlobalIlluminationSettings
         debugView:            ProbeDebugView     // What a debug view shows.
         useRadianceCache:     bool               // Enables the experimental world-space bounce cache.
         retainScrolledProbes: bool               // Reserves atlas slots for returning probes with fixed spacing, when layout and device limits allow.
+        unboundedLightSamples: u32               // Maximum lamps drawn from large sets of unbounded local lights per non-fixed probe hit. Zero evaluates every candidate.
     }
 }
 
@@ -496,7 +497,7 @@ internal impl ProbeVolume
     mtd const storageCount()->u32 => .storageCounts[0] * .storageCounts[1] * .storageCounts[2] * .cascadeCount
 
     // Returns the tiles across and down each atlas.
-    mtd const atlasTiles()->{ columns: u32, rows: u32 }
+    mtd const atlasTiles()->struct { columns: u32, rows: u32 }
     {
         let columns = .atlasColumns ? .atlasColumns : Math.max(.storageCounts[0] * .storageCounts[1], 1)
         return {columns, (.storageCount() + columns - 1) / columns}
@@ -506,7 +507,7 @@ internal impl ProbeVolume
     mtd fitAtlases(limit: u32)->bool
     {
         .atlasColumns = 0
-        for 2
+        for _ in 2
         {
             let irradiance = .atlasSize(IrradianceTexels)
             let visibility = .atlasSize(VisibilityTexels)
@@ -525,7 +526,7 @@ internal impl ProbeVolume
 
     // Returns the atlas allocation. Below the bordered irradiance maps, one unfiltered
     // map holds direct history. Two bordered maps separate local light and directional sky.
-    mtd const atlasSize(texels: u32)->{ width: u32, height: u32 }
+    mtd const atlasSize(texels: u32)->struct { width: u32, height: u32 }
     {
         let tiles       = .atlasTiles()
         let historyRows = texels == IrradianceTexels ? 3 * IrradianceTexels + 4 : 0

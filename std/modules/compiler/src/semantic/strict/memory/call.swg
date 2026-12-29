@@ -478,7 +478,7 @@ impl MemoryChecker
     {
         let types = ref .program!.types
         place.isHeld = true
-        for MaxDepth
+        for _ in MaxDepth
         {
             if place.type == Native.Invalid or not TypeTable.isAddress(types.storageKind(place.type))
             {
@@ -807,7 +807,7 @@ impl MemoryChecker
         seen.start(.graph.regions.count)
         var region = .graph.find(place.region)
         var step   = 0_u64
-        while true
+        for
         {
             var word = .graph.regions[region].firstWord
             while word != NoValue
@@ -895,7 +895,8 @@ impl MemoryChecker
 
     private mtd addEndEffects(at: u32, place: MemoryPlace, depth: u32)
     {
-        let enders = .signatures!.enders()
+        let signatures = unwrap .signatures
+        let enders     = signatures.enders()
         if enders.count == 0 or place.type == Native.Invalid or depth > MaxDepth and not .deep.add(place.type, 1)
         {
             return
@@ -918,7 +919,7 @@ impl MemoryChecker
             for ender in enders where types.plainOf(program.functions[ender].receiver) == place.type
             {
                 let info      = ref program.functions[ender]
-                let signature = .signatures.of(ender)
+                let signature = signatures.of(ender)
                 for ref clause in signature.clauses where clause.kind == .Ends
                 {
                     for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
@@ -940,7 +941,7 @@ impl MemoryChecker
             for i in layout.firstField until layout.firstField + layout.fieldCount
             {
                 let field = ref types.fields[i]
-                let use   = .signatures.structs.useOf(i)
+                let use   = signatures.structs.useOf(i)
                 let kind  = types.kindOf(types.plainOf(field.type))
                 let isIn  = kind == .Struct or kind == .Record or kind == .Array
                 if isIn or use == .Owned

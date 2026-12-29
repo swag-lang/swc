@@ -75,7 +75,7 @@ impl SliceDecoder
         var count   = 0_u32
         .resetDc()
         .resetVectors()
-        while true
+        for
         {
             let increment = try .readIncrement()
             if increment >= end - address
@@ -148,7 +148,7 @@ impl SliceDecoder
     private mtd readIncrement()->s32 fail
     {
         var total = 0_s32
-        while true
+        for
         {
             var value: s32
             if not .reader.code(AddressIncrements.buffer, AddressIncrementBits, ref value) or

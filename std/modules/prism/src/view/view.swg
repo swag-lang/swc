@@ -35,17 +35,38 @@ internal struct PickRequest
     x, y:   u32
 }
 
+#[Swag.NoCopy]
+private struct BlockingViewPick
+{
+    mutex:  Swag.Mutex
+    ready:  Sync.Event
+    result: ViewPick
+}
+
+private impl BlockingViewPick
+{
+    mtd publish(result: ViewPick)
+    {
+        Sync.scopedLock(ref .mutex)
+        .result = result
+        .ready.signal()
+    }
+}
+
 private struct PendingViewPick
 {
-    request: PickRequest
-    result:  ViewPick
-    ready:   bool
+    request:    PickRequest
+    result:     ViewPick
+    ready:      bool
+    completion: maybe *BlockingViewPick
 }
 
 internal struct RenderedViewFrame
 {
-    request: FrameRequest
-    players: Array!{AnimationPlayer}
+    request:    FrameRequest
+    players:    Array!{AnimationPlayer}
+    mirrored:   bool
+    pickRegion: ViewPickRegion
 }
 
 // Renders one scene on a dedicated thread with its own device, for a user interface.
@@ -76,7 +97,6 @@ struct View
     deviceThread:      Swag.Executor     // Runs the device jobs of the frames and reads them back.
     wake:              Sync.Event        // Signaled when the owner leaves work for the worker.
     ready:             Sync.Event        // Signaled when the worker started, or published a frame.
-    pickReady:         Sync.Event        // Signaled when the worker answered a pick request.
     activity:          ViewActivityLog
     snapshot:          ProfileSnapshot
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
@@ -100,8 +120,13 @@ struct View
     overlays:         Array!{IRenderOverlay}
     overlaysSet:      bool            // Whether `overlays` changed since the worker last took them.
     players:          Array!{AnimationPlayer}     // Clips that pose the scene in following frames.
+    panes:            Array!{ViewPane}            // Panes following frames are split into; empty for one.
+    paneWireframes:   Array!{IRenderOverlay}      // Overlays of the panes that ask for the wireframe.
+    panesSet:         bool                        // Whether the panes changed since the worker last took them.
+    panePivot:        f32                         // Distance of the point the derived panes turn around, or zero.
     playersSet:       bool            // Whether `players` changed since the worker last took them.
     environment:      Pixel.Image     // Radiance panorama waiting to be baked; empty for the studio.
+    extractSun:       bool
     relight:          bool            // Whether `environment` changed since the worker last took it.
     colorLut:         ColorLut        // Table waiting to be uploaded on the render thread.
     colorLutSet:      bool            // Whether the next rendered frame changes its table.
@@ -185,7 +210,6 @@ impl View
         result.fallbacks = shaderFallbacks
         result.wake.init()
         result.ready.init()
-        result.pickReady.init()
         try result.thread.init(ref worker, result)
         try result.thread.start()
 
@@ -197,6 +221,7 @@ impl View
     func close(view: *View)
         where ends view
     {
+        view.detachWorld()
         discard view.snapshot.stop()
 
         // The profiler's names remain valid until the snapshot has written its frame data.
@@ -212,6 +237,18 @@ impl View
             view.thread.safeForceEnd()
             view.wake.signal()
             view.thread.wait()
+        }
+
+        scope
+        {
+            Sync.scopedLock(ref view.mutex)
+            for pick in view.picks
+            {
+                if let completion = pick.completion
+                {
+                    completion.publish({frameRequest: view.frameSerial})
+                }
+            }
         }
 
         Memory.delete(view)
@@ -282,11 +319,9 @@ impl View
         Sync.scopedLock(ref .mutex)
         .serial += 1
         .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime}
-        if .settings.autoExposure.enabled and
-           (.sceneMetering.enabled or
-            not .sceneVolumes.isEmpty() or
-            camera.metering.overrideRange or
-            camera.metering.compensation != 0)
+        let metering = .settings.autoExposure.enabled
+        if .sceneMetering.enabled or not .sceneVolumes.isEmpty() or
+           (metering and (camera.metering.overrideRange or camera.metering.compensation != 0))
         {
             var meter = .sceneMetering
             if not meter.enabled
@@ -299,23 +334,26 @@ impl View
                 blendMetering(ref meter, volume, camera.position())
             }
 
-            if camera.metering.overrideRange
+            if metering
             {
-                meter.minEv100 = camera.metering.minEv100
-                meter.maxEv100 = camera.metering.maxEv100
+                if camera.metering.overrideRange
+                {
+                    meter.minEv100 = camera.metering.minEv100
+                    meter.maxEv100 = camera.metering.maxEv100
+                }
+
+                .wanted.settings.autoExposure.minEv100     = meter.minEv100
+                .wanted.settings.autoExposure.maxEv100     = meter.maxEv100
+                .wanted.settings.autoExposure.compensation += meter.compensation + camera.metering.compensation
+                if meter.localContrast.z > 0
+                {
+                    .wanted.settings.autoExposure.localContrast = meter.localContrast
+                }
             }
 
-            meter.compensation += camera.metering.compensation
-            .wanted.settings.autoExposure.minEv100     = meter.minEv100
-            .wanted.settings.autoExposure.maxEv100     = meter.maxEv100
-            .wanted.settings.autoExposure.compensation += meter.compensation
-            .wanted.settings.autoExposure.colorGain    *= meter.colorGain
-            .wanted.settings.autoExposure.saturation   *= meter.saturation
-            .wanted.settings.autoExposure.colorPower   *= meter.colorPower
-            if meter.localContrast.z > 0
-            {
-                .wanted.settings.autoExposure.localContrast = meter.localContrast
-            }
+            .wanted.settings.autoExposure.colorGain  *= meter.colorGain
+            .wanted.settings.autoExposure.saturation *= meter.saturation
+            .wanted.settings.autoExposure.colorPower *= meter.colorPower
 
             if meter.shadowRange > 0
             {
@@ -355,7 +393,7 @@ impl View
     // Returns the settings the shown scene was uploaded with, and whether a scene was handed over.
     //
     // Settings marked [[Prism.AppliesOnLoad]] keep these values until the next scene is uploaded.
-    mtd uploadedSettings()->{settings: RenderSettings, valid: bool}
+    mtd uploadedSettings()->struct {settings: RenderSettings, valid: bool}
     {
         Sync.scopedLock(ref .mutex)
         return {.uploaded, .sceneUploaded}
@@ -417,7 +455,7 @@ impl View
     // since the frame before, as the first job of its graph, so no lock stands between that thread
     // and the renderer: a frame draws one published state as a whole, never an earlier one than
     // the frame before. Players set with [[Prism.View.setAnimation]] wait until the hand-off is
-    // detached, and picks read the world of the latest frame.
+    // detached. A pick reads the requested frame's world while its slot is retained.
     //
     // The view borrows `handoff` until [[Prism.View.detachWorld]] or [[Prism.View.close]]. A
     // hand-off feeds one view; attaching another one starts from its next whole copy.
@@ -425,17 +463,29 @@ impl View
         where .handoff keeps handoff
     {
         Sync.scopedLock(ref .handoffMutex)
+        if let previous = .handoff where previous != handoff
+        {
+            previous.cancelDelivery()
+        }
+
+        handoff.resumeDelivery()
         .handoff = handoff
     }
 
     // Goes back to the world the view extracts from its scene, for the frames requested from now
     // on.
     //
-    // Once this returns, the view no longer reads the hand-off it had, which may be released.
-    // Attaching the same hand-off again resumes from what the view had received.
+    // Once this returns, the view no longer reads the hand-off. A producer blocked in
+    // [[Prism.WorldHandoff.deliver]] is woken with cancellation. Wait for that producer before
+    // releasing the hand-off. Reattaching resumes from the remaining packets.
     mtd detachWorld()
     {
         Sync.scopedLock(ref .handoffMutex)
+        if let handoff = .handoff
+        {
+            handoff.cancelDelivery()
+        }
+
         .handoff = null
     }
 
@@ -445,11 +495,12 @@ impl View
     // The view bakes the panorama on its thread before the next frame. A panorama it cannot bake
     // leaves the current environment and fails that frame with the reason, as
     // [[Prism.Renderer.setEnvironment]] does. Panoramas baked before are recognized by content and
-    // reused.
-    mtd setEnvironment(image: #move Pixel.Image)
+    // reused. With `extractSun`, a dominant HDR source lights the scene separately and casts shadows.
+    mtd setEnvironment(image: #move Pixel.Image, extractSun = false)
     {
         Sync.scopedLock(ref .mutex)
         .environment = #move image
+        .extractSun  = extractSun
         .relight     = true
         .wake.signal()
     }
@@ -506,16 +557,25 @@ impl View
     //
     // Coordinates start at the top left. Pass the presented request serial, or zero to pick
     // the latest completed frame at the time of the call. The view remembers recent frames,
-    // including the one retained by [[Prism.View.setPresentedFrame]]. Geometry and textures use
-    // their current residency. A pick does not present a frame or replace a view request.
+    // including the one retained by [[Prism.View.setPresentedFrame]]. For a frame drawn from a
+    // hand-off, a deferred pick returns unavailable once a newer frame reuses its world slot.
+    // Geometry and textures use their current residency. A pick does not present a frame or
+    // replace a view request.
     // Collect each request with [[Prism.View.takePick]] or release it with [[Prism.View.cancelPick]].
     mtd requestPick(x, y: u32, expectedFrame: u64 = 0)->u64
         where ends .picks
     {
+        return .queuePick(x, y, expectedFrame, null)
+    }
+
+    private mtd queuePick(x, y: u32, expectedFrame: u64, completion: maybe *BlockingViewPick)->u64
+        where ends .picks
+        where me keeps completion
+    {
         Sync.scopedLock(ref .mutex)
         .pickSerial += 1
         let frame = expectedFrame ? expectedFrame : .frameSerial
-        var pick  = PendingViewPick{request: {.pickSerial, frame, x, y}}
+        var pick  = PendingViewPick{request: {.pickSerial, frame, x, y}, completion: completion}
         if not .frameSerial or .scene or .startupFailed
         {
             pick.result = {frameRequest: .frameSerial}
@@ -526,13 +586,48 @@ impl View
             pick.result = .picking.sample(x, y, frame, frame)
             pick.ready  = true
         }
-        else
+        else if completion and .borrowed and .borrowed.owner == Env.Process.currentThreadId()
         {
-            .wake.signal()
+            // The thread that would service this pick is the one asking to wait.
+            pick.result = {frameRequest: .frameSerial}
+            pick.ready  = true
         }
 
-        .picks.add(pick)
+        if pick.ready and completion
+        {
+            completion.publish(pick.result)
+        }
+        else
+        {
+            .picks.add(pick)
+            if not pick.ready
+            {
+                .wake.signal()
+            }
+        }
+
         return .pickSerial
+    }
+
+    // Delivers the result to the blocking caller for this serial, or keeps it for polling.
+    internal mtd publishPick(serial: u64, result: ViewPick)
+    {
+        Sync.scopedLock(ref .mutex)
+        for ref pick, index in .picks where pick.request.serial == serial
+        {
+            if let completion = pick.completion
+            {
+                .picks.removeAtOrdered(index)
+                completion.publish(result)
+            }
+            else
+            {
+                pick.result = result
+                pick.ready  = true
+            }
+
+            return
+        }
     }
 
     // Takes the completed result of a [[Prism.View.requestPick]] without waiting.
@@ -560,6 +655,11 @@ impl View
         for pick, index in .picks where pick.request.serial == serial
         {
             .picks.removeAtOrdered(index)
+            if let completion = pick.completion
+            {
+                completion.publish({frameRequest: .frameSerial})
+            }
+
             return
         }
     }
@@ -567,18 +667,18 @@ impl View
     // Requests a pick and waits for its result when the caller can block.
     //
     // Uses the same coordinates and frame selection as [[Prism.View.requestPick]]. An unavailable
-    // frame, a replaced scene or a failed pick returns an unavailable result.
+    // frame, a replaced scene or a failed pick returns an unavailable result. A borrowed view's
+    // owner gets an unavailable result for a pixel it would have to render again. Queue that pick
+    // with [[Prism.View.requestPick]] and service it with [[Prism.View.drawBorrowedRequest]].
     mtd pickFrame(x, y: u32, expectedFrame: u64 = 0)->ViewPick
         where ends .picks
     {
-        let serial = .requestPick(x, y, expectedFrame)
-        var result: ViewPick
-        while not .takePick(serial, ref result)
-        {
-            .pickReady.wait()
-        }
-
-        return result
+        var completion: BlockingViewPick
+        completion.ready.init()
+        discard .queuePick(x, y, expectedFrame, ref completion)
+        completion.ready.wait()
+        Sync.scopedLock(ref completion.mutex)
+        return completion.result
     }
 
     // Takes the completed picking snapshot for `serial`, or an empty buffer if it is unavailable.
@@ -776,7 +876,7 @@ impl View
         }
 
         let serial = .request(camera, width, height, background)
-        while true
+        for
         {
             scope
             {
@@ -904,9 +1004,11 @@ internal impl View
         // from the one an attached hand-off carries.
         var scene:         Scene
         var shownVariant = NoVariant
+        var cookGeneration = 0_u64
         var worlds:        ViewWorlds
         var output:        ViewOutput
         var pickRequests:  Array!{PickRequest}
+        var pickCopy:      ViewPickCopy
         var target:        TargetHandle
         var width, height: u32
         defer device.destroyTarget(target)
@@ -932,6 +1034,10 @@ internal impl View
         // request and prepares the next frame, which completes this one before its own device jobs
         // start. This thread uses the device itself only once the frames are complete and the
         // device thread is done (`presenting`), so the device is used by one thread at a time.
+        var panes:          Array!{ViewPane}
+        var paneWireframes: Array!{IRenderOverlay}
+        var paneDevice:     ViewPaneDevice
+        var panePivot:      f32
         view.deviceThread.start("Prism Device")
         defer view.deviceThread.close()
         renderer.deviceThread = ref view.deviceThread
@@ -940,7 +1046,9 @@ internal impl View
             // A frame still drawn borrows the target, the overlays and `output`.
             renderer.finishFrames()
             output.presenting.wait()
+            paneDevice.release(ref renderer, device)
             output.published.notifier.close()
+            pickCopy.release(device)
             output.published.readback.release(device)
         }
 
@@ -954,7 +1062,7 @@ internal impl View
         let softwareInteractive = view.fallbacks and vulkan.usesSoftwareAdapter()
         var servicing = false
         var observed  = 0_u64
-        while true
+        for
         {
             // Finish submitting a frame when no request can overlap it. Its copy must reach
             // the queue before it can return a readback slot.
@@ -964,7 +1072,9 @@ internal impl View
             }
 
             var woke = true
-            if output.published.notifier.signaledTicket() == observed or renderer.hasFrameInFlight()
+            let notified = output.published.notifier.signaledTicket()
+            let pickReady = pickCopy.pending() and notified >= pickCopy.readback.ticket.value
+            if not pickReady and (notified == observed or renderer.hasFrameInFlight())
             {
                 let waiting = view.snapshot.beginWait(servicing ? "Wait for a streaming poll or view request" : "Wait for a view request")
                 defer view.snapshot.endWait(waiting)
@@ -984,6 +1094,39 @@ internal impl View
             }
 
             let signaled = output.published.notifier.signaledTicket()
+            if pickCopy.pending()
+            {
+                var failed = false
+                catch output.published.notifier.check("wait for a pick copy", pickCopy.readback.ticket.value)
+                {
+                    failed = true
+                }
+
+                if failed or signaled >= pickCopy.readback.ticket.value
+                {
+                    renderer.finishFrames()
+                    output.presenting.wait()
+                    if failed
+                    {
+                        pickCopy.cancel()
+                    }
+                    else
+                    {
+                        Sync.scopedLock(ref view.mutex)
+                        if view.scene
+                        {
+                            pickCopy.cancel()
+                        }
+                    }
+
+                    pickCopy.publish(view, device)
+                    if failed
+                    {
+                        pickCopy.release(device)
+                    }
+                }
+            }
+
             if signaled != observed and not renderer.hasFrameInFlight()
             {
                 output.presenting.wait()
@@ -1019,6 +1162,7 @@ internal impl View
             var changeColorLut     = false
             var request:        FrameRequest
             var requested          = false
+            var extractSun         = false
             var relight            = false
             var variant:        u32
             var profiling          = true
@@ -1041,9 +1185,19 @@ internal impl View
                 }
 
                 pickRequests.clear()
-                for pending in view.picks where not pending.ready
+                if pickCopy.pending()
                 {
-                    pickRequests.add(pending.request)
+                    if newScene
+                    {
+                        pickCopy.cancel()
+                    }
+                }
+                else
+                {
+                    for pending in view.picks where not pending.ready
+                    {
+                        pickRequests.add(pending.request)
+                    }
                 }
 
                 requested = view.requested
@@ -1093,8 +1247,20 @@ internal impl View
                 if view.relight
                 {
                     newEnvironment = #move view.environment
+                    extractSun     = view.extractSun
                     relight        = true
                     view.relight   = false
+                }
+
+                panePivot = view.panePivot
+                if view.panesSet
+                {
+                    panes.clear()
+                    panes.add(view.panes.toSlice())
+                    paneWireframes.clear()
+                    paneWireframes.add(view.paneWireframes.toSlice())
+                    view.panesSet = false
+                    newOverlays   = true
                 }
 
                 if view.overlaysSet
@@ -1134,21 +1300,25 @@ internal impl View
             {
                 let published = ref output.published
                 var result    = ViewPick{frameRequest: published.recent[published.latest].request.serial}
-                if not newScene
+                var canRead = true
+                catch published.notifier.check("start a pick copy")
+                {
+                    canRead = false
+                }
+
+                if not newScene and canRead
                 {
                     for ref rendered in published.recent where rendered.request.serial == pick.frame
                     {
-                        result = pickRenderedFrame(ref renderer, ref worlds, mirrored, not scene.animations.isEmpty(), rendered, pick)
+                        result = pickRenderedFrame(ref renderer, ref worlds, not scene.animations.isEmpty(), rendered, pick, ref pickCopy.readback)
                         break
                     }
                 }
 
-                Sync.scopedLock(ref view.mutex)
-                for ref pending in view.picks where pending.request.serial == pick.serial
+                pickCopy.offer(view, pick.serial, result)
+                if pickCopy.pending()
                 {
-                    pending.result = result
-                    pending.ready  = true
-                    view.pickReady.signal()
+                    published.notifier.watch(TargetReadback.Slots, pickCopy.readback.ticket)
                     break
                 }
             }
@@ -1156,7 +1326,7 @@ internal impl View
             // Release the overlays no longer drawn, and remember the new ones.
             for index in reversed(known.count)
             {
-                if known[index] != hudOverlay and not overlays.contains(known[index])
+                if known[index] != hudOverlay and not overlays.contains(known[index]) and not paneWireframes.contains(known[index])
                 {
                     known[index].release(device)
                     known.removeAt(index)
@@ -1166,6 +1336,21 @@ internal impl View
             for overlay in overlays where not known.contains(overlay)
             {
                 known.add(overlay)
+            }
+
+            for overlay in paneWireframes where not known.contains(overlay)
+            {
+                known.add(overlay)
+            }
+
+            if panes.isEmpty()
+            {
+                if paneDevice.views.count
+                {
+                    renderer.finishFrames()
+                    output.presenting.wait()
+                    paneDevice.release(ref renderer, device)
+                }
             }
 
             drawn.clear()
@@ -1204,7 +1389,7 @@ internal impl View
                 reportViewActivity(activity, .Upload)
                 if replacingScene
                 {
-                    resetViewCooks(activity)
+                    cookGeneration = resetViewCooks(activity)
                     output.imageLoads = {}
                     output.meshLoads  = {}
                     output.shaderBase = shaderCompileCount(device)
@@ -1214,6 +1399,7 @@ internal impl View
                 Memory.delete(newScene)
                 work.scene    = ref scene
                 work.settings = uploadSettings
+                work.cookGeneration = cookGeneration
                 shownVariant  = NoVariant
             }
 
@@ -1236,6 +1422,7 @@ internal impl View
                 else
                 {
                     work.environment = #move newEnvironment
+                    work.extractSun  = extractSun
                 }
             }
 
@@ -1257,7 +1444,8 @@ internal impl View
 
             // The frame is held before it is rendered: rendering it may complete the frame before,
             // and it completes after that one.
-            let frame      = output.hold(request, worlds.players.toSlice(), target)
+            let frame      = output.hold(request, worlds.players.toSlice(), target, mirrored)
+            frame.pickRegion = viewPickRegion(panes.toSlice(), request.width, request.height)
             var overlapped = false
             if failure.isEmpty()
             {
@@ -1283,14 +1471,40 @@ internal impl View
                     frame.readback = true
                     output.published.reserveReadback()
 
-                    // A picking frame reads its picking target back at once; another frame goes on
-                    // while the next one prepares.
-                    overlapped = not request.picking
+                    // A picking frame reads its picking target back at once, and a split frame is
+                    // drawn before the next one prepares; another frame goes on meanwhile.
+                    overlapped = not request.picking and panes.isEmpty()
                     let completed: func||(string) = func|view, vulkan, ref renderer, ref output|(failure: string)
                     {
                         output.complete(view, ref renderer, vulkan, failure)
                     }
 
+                    if not panes.isEmpty()
+                    {
+                        renderer.finishFrames()
+                        output.presenting.wait()
+                        let slot  = worlds.nextSlot()
+                        let world = ref worlds.slots[slot].world
+                        work.extract(ref worlds, profiler)
+                        worlds.prepare(view, ref renderer, mirrored, slot)
+                        worlds.slots[slot].serial = request.serial
+                        if work.asksDevice()
+                        {
+                            failure = work.apply(ref renderer, view, vulkan, ref output.swappedPipelines)
+                        }
+
+                        let draw = RenderView{
+                            camera: request.camera,
+                            target: target,
+                            settings: request.settings,
+                            background: request.background,
+                            waterBodies: scene.waterSurfaces.toSlice(),
+                            waterTime: request.waterTime,
+                            overlays: drawn.toSlice()}
+                        try paneDevice.render(ref renderer, device, world, panes.toSlice(), paneWireframes.toSlice(), draw, width, height, panePivot)
+                    }
+                    else
+                    {
                     try renderViewRequest(ref renderer,
                                           ref worlds,
                                           mirrored,
@@ -1304,6 +1518,7 @@ internal impl View
                                           ref work,
                                           vulkan,
                                           ref output)
+                    }
                 } as error
                 {
                     overlapped = false

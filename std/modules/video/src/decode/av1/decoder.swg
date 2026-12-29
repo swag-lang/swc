@@ -104,7 +104,7 @@ impl Decoder
     }
 
     // Keeps the metadata decoded so far for every sequence, once the units a container states are decoded.
-    mtd endSetup() { .messages.setup = .messages.current; }
+    mtd endSetup() { .messages.setup = .messages.current }
 
     private mtd forgetReferences()
     {
@@ -534,7 +534,7 @@ private func decodeTiles(state: *FrameState, spans: [..] [..] const u8) fail
     {
         let state  = tile.state
         let layout = ref state.header.tiles
-        while true
+        for
         {
             let index = Atomic.add(nextTile, 1)
             if index >= spans.count

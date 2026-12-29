@@ -301,7 +301,7 @@ private func writeStart(program: *Program, index: u32)->bool
 private func keepObserved(program: *Program, index: u32, used, changed: *HashSet!{u64}, withRuns: bool)
 {
     var observed: HashSet!{u64}
-    while true
+    for
     {
         // Another one that cannot start here is left out the next time.
         let count  = program.unstarted.count

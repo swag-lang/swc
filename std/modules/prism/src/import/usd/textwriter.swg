@@ -158,7 +158,7 @@ private impl TextWriter
     // Starts a line at nesting `depth`.
     mtd indent(depth: u32)
     {
-        for depth
+        for _ in depth
         {
             .put("    ")
         }
@@ -473,7 +473,7 @@ private impl TextWriter
     #[Swag.Macro]
     mtd putListOp!{T}(list: ListOp!{T}, subject: string, depth: u32, putItem: #code(item: *const T))
     {
-        let edits: [6] {name: string, items: *const Array!{T}} = [
+        let edits: [6] struct {name: string, items: *const Array!{T}} = [
             {"",         ref list.explicit},
             {"delete ",  ref list.deleted},
             {"add ",     ref list.added},

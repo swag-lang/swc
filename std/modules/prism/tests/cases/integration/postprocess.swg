@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Gpu.Vulkan
 
 // Paints `inside` over the pixels of `rect` (left, top, right, bottom) and `outside` elsewhere.
 const PaintFragment = #run testStage("paintSquare", """
@@ -11,10 +11,10 @@ const PaintFragment = #run testStage("paintSquare", """
         rect:    F32x4
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func paintSquare(push: SquarePush)->F32x4
     {
-        let at = Swag.Gpu.fragmentPosition().xy
+        let at = Swag.Shader.fragmentPosition().xy
         return Swag.vecAll(at >= push.rect.xy) and Swag.vecAll(at < push.rect.zw) ? push.inside : push.outside
     }
     """)
@@ -57,22 +57,18 @@ func paintPipeline(gpu: IDevice)->PipelineHandle
                                       pushConstantBytes: cast(u32, #sizeof(PaintConstants))})
 }
 
-// Paints a square scene color, runs the post-processing `settings` asks for and the output
+// Paints the scene color, runs the post-processing `settings` asks for and the output
 // pass with the clamp curve into `display`, as a frame of the renderer does.
-func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display: TargetHandle, paint: PaintPass, settings: RenderSettings, size: u32 = 64)
+func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display: TargetHandle, paint: PaintPass, settings: RenderSettings, size: u32 = 64, deferred: maybe *VulkanDevice = null, height = 0_u32)
 {
-    if not renderer.post.isCreated()
-    {
-        renderer.post = expect PostProcess.create(gpu)
-    }
-
-    renderer.post.prepare(size, size, settings.bloom)
+    let rows = height == 0 ? size : height
+    expect renderer.post.prepareFrame(gpu, size, rows, settings, deferred)
 
     var painter = paint
     var output:    ToneMapPass
     var recorders: Array!{IRenderPass}
     graph.begin()
-    let scene = graph.createTarget("scene", {width: size, height: size, format: .Rgba16Float, sampled: true}, descriptors: true)
+    let scene = graph.createTarget("scene", {width: size, height: rows, format: .Rgba16Float, sampled: true}, descriptors: true)
     let shown = graph.importTarget("display", display)
     painter.color = scene
     graph.write(graph.addPass("paint"), scene)
@@ -82,7 +78,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     if settings.resolution.sharpness > 0
     {
         expect renderer.upscaler.prepareSharpen(gpu)
-        lit = renderer.upscaler.declareSharpen(graph, scene, size, size, settings.resolution.sharpness, renderer.clampEntry.index)
+        lit = renderer.upscaler.declareSharpen(graph, scene, size, rows, settings.resolution.sharpness, renderer.clampEntry.index)
         recorders.add(ref renderer.upscaler.sharpen)
     }
 
@@ -110,6 +106,377 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     graph.write(mapped, shown)
     recorders.add(ref output)
     expect graph.execute(gpu, recorders.toSlice())
+}
+
+// A ready general source still filters odd frames while the specialized pipeline cooks.
+// Both stages produce the same texels for the three odd parities and the one-pixel axes.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let pipeline = paintPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    let paint = PaintPass{pipeline, constants: {inside: {4096, 0.125, 3.5, 1}, outside: {0.003, 0.25, 0.5, 1},
+                                               rect: {0, 0, 2, 3}}}
+    var settings: RenderSettings
+    settings.autoExposure = {enabled: true, adaptationSpeed: 0}
+    expect renderer.post.prepareFrame(gpu, 66, 54, settings)
+
+    func sourcePixels(device: *VulkanDevice, gpu: IDevice, renderer: *Renderer, paint: PaintPass, settings: RenderSettings,
+                      width, height: u32)->Array!{u8}
+    {
+        let display = expect gpu.createTarget({width, height})
+        defer gpu.destroyTarget(display)
+        var graph: RenderGraph
+        defer graph.release(gpu)
+        showPainted(gpu, renderer, ref graph, display, paint, settings, width, deferred: device, height: height)
+        var image = expect Prism.readTexture(gpu, {graph.texture(renderer.post.sourcePass.source)})
+        return #move image.pixels
+    }
+
+    const Sizes: [6] [2] u32 = [[66, 54], [67, 54], [66, 55], [67, 55], [1, 55], [67, 1]]
+    var reference: Array!{Array!{u8}}
+    device.waitForShaderCooks()
+    let lanes = device.pipelineConcurrency()
+    scope
+    {
+        device.setPipelineConcurrency(0)
+        defer device.setPipelineConcurrency(lanes)
+        let before = device.stats()
+        for size in Sizes
+        {
+            var pixels = sourcePixels(device, gpu, ref renderer, paint, settings, size[0], size[1])
+            reference.add(#move pixels)
+            Swag.require(renderer.post.sourcePass.pipeline == renderer.post.sourcePipeline)
+            Swag.require(not renderer.post.oddSourcePipeline.isValid())
+        }
+
+        let after = device.stats()
+        Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+    }
+
+    device.waitForShaderCooks()
+    for size, index in Sizes
+    {
+        let pixels = sourcePixels(device, gpu, ref renderer, paint, settings, size[0], size[1])
+        let odd = index > 0 and index < 4
+        let expected = odd ? renderer.post.oddSourcePipeline : renderer.post.sourcePipeline
+        Swag.require(expected.isValid() and renderer.post.sourcePass.pipeline == expected)
+        Swag.require(reference[index].toSlice() == pixels.toSlice())
+    }
+
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+// A global-only meter can read the scene without a half-size attachment. Until the
+// direct pipeline is ready, it follows the same exposure trajectory using the shared source.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not PostProcess.isSupported(gpu)
+    {
+        reportSkippedCase()
+        return
+    }
+
+    const Width  = 66_u32
+    const Height = 54_u32
+    const Positions: [4] Vector4 = [{0, 0, 2, 2}, {31, 31, 33, 33}, {63, 51, 65, 53}, {64, 52, 66, 54}]
+    let display = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(display)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let pipeline = paintPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    var paint = PaintPass{pipeline, constants: {inside: {1024, 3.5, 64, 1}, outside: {0.003, 0.19, 0.14, 1}}}
+    var settings: RenderSettings
+    settings.bloom.intensity = 0
+    settings.autoExposure = {enabled: true, localStrength: 0.125, lowPercentile: 0, highPercentile: 1}
+    expect renderer.post.prepareFrame(gpu, Width, Height, settings)
+    settings.autoExposure.localStrength = 0
+    renderer.post.frameSeconds = 1.0_f32 / 60
+
+    var reference: Array!{Array!{u8}}
+    var trajectory: [Positions.count] f32
+    let lanes = device.pipelineConcurrency()
+    scope
+    {
+        device.setPipelineConcurrency(0)
+        defer device.setPipelineConcurrency(lanes)
+        let before = device.stats()
+        for rect, index in Positions
+        {
+            paint.constants.rect = rect
+            showPainted(gpu, ref renderer, ref graph, display, paint, settings, Width, deferred: device, height: Height)
+            Swag.require(not renderer.post.directMeter)
+            Swag.require(renderer.post.exposurePass.source == renderer.post.sourcePass.source)
+            trajectory[index] = readFloats(gpu, renderer.post.exposure, 0, 4)[0]
+            var image = expect Prism.readTarget(gpu, display)
+            reference.add(#move image.pixels)
+        }
+
+        let after = device.stats()
+        Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+    }
+
+    device.waitForShaderCooks()
+    renderer.post.resetExposure()
+    for rect, index in Positions
+    {
+        paint.constants.rect = rect
+        showPainted(gpu, ref renderer, ref graph, display, paint, settings, Width, deferred: device, height: Height)
+        Swag.require(renderer.post.directMeter)
+        for resource in graph.resources
+        {
+            Swag.require(resource.name != "post source")
+        }
+        let ev = readFloats(gpu, renderer.post.exposure, 0, 4)[0]
+        Swag.require(Math.abs(ev - trajectory[index]) < 0.0005)
+        let image = expect Prism.readTarget(gpu, display)
+        for channel, offset in image.pixels
+        {
+            Swag.require(Math.abs(cast(s32, channel) - cast(s32, reference[index][offset])) <= 1)
+        }
+    }
+
+    settings.bloom = {intensity: 0.1, levels: 4}
+    settings.autoExposure.localStrength = 0.25
+    showPainted(gpu, ref renderer, ref graph, display, paint, settings, Width, height: Height)
+    Swag.require(not renderer.post.directMeter)
+    Swag.require(renderer.post.bloomPass.source == renderer.post.exposurePass.source and
+                 renderer.post.localPass.source == renderer.post.exposurePass.source)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+// The complete odd-sized chain exceeds the storage range. Splitting the final level
+// preserves the displayed pixels and the stored bloom values. Tighter limits use a smaller
+// bloom output or keep only metering.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not PostProcess.isSupported(gpu)
+    {
+        reportSkippedCase()
+        return
+    }
+
+    const Size = 131_u32
+    const FinalBytes = (Size / 2) * (Size / 2) * #sizeof(Vector4)
+    let display = expect gpu.createTarget({width: Size, height: Size})
+    defer gpu.destroyTarget(display)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let pipeline = paintPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    let paint = PaintPass{pipeline, constants: {inside: {6, 2, 1, 1}, outside: {0.24, 0.19, 0.14, 1},
+                                               rect: {63, 53, 65, 55}}}
+    var settings: RenderSettings
+    settings.bloom = {intensity: 0.25, levels: 5}
+    settings.autoExposure = {enabled: true, adaptationSpeed: 0, localStrength: 0.25}
+
+    var regular: RenderGraph
+    defer regular.release(gpu)
+    showPainted(gpu, ref renderer, ref regular, display, paint, settings, Size)
+    let reference = expect Prism.readTarget(gpu, display)
+    let full = readFloats(gpu, regular.buffer(renderer.post.bloomPass.chain), renderer.post.bloomOffset * #sizeof(Vector4), FinalBytes / 4, .ShaderRead)
+
+    var noBloom = settings
+    noBloom.bloom.intensity = 0
+    showPainted(gpu, ref renderer, ref regular, display, paint, noBloom, Size)
+    let unbloomed = expect Prism.readTarget(gpu, display)
+    Swag.require(reference.pixels.toSlice() != unbloomed.pixels.toSlice())
+
+    let uniform = PaintPass{pipeline, constants: {outside: {0.25, 0.125, 0.0625, 1}}}
+    showPainted(gpu, ref renderer, ref regular, display, uniform, settings, Size)
+    let uniformFull = expect Prism.readTarget(gpu, display)
+
+    let limit = gpu.features().maxStorageBufferBytes
+    defer Gpu.Diagnostics.setStorageBufferLimit(device, limit)
+    Gpu.Diagnostics.setStorageBufferLimit(device, FinalBytes)
+    var bounded: RenderGraph
+    defer bounded.release(gpu)
+    showPainted(gpu, ref renderer, ref bounded, display, paint, settings, Size)
+
+    var output: BufferHandle
+    for resource in bounded.resources where resource.name == "bloom output"
+    {
+        output = resource.buffer
+    }
+
+    Swag.require(output.isValid(), "the final level needs its own binding under the split limit")
+    let split = readFloats(gpu, output, 0, FinalBytes / 4, .ShaderRead)
+    Swag.require(split.toSlice() == full.toSlice())
+    let splitImage = expect Prism.readTarget(gpu, display)
+    Swag.require(splitImage.pixels.toSlice() == reference.pixels.toSlice())
+
+    const QuarterBytes = (32 * 32 + 16 * 16 + 8 * 8 + 4 * 4) * #sizeof(Vector4)
+    Gpu.Diagnostics.setStorageBufferLimit(device, QuarterBytes)
+    var quarter: RenderGraph
+    defer quarter.release(gpu)
+    showPainted(gpu, ref renderer, ref quarter, display, paint, settings, Size)
+    Swag.require(renderer.post.chainTexels * #sizeof(Vector4) == QuarterBytes,
+                 "use the quarter-size bloom while its complete chain fits")
+    let coarse = expect Prism.readTarget(gpu, display)
+    Swag.require(coarse.pixels.toSlice() != unbloomed.pixels.toSlice())
+
+    showPainted(gpu, ref renderer, ref quarter, display, uniform, settings, Size)
+    let uniformQuarter = expect Prism.readTarget(gpu, display)
+    Swag.require(uniformFull.pixels.toSlice() == uniformQuarter.pixels.toSlice(),
+                 "quarter-size bloom keeps the energy of a uniform input")
+    let coarseBuffer = quarter.buffer(renderer.post.bloomPass.chain)
+    let sums = readFloats(gpu, coarseBuffer, 0, 4, .ShaderRead)
+    Swag.require(Math.abs(sums[0] - 1) < 0.0001 and Math.abs(sums[1] - 0.5) < 0.0001 and Math.abs(sums[2] - 0.25) < 0.0001)
+
+    Gpu.Diagnostics.setStorageBufferLimit(device, 16 * 1024)
+    var shortest: RenderGraph
+    defer shortest.release(gpu)
+    showPainted(gpu, ref renderer, ref shortest, display, uniform, settings, Size)
+    Swag.require(renderer.post.levels.count == 2)
+    let uniformShortest = expect Prism.readTarget(gpu, display)
+    Swag.require(uniformFull.pixels.toSlice() == uniformShortest.pixels.toSlice())
+
+    Gpu.Diagnostics.setStorageBufferLimit(device, 16 * 1024 - 1)
+    showPainted(gpu, ref renderer, ref bounded, display, paint, settings, Size)
+    let fallback = expect Prism.readTarget(gpu, display)
+    Swag.require(fallback.pixels.toSlice() == unbloomed.pixels.toSlice())
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+// A delayed stage leaves the painted frame available. Metering, bloom and local
+// exposure enter the graph separately as the pipelines they need become ready.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not PostProcess.isSupported(gpu) or not Swag.workerCount()
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let display = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    let pipeline = paintPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    let paint = PaintPass{pipeline: pipeline, constants: {inside: {0.8, 0.8, 0.8, 1}, outside: {0.25, 0.25, 0.25, 1}, rect: {24, 24, 40, 40}}}
+    var settings: RenderSettings
+    let stages = [ComputePipelineDesc{shaders: PostProcess.HistogramShaders, pushConstantBytes: cast(u32, #sizeof(Shading.HistogramPush))},
+                  ComputePipelineDesc{shaders: PostProcess.ResolveShaders, pushConstantBytes: cast(u32, #sizeof(Shading.ExposurePush))},
+                  ComputePipelineDesc{shaders: PostProcess.BloomShaders, pushConstantBytes: cast(u32, #sizeof(Shading.BloomPush))},
+                  ComputePipelineDesc{shaders: PostProcess.LocalShaders, pushConstantBytes: cast(u32, #sizeof(Shading.LocalExposurePush))}]
+
+    // Disable workers before the cold activation, including the shared graphics stage.
+    device.waitForShaderCooks()
+    let lanes = device.pipelineConcurrency()
+    scope
+    {
+        device.setPipelineConcurrency(0)
+        defer device.setPipelineConcurrency(lanes)
+        let before = device.stats()
+        settings.bloom = {intensity: 0.5, levels: 4}
+        showPainted(gpu, ref renderer, ref graph, display, paint, settings, deferred: device)
+        let pixel = (expect Prism.readTarget(gpu, display)).pixelColor(4, 4)
+        Swag.require(Math.abs(cast(s32, pixel.r) - srgbCode(0.25)) <= 2)
+        Swag.require(not renderer.post.sourcePipeline.isValid() and not renderer.post.sampler.isValid())
+        let after = device.stats()
+        Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+    }
+    device.waitForShaderCooks()
+
+    for desc, held in stages
+    {
+        renderer.post.release(gpu)
+        settings.bloom.intensity = 0.5
+        settings.autoExposure = {enabled: true, localStrength: 1, adaptationSpeed: 0}
+        var gate = Sync.Event.create()
+        let job  = Gpu.Diagnostics.startGatedCompute(device, desc, ref gate)
+        scope
+        {
+            defer
+            {
+                gate.signal()
+                Gpu.Diagnostics.waitForGatedCompute(job)
+            }
+
+            let before = device.stats()
+            showPainted(gpu, ref renderer, ref graph, display, paint, settings, deferred: device)
+            var pixel = (expect Prism.readTarget(gpu, display)).pixelColor(4, 4)
+            Swag.require(pixel.r > 0)
+
+            // Wait only for the stages ready to run. The held stage stays outside the graph.
+            let post = ref renderer.post
+            let active = ref settings
+            Threading.waitUntil("the unblocked post pipelines finish", func|post, gpu, device, held, active|()->bool
+            {
+                expect post.prepareFrame(gpu, 64, 64, deref active, device)
+                return post.sourcePipeline.isValid() and
+                       (held == 0 or post.histogramPipeline.isValid()) and
+                       (held == 1 or post.resolvePipeline.isValid()) and
+                       (held == 2 or post.bloomPipeline.isValid()) and
+                       (held == 3 or post.localPipeline.isValid())
+            })
+
+            showPainted(gpu, ref renderer, ref graph, display, paint, settings, deferred: device)
+            pixel = (expect Prism.readTarget(gpu, display)).pixelColor(4, 4)
+            Swag.require(pixel.r > 0)
+            Swag.require(renderer.post.sourcePipeline.isValid())
+            Swag.require(renderer.post.bloomPipeline.isValid() == (held != 2))
+            Swag.require(renderer.post.exposure.isValid() == (held >= 2))
+            Swag.require(renderer.post.localPipeline.isValid() == (held != 3))
+            if held < 2
+            {
+                Swag.require(renderer.post.meteredFrames == 0)
+            }
+
+            let after = device.stats()
+            Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+        }
+
+        if held == 1
+        {
+            // A completed build with no adoptable result keeps the same fallback.
+            Gpu.Diagnostics.setComputeBuilt(device, job, false)
+            defer Gpu.Diagnostics.setComputeBuilt(device, job, true)
+            let before = device.stats()
+            showPainted(gpu, ref renderer, ref graph, display, paint, settings, deferred: device)
+            Swag.require(not renderer.post.exposure.isValid() and renderer.post.bloomPipeline.isValid())
+            Swag.require((expect Prism.readTarget(gpu, display)).pixelColor(4, 4).r > 0)
+            let after = device.stats()
+            Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+        }
+
+        showPainted(gpu, ref renderer, ref graph, display, paint, settings, deferred: device)
+        Swag.require(renderer.post.bloomPipeline.isValid() and renderer.post.localPipeline.isValid())
+        let state = readFloats(gpu, renderer.post.exposure, 0, 4)
+        Swag.require(state[1] > 0 and Math.isFinite(state[1]))
+        Swag.require(renderer.post.meteredFrames > 0)
+
+        let warm = device.stats()
+        settings.bloom.intensity = 0
+        settings.autoExposure.enabled = false
+        showPainted(gpu, ref renderer, ref graph, display, paint, settings, deferred: device)
+        Swag.require(renderer.post.meteredFrames == 0)
+        settings.bloom.intensity = 0.5
+        settings.autoExposure.enabled = true
+        showPainted(gpu, ref renderer, ref graph, display, paint, settings, deferred: device)
+        Swag.require(renderer.post.meteredFrames == 1)
+        let after = device.stats()
+        Swag.require(after.adoptedPipelines == warm.adoptedPipelines and after.blockingCompiles == warm.blockingCompiles and after.awaitedPipelines == warm.awaitedPipelines)
+    }
 }
 
 // Bloom moves light from a bright square to its surroundings and keeps its energy: the chain's
@@ -175,6 +542,62 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     Swag.require(Math.abs(cast(s32, kept.pixelColor(32, 32).r) - srgbCode(0.8 * 0.96 + 0.04 * srgbValue(image.pixelColor(32, 32).r))) <= 2)
 }
 
+// The tail of a fixed angular light stays at the same distance at 1080p and at 2160p.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let pipeline = paintPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    const Levels = 6_u32
+    let settings = RenderSettings{bloom: {intensity: 1, levels: Levels}}
+
+    var tails: [3] f64
+    for size, index in [1080_u32, 1440, 2160]
+    {
+        let display = expect gpu.createTarget({width: size, height: size})
+        defer gpu.destroyTarget(display)
+        var graph: RenderGraph
+        defer graph.release(gpu)
+        let center = cast(f32, size) * 0.5
+        let half   = cast(f32, size) * (6.0_f32 / 1080)
+        let paint  = PaintPass{pipeline: pipeline, constants: {inside: {1, 1, 1, 1}, rect: {center - half, center - half, center + half, center + half}}}
+        showPainted(gpu, ref renderer, ref graph, display, paint, settings, size)
+
+        let post = ref renderer.post
+        let side = post.levels[0].width
+        let data = readFloats(gpu, graph.buffer(post.bloomPass.chain), cast(u64, post.bloomOffset) * #sizeof(Vector4), side * side * 4)
+        let radius = cast(f64, side) * (50.0_f64 / 1080)
+        var total, tail: f64
+        for y in side
+        {
+            let dy = cast(f64, y) + 0.5 - cast(f64, side) / 2
+            for x in side
+            {
+                let dx    = cast(f64, x) + 0.5 - cast(f64, side) / 2
+                let value = data[(y * side + x) * 4]
+                total += value
+                if dx * dx + dy * dy > radius * radius
+                {
+                    tail += value
+                }
+            }
+        }
+
+        let painted = cast(f64, half * 2) * (half * 2)
+        Swag.check(Math.abs(total * 4 / Levels - painted) < painted * 0.005, "the weighted bloom changes the painted energy")
+        tails[index] = tail / total
+    }
+
+    Swag.check(Math.abs(tails[2] - tails[0]) < tails[0] * 0.12,
+               Format.toString("the angular bloom tail at 2160p differs from 1080p: % and %", tails[2], tails[0]))
+    Swag.check(Math.abs(tails[1] - tails[0]) < tails[0] * 0.20,
+               Format.toString("the angular bloom tail at 1440p differs from 1080p: % and %", tails[1], tails[0]))
+}
+
 // Metered exposure weights the half-resolution source into the histogram as
 // its shader does on the CPU, then resolves the EV100 that its shader gives there;
 // the output pass applies the matching scale. Without adaptation, a second frame of another
@@ -205,7 +628,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     {
         let source = expect Prism.readTexture(gpu, {graph.texture(renderer.post.sourcePass.source)})
         let push   = countingPush(source.width, source.height)
-        var bins: [PostProcess.HistogramBins] u32
+        var bins, moments: [PostProcess.HistogramBins] u32
         for y in source.height
         {
             for x in source.width
@@ -213,23 +636,25 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
                 let texel     = texelAt(source, x, y)
                 let luminance = 0.2126 * texel.x + 0.7152 * texel.y + 0.0722 * texel.z
                 let sample    = Shading.exposureSample(ref push, [cast(s32, x), cast(s32, y)], luminance)
-                bins[sample.bin] += sample.weight
+                bins[sample.bin]    += sample.weight
+                moments[sample.bin] += sample.moment
             }
         }
 
-        let metering = meteringPush(settings, 1)
-        let expected = Shading.meteredExposure(ref metering, bins, 0, 0).ev
+        var metering    = meteringPush(settings, 1)
+        metering.extra.y = 1 / cast(f32, push.tables.w)
+        let expected = Shading.meteredExposure(ref metering, bins, moments, 0, 0).ev
         let state    = readFloats(gpu, renderer.post.exposure, 0, 4)
         Swag.require(Math.abs(state[0] - expected) < 0.001)
         Swag.require(Math.abs(state[1] - Exposure.fromEv100(expected).scale) < 0.0001)
         return state[1]
     }
 
-    // A uniform frame meters to the EV100 of its luminance, within half a bin.
+    // A uniform frame meters to the EV100 of its luminance.
     let uniform = PaintPass{pipeline: pipeline, constants: {inside: {0.5, 0.5, 0.5, 1}, outside: {0.5, 0.5, 0.5, 1}}}
     showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
     let scale = requireMetered(gpu, ref renderer, ref graph, settings.autoExposure)
-    Swag.require(Math.abs(Exposure{scale}.ev100() - Math.log2(4_f32)) < 0.26)
+    Swag.require(Math.abs(Exposure{scale}.ev100() - Math.log2(4_f32)) < 0.001)
     Swag.require(Math.abs(cast(s32, (expect Prism.readTarget(gpu, display)).pixelColor(10, 10).r) - srgbCode(0.5 * scale)) <= 2)
 
     // Camera gains change the displayed channels without changing the histogram or the EV.
@@ -257,11 +682,21 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     Swag.require(Math.abs(cast(s32, filmGray.r) - srgbCode(0.18)) <= 2)
     settings.autoExposure.shadowRange = 1
     settings.autoExposure.shadowGain = {0.1, 1, 2}
+    settings.autoExposure.saturation = 0.75
     settings.autoExposure.localContrast = {1, 1, 1}
     settings.autoExposure.localStrength = 1
     showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
     let graded = (expect Prism.readTarget(gpu, display)).pixelColor(10, 10)
     Swag.require(graded.r < graded.g and graded.g < graded.b)
+
+    // Paint the same exposed gray directly. The manual path keeps the grade without the meter.
+    settings.autoExposure.enabled = false
+    let exposed = Vector4{0.5 * scale, 0.5 * scale, 0.5 * scale, 1}
+    let fixed = PaintPass{pipeline: pipeline, constants: {inside: exposed, outside: exposed}}
+    showPainted(gpu, ref renderer, ref graph, display, fixed, settings, Size)
+    let manual = (expect Prism.readTarget(gpu, display)).pixelColor(10, 10)
+    Swag.check(Math.abs(cast(s32, manual.r) - graded.r) <= 2 and Math.abs(cast(s32, manual.g) - graded.g) <= 2 and
+               Math.abs(cast(s32, manual.b) - graded.b) <= 2, "switching off the meter changed the color grade")
     settings.autoExposure = {enabled: true, localStrength: 0, adaptationSpeed: 0}
 
     // Half the frame a hundred times brighter: the average of the middle percentiles lies between.
@@ -288,6 +723,28 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     showPainted(gpu, ref renderer, ref graph, display, split, settings, Size)
     let remetered = requireMetered(gpu, ref renderer, ref graph, settings.autoExposure)
     Swag.require(Math.abs(remetered - splitScale) < 0.0001)
+
+    // A two-stop boundary through a coarse grid cell must not draw a fringe on either flat field.
+    let edge = PaintPass{pipeline: pipeline, constants: {inside: {0.64, 0.64, 0.64, 1}, outside: {0.16, 0.16, 0.16, 1}, rect: {65, 0, Size, Size}}}
+    settings.autoExposure.localStrength = 0.5
+    showPainted(gpu, ref renderer, ref graph, display, edge, settings, Size)
+    let edgeImage = expect Prism.readTarget(gpu, display)
+
+    func meanColumn(image: *const Pixel.Image, x: s32)->f32
+    {
+        var total: f32
+        for y in 48_s32 until 80
+        {
+            total += image.pixelColor(x, y).r
+        }
+
+        return total / 32
+    }
+
+    let darkFringe   = Math.abs(meanColumn(ref edgeImage, 64) - meanColumn(ref edgeImage, 20))
+    let brightFringe = Math.abs(meanColumn(ref edgeImage, 65) - meanColumn(ref edgeImage, 111))
+    Swag.check(darkFringe < 0.75 and brightFringe < 0.75,
+               Format.toString("the local exposure fringe spans % display levels in shade and % on the lit side", darkFringe, brightFringe))
 }
 
 // Read every histogram bin before the exposure resolve. An odd source gives clipped tiles
@@ -301,13 +758,13 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
     for allBlack in [true, false]
     {
-        var post = expect PostProcess.create(gpu)
-        defer post.release(gpu)
-
         const Width  = 35_u32
         const Height = 21_u32
+        var post: PostProcess
+        defer post.release(gpu)
+        expect post.prepareFrame(gpu, Width, Height, {autoExposure: {enabled: true}})
         var texels:   [Width * Height] Vector4
-        var expected: [PostProcess.HistogramBins] u32
+        var expected: [PostProcess.HistogramBins * 2] u32
         let counting = countingPush(Width, Height)
         for y in Height
         {
@@ -318,7 +775,9 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
                 let stop      = PostProcess.MinLog2 + (cast(f32, bin) - 0.5) * PostProcess.RangeLog2 / cast(f32, PostProcess.HistogramBins - 1)
                 let luminance = bin == 0 ? 0 : Math.pow(2_f32, stop)
                 texels[index] = {luminance, luminance, luminance, 1}
-                expected[bin] += Shading.exposureSample(ref counting, [cast(s32, x), cast(s32, y)], luminance).weight
+                let sample = Shading.exposureSample(ref counting, [cast(s32, x), cast(s32, y)], luminance)
+                expected[bin]                            += sample.weight
+                expected[PostProcess.HistogramBins + bin] += sample.moment
             }
         }
 
@@ -328,10 +787,8 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         let sourceEntry = expect gpu.createTextureDescriptor(source)
         defer gpu.destroyDescriptor(sourceEntry)
 
-        var constants: Shading.HistogramPush
-        constants.tables = [post.histogramEntry.index, sourceEntry.index, post.samplerEntry.index, 0]
-        constants.size   = [cast(s32, Width), cast(s32, Height), 0, 0]
-        constants.range  = [PostProcess.MinLog2, PostProcess.RangeLog2, PostProcess.HistogramWeightBase, PostProcess.HistogramWeightAccent]
+        var constants    = counting
+        constants.tables = [post.histogramEntry.index, sourceEntry.index, post.samplerEntry.index, counting.tables.w]
         var commands: CommandList
         commands.barrier(Barrier.ofBuffer(post.histogram, .AnyRead, .ShaderWrite))
         commands.setPipeline(post.histogramPipeline)
@@ -341,13 +798,21 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         let lists: [1] *const CommandList = [ref commands]
         expect gpu.wait(expect gpu.submit(SubmitDesc{lists: lists}))
 
-        let raw = readFloats(gpu, post.histogram, 0, PostProcess.HistogramBins)
-        var actual: [PostProcess.HistogramBins] u32
-        Memory.copy(ref actual[0], ref raw[0], #sizeof(actual))
+        let raw = readFloats(gpu, post.histogram, 0, PostProcess.HistogramWords)
+        let actual = cast([*] const u32, raw.toSlice().buffer)
         for bin in PostProcess.HistogramBins
         {
+            var count, moment: u32
+            for stripe in PostProcess.HistogramStripes
+            {
+                let first = stripe * PostProcess.HistogramBins * 2 + bin
+                count  += actual[first]
+                moment += actual[first + PostProcess.HistogramBins]
+            }
+
             Swag.require((expected[bin] > 0) == (not allBlack or bin == 0))
-            Swag.require(actual[bin] == expected[bin])
+            Swag.require(count == expected[bin])
+            Swag.require(Math.abs(cast(s64, moment) - cast(s64, expected[PostProcess.HistogramBins + bin])) <= 1)
         }
     }
 }

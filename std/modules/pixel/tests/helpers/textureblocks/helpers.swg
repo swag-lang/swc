@@ -23,7 +23,7 @@ func randomUastcBlock(mode: u32, state: *u64)->[16] u8
         break
     }
 
-    while true
+    for
     {
         var block: [16] u8
         let low  = nextRandom(state)

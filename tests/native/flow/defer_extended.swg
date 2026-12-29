@@ -165,7 +165,7 @@ func deferScopeBlock()->s64
 func deferSingleIterFor()->s64
 {
     resetTrace()
-    for 1
+    for _ in 1
     {
         defer appendTrace(1)
         appendTrace(2)

@@ -53,7 +53,7 @@ func day9A()
 {
     let line = expect File.readAllText(puzzleInputPath("day09.txt"))
 
-    var map: Array!{{ what, num: s64 }}
+    var map: Array!{struct { what, num: s64 }}
     var cpt: s64
     for t, index in line
     {
@@ -115,7 +115,7 @@ func day9A()
             break
         }
 
-        for v.num
+        for _ in v.num
         {
             total += idx * cast(u64, v.what)
             idx   += 1

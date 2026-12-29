@@ -24,7 +24,7 @@ impl MyStruct
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, doubled: s32, index: u64))
-        where not ptr
+        when not ptr
     {
         for index in 3
         {
@@ -81,7 +81,7 @@ impl ReversedMyStruct
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
-        where not ptr
+        when not ptr
     {
         #inject(stmt, item = me.source.z, index = 2_u64)
         #inject(stmt, item = me.source.y, index = 1_u64)

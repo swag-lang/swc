@@ -438,7 +438,7 @@ private struct MathDelimiterMeasure
     usesPath: bool
 }
 
-private func mathDelimiterPathKind(text: string)->{ kind: MathPathKind, found: bool }
+private func mathDelimiterPathKind(text: string)->struct { kind: MathPathKind, found: bool }
 {
     if text == "("
     {

@@ -187,7 +187,7 @@ impl ExplorerFilterCriteria
 }
 
 // Parses size and modification comparisons such as `>=4MB` or `<2025-01-01`.
-private func explorerFilterComparison(value: string)->{comparison: ExplorerFilterComparison, operand: string}
+private func explorerFilterComparison(value: string)->struct {comparison: ExplorerFilterComparison, operand: string}
 {
     if Utf8.startsWith(value, ">=")
     {
@@ -217,7 +217,7 @@ private func explorerFilterComparison(value: string)->{comparison: ExplorerFilte
     return {.Equal, value}
 }
 
-private func explorerFilterSize(value: string)->{valid: bool, value: u64}
+private func explorerFilterSize(value: string)->struct {valid: bool, value: u64}
 {
     var digits = 0_u64
     while digits < value.count and Latin1.isDigit(value[digits])
@@ -230,7 +230,7 @@ private func explorerFilterSize(value: string)->{valid: bool, value: u64}
         return {false, 0}
     }
 
-    let parsed = catch StrConv.parseU64(value[until digits]) { return {false, 0}; }
+    let parsed = catch StrConv.parseU64(value[until digits]) { return {false, 0} }
     if parsed.eat != digits or parsed.ovf
     {
         return {false, 0}
@@ -349,7 +349,8 @@ func parseExplorerFilterCriteria(query: string)->ExplorerFilterCriteria
                 continue
             }
 
-            let parsed = catch Time.DateTime.parse(comparison.operand) { result.valid = false; continue; }
+            let parsed = catch Time.DateTime.parse(comparison.operand) { result.valid = false
+                continue }
             if parsed.eat != comparison.operand.count or not parsed.value.isValid()
             {
                 result.valid = false

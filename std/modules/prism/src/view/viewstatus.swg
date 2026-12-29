@@ -82,6 +82,7 @@ internal struct ViewActivityLog
     bc1:                  u32
     bc5:                  u32
     accelerationRestored: bool
+    cookGeneration:       u64              // Changes when the view replaces its source scene.
     cooks:                [ViewCookKinds] ViewCookCount     // Per [[Prism.ViewCook]], since the scene was set.
     group:                ViewPrepareGroup     // The log group of the work, while it lasts.
     pipelineWork:         Array!{ViewPipelineWork}
@@ -103,12 +104,15 @@ internal impl ViewActivityLog
     }
 }
 
-internal func reportViewActivity(log: maybe *ViewActivityLog, activity: ViewActivity)
+internal func reportViewActivity(log: maybe *ViewActivityLog, activity: ViewActivity, generation = Swag.U64.Max)
 {
     if log
     {
         Sync.scopedLock(ref log.mutex)
-        log.pending |= activity
+        if generation == Swag.U64.Max or generation == log.cookGeneration
+        {
+            log.pending |= activity
+        }
     }
 }
 
@@ -122,7 +126,7 @@ internal func reportViewAccelerationRestore(log: maybe *ViewActivityLog)
 }
 
 // Counts one cook event of `kind` and logs the counts of its kind on the HUD.
-internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event: ViewCookEvent, format = TextureFormat.Rgba8)
+internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event: ViewCookEvent, format = TextureFormat.Rgba8, generation = Swag.U64.Max)
     where ends any DebugDraw.Hud.groups
 {
     if not log
@@ -131,6 +135,11 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
     }
 
     Sync.scopedLock(ref log.mutex)
+    if generation != Swag.U64.Max and generation != log.cookGeneration
+    {
+        return
+    }
+
     let count = ref log.cooks[cast(u32, kind)]
     switch event
     {
@@ -169,7 +178,7 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
 }
 
 // Counts the shared job, including jobs abandoned before their decode can start.
-internal func trackViewCook(desc: *Streaming.RequestDesc, log: maybe *ViewActivityLog, kind: ViewCook, retry: bool)
+internal func trackViewCook(desc: *Streaming.RequestDesc, log: maybe *ViewActivityLog, kind: ViewCook, retry: bool, generation: u64)
     where desc.queued keeps log
     where desc.skipped keeps log
 {
@@ -179,14 +188,19 @@ internal func trackViewCook(desc: *Streaming.RequestDesc, log: maybe *ViewActivi
     }
 
     let activity: *ViewActivityLog = log
-    desc.queued = func|activity, kind|()
+    desc.queued = func|activity, kind, generation|()
     {
-        reportViewCook(activity, kind, .Queued)
+        reportViewCook(activity, kind, .Queued, generation: generation)
     }
 
-    desc.skipped = func|activity, kind, retry|(failure: Streaming.RequestFailureKind)
+    desc.skipped = func|activity, kind, retry, generation|(failure: Streaming.RequestFailureKind)
     {
         Sync.scopedLock(ref activity.mutex)
+        if generation != activity.cookGeneration
+        {
+            return
+        }
+
         let count = ref activity.cooks[cast(u32, kind)]
         count.queued -= Math.min(count.queued, 1)
         let canRetry = failure == .Read or failure == .DependencyRead
@@ -200,10 +214,10 @@ internal func trackViewCook(desc: *Streaming.RequestDesc, log: maybe *ViewActivi
 }
 
 // A retry leaves no warning.
-internal func reportViewMeshLoadFailure(log: maybe *ViewActivityLog, name, message: string)
-    => reportViewCookProblem(log, .Meshes, name, message)
+internal func reportViewMeshLoadFailure(log: maybe *ViewActivityLog, name, message: string, generation: u64)
+    => reportViewCookProblem(log, .Meshes, name, message, generation: generation)
 
-internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook, name, message: string, lifetime = DebugDraw.Hud.Forever)
+internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook, name, message: string, lifetime = DebugDraw.Hud.Forever, generation = Swag.U64.Max)
 {
     if not log
     {
@@ -211,6 +225,11 @@ internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook,
     }
 
     Sync.scopedLock(ref log.mutex)
+    if generation != Swag.U64.Max and generation != log.cookGeneration
+    {
+        return
+    }
+
     if let hud = log.hud where log.logs and message.count
     {
         let runs: [1] DebugDraw.HudRun = [{String.from(message)}]
@@ -372,10 +391,12 @@ internal func settleViewCooks(log: *ViewActivityLog, loadersIdle: bool)
 }
 
 // Forgets the counts of the previous scene. Native work on this device can still be active.
-internal func resetViewCooks(log: *ViewActivityLog)
+internal func resetViewCooks(log: *ViewActivityLog)->u64
     where ends any DebugDraw.Hud.groups
 {
     Sync.scopedLock(ref log.mutex)
+    log.cookGeneration += 1
+    log.pending &= ~(ViewActivity.Meshes | ViewActivity.Textures)
     log.bc1 = 0
     log.bc5 = 0
     log.accelerationRestored = false
@@ -390,6 +411,13 @@ internal func resetViewCooks(log: *ViewActivityLog)
     log.cooks[cast(u32, ViewCook.Shaders)].cooking  = shaders
 
     log.group.reset(log.hud)
+    if let hud = log.hud
+    {
+        hud.remove(.BottomRight, cookKey(.Meshes))
+        hud.remove(.BottomRight, cookKey(.Textures))
+    }
+
     log.cooks[cast(u32, ViewCook.Pipelines)].cooking = cast(u32, log.pipelineWork.count)
     log.showCooks()
+    return log.cookGeneration
 }

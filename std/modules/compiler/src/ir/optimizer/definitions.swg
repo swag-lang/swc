@@ -88,7 +88,7 @@ impl Definitions
         let known = .writes.count
         let added = function.values.count - known
         assign(ref .isOpen, ref .isVariable)
-        for added
+        for _ in added
         {
             .isOpen.add(true)
             .isVariable.add(false)

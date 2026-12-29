@@ -88,7 +88,7 @@ func longFile(marker: string, dataSize: u64, shortDataSize: u32, samples: [..] c
     let path = audioTempPath("rf64-invalid", "wav")
     defer discard catch File.delete(path)
     let source = longFile("RF64", 8, Swag.U32.Max, [1_s16, 2, 3, 4])
-    let cases: [..] const {at: u64, value: u8} = [
+    let cases: [..] const struct {at: u64, value: u8} = [
         {at: 12, value: 0x78},     // Another chunk comes first.
         {at: 16, value: 20},       // Too short for its fields.
         {at: 19, value: 0x7F},     // Longer than the file.

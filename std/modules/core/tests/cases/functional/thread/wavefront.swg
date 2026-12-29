@@ -9,7 +9,7 @@ func delay(seed: u32)->u32
     var state = seed * #wrap 2654435761 + #wrap 12345
     state ^= state >> 15
     let turns = state % 7 == 0 ? state % 20_000 : state % 200
-    for turns
+    for _ in turns
     {
         state = state * #wrap 1664525 + #wrap 1013904223
     }
@@ -81,7 +81,7 @@ func addsBefore(columns, rows, lanes: u32)->Array!{u32}
 {
     var values: #returntype
     values.resize(cast(u64, columns) * rows * 4)
-    for ref value, i in values { deref value = cast(u32, i * 7 % 11); }
+    for ref value, i in values { deref value = cast(u32, i * 7 % 11) }
     var front: Threading.Wavefront
     front.init(columns, rows)
     let areas = front.areasOf(values.toSlice(), cast(u64, columns) * 2, 2, 2, 2, 1)
@@ -142,9 +142,9 @@ func addsBefore(columns, rows, lanes: u32)->Array!{u32}
 #test
 {
     var front: Threading.Wavefront
-    front.run(4, func(_) { Swag.panic("no cell", #curlocation); })
+    front.run(4, func(_) { Swag.panic("no cell", #curlocation) })
     front.init(0, 5)
-    front.run(4, func(_) { Swag.panic("no cell", #curlocation); })
+    front.run(4, func(_) { Swag.panic("no cell", #curlocation) })
     front.init(5, 0)
-    front.run(4, func(_) { Swag.panic("no cell", #curlocation); })
+    front.run(4, func(_) { Swag.panic("no cell", #curlocation) })
 }

@@ -139,6 +139,30 @@ target, `scope.trace.setRange` accepts `startUs:` and `endUs:` measured from the
 of the trace. A different Prism host can register the capture commands with `Prism.ViewCommands`.
 The host decides when to render, so a stopped, hidden, or idle view can produce zero frames.
 
+## Replay a delayed screen pass
+
+The replay alternates an immediate screen overlay and one that takes 20 ms to record.
+It warms a 64 × 48 borrowed Vulkan view before capturing 30 frame requests. Build and
+run the tagged test with the Vulkan validation layer available. On Linux, run the
+resulting test executable directly to keep its timeline in the selected data directory.
+
+```sh
+prism_replay_dir=$(mktemp -d)
+python tools/tool.py std test prism -bc release \
+  --test-tag integration.renderer.vulkan.earlyprefix \
+  --test-file cases/integration/earlyprefix.replay.swg \
+  --work-dir "$prism_replay_dir/build" --out-dir "$prism_replay_dir/out"
+XDG_DATA_HOME="$prism_replay_dir" "$prism_replay_dir/out/prism.test" \
+  swag.test swag.test-tag=integration.renderer.vulkan.earlyprefix
+```
+
+Open the printed timeline and group the CPU and GPU events by `frame_index`. Use the
+`replay late overlay` label to identify the delay. Compare the end of `Compile render
+passes`, the first completed recording and the overlay's end with `Submit` and the
+first GPU timestamp. Use calibrated frames for CPU-to-GPU comparisons. For a scheduling
+change, compare both delay groups by median and p95, and include the time of the last
+GPU pass because a larger GPU extent can include the gap before the overlay runs.
+
 ## Check reflection changes in motion
 
 Run the Vulkan image tests alongside the pass timings. A graph test can verify that the

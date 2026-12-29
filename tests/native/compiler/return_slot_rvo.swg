@@ -46,7 +46,7 @@ impl Vec4
 
     #[Swag.NoInline]
     mtd const opBinary!{op: Swag.Operator}(other: Vec4)->Vec4
-        where op == .Add
+        when op == .Add
     {
         #static switch op
         {

@@ -1174,7 +1174,7 @@ impl Tile
         default: depth = .reader.read(ref modes.transform64[context, 0], 3)
         }
 
-        for depth
+        for _ in depth
         {
             block.transform = SplitTransforms[cast(u32, block.transform)]
         }
@@ -1308,7 +1308,7 @@ impl Tile
         var base: u32
         var width  = widthLog2
         var value  = 0_u32
-        while true
+        for
         {
             if count <= base + (3_u32 << width)
             {

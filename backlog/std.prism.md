@@ -7,13 +7,17 @@ model, asset import, the renderer, and the GPU abstraction under them.
 
 | Backlog | Work |
 | --- | --- |
+| [Animation and crowds](std.prism.animation.md) | Clip playback, bulk movement, locomotion, CPU and GPU poses, skinning and morph targets. |
 | [Sky, atmosphere and clouds](std.prism.atmosphere.md) | Solar lighting, atmospheric scattering, aerial perspective and weather. |
+| [Frame graph and game engine integration](std.prism.frame.md) | RenderWorld, entity synchronization, large worlds, host ownership, task scheduling, command recording, graph compilation and cache locality. |
 | [Virtualized geometry](std.prism.geometry.md) | Prism’s Nanite-like geometry path, with GPU culling, clusters, the visibility buffer and hierarchical LOD. |
 | [Global illumination](std.prism.gi.md) | Indirect lighting, probes, radiance caches, reflected light, emissive sampling and signal reconstruction. |
-| [Scene import](std.prism.import.md) | Coverage, diagnostics and scale validation for Maya, Blender and GoZ. |
+| [Graphics backend and GPU abstraction](std.prism.gpu.md) | Device capabilities, shared queues, resource lifetime, native execution and presentation. |
+| [Scene import and asset cooking](std.prism.import.md) | Format fidelity, dependency tracking, derived data, reimport and game delivery. |
 | [Materials and transparency](std.prism.materials.md) | PBR material models, decals, water, vegetation, transparent passes, refraction and scene-specific material comparisons. |
+| [Particles](std.prism.particles.md) | CPU and GPU simulation, emitters, sprites, ribbons, smoke, spray and coverage budgets. |
 | [Post-processing and display](std.prism.postprocess.md) | Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR output. |
-| [Shaders](std.prism.shaders.md) | Correctness and performance work on the shaders, including material sampling, visibility, temporal reconstruction and post-processing. |
+| [Shaders and GPU compiler](std.prism.shaders.md) | Shader quality, SPIR-V generation, variant coverage, offline cooking, pipeline scheduling and live editing. |
 | [Shadows and light shapes](std.prism.shadows.md) | Classic and virtual shadow maps, shadow-caster submission, projected light shapes and direct-light penumbrae. |
 | [Streaming and cooking](std.prism.streaming.md) | Mesh and texture residency, demand, virtual texturing, texture cooking, and background asset delivery. |
 | [Validation and benchmarks](std.prism.validation.md) | Reference images, benchmark scenes, software oracles, and renderer test coverage. |
@@ -146,9 +150,14 @@ window samples the scene texture directly. Headless callers can request CPU read
   drivers and tools.
 - Next: implement `Gpu.IDevice` in `std/modules/gpu` and place the GUI and Prism on the same
   Direct3D device.
+  Start with a compute buffer, indexed triangle, sRGB sampling, depth and MSAA. Check DXIL
+  reflection, root constants, visible descriptor heaps, UAV and alias barriers and direct,
+  compute and copy fences. Then replay indirect draws, asynchronous uploads, two views and
+  presentation. Compare IDs, winding, depth and linear color with Vulkan. Keep the existing
+  D3D11 composition bridge distinct from this renderer.
 - Done when: the same scenes render through Direct3D 12 on Windows with no change above the
   device layer.
-- Related: std.prism.010
+- Related: std.prism.010, std.prism.gpu.009, std.prism.gpu.010, std.prism.gpu.021
 
 ### std.prism.013 — Draw alpha modes and vertex colors (done)
 
@@ -282,14 +291,17 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Next: run the same comparison on a GPU driver whose recording scales (Intel Arc, Windows),
   where the tuner should settle on more parts than one per pass; then cut the cost per translated
   command (about 1 us on lavapipe).
+  Compare whole, fixed and balanced passes with 1, 2, 4 and 8 available workers.
+  Sweep 4,095 and 4,096 items at the default 2,048 setting before learning, then vary
+  command density within a pass. Track last worker completion, resumed passes, binds
+  per list, native translation and frame interval. Include std.prism.frame.012.
 - Related: std.prism.geometry.001
 
 ### std.prism.021 — Compile shaders and pipeline states without hitches
 
 - Tags: #optim #concurrency #gpu #startup #3d
-- Evidence: the renderer compiles one GLSL program per pipeline on the device thread. A material
-  model with extensions, skinning, morphing and alpha modes needs many permutations, and
-  compiling them on first use stalls a frame.
+- Evidence: Swag stage compilation and native Vulkan pipeline creation can run on pipeline
+  lanes. A stage cache hit does not ensure the native variant is ready for its first draw.
 - Progress: a pipeline is named by a 64-bit `ShaderKey` (`src/renderer/forward/pipelinecache.swg`): the
   texture slots a material reads, its feature bits, alpha mode, the primitive's vertex streams,
   double-sidedness, mirroring, the pass and multisampling. Material factors are not in the key;
@@ -404,103 +416,44 @@ window samples the scene texture directly. Headless callers can request CPU read
   ambient occlusion, probes) still compile on the frame path when material pipelines are not
   deferred. Reduce the remaining cost of trace variants for mixed materials and give the
   shaders in Swag a DXIL backend beside SPIR-V when Direct3D 12 comes.
+  Build a level manifest of canonical variants and replay cold, SPIR-V-only warm and
+  native-warm entries. Change driver identity and one shader source separately. Count
+  synchronous builds, neutral fallback frames and first correct material at each camera.
+  Stress the 64 blocks of 256 pipeline indices with aliases and unique keys at the limit.
+  Exercise 16,383, 16,384 and 16,385 entries in Release across zone changes with old lists in
+  flight. Verify admission failure or fallback before index overflow. Never reuse a live slot or
+  corrupt draw sorting, coverage or picking.
+  Include actual attachment formats and sample counts in the manifest. Separate shader
+  generation, native variant creation and binding. Inject truncated and read-only stores.
+  Verify temporary pipelines preserve depth, shadows, alpha coverage and transparent
+  ordering. Evaluate pipeline libraries or binaries only on supported
+  drivers where native creation dominates. When supported, collect creation feedback and try
+  fail-on-compile-required before entering the driver on a frame thread. Test wrong cache UUID
+  and driver upgrades with recovery from portable stages.
 - Done when: opening every showcase scene compiles nothing on the frame path, and a second run
   loads every pipeline from the cache.
-- Related: std.prism.010, std.prism.011, std.prism.materials.002, std.prism.materials.003
+- Related: std.prism.010, std.prism.011, std.prism.materials.002, std.prism.materials.003,
+  std.prism.gpu.006, std.prism.gpu.014, std.prism.shaders.084, std.prism.shaders.094,
+  std.prism.shaders.098, std.prism.shaders.108
 
 ### std.prism.025 — Animate skins, morph targets and nodes
 
 - Tags: #feature #optim #gpu #rendering #3d
-- Evidence: the importer reads animations (LINEAR, STEP and CUBICSPLINE samplers on
-  translation, rotation, scale and morph weights), skins, morph targets (position, normal and
-  tangent deltas with default weights) and joint influences into `Scene.animations`,
-  `Scene.skins`, `Primitive.targets` and `Primitive.influences`. `src/animation/` evaluates them:
-  an `AnimationRig` is built once per scene, an `AnimationInstance` poses one copy of it from
-  `AnimationPlayer`s (time, speed, loop, pause, weighted blending over the rest pose) and writes
-  node transforms, joint palettes, morph weights and bounds into the `RenderWorld`; an `Animator`
-  runs instances in batches of task-graph jobs without steady-state allocation. Deformation data
-  lives in one array of the render world, one range per instance (three columns per joint, then
-  the weights), uploaded once per frame. An animated instance writes joint poses (joint to node
-  space, `RenderWorld.setJointPoses`); the renderer's palette pass (`shaders/jointpalette.comp`),
-  a compute pass declared before any draw, multiplies each by its inverse bind matrix in place,
-  one workgroup per instance, and a device without compute completes them on the CPU with the
-  same arithmetic (`jointMatrixColumns`). On lavapipe the pass matches that reference within
-  the rounding of its four-term sums (largest difference 9.5e-7 on three foxes). The forward pass
-  selects a `Deformed` pipeline variant whose vertex shader (`forward.deformed.vert`) skins with
-  every influence set (the first four joints as a vertex attribute, `JOINTS_1` to `JOINTS_3`
-  from a storage array of the primitive; `skin-eight-influences.gltf` covers it) and adds morph
-  deltas. The arrays are storage buffers of the buffer table behind `ElementArray`, indexed
-  through the `Deform` block. Bounds are
-  conservative: per-joint boxes of the skinned vertices under the posed joints, grown by the
-  morph deltas at the current weights. `RenderWorld.extract` poses skinned scenes at rest, so a
-  scene without players draws as the importer saw it. A node placed several times
-  (`EXT_mesh_gpu_instancing`) deforms every placement with the pose of the node, each in its own
-  range, in the render world and in an `AnimationInstance`. `Prism.View.setAnimation` poses the scene of
-  a view, and Swag Scope plays it (app.scope.model.007). Fixtures `animated-morph-cube.glb`,
-  `interpolation-test.glb`, `rigged-figure.glb` and `fox.glb` cover import, interpolation against
-  hand-computed keyframes, GPU skinning and morphing equal to the same cube moved by its node,
-  and posed frames that differ. AnimatedMorphCube, BrainStem, CesiumMan, Fox, RiggedFigure,
-  RecursiveSkeletons, InterpolationTest and MorphStressTest import and render posed at a quarter,
-  half and three quarters of their first clip. The `stress` test animates 1000 Fox instances in
-  about 7.2 ms per frame on a loaded four-core sandbox, with no parallel gain measurable there.
-- Evidence: on Intel Arc, packing 1,000 Fox palettes in one storage buffer cut the upload from
-  16,384,000 to 1,152,000 bytes per frame and its median from 0.98–0.99 to 0.066–0.069 ms. The
-  median frame period at 1280x720 fell from 5.64–5.74 to 4.57–4.64 ms.
-  [Scale report](../bench/render-benchmark/reports/intel-arc-scale.md#packed-joint-palettes-and-morph-weights)
-- Evidence: the joint palette compute pass, measured on the `stress` test (Release, four shared
-  cores, load average 11 to 14) in three alternating runs before and after: 7.57, 5.28 and
-  6.05 ms per frame in jobs (9.11, 7.14, 9.02 on one thread) against 5.71, 6.90 and 6.38 (7.53,
-  8.92, 9.14): the inverse bind product it moves off the CPU, 24 000 matrix products a frame,
-  is below the noise there. One instrumented single-thread run split 9.2 ms into sampling 3.0,
-  blending and the node hierarchy 3.1, placing items 0.2, and joint poses with culling boxes
-  2.8. Sampling stays on the CPU: the boxes culling reads and the items the nodes place need the
-  posed hierarchy on the CPU in the same frame, so sampling on the GPU would add a readback, or
-  GPU culling of deformed instances, to save at most a third of the work.
-- Evidence: opaque depth, shading and shadow passes can batch deformed instances of one
-  primitive. At 1,000 Fox on Arc, the repeat's median CPU submission fell from 0.37–0.40 to
-  0.13–0.14 ms and the median frame period from 5.18–5.30 to 4.69–4.75 ms.
-  [Scale report](../bench/render-benchmark/reports/intel-arc-scale.md#instanced-skinned-and-morphed-draws)
-- Evidence: benchmark of 2026-12-11 (std.prism.validation.001), each scene posed with the clips the Sample
-  Viewer selects at time zero: the animation tier scores a mean FLIP of 0.0131 with IoU 0.994
-  (0.692 at rest pose in the first run); Fox 0.0033, MorphStressTest 0.0046, InterpolationTest
-  0.0090, AnimatedMorphCube 0.0104. RiggedFigure 0.0237, BrainStem 0.0188 and CesiumMan 0.0188 differ by
-  a defect of the reference, not of Prism: the Sample Viewer turns skinned normals by the mesh
-  node's world transform a second time (std.prism.validation.001).
-- Evidence: a posed node moves everything it places through one path. The render world names
-  what a node places with an internal `NodeItem` (kind, slot, generation: a mesh instance or a
-  light today) and moves it with `RenderWorld.placeItem`, the only switch on the kind;
-  extraction and refresh move existing instances and lights through it too. The rig lists its
-  items (each mesh placement with its `EXT_mesh_gpu_instancing` offset, then the light of every
-  shown node, hidden subtrees excluded as extraction does), an `AnimationInstance` holds one
-  `NodeItem` per rig item (`bind` takes the extracted ones, `attach` adds its own instances and
-  lights), and `write` places every item, then deforms the skinned and morphed instances. It
-  allocates nothing per frame, and the `Animator` batches still write disjoint slots. Tests:
-  the functional `animation.swg` firefly scene (a light under a node a clip translates and turns,
-  checked at 0, 1 and 2 s in position and direction, bound and attached, through an `Animator`);
-  the Vulkan `integration/lights.swg` case where the lit spot on the ground follows the posed
-  light from frame to frame (it fails before the change). DiffuseTransmissionPlant with
-  `-animation FirstFrame` went from FLIP 0.0139, covered 0.162, PSNR 34.1 dB to 0.0069, 0.078,
-  40.5 dB: the fireflies light the leaf as the reference does. The other animation and lighting
-  scenes and DamagedHelmet kept their image scores exactly.
-- Evidence: clips also animate node visibility and the properties of materials, lights and cameras
-  (`AnimationPath`, `KHR_animation_pointer`). Materials are shared by the copies of a scene in one
-  world, and their shaders are chosen at upload for everything the clips can turn on. On an idle
-  four-core machine, 102 400 static nodes and no animated material add 0.4 us per frame to the
-  material tables; 256 animated materials take 0.16 ms, and a clip that moves no node poses none (`stress/animation.properties.swg`).
-- Evidence: a view follows an animated camera without the render world holding it: the pose gives its
-  node and its optics, and `OrbitCamera.lookThrough` looks from there, perspective or orthographic
-  (`cpu.orthographic.swg`). `Renderer.setVariant` shows the material variants (`cpu.variants.swg`).
 - Lead: the shift of a lens (`Camera.xShift` and `yShift`, from the film offset of FBX and the aperture
   offsets of USD) is in the projection of the camera, but a view that looks through it stays centered.
   It needs a center in the rays that about fifteen shaders rebuild from depth, in the light grid and in
   the shadow cascades, which all assume one on the axis.
 - Next: give Prism reflection probes placed by nodes as a new `NodeItem` kind. Allow an importer
   to supply a probe's authored capture and its influence volume (std.prism.gi.007).
-- Next: measure the Animator on an idle machine and against the frame budget, then
-  cut the CPU work the measurement shows (the hierarchy and the joint poses use full 4x4
-  products of affine matrices); compare frames with the glTF Sample Viewer at fixed times in the benchmark.
-- Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
-  skinned characters animate within frame budget.
+- Next: use the [animation backlog](std.prism.animation.md) to establish equal-work CPU
+  timings and whole-clip references first. Check skipped views, moving occluders and traced
+  deformation before selecting faster paths. Compare bulk movement and pose reuse before
+  introducing approximate crowd representations.
+- Done when: all eight animation scenes match the glTF Sample Viewer within recorded sequence
+  tolerances and 1,000 skinned characters meet a declared frame budget on named hardware.
+  Publish the rig, view and pass configuration, CPU and GPU costs and frame p95.
+- Related: std.prism.animation.001, std.prism.animation.002, std.prism.animation.003,
+  std.prism.streaming.105, std.prism.gi.028, std.prism.import.005
 
 ### std.prism.026 — Report the cost of every pass and job
 
@@ -557,9 +510,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   medians, and a switch over `View.setProfiling`. Run the per-pass benchmark on GPU machines.
   Calibrate the D3D12 backend when it lands. Time copy-queue passes (the copy queue cannot reset
   queries: reset them from the host instead).
+  Correlate simulation tick, render serial, view, GPU tickets and displayed serial.
+  Distinguish runnable delay, worker time, device executor waits, slot reuse and actual
+  presentation. Preserve missing transfer timestamps as unavailable. Check a trace with
+  overlapping queues and a dropped frame against the host in std.prism.frame.018.
 - Done when: a benchmark report on a GPU machine gives, per scene, the time of each pass and job,
   and Swag Scope shows them live.
-- Related: std.prism.validation.001
+- Related: std.prism.validation.001, std.prism.gpu.022
 
 ### std.prism.027 — Keep debug drawing apart from the renderer
 
@@ -758,19 +715,20 @@ window samples the scene texture directly. Headless callers can request CPU read
   set baked on one device misses the stages of a device with other features; the bake must run
   once per feature combination, or the prelude must stop varying the key. Third, a publication
   step: bake on each host from the committed sources, and list the set's files with their sizes
-  and SHA-256 beside them. Then: encode the lists of one submission as
-  parallel jobs; reversed depth; HLSL or Slang input and DXIL output for Direct3D 12; MoltenVK
+  and SHA-256 beside them. Then: reversed depth (std.prism.frame.033), HLSL or Slang input and DXIL output for
+  Direct3D 12; MoltenVK
   through the portability enumeration extension already generated.
 - Done when: Prism renders the showcase scenes through Vulkan on lavapipe and a GPU with zero
   validation messages, and a shipped Swag Scope draws them from its baked set.
-- Related: std.prism.010, std.prism.021
+- Related: std.prism.010, std.prism.021, std.prism.gpu.006, std.prism.gpu.014,
+  std.prism.gpu.020, std.prism.gpu.023, std.prism.shaders.090, std.prism.shaders.095,
+  std.prism.shaders.096, std.prism.shaders.097
 
 ### std.prism.032 — Light outdoor scenes with a physical sky, aerial perspective and fog
 
 - Tags: #feature #gpu #rendering #3d
-- Next: Combine the physical sky and local medium in Sponza and a valley with a lake. Start with
-  the transmission controls in std.prism.postprocess.009 and std.prism.postprocess.013, then
-  verify the clear atmosphere before adding local density. Lock exposure and capture noon and
+- Next: Combine the physical sky and local medium in Sponza and a valley with a lake.
+  Verify the clear atmosphere before adding local density. Lock exposure and capture noon and
   grazing light with and without clouds.
 - Evidence: The Preetham dome and the height profile have separate controls. Blended surfaces
   already read FogTail in blended.swg. Glass reflection, refraction and reflected sky each need
@@ -841,9 +799,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   dependencies by waiting at their first reader in the next frame.
   Heaps only grow, so a resize keeps the largest heap; resources used on several queues are not
   placed, and the aliasing wait covers all earlier commands rather than the passes that used the memory.
+  Use std.prism.frame.005 to check imports before moving more work. Compare probes
+  on graphics, blends only on compute and the complete update on compute at fixed
+  quality. Collect overlap, total GPU span, p90, bandwidth, clocks and power. Test a
+  glass view and a single-queue fallback. Gate each move on whole-frame cost.
 - Done when: on a GPU with an asynchronous compute queue the frame time falls measurably on
   Sponza with all lighting on.
-- Related: std.prism.026
+- Related: std.prism.026, std.prism.gpu.015, std.prism.gpu.022
 
 ### std.prism.050 — Describe the view's settings and diagnostics to the host that shows them
 
@@ -935,13 +897,28 @@ window samples the scene texture directly. Headless callers can request CPU read
   known completion when a query returns a value greater than the last submitted signal. The
   retirement regression checks both the impossible success value and the subsequent device-loss
   error.
+- Asset transfers now apply the same bound to their separate timeline. An invalid counter leaves
+  the last known completion and keeps the recording slot and staging occupied. When loss has
+  already been observed, collection uses the saved completion without querying the device.
+  A Vulkan regression holds the graphics queue, returns an impossible counter for a pending asset
+  copy, then opens the queue and confirms publication and exact readback on the real signal.
+  Standalone asset servicing now returns the terminal Vulkan error when polling first observes
+  device loss. Subsequent stream checks return the same error without starting more GPU work.
+  The simulated lost stream keeps the last successful completion and the pending recording.
 - Next: retest the Sponza camera now that rejected visibility fragments exit before shading.
   Use `VK_AMD_buffer_marker` or `VK_NV_device_diagnostic_checkpoints` where available to report
   the last completed pass on `VK_ERROR_DEVICE_LOST`. Recreate the device and re-upload the scene
   from the render world and the cook cache without restarting the host.
+  Inject failure before recording, between two submissions and during presentation
+  while a target is leased. Verify the host receives one terminal result per frame and
+  a stale ticket cannot unlock a target after device recreation (std.prism.frame.007).
+  Correlate the flight log with device generation, host frame, queue, submission and pass.
+  Preserve the last completed value and pending work even when querying the lost device fails.
+  Verify the first restored image after rebuilding descriptors, pipelines, streamed assets and
+  temporal histories.
 - Done when: a deliberately hung test pass is named in the report, and Swag Scope shows the
   scene again after the device is recreated.
-- Related: std.prism.026
+- Related: std.prism.026, std.prism.gpu.002, std.prism.gpu.020
 
 ### std.prism.058 — Pace frames and bound the latency from input to display
 
@@ -980,10 +957,19 @@ window samples the scene texture directly. Headless callers can request CPU read
   `VK_KHR_present_id` and `VK_KHR_present_wait` where available, select the present mode
   (FIFO, mailbox, immediate) and the number of frames in flight per use, and start CPU work for a
   frame as late as the measured GPU time allows.
+  Replay a fixed input sequence with one to four frame slots where supported.
+  Measure event-to-present p50/p95/p99, missed refreshes, queue depth, repeated images
+  and simulation stalls. Compare FIFO and latest-ready policies with a slow presenter.
+  Keep CPU completion, GPU completion and actual presentation separate.
+  Compare XCB FIFO and Windows DirectComposition under the same load. Separate
+  acquire, shared timeline waits, presents and displayed
+  timestamps. Mark unavailable observations explicitly. Include resize, minimize, occlusion and
+  restoration with the host driving the only pacing loop.
 - Done when: a camera moving at constant speed shows even frame intervals under load, and the
   measured input latency is reported and lower than with the default queue depth. Submission
   can continue while an older image finishes whenever a compatible slot is available.
-- Related: std.prism.026, std.prism.postprocess.002
+- Related: std.prism.026, std.prism.postprocess.002, std.prism.gpu.010, std.prism.gpu.018,
+  std.prism.gpu.019, std.prism.gpu.022
 
 ### std.prism.059 — Render stereo views for XR headsets
 
@@ -1033,12 +1019,14 @@ window samples the scene texture directly. Headless callers can request CPU read
 ### std.prism.088 — Isolate renderer history between scenes
 
 - Tags: #bug #design #test #rendering #api #3d
-- Evidence: a `Renderer` keeps probe state and the temporal screen-space and fog histories when
-  another scene is uploaded, so a second image on the same renderer differs from the same image on
-  a new one. The goldens that depend on history therefore create a renderer per image, and the
-  first frame of each renderer bakes the studio environment.
-- Next: decide between a documented reset of the histories on upload and a public reset call, and
-  add a test that renders scene A then scene B and equals B on a fresh renderer.
+- Progress: Scene upload resets the default and retained views' histories, fog clock, temporal
+  phase and scene-dependent light caches. An upload on the device thread runs before the first
+  camera reads that view state.
+- Evidence: The Vulkan scene-switch fixture compares the new scene pixel for pixel with a fresh
+  renderer for the standalone view, a pair of views with a skipped secondary view, and upload
+  within the prepared frame. The earlier display target stays readable and keeps its pixels.
+- Next: Compare exposure, motion and probe convergence with a fresh renderer across an interrupted
+  LOD fade and a camera cut. Include a presenter reading a prior target while the new scene draws.
 - Done when: one renderer renders any sequence of scenes with the output of a fresh renderer.
 - Related: std.prism.validation.008
 
@@ -1051,6 +1039,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   (`screenspace.swg`), the page marks run again (1.2 ms), and the lit scene copy rebuilds its
   whole mip chain at full resolution (2.4 ms, `transparentpass.swg`). The traced reflections visit
   every tile (9.5 ms of trace).
+- Progress: Hybrid screen reflections read the base level of the lit scene history. The copy
+  now writes just that level when no screen-space resolve reads coarser levels. The two banks
+  use 10.54 MiB fewer texels at 1080p and 42.19 MiB fewer at 4K. Screen-space reflection and
+  diffuse resolves still build the chain. Reactivating either resolve regenerates the history.
+- Validation: 24 matching odd-size Vulkan captures across hybrid, hybrid plus diffuse, and
+  screen-space reflection modes are byte-identical while the camera turns. A native test
+  switches among the three modes and checks both bank descriptions and the recorded mip builds.
 - Next: once a history is long, refresh a share of its tiles per frame (one in two, then one in
   four) for the final gather and the traced reflections; skip the sky and empty tiles through an
   indirect list; skip the marks when the depth, the camera and the windows have not moved; limit
@@ -1115,6 +1110,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   submission separately. Batch keys, level selection and draw records using an immutable
   frame snapshot. Keep pipeline resolution and ordered publication on the device thread,
   and compare grouped workers with the serial path including scheduling and joins.
+  Sweep 8,191, 8,192 and 8,193 draws with and without separate shadow and transparent
+  lists. Time serial pipeline resolution, compaction, stable key generation, sort and
+  publication. Verify equal keys retain order and compare worker time with elapsed time.
 - Done when: independent preparation overlaps other work before submission and measurably
   reduces the frame interval on draw-heavy scenes, with identical draw and picking results
   and no regression on small scenes.
@@ -1131,6 +1129,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   Publish completed records and hit areas together for the matching viewport, and reuse
   the latest ready batch when the worker is busy. Compare total CPU work, frame timing
   and pointer response with inline generation.
+  Reuse the same HUD overlay instance in four cameras. Compare per-view storage with
+  the separate frame slot fallback of beginViewBatch. Trace waits at slot wrap and
+  verify mapped records stay unchanged until their final reader retires.
 - Done when: a frame never waits for HUD layout, uploaded records and hit testing agree,
   and publication reduces device-thread work without increasing frame time or adding
   visible interaction lag.
@@ -1203,6 +1204,11 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Next: measure `DirtyRecords.write` and `VirtualShadows.mergeInvalidations` on a scene that changes
   ten thousand records per frame. Prototype the set for `DirtyRecords` alone, where a duplicate mark
   costs a sort, and compare both on that scene and on one that changes sixty-four records.
+  Separate the journal path from DrawTable.refreshAll. With an already sized table,
+  expire the cursor and change only the first and last of a million records. The span
+  exceeds the quarter-table threshold, so 288 useful bytes can lead to a 137.33 MiB
+  draw write. Compare a block bitmap and merged runs at 0.01%, 1%, 10% and 100% dirty,
+  clustered and scattered. Report bytes, ranges, CPU time and cull hierarchy validity.
 - Done when: the measured callers share the set and none is slower, or the measurements reject it.
 - Related: std.prism.025
 
@@ -1280,6 +1286,8 @@ window samples the scene texture directly. Headless callers can request CPU read
   workers slept in one other wait: a wait that nothing ends, not a long computation. The build had no symbols.
 - Evidence: not reproduced since. The one batch of the last case ran 900 times alone without it, and eight whole passes on
   `024f596e1a` and `64d3d1a3f0` had none, four of them with a print on the joins of `runtime/scheduler.swg` that wait more than 30 s.
+- Evidence: on 2026-12-28 the golden pass stopped the same way in `golden/cpu.animation.properties.swg:58`: 0.7 s of CPU,
+  21 threads, until the 1200 s limit. The test passes alone. The build had no symbols.
 - Next: when it happens again, keep the process, and read its stacks from a build with `--debug`.
 - Done when: the wait that nothing ends is named and corrected, with a test that shows it.
 
@@ -1346,7 +1354,6 @@ Moved entries have file-scoped identifiers. Use this index to find references th
 | <a name="stdprism085--keep-the-cpu-device-functional-tests-valid-and-cheap-in-devmode"></a>`std.prism.085` | [std.prism.validation.005](std.prism.validation.md#stdprismvalidation005--keep-the-cpu-device-functional-tests-valid-and-cheap-in-devmode) Keep the CPU-device functional tests valid and cheap in DevMode |
 | <a name="stdprism086--take-the-cpu-versus-vulkan-oracle-out-of-the-default-passes"></a>`std.prism.086` | [std.prism.validation.006](std.prism.validation.md#stdprismvalidation006--take-the-cpu-versus-vulkan-oracle-out-of-the-default-passes) Take the CPU-versus-Vulkan oracle out of the default passes |
 | <a name="stdprism087--add-the-prism-goldens-the-first-set-does-not-cover"></a>`std.prism.087` | [std.prism.validation.007](std.prism.validation.md#stdprismvalidation007--add-the-prism-goldens-the-first-set-does-not-cover) Add the Prism goldens the first set does not cover |
-| <a name="stdprism090--make-cooked-mesh-pages-independent-of-the-program-configuration"></a>`std.prism.090` | [std.prism.geometry.005](std.prism.geometry.md#stdprismgeometry005--make-cooked-mesh-pages-independent-of-the-program-configuration) Make cooked mesh pages independent of the program configuration |
 | <a name="stdprism091--cover-the-production-brdf-table-and-studio-environment-with-a-golden"></a>`std.prism.091` | [std.prism.validation.008](std.prism.validation.md#stdprismvalidation008--cover-the-production-brdf-table-and-studio-environment-with-a-golden) Cover the production BRDF table and studio environment with a golden |
 | <a name="stdprism092--restore-the-cpu-sky-illumination-references"></a>`std.prism.092` | [std.prism.gi.020](std.prism.gi.md#stdprismgi020--restore-the-cpu-sky-illumination-references) Restore the CPU sky-illumination references |
 | <a name="stdprism098--traverse-the-cluster-hierarchies-on-the-gpu-in-proportion-to-what-is-visible"></a>`std.prism.098` | [std.prism.geometry.006](std.prism.geometry.md#stdprismgeometry006--traverse-the-cluster-hierarchies-on-the-gpu-in-proportion-to-what-is-visible) Traverse the cluster hierarchies on the GPU in proportion to what is visible |

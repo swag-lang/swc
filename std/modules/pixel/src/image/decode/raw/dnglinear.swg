@@ -452,7 +452,7 @@ private impl DngLinearPreview
         let own    = runs.take()
         let source = me
         var group: Swag.TaskGroup
-        for 1 until runs.count()
+        for _ in 1 until runs.count()
         {
             let run = runs.take()
             group.spawn(func|source, run, axes|() fail

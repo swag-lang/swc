@@ -90,7 +90,7 @@ internal impl RenderGpu
         let next     = try upload.allocate(rowBytes * cast(u64, target.height))
         for row in cast(u64, target.height)
         {
-            Slice.copy(next.bytes[row * rowBytes to], Slice.asBytes(src[row * stride to][0 until cast(u64, target.width)]))
+            Slice.copy(next.bytes[row * rowBytes until (row + 1) * rowBytes], Slice.asBytes(src[row * stride to][0 until cast(u64, target.width)]))
         }
 
         list.barrier(Gpu.Barrier.ofTexture(target.handle, .ShaderRead, .CopyDest))

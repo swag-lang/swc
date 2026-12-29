@@ -154,7 +154,7 @@ private func packLightmapAtlas(charts: *const LightmapIslands, side: u32, versio
     var upper  = pixels * Math.sqrt(1 / area)
     var lower  = pixels * Math.sqrt(0.5 / area)
     var best: LightmapPacking
-    for MaximumPackingPasses
+    for _ in MaximumPackingPasses
     {
         best = search.pack(charts, area, lower)
         if best.valid or not search.budget
@@ -171,7 +171,7 @@ private func packLightmapAtlas(charts: *const LightmapIslands, side: u32, versio
         return {}
     }
 
-    for 6
+    for _ in 6
     {
         let middle  = (upper + lower) * 0.5
         var attempt = search.pack(charts, area, middle)
@@ -581,7 +581,7 @@ private func chartAtlasScales(charts: [..] const LightmapIsland, limit, area, si
 
     order.sort()
     var ratio = 1_f32
-    for 1000
+    for _ in 1000
     {
         var saturated = 0_u64
         var covered   = 0_f32
@@ -617,7 +617,7 @@ private func chartAtlasScales(charts: [..] const LightmapIsland, limit, area, si
     }
 
     ratio = 1
-    for 1000
+    for _ in 1000
     {
         var saturated = 0_u64
         var covered   = 0_f32

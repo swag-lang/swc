@@ -429,7 +429,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
     var tail = expect ByteSink.openAppendFile(path.toString())
     var zeros: [65_536] u8
     Memory.set(ref zeros[0], 0, #sizeof(zeros))
-    for 4
+    for _ in 4
     {
         expect tail.write(Swag.makeSlice(ref zeros[0], zeros.count))
     }

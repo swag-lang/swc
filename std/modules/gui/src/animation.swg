@@ -715,7 +715,7 @@ private impl Animator
     mtd advanceRun(run: *AnimationRun, deltaSeconds: f64)->bool
     {
         var stepDelta = deltaSeconds
-        while true
+        for
         {
             var hasStep       = false
             var stepDone      = true

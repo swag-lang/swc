@@ -621,7 +621,7 @@ private impl ConditionMerger
         var plan: BranchPlan
         var found = false
         var tests = set.tests
-        for MaxRegion
+        for _ in MaxRegion
         {
             let next = .findInner(function, graph, block, set.value)
             if next == NoValue or not .enterRegion(function, block, next, ref tests)

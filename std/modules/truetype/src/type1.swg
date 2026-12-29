@@ -216,7 +216,7 @@ private func skipPostScriptSpaces(data: [..] const u8, from: u64)->u64
 }
 
 // Reads the next whitespace-delimited token, without its leading delimiter.
-private func readPostScriptToken(data: [..] const u8, from: u64)->{ text: string, next: u64 }
+private func readPostScriptToken(data: [..] const u8, from: u64)->struct { text: string, next: u64 }
 {
     var pos   = skipPostScriptSpaces(data, from)
     let start = pos
@@ -228,7 +228,7 @@ private func readPostScriptToken(data: [..] const u8, from: u64)->{ text: string
     return {text: cast(string, data[start until pos]), next: pos}
 }
 
-private func readPostScriptNumber(data: [..] const u8, from: u64)->{ value: f64, next: u64 }
+private func readPostScriptNumber(data: [..] const u8, from: u64)->struct { value: f64, next: u64 }
 {
     var pos = skipPostScriptSpaces(data, from)
 
@@ -337,7 +337,7 @@ private func scanHexPairs(input: [..] const u8, index: u64, output: *Math.Simd.U
 }
 
 // Recognizes and decrypts the hexadecimal form in one pass over its digits.
-private func decryptHexPrivateSection(data: [..] const u8)->{hex: bool, bytes: Array!{u8}}
+private func decryptHexPrivateSection(data: [..] const u8)->struct {hex: bool, bytes: Array!{u8}}
 {
     var result: #returntype
     var prefixEnd = 0_u64
@@ -435,7 +435,7 @@ private func decryptHexPrivateSection(data: [..] const u8)->{hex: bool, bytes: A
 }
 
 // Reads one `<length> RD <bytes>` block, whatever spelling the font gives the operator.
-func readCharstringData(data: [..] const u8, from: u64)->{ bytes: [..] const u8, next: u64 } fail
+func readCharstringData(data: [..] const u8, from: u64)->struct { bytes: [..] const u8, next: u64 } fail
 {
     var result: #returntype = {bytes: "", next: data.count}
     let length = readPostScriptNumber(data, from)
@@ -477,7 +477,7 @@ private func parseType1Subrs(font: *Type1Font, data: [..] const u8, lenIV: s32) 
 
     font.subrs.resize(total)
     var pos = count.next
-    for total
+    for _ in total
     {
         let dup = findBytes(data, pos, "dup ")
         if dup >= data.count

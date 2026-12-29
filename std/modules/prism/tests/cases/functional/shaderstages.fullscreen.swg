@@ -76,7 +76,7 @@ private func scaled(factor: f32)->Array!{Vector4}
             if isFull
             {
                 push.bloomLevels = 3
-                push.localGrid   = [4, 4]
+                push.toneAndGrain |= Shading.TonemapGradeBit
                 push.post        = [0.3, 8, 8, 0.2]
                 push.contrast    = packPair(0.4, 0)
                 push.spacing     = 2
@@ -108,7 +108,7 @@ private func scaled(factor: f32)->Array!{Vector4}
     const Height = 33_u32
     const Center = Width / 2 + Width * (Height / 2)
     var radiance: Array!{Shading.F32x4}
-    for Width * Height
+    for _ in Width * Height
     {
         radiance.add([0.5, 0.5, 0.5, 1])
     }
@@ -142,7 +142,7 @@ private func scaled(factor: f32)->Array!{Vector4}
     const Edge   = 60_u32
     const Amount = 8.0_f32
     var radiance: Array!{Shading.F32x4}
-    for Height
+    for _ in Height
     {
         for x in Width
         {
@@ -152,33 +152,67 @@ private func scaled(factor: f32)->Array!{Vector4}
         }
     }
 
-    var trial: StageTrial
-    trial.addTexture(Width, Height, .Rgba32Float, radiance.toSlice())
-    let push = Shading.TonemapPush{background: [0.125, 0.25, 0.375, 0.5], toneAndGrain: packToneAndGrain(.Clamp),
-                                   effects: displayEffects(.Rgba16Float, 0, Amount)}
-    trial.draw!{Shading.TonemapPush}({desc: Renderer.toneMapDesc(), width: Width, height: Height}, push, func(push, tables)
-    {
-        push.source  = tables[0]
-        push.sampler = tables[1]
-    })
-
     func encodedRamp(x: f32)->f32 => 1.055 * Math.pow(0.125_f32 + x / 128, 1.0 / 2.4) - 0.055
 
-    let pixels = cast([*] const Vector4, trial.results[0].toSlice().buffer)
-    let center = pixels[Row + Width / 2]
-    Swag.require(center.x == center.y and center.z == center.y)
-    for x in [12_u32, 52]
+    for centerX in [Width / 2, 40]
     {
-        let pixel = pixels[Row + x]
-        let shift = Amount * (cast(f32, 2 * x + 1) - Width) / Math.sqrt(cast(f32, Width * Width + Height * Height))
-        Swag.require(Math.abs(pixel.x - encodedRamp(cast(f32, x) - shift)) < 0.0002)
-        Swag.require(Math.abs(pixel.y - encodedRamp(cast(f32, x))) < 0.0002)
-        Swag.require(Math.abs(pixel.z - encodedRamp(cast(f32, x) + shift)) < 0.0002)
-    }
+        var trial: StageTrial
+        trial.addTexture(Width, Height, .Rgba32Float, radiance.toSlice())
+        let opticalShift = 1 - cast(f32, 2 * centerX + 1) / Width
+        let push = Shading.TonemapPush{background: [0.125, 0.25, 0.375, 0.5], toneAndGrain: packToneAndGrain(.Clamp),
+                                      effects: displayEffects(.Rgba16Float, 0, Amount), opticalShift: [opticalShift, 0]}
+        trial.draw!{Shading.TonemapPush}({desc: Renderer.toneMapDesc(), width: Width, height: Height}, push, func(push, tables)
+        {
+            push.source  = tables[0]
+            push.sampler = tables[1]
+        })
 
-    let silhouette = pixels[Row + Edge - 1]
-    Swag.require(silhouette.z == silhouette.y and silhouette.w == 1)
-    Swag.require(pixels[Row + Edge] == Vector4{0.125, 0.25, 0.375, 0.5})
+        let pixels = cast([*] const Vector4, trial.results[0].toSlice().buffer)
+        let center = pixels[Row + centerX]
+        Swag.require(Math.abs(center.x - center.y) < 0.00002 and Math.abs(center.z - center.y) < 0.00002)
+        for x in [12_u32, 52]
+        {
+            let pixel = pixels[Row + x]
+            let shift = Amount * (2 * (cast(f32, x) - centerX)) / Math.sqrt(cast(f32, Width * Width + Height * Height))
+            Swag.require(Math.abs(pixel.x - encodedRamp(cast(f32, x) - shift)) < 0.0002)
+            Swag.require(Math.abs(pixel.y - encodedRamp(cast(f32, x))) < 0.0002)
+            Swag.require(Math.abs(pixel.z - encodedRamp(cast(f32, x) + shift)) < 0.0002)
+        }
+
+        let silhouette = pixels[Row + Edge - 1]
+        Swag.require(silhouette.z == silhouette.y and silhouette.w == 1)
+        Swag.require(pixels[Row + Edge] == Vector4{0.125, 0.25, 0.375, 0.5})
+    }
+}
+
+// Half-covered white carries half its linear light over an opaque black display background.
+#test
+{
+    const Width = 4_u32
+    let scene: [Width] Shading.F32x4 = [[0, 0, 0, 0], [0.25, 0.25, 0.25, 0.25], [0.5, 0.5, 0.5, 0.5], [1, 1, 1, 1]]
+    let encoded = [0.0_f32, 0.53709873, 0.73535698, 1.0]
+    for alpha in [0.0_f32, 1.0]
+    {
+        var trial: StageTrial
+        trial.addTexture(Width, 1, .Rgba32Float, scene)
+        let push = Shading.TonemapPush{background: [0, 0, 0, alpha], toneAndGrain: packToneAndGrain(.Clamp)}
+        trial.draw!{Shading.TonemapPush}({desc: Renderer.toneMapDesc(), width: Width, height: 1}, push, func(push, tables)
+        {
+            push.source  = tables[0]
+            push.sampler = tables[1]
+        })
+
+        let pixels = cast([*] const Vector4, trial.results[0].toSlice().buffer)
+        for i in Width
+        {
+            let coverage = scene[i].w
+            let expected = alpha == 1 ? encoded[i] : coverage
+            let observed = pixels[i]
+            Swag.require(Math.abs(observed.x - expected) < 0.0002)
+            Swag.require(observed.y == observed.x and observed.z == observed.x)
+            Swag.require(observed.w == Math.max(coverage, alpha))
+        }
+    }
 }
 
 // Grain changes the midtones each frame while preserving the luma of the flat field on average.
@@ -187,7 +221,7 @@ private func scaled(factor: f32)->Array!{Vector4}
     const Width  = 64_u32
     const Height = 32_u32
     var radiance: Array!{Shading.F32x4}
-    for Height
+    for _ in Height
     {
         for x in Width
         {
@@ -270,6 +304,35 @@ private func scaled(factor: f32)->Array!{Vector4}
     })
 }
 
+// A uniform HDR color keeps its radiance and its coverage through sharpening.
+#test
+{
+    const Width  = 8_u32
+    const Height = 5_u32
+    let alpha: [Width] f32 = [0, 0.125, 0.25, 0.75, 0.5, 0.375, 0.875, 1]
+    var pixels: [Width * Height] Vector4
+    for ref p, index in pixels
+    {
+        let a = alpha[index % Width]
+        deref p = {6 * a, 2 * a, 0.5 * a, a}
+    }
+
+    var trial: StageTrial
+    trial.addTexture(Width, Height, .Rgba32Float, pixels)
+    trial.draw!{Shading.SharpenPush}({desc: Upscaler.sharpenDesc(), width: Width, height: Height}, {settings: [1, 0, 0, 0]},
+                                    func(push, tables)
+    {
+        push.source  = tables[0]
+        push.sampler = tables[1]
+    })
+
+    let result = cast([*] const Vector4, trial.results[0].toSlice().buffer)
+    for expected, index in pixels
+    {
+        Swag.require(result[index] == deref expected, "sharpening treated a coverage change as color detail")
+    }
+}
+
 // The depth of the G-buffer, and each view of the screen-space results.
 #test
 {
@@ -343,18 +406,18 @@ private func scaled(factor: f32)->Array!{Vector4}
 // Covers a part of each pixel along an edge.
 private const EdgeSource = """
 
-    #[Swag.Shader(.Vertex)]
+    #[Swag.Shader.Vertex]
     func coverEdge()->ScreenVertex
     {
         const Corners: [3] F32x2 = [[-1, -1], [1, -0.35], [-1, 1]]
-        let corner = Corners[Swag.Gpu.vertexIndex()]
+        let corner = Corners[Swag.Shader.vertexIndex()]
         return {position: [corner.x, corner.y, 0, 1]}
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func paintEdge()->F32x4
     {
-        let at = Swag.Gpu.fragmentPosition()
+        let at = Swag.Shader.fragmentPosition()
         return [at.x, 0.4, at.y * 2, 0.8]
     }
 

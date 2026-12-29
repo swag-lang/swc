@@ -23,10 +23,10 @@ struct TracedShadowPush
 // A ray that reaches the light, or leaves the scene within its length, sees it. The nearest clear pane lets through the light that
 // it transmits, averaged over its color. The image, which the temporal filter accumulates, holds the depth of the surface, so that
 // the shading can tell whether a texel is about the surface that it lights, and the share of the light that it sees.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func traceShadow!{Mode: TraceMode}(push: TracedShadowPush)
 {
-    let cell = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    let cell = cast(S32x2, Swag.Shader.globalInvocationId().xy)
     if Swag.vecAny(cast(U32x2, cell) >= cast(U32x2, [push.size & 0xFFFF, push.size >> 16]))
     {
         return
@@ -42,7 +42,7 @@ func traceShadow!{Mode: TraceMode}(push: TracedShadowPush)
     let destination = push.destination.image()
     if stored >= 1
     {
-        Swag.Gpu.store(destination, cell, [0, 0, 0, 1])
+        Swag.Shader.store(destination, cell, [0, 0, 0, 1])
         return
     }
 
@@ -72,5 +72,5 @@ func traceShadow!{Mode: TraceMode}(push: TracedShadowPush)
         }
     }
 
-    Swag.Gpu.store(destination, cell, [encodeGuideDepth(depth), 0, 0, visibility / cast(f32, rays)])
+    Swag.Shader.store(destination, cell, [encodeGuideDepth(depth), 0, 0, visibility / cast(f32, rays)])
 }

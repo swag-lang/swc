@@ -396,7 +396,7 @@ impl Frame
 
         .progressLock.lock()
         .progressWaiters += 1
-        while true
+        for
         {
             value = Atomic.get(progress)
             if value >= rows or value == FrameProgressFailed
@@ -854,7 +854,7 @@ private func extendSampleRows!{T}(base: [*] T, stride: u64, width, first, count:
 {
     let pad = cast(u64, FramePadding)
     var row = base + (pad + cast(u64, first)) * stride + pad
-    for count
+    for _ in count
     {
         fillSamples!{T}(row - pad, row[0], pad)
         fillSamples!{T}(row + cast(u64, width), row[cast(u64, width) - 1], pad)

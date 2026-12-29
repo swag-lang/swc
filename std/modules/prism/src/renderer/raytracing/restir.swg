@@ -86,6 +86,9 @@ impl EmissiveLighting
     const ReservoirBytes = 16_u64
     const LightBytes     = 4_u64
     const PastBytes      = 8_u64
+    const RadianceBytes  = #sizeof(Vector4)
+    const HistoryBytes   = SurfaceBytes + ReservoirBytes + PastBytes
+    const ScratchBytes   = LightBytes + SurfaceBytes + RadianceBytes
 
     // Reports whether `create` made the pass.
     mtd const isCreated()->bool => .pipelines[0].isValid() and .pipelines[1].isValid() and .pipelines[2].isValid()
@@ -146,12 +149,10 @@ impl EmissiveLighting
         .restart()
     }
 
-    // Only reduce the emitter grid when a plane would exceed the device range.
-    func gridSize(width, height: u32, limit: u64)->[2] u32
+    private func gridSize(width, height: u32, budget: u64)->[2] u32
     {
         let pixels = cast(u64, width) * height
-        let budget = limit / SurfaceBytes
-        if limit == 0 or pixels <= budget
+        if pixels <= budget
         {
             return [width, height]
         }
@@ -162,39 +163,152 @@ impl EmissiveLighting
         return [cast(u32, columns), cast(u32, rows)]
     }
 
-    // Resizes the bank this frame writes, leaving the bank it reads intact.
-    mtd prepare(device: IDevice, width, height: u32) fail
+    // Keep room for both banks to reach this grid, including while their replacements coexist
+    // with the old buffers. Existing capacity costs no additional memory.
+    private mtd const growthBytes(pixels: u64)->u64
     {
-        let size   = gridSize(width, height, device.features().maxStorageBufferBytes)
+        var bytes = pixels > .scratchCapacity ? ScratchBytes * pixels : 0
+        for bank in .history where pixels > bank.capacity
+        {
+            bytes += HistoryBytes * pixels
+        }
+
+        return bytes
+    }
+
+    private mtd const pixelBudget(device: IDevice, pixels: u64)->u64
+    {
+        if not .growthBytes(pixels)
+        {
+            return pixels
+        }
+
+        let memory = device.memoryStatus()
+        let budget = memory.localBudget()
+        var free = Swag.U64.Max
+        if budget or memory.localSize()
+        {
+            free = budget - Math.min(budget, memory.localUsage())
+        }
+
+        if device is VulkanDevice as vulkan
+        {
+            free = Math.min(free, vulkan.availableMemory())
+        }
+
+        if .growthBytes(pixels) <= free
+        {
+            return pixels
+        }
+
+        var low = 0_u64
+        var high = pixels
+        while high - low > 1
+        {
+            let middle = (low + high) / 2
+            if .growthBytes(middle) <= free
+            {
+                low = middle
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        return low
+    }
+
+    // Reserves the largest grid the descriptor range and memory budget allow. A driver refusal
+    // can still occur due to alignment or concurrent allocations, so retry a smaller grid.
+    // False leaves the view free to render without this optional light.
+    mtd prepare(device: IDevice, width, height: u32)->bool fail
+    {
+        // The raster pass reads each grid dimension from a packed 16-bit field.
+        let columns = Math.min(width, cast(u32, Swag.U16.Max))
+        let rows    = Math.min(height, cast(u32, Swag.U16.Max))
+        let limit   = device.features().maxStorageBufferBytes
+        var pixels  = cast(u64, columns) * rows
+        if limit
+        {
+            pixels = Math.min(pixels, limit / SurfaceBytes)
+        }
+
+        pixels = .pixelBudget(device, pixels)
+        while pixels
+        {
+            let size = gridSize(columns, rows, pixels)
+            catch .prepareGrid(device, size) as error
+            {
+                var refused = error is GpuMemoryBudgetError
+                if error is Gpu.Vulkan.ResultError as native
+                {
+                    refused = native.result == .VK_ERROR_OUT_OF_DEVICE_MEMORY or native.result == .VK_ERROR_OUT_OF_HOST_MEMORY
+                }
+
+                if not refused
+                {
+                    fail error
+                }
+
+                pixels = (cast(u64, size[0]) * size[1]) / 2
+                continue
+            }
+
+            return true
+        }
+
+        return false
+    }
+
+    // Publish the next bank and scratch together, leaving both old banks intact on failure.
+    private mtd prepareGrid(device: IDevice, size: [2] u32) fail
+    {
         let pixels = cast(u64, size[0]) * size[1]
-        let next   = ref .history[1 - .current]
+        let next = ref .history[1 - .current]
+        var bank: EmissiveHistory
+        var light, materials, radiance: EmissiveBuffer
+        defer #fail
+        {
+            bank.release(device)
+            light.release(device)
+            materials.release(device)
+            radiance.release(device)
+        }
+
         if pixels > next.capacity
         {
-            var bank = EmissiveHistory{capacity: pixels}
-            defer #fail bank.release(device)
+            bank.capacity   = pixels
             bank.surfaces   = try EmissiveBuffer.create(device, pixels * SurfaceBytes)
             bank.reservoirs = try EmissiveBuffer.create(device, pixels * ReservoirBytes)
             bank.filtered   = try EmissiveBuffer.create(device, pixels * PastBytes)
+        }
+
+        if pixels > .scratchCapacity
+        {
+            light     = try EmissiveBuffer.create(device, pixels * LightBytes)
+            materials = try EmissiveBuffer.create(device, pixels * SurfaceBytes)
+            radiance  = try EmissiveBuffer.create(device, pixels * RadianceBytes)
+        }
+
+        if bank.capacity
+        {
             next.release(device)
             deref next = bank
         }
 
-        next.size = size
-        if pixels > .scratchCapacity
+        if light.buffer.isValid()
         {
-            var light = try EmissiveBuffer.create(device, pixels * LightBytes)
-            defer #fail light.release(device)
-            var materials = try EmissiveBuffer.create(device, pixels * SurfaceBytes)
-            defer #fail materials.release(device)
-            let radiance = try EmissiveBuffer.create(device, pixels * #sizeof(Vector4))
-            .materials.release(device)
-            .materials = materials
             .light.release(device)
+            .materials.release(device)
             .radiance.release(device)
             .light           = light
+            .materials       = materials
             .radiance        = radiance
             .scratchCapacity = pixels
         }
+
+        next.size = size
     }
 
     // Moves to the next surface, reservoir and light buffers, and prepares the recorders of this

@@ -29,22 +29,21 @@ private const BroadDraws  = 8_u32
 // Follows one of the rays that the screen has missed, and returns what the cache of the probes learns from it.
 private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)->CacheObservation
 {
-    let index = Swag.Gpu.workgroupId().y * Swag.Gpu.workgroupCount().x * 64 + Swag.Gpu.globalInvocationId().x
+    let index = reflectionMissLane()
     if index >= bufferAt!{ReflectionMissHeader}(push.misses)[0].count
     {
         return {}
     }
 
-    let miss       = (bufferAt!{ReflectionMiss}(push.misses) + 1)[index]
-    let direction  = cast(F32x3, miss.direction)
+    let pixel      = (bufferAt!{u32}(push.misses) + ReflectionMissOffset)[index]
     let parameters = reflectionParameters(push.parameters)
-    let cell       = cast(S32x2, cast(U32x2, [miss.cell % parameters.raySize.x, miss.cell / parameters.raySize.x]))
+    let cell       = cast(S32x2, cast(U32x2, [pixel % parameters.raySize.x, pixel / parameters.raySize.x]))
+    let rays       = push.rays.image()
     let view       = screenView(push.view)
     let p          = view.signalPixel(cell, parameters.scale, view.signalOffset(parameters.scale))
     let d          = push.depth.fetch(p).x
     let surface    = readGBuffer(push.normals, p)
     let position   = view.worldPosition(texelCenter(p, view.viewport.xy), d)
-    let rays       = push.rays.image()
     let radiance   = push.radiance.image()
 
     // The shading replaces the traced light of a broad lobe with that of the probes where they cover the surface. Trace no ray
@@ -57,13 +56,14 @@ private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)
             let field = ProbeField{volume: push.probeVolume, data: bufferAt!{ProbeConstants}(push.probeVolume)[0].atlases.w}
             if share * field.coverage(position, surface.normal) >= TracedProbeShare
             {
-                Swag.Gpu.store(rays, cell, [0, 0, 0, -2])
-                Swag.Gpu.store(radiance, cell, splat4(0))
+                Swag.Shader.store(rays, cell, [0, 0, 0, -2])
+                Swag.Shader.store(radiance, cell, splat4(0))
                 return {}
             }
         }
     }
 
+    let direction = Swag.Shader.load(rays, cell).xyz
     let alpha  = Swag.max(surface.roughness * surface.roughness, TracedMinAlpha)
     let depth  = view.linearDepth(d)
     let origin = traceOffset(view.rayStart(texelCenter(p, view.viewport.xy), d), surface.normal, direction)
@@ -76,8 +76,7 @@ private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)
     if not hit.isFound()
     {
         let sky = Swag.min(push.scene.surroundings(direction) * pane, ReflectionHalfMax)
-        Swag.Gpu.store(rays, cell, [direction.x, direction.y, direction.z, 0])
-        Swag.Gpu.store(radiance, cell, [sky.x, sky.y, sky.z, 1])
+        Swag.Shader.store(radiance, cell, [sky.x, sky.y, sky.z, 1])
         return {}
     }
 
@@ -104,8 +103,8 @@ private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)
     }
 
     let sent = Swag.min(light * pane, ReflectionHalfMax)
-    Swag.Gpu.store(rays, cell, [s.position.x, s.position.y, s.position.z, 1])
-    Swag.Gpu.store(radiance, cell, [sent.x, sent.y, sent.z, 1])
+    Swag.Shader.store(rays, cell, [s.position.x, s.position.y, s.position.z, 1])
+    Swag.Shader.store(radiance, cell, [sent.x, sent.y, sent.z, 1])
 
     // The reflected hits improve the cache that the bounces of the probes and of the reflections read.
     return isShaded ? {true, radianceCacheCell(s.position), light} : {}
@@ -115,7 +114,7 @@ private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)
 //
 // A hit gets the emission of its material, the punctual lights with traced shadows and the light of the probes. A miss gets the
 // light of the surroundings.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(ReflectionSceneGroupSize)]
 func traceReflections!{Mode: TraceMode}(push: ReflectionTracePush)
 {
     let seen = traceReflection!{Mode}(ref push)

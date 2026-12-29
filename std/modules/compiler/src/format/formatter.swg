@@ -28,23 +28,37 @@ struct Formatter
 
 impl Formatter
 {
-    // Returns the formatted text of `source`, or null when it does not parse.
+    // Returns the formatted text of `source`, applying canonical spelling and modifier order.
     //
-    // The reasons are then in the diagnostics of [[Compiler.Formatting.Formatter.unit]]. The text
+    // Returns null when other syntax errors prevent formatting. Those diagnostics are in [[Compiler.Formatting.Formatter.unit]]. The text
     // stays valid until the next call.
     mtd format(source: *const SourceFile, options: *const Options)->maybe string
     {
-        .unit.parse(source, {allowReserved: true, neverSkip: true})
+        var corrected: SourceFile
+        var input = source
+        .unit.parse(input, {allowReserved: true, neverSkip: true})
         if .unit.diagnostics.hasErrors()
         {
-            return null
+            var text: String
+            if not .correctSpellings(input.text(), ref text)
+            {
+                return null
+            }
+
+            corrected = SourceFile.fromText(input.path.toString(), text.toString())
+            input = ref corrected
+            .unit.parse(input, {allowReserved: true, neverSkip: true})
+            if .unit.diagnostics.hasErrors()
+            {
+                return null
+            }
         }
 
-        .model.build(source, ref .unit.tokens, options)
+        .model.build(input, ref .unit.tokens, options)
         classify(ref .model, ref .unit.tree)
         if uniformBodies(ref .model)
         {
-            .formatRewritten(source, options)
+            .formatRewritten(input, options)
         }
         else
         {
@@ -52,6 +66,41 @@ impl Formatter
         }
 
         return Swag.makeString(.output.storage(), .output.count)
+    }
+
+    // Applies unambiguous syntax edits before laying out the corrected source.
+    private mtd const correctSpellings(source: string, corrected: *String)->bool
+    {
+        var edits: Array!{DiagnosticEdit}
+        for ref item in .unit.diagnostics.items where item.severity == .Error
+        {
+            if item.id != .LexErrLeadingZero and item.id != .LexErrNumberMarkerCase and
+               item.id != .ParserErrStorageBeforeAccess and item.id != .ParserErrExplicitReceiver and
+               item.id != .ParserErrStackedAttributes and item.id != .ParserErrAnonymousStructNeedsKeyword and
+               item.id != .ParserErrUnconditionalWhile and item.id != .ParserErrForMissingBinding
+            {
+                return false
+            }
+
+            if item.edits.isEmpty()
+            {
+                return false
+            }
+
+            edits.add(item.edits.toSlice())
+        }
+
+        edits.sort(func||(a, b) => a.start <=> b.start)
+        var first = 0_u64
+        for ref edit in edits
+        {
+            corrected.append(source[first until edit.start])
+            corrected.append(edit.text.toString())
+            first = edit.start + edit.length
+        }
+
+        corrected.append(source[first until source.count])
+        return true
     }
 
     // Formats the source after `uniformBodies` changed its tokens, which needs a new tree.
@@ -94,7 +143,6 @@ impl Formatter
         }
 
         arrangeCaseBlanks(model)
-        removeRedundantSemicolons(model)
         arrangeComments(model)
         arrangeColumns(model)
         model.render(ref .output)

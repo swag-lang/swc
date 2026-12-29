@@ -373,30 +373,12 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Related: std.prism.import.001, app.scope.model.015, app.scope.model.016, app.scope.model.017,
   app.scope.model.019, app.scope.model.022, app.scope.model.025, app.scope.model.031, app.scope.model.035.
 
-### std.prism.validation.018 — Measure scatter preparation from receiver to render world
-
-- Tags: #optim #test #memory #gpu #3d #streaming
-- Next: run [prismscatter](../bench/render-benchmark/scatter/prismscatter.swg) with zero
-  frames at 100 k, 1 M and 10 M placements where memory permits. Match mesh, seed, cap
-  and cache state on CPU and compute. Separate prefix planning, dispatch, waits, readback,
-  host transforms, cell conversion and extraction. Add a fixed-area density sweep alongside
-  the existing growing field and record requested, capped and emitted counts by layer.
-- Evidence: `Plan.sampleOnDevice` waits after each batch of at most 262,144 samples and
-  returns 16 bytes per point. A million points require at least four waits. The span table
-  must fit a single storage buffer. The placement cap and cell read limit default to 1 M each.
-- Done when: reports include repeatable placement hashes across backends, wall time,
-  throughput, dispatch count, transfer bytes and peak host memory. Exercise both sides
-  of the batch boundary, clipped counts and oversized cells. Compare end-to-end costs
-  before choosing CPU sampling, overlapping transfers or a resident GPU consumer.
-- Related: std.prism.streaming.158, std.prism.validation.019
-
 ### std.prism.validation.019 — Separate forest world size, visible density and transition cost
 
 - Tags: #optim #test #validate #memory #gpu #rendering #3d #streaming
-- Next: start with [forest.py](../bench/render-benchmark/jungle/forest.py) at 24 and 128
-  cells per side with the same window and seeds. Then vary window and density independently.
-  Compare authored proxies, wind and shadows one switch at a time. In `prismscatter` move
-  per-frame target readback to a separate capture replay before comparing timings.
+- Next: run [forest.py](../bench/render-benchmark/jungle/forest.py) at 24 and 128 cells per side
+  with `--cache-mode paired --repeats 3 --no-captures` and the same window and seeds. Then vary
+  window and density independently. Compare authored proxies, wind and shadows one switch at a time.
   Then run [horizon.py](../bench/render-benchmark/jungle/horizon.py) with `--forest-cut`
   at 1, 4, 12 and 24 tiles, then allow multiple detailed tiles. Include fast turns and
   return trips. Record adapter, driver, resolution, settings and pack hash for three or
@@ -414,10 +396,9 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.020 — Benchmark identical terrain cuts on physical GPUs
 
 - Tags: #optim #test #validate #memory #gpu #rendering #3d #streaming
-- Next: split [flight](../bench/render-benchmark/terrain/flight.swg) into timing and image
-  replays. Move readback and PNG writes outside timing. Freeze tile IDs, morph factors,
-  patches, mip levels and camera for forward, hardware visibility and compute visibility.
-  Also run free streaming with cold and warm caches, rapid turns and a ground-to-air return.
+- Next: freeze tile IDs, morph factors, patches, mip levels and camera for forward, hardware
+  visibility and compute visibility. Use [flight timing](../bench/render-benchmark/terrain/README.md#measure-streaming-in-flight)
+  for free-streaming runs with cold and warm caches, rapid turns and a ground-to-air return.
 - Evidence: the historical lavapipe comparison ended with six versus three refined patches
   at the same pose. The software round trip reached 27.76 MiB of a 28 MiB geometry budget.
 - Done when: reject mismatched cuts in pass comparisons. Record device, driver, pack hash,
@@ -459,43 +440,20 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   control wherever a safe eligibility rule fails to predict a gain.
 - Related: std.prism.geometry.001, std.prism.validation.020
 
-### std.prism.validation.023 — Measure shallow-water conservation, phase and damping independently
-
-- Tags: #test #validate #3d
-- Next: add a one-row native case to [shallowwater.swg](../std/modules/prism/tests/cases/functional/shallowwater.swg).
-  Use a flat 9.6 m closed basin, reflecting ends, 0.25 m mean depth, zero velocity and
-  drag, and a 1 mm cosine over the length sampled at cell centres. Run 16, 32, 64 and
-  128 cells at 60 Hz. End each period exactly at T = 9.6 / sqrt(9.80665 × 0.25)
-  seconds by shortening its final call. Record the signed cosine projection relative
-  to the initial amplitude at T, 2T and 3T. Measure phase separately from zero crossings.
-- Evidence: a double-precision Python restriction to one dimension retained 30.73%,
-  56.92%, 77.48% and 88.07% respectively at T. At 32 cells the linearized prediction
-  is 56.97% and the nonlinear probe retains 18.41% at 3T. These are comparison values,
-  not accuracy targets for a replacement scheme.
-- Done when: report native amplitude, phase, volume drift, substeps and runtime by spacing
-  and cadence. Check a resting stepped lake, wet and dry dam breaks, slope runup, an
-  emerged obstacle and axial versus diagonal flow. Account for inlet and outlet fluxes,
-  negative-depth corrections and losses below the 0.00001 m dry threshold. Include
-  constant foam transport and decay. Fail on nonfinite state or a broken balance tolerance.
-- Related: std.prism.materials.020, std.prism.materials.030, std.prism.materials.031,
-  std.prism.materials.033, std.prism.materials.039
-
 ### std.prism.validation.024 — Verify water optics against controlled radiance references
 
 - Tags: #test #validate #gpu #rendering #3d
-- Next: extend the [surface tests](../std/modules/prism/tests/cases/functional/water.swg)
-  and [caustic tests](../std/modules/prism/tests/cases/functional/watercaustics.swg)
-  with a flat interface between uniform emitters. Disable glints, foam, exposure changes
-  and capillary slopes. Isolate reflected light, direct transmission and in-scattering
-  in linear HDR. Sweep incidence from both media and bracket the critical angle.
-- Evidence: index 1.333 gives 2.0373% normal-incidence reflectance and 48.6066° critical
-  incidence from water. A matched camera crossing also exercises the near-plane mask.
-- Done when: assert Fresnel, total internal reflection and RGB attenuation within declared
-  reference tolerances on CPU and Vulkan. Check orthographic and perspective views,
-  opaque foreground, sky, clear and turbid water and MSAA 1× and 4×. Reject nonfinite
-  values and isolate radiance discontinuities from changes in sample coverage.
-- Related: std.prism.materials.008, std.prism.materials.019, std.prism.materials.029,
-  std.prism.materials.036
+- Next: sweep a camera through the near-plane mask with a fixed emitter behind the
+  surface and an opaque foreground edge. Compare per-pixel linear radiance and mask
+  coverage in a paired orthographic and perspective replay at MSAA 1× and 4×.
+- Evidence: the [flat-interface probes](../std/modules/prism/tests/helpers/water/helpers.swg)
+  isolate reflection, transmission and turbid in-scattering on CPU and Vulkan. The sweep
+  on either side resolves the 2.0373% normal-incidence reflectance and brackets the 48.6066°
+  critical angle. The measured-path probe also checks foreground extinction at the near plane.
+- Done when: the crossing replay isolates radiance discontinuities from changes in sample
+  coverage, with numerical tolerances for both. Reject nonfinite values in clear and turbid
+  water and record how the reference treats rays that miss the opaque foreground.
+- Related: std.prism.materials.008, std.prism.materials.019
 
 ### std.prism.validation.025 — Separate steady sky, animated environment and fog costs
 
@@ -533,17 +491,15 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.027 — Check fog path length and temporal response independently
 
 - Tags: #test #validate #gpu #rendering #3d
-- Next: Extend
-  [volumetricfog.swg](../std/modules/prism/tests/cases/integration/volumetricfog.swg) with
-  uniform and exponential absorption against double-precision optical depth. Sample center and
-  corner rays before, inside and beyond the first and last slices. Separate custom scattering,
-  shadows and moving volume tests.
+- Evidence: The Vulkan local-volume fixture compares moving, resized and removed overlapping
+  volumes with unfiltered frames at 30, 60 and 120 Hz, and a disjoint region with a stationary control.
+- Next: Extend the near-plane and horizon controls to exponential absorption against
+  double-precision optical depth and to glass.
 - Done when: Assert finite transmission in [0,1] and absolute error ≤ 0.01 for homogeneous
   absorption. Cover both projections, sky, opaque, blended and glass paths. At 30, 60 and 120 Hz
   compare changed footprints to history-free frames and report decay, edge error and static
   variance separately.
-- Related: std.prism.postprocess.007, std.prism.postprocess.009, std.prism.postprocess.013,
-  std.prism.postprocess.014
+- Related: std.prism.postprocess.014
 
 ### std.prism.validation.028 — Measure cloud detail, temporal reconstruction and shadow alignment
 
@@ -583,7 +539,9 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   constant environment, discrete lights and a panel at matched illuminance. Check inverse-square
   candela falloff, spot cone, lux, flux conversions, area and source rotation.
 - Evidence: The fit and the traced center approximation have different error distributions even
-  at equal total flux.
+  at equal total flux. The functional light test verifies inverse-square illuminance from shader
+  records at 1, 2 and 4 m. Integrating a 10 cd spot with 15-degree inner and 30-degree outer
+  half angles gives 4.233 lm; the uniform-cone conversion of Light.power gives 8.418 lm.
 - Done when: Publish integrated energy and peak and p95 errors against dense quadrature in
   linear HDR, including grazing and back faces. Test opaque, masked, blended, forward,
   visibility and traced paths. Reject nonfinite results. Record separate tolerances per material
@@ -608,16 +566,84 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   and establish repeat noise before setting regression limits.
 - Related: std.prism.validation.001, std.prism.gi.042, std.prism.gi.154, std.prism.shadows.011
 
-### std.prism.validation.032 — Verify directional light selection across raster and traced receivers
+### std.prism.validation.032 — Compare directional energy across lighting receivers
 
 - Tags: #test #gpu #rendering #3d
-- Next: Permute one to sixteen directionals including equal-power ties and differently tinted
-  sources around the fourth slot. Enable and disable solar replacement and rotate the authored
-  primary. Compare the chosen slots and energy in raster, traced hits, shadow views, fog and
-  water.
-- Evidence: LightGrid and RayScene select four brightest directional lights. Solar replacement
-  can change which authored light participates before sorting.
-- Done when: Identify every selected and discarded source, quantify residual energy against an
-  uncapped reference and verify predictable tie breaking and no duplicate solar contribution.
-  Exercise a brightness crossover over consecutive frames.
+- Evidence: The raster and traced light tables agree on the selected sources at tied scores
+  and across a solar or authored brightness crossover. Water uses one of those sources. The Vulkan
+  fog fixture gives the same image with four directionals and with twelve dimmer sources
+  inserted before them in reverse admitted order. Muting the fourth source changes fog.
+- Next: Permute one to sixteen directionals and rotate the authored primary. Compare linear
+  energy in raster surfaces, traced hits, shadow views, fog and water, including when a source
+  enters or leaves the four-light budget.
+- Done when: Quantify residual energy against an uncapped reference and verify that no receiver
+  counts the solar light twice. Observe the response across consecutive frames.
 - Related: std.prism.atmosphere.001, std.prism.shadows.014, std.prism.postprocess.019
+
+### std.prism.validation.033 — Isolate imported material differences before comparing shading
+
+- Tags: #test #validate #conformance #gpu #rendering #image #3d
+- Next: Use the same textured UV chart in glTF, USD, FBX and OBJ for their common semantics.
+  Compare normalized factors, channels, decoded texels and tangent handedness before rendering.
+  Add mirrored U, UV transforms, vertex color, ORM sharing, coat, sheen, anisotropy, thin film
+  and transmission where supported. Document unsupported mappings.
+- Evidence: The [corpus](../bench/render-benchmark/reports/intel-arc-corpus.md) uses shared
+  cameras and PBR Neutral. Whole-image averages can hide small highlights and cutout errors.
+- Done when: Trace differences to import, filtering, lobe evaluation or output. Compare direct,
+  visibility and traced views to the same glTF control and integrated references. Report
+  foreground FLIP, edge IoU and linear energy under locked exposure. Repeat with animated
+  variants during eviction.
+- Related: std.prism.materials.001, std.prism.materials.002, std.prism.materials.017,
+  std.prism.validation.030
+
+### std.prism.validation.034 — Separate material table scaling from shader and texture costs
+
+- Tags: #optim #test #validate #memory #gpu #rendering #3d
+- Next: Hold geometry, projected area and image set fixed. Sweep 1,000, 10,000 and 100,000
+  distinct records then reuse one record across the same draws. Vary factors, texture masks and
+  pipeline state separately. Update 1%, 10% and all records with tracing off and on. Collect
+  descriptors, dirty ranges, upload bytes, cold compilation and warm shading.
+- Evidence: The [Arc CSV](../bench/render-benchmark/reports/intel-arc-corpus-passes.csv) gives
+  median scene times of 0.580 ms with a transmission copy and 0.343 ms without among 25 material
+  cases. The groups have different content. Use paired controls before attributing cost.
+- Done when: Publish CPU and GPU p50/p95/p99, native stride, peak and retained bytes and
+  fallback duration by draw path. Capture the first conforming frame. Compare same-scene
+  transmission on and off on DragonAttenuation, TransmissionRoughnessTest and
+  SheenWoodLeatherSofa.
+- Related: std.prism.materials.040, std.prism.materials.041, std.prism.validation.036
+
+### std.prism.validation.035 — Test transparency transitions under changing internal resolution
+
+- Tags: #test #validate #gpu #rendering #image #3d
+- Next: Render 2, 8 and 32 colored crossing layers with a blocker, particles and one to three
+  curved panes. Reverse submission and move the camera. Sweep the ordered-alpha and mixed-depth
+  limits in both directions at 1×, 2× and 4× MSAA. Capture the selected path and reason for
+  fallback per frame.
+- Evidence: The [Arc threshold
+  case](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#transparency-budget-boundaries)
+  switched from ordered capture at 1080p to sorting at 1936 × 1089. The lower GPU time at higher
+  resolution came with a different compositor.
+- Done when: Compare against complete per-pixel sorting and independent glass exit, absorption
+  and total internal reflection controls. Report edge errors, temporal jumps, lost layers,
+  per-pass p95 and peak bytes. Cover cold pipelines, unsupported atomics and dynamic scale
+  oscillation.
+- Related: std.prism.materials.003, std.prism.materials.006, std.prism.materials.012,
+  std.prism.materials.014, std.prism.materials.042
+
+### std.prism.validation.036 — Measure useful texture residency under sustained camera motion
+
+- Tags: #optim #test #validate #memory #gpu #rendering #image #3d #streaming
+- Next: Compare 100 and 1,000 unique 4K sets against shared maps. Use BC7 base and ORM and BC5
+  plus BC4 normals. Replay a facade, terrain and rocks with 1/64 of an 8K atlas visible, then
+  the whole atlas and many small maps. Compare whole mips with pages under identical byte caps.
+  Separate cold cook, warm pack, return and teleport.
+- Evidence: A full 4K set is about 74.67 MiB and its 2K-to-4K promotion adds 56 MiB. The 8K top
+  level alone is 224 MiB. An aligned 1,024² patch needs about 3.95 MiB for 64 fine pages with
+  four-texel gutters before parents and metadata. These are storage models.
+- Done when: Report time to usable and correct detail, visible mip deficit, useful versus
+  allocated bytes, feedback cost, upload p95 and peak memory including retiring and staged
+  copies. Compare integrated and discrete GPUs at fixed 720p through native 4K before dynamic
+  scaling. Use warmed A/B/B/A runs with at least 300 frames per leg and record p50/p95/p99 and
+  motion residuals.
+- Related: std.prism.streaming.002, std.prism.streaming.037, std.prism.streaming.070,
+  std.prism.streaming.163

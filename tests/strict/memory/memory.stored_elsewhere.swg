@@ -138,7 +138,7 @@ internal func inALoop(holder: *Room, count: u64)->u64
 
     let first = ref room.items[0]
     var sum: u64
-    for count
+    for _ in count
     {
         let other = holder.next
         if other

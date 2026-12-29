@@ -18,6 +18,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   The functional replay matches exposure, fade progress and fog drift at 30, 60 and 120 Hz,
   including skipped views, slow simulation and a pause. Vulkan confirms that a paused view
   can adapt its exposure beside another view that holds its exposure and fog.
+- Progress: `RenderViewClockSample.elapsedSince` computes the delays from a host's display and
+  simulation samples in double precision. The fixed-step replay renders some simulation ticks
+  twice at 120 Hz, skips draws in the slower views, and derives each duration from its previous
+  submitted sample. Backward, nonfinite and overflowing durations are rejected.
 - Done when: At 30, 60 and 120 Hz, matched simulation samples agree within documented
   tolerances. Pause and slow motion preserve the chosen UI and streaming behavior. No effect
   advances twice for a second camera. Previous transforms follow each view's last valid frame.

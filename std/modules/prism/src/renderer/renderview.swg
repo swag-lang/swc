@@ -1,6 +1,6 @@
 #global public
 
-using Core.Math
+using Core, Core.Math
 
 // Identifies a persistent rendering view owned by a [[Prism.Renderer]].
 #[Swag.Opaque]
@@ -27,6 +27,46 @@ struct RenderViewTiming
     {
         displaySeconds:    f32     // Advances timed exposure adaptation and seconds-based LOD fades.
         simulationSeconds: f32     // Advances fog drift. Use zero while the simulation is paused.
+    }
+}
+
+internal impl RenderViewTiming
+{
+    func validate(display, simulation: f64) fail
+    {
+        let maximum = cast(f64, Swag.F32.Max)
+        if not (display >= 0 and display <= maximum and simulation >= 0 and simulation <= maximum)
+        {
+            fail Errors.BadParameterError{"a view needs finite nonnegative display and simulation durations"}
+        }
+    }
+}
+
+// A host's absolute display and simulation times for a logical [[Prism.RenderView]].
+//
+// Keep the sample of each view's last submitted draw. Consecutive display samples may use
+// the same simulation time, and a view can skip several simulation ticks between draws.
+struct RenderViewClockSample
+{
+    public
+    {
+        displaySeconds:    f64     // Time on the host's monotonic display clock.
+        simulationSeconds: f64     // Time of the simulation state supplied for this draw.
+    }
+}
+
+impl RenderViewClockSample
+{
+    // Returns the elapsed clocks since the view's `previous` sample.
+    //
+    // Subtracts in double precision before converting to [[Prism.RenderViewTiming]]. Fails when
+    // either clock goes backward or a duration cannot be represented as a finite `f32`.
+    mtd const elapsedSince(previous: RenderViewClockSample)->RenderViewTiming fail
+    {
+        let display    = .displaySeconds - previous.displaySeconds
+        let simulation = .simulationSeconds - previous.simulationSeconds
+        try RenderViewTiming.validate(display, simulation)
+        return {cast(f32, display), cast(f32, simulation)}
     }
 }
 

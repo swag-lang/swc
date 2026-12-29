@@ -426,8 +426,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   leaves the journal, revisions and motion state intact and publishes no packet. Ten effective
   changes among a thousand slots, each repeated once, carry ten records, including mirrored
   and singular placements.
-- Next: Compare 1%, 10% and 100% real changes with a column batch that validates generations,
-  resolves duplicate edits and commits one revision after disjoint jobs finish.
+- Evidence: `RenderWorld.setTransforms` validates generations and applies the last live edit
+  per slot. Workers publish one journal range and one placement and depth revision after
+  disjoint updates finish. Tests cover stale handles, no-op duplicates, mirrored and singular
+  placements, teleports and journal wrap.
+- Evidence: In a four-CPU Release replay of 32,768 slots with two competing jobs, the dense
+  column changed p50 from 3.93 to 2.06 ms and p99 from 8.99 to 5.32 ms. With only 1% of a
+  full column changing, p50 was 0.23 to 0.31 ms and p99 was 0.59 to 0.91 ms. The replay
+  included 1%, 10% and 100% changes with and without duplicates, 384 timed frames per case.
+- Next: Compare dirty-only entity columns and full columns in a host replay. Measure the
+  density crossover and tail under live simulation scheduling.
 - Done when: No-op batches leave bounds, revisions, motion classification and shadow work
   unchanged. Check mirrored and singular transforms, removal races and teleport semantics.
   Report journal writes, atomics, throughput and p99 with simulation active.

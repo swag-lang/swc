@@ -432,6 +432,104 @@ func waitForWorldPacket(handoff: *WorldHandoff, ready: u32, serial: u64)
     Swag.require(not mirror.resolveInstance(reference).isValid() and not frame.resolveInstance(reference).isValid())
 }
 
+// Duplicate edits reduce to the last live generation before motion and bounds are updated.
+#test
+{
+    let scene = rowScene(4)
+    var world, mirror: RenderWorld
+    world.extract(ref scene)
+    let first = world.instanceOf(0)
+    let stale = world.instanceOf(1)
+    let third = world.instanceOf(2)
+    let fourth = world.instanceOf(3)
+    world.remove(stale)
+    let replacement = world.add(0, Matrix4x4.createIdentity())
+    Swag.require(replacement.slot == stale.slot and replacement.generation != stale.generation)
+    let reflected = Matrix4x4.createScale({-1, 1, 1})
+    let collapsed = Matrix4x4.createScale({1, 1, 0})
+    let teleport  = Matrix4x4.createTranslation({500, 7, 0})
+    let edits: [7] InstanceTransformEdit = [{first, teleport}, {replacement, teleport}, {third, reflected},
+                                            {first, Matrix4x4.createIdentity()}, {fourth, teleport},
+                                            {replacement, collapsed}, {stale, teleport}]
+    var expected = world
+    expected.setTransform(third, reflected)
+    expected.setTransform(fourth, teleport)
+    expected.setTransform(replacement, collapsed)
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+
+    let prior = world.changeCursor()
+    let placed = world.placementRevision
+    let depth = world.depthRevision
+    let firstMoving = world.isMoving(first.slot)
+    Swag.require(world.setTransforms(edits) == 3)
+    Swag.require(world.placementRevision != placed and world.depthRevision == depth + 1)
+    Swag.require(world.isMoving(first.slot) == firstMoving and world.isMoving(third.slot) and world.isMoving(replacement.slot))
+    Swag.require(world.mirrored[third.slot] and world.singular[replacement.slot])
+    var slots: Array!{u32}
+    Swag.require(world.changedSlots(prior, ref slots) and slots.toSlice() == [third.slot, fourth.slot, replacement.slot])
+    requireMirror(ref world, ref expected)
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    requireMirror(ref mirror, ref expected)
+
+    let current = world.changeCursor()
+    let revision = world.placementRevision
+    Swag.require(world.setTransforms(edits) == 0)
+    Swag.require(world.changeCursor().serial == current.serial and world.placementRevision == revision and world.depthRevision == depth + 1)
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 0)
+}
+
+// Disjoint workers publish only changed slots in winner order, including across journal wrap.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Count = 32768_u32
+    let scene = rowScene(1)
+    let identity = Matrix4x4.createIdentity()
+    let moved = Matrix4x4.createTranslation({2, 0, 0})
+    let last = Matrix4x4.createTranslation({3, 0, 0})
+    var original: RenderWorld
+    original.extract(ref scene)
+    var edits: Array!{InstanceTransformEdit}
+    edits.add({original.instanceOf(0), moved})
+    for slot in 1 until Count
+    {
+        edits.add({original.add(0, identity), slot % 4 == 0 ? moved : identity})
+    }
+
+    for duplicates in [false, true]
+    {
+        var world = original
+        if duplicates
+        {
+            edits.add({edits[0].instance, last})
+        }
+
+        // Start just before the ring's end. The test only reads the new entries.
+        world.changeEnd = world.changeRing.count - 2
+        let prior = world.changeCursor()
+        let depth = world.depthRevision
+        Swag.require(world.setTransforms(edits.toSlice()) == Count / 4 and world.depthRevision == depth + 1)
+        var journal: Array!{u32}
+        Swag.require(world.changedSlots(prior, ref journal) and journal.count == Count / 4)
+        for slot, index in journal
+        {
+            let expected = duplicates ? cast(u32, (index + 1) % journal.count) * 4 : cast(u32, index) * 4
+            Swag.require(slot == expected)
+        }
+
+        requireMatrix(world.transforms[0], duplicates ? last : moved, 0)
+        for slot in 1 until Count
+        {
+            requireMatrix(world.transforms[slot], slot % 4 == 0 ? moved : identity, 0)
+        }
+
+        let current = world.changeCursor()
+        Swag.require(world.setTransforms(edits.toSlice()) == 0)
+        Swag.require(world.changeCursor().serial == current.serial and world.depthRevision == depth + 1)
+    }
+}
+
 // Replaying a game transform column only publishes effective changes.
 #test
 {

@@ -312,7 +312,9 @@ impl View
 
     // Asks for a frame of `width` by `height` pixels seen from `camera`, cleared to `background`.
     //
-    // Returns at once with the serial number the frame will carry. `background` is a display color.
+    // Returns the request serial at once. A later request replaces a pending request before it
+    // starts rendering. A completed frame carries the serial of its request. `background` is a
+    // display color.
     #[Swag.Discardable]
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4)->u64
         => .request(camera, width, height, background, false)

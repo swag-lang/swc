@@ -86,8 +86,9 @@ public impl View
 
     // Polls retirement and executes at most one requested frame on the device owner thread.
     //
-    // Returns false when no request can start. The next frame waits for the previous write by
-    // polling on a later owner step. This step may also submit a pick from a retained frame, then
+    // Returns whether this step submitted a frame for presentation. [[Prism.View.status]] reports
+    // the most recent request completed or failed. The next frame waits for the previous write
+    // by polling on a later owner step. This step may also submit a pick from a retained frame, then
     // a later step publishes the result once its copy completes. The presenter can continue using
     // its previous target while the graphics queue renders the new one.
     // Fails on the wrong thread or when polling the graphics queue reports a device error.

@@ -115,6 +115,17 @@ impl VulkanFlightLog
     }
 }
 
+private func saveLossReport(path, text: string, replace: bool)->bool
+{
+    catch File.writeAllTextAtomic(path, text, replace) as error
+    {
+        Console.printf("Prism could not save % (%)\n", path, Errors.message(error))
+        return false
+    }
+
+    return true
+}
+
 impl VulkanDevice
 {
     // Called with submitLock held, including on the transfer and acceleration workers.
@@ -127,8 +138,9 @@ impl VulkanDevice
         }
 
         let observedAt = Time.monotonicTicks()
+        let process    = Env.Process.currentProcessId()
         var report = Format.toString("% returned VK_ERROR_DEVICE_LOST on %\nqueue % value %\n", operation, .identity, queueIndex, value)
-        report.appendFormat("process % device issuer % Vulkan adapter %\n", Env.Process.currentProcessId(), .ticketIssuer, .selectedAdapterId)
+        report.appendFormat("process % device issuer % Vulkan adapter %\n", process, .ticketIssuer, .selectedAdapterId)
         report.appendFormat("host monotonic tick % at % ticks/second\n", observedAt, Time.monotonicFrequency())
         for ref queue, index in .queues
         {
@@ -142,14 +154,19 @@ impl VulkanDevice
         report.appendFormat("stream submitted % last known complete %\n", Swag.atomicLoad(ref .streamSubmitted), Swag.atomicLoad(ref .streamCompleted))
         report.append("Recent queue submissions in host order (the GPU may execute queues concurrently)\n")
         .flightLog.appendTo(ref report)
-        let path = Path.combine(.cacheDirectory, "vulkan-device-lost.txt")
-        discard catch File.writeAllText(path, report) as error
+        let name   = Format.toString("vulkan-device-lost-%-%-%.txt", process, .ticketIssuer, observedAt)
+        let path   = Path.combine(.cacheDirectory, name)
+        let latest = Path.combine(.cacheDirectory, "vulkan-device-lost.txt")
+        let archived  = saveLossReport(path, report, replace: false)
+        let refreshed = saveLossReport(latest, report, replace: true)
+        if archived or refreshed
         {
-            Console.printf("Prism could not save % (%)\n%", path, Errors.message(error), report)
-            return
+            Console.printf("Prism saved the Vulkan device loss report to %\n", archived ? path.toString() : latest.toString())
         }
-
-        Console.printf("Prism saved the Vulkan device loss report to %\n", path)
+        else
+        {
+            Console.printf("%", report)
+        }
     }
 
     mtd observeStatus(status: VkResult, operation: string, queueIndex: u32 = 0, value: u64 = 0)

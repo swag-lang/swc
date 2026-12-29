@@ -135,6 +135,11 @@ func requireTerrainSeamShadows(reference, adaptive: *const TerrainSeamCapture)
     let camera = OrbitCamera{target: {4, 0.5, 4}, distance: 5, pitch: Angle.fromDegrees(14), sceneRadius: 12}
     // A denser viewport requests factor four everywhere at the same projection.
     let reference = captureTerrainSeam(ref renderer, ref terrain, ref world, ref camera, target, 2 * SeamSide)
+    let relief = terrain.refinement.anchorField({}, 4, 0.08)
+    Swag.require(relief.quads == 16)
+    Swag.require(relief.offset(0, 2) == 0 and relief.offset(0.25, 2) == 0)
+    Swag.require(Math.abs(relief.offset(0.5, 2) - 0.08 * (7.0 / 27)) < 1e-6)
+    Swag.require(Math.abs(relief.offset(2, 2) - 0.08) < 1e-6)
     terrain.clear()
     let adaptive = captureTerrainSeam(ref renderer, ref terrain, ref world, ref camera, target, SeamSide)
 

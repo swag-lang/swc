@@ -586,15 +586,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   been checked against a saved file.
 - Related: std.prism.193, std.prism.import.001
 
-### std.prism.import.075 — Index Maya partial-path lookups
-
-- Tags: #optim #security #3d
-- Next: Index partial names so a connection does not scan every node sharing its leaf name
-  (`findPlacement` in `maya/document.swg`).
-- Done when: A file with many namesakes and many partial references loads in time proportional to
-  its size.
-- Related: std.prism.import.003
-
 ### std.prism.import.076 — Apply or report USD blend shapes on curves, points and patches
 
 - Tags: #bug #validate #conformance #3d #animation

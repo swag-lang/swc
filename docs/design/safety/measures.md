@@ -676,3 +676,7 @@ followed once, and a finding on it stops at the first operation that an exchange
 
 **Exchanges of values with a move hook, and `core` `swap` made strict.** A hook that only writes its own object no
 longer stops the exchange from being read. `sema`, before / after: `core` 4,001.6 / 4,002.9, `gui` 38,099 / 38,070.
+
+**What the functions of an imported source store is known to their callers.** The fields of an imported struct that show nothing of their object are no longer
+taken as showing it, so that more functions rely on a field and are judged again when one stores such a view. No walk is added. `sema`, release,
+millions of instructions: `core` 4,001.0 to 4,001.2, `pixel` 19,715 to 19,756, `gui` 38,025 to 38,065, `swagvault` 10,600 to 10,599.

@@ -509,6 +509,10 @@ window samples the scene texture directly. Headless callers can request CPU read
   reports median, p95 and p99 job durations and runnable-to-start intervals separately.
   It keeps the original job names, identifies wait jobs and leaves dispatch distributions
   empty when no readiness times were recorded.
+  Its optional frame totals sum repeated job names within complete frames and report separate
+  work and wait totals from scopes with no visible parent. A duplicate frame marker or dropped
+  profiler jobs excludes that frame. Two existing captures and synthetic repeated and nested
+  scopes check that a measured zero counts and that JSON and gzip results agree.
 - Progress: A host graph with runnable timing enabled records when each view's submission
   job starts on a pinned executor or on the caller. The dispatch mark has zero duration
   and precedes any in-place recording. Its ready-to-start interval measures queue delay.

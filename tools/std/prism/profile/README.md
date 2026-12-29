@@ -185,6 +185,15 @@ in-place recording. Read `submit` for the CPU time spent flushing and submitting
 Groups without readiness samples report a null dispatch distribution. A ready time after the
 job starts is counted in `ready_after_start` when it falls outside the trace's rounding tolerance.
 
+Add `--frame-totals` to sum each job group's recorded durations within a frame before
+computing its median, p95 and p99. The group receives one sample for each eligible frame in
+which the trace contains that job, including jobs measured at zero. Durations add even when
+scopes overlap. `root_scopes` also sums work and wait separately for jobs with no visible
+parent. A child contributes when the timeline omits its parent. The `frame_totals` section
+counts frame indices with duplicate markers or dropped profiler jobs and excludes them
+from these sums. Jobs without a matching frame marker still contribute to the individual
+job summary.
+
 ## Summarize host presentation latency
 
 Use a per-view capture to report median, p95 and p99 in microseconds from the host's request

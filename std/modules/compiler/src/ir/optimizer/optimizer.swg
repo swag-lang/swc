@@ -106,17 +106,28 @@ internal impl OptimizationPlan
             (i == 0 ? ref me.calls : ref me.links).build(module, names, hasAddresses: i == 1)
         })
 
+        .addresses.read(module)
         if level == .Full and not targetFor(module.arch).isDevice
         {
             var parameters: ParameterPropagator
-            parameters.run(module, names, ref .calls)
+            parameters.run(module, names, ref .calls, ref .addresses)
+            if parameters.changed.count
+            {
+                var linked: ModuleNames
+                linked.lists.add(names.lists.toSlice())
+                for index in parameters.changed
+                {
+                    linked.readAgain(module, index)
+                }
+
+                .links.build(module, ref linked, hasAddresses: true)
+            }
         }
 
         .copies.start(module, ref .calls)
         .kept.start(module)
         .signatures.start(module)
         .parameters.start(module)
-        .addresses.read(module)
         .code = code
         for ref it in module.variables
         {

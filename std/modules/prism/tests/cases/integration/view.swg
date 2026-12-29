@@ -72,6 +72,80 @@ func frameEqualitySettings()->Prism.RenderSettings
     Swag.require(view.takeActivity() == .None)
 }
 
+// Present a cold streamed scene while requests continue through the readback path. Its
+// opening settles during the request stream, and never before the host presents a frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    func settled(view: *View)->u64
+    {
+        Sync.scopedLock(ref view.snapshot.mutex)
+        return view.snapshot.opening[cast(u64, OpeningStage.StreamingSettled)]
+    }
+
+    let path = writeLevelsFile()
+    defer catch File.delete(path.toString())
+    let view = expect View.open(shaderFallbacks: false)
+    defer View.close(view)
+    view.setRenderSettings(frameEqualitySettings())
+    var scene = texturedSquare({})
+    addImageFile(ref scene, path)
+    let camera = OrbitCamera{distance: 0.55, sceneRadius: 2, nearClip: 0.1}
+    view.recordOpening(.Requested, Time.monotonicTicks())
+    view.setScene(#move scene)
+    view.recordOpening(.Imported, Time.monotonicTicks())
+
+    var frames = 0_u32
+    let draw = func|view, camera = ref camera, ref frames|()->bool
+    {
+        discard view.request(deref camera, 64, 64, {0, 0, 0, 1})
+        var serial: u64
+        let image = view.takeFrame(ref serial)
+        if not image.width
+        {
+            return false
+        }
+
+        frames += 1
+        if frames == 2
+        {
+            Swag.require(settled(view) == 0)
+            view.setPresentedFrame(serial)
+            view.recordOpening(.Presented, Time.monotonicTicks())
+        }
+
+        return frames >= 40 or settled(view) != 0
+    }
+
+    Threading.waitUntil("the requested readback frames reach opening settlement", draw)
+    Swag.require(view.frameFailure().isEmpty())
+    Swag.require(view.memoryReport().imageResident != 0)
+    Swag.require(settled(view) != 0, "continuous frame requests did not record opening settlement")
+
+    // Present once and stop making requests. The existing idle pump still records settlement.
+    view.recordOpening(.Requested, Time.monotonicTicks())
+    var next = texturedSquare({})
+    addImageFile(ref next, path)
+    view.setScene(#move next)
+    view.recordOpening(.Imported, Time.monotonicTicks())
+    let first = view.request(camera, 64, 64, {0, 0, 0, 1})
+    Threading.waitUntil("the second opening has a readback", func|view, first|()->bool
+    {
+        var serial: u64
+        let image = view.takeFrame(ref serial)
+        return image.width != 0 and serial == first
+    })
+
+    Swag.require(settled(view) == 0)
+    view.setPresentedFrame(first)
+    view.recordOpening(.Presented, Time.monotonicTicks())
+    Threading.waitUntil("the idle view records opening settlement", func|view|()->bool => settled(view) != 0)
+    let idle = settled(view)
+    // Memory readings belong to rendered frames. Observe the idle upload on the next one.
+    discard expect view.render(camera, 64, 64, {0, 0, 0, 1})
+    Swag.require(view.memoryReport().imageResident != 0 and settled(view) == idle)
+}
+
 // Requests return at once with increasing serials, and only the frame of the latest one is
 // collected. A view without a scene shows its background, and an empty size is one pixel.
 #[Swag.TestTag("integration.renderer.vulkan")]

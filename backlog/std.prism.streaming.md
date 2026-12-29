@@ -1102,23 +1102,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   always retains its required role.
 - Related: std.prism.streaming.078, std.prism.streaming.084
 
-### std.prism.streaming.140 — Record opening stream completion during continuous frame requests
-
-- Tags: #bug #test #3d #streaming
-- Evidence: overlapped frames can now publish streamed assets
-  at handover. The view records the opening settlement marker
-  only from its idle service poll or while waiting on a shared
-  target. Continuous readback requests can finish uploading
-  without either path recording when the opening settled.
-- Next: profile a cold scene with continuous non-picking
-  readback requests and check whether it records settlement
-  after the last publication. Include an idle-poll control and
-  preserve the requirement for a first presentation.
-- Done when: the opening trace records its streaming milestone
-  promptly in both presentation paths and pending work does not
-  produce an early milestone.
-- Related: std.prism.streaming.003
-
 ### std.prism.streaming.147 — Preserve visible Bistro geometry through the first cold camera turn
 
 - Tags: #bug #investigate #rendering #startup #3d #streaming

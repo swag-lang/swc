@@ -397,6 +397,12 @@ internal impl ViewOutput
         if record.failure.isEmpty()
         {
             view.snapshot.addFrame(record.request.serial, record.hasStats ? ref record.stats : null, .imageLoads, .meshLoads)
+            // Continuous requests can pass the last streaming publication without an idle poll.
+            // This frame has released its bindings and the next has yet to admit new assets.
+            if view.snapshot.openingNeedsSettlement() and not renderer.streamingNeedsService()
+            {
+                view.recordOpening(.StreamingSettled, Time.monotonicTicks())
+            }
         }
 
         if view.borrowed

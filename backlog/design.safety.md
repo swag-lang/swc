@@ -1252,3 +1252,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   design.safety.027.
 - Done when: the call above is accepted.
 - Related: design.safety.027, design.safety.026
+
+### design.safety.031 — Safe code can close what another value owns
+
+- Tags: #safety #design #win32
+- Problem: a handle is a number. A strict caller of a trusted wrapper of `win32` can destroy or release what another value
+  owns: `DeleteDC`, `DestroyIcon`, `UnregisterHotKey`, `ReleaseMutex`, and `SetEvent` or `ResetEvent` on an event that
+  another part waits for. The system checks the number and refuses a dead one, so that no memory of the program is
+  touched. But it gives a number again, and then the owner closes or signals another object.
+- Evidence: the closing calls that are foreign, such as `CloseHandle`, need trust because every foreign call does.
+  `DuplicateHandle` says `Swag.NeedsTrust` for `DUPLICATE_CLOSE_SOURCE`, and `DeleteObject` for the bits of a DIB section.
+- Next: the owner chooses whether closing what a number names needs trust. It would mark these wrappers, or give each
+  sort of handle a type of its own that only its owner closes (design.safety.008).
+- Done when: the design says the rule, and the wrappers follow it.
+- Related: design.safety.008

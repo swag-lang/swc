@@ -495,7 +495,7 @@ internal func startProcessNative(info: StartInfo)->Process fail
 
     let commandLine16 = Utf16.toZeroTerminated(commandLine.toString())
     var information: PROCESS_INFORMATION
-    #[Swag.Trusted("A zero ends the command line and the directory, two end the block, and the arrays stay whole during the call")]
+    #[Swag.Trusted("A zero ends the command line and the directory, two end the block, and the system only writes in the command line, which nothing reads after")]
     {
         try CreateProcessW(null,
                            commandLine16.buffer,

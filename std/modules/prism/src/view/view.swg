@@ -1159,6 +1159,17 @@ impl View
 
 internal impl View
 {
+    // Publishes a new timing sample with the view mutex held, after its request is complete.
+    mtd updateFrameStats(stats: *const FrameStats)
+        where ends .stats.jobs
+        where ends .stats.passes
+    {
+        if stats.frameRequest > .stats.frameRequest and stats.frameRequest <= .frameSerial
+        {
+            .stats.copyFrom(stats)
+        }
+    }
+
     // Retires queued requests when the device is lost.
     mtd failDevice(message: #move String)
     {

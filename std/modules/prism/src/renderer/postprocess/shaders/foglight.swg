@@ -751,9 +751,6 @@ impl FogLightPush
 
 impl LightRecord
 {
-    // Returns the intensity that the fog scatters: the light can have a gain for it, in the high half of the word of its kind.
-    mtd const scatteredIntensity()->F32x3 => .intensity * (1 + cast #bit (f32, .kind & 0xFFFF0000))
-
     // Returns the illuminance of a local light at `distance` from its center, toward which `toward` goes.
     //
     // A panel lights as a disk of its area seen from the front, whose solid angle has a limit even in its own cell. Another light has a least

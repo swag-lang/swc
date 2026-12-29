@@ -11,7 +11,8 @@ A Swag shader supplied by an importer or an application and owned by a [[Prism.S
 The source is compiled with Prism's raster passes and shares their content-addressed shader cache.
 It defines `func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)`
 in the shader namespace supplied by Prism. Its inputs are `worldPosition` (scene units),
-`geometricNormal` (unit world vector), `texCoords` (four mesh UV sets), `vertexColor` (linear RGBA) and
+`geometricNormal` (unit world vector), `cameraPosition` (world-space eye in scene units),
+`texCoords` (four mesh UV sets), `vertexColor` (linear RGBA) and
 `parameters` (the four values of [[Prism.Material.materialShaderParameters]]).
 Materials can share the source with different parameters.
 `objectOrigin` is the world position of the draw's local origin. `objectAxisX`,
@@ -19,8 +20,8 @@ Materials can share the source with different parameters.
 `objectNormal` is the unit geometric normal expressed in the draw's model space.
 `worldPositionDx`, `worldPositionDy`, `texCoordDx` and `texCoordDy` supply the changes across a
 pixel in screen X and Y. Call `sampleMaterialTexture(input, map, uv, dx, dy)` with a
-`SurfaceMap.ShaderColor0`, `ShaderColor1` or `ShaderData0` binding and derivatives of the UV used
-for that sample. The corresponding [[Prism.TextureSlot]] supplies the image and sampler. The
+`SurfaceMap.ShaderColor0`, `ShaderColor1`, `ShaderData0` or `ShaderData1` binding and the UV
+derivatives for that sample. The corresponding [[Prism.TextureSlot]] supplies the image and sampler. The
 shader supplies the coordinates, so the slot's UV set and transform do not affect sampling.
 Color samples decode sRGB into linear RGB. Data samples stay linear. An unbound slot reads white.
 

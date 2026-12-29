@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace SoftGpu.Ray
 
@@ -39,6 +40,8 @@ impl BottomLevel
 {
     // Removes the geometries. Rays meet nothing until the next build or update.
     mtd clear()
+        where ends .geometries
+        where ends .primitives
     {
         .geometries.clear()
         .primitives.clear()
@@ -74,6 +77,8 @@ impl BottomLevel
 
     // Builds the hierarchy that rays walk.
     mtd build(builder: HierarchyBuilder)
+        where ends .hierarchy.nodes
+        where ends .hierarchy.order
     {
         let boxes = .boxes()
         .hierarchy.build(boxes.toSlice(), builder)
@@ -81,6 +86,8 @@ impl BottomLevel
 
     // Refits the hierarchy of the last build to the primitives, which are the same in other places.
     mtd update(builder: HierarchyBuilder)
+        where ends .hierarchy.nodes
+        where ends .hierarchy.order
     {
         let boxes = .boxes()
         .hierarchy.update(boxes.toSlice(), builder)
@@ -142,7 +149,8 @@ struct Instance
         mask:        u32          // The ray meets the instance when its cull mask shares one of these eight bits.
         hitOffset:   u32          // Hit group offset, which the shader reads back.
         flags:       u32          // `InstanceCullDisable` and the constants beside it.
-        level:       maybe *const BottomLevel     // The bottom level, or null for an inactive instance.
+        #[Swag.View]
+    level:       maybe *const BottomLevel     // The bottom level, or null for an inactive instance.
     }
 
     toObject: [12] f32     // Inverse of `toWorld`.
@@ -163,6 +171,7 @@ impl TopLevel
 {
     // Removes the instances. Rays meet nothing until the next build or update.
     mtd clear()
+        where ends .instances
     {
         .instances.clear()
     }
@@ -170,6 +179,7 @@ impl TopLevel
     // Adds an instance. Its index is the number of instances added before it.
     mtd addInstance(instance: Instance)
         where ends .instances
+        where .instances keeps instance.level
     {
         .instances.add(instance)
         let added = .instances.backPtr()
@@ -181,6 +191,8 @@ impl TopLevel
 
     // Builds the hierarchy that rays walk.
     mtd build(builder: HierarchyBuilder)
+        where ends .hierarchy.nodes
+        where ends .hierarchy.order
     {
         let boxes = .boxes()
         .hierarchy.build(boxes.toSlice(), builder)
@@ -188,6 +200,8 @@ impl TopLevel
 
     // Refits the hierarchy of the last build to the instances, which are as many.
     mtd update(builder: HierarchyBuilder)
+        where ends .hierarchy.nodes
+        where ends .hierarchy.order
     {
         let boxes = .boxes()
         .hierarchy.update(boxes.toSlice(), builder)

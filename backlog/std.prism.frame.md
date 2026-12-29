@@ -771,6 +771,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Next: Compare floating-point depth precision as distant cells arrive with the camera held
   at ground level. Include cockpit geometry, orthographic maps and camera cuts. Compare the
   automatic planes with a fixed `nearClip` chosen by the host.
+- Evidence: A CPU projection and f32 depth-storage model varies the catalog radius from
+  4 m to 50 km over three ground-level camera distances. At the largest extent, the
+  automatic plane clips a point 0.25 m away in both perspective and orthographic cameras.
+  A 0.125 m near override preserves that point and separates a second point 1 cm behind it.
+  At 10 km, the same pair shares a stored perspective depth in all three views and
+  remains distinct in the orthographic views. The largest modeled reconstruction error
+  at 10 km was 35.68 m in perspective and 1.03 mm in orthographic projection.
 - Done when: Measure relevant near-object visibility and distant depth flicker during zoom
   and streaming transitions against fixed reference planes.
 - Related: std.prism.frame.031, std.prism.frame.033
@@ -783,6 +790,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   adjacent surfaces at 100 m, 1 km and 10 km before selecting a default.
 - Evidence: The current Vulkan clip control uses negativeOneToOne. Several effects derive
   distances from the projection and assume a specific clear value.
+- Evidence: The [CPU depth replay](../bench/render-benchmark/depth-precision.py) models
+  f32 perspective depth for 4,096 pairs 1 cm apart at each of 100 m, 1 km and 10 km.
+  With a 0.125 m near plane, the direct reversed [0, 1] model separates every pair
+  with finite and infinite far planes. The forward and reversed [-1, 1] models
+  both collapse all pairs at 10 km. At that distance the maximum reconstruction
+  error of finite forward depth is 35.60 m. It is 1.24 mm with finite direct
+  reversed depth and 0.37 mm with infinite direct reversed depth. These results
+  model projection and storage rounding in camera space.
 - Done when: Validate clears, compare operations, MSAA resolve, bias, Hi-Z reduction,
   visibility, picking, water, fog, particles and screen-space reconstruction. Declare the shadow
   convention separately. Publish CPU and GPU cost, false rejects and depth error against a

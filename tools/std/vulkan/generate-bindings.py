@@ -98,6 +98,10 @@ DEVICE_HANDLES = {'VkDevice', 'VkQueue', 'VkCommandBuffer'}
 EOL = '\r\n'
 
 
+# A structure field that is a pointer to something else than `void`.
+POINTER_FIELD = re.compile(r'^(maybe )?(\*|\[\*\] )(?!(const )?void$)')
+
+
 def fail(message):
     sys.exit(f'vulkan-bindings: {message}')
 
@@ -603,6 +607,9 @@ class Generator:
         tpad = max(len(m[1]) for m in members)
         for field, ftype, default in members:
             label = (field + ':').ljust(pad)
+            # A pointer to something else than `void` says that the structure does not own what it shows.
+            if POINTER_FIELD.match(ftype):
+                out.append('        #[Swag.View]')
             if default:
                 out.append(f'        {label} {ftype.ljust(tpad)} = {default}')
             else:
@@ -652,7 +659,7 @@ class Generator:
         return self.resolve_command(element.get('alias')) if element.get('alias') else name
 
     def emit_file(self, file, header):
-        out = [header, '#global export', '#global namespace Vulkan', '']
+        out = [header, '#global #[Swag.StrictSafety]', '#global export', '#global namespace Vulkan', '']
         groups = {}
         for kind, name in self.files[file]:
             groups.setdefault(kind, []).append(name)

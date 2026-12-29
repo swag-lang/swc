@@ -39,7 +39,7 @@ enum VulkanQueueRequirements
     DedicatedTransfer     // Require a transfer-capable family without graphics or compute.
 }
 
-// Optional Vulkan core capabilities a host can require when selecting an adapter.
+// Vulkan core capabilities a host can require or prefer when selecting an adapter.
 #[Swag.EnumFlags]
 enum VulkanCoreRequirements
 {
@@ -50,6 +50,22 @@ enum VulkanCoreRequirements
     IndirectCount         // Multi-draw indirect calls whose count comes from a buffer, including nonzero first instances.
 }
 
+// Checks complete adapter capabilities, including their enabling prerequisites.
+internal func supportedVulkanCoreFeatures(core: *const VkPhysicalDeviceFeatures,
+                                          features12: *const VkPhysicalDeviceVulkan12Features)->VulkanCoreRequirements
+{
+    var caps: DeviceFeatures
+    readVulkanShaderIntegerFeatures(ref caps, core, features12)
+    return (caps.shaderInt64 ? VulkanCoreRequirements.ShaderInt64 : .None) |
+           (caps.bufferInt64Atomics ? VulkanCoreRequirements.BufferInt64Atomics : .None) |
+           (caps.sharedInt64Atomics ? VulkanCoreRequirements.SharedInt64Atomics : .None) |
+           (supportsVulkanIndirectCount(core, features12) ? VulkanCoreRequirements.IndirectCount : .None)
+}
+
+// Ranks compatible adapters by matching preferences, with discrete devices winning ties.
+internal func vulkanAdapterRank(kind: VkPhysicalDeviceType, matchedPreferences: VulkanCoreRequirements)->s32
+    => 2 * cast(s32, Swag.countOnes(cast(u32, matchedPreferences))) + (kind == .VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 1 : 0)
+
 // Returns the first unmet capability from the host's additional requirements.
 internal func missingVulkanCoreRequirement(requirements: VulkanCoreRequirements, core: *const VkPhysicalDeviceFeatures,
                                            features12: *const VkPhysicalDeviceVulkan12Features)->string
@@ -59,14 +75,13 @@ internal func missingVulkanCoreRequirement(requirements: VulkanCoreRequirements,
         return ""
     }
 
-    var caps: DeviceFeatures
-    readVulkanShaderIntegerFeatures(ref caps, core, features12)
-    let choices: [?] struct {feature: VulkanCoreRequirements, supported: bool, name: string} = [
-        {.ShaderInt64,        caps.shaderInt64,                              "shaderInt64"},
-        {.BufferInt64Atomics, caps.bufferInt64Atomics,                       "shaderBufferInt64Atomics"},
-        {.SharedInt64Atomics, caps.sharedInt64Atomics,                       "shaderSharedInt64Atomics"},
-        {.IndirectCount,      supportsVulkanIndirectCount(core, features12), "multi-draw indirect count"}]
-    for choice in choices where (requirements & choice.feature) and not choice.supported
+    let supported = supportedVulkanCoreFeatures(core, features12)
+    let choices: [?] struct {feature: VulkanCoreRequirements, name: string} = [
+        {.ShaderInt64,        "shaderInt64"},
+        {.BufferInt64Atomics, "shaderBufferInt64Atomics"},
+        {.SharedInt64Atomics, "shaderSharedInt64Atomics"},
+        {.IndirectCount,      "multi-draw indirect count"}]
+    for choice in choices where (requirements & choice.feature) and not (supported & choice.feature)
     {
         return choice.name
     }
@@ -113,6 +128,13 @@ struct VulkanDeviceOptions
 
         // Limits adapter selection to devices that support these additional core capabilities.
         requiredCoreFeatures: VulkanCoreRequirements
+
+        // Ranks compatible adapters by how many of these capabilities they support.
+        //
+        // At equal scores, a discrete device takes priority. Within the same priority, the
+        // first adapter in driver order wins. An exact [[Gpu.VulkanDeviceOptions.adapterId]]
+        // selects that adapter regardless of preferences.
+        preferredCoreFeatures: VulkanCoreRequirements
     }
 }
 
@@ -1053,7 +1075,7 @@ internal impl VulkanDevice
         return Guid128.fromBytes(identity.deviceUUID)
     }
 
-    // Prefers a suitable discrete device and records a prerequisite if no device qualifies.
+    // Ranks suitable adapters and records a prerequisite if no device qualifies.
     mtd pickPhysicalDevice(presentation: maybe *const void, windowRequirement: string) fail
     {
         let devices = try .physicalDevices()
@@ -1065,9 +1087,10 @@ internal impl VulkanDevice
         let wantedId         = .options.adapterId
         let chooseById       = not wantedId.isNull()
         let wantedName       = chooseById ? String{} : Env.variable("SWAG_VULKAN_ADAPTER")
+        let preferences      = chooseById ? VulkanCoreRequirements.None : .options.preferredCoreFeatures
         var matchedSelection = false
         var best: VkPhysicalDevice
-        var bestDiscrete     = false
+        var bestRank         = -1_s32
         var matchedAdapter   = false
         var newestVersion: u32
         var missing          = ""
@@ -1096,8 +1119,8 @@ internal impl VulkanDevice
                 continue
             }
 
-            let discrete = properties.deviceType == .VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
-            if best != cast(VkPhysicalDevice, 0) and (bestDiscrete or not discrete)
+            var rank = vulkanAdapterRank(properties.deviceType, preferences)
+            if rank <= bestRank
             {
                 continue
             }
@@ -1106,6 +1129,16 @@ internal impl VulkanDevice
             if not requirement.count
             {
                 let features = .queryAdapterFeatures(physical, properties.apiVersion)
+                if preferences
+                {
+                    let matched = preferences & supportedVulkanCoreFeatures(ref features.core, ref features.version12)
+                    rank = vulkanAdapterRank(properties.deviceType, matched)
+                    if rank <= bestRank
+                    {
+                        continue
+                    }
+                }
+
                 requirement = try .missingDeviceRequirement(physical, .physicalQueueFamilies(physical).toSlice(), presentation, ref features)
             }
 
@@ -1119,8 +1152,8 @@ internal impl VulkanDevice
                 continue
             }
 
-            best              = physical
-            bestDiscrete      = discrete
+            best     = physical
+            bestRank = rank
             .pipelineCacheKey = {vendor: properties.vendorID, device: properties.deviceID, driver: properties.driverVersion}
         }
 

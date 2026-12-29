@@ -66,8 +66,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   the advertised facts with the physical query and checks that every enabled name is available.
   An owned or borrowed view returns a snapshot of its selected adapter, queue families,
   enabled extensions and device capabilities after startup. A failed startup leaves it empty.
-- Next: Compare available and enabled extension feature bits, and let the host supply optional
-  feature preferences.
+- Progress: An automatic selection ranks compatible adapters by the number of requested
+  optional core capabilities they support. Discrete adapters win ties, with driver order
+  resolving equal ranks. An exact UUID selection still applies only the admission requirements.
+  The ranking test checks that incomplete atomic or indirect features earn no preference.
+- Next: Compare available and enabled extension feature bits.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
   rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip
   control constrain admission.
@@ -132,7 +135,8 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   views and the host's final graphics submission. Three rounds check monotone tickets and
   wait for completion without another view. Lavapipe exposes one native queue for the
   three roles, and the replay passes with no validation diagnostics. A forwarding device traces
-  each public submission to verify the executor thread and monotone tickets for every queue.
+  each public submission to verify the executor thread. Tickets increase on each native
+  timeline even when different queue roles share a family, including across replay rounds.
   A pinned drain waits for the last host ticket without submitting another batch.
 - Done when: Run upload, compute, two views and HUD concurrently on distinct queues and on
   aliased queues. Trace one owner per transition, monotone signals and final states returned to

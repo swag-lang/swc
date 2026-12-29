@@ -384,7 +384,17 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   Account for fog already in the transmission copy.
 - Evidence: The distant tail keeps the height profile without local shadows or noise. The opaque
   composite precedes transmission sampling. At range 120 the last logarithmic slice spans about
-  8.33 units High and 4.24 UltraHigh.
+  8.33 units High and 4.24 UltraHigh. The grid and its analytic continuation now read the same
+  directional fog scattering gain. The horizon fixture checks opaque and blended receivers
+  against uniform extinction with gains of zero, 0.5 and 1.5.
+- Evidence: Fifteen matched 832 × 468 Vulkan frames of a moving camera on a foggy viaduct
+  reduce mean absolute display RGB error from 29.44 to 1.67 codes against a 65 m grid
+  reference. Both compared renders use an 18 m grid and exclude the amber light from fog
+  scattering. Five frames with the default scattering gain match pixel for pixel.
+- Cost: At 640 × 360 on Lavapipe, six paired runs of 36 warmed frames give a fog composite
+  median of 10.61 to 10.35 ms and p95 of 15.97 to 17.50 ms. Whole-frame median is
+  156.77 to 152.42 ms. The runs use default gain, one worker per variant on alternating
+  pinned cores and skip readback. Composite medians by replay range from 9.47 to 13.96 ms.
 - Done when: Glass reflections, refraction, water, sky, blended and opaque surfaces match
   independent path-length controls. No duplicate attenuation or unattenuated reflection occurs.
   Bound the transition error as shadows and noise end at the grid edge and verify air-only and

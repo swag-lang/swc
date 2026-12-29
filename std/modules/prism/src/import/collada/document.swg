@@ -8,6 +8,15 @@ const NoElement = Swag.U32.Max
 // Elements of one document.
 private const MaxElements = 4_u64 * 1024 * 1024
 
+// Nodes nested deeper than this are refused: poses are computed by walking the hierarchy.
+const MaxHierarchyDepth = 1024_u32
+
+// Elements nested in one document: the deepest node, with the elements above and inside it.
+private const MaxElementDepth = MaxHierarchyDepth + 16
+
+func nodeDepthError()->Errors.OverflowError
+    => limitError("COLLADA nodes are nested deeper than the limit of %", MaxHierarchyDepth)
+
 // A text of the document: a part of its bytes, or of the texts that had entities to decode.
 private struct TextSpan
 {
@@ -64,8 +73,10 @@ impl Document
     {
         var reader = try XmlReader.open(text, "COLLADA")
         reader.keepsText = true
+        reader.maxDepth  = MaxElementDepth
         .text = cast(string, text)
-        var open: Array!{u32}
+        var open:      Array!{u32}
+        var nodeDepth: u32     // Open `node` elements, checked here so that their limit is the one named.
         for
         {
             let event = try reader.next()
@@ -87,10 +98,23 @@ impl Document
                     try checkImportCancellation("COLLADA")
                 }
 
+                if reader.name == "node"
+                {
+                    if nodeDepth == MaxHierarchyDepth
+                    {
+                        fail nodeDepthError()
+                    }
+
+                    nodeDepth += 1
+                }
+
                 open.add(.addElement(ref reader, open.isEmpty() ? NoElement : open.back()))
 
             case .End:
-                open.removeBack()
+                if .elements[open.popBack()].name == "node"
+                {
+                    nodeDepth -= 1
+                }
 
             case .Finished:
                 .indexIds()

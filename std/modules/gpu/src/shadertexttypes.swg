@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -82,7 +83,7 @@ func decodeShaderWords(bytes: [..] const u8)->Array!{u32} fail
 
     var result: #returntype
     result.resize(bytes.count / 4)
-    Swag.memcpy(result.storage(), bytes.buffer, bytes.count)
+    Slice.copy(Slice.asMutableBytes(result.toSlice()), bytes)
     if result[0] == Swag.byteSwap(ShaderSpirvMagic)
     {
         for ref word in result

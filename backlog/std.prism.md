@@ -523,6 +523,12 @@ window samples the scene texture directly. Headless callers can request CPU read
   A two-slot replay retires both GPU samples in one poll and matches each submission serial,
   request serial, graphics ticket and origin revision. A frame submitted before the capture is
   excluded even when its GPU work completes during the capture.
+- Progress: An owned view polls its timer queries when it retires the image readback. A borrowed
+  owner step polls after the submitted target is ready, including with no new request queued.
+  The timing sample for the final request keeps its render ticket independently of the readback.
+  A Vulkan capture on llvmpipe kept all four requests in both view modes; the owned capture
+  previously kept the first three. The recording device distinguishes the render ticket from
+  the copy ticket and verifies that profiling adds no queue wait.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.

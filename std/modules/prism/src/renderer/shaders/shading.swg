@@ -153,7 +153,7 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     }
 
     let shape = surfaceFrame(normal, input.tangent, reader.isFront)
-    let core  = reader.core(ref shape, baseColor.xyz, input.place, frame.wetnessSources, push.drawTable, input.instance)
+    let core  = reader.core(ref shape, baseColor.xyz, input.place, frame, push.drawTable, input.instance)
     #static if HasMaterialShader
     {
         if frame.exposure.y > 0

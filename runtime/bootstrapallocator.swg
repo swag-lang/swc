@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // System allocation used before the normal runtime allocator can reach its thread context.
 // Each allocation owns a host-page reservation so this layer needs no process heap or C runtime.
 
@@ -69,14 +70,18 @@ internal func __bootstrapAllocAligned(size: u64, alignment: u32)->maybe [*] void
     let effectiveAlignment = cast(u64, Swag.max(alignment, cast(u32, #alignof(BootstrapAllocationHeader))))
     let firstAddress       = cast(u64, base) + BootstrapAllocationHeaderSize
     let userAddress        = (firstAddress + effectiveAlignment - 1) & ~(effectiveAlignment - 1)
-    let header             = cast(*BootstrapAllocationHeader, userAddress - BootstrapAllocationHeaderSize)
-    header.base         = base
-    header.reservedSize = reservedSize
-    return cast([*] void, userAddress)
+    #[Swag.Trusted("The reserved pages hold the header, the alignment slack and then 'size' bytes")]
+    {
+        let header = cast(*BootstrapAllocationHeader, userAddress - BootstrapAllocationHeaderSize)
+        header.base         = base
+        header.reservedSize = reservedSize
+        return cast([*] void, userAddress)
+    }
 }
 
 internal func __bootstrapAlloc(size: u64)->maybe [*] void => __bootstrapAllocAligned(size, cast(u32, #alignof(*void)))
 
+#[Swag.NeedsTrust("'ptr' is null, or a block of '__bootstrapAlloc' that nothing has freed")]
 internal func __bootstrapFree(ptr: maybe [*] void)
 {
     if not ptr
@@ -84,6 +89,9 @@ internal func __bootstrapFree(ptr: maybe [*] void)
         return
     }
 
-    let header = cast(*BootstrapAllocationHeader, cast(u64, ptr) - BootstrapAllocationHeaderSize)
-    __hostPageRelease(header.base, header.reservedSize)
+    #[Swag.Trusted("The caller answers for 'ptr': its header is just before it")]
+    {
+        let header = cast(*BootstrapAllocationHeader, cast(u64, ptr) - BootstrapAllocationHeaderSize)
+        __hostPageRelease(header.base, header.reservedSize)
+    }
 }

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Swag
 
 // Integer storage whose every access is one indivisible operation.
@@ -28,21 +29,29 @@ struct AtomicValue!{T}
 impl AtomicValue
 {
     // Returns the current value.
-    mtd const load()->T => Swag.atomicLoad(cast #unconst (*T, ref .storage))
+    #[Swag.Trusted("The atomic load only reads through the address that '#unconst' opens")]
+    mtd const load()->T
+        where never locks => Swag.atomicLoad(cast #unconst (*T, ref .storage))
 
     // Returns the current value.
     //
     // When it was written by [[Swag.AtomicValue.storeRelease]], everything the writing
     // thread did before that write is visible after this read.
-    mtd const loadAcquire()->T => Swag.atomicLoad(cast #unconst (*T, ref .storage))
+    #[Swag.Trusted("The atomic load only reads through the address that '#unconst' opens")]
+    mtd const loadAcquire()->T
+        where never locks => Swag.atomicLoad(cast #unconst (*T, ref .storage))
 
     // Returns the current value without ordering other accesses.
     //
     // Use it for a count or statistic that no other access depends on.
-    mtd const loadRelaxed()->T => Swag.atomicLoad(cast #unconst (*T, ref .storage))
+    #[Swag.Trusted("The atomic load only reads through the address that '#unconst' opens")]
+    mtd const loadRelaxed()->T
+        where never locks => Swag.atomicLoad(cast #unconst (*T, ref .storage))
 
     // Replaces the value.
-    mtd store(value: T) { discard Swag.atomicExchange(ref .storage, value) }
+    mtd store(value: T)
+        where never locks
+    { discard Swag.atomicExchange(ref .storage, value) }
 
     // Replaces the value and publishes earlier writes.
     //
@@ -50,39 +59,50 @@ impl AtomicValue
     // before it: this can publish data behind a flag or release a lock. A later read
     // in this thread is not ordered against the store; [[Swag.AtomicValue.store]]
     // provides that ordering.
-    mtd storeRelease(value: T) { Swag.atomicStore(ref .storage, value) }
+    mtd storeRelease(value: T)
+        where never locks
+    { Swag.atomicStore(ref .storage, value) }
 
     // Replaces the value, ordered against nothing else.
-    mtd storeRelaxed(value: T) { Swag.atomicStore(ref .storage, value) }
+    mtd storeRelaxed(value: T)
+        where never locks
+    { Swag.atomicStore(ref .storage, value) }
 
     // Replaces the value and returns what it was.
-    mtd exchange(value: T)->T => Swag.atomicExchange(ref .storage, value)
+    mtd exchange(value: T)->T
+        where never locks => Swag.atomicExchange(ref .storage, value)
 
     // Replaces the value with `value` only if it currently equals `compare`.
     //
     // Returns the value found before the attempt, so the exchange succeeded when the result
     // equals `compare`.
-    mtd compareExchange(compare, value: T)->T => Swag.atomicCompareExchange(ref .storage, compare, value)
+    mtd compareExchange(compare, value: T)->T
+        where never locks => Swag.atomicCompareExchange(ref .storage, compare, value)
 
     // Adds `value` and returns the value held before the addition.
     #[Swag.Discardable]
-    mtd add(value: T)->T => Swag.atomicAdd(ref .storage, value)
+    mtd add(value: T)->T
+        where never locks => Swag.atomicAdd(ref .storage, value)
 
     // Subtracts `value` and returns the value held before the subtraction.
     #[Swag.Discardable]
-    mtd sub(value: T)->T => Swag.atomicAdd(ref .storage, cast #wrap (T, (~value + #wrap 1)))
+    mtd sub(value: T)->T
+        where never locks => Swag.atomicAdd(ref .storage, cast #wrap (T, (~value + #wrap 1)))
 
     // Applies a bitwise and, and returns the value held before it.
     #[Swag.Discardable]
-    mtd bitAnd(value: T)->T => Swag.atomicAnd(ref .storage, value)
+    mtd bitAnd(value: T)->T
+        where never locks => Swag.atomicAnd(ref .storage, value)
 
     // Applies a bitwise or, and returns the value held before it.
     #[Swag.Discardable]
-    mtd bitOr(value: T)->T => Swag.atomicOr(ref .storage, value)
+    mtd bitOr(value: T)->T
+        where never locks => Swag.atomicOr(ref .storage, value)
 
     // Applies a bitwise exclusive or, and returns the value held before it.
     #[Swag.Discardable]
-    mtd bitXor(value: T)->T => Swag.atomicXor(ref .storage, value)
+    mtd bitXor(value: T)->T
+        where never locks => Swag.atomicXor(ref .storage, value)
 }
 
 // A one-way flag that any thread can raise and every thread can observe.
@@ -101,11 +121,14 @@ impl AtomicFlag
 {
     // Raises the flag, and returns whether this call is the one that raised it.
     #[Swag.Discardable]
-    mtd raise()->bool => .state.exchange(1) == 0
+    mtd raise()->bool
+        where never locks => .state.exchange(1) == 0
 
     // Returns whether the flag is raised.
-    mtd const isRaised()->bool => .state.load() != 0
+    mtd const isRaised()->bool
+        where never locks => .state.load() != 0
 
     // Lowers the flag. Valid only while no other thread can reach it.
-    mtd reset() => .state.store(0)
+    mtd reset()
+        where never locks => .state.store(0)
 }

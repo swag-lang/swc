@@ -22,7 +22,7 @@ private func load4(samples: [..] const u8, offset: u64)->Simd.U32x4 => Simd.spla
 
 // Eight samples of a row, in the low half of the vector; the high half repeats them.
 #[Swag.Inline]
-private func load8(samples: [..] const u8, offset: u64)->Simd.U8x16 => cast #bit(Simd.U8x16, Simd.splat(Core.Slice.loadAt!{u64}(samples, offset)))
+func load8(samples: [..] const u8, offset: u64)->Simd.U8x16 => cast #bit(Simd.U8x16, Simd.splat(Core.Slice.loadAt!{u64}(samples, offset)))
 
 // Writes the low eight bytes of a vector at `offset`.
 #[Swag.Inline]
@@ -30,7 +30,7 @@ func storeRow8(samples: [..] u8, offset: u64, value: Simd.U8x16) => Core.Slice.s
 
 // Writes the low four bytes of a vector at `offset`.
 #[Swag.Inline]
-private func storeRow4(samples: [..] u8, offset: u64, value: Simd.U8x16) => Core.Slice.storeAt(samples, offset, cast #bit(Simd.U32x4, value)[0])
+func storeRow4(samples: [..] u8, offset: u64, value: Simd.U8x16) => Core.Slice.storeAt(samples, offset, cast #bit(Simd.U32x4, value)[0])
 
 // Clamps one reconstructed sample to the byte range.
 #[Swag.Inline]

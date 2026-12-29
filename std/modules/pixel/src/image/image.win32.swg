@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Windows
 #global public
 
@@ -14,7 +15,10 @@ impl Image
         var result: #returntype
 
         var bitmap: BITMAP
-        try GetObjectA(cast(HANDLE, hbitmap), #sizeof(BITMAP), ref bitmap)
+        #[Swag.Trusted("The system writes at most the size of the record that it is given")]
+        {
+            try GetObjectA(cast(HANDLE, hbitmap), #sizeof(BITMAP), ref bitmap)
+        }
 
         switch bitmap.bmBitsPixel
         {
@@ -22,9 +26,6 @@ impl Image
         case 32: result = create(bitmap.bmWidth, bitmap.bmHeight, PixelFormat.BGRA8)
         default: fail UnsupportedFormatError{"unsupported bit depth"}
         }
-
-        let dc = GetDC(null)
-        defer ReleaseDC(null, dc)
 
         with var infos: BITMAPINFO
         {
@@ -36,7 +37,23 @@ impl Image
             .bmiHeader.biCompression = BI_RGB
         }
 
-        try GetDIBits(dc, hbitmap, 0, cast(UINT, bitmap.bmHeight), cast([*] u8, result.pixels.storage()), ref infos, cast(UINT, DIB_RGB_COLORS))
+        // A row of a Windows bitmap ends at a multiple of 4 bytes. A row of an image has no padding.
+        let stride = (cast(u64, result.rowStride) + 3) / 4 * 4
+        var rows: Array!{u8}
+        rows.resize(stride * cast(u64, result.height))
+        #[Swag.Trusted("The system writes one row of this stride for each line of the bitmap, which 'rows' holds")]
+        {
+            let dc = GetDC(null)
+            defer ReleaseDC(null, dc)
+            try GetDIBits(dc, hbitmap, 0, cast(UINT, bitmap.bmHeight), rows.storage(), ref infos, cast(UINT, DIB_RGB_COLORS))
+        }
+
+        let pixels = result.pixels.toSlice()
+        let length = cast(u64, result.rowStride)
+        for y in cast(u64, result.height)
+        {
+            Slice.copy(pixels[y * length until (y + 1) * length], rows.toSlice()[y * stride until y * stride + length])
+        }
 
         return result
     }
@@ -55,10 +72,24 @@ impl Image
         bi.bmiHeader.biCompression = BI_RGB
 
         var ppvBits: maybe *u8
-        let hbmp = try CreateDIBSection(null, ref bi, cast(UINT, DIB_RGB_COLORS), ref ppvBits, null, 0)
-        defer #nofail try DeleteObject(cast(HGDIOBJ, hbmp))
+        var hbmp:    HBITMAP
+        #[Swag.Trusted("The system gives one address, that of a new block with one 32 bit word for each pixel")]
+        {
+            hbmp = try CreateDIBSection(null, ref bi, cast(UINT, DIB_RGB_COLORS), ref ppvBits, null, 0)
+        }
 
-        Memory.copy(unwrap ppvBits, dib.pixels.storage(), dib.byteCount)
+        defer
+        {
+            #[Swag.Trusted("The bitmap was made above, and the icon has its own copy of it")]
+            {
+                catch DeleteObject(cast(HGDIOBJ, hbmp)) {}
+            }
+        }
+
+        #[Swag.Trusted("The section has the width, the height and the 4 bytes for a pixel of 'dib'")]
+        {
+            Memory.copy(unwrap ppvBits, dib.pixels.storage(), dib.byteCount)
+        }
 
         // CreateIconIndirect requires a non-null mask: for a 32-bit color icon the
         // alpha channel drives transparency, but the AND mask (hbmMask) must still
@@ -68,7 +99,10 @@ impl Image
         ii.fIcon    = TRUE
         ii.hbmMask  = hbmp
         ii.hbmColor = hbmp
-        return try CreateIconIndirect(ref ii)
+        #[Swag.Trusted("The system copies the record and its bitmaps, and keeps no address")]
+        {
+            return try CreateIconIndirect(ref ii)
+        }
     }
 
     // Creates an image from a Windows icon handle.
@@ -77,17 +111,24 @@ impl Image
         var result: #returntype
         var ii:     ICONINFO
 
-        try GetIconInfo(hicon, ref ii)
-        result = try fromBitmapHandle(ii.hbmColor)
-
-        if ii.hbmMask != null
+        #[Swag.Trusted("The system writes one record, with two new bitmaps")]
         {
-            try DeleteObject(cast(HGDIOBJ, ii.hbmMask))
+            try GetIconInfo(hicon, ref ii)
         }
 
-        if ii.hbmColor != null
+        result = try fromBitmapHandle(ii.hbmColor)
+
+        #[Swag.Trusted("The two bitmaps were made for this function, which deletes each one once")]
         {
-            try DeleteObject(cast(HGDIOBJ, ii.hbmColor))
+            if ii.hbmMask != null
+            {
+                try DeleteObject(cast(HGDIOBJ, ii.hbmMask))
+            }
+
+            if ii.hbmColor != null
+            {
+                try DeleteObject(cast(HGDIOBJ, ii.hbmColor))
+            }
         }
 
         return result

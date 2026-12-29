@@ -308,6 +308,13 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     Swag.require(graph.count() == 1 and foreign.count() == 1)
 
     discard expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [inside])
+    graph.reset()
+    let rebuilt = graph.add(func|ref ran|(_) { ran = true })
+    requireError(try renderer.scheduleViews(ref graph, ref world, [], predecessors: [inside]),
+                 Errors.BadParameterError)
+    Swag.require(graph.count() == 1 and not ran)
+
+    discard expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [rebuilt])
     expect graph.run()
     Swag.require(ran)
 }

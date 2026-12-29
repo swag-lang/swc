@@ -36,7 +36,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   recording drops the unsubmitted virtual shadow-page capture and keeps already issued
   tickets. A view returns its state in the successful submission job, so late cancellation
   preserves its history and skips the next view. Batch completion restores incomplete views.
-  Scheduling rejects missing or foreign predecessor jobs before adding nodes to the host graph.
+  Scheduling rejects missing, expired or foreign predecessor jobs before adding nodes.
+  Reset invalidates old handles even after the host graph reuses their storage.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired

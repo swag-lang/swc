@@ -281,3 +281,81 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
         Swag.require(divisions == 1)
     }
 }
+
+// Both edges into a rotated loop must test the actual divisor. A copy
+// can connect the values only if neither side changed before the branch.
+#test
+{
+    enum Guard
+    {
+        Direct
+        Copies
+        WrongEntry
+        WrongBack
+        ChangedSource
+        ChangedTarget
+        Reversed
+    }
+
+    for kind in Guard
+    {
+        for op in DivisionOps
+        {
+            var module: IrModule
+            var b    = IrWriter.start(ref module, "rotated", .I64, [.I64, .I64, .I64, .I64])
+            let head = b.addBlock()
+            let back = b.addBlock()
+            let done = b.addBlock()
+            let stop = b.addBlock()
+            let zero = b.integer(.I64, 0)
+            let turn = b.value(.I8)
+            let by   = b.value(.I64)
+            b.copy(turn, b.integer(.I8, 0))
+            b.copy(by, kind == .ChangedTarget ? 3 : 1)
+            if kind == .ChangedSource
+            {
+                b.copy(1, 3)
+            }
+            else if kind == .ChangedTarget
+            {
+                b.copy(by, 1)
+            }
+
+            let entry = kind == .Direct ? by : kind == .WrongEntry or kind == .ChangedTarget ? 3 : 1
+            b.branch(b.op(kind == .Reversed ? .Ne : .Eq, .I64, entry, zero), stop, head)
+            b.begin(head)
+            let quotient = b.op(op, .I64, 0, by)
+            b.branch(turn, done, back)
+            b.begin(back)
+            b.copy(turn, b.integer(.I8, 1))
+            b.copy(by, 2)
+            let again = kind == .Direct ? by : kind == .WrongBack ? 3 : 2
+            b.branch(b.op(.Ne, .I64, again, zero), head, stop)
+            b.begin(done)
+            b.ret(quotient)
+            b.begin(stop)
+            b.trap(.Assert)
+            Swag.require(verifyModule(ref module).isValid())
+            var body: X64.Body
+            body.build(ref module, 0)
+            let guarded = kind == .Direct or kind == .Copies
+            for ref inst in body.insts where inst.op == op
+            {
+                Swag.require((inst.flags & .NonZero != .Zero) == guarded, Format.toString("%", kind).toString())
+            }
+
+            let variant = compileVariant(ref module, 0)
+            let first   = kind == .WrongBack ? 3_u64 : 0
+            discard variant.call(0, 100, first, 0, 5)
+            let trap = variant.program.trap()
+            Swag.require(trap.reason == .Trap and trap.code == (guarded ? IrTrap.Assert : IrTrap.DivideByZero), Format.toString("%", kind).toString())
+            if guarded
+            {
+                discard variant.call(0, 100, 3, 0, 5)
+                Swag.require(variant.program.trap().code == .Assert)
+                let value = variant.call(0, 100, 3, 7, 5)
+                Swag.require(variant.program.trap().reason == .None and value == (op == .DivS or op == .DivU ? 14 : 2))
+            }
+        }
+    }
+}

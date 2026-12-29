@@ -1029,6 +1029,13 @@ private impl Body
                 info.depth   = block.depth
             }
         }
+
+        let last   = ref .insts[block.end - 1]
+        let target = .nonZeroTarget(last)
+        if target != 0 and target <= index and .blocks[target].predecessors == 2
+        {
+            .checkLoopDivisor(target, index)
+        }
     }
 
     // Returns whether `value` is a constant that `inst`, in a loop, cannot hold itself.
@@ -2174,6 +2181,95 @@ private impl Body
                zeroExtend(type, other) == bits
     }
 
+    // A rotated loop tests the divisor on entry and again on its back edge.
+    // Once the latch has been folded, both tests and the copies they check are known.
+    mtd checkLoopDivisor(head, back: u32)
+    {
+        // A folded overflow guard can leave one empty block before the division.
+        var current = head
+        for _ in 2
+        {
+            let block = .blocks[current]
+            for at in block.first until block.end where .insts[at].op != .Nop
+            {
+                let inst = ref .insts[at]
+                if inst.op == .Jump and
+                   inst.a > current and
+                   inst.a <= back and
+                   .blocks[inst.a].predecessors == 1
+                {
+                    current = inst.a
+                    break
+                }
+
+                if inst.op >= .DivS and
+                   inst.op <= .RemU and
+                   inst.flags == .Zero and
+                   .checksDivisorOnEdge(back, head, inst.b) and
+                   .checksDivisorOnEdge(head - 1, head, inst.b)
+                {
+                    inst.flags |= .NonZero
+                }
+
+                return
+            }
+        }
+    }
+
+    // Returns the successor on which the tested value is nonzero.
+    mtd nonZeroTarget(last: *const Inst)->u32
+    {
+        if last.op != .Branch or last.a == last.b or not (last.flags & .Fused)
+        {
+            return NoValue
+        }
+
+        let test = ref .insts[last.c]
+        if test.op != .Eq and test.op != .Ne or test.form != .None or test.flags != (.ImmB | .Fused) or test.imm != 0
+        {
+            return NoValue
+        }
+
+        let isZero = (test.op == .Eq) != ((last.flags & .Invert) == .Invert)
+        return isZero ? last.b : last.a
+    }
+
+    mtd checksDivisorOnEdge(from, target, value: u32)->bool
+    {
+        let block = .blocks[from]
+        let last  = ref .insts[block.end - 1]
+        if .nonZeroTarget(last) != target
+        {
+            return false
+        }
+
+        let test = ref .insts[last.c]
+        if test.a == value
+        {
+            return true
+        }
+
+        // A predecessor can copy the tested value to the loop variable.
+        const MaxDistance = 12_u32
+        var at = block.end - 1
+        while at > block.first and block.end - at <= MaxDistance
+        {
+            at -= 1
+            let inst = ref .insts[at]
+            if inst.dst == test.a
+            {
+                return false
+            }
+
+            if inst.dst == value
+            {
+                return inst.op == .Copy and inst.a == test.a and inst.flags == .Zero and inst.form == .None
+            }
+        }
+
+        return false
+    }
+
     // Returns whether every way to `block` found that `value` is not zero.
     mtd isCheckedDivisor(value: u32, block: u32)->bool
     {
@@ -2186,23 +2282,12 @@ private impl Body
                 return false
             }
 
-            let from = info.from
-            let last = ref .insts[.blocks[from].end - 1]
-            if last.op == .Branch and last.a != last.b and (last.flags & .Fused)
+            let from   = info.from
+            let last   = ref .insts[.blocks[from].end - 1]
+            let target = .nonZeroTarget(last)
+            if target != NoValue and .insts[last.c].a == value
             {
-                let compare = ref .insts[last.c]
-                let isEqual = compare.op == .Eq
-                let isTest  = isEqual or compare.op == .Ne
-                if isTest and
-                   compare.a == value and
-                   (compare.flags & .ImmB) and
-                   not compare.imm and
-                   not (compare.flags & .MemA)
-                {
-                    let isZeroWhenTaken = isEqual != ((last.flags & .Invert) == .Invert)
-                    let isNonZeroEdge   = isZeroWhenTaken ? last.b == current : last.a == current
-                    return isNonZeroEdge and .values[value].lastDef <= last.c
-                }
+                return target == current and .values[value].lastDef <= last.c
             }
 
             current = from

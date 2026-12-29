@@ -275,7 +275,7 @@ private func filterPlaneEdges!{T, Vertical: bool}(dec: *Decoder, picture: *Frame
             let stride = picture.strideLuma
             #static if T == u16
             {
-                filterDeepLuma!{Vertical}(pix, stride, strengths, thresholds.indexA, thresholds.alpha, thresholds.beta, picture.bitDepth)
+                filterDeepLuma!{Vertical}(deepLumaEdge!{Vertical}(pix, stride), stride, strengths, thresholds.indexA, thresholds.alpha, thresholds.beta, picture.bitDepth)
             }
             else if Vertical
             {
@@ -369,7 +369,7 @@ private func filterMixedLeft!{T}(dec: *Decoder, picture: *Frame, first, half: u6
             {
                 #static if T == u16
                 {
-                    filterDeepLine(pix, isLumaLike, edge.bs[line], thresholds.indexA, thresholds.alpha, thresholds.beta, picture.bitDepth)
+                    filterDeepLine((pix - 4)[0 until 8], isLumaLike, edge.bs[line], thresholds.indexA, thresholds.alpha, thresholds.beta, picture.bitDepth)
                 }
                 else
                 {

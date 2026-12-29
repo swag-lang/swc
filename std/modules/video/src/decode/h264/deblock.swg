@@ -650,7 +650,7 @@ func filterLumaEdge!{T, Vertical: bool}(pix: [*] T, stride: u64, strengths: *con
 {
     #static if T == u16
     {
-        filterDeepLuma!{Vertical}(pix, stride, strengths, indexA, alpha, beta, bitDepth)
+        filterDeepLuma!{Vertical}(deepLumaEdge!{Vertical}(pix, stride), stride, strengths, indexA, alpha, beta, bitDepth)
     }
     else if Vertical
     {
@@ -678,7 +678,7 @@ func filterChromaEdge!{T, Vertical: bool}(pix: [*] T, stride: u64, strengths: *c
 {
     #static if T == u16
     {
-        filterDeepChroma!{Vertical, 8}(pix, stride, strengths, indexA, alpha, beta, bitDepth)
+        filterDeepChroma!{Vertical, 8}(deepChromaEdge!{Vertical, 8}(pix, stride), stride, strengths, indexA, alpha, beta, bitDepth)
     }
     else
     {
@@ -801,7 +801,7 @@ private func filterIntra420Luma!{T, Vertical: bool, Outer: bool}(pix: [*] T, str
     let strengths = EdgeStrength{[Strength, Strength, Strength, Strength]}
     #static if T == u16
     {
-        filterDeepLuma!{Vertical}(pix, stride, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta, bitDepth)
+        filterDeepLuma!{Vertical}(deepLumaEdge!{Vertical}(pix, stride), stride, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta, bitDepth)
     }
     else if Vertical
     {
@@ -827,7 +827,7 @@ private func filterIntra420Chroma!{T, Vertical: bool, Outer: bool}(frame: *Frame
         let pix = frame.chromaAt!{T}(plane, x, y)
         #static if T == u16
         {
-            filterDeepChroma!{Vertical, 8}(pix, frame.strideChroma, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta, frame.bitDepth)
+            filterDeepChroma!{Vertical, 8}(deepChromaEdge!{Vertical, 8}(pix, frame.strideChroma), frame.strideChroma, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta, frame.bitDepth)
         }
         else if Vertical and Outer
         {
@@ -879,7 +879,7 @@ func filterChromaEdgeByPlane!{T, Vertical: bool, Format: u32}(dec: *Decoder, fra
         }
         else if T == u16
         {
-            filterDeepChroma!{true, 16}(pix, stride, strengths, indexA, alpha, beta, frame.bitDepth)
+            filterDeepChroma!{true, 16}(deepChromaEdge!{true, 16}(pix, stride), stride, strengths, indexA, alpha, beta, frame.bitDepth)
         }
         else
         {

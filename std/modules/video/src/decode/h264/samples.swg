@@ -6,10 +6,10 @@
 
 using Core
 
-// The `area` in which the eight-bit intra prediction of a `width` by `height` block works: the block
+// The `area` in which the intra prediction of a `width` by `height` block works: the block
 // with the row above it and the column left of it.
 #[Swag.Inline]
-func intraArea(dst: [*] u8, stride, width, height: u64)->[..] u8 => (dst - stride - 1)[0 until blockSpan(stride, width + 1, height + 1)]
+func intraArea!{T}(dst: [*] T, stride, width, height: u64)->[..] T => (dst - stride - 1)[0 until blockSpan(stride, width + 1, height + 1)]
 
 // The 4x4 prediction of a plane given by address, for a picture of another format.
 #[Swag.Inline]
@@ -27,7 +27,7 @@ func predict4x4!{T}(mode: u32, dst: [*] T, stride: u64, hasLeft, hasTop, hasTopL
     }
     else
     {
-        predictDeep4x4(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
+        predictDeep4x4(mode, intraArea(dst, stride, 4, 4), stride, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
     }
 }
 
@@ -40,7 +40,7 @@ func predict8x8!{T}(mode: u32, dst: [*] T, stride: u64, hasLeft, hasTop, hasTopL
     }
     else
     {
-        predictDeep8x8(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
+        predictDeep8x8(mode, intraArea(dst, stride, 8, 8), stride, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
     }
 }
 
@@ -54,7 +54,7 @@ func reconstructIntra8x8!{T, C}(mode: u32, dst: [*] T, stride: u64, hasLeft, has
     }
     else
     {
-        predictDeep8x8(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
+        predictDeep8x8(mode, intraArea(dst, stride, 8, 8), stride, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
         addCountedBlock8x8!{T, C}(dst, stride, count, block, bitDepth)
     }
 }
@@ -68,7 +68,7 @@ func predict16x16!{T}(mode: u32, dst: [*] T, stride: u64, hasLeft, hasTop: bool,
     }
     else
     {
-        predictDeep16x16(mode, dst, stride, hasLeft, hasTop, bitDepth)
+        predictDeep16x16(mode, intraArea(dst, stride, 16, 16), stride, hasLeft, hasTop, bitDepth)
     }
 }
 
@@ -78,7 +78,7 @@ func predictChroma!{T, Height: u64}(mode: u32, dst: [*] T, stride: u64, hasLeft,
 {
     #static if T == u16
     {
-        predictDeepChroma(mode, dst, stride, Height, hasLeft, hasTop, bitDepth)
+        predictDeepChroma(mode, intraArea(dst, stride, 8, Height), stride, Height, hasLeft, hasTop, bitDepth)
     }
     else if Height == 16
     {
@@ -100,7 +100,7 @@ func addFlat4x4!{T}(destination: [*] T, stride: u64, dc: s32, bitDepth: u32)
     }
     else
     {
-        addDeepDc(destination, stride, 4, 4, dc, maximumSample!{T}(bitDepth))
+        addDeepDc(destination[0 until blockSpan(stride, 4, 4)], stride, 4, 4, dc, maximumSample!{T}(bitDepth))
     }
 }
 
@@ -115,10 +115,11 @@ func addFlatQuad!{T}(destination: [*] T, stride: u64, dc0, dc1, dc2, dc3: s32, b
     else
     {
         let maximum = maximumSample!{T}(bitDepth)
-        addDeepDc(destination, stride, 4, 4, dc0, maximum)
-        addDeepDc(destination + 4, stride, 4, 4, dc1, maximum)
-        addDeepDc(destination + 4 * stride, stride, 4, 4, dc2, maximum)
-        addDeepDc(destination + 4 * stride + 4, stride, 4, 4, dc3, maximum)
+        let square  = destination[0 until blockSpan(stride, 8, 8)]
+        addDeepDc(square, stride, 4, 4, dc0, maximum)
+        addDeepDc(square[4 until], stride, 4, 4, dc1, maximum)
+        addDeepDc(square[4 * stride until], stride, 4, 4, dc2, maximum)
+        addDeepDc(square[4 * stride + 4 until], stride, 4, 4, dc3, maximum)
     }
 }
 
@@ -131,7 +132,7 @@ func addBlock4x4!{T, C}(destination: [*] T, stride: u64, block: [*] C, bitDepth:
     }
     else
     {
-        addDeepIdct4x4(destination, stride, block, maximumSample!{T}(bitDepth))
+        addDeepIdct4x4(destination[0 until blockSpan(stride, 4, 4)], stride, block[0 until 16], maximumSample!{T}(bitDepth))
     }
 }
 
@@ -144,7 +145,7 @@ func addBlock8x8!{T, C}(destination: [*] T, stride: u64, block: [*] C, bitDepth:
     }
     else
     {
-        addDeepIdct8x8(destination, stride, block, maximumSample!{T}(bitDepth))
+        addDeepIdct8x8(destination[0 until blockSpan(stride, 8, 8)], stride, block[0 until 64], maximumSample!{T}(bitDepth))
     }
 }
 
@@ -160,11 +161,11 @@ func addCountedBlock8x8!{T, C}(destination: [*] T, stride: u64, count: u8, block
     {
         if count == 1 and block[0] != 0
         {
-            addDeepDc(destination, stride, 8, 8, block[0], maximumSample!{T}(bitDepth))
+            addDeepDc(destination[0 until blockSpan(stride, 8, 8)], stride, 8, 8, block[0], maximumSample!{T}(bitDepth))
         }
         else if count != 0
         {
-            addDeepIdct8x8(destination, stride, block, maximumSample!{T}(bitDepth))
+            addDeepIdct8x8(destination[0 until blockSpan(stride, 8, 8)], stride, block[0 until 64], maximumSample!{T}(bitDepth))
         }
     }
 }
@@ -178,7 +179,7 @@ func transformDc4x4!{C}(block: [*] C)
     }
     else
     {
-        hadamardDeep4x4(block)
+        hadamardDeep4x4(block[0 until 16])
     }
 }
 
@@ -191,7 +192,7 @@ func predictLuma!{T}(dst: [*] T, dstStride: u64, reference: *Frame, plane: u32, 
     }
     else
     {
-        compensateDeepLuma(dst, dstStride, reference, plane, x, y, fracX, fracY, width, height)
+        compensateDeepLuma(dst[0 until blockSpan(dstStride, cast(u64, width), cast(u64, height))], dstStride, reference, plane, x, y, fracX, fracY, width, height)
     }
 }
 
@@ -204,7 +205,7 @@ func predictChromaPlane!{T}(dst: [*] T, dstStride: u64, reference: *Frame, plane
     }
     else
     {
-        compensateDeepChroma(dst, dstStride, reference, plane, x, y, fracX, fracY, width, height)
+        compensateDeepChroma(dst[0 until blockSpan(dstStride, cast(u64, width), cast(u64, height))], dstStride, reference, plane, x, y, fracX, fracY, width, height)
     }
 }
 
@@ -217,8 +218,8 @@ func predictChromaPair!{T}(dstB, dstR: [*] T, dstStride: u64, reference: *Frame,
     }
     else
     {
-        compensateDeepChroma(dstB, dstStride, reference, 0, x, y, fracX, fracY, width, height)
-        compensateDeepChroma(dstR, dstStride, reference, 1, x, y, fracX, fracY, width, height)
+        compensateDeepChroma(dstB[0 until blockSpan(dstStride, cast(u64, width), cast(u64, height))], dstStride, reference, 0, x, y, fracX, fracY, width, height)
+        compensateDeepChroma(dstR[0 until blockSpan(dstStride, cast(u64, width), cast(u64, height))], dstStride, reference, 1, x, y, fracX, fracY, width, height)
     }
 }
 
@@ -233,7 +234,7 @@ func weightOne!{T}(dst: [*] T, dstStride: u64, src: [*] T, srcStride: u64, width
     else
     {
         Swag.assert(srcStride == 16)
-        weightDeepUni(dst, dstStride, src, width, height, logDenom, weight, offset, bitDepth)
+        weightDeepUni(dst[0 until blockSpan(dstStride, cast(u64, width), cast(u64, height))], dstStride, src[0 until blockSpan(16, 16, cast(u64, height))], width, height, logDenom, weight, offset, bitDepth)
     }
 }
 
@@ -247,7 +248,7 @@ func weightPair!{T}(dst: [*] T, dstStride: u64, src0, src1: [*] T, srcStride: u6
     else
     {
         Swag.assert(srcStride == 16)
-        weightDeepBi(dst, dstStride, src0, src1, width, height, logDenom, weight0, weight1, offset0, offset1, bitDepth)
+        weightDeepBi(dst[0 until blockSpan(dstStride, cast(u64, width), cast(u64, height))], dstStride, src0[0 until blockSpan(16, 16, cast(u64, height))], src1[0 until blockSpan(16, 16, cast(u64, height))], width, height, logDenom, weight0, weight1, offset0, offset1, bitDepth)
     }
 }
 
@@ -260,6 +261,34 @@ func averagePair!{T}(dst: [*] T, dstStride: u64, a: [*] T, aStride: u64, b: [*] 
     }
     else
     {
-        averageDeep(dst, dstStride, a, aStride, b, bStride, width, height)
+        averageDeep(dst[0 until blockSpan(dstStride, cast(u64, width), cast(u64, height))], dstStride, a[0 until blockSpan(aStride, cast(u64, width), cast(u64, height))], aStride, b[0 until blockSpan(bStride, cast(u64, width), cast(u64, height))], bStride, width, height)
+    }
+}
+
+// The samples that the filter of a deep luma edge reads; `pix` is the first sample past the edge.
+#[Swag.Inline]
+func deepLumaEdge!{Vertical: bool}(pix: [*] u16, stride: u64)->[..] u16
+{
+    #static if Vertical
+    {
+        return (pix - 4)[0 until blockSpan(stride, 8, 16)]
+    }
+    else
+    {
+        return (pix - 4 * stride)[0 until blockSpan(stride, 16, 8)]
+    }
+}
+
+// The same for a subsampled colour edge of `Lines` lines. A vertical one loads eight samples a line.
+#[Swag.Inline]
+func deepChromaEdge!{Vertical: bool, Lines: u64}(pix: [*] u16, stride: u64)->[..] u16
+{
+    #static if Vertical
+    {
+        return (pix - 2)[0 until blockSpan(stride, 8, Lines)]
+    }
+    else
+    {
+        return (pix - 2 * stride)[0 until blockSpan(stride, Lines, 4)]
     }
 }

@@ -410,6 +410,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   incremental entity publication, a main view, a 10 Hz minimap and shared HUD. Stream a
   dense cell, teleport, then change scene while the presenter holds an output. Run the
   standalone renderer as a matched control with identical inputs and packs.
+- Progress: A recording-device game loop advances simulation at 60 Hz with main-view
+  presentation at 30, 60 or 120 Hz and a 10 Hz minimap. A pause in drawing fills the world
+  hand-off queue. The resumed host applies every accepted packet and checks the actor,
+  camera and origin revision against the applied tick. Each view consumes elapsed clocks
+  from its last submitted draw. The presenter observes every submission serial once its
+  ticket completes on the next host slice. The main view presents 29, 57 and 113 frames;
+  the minimap presents 10 in each run.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from

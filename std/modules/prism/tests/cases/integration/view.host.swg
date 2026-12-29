@@ -343,7 +343,16 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
             }
         }
 
+        let beforeCopy = device.graphicsTicket()
+        let submitted  = view.requestPick(16, 12, held[2].serial)
+        Swag.require(not (expect view.drawBorrowedRequest()))
+        let pickCopy = device.graphicsTicket()
+        var result: ViewPick
+        Swag.require(pickCopy.value > beforeCopy.value and not view.takePick(submitted, ref result))
+        let queued = view.requestPick(16, 12, held[1].serial)
         view.setScene(Scene{})
+        expect gpu.wait(pickCopy)
+
         let discarded = view.request(camera, 40, 30, {0, 0, 0, 1})
         let resized   = view.request(camera, 48, 32, {0, 0, 0, 1})
         let before = device.graphicsTicket()
@@ -352,6 +361,8 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
         Swag.require(blocked.requestedFrame == resized and blocked.completedFrame == held[2].serial)
         Swag.require(blocked.replacedRequests == 1 and blocked.lastReplacedFrame == discarded)
         Swag.require(blocked.failure.isEmpty() and device.graphicsTicket() == before and not view.takeBorrowedFrame().lease.isValid())
+        Swag.require(view.takePick(submitted, ref result) and not result.available and result.frameRequest == held[2].serial)
+        Swag.require(view.takePick(queued, ref result) and not result.available and result.frameRequest == held[1].serial)
 
         let middle = held[1]
         let copied = expect gpu.copyTargetToBuffer(middle.target, readback, 0)

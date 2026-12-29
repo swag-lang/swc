@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: JPEG 2000 coding style, quantization and region-of-interest markers.
 //! Role: Resolves the parameters of each component from the main header and the tile headers.
 //
@@ -232,6 +233,8 @@ internal impl ParameterMarkers
         where ends .componentCodings
         where ends .componentQuantities
         where ends .roiShifts
+        where .componentCodings keeps segment
+        where .componentQuantities keeps segment
     {
         if marker != 0xFF52 and
            marker != 0xFF53 and

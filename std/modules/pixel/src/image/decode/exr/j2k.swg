@@ -79,10 +79,7 @@ func decodeJ2k(packed: [..] const u8, expected: u64, compression: u8, width, row
         let plane = ref planes[channel]
         let count = plane.rows ? (plane.rows - 1) * plane.stride + plane.width * plane.sampleBytes : 0
         let bytes = reordered.toSlice()[plane.offset until plane.offset + count]
-        #[Swag.Trusted("The slice has every row that the target describes, and `reordered` keeps its storage until the codestream is decoded")]
-        {
-            targets.add({bytes.buffer, plane.stride, plane.sampleBytes, plane.width, plane.rows})
-        }
+        targets.add({bytes, plane.stride, plane.sampleBytes, plane.width, plane.rows})
     }
 
     let early = compression == Lj2kCompression and magic == ChunkMagic

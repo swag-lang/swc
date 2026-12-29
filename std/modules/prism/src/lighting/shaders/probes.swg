@@ -670,17 +670,22 @@ impl ProbeField
             result.diagnostics += cast(F32x4, [0, 0, covered * bound, 0])
             if request.hasSpecular and weight != 0
             {
-                let pixel     = place + specularUv
-                var reflected = pixel
+                let pixel = place + specularUv
                 if request.hasLocal
                 {
-                    reflected = pixel + cast(F32x2, [0, localUv])
+                    let local    = Swag.max(.sampleAtlas(atlases.x, (pixel + cast(F32x2, [0, localUv])) * scale.xy).xyz, 0.0_f32)
                     let incoming = .sampleAtlas(atlases.x, (pixel + cast(F32x2, [0, skyUv])) * scale.xy)
-                    let light    = Swag.sqrt(Swag.max(incoming.xyz, 0.0_f32))
-                    result.sky += cast(F32x4, [light.x, light.y, light.z, incoming.w]) * weight
+                    let sky      = Swag.max(incoming.xyz, 0.0_f32)
+                    // Split the square root of the total by source. Squaring each source separately would lose energy
+                    // between probes lit by different sources.
+                    let gain = splat3(weight) / Swag.sqrt(Swag.max(local + sky, 1e-20_f32))
+                    result.specular += local * gain
+                    result.sky      += withAlpha(sky * gain, incoming.w * weight)
                 }
-
-                result.specular += Swag.sqrt(Swag.max(.sampleAtlas(atlases.x, reflected * scale.xy).xyz, 0.0_f32)) * weight
+                else
+                {
+                    result.specular += Swag.sqrt(Swag.max(.sampleAtlas(atlases.x, pixel * scale.xy).xyz, 0.0_f32)) * weight
+                }
             }
 
             weightSum += weight
@@ -700,12 +705,13 @@ impl ProbeField
         let sky        = result.sky / normalizer
         let specular   = result.specular / normalizer
         let irradiance = result.irradiance / normalizer
+        let reflected  = specular + sky.xyz
         return {
             // Keep the same squared visibility attenuation when the normalization floor applies.
             irradiance: .isLinear ? irradiance * (weightSum / normalizer) : irradiance * irradiance,
             coverage: coverage / Swag.max(eligible, 0.125),
-            specular: specular * specular,
-            sky: [sky.x * sky.x, sky.y * sky.y, sky.z * sky.z, sky.w],
+            specular: specular * reflected,
+            sky: withAlpha(sky.xyz * reflected, sky.w),
             diagnostics: [confidence, weightSum / coverage, result.diagnostics.z / coverage, 0]}
     }
 

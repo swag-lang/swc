@@ -263,3 +263,89 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
         push.depth       = tables[3]
     }, [5, 3, 1])
 }
+
+// Probes with the same reflected energy can trade a local light for the sky without drawing a dark band.
+#test
+{
+    const Stage = #run stageOver("sampleProbeHandoff", [SwagCommon, SwagProbes], """
+        struct HandoffPush
+        {
+            volume: u32
+            data: u32
+            result: u32
+        }
+
+        #[Swag.Shader.Compute(1)]
+        func sampleProbeHandoff(push: HandoffPush)
+        {
+            let field = ProbeField{volume: push.volume, data: push.data}
+            let light = field.gather({position: [0.5, 0.5, 0.5], normal: [0, 1, 0], specular: [0, 1, 0],
+                                      hasSpecular: true, hasLocal: true})
+            let result = writableAt!{F32x4}(push.result)
+            result[0] = withAlpha(light.specular, light.coverage)
+            result[1] = light.sky
+        }
+        """)
+
+    let volume = ProbeVolume{counts: [2, 2, 2], storageCounts: [2, 2, 2], cascadeCount: 1, baseSpacing: 1,
+                             spacing: [1, 0, 0, 0], raysPerProbe: 64, rayBudget: 512, atlasColumns: 4}
+    var constants: [1] Shading.ProbeConstants
+    volume.fillConstants(ref constants[0], {}, 1)
+    var probes: [8 * Shading.ProbeDataTexels] Shading.U32x4
+    for index in 8_u32
+    {
+        let at   = index * Shading.ProbeDataTexels
+        let grid = Shading.probeCoordinate(index, [2, 2, 2])
+        probes[at]     = [0, 0, 0, Shading.ProbeActive]
+        probes[at + 1] = [grid.x, grid.y, grid.z, 8]
+    }
+
+    const Texels = ProbeVolume.IrradianceTexels
+    let size     = volume.atlasSize(Texels)
+    let rows     = constants[0].tiles.y
+    let skyRow   = rows * (Texels * 3 + 4)
+    let localRow = rows * (Texels * 2 + 2)
+    let distance: [1] Shading.F32x4 = [[4, 16, 0, 0]]
+    let energy: Shading.F32x3 = [1, 2, 4]
+    for source in 3_u32
+    {
+        // All sky, all local, or adjacent columns that see different sources.
+        var atlas: Array!{Shading.F32x4}
+        for y in size.height
+        {
+            for x in size.width
+            {
+                let fromSky = source == 0 or source == 2 and (x / (Texels + 2)) % 2 == 1
+                let lit = fromSky ? y >= skyRow : y >= localRow and y < skyRow
+                atlas.add(lit ? cast(Shading.F32x4, [energy.x, energy.y, energy.z, fromSky ? 1.0_f32 : 0.0_f32]) : cast(Shading.F32x4, [0, 0, 0, 0]))
+            }
+        }
+
+        var trial: StageTrial
+        trial.add(constants)
+        trial.add(probes)
+        trial.addEmpty(2 * #sizeof(Shading.F32x4))
+        trial.addTexture(size.width, size.height, .Rgba32Float, atlas.toSlice())
+        trial.addTexture(1, 1, .Rgba32Float, distance)
+        for table, index in [3_u32, 4, 5, 1]
+        {
+            trial.links.add({0, cast(u32, ProbeScene.Atlases + index), table})
+        }
+
+        trial.run!{[3] u32}({compute: Stage, name: "test.probeHandoff"}, [0, 0, 0], func(push, tables)
+        {
+            deref push = [tables[0], tables[1], tables[2]]
+        })
+        let result = cast([*] const Shading.F32x4, trial.results[2].toSlice().buffer)
+        let openness = source == 0 ? 1.0_f32 : (source == 1 ? 0.0_f32 : 0.5_f32)
+        for channel in 3_u32
+        {
+            Swag.check(Math.abs(result[0][channel] - energy[channel] * (1 - openness)) < 0.002,
+                       Format.toString("local reflection for source % channel %: %", source, channel, result[0][channel]))
+            Swag.check(Math.abs(result[1][channel] - energy[channel] * openness) < 0.002,
+                       Format.toString("sky reflection for source % channel %: %", source, channel, result[1][channel]))
+        }
+
+        Swag.require(Math.abs(result[0].w - 1) < 0.002 and Math.abs(result[1].w - openness) < 0.002)
+    }
+}

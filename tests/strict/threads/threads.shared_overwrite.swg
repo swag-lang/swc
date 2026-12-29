@@ -181,3 +181,30 @@ func overElement(list: [..] Gate) fail
     group.spawn(func|list|() { enter(ref list[0]) })
     try group.join()
 }
+
+func moveThrough(counter: *Counter)
+{
+    var other = #move deref counter     // swc-expected-error {{strict_err_untrusted_operation}}
+    bump(ref other)
+}
+
+func moveCaptured() fail
+{
+    var one: Counter
+    var group: Swag.TaskGroup
+    group.spawn(func|ref one|()
+    {
+        var other = #move one     // swc-expected-error {{strict_err_untrusted_operation}}
+        bump(ref other)
+    })
+    bump(ref one)
+    try group.join()
+}
+
+// Right: the variable is the function's own.
+func moveOwn()
+{
+    var one: Counter
+    var other = #move one
+    bump(ref other)
+}

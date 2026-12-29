@@ -239,9 +239,23 @@ impl Scene
         var result: #returntype
         let transforms = .worldTransforms()
         let reached    = .reachedNodes()
+
+        // Separate actors often share a dense source mesh. Measure it once per
+        // query, keeping unreachable geometry out of the scan.
+        var measured: Array!{Bounds}
+        if not boxes.count
+        {
+            measured.resize(.meshes.count)
+        }
+
         for node, index in .nodes where node.mesh != NoMesh and reached[index]
         {
-            let local = boxes.count ? boxes[node.mesh] : .meshes[node.mesh].bounds()
+            if not boxes.count and measured[node.mesh].isEmpty()
+            {
+                measured[node.mesh] = .meshes[node.mesh].bounds()
+            }
+
+            let local = boxes.count ? boxes[node.mesh] : measured[node.mesh]
             if node.instances.isEmpty()
             {
                 result.add(local.transformed(transforms[index]))

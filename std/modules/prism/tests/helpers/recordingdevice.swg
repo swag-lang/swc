@@ -67,6 +67,7 @@ struct RecordingDevice
     queueValues:    [3] u64                        // Last value submitted on each queue.
     queueDone:      [3] u64                        // Last value complete on each queue.
     holdQueues:     bool                           // Whether submissions stay incomplete until waited for.
+    afterSubmit:     maybe func||()                 // Runs after the device accepts a submission.
     submissionQuota: u64 = Swag.U64.Max            // Number of submissions to accept before reporting a device error.
     lenient:        bool                           // Whether a state violation is recorded instead of failing the test.
     violations:     Array!{string}                 // State violations seen while lenient.
@@ -1214,6 +1215,11 @@ impl Prism.IDevice for RecordingDevice
 
         batch.ticket = {desc.queue, .queueValues[queue]}
         .batches.add(#move batch)
+        if let afterSubmit = .afterSubmit
+        {
+            afterSubmit()
+        }
+
         return {desc.queue, .queueValues[queue]}
     }
 

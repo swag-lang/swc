@@ -47,9 +47,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Tags: #feature #design #concurrency #api #3d
 - Progress: `Renderer.scheduleViews` accepts host prerequisites, priority, a worker allowance
   and a device executor. It adds preparation, culling, recording and submission to the
-  host graph. A completion job restores the view on success, failure and cancellation.
-  The synchronous entry point uses the same jobs. Cancelling during recording drops
-  the unsubmitted virtual shadow-page capture and keeps already issued tickets.
+  host graph. The synchronous entry point uses the same jobs. Cancelling during
+  recording drops the unsubmitted virtual shadow-page capture and keeps already issued
+  tickets. A view returns its state in the successful submission job, so late cancellation
+  preserves its history and skips the next view. Batch completion restores incomplete views.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired

@@ -474,7 +474,17 @@ impl MemoryChecker
         let held  = event.drops != Native.Invalid ? event.drops : event.place.type
         if owner == Native.Invalid or held == Native.Invalid
         {
-            return true
+            // The object of an interface has no type here: only a clause, or storage that the function alone has, tells an argument apart.
+            for way in .reached
+            {
+                let region = way / 2
+                if not .isKeptIn(region) and .graph.regions[region].flags != .Fixed and not .isSaidApart(region, event)
+                {
+                    return true
+                }
+            }
+
+            return false
         }
 
         .listPath(owner, event.place.first)

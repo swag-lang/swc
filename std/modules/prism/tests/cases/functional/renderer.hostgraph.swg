@@ -207,3 +207,53 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
         Swag.require(not ticket.isValid())
     }
 }
+
+// A cancellation raised after GPU acceptance keeps the submitted view's history and skips the next view.
+#test
+{
+    var graph:  TaskGraph
+    var overlay         = HostGraphOverlay{graph: ref graph}
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var scene           = screenCube()
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    let second = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(second)
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let overlays: [1] IRenderOverlay = [ref overlay]
+    let settings = RenderSettings{samples: 1, screenSpace: {enabled: true, antiAliasing: {enabled: true}}}
+    let views:    [2] RenderView     = [
+        {view: renderer.createView(), camera: camera, target: target, settings: settings, overlays: overlays},
+        {view: renderer.createView(), camera: camera, target: second, settings: settings}]
+    var reports: [2] ViewSubmission
+    device.afterSubmit = func|ref graph, ref overlay|()
+    {
+        if overlay.recordings != 0
+        {
+            graph.cancel()
+        }
+    }
+
+    discard expect renderer.scheduleViews(ref graph, ref world, views, reports)
+    expect graph.run()
+    device.afterSubmit = null
+
+    Swag.require(overlay.recordings == 1)
+    Swag.require(expect reports[0].pollReady(gpu))
+    Swag.require(reports[1].status == .Skipped and reports[1].serial == 0)
+    Swag.require(not renderer.enteredView.state and not renderer.viewBatch.owner.isValid())
+    let state = unwrap renderer.stateOf(views[0].view)
+    Swag.require(state.temporal.finished, "a submitted view keeps its history after host cancellation")
+    let frame = state.temporal.frameIndex
+
+    expect renderer.renderViews(ref world, views, reports)
+    Swag.require(state.temporal.valid and state.temporal.frameIndex == frame + 1)
+    Swag.require(reports[1].status == .Submitted)
+}

@@ -578,6 +578,13 @@ internal impl Renderer
             .temporal.imagePublication = .viewPreparation.frame.imagePublications.zw
             .temporal.proxyPublication = proxyPublication
         }
+
+        // Finish a submitted host view in the same job, even if the host cancelled the graph.
+        if .viewBatch.owner.isValid()
+        {
+            .leaveView(false)
+            .viewBatch.submitted += 1
+        }
     }
 
     mtd beginViewFrame()->u32 fail

@@ -756,7 +756,7 @@ private impl Encoder
             }
         }
 
-        addIdct4x4Scalar(reconstructed.buffer, 4, scaled.buffer)
+        addIdct4x4Scalar(reconstructed, 4, scaled)
         for row in 4_u64
         {
             let offset = (y + row) * width + x
@@ -1033,11 +1033,11 @@ private impl Encoder
                 let outside = (lower < minimum) | (lower > maximum) | (upper < minimum) | (upper > maximum)
                 if Simd.anyTrue(outside)
                 {
-                    addIdct4x4Scalar(reconstructed.buffer, 4, blockCoefficients)
+                    addIdct4x4Scalar(reconstructed, 4, blockCoefficients[0 until 16])
                 }
                 else
                 {
-                    addIdct4x4(reconstructed.buffer, 4, blockCoefficients)
+                    addIdct4x4(reconstructed, 4, blockCoefficients[0 until 16])
                 }
 
                 for row in 4_u64

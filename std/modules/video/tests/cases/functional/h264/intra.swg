@@ -868,7 +868,7 @@ func initializeIntraBuffers(expected, actual: [*] u8)
 
                 initializeIntraBuffers(expected.buffer, actual.buffer)
                 referenceIntra8x8(mode, expected.buffer + 33, hasLeft, hasTop, hasCorner, hasTopRight)
-                H264.addIdct8x8(expected.buffer + 33, IntraTestStride, coeffs.buffer)
+                H264.addIdct8x8(expected[33 until expected.count], IntraTestStride, coeffs)
                 H264.reconstructIntra8Cabac(mode, actual.buffer + 33, IntraTestStride, hasLeft, hasTop, hasCorner, hasTopRight, count, coeffs.buffer)
                 Swag.require(Slice.equals(expected, actual))
             }
@@ -885,8 +885,8 @@ func initializeIntraBuffers(expected, actual: [*] u8)
     {
         initializeIntraBuffers(expected.buffer, actual.buffer)
         coeffs[0] = cast(s16, value)
-        H264.addIdct8x8(expected.buffer + 33, IntraTestStride, coeffs.buffer)
-        H264.addCabacResidual8x8(actual.buffer + 33, IntraTestStride, value == 0 ? 0 : 1, coeffs.buffer)
+        H264.addIdct8x8(expected[33 until expected.count], IntraTestStride, coeffs)
+        H264.addCabacResidual8x8(actual[33 until actual.count], IntraTestStride, value == 0 ? 0 : 1, coeffs)
         Swag.require(Slice.equals(expected, actual))
     }
 }

@@ -52,6 +52,7 @@ internal struct SlotRecord
 internal struct WorldChanges
 {
     serial:            u64      // Order of the hand-off.
+    frame:             WorldFrameSnapshot
     full:              bool     // Whether `world` holds a whole copy, applied before the records.
     world:             RenderWorld
     records:           Array!{SlotRecord}
@@ -104,6 +105,7 @@ internal impl WorldChanges
     {
         .full      = false
         .hasLights = false
+        .frame.reset()
         .records.clear()
         .meshBoxes.clear()
         .primitiveBoxes.clear()
@@ -530,8 +532,30 @@ impl WorldHandoff
     // Call it on the thread that changes `source`, while nothing else changes it.
     mtd publish(source: *const RenderWorld)->bool
     {
+        return .publishPacket(source, [], 0, captureViews: false)
+    }
+
+    // Publishes one world and its view inputs at the supplied simulation tick.
+    //
+    // Call it on the producer thread between world edits. A view change can be
+    // published while the world is stationary. Returns false when both packets
+    // are occupied, without retaining the supplied inputs.
+    //
+    // The producer may reuse its view, camera, clock and list storage after this
+    // returns. Keep overlay objects and GPU particle systems in their published
+    // state until the reader discards the frame or finishes its render call.
+    // Keep device resources available and their input data stable until the
+    // frame is discarded or its issued [[Prism.ViewSubmission]] tickets complete.
+    // Include resources named by water and wetness inputs and sampled targets.
+    mtd publishFrame(source: *const RenderWorld, views: [..] const RenderView, tick: u64)->bool
+    {
+        return .publishPacket(source, views, tick, captureViews: true)
+    }
+
+    private mtd publishPacket(source: *const RenderWorld, views: [..] const RenderView, tick: u64, captureViews: bool)->bool
+    {
         let cursor = source.changeCursor()
-        if source.lifetime == .lifetime and
+        if not captureViews and source.lifetime == .lifetime and
            cursor.origin == .cursor.origin and
            cursor.serial == .cursor.serial and
            source.meshBoxes.count == .catalogMeshes and
@@ -589,6 +613,11 @@ impl WorldHandoff
         }
 
         packet.addTotals(source, fogChanged: not packet.full and source.fogRevision != .fogRevision)
+        if captureViews
+        {
+            packet.frame.capture(tick, views)
+        }
+
         .cursor           = cursor
         .catalogMeshes    = source.meshBoxes.count
         .lifetime         = source.lifetime
@@ -680,6 +709,22 @@ impl WorldHandoff
     // Call it on the thread that renders `target`, while nothing reads `target`.
     mtd receive(target: *RenderWorld)->u64
     {
+        return .receivePackets(target, null)
+    }
+
+    // Applies published world packets and takes the newest packet's view inputs.
+    //
+    // Returns the number of applied packets. The mirror and snapshot stay current
+    // when it returns zero. A world-only publication clears the frame inputs.
+    // Call this on the render thread between render calls, reusing the snapshot
+    // with its mirror. The mirror and views then describe the same simulation tick.
+    mtd receiveFrame(target: *RenderWorld, frame: *WorldFrameSnapshot)->u64
+    {
+        return .receivePackets(target, frame)
+    }
+
+    private mtd receivePackets(target: *RenderWorld, frame: maybe *WorldFrameSnapshot)->u64
+    {
         var result: u64
         defer
         {
@@ -713,6 +758,13 @@ impl WorldHandoff
 
             let packet = ref .packets[next]
             packet.apply(target)
+            if frame
+            {
+                var previous = #move deref frame
+                deref frame = #move packet.frame
+                packet.frame = #move previous
+            }
+
             packet.reset()
             Swag.atomicStore(ref .states[next], PacketFree)
             Swag.atomicStore(ref .received, expected + 1)

@@ -1094,3 +1094,102 @@ func changeWorld(thread: *const Threading.Thread)
     Swag.require(not mirror.changedSlots(before, ref slots) and slots.isEmpty())
     Swag.require(mirror.changedSlots(after, ref slots) and slots.isEmpty())
 }
+
+// A busy producer keeps only the two queued frames. The camera, nested
+// trail points and other view data still belong to the received world.
+#test
+{
+    let scene = rowScene(8)
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    let identity = Matrix4x4.createIdentity()
+    let old = source.add(0, identity)
+    let moving = source.instanceOf(1)
+    let light = source.addLight(Light{range: 2}, identity)
+    var material = Material{roughness: 0.25}
+    Swag.require(source.placeMaterial(0, ref material, 0))
+    var handoff: WorldHandoff
+    var frame: WorldFrameSnapshot
+    var camera = RenderCamera{effectsDistance: 20}
+    var timing = RenderViewTiming{simulationSeconds: 0.125}
+    var water: [1] WaterSurface = [{elevation: 2}]
+    var sprites: [1] ParticleSprite = [{radius: 3}]
+    var volumes: [1] ParticleVolume = [{density: 4}]
+    var points: [2] ParticleTrailPoint = [{position: {5, 0, 0}}, {position: {6, 0, 0}}]
+    var trails: [2] ParticleTrailStrip = [{points: points[0 until 1]}, {points: points[1 until 2]}]
+    var textures: [1] ViewTexture = [{material: 7}]
+    var wetness: [1] SurfaceWetnessField = [{elevation: 8}]
+    var views: [2] RenderView = [{explicitCamera: ref camera, timing: ref timing, waterBodies: water,
+                                  particles: sprites, particleVolumes: volumes, particleTrails: trails,
+                                  textures: textures, wetnessFields: wetness},
+                                 {camera: {distance: 9}}]
+
+    Swag.require(handoff.publishFrame(ref source, views, 0))
+    camera.effectsDistance = 21
+    timing.simulationSeconds = 0.25
+    Swag.require(handoff.publishFrame(ref source, views, 1), "a camera-only tick was not published")
+    let atTickOne = source
+    source.remove(old)
+    let reused = source.add(0, identity)
+    Swag.require(reused.slot == old.slot and reused.generation != old.generation)
+    source.setLight(light, Light{range: 4})
+    material.roughness = 0.5
+    Swag.require(source.placeMaterial(0, ref material, 0))
+
+    camera.effectsDistance = 22
+    timing.simulationSeconds = 0.5
+    water[0].elevation = 12
+    sprites[0].radius = 13
+    volumes[0].density = 14
+    points[0].position.x = 15
+    points[1].position.x = 16
+    textures[0].material = 17
+    wetness[0].elevation = 18
+    views[1].camera.distance = 19
+
+    let writeSlot = handoff.writer
+    let viewCapacity = handoff.packets[writeSlot].frame.records.capacity
+    for index in source.changeRing.count
+    {
+        source.setTransform(moving, Matrix4x4.createTranslation({0, cast(f32, index + 1), 0}))
+        Swag.require(not handoff.publishFrame(ref source, views, 2))
+    }
+
+    let stalled = ref handoff.packets[writeSlot].frame
+    Swag.require(not stalled.hasFrame() and stalled.records.capacity == viewCapacity, "a rejected publication copied its views")
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 2)
+    requireMirror(ref mirror, ref atTickOne)
+    Swag.require(frame.hasFrame() and frame.simulationTick() == 1 and mirror.contains(old) and not mirror.contains(reused))
+    Swag.require(mirror.lights.records[light.slot].range == 2 and mirror.materials[0].value.roughness == 0.25)
+    let delivered = frame.views()
+    Swag.require(delivered.count == 2 and delivered[1].camera.distance == 9)
+    Swag.require((unwrap delivered[0].explicitCamera).effectsDistance == 21)
+    Swag.require((unwrap delivered[0].timing).simulationSeconds == 0.25)
+    Swag.require(delivered[0].waterBodies[0].elevation == 2 and delivered[0].particles[0].radius == 3)
+    Swag.require(delivered[0].particleVolumes[0].density == 4 and delivered[0].textures[0].material == 7)
+    Swag.require(delivered[0].particleTrails[0].points[0].position.x == 5)
+    Swag.require(delivered[0].particleTrails[1].points[0].position.x == 6 and delivered[0].wetnessFields[0].elevation == 8)
+
+    let writing = handoff.writer
+    Swag.require(handoff.publishFrame(ref source, views, 2))
+    Swag.require(handoff.packets[writing].full, "the world changed beyond its retained log")
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1)
+    requireMirror(ref mirror, ref source)
+    Swag.require(frame.simulationTick() == 2 and not mirror.contains(old) and mirror.contains(reused))
+    Swag.require(mirror.lights.records[light.slot].range == 4 and mirror.materials[0].value.roughness == 0.5)
+    Swag.require((unwrap frame.views()[0].explicitCamera).effectsDistance == 22 and frame.views()[1].camera.distance == 19)
+    Swag.require(frame.views()[0].particleTrails[1].points[0].position.x == 16)
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 0 and frame.simulationTick() == 2)
+
+    // World-only callers keep their original idle behavior. A later world-only
+    // change clears the old frame instead of pairing its camera with new placements.
+    Swag.require(handoff.publish(ref source) and handoff.receiveFrame(ref mirror, ref frame) == 0)
+    source.setTransform(reused, Matrix4x4.createTranslation({1, 0, 0}))
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and not frame.hasFrame() and frame.views().count == 0)
+    requireMirror(ref mirror, ref source)
+
+    Swag.require(handoff.publishFrame(ref source, [], 0))
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and frame.hasFrame())
+    Swag.require(frame.simulationTick() == 0 and frame.views().count == 0)
+}

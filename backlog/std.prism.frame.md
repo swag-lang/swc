@@ -22,22 +22,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   arrives. Retain the standalone and synchronous paths with matching output.
 - Related: std.prism.058, std.prism.frame.005, std.prism.frame.007
 
-### std.prism.frame.002 — Publish a consistent render snapshot from a changing game world
-
-- Tags: #feature #test #memory #concurrency #rendering #api #3d
-- Next: Use WorldHandoff to publish generation-tagged placement deltas from a mock entity
-  store. Pair each received world revision with owned or leased camera, material, light,
-  water, particle, trail and overlay inputs. Delay the reader until publication returns false,
-  overflow the change log, remove an entity and reuse its slot before the next receipt.
-- Evidence: WorldHandoff circulates three packets and can recover by copying the full world.
-  A copied RenderView still borrows slices and device objects from the caller.
-- Done when: Compare each accepted snapshot with a serial extraction at the same tick.
-  No mixed generations, missed removals or stale picks occur. Document when the game may
-  overwrite CPU inputs and when each GPU allocation may be reused. Bound storage under
-  sustained producer pressure and measure full-copy frequency and bytes per tick.
-- Related: std.prism.frame.001, std.prism.196, std.prism.frame.019,
-  std.prism.frame.020, std.prism.frame.021, std.prism.frame.024
-
 ### std.prism.frame.003 — Drive visual time independently of simulation and presentation rate
 
 - Tags: #design #test #rendering #api #3d

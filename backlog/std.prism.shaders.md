@@ -478,6 +478,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.096 — Require validation of every shipped SPIR-V module
 
 - Tags: #test #validate #conformance #gpu #build #compiler #tooling
+- Progress: The bake checks SPIRV-Tools v2025.1 before staging and validates each distinct
+  packed module for Vulkan 1.3 before publication. The manifest records the tool, target,
+  pack count and module count. A native bake verified 577 modules across 915 packs.
+  Preflight rejects an absent or different validator, and a valid pack containing SPIR-V
+  without an `OpMemoryModel` is rejected with the pack and compiler identity in the error.
 - Next: Run a pinned spirv-val for the declared Vulkan target over unique manifest modules
   before publication and after any optimization. Connect validation failures to the source,
   entry point, arguments, compiler identity and owning assets.

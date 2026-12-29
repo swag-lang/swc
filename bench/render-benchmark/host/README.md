@@ -41,6 +41,37 @@ ceiling limits the runtime pool. The report gives the observed worker count. The
 one, two and the default, with a second default run at background priority. This workload
 makes scheduling effects repeatable and has no GPU or presentation timings.
 
+## Native scheduling
+
+Use `--native-scheduling` to run the same tick and worker-allowance sequence on headless Vulkan.
+The runner enables the view and partition traces, compares simulation totals and direct-draw
+instance counts within the Vulkan run, and checks that every view returns its expected submission
+serial. It retires the tickets after joining the host graph, before reusing the targets. The CPU
+measurements end before the ticket wait.
+
+```sh
+taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-native-host \
+  --native-scheduling --workers 3 --rounds 4
+```
+
+The native table measures time from the simulation commit to the last view's command-list
+recording completion and to the caller observing all view tickets. Ticket observation includes
+the host graph join and any remaining GPU work. The logs keep both intervals for every sample.
+Set `SWAG_PRISM_VALIDATION=1` to also check for validation messages.
+
+Two Release rounds on Lavapipe with validation enabled used four pinned EPYC 7763 logical CPUs,
+three runtime workers and two software raster workers. The two mode orders matched 1,440 measured
+ticks and recorded no validation failures. These are medians of run p99s, in milliseconds.
+
+| Mode | Simulation | Animation dispatch | Render tail | Recording complete | Tickets observed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standalone | 2.58 | 1.06 | 23.68 | 23.08 | 44.66 |
+| Shared one | 5.72 | 1.22 | 32.65 | 24.51 | 45.17 |
+| Shared two | 7.70 | 1.73 | 30.37 | 26.76 | 64.99 |
+| Shared automatic | 4.51 | 1.28 | 26.40 | 25.59 | 72.73 |
+| Shared background | 7.21 | 1.41 | 57.64 | 40.90 | 67.05 |
+
 ## Occupied host workers
 
 Use an extended scheduling replay to hold a fixed number of pool workers while the

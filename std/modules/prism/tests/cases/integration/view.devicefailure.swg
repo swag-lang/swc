@@ -100,6 +100,14 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     let report = ViewSubmission{status: .Submitted, tickets: [pending, {}, {}], serial: 1}
     Swag.require(not (expect report.pollReady(gpu)))
 
+    // A previous frame can still be displayed while the next frame and a pick are queued.
+    view.serial      = 1
+    view.frameSerial = 1
+    let frame = view.request({}, 4, 4, {})
+    let pick  = view.requestPick(2, 2, 1)
+    var result: ViewPick
+    Swag.require(not view.takePick(pick, ref result))
+
     g_ViewPollResult = .VK_ERROR_DEVICE_LOST
     var error: Swag.Error
     discard catch view.drawBorrowedRequest() into error
@@ -111,6 +119,14 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     {
         Swag.require(false, "the borrowed view did not report device loss while polling")
     }
+
+    let status = view.status()
+    Swag.check(status.completedFrame == frame and not status.failure.isEmpty())
+    Swag.check(view.takePick(pick, ref result) and not result.available)
+    let laterFrame = view.request({}, 4, 4, {})
+    let laterPick  = view.requestPick(2, 2, 1)
+    Swag.check(view.status().completedFrame == laterFrame and not view.hasRequest())
+    Swag.check(view.takePick(laterPick, ref result) and not result.available)
 
     // A later poll can see a pending driver response, even after another observer saw the loss.
     g_ViewPollResult = .VK_TIMEOUT

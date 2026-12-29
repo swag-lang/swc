@@ -1139,9 +1139,8 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   cancel or failure, then reclaim them. Keep host reads available for classic LOD merges
   that consume page bytes on the CPU.
 - Validate a single page from a cooked pack on each target before scaling up to scene streaming.
-  - Windows PC: use DirectStorage buffer requests and GDeflate GPU decompression. Prove a
-    D3D12 destination can be shared with Vulkan with correct fence and resource-state handling,
-    or use a D3D12 backend for the destination.
+  - Windows PC: use DirectStorage buffer requests and GDeflate GPU decompression. Verify Vulkan
+    can read the shared destination after the storage write, with correct fence and resource states.
   - Xbox Series X|S: use the GDK DirectStorage queue, native GPU destination and supported
     general-purpose hardware codec for mesh pages. BCPack applies to texture payloads.
   - PS5: use the SDK storage queue and hardware Kraken decompression into a GPU-visible

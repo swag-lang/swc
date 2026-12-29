@@ -95,6 +95,29 @@ private func waitForViewPick(thread: *const Threading.Thread)
     Swag.require(not first.result.available and first.result.frameRequest == view.frameSerial)
 }
 
+// A caller already blocked on a pick is released as soon as the borrowed device is lost.
+#test
+{
+    var view: View
+    view.wake.init()
+    view.ready.init()
+    view.serial      = 1
+    view.frameSerial = 1
+    var pick = WaitingPick{view: ref view, frame: 1}
+    var caller: Threading.Thread
+    expect caller.init(ref waitForViewPick, ref pick)
+    expect caller.start()
+    Threading.waitUntil("the blocking pick is queued", func|ref view|()->bool
+    {
+        Sync.scopedLock(ref view.mutex)
+        return view.picks.count == 1
+    })
+
+    view.failBorrowedDevice(String.from("device lost"))
+    Swag.require(expect caller.waitFor(5_s))
+    Swag.require(not pick.result.available and view.picks.isEmpty())
+}
+
 // A cached snapshot, a late frame, and a queued pick can all outlive a scene replacement.
 #test
 {

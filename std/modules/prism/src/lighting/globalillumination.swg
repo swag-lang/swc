@@ -492,7 +492,8 @@ impl GlobalIllumination
     func factorTrace(scene: *const RayScene)->bool
     {
         return scene.complexProbeMaterials == 0 and scene.frame.counts.x == 0 and scene.frame.environment.x == 0 and
-               scene.frame.irradiance.x == 0 and scene.frame.irradiance.w == 0
+               scene.frame.irradiance.x == 0 and scene.frame.irradiance.w == 0 and
+               (scene.frame.counts.w & Shading.FrameViewTextures) == 0
     }
 
     // Queues the trace selected by the uploaded scene alongside its other frame pipelines.
@@ -731,7 +732,7 @@ impl GlobalIllumination
 
     // Adds the passes of the update of the frame to `graph` and their recorders to `recorders`.
     // The trace uses `top` when present, or the scene's BVH.
-    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, scene: Shading.TraceScene, top: GraphResource, asyncUpdate: bool)->ProbeResources
+    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, scene: Shading.TraceScene, top: GraphResource, asyncUpdate: bool, viewTextures: [..] const GraphResource = [])->ProbeResources
         where recorders keeps me
         where ends graph
         where ends recorders
@@ -764,15 +765,15 @@ impl GlobalIllumination
         {
             // This signal also makes the bindless ray data visible to compute. Submit the probe
             // dispatches here so they can run while graphics culls and draws the G-buffer.
-            .handoff(graph, recorders, result, top, "probe compute handoff")
+            .handoff(graph, recorders, result, top, "probe compute handoff", viewTextures)
         }
 
-        .declareTrace(graph, recorders, result, top, queue)
+        .declareTrace(graph, recorders, result, top, queue, viewTextures)
         .declareBlend(graph, recorders, result, queue)
         return result
     }
 
-    private mtd declareTrace(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource, queue: QueueKind)
+    private mtd declareTrace(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource, queue: QueueKind, viewTextures: [..] const GraphResource)
     {
         let scheduled = graph.addPass("probe schedule", .Compute, queue)
         readConstants(graph, scheduled, probes)
@@ -786,6 +787,7 @@ impl GlobalIllumination
         recorders.add(ref .passes[cast(u32, ProbeStage.Schedule)])
 
         let traced = graph.addPass(.traceRayQuery ? "probe trace (hardware)" : "probe trace", .Compute, queue)
+        readViewTextures(graph, traced, viewTextures)
         graph.read(traced, probes.irradiance)
         graph.read(traced, probes.visibility)
         graph.write(traced, probes.data)
@@ -810,6 +812,7 @@ impl GlobalIllumination
         if probes.hits.isValid()
         {
             let lit = graph.addPass("probe light (hardware)", .Compute, queue)
+            readViewTextures(graph, lit, viewTextures)
             readUpdateInputs(graph, lit, probes)
             graph.read(lit, probes.irradiance)
             graph.read(lit, probes.visibility)
@@ -885,7 +888,7 @@ impl GlobalIllumination
     }
 
     // Return the volume before shading reads it and the inputs before the next graphics upload.
-    mtd finishAsyncUpdate(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource)
+    mtd finishAsyncUpdate(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource, viewTextures: [..] const GraphResource)
         where recorders keeps me
         where ends graph
         where ends recorders
@@ -895,10 +898,10 @@ impl GlobalIllumination
             return
         }
 
-        .handoff(graph, recorders, probes, top, "probe graphics handoff")
+        .handoff(graph, recorders, probes, top, "probe graphics handoff", viewTextures)
     }
 
-    private mtd handoff(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource, name: string)
+    private mtd handoff(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource, name: string, viewTextures: [..] const GraphResource)
     {
         let handoff   = graph.addPass(name, .Barriers)
         let tracedTop = .traceRayQuery ? top : GraphResource{}
@@ -907,6 +910,9 @@ impl GlobalIllumination
         {
             graph.use(handoff, resource, .ImportState)
         }
+
+        // View attachments stay sampled across the ownership transfer, like the trace reads them.
+        readViewTextures(graph, handoff, viewTextures)
 
         recorders.add(ref .graphicsHandoff)
     }

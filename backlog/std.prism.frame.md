@@ -593,6 +593,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   both signed edges, an unaligned follower and a duplicate streamer. A rejected request preserves
   the placements, wind origin and view histories. Vulkan restores identical terrain and scatter
   pixels after shifting the shared origin while a frame is in flight.
+- Progress: `WorldHandoff.publishFrame` and `deliverFrame` carry the host's origin revision with
+  the same packet as its world, views and simulation tick. The snapshot keeps its last applied
+  revision when a full queue rejects a publication or a replacement mirror discards a delta.
+  The retry and full resend apply the newer revision with their paired inputs.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

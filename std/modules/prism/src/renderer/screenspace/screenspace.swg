@@ -1016,7 +1016,7 @@ impl ScreenSpaceLighting
     // Declares the screen-space passes of a frame into `graph`, after the pass that wrote
     // `gbuffer`, and returns what the shading reads. `historyValid` says whether the previous
     // frame was drawn the same way, so that the histories hold it.
-    mtd declare(graph: *RenderGraph, settings: ScreenSpaceSettings, gbuffer: GraphResource, width, height: u32, historyValid, hybridReflections: bool)->ScreenLightingInputs
+    mtd declare(graph: *RenderGraph, settings: ScreenSpaceSettings, gbuffer: GraphResource, width, height: u32, historyValid, hybridReflections: bool, viewTextures: [..] const GraphResource = [])->ScreenLightingInputs
         where ends .dispatches
         where ends graph
     {
@@ -1137,7 +1137,7 @@ impl ScreenSpaceLighting
 
         if gather
         {
-            let gathered = .declareGather(graph, settings, width, height)
+            let gathered = .declareGather(graph, settings, width, height, viewTextures)
             result.diffuse     = gathered.radiance
             result.gatherState = gathered.state
         }
@@ -1303,7 +1303,7 @@ impl ScreenSpaceLighting
     // `declare`, with the rays of `settings`, and returns its denoised history at `width` by
     // `height`: the linear depth of each pixel in R, and the share of the light its casters leave
     // in A.
-    mtd declareTracedShadow(graph: *RenderGraph, screen: ScreenSpaceSettings, settings: TracedShadowSettings, tracing: ScreenShadowTracing, width, height: u32)->GraphResource
+    mtd declareTracedShadow(graph: *RenderGraph, screen: ScreenSpaceSettings, settings: TracedShadowSettings, tracing: ScreenShadowTracing, width, height: u32, viewTextures: [..] const GraphResource = [])->GraphResource
         where ends .dispatches
         where ends graph
     {
@@ -1320,6 +1320,7 @@ impl ScreenSpaceLighting
         dispatch.bind(#offsetof(Shading.TracedShadowPush.normals), .gbuffer, .Color, 0)
         dispatch.bind(#offsetof(Shading.TracedShadowPush.destination), raw, .Storage)
         let pass = graph.addPass("traced shadow", .Compute)
+        readViewTextures(graph, pass, viewTextures)
         .readGBuffer(graph, pass)
         if tracing.top.isValid()
         {
@@ -1545,7 +1546,7 @@ private impl ScreenSpaceLighting
     // The diagnostic pass evaluates each receiver directly. The adaptive pass shares one
     // workgroup across a jittered 16 by 16 tile, including the partial tiles on both edges.
     // The shading pass reads the filtered radiance and its temporal state together.
-    mtd declareGather(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32)->struct {radiance: GraphResource, state: GraphResource}
+    mtd declareGather(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32, viewTextures: [..] const GraphResource)->struct {radiance: GraphResource, state: GraphResource}
     {
         let mode      = settings.diffuse.finalGather
         let verify    = mode != .Adaptive
@@ -1563,6 +1564,7 @@ private impl ScreenSpaceLighting
         if verify
         {
             let pass = graph.addPass(name, .Compute)
+            readViewTextures(graph, pass, viewTextures)
             .readGBuffer(graph, pass)
             if .gatherTracing.top.isValid()
             {
@@ -1640,6 +1642,7 @@ private impl ScreenSpaceLighting
         .dispatches.add(prepareProbes)
 
         let pass = graph.addPass(name, .Compute)
+        readViewTextures(graph, pass, viewTextures)
         .readGBuffer(graph, pass)
         if .gatherTracing.top.isValid()
         {
@@ -1683,6 +1686,7 @@ private impl ScreenSpaceLighting
         // The cells the rays claimed are refreshed together, one claim a lane: a ray that lit a
         // cell on its way held back the other rays of its thread.
         let refreshPass = graph.addPass("gather cell refresh", .Compute)
+        readViewTextures(graph, refreshPass, viewTextures)
         if .gatherTracing.top.isValid()
         {
             graph.read(refreshPass, .gatherTracing.top)

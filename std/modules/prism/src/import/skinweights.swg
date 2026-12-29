@@ -95,6 +95,11 @@ impl JointInfluences
                 continue
             }
 
+            for index in start until start + count where .influences[index].joint == ownJoint
+            {
+                result = true
+            }
+
             for ref set, index in primitive.influences
             {
                 var weights: [4] f32

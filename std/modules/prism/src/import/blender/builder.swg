@@ -612,17 +612,17 @@ impl Builder
     private mtd addMeshObject(placement: *Placement, source: PendingMesh) fail
     {
         var skin     = PendingSkin{node: source.node, rig: NoNode}
-        let armature = try .document.armatureModifier(source.object, ref .scene)
-        if armature
+        let binding  = try .document.armatureModifier(source.object, ref .scene)
+        if binding.armature
         {
-            discard try .addObject(placement, armature, 0)
-            if let entry = placement.armatures.tryFind(armature)
+            discard try .addObject(placement, binding.armature, 0)
+            if let entry = placement.armatures.tryFind(binding.armature)
             {
                 skin.rig = entry.value
             }
         }
 
-        let mesh = try .addMesh(source.data, source.object, ref skin)
+        let mesh = try .addMesh(source.data, source.object, binding.mask, ref skin)
         if mesh == NoMesh
         {
             return
@@ -647,7 +647,7 @@ impl Builder
         }
     }
 
-    private mtd addMesh(address: u64, object: Record, skin: *PendingSkin)->u32 fail
+    private mtd addMesh(address: u64, object: Record, mask: DeformMask, skin: *PendingSkin)->u32 fail
     {
         let block = try .document.requireBlock(address)
         if block.code == #run blockCode("ID")
@@ -689,7 +689,7 @@ impl Builder
         if skin.rig != NoNode
         {
             weights = try .document.rigWeights(record, object, source.vertexCount, ref .rigs[skin.rig],
-                                               ref .deformElements)
+                                               ref .deformElements, mask)
             if weights.influences.isEmpty()
             {
                 skin.rig = NoNode
@@ -701,7 +701,7 @@ impl Builder
             }
         }
 
-        let shapes = try ShapeKeys.read(.document, record, source.vertexCount, ref .scene)
+        let shapes = try ShapeKeys.read(.document, record, object, source.vertexCount, ref .deformElements, ref .scene)
         if shapes.basis.offset
         {
             source.positions = shapes.basis

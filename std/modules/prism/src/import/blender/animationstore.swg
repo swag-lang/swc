@@ -549,12 +549,8 @@ impl AnimationStore
             let item = try .document.record(block, "KeyBlock")
             if pointer != basis
             {
-                let group = try .document.name(item, try .document.field(item, "vgroup"))
-                if group.isEmpty()
-                {
-                    let name = try .document.name(item, try .document.field(item, "name"))
-                    result.add({name: name, muted: (try .document.numberIf(item, "flag") & 1) != 0})
-                }
+                let name = try .document.name(item, try .document.field(item, "name"))
+                result.add({name: name, muted: (try .document.numberIf(item, "flag") & 1) != 0})
             }
 
             pointer = try .document.pointerIf(item, "next")

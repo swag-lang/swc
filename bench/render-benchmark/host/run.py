@@ -247,6 +247,38 @@ def recording_samples(log, replay):
     return recordings
 
 
+def recording_estimates(log, replay):
+    frequency, modes = replay
+    frames = {}
+    rows = {}
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if line.startswith('host estimate frame '):
+            mode, tick, view, serial, count = map(int, line.split()[3:])
+            key = mode, tick
+            last_view = int(tick % MAP_INTERVAL == 0)
+            if key in frames or view != last_view or serial != view_submission_serial(tick, view) or count < 0:
+                raise ValueError(f'{log}: invalid recording estimate frame for {key}')
+            frames[key] = count
+        elif line.startswith('host estimate list '):
+            fields = line.split(maxsplit=8)[3:]
+            mode, tick, index, predicted, measured = map(int, fields[:5])
+            key = mode, tick, index
+            if key in rows or min(index, predicted, measured) < 0 or len(fields) != 6:
+                raise ValueError(f'{log}: invalid recording estimate list for {key}')
+            rows[key] = fields[5], predicted, measured
+
+    expected = {(mode, tick) for mode, ticks in modes.items() for tick in ticks}
+    if (frames.keys() != expected or len(rows) != sum(frames.values()) or
+            any(index >= frames.get((mode, tick), 0) for mode, tick, index in rows)):
+        raise ValueError(f'{log}: incomplete recording estimate trace')
+
+    by_mode = {mode: {} for mode in modes}
+    for (mode, tick, _), (name, predicted, measured) in rows.items():
+        view = int(tick % MAP_INTERVAL == 0)
+        by_mode[mode].setdefault((view, name), []).append((predicted, measured))
+    return frequency, by_mode
+
+
 def native_scheduling_samples(log, replay):
     _, modes = replay
     by_mode = {mode: {} for mode in modes}
@@ -750,6 +782,33 @@ def report_view_preparation(replays, modes):
         print(f'| {label} | {early:,} / {total:,} | ' + ' | '.join(timings) + ' |')
 
 
+def report_recording_estimates(replays, modes):
+    print('\nPredicted and observed list work by pass. Median of run quantiles in microseconds.')
+    print('| Mode | View | Pass | Matched lists | Lists without a usable sample | Observed p50 / p95 | Median error | Absolute error p95 |')
+    print('| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |')
+    for mode, label in enumerate(modes):
+        passes = sorted({key for _, replay in replays for key in replay[mode]})
+        for view, name in passes:
+            total = 0
+            errors = []
+            observed = []
+            for frequency, replay in replays:
+                rows = replay[mode].get((view, name), ())
+                total += len(rows)
+                measurements = [measured * 1_000_000 / frequency for _, measured in rows if measured]
+                if measurements:
+                    observed.append(measurements)
+                run = [(measured - predicted) * 1_000_000 / frequency for predicted, measured in rows
+                       if predicted and measured]
+                if run:
+                    errors.append(run)
+            count = sum(map(len, errors))
+            signed = duration_summary(errors, (0.5,)) if errors else '—'
+            absolute = duration_summary([[abs(value) for value in run] for run in errors], (0.95,)) if errors else '—'
+            work = duration_summary(observed, (0.5, 0.95)) if observed else '—'
+            print(f'| {label} | {RECORDING_VIEWS[view]} | {name} | {count:,} | {total - count:,} | {work} | {signed} | {absolute} |')
+
+
 def report_recording_trace(replays, modes):
     print('\nCommand recording by view. Median of run p50 / p95 / p99 in microseconds.')
     print('| Mode | View | Timed frames | Timed lists | Untimed frames | Incomplete frames | Dispatch | CPU work |')
@@ -835,6 +894,7 @@ def main():
     replays = []
     traces = []
     recordings = []
+    estimates = []
     view_stages = []
     native_timings = []
     counts = set()
@@ -869,6 +929,7 @@ def main():
             if trace_views:
                 traces.append(partition_samples(log, replay))
                 recordings.append(recording_samples(log, replay))
+                estimates.append(recording_estimates(log, replay))
                 view_stages.append(view_stage_samples(log, replay))
             if args.native_scheduling:
                 native_timings.append(native_scheduling_samples(log, replay))
@@ -925,6 +986,7 @@ def main():
         report_partitions(traces, modes)
         report_view_preparation(view_stages, modes)
         report_recording_trace(recordings, modes)
+        report_recording_estimates(estimates, modes)
     if native_timings:
         print('\nNative scheduling, from simulation commit. Median of run p50 / p95 / p99 in microseconds.')
         report(native_timings, modes, ('recording complete', 'tickets observed'), percentiles=(0.5, 0.95, 0.99))

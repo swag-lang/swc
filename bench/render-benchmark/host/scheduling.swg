@@ -111,6 +111,27 @@ func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, view
     return finished
 }
 
+// The shared graph keeps the last view's lists after handoff. Its learned costs have gone back to that view.
+func traceRecordingEstimates(renderer: *const Renderer, mode: ReplayMode, tick, viewIndex: u32, view: RenderViewHandle, serial: u64)
+{
+    let graph   = ref renderer.graph
+    let state   = unwrap renderer.stateOf(view)
+    let history = ref state.recordingHistory
+    Console.printf("host estimate frame % % % % %\n", cast(u32, mode), tick, viewIndex, serial, graph.recordOrder.count)
+    for entry in graph.recordOrder
+    {
+        let piece = graph.recordParts[entry & 0xF_FFFF]
+        let pass  = ref graph.passes[piece.pass]
+        let list  = pass.firstList + piece.part
+        let cost  = ref history.costs[pass.cost - 1]
+
+        // This frame can add one sample. Three samples now imply a learned cost at layout.
+        let estimate = cost.frames >= 3 ? entry >> 20 : 0
+        let work     = graph.listTicks[list] + graph.listTimings[list].ticks()
+        Console.printf("host estimate list % % % % % %\n", cast(u32, mode), tick, list, estimate, work, pass.name)
+    }
+}
+
 func replay(mode: ReplayMode, warmup, sampleCount: u32, native: maybe *VulkanDevice) fail
 {
     var device: RecordingDevice
@@ -375,6 +396,8 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32, native: maybe *VulkanDev
                 }
 
                 let recorded = traceRecording(ref renderer, mode, tick, tickViews, tickReports)
+                let lastView = cast(u32, tickViews.count - 1)
+                traceRecordingEstimates(ref renderer, mode, tick, lastView, tickViews[lastView].view, tickReports[lastView].serial)
                 if native
                 {
                     let commitNs = Gpu.monotonicTicksToNanoseconds(simulated)

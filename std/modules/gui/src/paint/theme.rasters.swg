@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Pixel
@@ -32,6 +33,7 @@ func themeWidgetRaster(scale: s32)->maybe [..] const u8
 }
 
 func decodeThemeRaster(bytes: [..] const u8)->Image
+    where waits
 {
     var image = expect Png.decode(bytes)
     image.convertTo(.BGRA8)

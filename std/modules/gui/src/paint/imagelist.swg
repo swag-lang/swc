@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Pixel
@@ -74,6 +75,7 @@ impl ImageList
     // Call this before pointing the list at another atlas, or the previous texture leaks in the
     // renderer.
     mtd release(renderer: IRenderer)
+        where ends renderer
     {
         let revision = nextImageListRevision()
         if .texture.isValid()
@@ -87,6 +89,7 @@ impl ImageList
 
     // Replaces only the renderer texture while preserving icons that borrow this list.
     internal mtd replace(renderer: IRenderer, texture: Texture, frameWidth = 0, frameHeight = 0, frameCount = 0)
+        where ends renderer
     {
         let revision = .revision != 0 ? .revision : nextImageListRevision()
         if .texture.isValid()

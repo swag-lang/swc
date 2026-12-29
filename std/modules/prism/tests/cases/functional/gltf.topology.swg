@@ -305,7 +305,7 @@ func requireEqual!{T}(actual, expected: Array!{T}, loc = #callerlocation)
 
     let huge = document.accessorCount
     document.accessors += #raw """, {"componentType": 5123, "count": 18446744073709551615, "type": "SCALAR"}"""
-    Swag.require(decodeFailure(document.json(indexedPrimitive(huge, 5))).startsWith("glTF decoded data exceeds the limit of"))
+    Swag.require(decodeFailure(document.json(indexedPrimitive(huge, 5))) == "glTF scene exceeds the limit of 4294967295 indices")
 
     // Zeros without a buffer view: a small document that would expand to many indices.
     document.accessors += #raw """, {"componentType": 5121, "count": 1000000, "type": "SCALAR"}"""

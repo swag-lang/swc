@@ -627,18 +627,37 @@ impl WorldHandoff
     private mtd captureSlotChanges(packet: *WorldChanges, source: *const RenderWorld)
     {
         let slots = source.slotCount()
-        let words = (slots + 63) / 64
         let since = .cursor.serial
-        if slots >= 32768 and
-           packet.log.count >= Math.max(4096, words) and
-           not Slice.isSorted(packet.log.toSlice())
+        let edits = packet.log.toSlice()
+        let words = (slots + 63) / 64
+        let dense = slots >= 32768 and edits.count >= Math.max(4096, words)
+        // Check order for short journals and for the dense path that already needs the decision.
+        if (edits.count <= 8 or dense) and slotEditsInOrder(edits)
+        {
+            // Repeated entries are adjacent. Removed tail slots still belong to the journal.
+            var previous = Swag.U32.Max
+            for slot in edits where slot != previous
+            {
+                if slot >= slots
+                {
+                    break
+                }
+
+                packet.addSlot(source, slot, since)
+                previous = slot
+            }
+
+            return
+        }
+
+        if dense
         {
             .captureSlotsInOrder(packet, source, slots, words, since)
             return
         }
 
         .captured.clear()
-        for slot in packet.log where slot < source.slotCount()
+        for slot in edits where slot < slots
         {
             let count = .captured.count
             discard .captured.add(slot)
@@ -647,6 +666,23 @@ impl WorldHandoff
                 packet.addSlot(source, slot, since)
             }
         }
+    }
+
+    #[Swag.Inline]
+    private func slotEditsInOrder(edits: [..] const u32)->bool
+    {
+        var previous = 0_u32
+        for slot in edits
+        {
+            if slot < previous
+            {
+                return false
+            }
+
+            previous = slot
+        }
+
+        return true
     }
 
     // Reads a dense, scattered delta in slot order, then assembles its palettes in first-edit order.

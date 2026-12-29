@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Math
 
 struct GpuBlendScratch
@@ -10,6 +12,7 @@ struct GpuBlendScratch
 internal impl RenderGpu
 {
     mtd blendScratchFor(width, height: s32)->GpuBlendScratch fail
+        where ends .blendScratch
     {
         let frame = .frames.frameCount()
         for ref entry in .blendScratch where entry.source.width == width and entry.source.height == height
@@ -22,11 +25,15 @@ internal impl RenderGpu
         defer #fail .dropNativeTexture(source)
         let backdrop = try .createNativeTexture(width, height, [], true, false, .Rgba8)
         let entry    = GpuBlendScratch{source, backdrop, frame}
-        .blendScratch.add(entry)
+        #[Swag.Trusted("The device is borrowed from the caller of 'create' and never lives in the storage of this array")]
+        {
+            .blendScratch.add(entry)
+        }
         return entry
     }
 
     mtd retireBlendScratch()
+        where ends .blendScratch
     {
         let frame = .frames.frameCount()
         for index in reversed(.blendScratch.count)
@@ -36,7 +43,10 @@ internal impl RenderGpu
             {
                 .dropNativeTexture(entry.source)
                 .dropNativeTexture(entry.backdrop)
-                .blendScratch.removeAt(index)
+                #[Swag.Trusted("The device is borrowed from the caller of 'create' and never lives in the storage of this array")]
+                {
+                    .blendScratch.removeAt(index)
+                }
             }
         }
     }
@@ -45,6 +55,8 @@ internal impl RenderGpu
 impl GpuPaintRecording
 {
     mtd drawComposite(renderer: *RenderGpu, painter: *const Painter, batch: TriangleBatch, draw: *GpuPaintDraw, mask: Gpu.ColorWriteMask) fail
+        where ends renderer.blendScratch
+        where ends .list
     {
         let scratch = try renderer.blendScratchFor(.surface.width, .surface.height)
         if batch.count == 6 and (batch.fullCoverageRect or batch.fullCoverageTexture)
@@ -72,6 +84,7 @@ impl GpuPaintRecording
     }
 
     mtd compositeRegion(renderer: *RenderGpu, scratch: GpuBlendScratch, draw: *const GpuPaintDraw, mask: Gpu.ColorWriteMask) fail
+        where ends .list
     {
         let clip = draw.clip
         if not clip.width or not clip.height

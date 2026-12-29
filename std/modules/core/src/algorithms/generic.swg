@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global export
 
 // Swaps the values that `x` and `y` point to.
@@ -7,6 +8,7 @@
 // relocation.
 #[Swag.Inline]
 func swap!{T}(x, y: *T)
+    where never locks
     where x keeps y
     where y keeps x
     where drops T

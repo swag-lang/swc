@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: VC-1 (SMPTE ST 421) decoder component.
 //! Supported: The macroblocks of predicted and bidirectional interlaced frames, moved whole, by field or by block.
 //! Not supported: The macroblocks of intra frames, which those of every intra picture are like.
@@ -251,7 +252,7 @@ impl SliceDecoder
     // Figures 149 and 150.
     private mtd const directFrameVectors(isField: bool)->[2, 2] Vector
     {
-        let grid  = .next.vectors.storage()
+        let grid  = .next.vectors.toSlice()
         let at    = cast(u64, .row * 2) * .vectorStride + cast(u64, .column * 2)
         let scale = .scaleFactor()
         var result: #returntype

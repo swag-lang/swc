@@ -91,7 +91,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   changes one mip while the following view still reads the other.
   A device that forwards fallible ticket polling can validate a pending producer without the
   separate ownership service. The graph submits a GPU wait, rejects unissued tickets, and
-  propagates other polling errors before submitting any work.
+  propagates other polling errors before submitting any work. The graph reuses its last
+  successful check per queue during compilation when several imports name the same ticket.
+  Each resource still receives its acquire, and a different producer or a later compilation
+  validates the ticket again.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global
@@ -474,8 +477,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: Pose writes carry a separate change-log stamp. Moving 10,000 placements with 100
   joints and eight weights copies no pose rows across either relay, down from about 46 MiB per
   packet. Editing one pose carries its 302 records and preserves the other palettes.
-- Next: Alternate small and large rigs across slots and measure unused ranges and high-water
-  memory. Reclaim ranges with safe reuse and verify bounds and motion across both frame slots.
+- Progress: A CPU palette displaced by slot growth can serve another slot of the exact size.
+  Three paired Release replays alternating 48- and 96-joint rigs reduced the logical source
+  and mirror palettes from 72.75 to 54.50 MiB at 8,192 replacements. The source's reserved
+  capacity stayed at 73 MiB. Combined allocation and relay p95 fell from 407 to 366 ms.
+  Both relay snapshots preserve the existing weights until they receive the replacement.
+- Next: Measure other rig-size distributions and reclaim unused backing capacity.
 - Related: std.prism.frame.023, std.prism.frame.029
 
 ### std.prism.frame.029 — Bound sparse world storage and replication across game views

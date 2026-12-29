@@ -205,6 +205,13 @@ func initialize(body: *Body, target: Operand)
         }
     }
 
+    var bits: u64
+    if firstDefault(body, target.type, ref bits)
+    {
+        body.store(target, Operand.constant(target.type, bits))
+        return
+    }
+
     if record.kind == .Array and holdsDefaults(body, record.element)
     {
         if isRepeated(program, target.type)
@@ -345,6 +352,12 @@ func holdsDefaults(body: *Body, type: TypeId)->bool
     if record.kind == .Array
     {
         return holdsDefaults(body, record.element)
+    }
+
+    var bits: u64
+    if firstDefault(body, type, ref bits)
+    {
+        return true
     }
 
     if record.kind != .Struct and record.kind != .Record

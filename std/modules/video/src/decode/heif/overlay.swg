@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: HEIF image overlay derived item.
 //! Role: Parses the overlay canvas and composites its referenced images in order.
 //
@@ -91,6 +92,7 @@ impl Container
     }
 
     mtd const decodeOverlay(overlay: *const Overlay, id: u32, item: *const Item, width, height: s32, options: DecodeOptions, traversal: maybe *OverlayTraversal)->Image fail
+        where waits
     {
         var top: OverlayTraversal
         let path = traversal orelse ref top
@@ -163,26 +165,26 @@ private func compositeOverlay(canvas: *Image, layer: *const Image, offset: Overl
     let layerHasAlpha  = layer.pixelFormat == .RGBA8
     let premultiplied  = layer.alphaMode == .Premultiplied
     let width          = cast(u64, right - left)
-    let pixels         = canvas.pixels.storage()
-    let source         = layer.pixels.storage()
+    let pixels         = canvas.pixels.toSlice()
+    let source         = layer.pixels.toSlice()
     for row in top until bottom
     {
         let start = cast(u64, canvas.height - row - 1) * cast(u64, canvas.rowStride) +
                     cast(u64, left) * canvas.bytesPerPixel
         let input = cast(u64, layer.height - (row - y) - 1) * cast(u64, layer.rowStride) +
                     cast(u64, left - x) * layer.bytesPerPixel
-        let target  = pixels + start
-        let samples = source + input
+        let target  = pixels[start until start + width * canvas.bytesPerPixel]
+        let samples = source[input until input + width * layer.bytesPerPixel]
         if not layerHasAlpha and not targetHasAlpha
         {
-            Memory.copy(target, samples, width * 3)
+            Slice.copy(target, samples)
             continue
         }
 
         for column in width
         {
-            let pixel  = samples + column * layer.bytesPerPixel
-            let output = target + column * canvas.bytesPerPixel
+            let pixel  = samples[column * layer.bytesPerPixel to]
+            let output = target[column * canvas.bytesPerPixel to]
             let alpha  = layerHasAlpha ? cast(u32, pixel[3]) : 255_u32
             if alpha == 255
             {

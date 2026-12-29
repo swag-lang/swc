@@ -712,6 +712,7 @@ struct PollingDeviceProxy
 {
     using base: DeviceProxy
     pollFails:  bool
+    polls:      u32
 }
 
 impl IDevice for PollingDeviceProxy {}
@@ -720,6 +721,7 @@ impl Gpu.ISubmissionTicketPolling for PollingDeviceProxy
 {
     mtd impl pollSubmissionTicket(ticket: SubmitTicket)->bool fail
     {
+        .polls += 1
         if .pollFails
         {
             fail Swag.SystemError{"the host timeline cannot be queried"}
@@ -736,7 +738,7 @@ impl Gpu.ISubmissionTicketPolling for PollingDeviceProxy
 }
 
 // The graph can validate a pending producer without a CPU wait even when its device only
-// forwards the fallible polling service.
+// forwards the fallible polling service. Several buffers can share one pending ticket.
 #test
 {
     var device: RecordingDevice
@@ -748,18 +750,22 @@ impl Gpu.ISubmissionTicketPolling for PollingDeviceProxy
     Swag.require(not (gpu is Gpu.ISubmissionTicketValidation))
 
     let buffer = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    let paired = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
     let output = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
     defer gpu.destroyBuffer(output)
+    defer gpu.destroyBuffer(paired)
     defer gpu.destroyBuffer(buffer)
     var graph: RenderGraph
     defer graph.release(gpu)
     var recorder:  BarrierPass
-    let recorders: [1] IRenderPass = [ref recorder]
+    let recorders: [2] IRenderPass = [ref recorder, ref recorder]
 
     var release = Barrier.ofBuffer(buffer, .AnyRead, .AnyRead)
     release.fromQueue = .Transfer
     release.toQueue   = .Graphics
     var producer: CommandList
+    producer.barrier(release)
+    release.buffer = paired
     producer.barrier(release)
     let ready = expect direct.submit({queue: .Transfer, lists: [ref producer]})
     Swag.require(not gpu.isComplete(ready))
@@ -767,28 +773,34 @@ impl Gpu.ISubmissionTicketPolling for PollingDeviceProxy
     for ticket, run in tickets
     {
         graph.begin()
-        let input = graph.importBuffer("host data", buffer, ready: ticket)
-        let pass  = graph.addPass("reads host data", .Compute)
-        graph.read(pass, input)
-        graph.write(pass, graph.importBuffer("result", output))
+        let input = graph.importBuffer("host data", buffer, ready: ready)
+        let other = graph.importBuffer("paired host data", paired, ready: ticket)
+        let result = graph.importBuffer("result", output)
+        let first = graph.addPass("reads host data", .Compute)
+        graph.read(first, input)
+        graph.write(first, result)
+        let second = graph.addPass("reads paired host data", .Compute)
+        graph.read(second, other)
+        graph.write(second, result)
 
         let before = device.batches.count
+        wrapped.polls = 0
         switch run
         {
         case 0:
             expect graph.execute(gpu, recorders)
             Swag.require(device.batches.count == before + 1)
-            Swag.require(device.batches.back().waits.toSlice() == [ready])
-            Swag.require(device.waited == 0)
+            Swag.require(device.batches.back().count == 2 and device.batches.back().waits.toSlice() == [ready])
+            Swag.require(device.waited == 0 and wrapped.polls == 1)
 
         case 1:
-            requireError(try graph.execute(gpu, recorders), message: "the producer ticket of 'host data' names no usable submission on this device")
-            Swag.require(device.batches.count == before)
+            requireError(try graph.execute(gpu, recorders), message: "the producer ticket of 'paired host data' names no usable submission on this device")
+            Swag.require(device.batches.count == before and wrapped.polls == 2)
 
         default:
             wrapped.pollFails = true
             requireError(try graph.execute(gpu, recorders), message: "the host timeline cannot be queried")
-            Swag.require(device.batches.count == before)
+            Swag.require(device.batches.count == before and wrapped.polls == 1)
         }
     }
 }

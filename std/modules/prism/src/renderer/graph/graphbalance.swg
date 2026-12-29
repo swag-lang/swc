@@ -334,10 +334,11 @@ struct GraphRecordingHistory
 // the share of the frame it takes, not the speed of the machine.
 struct GraphBalance
 {
-    using history: GraphRecordingHistory  // Measurements of the active view or the stand-alone graph.
-    nextKeys:      HashTable!{string, u64}  // Next key of a name while assigning a frame's keys.
-    keys:          Array!{u64}             // Key of each declared pass of the frame.
-    minPartTicks:  u64                     // Fewest predicted ticks a part takes; zero for 250 microseconds.
+    using history:    GraphRecordingHistory  // Measurements of the active view or the stand-alone graph.
+    nextKeys:         HashTable!{string, u64}  // Next key of a name while assigning a frame's keys.
+    keys:             Array!{u64}             // Key of each declared pass of the frame.
+    minPartTicks:     u64                     // Fewest predicted ticks a part takes; zero for 250 microseconds.
+    smallNameLayouts: u32                     // Consecutive layouts with an oversized name table.
 }
 
 impl GraphBalance
@@ -348,6 +349,8 @@ impl GraphBalance
     const MinItems     = 32_u32       // Fewest items a balanced part holds.
     const MaxParts     = 64_u32       // Most parts a pass is cut into.
     const ForgetFrames = 600_u64      // Frames after which the cost of a pass no longer declared is dropped.
+    const NameTableShrinkCapacity = 1024_u64
+    const NameTableShrinkDelay    = 64_u32
 
     // Returns the index of the cost of a pass, creating it, and marks it seen in this frame.
     mtd costOf(key: u64)->u32
@@ -392,6 +395,19 @@ impl GraphBalance
                 let key = Hash.xxHash64(cast([..] const u8, pass.name))
                 .keys.add(key)
                 discard .nextKeys.add(pass.name, followingKey(key))
+            }
+        }
+
+        // Clearing the scratch table scans to its last occupied slot. Give other views and
+        // brief changes in pass count time to reuse the allocation before releasing it.
+        if .nextKeys.capacity >= NameTableShrinkCapacity
+        {
+            .smallNameLayouts = .nextKeys.count <= .nextKeys.capacity / 8 ? .smallNameLayouts + 1 : 0
+            if .smallNameLayouts == NameTableShrinkDelay
+            {
+                .nextKeys.free()
+                .smallNameLayouts = 0
+                return
             }
         }
 

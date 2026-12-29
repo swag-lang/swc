@@ -248,6 +248,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   retained. A one-probe assignment using the previous declaration index saved no memory
   and raised alternating repeated-name p95 from 75.18 to 89.19 µs. All 32,400 samples per
   comparison kept the same pass keys and list counts.
+- Progress: The per-frame pass-name table releases its slots after 64 consecutive layouts
+  using at most one eighth of a table with 1,024 slots or more. A new large layout restarts
+  that interval so nearby views can reuse the allocation.
+- Evidence: Eight paired Release rounds on one EPYC 7763 logical CPU matched pass-key
+  checksums and list counts across 42,752 layouts per version. After an isolated
+  4,096-pass spike, the 16-pass control kept 1 KiB of name-table slots instead of 256 KiB.
+  From layout 80 onward, list-layout p95 fell from 11.19 to 0.91 µs. A spike every 64
+  layouts kept its table. With a spike every 128 layouts, rebuilding the table raised the
+  next spike's median layout from 0.40 to 0.98 ms. At 1,024 stable distinct passes, p95
+  rose from 105.56 to 118.38 µs. Timings are medians across the paired runs.
 - Progress: Lifetime analysis adds each transient at its first live use and subtracts it after
   its last live pass. Peak accounting follows the declared bindings and release lists, including
   lifetimes that span otherwise independent passes. It uses no extra allocation.

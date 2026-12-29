@@ -517,9 +517,10 @@ func referenceFrame(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.Orbit
     }
 
     device.setTransferCapture(true)
-    let placed = expect pages.place(gpu, loader.data(request), Swag.U64.Max, ref loader, request, upload)
-    Swag.require(placed.chunk != ClusterPagePool.NoChunk)
+    let placed = expect pages.reserve(gpu, bytes.count)
+    Swag.require(placed.chunk != ClusterPagePool.NoChunk and pages.payloadBytes == bytes.count)
     defer pages.release(gpu, placed)
+    expect pages.writeReserved(gpu, placed, loader.data(request), ref loader, request, upload)
     let sequence = device.transferSequence()
     device.setTransferCapture(false)
     device.sealStreamBatch()
@@ -546,7 +547,7 @@ func referenceFrame(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.Orbit
     let chunk = pages.chunks[placed.chunk].words
     var commands: CommandList
     commands.barrier(Barrier.ofBuffer(chunk, .AnyRead, .CopySource))
-    commands.copyBuffer(chunk, cast(u64, placed.words.first) * 4, readback, 0, bytes.count)
+    commands.copyBuffer(chunk, placed.byteOffset(), readback, 0, bytes.count)
     expect gpu.wait(expect gpu.submit({lists: [ref commands]}))
     expect gpu.invalidateBuffer(readback, 0, bytes.count)
     Swag.require((expect gpu.mapBuffer(readback)) == bytes)

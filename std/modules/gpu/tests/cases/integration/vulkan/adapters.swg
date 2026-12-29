@@ -3,6 +3,21 @@
 
 using Core
 
+#test
+{
+    let graphics = VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT
+    let families: [5] VkQueueFamilyProperties = [
+        {queueFlags: graphics},
+        {queueFlags: .VK_QUEUE_COMPUTE_BIT, queueCount: 1},
+        {queueFlags: .VK_QUEUE_TRANSFER_BIT, queueCount: 1},
+        {queueFlags: graphics, queueCount: 1},
+        {queueFlags: graphics, queueCount: 1}]
+    let headless = Gpu.selectVulkanQueueFamilies(families, func(_) => true)
+    Swag.require(headless.graphics == 3 and headless.compute == 1 and headless.transfer == 2)
+    let presentation = Gpu.selectVulkanQueueFamilies(families, func(family) => family != 3)
+    Swag.require(presentation.graphics == 4 and presentation.compute == 1 and presentation.transfer == 2)
+}
+
 // A discovered adapter can be selected by identity, independent of the process's name filter.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -76,6 +91,17 @@ using Core
         Swag.require(nativeQueue == device.queues[device.kindQueue[index]].queue)
     }
 
+    let profiles: [3] Gpu.VulkanQueueRequirements = [
+        .DedicatedCompute, .DedicatedTransfer, .DedicatedCompute | .DedicatedTransfer]
+    for required in profiles
+    {
+        let missingCompute  = (required & .DedicatedCompute) and not enabled.asyncCompute
+        let missingTransfer = (required & .DedicatedTransfer) and not enabled.transferQueue
+        let expected        = missingCompute ? "a dedicated compute queue family" :
+                              (missingTransfer ? "a dedicated transfer queue family" : "")
+        checkQueueProfile(adapter.id, required, expected)
+    }
+
     var reason: Gpu.VulkanStartupFailure
     catch
     {
@@ -90,4 +116,40 @@ using Core
     }
 
     Swag.require(reason == .NoAdapterId)
+}
+
+func checkQueueProfile(id: Guid128, required: Gpu.VulkanQueueRequirements, expected: string)
+{
+    let profiled = expect Gpu.VulkanDevice.adapters(required)
+    var listed   = false
+    for ref candidate in profiled where candidate.id == id
+    {
+        Swag.require(candidate.headlessRequirement == expected)
+        listed = true
+    }
+
+    Swag.require(listed)
+    var opened = false
+    catch
+    {
+        let strict = try Gpu.VulkanDevice.open({adapterId: id, compileShaders: false, requiredQueues: required})
+        defer Gpu.VulkanDevice.close(strict)
+        let enabled = strict.features()
+        Swag.require(not (required & .DedicatedCompute) or enabled.asyncCompute)
+        Swag.require(not (required & .DedicatedTransfer) or enabled.transferQueue)
+        opened = true
+    } as error
+    {
+        if error is Gpu.VulkanStartupError as startup
+        {
+            Swag.require(expected.count != 0)
+            Swag.require(startup.reason == .RequiredFeature and startup.requirement == expected)
+        }
+        else
+        {
+            Swag.require(false)
+        }
+    }
+
+    Swag.require(opened == (expected.count == 0))
 }

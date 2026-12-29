@@ -183,7 +183,7 @@ private func waitForViewPick(thread: *const Threading.Thread)
         return view.picks.count == 1
     })
 
-    view.failBorrowedDevice(String.from("device lost"))
+    view.failDevice(String.from("device lost"))
     Swag.require(expect caller.waitFor(5_s))
     Swag.require(not pick.result.available and view.picks.isEmpty())
 }

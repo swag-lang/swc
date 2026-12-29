@@ -617,7 +617,7 @@ private impl Renderer
 
             if let timing = request.timing
             {
-                try RenderViewTiming.validate(cast(f64, timing.displaySeconds), cast(f64, timing.simulationSeconds))
+                try RenderViewTiming.validate(cast(f64, timing.displaySeconds), cast(f64, timing.simulationSeconds), viewNumber: index + 1)
             }
 
             if request.waterBodies.count

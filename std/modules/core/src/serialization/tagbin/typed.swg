@@ -744,6 +744,7 @@ public func encodeTyped(data: *const void, type: *const Swag.TypeInfoStruct)->Ar
 // storage alive. A nullable field can decode `null` without an owner. The input slice is borrowed
 // only for the call. Malformed documents, schema mismatches, and unsupported values fail with
 // [[Core.Errors.SerializationError]].
+#[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
 public func decodeTyped(bytes: [..] const u8, destination: *void, type: *const Swag.TypeInfoStruct) fail
     where ends destination
     where ends any Array!{UnknownField}

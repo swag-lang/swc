@@ -79,7 +79,7 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Done when: Direct and wrapped runs select identical passes, uploads, draws and images. Disable
   services one at a time and verify named fallback or rejection. Restrict native casts to
   explicit adapters and diagnostics, with a source check for new dependencies.
-- Related: std.prism.011, std.prism.gpu.006, std.prism.gpu.008
+- Related: std.prism.gpu.006, std.prism.gpu.008
 
 ### std.prism.gpu.010 — Serialize game and Prism submissions on each shared native queue
 
@@ -226,8 +226,7 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Next: Follow a linear ramp, saturated patches, alpha edges and a mid-gray HUD through Linux
   XCB FIFO UNORM with nonlinear sRGB color space and Windows shared BGRA8 DirectComposition.
   Capture before export and at the compositor where observable.
-- Evidence: An HDR intermediate does not establish HDR display output. The Windows D3D11
-  composition bridge is distinct from a D3D12 renderer.
+- Evidence: An HDR intermediate does not establish HDR display output.
 - Done when: Record actual format, transfer function, channel order, alpha convention and
   conversion owner. Verify one output transform within declared quantization tolerance, also
   after monitor change and resize. Report SDR fallback explicitly unless HDR negotiation,
@@ -281,18 +280,3 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   integrated and discrete hardware with equal image quality. Mark missing vendor and OS coverage
   explicitly.
 - Related: std.prism.026, std.prism.044, std.prism.frame.018, std.prism.gpu.021
-
-### std.prism.gpu.023 — Check the portability contract against Metal before expanding the API
-
-- Tags: #design #investigate #gpu #rendering #api
-- Next: Map one indexed textured pass, compute upload and aliased temporary to Metal argument
-  buffers, residency declarations, command buffers, shared events, heaps and tile load/store
-  actions. Compare with Vulkan portability enumeration and the D3D12 contract.
-- Evidence: Portable lists still depend on conventions for bindings, shader translation,
-  coordinates and synchronization.
-- Done when: Document a decision per required operation with evidence from a minimal prototype
-  on a named device family. Check shader reflection, constant layout, depth, orientation and
-  image parity. Identify unsupported features and fallback costs without promising a production
-  Metal backend.
-- Related: std.prism.011, std.prism.030, std.prism.gpu.009, std.prism.shaders.102,
-  std.prism.shaders.104

@@ -48,6 +48,7 @@ internal impl ViewPickCopy
     {
         .result.available = false
         .result.inBounds  = false
+        .result.originRevision = 0
     }
 
     mtd publish(view: *View, device: IDevice)
@@ -481,6 +482,7 @@ internal func pickRenderedFrame(renderer: *Renderer,
     }
 
     result.available = world != null
+    result.originRevision = world?.originRevision orelse 0
     result.inBounds  = result.available and not rendered.pickRegion.noCamera and
                        pick.x < request.width and pick.y < request.height
 
@@ -521,6 +523,7 @@ internal func pickRenderedFrame(renderer: *Renderer,
     {
         result.available = false
         result.inBounds  = false
+        result.originRevision = 0
     }
 
     return result

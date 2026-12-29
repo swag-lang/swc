@@ -504,6 +504,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   the same packet as its world, views and simulation tick. The snapshot keeps its last applied
   revision when a full queue rejects a publication or a replacement mirror discards a delta.
   The retry and full resend apply the newer revision with their paired inputs.
+- Progress: The applied origin revision follows a world through its render-slot relay, even
+  when only the revision changes. A delayed `ViewPick` and an exported `PickingBuffer` sample
+  report the origin of the rendered frame. Vulkan checks a held frame against its earlier
+  origin while a newer origin is already rendering. A missing snapshot returns zero.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Matroska sound files, `.mka`.
 //! Supported: The first enabled sound track, a default one before the others, with codec delay, discard padding, silence in gaps, clusters of unknown size, and files cut short.
 //! Not supported: Choosing another track, chapters, attachments, tags, and writing. The video module reads every track of a file that holds pictures.
@@ -75,10 +76,8 @@ func matchesFileHeader(bytes: [..] const u8)->bool
 // Adds the blocks of one track to its packet index.
 private struct SoundIndexer
 {
-    #[Swag.View]
-    segment: *Segment
-    #[Swag.View]
-    track: *Track
+    segment: Segment     // Its own, for the lace sizes of the block being added.
+    track:   Track       // The selected track, which the walk fills.
 }
 
 private impl IBlockSink for SoundIndexer
@@ -86,10 +85,8 @@ private impl IBlockSink for SoundIndexer
     mtd impl wantsMore()->bool => true
 
     mtd impl takeBlock(cursor: *Cursor, block: Block) fail
-        where ends .segment.laceSizes
-        where ends .track.audioPackets
-        where ends any Track.durationProbe
-        where ends any Track.inflatedSizes
+        where ends me
+        where me apart from cursor
     {
         var read = block
         try Segment.readBlockHeader(cursor, ref read)
@@ -168,19 +165,24 @@ func openFile(path: string)->SoundFile fail
     }
 
     let track   = try selectTrack(ref tracks)
-    var indexer = SoundIndexer{ref segment, track}
+    var indexer: SoundIndexer
+    indexer.segment.segment        = segment.segment
+    indexer.segment.timestampScale = segment.timestampScale
+    indexer.segment.durationTicks  = segment.durationTicks
+    indexer.segment.isCut          = segment.isCut
+    indexer.track                  = #move deref track
     for cluster in clusters
     {
         discard try segment.readCluster(cursor, cluster, ref indexer)
     }
 
-    if track.audioPackets.isEmpty()
+    if indexer.track.audioPackets.isEmpty()
     {
         fail InvalidFormatError{"Matroska sound track has no blocks"}
     }
 
     // Alone, a sound starts at its first sample wherever the segment places it.
-    var result = try track.openSound(path, bytes, Math.max(track.audioStart, 0))
+    var result = try indexer.track.openSound(path, bytes, Math.max(indexer.track.audioStart, 0))
     result.incomplete = cursor.endsEarly
     return result
 }

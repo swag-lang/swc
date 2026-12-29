@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 /*
 Audio streams decoded sound through a process-wide audio engine. It loads PCM, floating-point,
 G.711 A-law and mu-law, and ADPCM WAVE, also past 4 GiB as RF64,

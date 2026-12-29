@@ -38,7 +38,8 @@ impl Renderer
     // opaque forward shading, visibility resolve and masked shadows on devices that support
     // fragment stores. Each view retains up to three outstanding captures. Requests from an
     // earlier view or mount generation are discarded. Submit any pages selected by
-    // the caller through [[Prism.Renderer.requestVirtualBaseColorPage]].
+    // the caller through [[Prism.Renderer.requestVirtualBaseColorPage]], or leave feedback
+    // available for [[Prism.Renderer.streamVirtualBaseColorPages]] to schedule worker reads.
     // Call this on the renderer's thread between draws.
     mtd takeVirtualBaseColorFeedback(view: RenderViewHandle = {})->VirtualBaseColorFeedback fail
     {

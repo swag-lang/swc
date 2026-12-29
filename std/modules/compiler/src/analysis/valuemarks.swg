@@ -226,6 +226,7 @@ enum RawKind: u8
     Object      // The end or the start of the life of objects, out of the order that the compiler follows
     Danger      // The call of a function with `Swag.NeedsTrust`, or its address; the value is this function
     Overwrite   // An assignment over a lock or an atomic
+    Forged      // A number read as an enum, which holds only the values that its type gives it
 }
 
 // Tells where a strict source has such an operation.

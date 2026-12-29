@@ -133,7 +133,7 @@ impl VirtualTextureAtlas
             // An unreadable intermediate tail page can use its pinned ancestor too.
             if page.coord.mip == mip
             {
-                try .publish(ref page, layer)
+                try .publish(page.coord, page.extent, page.bytes.toSlice(), layer)
             }
         }
     }
@@ -220,12 +220,43 @@ impl VirtualTextureAtlas
         }
     }
 
+    mtd const feedbackId(coord: Cook.VirtualTexture.Coord)->u32
+        => .words[Shading.VirtualTextureFeedbackBaseWord] + (.wordAt(coord) - Shading.VirtualTextureFirstPageWord)
+
+    mtd const fineLayers()->u64 => .slots.count - .tailCount
+
+    mtd const isResident(coord: Cook.VirtualTexture.Coord)->bool => .words[.wordAt(coord)] != 0
+
+    mtd const resourceSize(name: string, coord: Cook.VirtualTexture.Coord)->u64 fail
+    {
+        let extent = try .layout.extent(coord)
+        return Cook.VirtualTexture.pageResourceSize((unwrap .source).packIndex(), name, extent, .layout.options().format)
+    }
+
     // Makes the addressed page more recent or loads it when there is a reusable layer.
     // Returns false if the atlas is busy, the only usable result is an ancestor, or all layers are pinned.
     mtd makeResident(coord: Cook.VirtualTexture.Coord)->bool fail
     {
-        let device = unwrap .device
         discard try .layout.extent(coord)
+        if let entry = .words[.wordAt(coord)] where entry
+        {
+            .touch(entry - 1)
+            return true
+        }
+
+        if not .canReplace()
+        {
+            return false
+        }
+
+        let page = try Cook.VirtualTexture.readPage(unwrap .source, coord)
+        return (try .publishPage(page.coord, page.bytes.toSlice())) and .wordAt(page.coord) == .wordAt(coord)
+    }
+
+    // Publishes an exact page that has already been read, if the atlas is between users.
+    mtd publishPage(coord: Cook.VirtualTexture.Coord, bytes: [..] const u8)->bool fail
+    {
+        let extent = try .layout.extent(coord)
         let word = .wordAt(coord)
         if let entry = .words[word] where entry
         {
@@ -233,35 +264,31 @@ impl VirtualTextureAtlas
             return true
         }
 
-        if .slots.count == .tailCount
+        if not .canReplace()
         {
             return false
         }
 
+        let slot = .oldestLayer()
+        if let previous = .slots[slot].page where previous
+        {
+            try .writeWord(previous, 0)
+            .slots[slot] = {}
+        }
+
+        try .publish(coord, extent, bytes, slot)
+        return true
+    }
+
+    private mtd const canReplace()->bool
+    {
+        let device = unwrap .device
         for ticket in .users where not device.isComplete(ticket)
         {
             return false
         }
 
-        let page = try Cook.VirtualTexture.readPage(unwrap .source, coord)
-        let actual = .wordAt(page.coord)
-        if let entry = .words[actual] where entry
-        {
-            .touch(entry - 1)
-        }
-        else
-        {
-            let slot = .oldestLayer()
-            if let previous = .slots[slot].page where previous
-            {
-                try .writeWord(previous, 0)
-                .slots[slot] = {}
-            }
-
-            try .publish(ref page, slot)
-        }
-
-        return actual == word
+        return .fineLayers() != 0
     }
 
     private mtd const wordAt(coord: Cook.VirtualTexture.Coord)->u32
@@ -290,11 +317,9 @@ impl VirtualTextureAtlas
         .slots[layer].touched = .tick
     }
 
-    private mtd publish(page: *const Cook.VirtualTexture.Page, layer: u32) fail
+    private mtd publish(coord: Cook.VirtualTexture.Coord, extent: Cook.VirtualTexture.Extent, bytes: [..] const u8, layer: u32) fail
     {
         let device = unwrap .device
-        let extent = page.extent
-        let bytes = page.bytes.toSlice()
         let first = .format.byteCount(extent.storedWidth, extent.storedHeight)
         try .uploadPlane(device, .texture, .format, extent, layer, bytes[until first])
         if .normalZ.isValid()
@@ -303,7 +328,7 @@ impl VirtualTextureAtlas
         }
 
         // Publish only once both planes have been queued, in order before subsequent sampling.
-        let word = .wordAt(page.coord)
+        let word = .wordAt(coord)
         try .writeWord(word, layer + 1)
         .slots[layer].page = word
         .touch(layer)

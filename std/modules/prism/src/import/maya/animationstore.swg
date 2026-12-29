@@ -111,7 +111,7 @@ impl AnimationStore
     mtd readBinary(index: u32, chunk: BinaryChunk) fail
         => try .items[index].readBinary(chunk)
 
-    mtd const publish(document: *const Document, scene: *Scene, output: [..] const u32, zUp: bool) fail
+    mtd const publish(document: *Document, scene: *Scene, output: [..] const u32, zUp: bool) fail
     {
         if .items.isEmpty()
         {

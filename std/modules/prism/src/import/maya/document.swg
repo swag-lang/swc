@@ -36,6 +36,7 @@ struct Document
     {
         children:          HashTable!{u32, HashTable!{string, u32}}     // Nodes by parent, then name.
         names:             HashTable!{string, Array!{u32}}
+        paths:             PathIndex                                    // Built by the partial paths read.
         selected:          u32 = Missing
         selectedShader:    u32 = Missing
         selectedGenerator: u32 = Missing
@@ -206,6 +207,7 @@ impl Document
 
         .names.findOrAdd(name).value.add(index)
         .nodes.add(#move node)
+        .paths.add(.nodes.toSlice(), index)
         return index
     }
 
@@ -257,32 +259,6 @@ impl Document
         return Missing
     }
 
-    // Reports whether the path of `node` ends with the names of the relative path `suffix`.
-    private mtd const hasPathSuffix(node: u32, suffix: string)->bool
-    {
-        var current = node
-        var rest    = suffix
-        while current != Missing
-        {
-            let split = Utf8.lastIndexOf(rest, '|')
-            let name  = split == Swag.U64.Max ? rest : rest[split + 1 until]
-            if .nodes[current].name != name
-            {
-                return false
-            }
-
-            if split == Swag.U64.Max
-            {
-                return true
-            }
-
-            rest    = rest[until split]
-            current = .nodes[current].parent
-        }
-
-        return false
-    }
-
     // Maya adds four navigation cameras to a new scene, each a shape under its world transform.
     private mtd const isStartupCamera(node: u32)->bool
     {
@@ -311,13 +287,14 @@ impl Document
         return ref .shapes[source != Missing ? source : shape]
     }
 
-    mtd const findNode(name: string)->u32
+    mtd findNode(name: string)->u32
         => .sourceNode(.findPlacement(name))
 
     mtd const sourceNode(node: u32)->u32
         => node != Missing and .nodes[node].prototype != Missing ? .nodes[node].prototype : node
 
-    mtd const findPlacement(name: string)->u32
+    // A name is the name of one node, a full path from the world, or the end of a path.
+    mtd findPlacement(name: string)->u32
     {
         if name.count == 0
         {
@@ -344,34 +321,23 @@ impl Document
             return nodes.count == 1 ? nodes[0] : Missing
         }
 
-        var found = Missing
-        for index in nodes
+        // The end of a path also matches the additional DAG paths of the nodes.
+        if not .paths.contains(leaf)
         {
-            if .hasPathSuffix(index, name)
+            for index in nodes
             {
-                if found != Missing
+                .paths.addLeaf(leaf, index)
+                if let aliases = .dag.aliases.tryFind(index)
                 {
-                    return Missing
-                }
-
-                found = index
-            }
-
-            if let aliases = .dag.aliases.tryFind(index)
-            {
-                for pathIndex in aliases.value where .hasPathSuffix(pathIndex, name)
-                {
-                    if found != Missing
+                    for copy in aliases.value
                     {
-                        return Missing
+                        .paths.addLeaf(leaf, copy)
                     }
-
-                    found = pathIndex
                 }
             }
         }
 
-        return found
+        return .paths.find(.nodes.toSlice(), name)
     }
 
     private mtd const resolveAdditionalPath(path: string)->u32
@@ -383,21 +349,23 @@ impl Document
             let remainder = path[offset until]
             let split     = Utf8.indexOf(remainder, '|')
             let name      = remainder[until Math.min(split, remainder.count)]
-            let matches   = .names.tryFind(name)
-            if not matches
+
+            // A node is below `parent` as its child or through a parent link.
+            var source = .childNamed(parent, name)
+            if source != Missing and .nodes[source].prototype != Missing
             {
-                return Missing
+                source = Missing
             }
 
-            var source = Missing
-            for candidate in matches.value where .nodes[candidate].parent == parent or .dag.hasLink(parent, candidate)
+            let linked = .dag.linkedChild(parent, name)
+            if linked != Missing
             {
-                if source != Missing
+                if linked == AmbiguousChild or (source != Missing and source != linked)
                 {
                     return Missing
                 }
 
-                source = candidate
+                source = linked
             }
 
             if source == Missing or split == Swag.U64.Max
@@ -428,6 +396,7 @@ impl Document
         try .addChild(parent, node.name, index)
         .dag.aliases.findOrAdd(link.child).value.add(index)
         .nodes.add(#move node)
+        .paths.add(.nodes.toSlice(), index)
         return index
     }
 
@@ -636,7 +605,7 @@ impl Document
         }
     }
 
-    mtd const build(options: ImportOptions, baseDirectory: maybe string, inputBytes: u64)->Scene fail
+    mtd build(options: ImportOptions, baseDirectory: maybe string, inputBytes: u64)->Scene fail
     {
         var included: Array!{bool}
         included.resize(.nodes.count)

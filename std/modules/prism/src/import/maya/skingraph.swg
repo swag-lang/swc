@@ -21,7 +21,7 @@ struct SkinGraph
 
 impl SkinGraph
 {
-    func read(document: *const Document)->SkinGraph fail
+    func read(document: *Document)->SkinGraph fail
     {
         var result: #returntype
         for connection, index in document.materialGraph.connections
@@ -64,7 +64,7 @@ impl SkinGraph
         return result
     }
 
-    mtd const skinPath(document: *const Document, mesh: u32)->SkinPath
+    mtd const skinPath(document: *Document, mesh: u32)->SkinPath
     {
         var result: #returntype
         var output = .meshInputs.getOrDefault(mesh, {})
@@ -154,5 +154,5 @@ private func geometryInput(attribute: IndexedAttribute)->bool
 private func meshOutput(name: string)->bool
     => name == "o" or name == "outMesh" or name == "w" or name == "worldMesh"
 
-private func dagNode(document: *const Document, name: string)->u32
+private func dagNode(document: *Document, name: string)->u32
     => document.findNode(name.count and name[0] == ':' ? name[1 until] : name)

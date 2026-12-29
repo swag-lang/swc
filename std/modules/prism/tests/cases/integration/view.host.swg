@@ -65,7 +65,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     Swag.require(not (expect view.drawBorrowedRequest()))
     let terminal = view.status()
     Swag.require(terminal.requestedFrame == failed and terminal.completedFrame == failed)
-    Swag.require(terminal.failure.contains("host overlay rejected the frame"))
+    Swag.require(terminal.failure.contains("host overlay rejected the frame") and not terminal.deviceLost)
     Swag.require(terminal.completedTiming.requestedAt >= completed.completedTiming.publishedAt and
                  terminal.completedTiming.publishedAt >= terminal.completedTiming.requestedAt)
     copiedSerial = Swag.U64.Max

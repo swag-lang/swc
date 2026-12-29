@@ -442,13 +442,17 @@ func upscaleTemporal(push: UpscalePush)
     let lumas  = lumaBounds(top, middle, bottom)
     let isEven = Swag.vecAll(n.nearLow == n.nearHigh)
 
-    // How near the nearest sample came to the center, in texels of the output: one on it is a full frame of evidence, one a third of a
-    // texel away about half of it.
-    let away       = offset * output / size
-    var confidence = Swag.exp(-7 * Swag.vecDot(away, away))
-    let texel      = clampTexel(center, last)
-    let depth      = push.depth.fetch(texel).x
-    let m          = push.motionOf(ref view, texel, depth, uv, jittered)
+    let texel = clampTexel(center, last)
+    let depth = push.depth.fetch(texel).x
+    let m     = push.motionOf(ref view, texel, depth, uv, jittered)
+
+    // At the eightfold pixel ratio the jitter cycle stops growing. During a turn below that
+    // render scale, widen confidence progressively so a few centered samples cannot dominate.
+    let cappedSize   = output * 0.35355339     // sqrt(1 / 8)
+    let samplingSize = m.isRotating ? size + 2 * Swag.max(cappedSize - size, 0) : size
+    let away         = offset * output / samplingSize
+    var confidence   = Swag.exp(-7 * Swag.vecDot(away, away))
+
     let reactive   = Swag.max(clamp(n.change * push.response, 0.0_f32, 1.0_f32), m.mask)
     let depthUv    = view.previousRasterCoordinates(texelCenter(texel, size), m.motion, push.previousDepth)
     let isCut      = push.cut.exists() and push.cut.fetch([0, 0]).x > 0.5

@@ -924,9 +924,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`snappy`, `lz4/frame`, `zstd`, `deflate/parallel`), an entry given to the system that waits or takes a lock (`thread/thread.linux`, `time/timer.*`,
   `system/desktop.cursor.linux`, `system/environment.chooser.linux`), the swap of two owners (`priorityqueue`, `orderedmap`, `algorithms/generic`, `rng`, `slice/treat`,
   `slice/sort`), and a view field beside an owner field of the same object (`serialization/bytesource`, `serialization/read/json.index`).
-- Waiting files of `pixel`: the JPEG 2000 decoder is not started. `icc.swg`, `sccimage.swg`, `metafile/{wmf,plus,decoder}`, `poly/clipper`, `text/typeface`,
+- Waiting files of `pixel`: `icc.swg`, `sccimage.swg`, `metafile/{wmf,plus,decoder}`, `poly/clipper`, `text/typeface`,
   `encode/png/animation`, `encode/jpg/{progressive,sequentialsegments}` and `jbig2/huffmantext` meet refusals that the owner of the checker has. `image/decode/tiff/tiff.swg` waits
   for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The tessellator, the painter and the CPU and GPU devices belong to other sessions.
+- Waiting in the JPEG 2000 codec: `decode/jp2/{sampled,jp2packets,jp2container,jp2,dwt}.swg` and `encode/jp2/jp2writer.swg`; its other files are strict. `dwt.swg`
+  and `jp2.swg` still need slices in their kernels and tiles for the lanes that write columns or blocks.
+- Problem: checker refusals of the JPEG 2000 codec. `jp2packets`: with `struct Bits { #[Swag.View] source: *Cursor }`, a method `readBand(bits: *Bits)` that does
+  `.pending.add(bits.source.at)`, called with `ref bits` made from `Bits{ref .body}`, gives "this argument cannot show what 'readBand' ends". `jp2writer`: tasks on
+  `Swag.lanesOf(packets[until 8], 2, workers)` that move a local into `outputs[i]` pass with `Array!{u8}` and are refused with `ConcatBuffer` (lent storage, shared
+  write, view ended by `opDrop`). `sampled`: in a loop, `views[i].samples = owned[i].toSlice()` is said to be ended by the next `owned[i] = #move fresh`.
+  `jp2container` is not reduced: its cursor over the input is said to show what `readMainHeader(ref data, ref result)` ends. The clause
+  `where result from me.quantization or me.componentQuantities or main` on `ParameterMarkers.resolve` removes its first error.
 - Problem: a view of a local array, stored in an element of an array of views inside a loop, is said to show ended storage. A view kept by an element of an owned array is
   confused with the arrays that this element owns, as in `struct Job { #[Swag.View] stream: [..] const u8; bytes: Array!{u8} }`. A slice of objects that only have
   locks and atomics cannot go to two tasks, although one such object can.

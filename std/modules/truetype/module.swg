@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 /*
 TrueType reads, measures, transforms, and rasterizes outline fonts from files or memory.
 

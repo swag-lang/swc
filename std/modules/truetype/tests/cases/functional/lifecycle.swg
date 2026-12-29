@@ -1,6 +1,8 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
+    where waits
 {
     var faceScope: FaceScope
     faceScope.init(fileName)
@@ -131,8 +133,16 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
     defer context.allocator = originalAllocator
 
     let bytes = loadFontBytes()
-    let allocatorA: IAllocator = ref scratchA
-    let allocatorB: IAllocator = ref scratchB
+    var allocatorA: IAllocator
+    #[Swag.Trusted("The scratch allocators are locals that outlive the face, which the test destroys")]
+    {
+        allocatorA = ref scratchA
+    }
+    var allocatorB: IAllocator
+    #[Swag.Trusted("The scratch allocators are locals that outlive the face, which the test destroys")]
+    {
+        allocatorB = ref scratchB
+    }
     context.allocator = allocatorA
 
     let face = expect Face.load(bytes.toSlice(), allocatorA)
@@ -156,8 +166,16 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
     let context = Swag.getContext()
     let previousAllocator = context.allocator
     defer context.allocator = previousAllocator
-    let contextAllocatorView: IAllocator = ref contextAllocator
-    let faceAllocatorView:    IAllocator = ref faceAllocator
+    var contextAllocatorView: IAllocator
+    #[Swag.Trusted("The allocator is a local, and the test gives the context its own allocator back before this one releases")]
+    {
+        contextAllocatorView = ref contextAllocator
+    }
+    var faceAllocatorView: IAllocator
+    #[Swag.Trusted("The allocator is a local that outlives the face, which the test destroys")]
+    {
+        faceAllocatorView = ref faceAllocator
+    }
     context.allocator = contextAllocatorView
 
     let faceBaseline      = faceAllocator.stats().countAlloc

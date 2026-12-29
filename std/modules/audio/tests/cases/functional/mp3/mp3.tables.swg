@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // Walks one code of a Huffman table through its decoding tree and returns the symbol it reaches.

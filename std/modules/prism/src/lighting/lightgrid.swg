@@ -248,6 +248,8 @@ struct LightGrid
     slotIndices: Array!{u32}             // GPU index of each world slot, or `Swag.U32.Max`.
     localLights: Array!{u32}             // GPU index of each local light, in bound order.
     locals:      Array!{RenderLight}     // Each light other than a directional one, in bound order.
+    localIds:    Array!{u64}             // World slot and generation of each local light, in bound order.
+    lightWorld:  u64                     // World lifetime that gives the light identities meaning.
     bounds:      Array!{LightBound}      // One per local light.
     directional: Array!{u32}             // GPU indices of the directional lights.
     slices:      Array!{LightSlice}
@@ -721,11 +723,13 @@ internal impl LightGrid
         .gpuLights.clear()
         .localLights.clear()
         .locals.clear()
+        .localIds.clear()
         .directional.clear()
         .shadowViews.clear()
         .virtualWords.clear()
         .virtualRecords = [NoRecord, NoRecord, NoRecord, NoRecord]
         .virtualTables  = 0
+        .lightWorld = world.lifetime
         let lights  = world.lights.records.toSlice()
         let sunSlot = solarLightSlot(lights, sun)
         .slotIndices.resize(lights.count)
@@ -754,6 +758,8 @@ internal impl LightGrid
             {
                 .localLights.add(index)
                 .locals.add(light)
+                let id = slot == sunSlot ? 0_u64 : (slot << 32) | world.lights.generations[slot]
+                .localIds.add(id)
             }
         }
 

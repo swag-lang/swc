@@ -335,6 +335,54 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     }
 }
 
+// A small camera reversal keeps the resident cube. A larger move lets a
+// clearly more visible light take over, without lending priority to a reused slot.
+#test
+{
+    var world: RenderWorld
+    let lamp  = Light{kind: .Point, intensity: 30, range: 2}
+    let left  = world.addLight(lamp, Matrix4x4.createTranslation({-2.4, 0, -8}))
+    let rightPosition = Matrix4x4.createTranslation({2.4, 0, -8})
+    let right = world.addLight(lamp, rightPosition)
+    let casters = Bounds{min: {-12, -6, -12}, max: {12, 6, 0}}
+    var settings = ShadowSettings{localViews: 6, localMinSize: 128, localMaxSize: 128}
+    var view = gridView()
+    view.projection = Matrix4x4.createOrthographic(-3, 3, -2, 2, view.nearPlane, view.farPlane)
+    var grid: LightGrid
+    var maps: ShadowMaps
+    maps.atlasSize = 512
+
+    for eye, index in [-0.10_f32, 0.10, -0.10, 0.10, 0.55, -0.10]
+    {
+        view.view = Matrix4x4.createTranslation({-eye, 0, 0})
+        grid.build(ref world, view)
+        maps.plan(ref grid, settings, casters)
+        let winner = index < 4 ? left : right
+        let loser  = index < 4 ? right : left
+        Swag.require(maps.viewCount == 6)
+        Swag.require(grid.gpuLights[grid.lightIndex(winner.slot)].shadow != Swag.U32.Max, "the cube changed at a near tie")
+        Swag.require(grid.gpuLights[grid.lightIndex(loser.slot)].shadow == Swag.U32.Max)
+    }
+
+    world.removeLight(right)
+    let replacement = world.addLight(lamp, rightPosition)
+    Swag.require(replacement.slot == right.slot and replacement.generation != right.generation)
+    grid.build(ref world, view)
+    maps.plan(ref grid, settings, casters)
+    Swag.require(grid.gpuLights[grid.lightIndex(left.slot)].shadow != Swag.U32.Max, "a replacement inherited an old light's priority")
+
+    settings.localViews = 0
+    grid.build(ref world, view)
+    maps.plan(ref grid, settings, casters)
+    Swag.require(maps.viewCount == 0)
+
+    settings.localViews = 6
+    view.view = Matrix4x4.createTranslation({-0.10, 0, 0})
+    grid.build(ref world, view)
+    maps.plan(ref grid, settings, casters)
+    Swag.require(maps.viewCount == 6 and grid.gpuLights[grid.lightIndex(replacement.slot)].shadow != Swag.U32.Max)
+}
+
 // The shade is five centimeters in front of a bare bulb with no explicit range.
 // Increasing exposure must not clip the shade out of the shadow map.
 #test

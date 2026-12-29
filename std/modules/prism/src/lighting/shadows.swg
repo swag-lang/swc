@@ -376,7 +376,7 @@ internal struct ShadowRequest
 {
     bound:      u32     // Index of the light among the local lights of the grid.
     pixels:     f32     // Diameter of the projected influence, used to size its shadow tiles.
-    importance: f64     // Peak light intensity weighted by its visible footprint.
+    importance: f64     // Viewport-weighted intensity, including recent shadow admission.
 }
 
 // The streamed geometry of a mesh, as the shadow views last drew it.
@@ -427,6 +427,8 @@ internal struct ShadowMaps
     staticDepth:       u64
     staticMaterials:   u64
     requests:         Array!{ShadowRequest}
+    admittedLocals:   HashSet!{u64}    // Identities admitted to this view's last local shadow plan.
+    localLightWorld:  u64              // World lifetime that owns the admission history.
     cullViews:        Array!{u64}     // Views whose tiles need to be drawn again.
     cullBatches:      Array!{Array!{DrawItem}}     // Casters kept by each parallel job.
     cascadeEye:       Vector3
@@ -460,7 +462,7 @@ internal impl ShadowMaps
         .atlas      = {}
         .atlasEntry = {}
         .atlasSize  = 0
-        .resetCascadeEye()
+        .resetPlacement()
     }
 
     // Reports whether the frame retains some of its views.
@@ -474,11 +476,12 @@ internal impl ShadowMaps
         return false
     }
 
-    // Starts the cascade placement again for a new scene.
-    mtd resetCascadeEye()
+    // Starts cascade placement and local light admission again for a new scene.
+    mtd resetPlacement()
     {
         .cascadeEyePlaced = false
         .retainedViews    = 0
+        .admittedLocals.clear()
     }
 
     // A logical view owns its atlas. Keep its exact tiles only while the world
@@ -579,6 +582,10 @@ internal impl ShadowMaps
         if settings.localViews and not grid.locals.isEmpty()
         {
             .planLocalLights(grid, settings)
+        }
+        else
+        {
+            .admittedLocals.clear()
         }
 
         .addPageViews()
@@ -1122,6 +1129,15 @@ private impl ShadowMaps
     // Gives views to local lights, the most important first, within the budget.
     mtd planLocalLights(grid: *LightGrid, settings: ShadowSettings)
     {
+        // A challenger must lead by more than this margin before it can displace an
+        // admitted light. Larger changes in visible contribution still take effect immediately.
+        const RetentionWeight = 1.125_f64
+        if .localLightWorld != grid.lightWorld
+        {
+            .admittedLocals.clear()
+            .localLightWorld = grid.lightWorld
+        }
+
         .requests.clear()
         .requests.reserve(grid.bounds.count)
         let height   = cast(f32, grid.view.height)
@@ -1145,15 +1161,18 @@ private impl ShadowMaps
             let widthOnScreen  = localCoverageAxis(c.x, c.z, bound.radius, grid.tanX, grid.shift.x, near, far, grid.orthographic)
             let heightOnScreen = localCoverageAxis(c.y, c.z, bound.radius, grid.tanY, grid.shift.y, near, far, grid.orthographic)
             let intensity      = grid.locals[index].peakIntensity()
+            let importance     = cast(f64, intensity) * widthOnScreen * heightOnScreen
+            let weight         = .admittedLocals.contains(grid.localIds[index]) ? RetentionWeight : 1
 
             // Keep tile resolution tied to the unclipped footprint so a lamp keeps the same
             // shadow texel density as its influence enters or leaves the edge of the view.
             let distance = c.length()
             let pixels   = grid.orthographic ? bound.radius / grid.tanY * height :
                            distance > bound.radius ? bound.radius / distance / grid.tanY * height : height * 4
-            .requests.add(ShadowRequest{cast(u32, index), pixels, cast(f64, intensity) * widthOnScreen * heightOnScreen})
+            .requests.add(ShadowRequest{cast(u32, index), pixels, importance * weight})
         }
 
+        .admittedLocals.clear()
         .requests.sort(func(a, b: ShadowRequest)->s32 => a.importance > b.importance ? -1 :
                        a.importance < b.importance ? 1 : a.bound <=> b.bound)
 
@@ -1184,6 +1203,12 @@ private impl ShadowMaps
             if not .planLocalViews(grid, settings, record, size, faces)
             {
                 continue
+            }
+
+            let id = grid.localIds[request.bound]
+            if id != 0
+            {
+                discard .admittedLocals.add(id)
             }
 
             let light = grid.localLights[request.bound]

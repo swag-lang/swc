@@ -576,6 +576,72 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
     Swag.require(recordedDraws(device).isEmpty())
 }
 
+
+// A rejected second material texture must leave the active geometry and bindings drawable.
+// A retry installs the replacement and retires the previous scene.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = studioRenderer(gpu)
+    let target = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(target)
+    var scene = texturedSquare({magFilter: .Nearest})
+    scene.images.add(Pixel.Image.create(4, 4, .RGBA8))
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    expect renderer.upload(ref scene)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    renderer.finishFrames()
+    let before = recordedDraws(device)
+    Swag.require(before.count == 1)
+    let old = before[0]
+    let map = unit(.BaseColor)
+    let count = device.liveCount()
+    let createdTextures = device.textures.count
+    let createdSamplers = device.samplerIds.count
+
+    var replacement = texturedSquares(2, {magFilter: .Linear})
+    replacement.images.add(Pixel.Image.create(4, 4, .RGBA8))
+    replacement.images.add(Pixel.Image.create(8, 8, .RGBA8))
+    device.textureQuota = 1
+    requireError(try renderer.upload(ref replacement), message: "the recording device is out of texture memory")
+    Swag.require(device.textures.count == createdTextures + 1 and device.samplerIds.count == createdSamplers + 1)
+    let abandonedTexture = device.textures.back().id
+    let abandonedSampler = device.samplerIds.back()
+    Swag.check(not device.owns(abandonedTexture, .Texture) and not device.owns(abandonedSampler, .Sampler))
+    for entry in device.tables[cast(u32, DescriptorKind.Texture)]
+    {
+        Swag.check(entry.id != abandonedTexture, "a failed replacement kept an image descriptor")
+    }
+
+    for entry in device.tables[cast(u32, DescriptorKind.Sampler)]
+    {
+        Swag.check(entry.id != abandonedSampler, "a failed replacement kept a sampler descriptor")
+    }
+
+    Swag.check(device.liveCount() == count, "a failed replacement changed the live resources")
+    Swag.require(device.owns(old.vertices, .Buffer) and device.owns(old.textures[map], .Texture) and
+                 device.owns(old.samplers[map], .Sampler), "a failed replacement discarded the active scene")
+
+    device.textureQuota = Swag.U64.Max
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let unchanged = recordedDraws(device)
+    Swag.require(unchanged.count == 1 and unchanged[0].vertices == old.vertices and
+                 unchanged[0].textures[map] == old.textures[map] and unchanged[0].samplers[map] == old.samplers[map])
+
+    expect renderer.upload(ref replacement)
+    Swag.require(not device.owns(old.vertices, .Buffer) and not device.owns(old.textures[map], .Texture) and
+                 not device.owns(old.samplers[map], .Sampler))
+    world.extract(ref replacement)
+    camera.fit(replacement.bounds())
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let after = recordedDraws(device)
+    Swag.require(after.count == 2 and after[0].textures[map] != after[1].textures[map])
+}
+
 // A failed draw table growth preserves the live storage and retries the upload.
 #test
 {

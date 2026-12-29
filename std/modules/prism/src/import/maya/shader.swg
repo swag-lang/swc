@@ -62,7 +62,7 @@ struct Shader
     wrapV:     bool    = true
     mirrorU:   bool
     mirrorV:   bool
-    rotateUv:  f32      // In the angle unit of the document.
+    rotateUv:  f32     // In the angle unit of the document.
     bumpMode:  s64
     bumpDepth: f32     = 1
 
@@ -113,23 +113,27 @@ impl Shader
         switch attribute
         {
         case "c", "color", "bc", "baseColor", "base_color", "oc", "outColor": .color = try reader.vector3()
-        case "it", "transparency", "ot", "outTransparency":     .opacity = Vector3{1, 1, 1} - try reader.vector3()
-        case "opacity":                                         .opacity = try reader.vector3()
-        case "base", "dc", "diffuse":                           .weight = try reader.number()
-        case "ic", "incandescence", "emissionColor", "emission_color": .emissive = try reader.vector3()
-        case "emission":                                        .emission = try reader.number()
-        case "sc", "specularColor", "specular_color":           .specular = try reader.vector3()
-        case "specular":                                        .specularWeight = try reader.number()
-        case "metalness", "metallic":                           .metallic = try reader.number()
-        case "r", "roughness", "sr", "specularRoughness", "specular_roughness", "ec", "eccentricity": .roughness = try reader.number()
-        case "cp", "cosinePower":                               .shininess = try reader.number()
+        case "it", "transparency", "ot", "outTransparency":                   .opacity = Vector3{1, 1, 1} - try reader.vector3()
+        case "opacity":                                                       .opacity = try reader.vector3()
+        case "base", "dc", "diffuse":                                         .weight = try reader.number()
+        case "ic", "incandescence", "emissionColor", "emission_color":        .emissive = try reader.vector3()
+        case "emission":                                                      .emission = try reader.number()
+        case "sc", "specularColor", "specular_color":                         .specular = try reader.vector3()
+        case "specular":                                                      .specularWeight = try reader.number()
+        case "metalness", "metallic":                                         .metallic = try reader.number()
+
+        case "r", "roughness", "sr", "specularRoughness",
+             "specular_roughness", "ec", "eccentricity":
+            .roughness = try reader.number()
+
+        case "cp", "cosinePower": .shininess = try reader.number()
         case "ri", "refractiveIndex", "specularIOR", "specular_IOR": .ior = try reader.number()
-        case "coat":                                            .coat = try reader.number()
-        case "coatRoughness", "coat_roughness":                 .coatRoughness = try reader.number()
-        case "transmission":                                    .transmission = try reader.number()
-        case "bi", "bumpInterp":                                .bumpMode = try reader.integer()
-        case "bd", "bumpDepth":                                 .bumpDepth = try reader.number()
-        default:                                                try reader.skipArguments()
+        case "coat":              .coat = try reader.number()
+        case "coatRoughness", "coat_roughness": .coatRoughness = try reader.number()
+        case "transmission":      .transmission = try reader.number()
+        case "bi", "bumpInterp":  .bumpMode = try reader.integer()
+        case "bd", "bumpDepth":   .bumpDepth = try reader.number()
+        default:                  try reader.skipArguments()
         }
     }
 
@@ -139,21 +143,50 @@ impl Shader
     {
         switch attribute
         {
-        case "ftn", "fileTextureName":   .file = try reader.stringValue()
-        case "re", "repeatUV":           .repeat = try reader.vector2()
-        case "of", "offset":             .offset = try reader.vector2()
-        case "wu", "wrapU":              .wrapU = try reader.boolean()
-        case "wv", "wrapV":              .wrapV = try reader.boolean()
-        case "mu", "mirrorU":            .mirrorU = try reader.boolean()
-        case "mv", "mirrorV":            .mirrorV = try reader.boolean()
-        case "ro", "rotateUV":           .rotateUv = try reader.number()
-        case "cs", "colorSpace":         .colorSpace = try reader.stringValue()
-        case "uvt", "uvTilingMode":      .tilingMode = try reader.integer()
-        case "cg", "colorGain":          .colorGain = try reader.vector3()
-        case "co", "colorOffset":        .colorOffset = try reader.vector3()
-        case "ag", "alphaGain":          .alphaGain = try reader.number()
-        case "ao", "alphaOffset":        .alphaOffset = try reader.number()
-        case "ufe", "useFrameExtension": .sequence = try reader.boolean()
+        case "ftn", "fileTextureName":
+            .file = try reader.stringValue()
+
+        case "re", "repeatUV":
+            .repeat = try reader.vector2()
+
+        case "of", "offset":
+            .offset = try reader.vector2()
+
+        case "wu", "wrapU":
+            .wrapU = try reader.boolean()
+
+        case "wv", "wrapV":
+            .wrapV = try reader.boolean()
+
+        case "mu", "mirrorU":
+            .mirrorU = try reader.boolean()
+
+        case "mv", "mirrorV":
+            .mirrorV = try reader.boolean()
+
+        case "ro", "rotateUV":
+            .rotateUv = try reader.number()
+
+        case "cs", "colorSpace":
+            .colorSpace = try reader.stringValue()
+
+        case "uvt", "uvTilingMode":
+            .tilingMode = try reader.integer()
+
+        case "cg", "colorGain":
+            .colorGain = try reader.vector3()
+
+        case "co", "colorOffset":
+            .colorOffset = try reader.vector3()
+
+        case "ag", "alphaGain":
+            .alphaGain = try reader.number()
+
+        case "ao", "alphaOffset":
+            .alphaOffset = try reader.number()
+
+        case "ufe", "useFrameExtension":
+            .sequence = try reader.boolean()
 
         // The placement node names its rotation `r`, which it connects to `ro` of the file.
         case "r":
@@ -174,9 +207,14 @@ impl Shader
             let shift = try reader.vector2()
             .framing = .framing or shift.x != 0 or shift.y != 0
 
-        case "rf", "rotateFrame": .framing = try reader.number() != 0 or .framing
-        case "s", "stagger":      .framing = try reader.boolean() or .framing
-        default:                  try reader.skipArguments()
+        case "rf", "rotateFrame":
+            .framing = try reader.number() != 0 or .framing
+
+        case "s", "stagger":
+            .framing = try reader.boolean() or .framing
+
+        default:
+            try reader.skipArguments()
         }
     }
 

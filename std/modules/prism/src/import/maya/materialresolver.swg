@@ -181,7 +181,10 @@ impl MaterialResolver
                 break
             }
 
-            if gain != Vector3.One and role != .BaseColor and role != .SpecularColor and role != .Emissive
+            if gain != Vector3.One and
+               role != .BaseColor and
+               role != .SpecularColor and
+               role != .Emissive
             {
                 scene.noteIgnored("Maya file color gain on a data texture")
             }
@@ -202,7 +205,8 @@ impl MaterialResolver
         }
 
         let used = roughnessMap ? ref roughness : ref metallic
-        if roughnessMap and metallicMap and
+        if roughnessMap and
+           metallicMap and
            (roughness.wrapS != metallic.wrapS or
             roughness.wrapT != metallic.wrapT or
             roughness.chooser != metallic.chooser or
@@ -379,17 +383,17 @@ private func mapRole(input, output: string)->Obj.MapRole
     switch input
     {
     case "c", "color", "bc", "baseColor", "base_color", "oc", "outColor": return .BaseColor
-    case "sc", "specularColor", "specular_color":           return .SpecularColor
-    case "ic", "incandescence", "emissionColor", "emission_color": return .Emissive
-    case "opacity":                                         return .Opacity
-    case "it", "transparency", "ot", "outTransparency":     return output == "ot" or output == "outTransparency" ? .Opacity : .None
-    case "n", "normal", "normalCamera", "nCamera", "normal_camera": return .Normal
+    case "sc", "specularColor", "specular_color":                         return .SpecularColor
+    case "ic", "incandescence", "emissionColor", "emission_color":        return .Emissive
+    case "opacity":                                                       return .Opacity
+    case "it", "transparency", "ot", "outTransparency":                   return output == "ot" or output == "outTransparency" ? .Opacity : .None
+    case "n", "normal", "normalCamera", "nCamera", "normal_camera":       return .Normal
     case "roughness", "sr", "specularRoughness", "specular_roughness", "ec", "eccentricity": return .Roughness
-    case "coat":                                            return .Clearcoat
-    case "coatRoughness", "coat_roughness":                 return .ClearcoatRoughness
-    case "metalness", "metallic":                           return .Metallic
-    case "cp", "cosinePower":                               return .Shininess
-    default:                                                return .None
+    case "coat":                                                          return .Clearcoat
+    case "coatRoughness", "coat_roughness":                               return .ClearcoatRoughness
+    case "metalness", "metallic":                                         return .Metallic
+    case "cp", "cosinePower":                                             return .Shininess
+    default:                                                              return .None
     }
 }
 
@@ -398,15 +402,13 @@ private func isOmittedInput(input, output: string)->bool
 {
     switch input
     {
-    case "base", "dc", "diffuse", "specular", "transmission", "transmissionColor", "sheen", "sheenColor",
-         "subsurface", "subsurfaceColor", "coatColor", "coatNormal", "emission", "specularIOR":
+    case "base", "dc", "diffuse", "specular", "transmission",
+         "transmissionColor", "sheen", "sheenColor", "subsurface",
+         "subsurfaceColor", "coatColor", "coatNormal", "emission", "specularIOR":
         return true
 
-    case "it", "transparency":
-        return mapRole(input, output) == .None
-
-    default:
-        return false
+    case "it", "transparency": return mapRole(input, output) == .None
+    default: return false
     }
 }
 

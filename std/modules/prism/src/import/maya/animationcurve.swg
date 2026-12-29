@@ -11,11 +11,11 @@ enum CurveKind
     Distance
     Number
     Conversion
-    DrivenAngle        // Keys against a driving value in place of time.
+    DrivenAngle     // Keys against a driving value in place of time.
     DrivenDistance
     DrivenNumber
-    Blend              // Adds two inputs, as animation layers do.
-    BlendVector        // Blends three components at once, which the importer does not do.
+    Blend           // Adds two inputs, as animation layers do.
+    BlendVector     // Blends three components at once, which the importer does not do.
 }
 
 func animationKind(kind: string)->CurveKind
@@ -28,14 +28,15 @@ func animationKind(kind: string)->CurveKind
     case "unitConversion", "DUNT": return .Conversion
 
     // Driven keys and layers are read from ASCII only: their binary key inputs are not decoded.
-    case "animCurveUA":            return .DrivenAngle
-    case "animCurveUL":            return .DrivenDistance
-    case "animCurveUU":            return .DrivenNumber
+    case "animCurveUA": return .DrivenAngle
+    case "animCurveUL": return .DrivenDistance
+    case "animCurveUU": return .DrivenNumber
+
     case "animBlendNodeAdditive", "animBlendNodeAdditiveDA", "animBlendNodeAdditiveDL",
          "animBlendNodeAdditiveF", "animBlendNodeAdditiveFA", "animBlendNodeAdditiveFL":
         return .Blend
-    case "animBlendNodeAdditiveRotation", "animBlendNodeAdditiveScale":
-        return .BlendVector
+
+    case "animBlendNodeAdditiveRotation", "animBlendNodeAdditiveScale": return .BlendVector
     default: return .None
     }
 }
@@ -73,11 +74,11 @@ struct MayaKey
 struct MayaCurve
 {
     kind:          CurveKind
-    factor:        f64 = 1     // Conversion nodes have a factor in place of keys.
-    tangent:       u32 = TangentAuto
+    factor:        f64     = 1     // Conversion nodes have a factor in place of keys.
+    tangent:       u32     = TangentAuto
     weighted:      bool
     before, after: u32
-    inputs:        [2] f64             // Unconnected inputs of a blend node.
+    inputs:        [2] f64     // Unconnected inputs of a blend node.
     weights:       [2] f64 = [1.0, 1.0]
     private keys:  HashTable!{u32, MayaKey}
 }

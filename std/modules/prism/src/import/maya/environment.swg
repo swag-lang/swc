@@ -10,8 +10,7 @@ private const TexelBytes = 12_u64
 
 // Adds up the ambient and sky dome lights in the environment of the scene, in nits. The texture of
 // a dome keeps the layout of its file, whatever the placement of its node.
-func publishEnvironment(document: *Document, scene: *Scene, nodes: [..] const u32, options: ImportOptions,
-                        baseDirectory: maybe string, inputBytes: u64) fail
+func publishEnvironment(document: *Document, scene: *Scene, nodes: [..] const u32, options: ImportOptions, baseDirectory: maybe string, inputBytes: u64) fail
 {
     if not nodes.count
     {
@@ -32,7 +31,7 @@ func publishEnvironment(document: *Document, scene: *Scene, nodes: [..] const u3
             continue
         }
 
-        let name = document.materialGraph.shaders[file].file
+        let name  = document.materialGraph.shaders[file].file
         var image = readPanorama(document, file, options, baseDirectory, inputBytes)
         if not image.isValid()
         {
@@ -86,7 +85,9 @@ private func textureOfLight(document: *Document, node: u32)->u32
         }
 
         let source = graph.find(connection.source.node)
-        if source != Missing and graph.shaders[source].kind == .File and graph.shaders[source].file.count != 0
+        if source != Missing and
+           graph.shaders[source].kind == .File and
+           graph.shaders[source].file.count != 0
         {
             return source
         }
@@ -104,7 +105,7 @@ private func readPanorama(document: *Document, file: u32, options: ImportOptions
         return {}
     }
 
-    var files = Obj.FileLocator{baseDirectory: String.from(baseDirectory)}
+    var files  = Obj.FileLocator{baseDirectory: String.from(baseDirectory)}
     let shader = ref document.materialGraph.shaders[file]
     let path   = files.locate("", shader.file)
     if path.isEmpty()

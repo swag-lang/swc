@@ -68,7 +68,7 @@ func hasNote(scene: *const Scene, note: string)->bool
     expect bitmap.save(Path.combine(folder, "pattern.png"))
     expect bitmap.save(Path.combine(folder, "tile.1001.png"))
 
-    let scene = expect Scene.decode(Sampled, "sampled.ma", folder)
+    let scene  = expect Scene.decode(Sampled, "sampled.ma", folder)
     let paint  = ref scene.materials[0]
     let arnold = ref scene.materials[1]
     Swag.require(paint.name == "Paint" and arnold.name == "Arnold")

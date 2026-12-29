@@ -160,9 +160,9 @@ private struct CameraAttributes
     farClip:          f32     = -1
     orthoWidth:       f32     = -1
     orthographic:     bool
-    fit:              s64          // Film gate fit: fill, horizontal, vertical or overscan.
-    squeeze:          f32 = 1      // Width stretch of an anamorphic lens.
-    scale:            f32 = 1      // Camera scale, which widens the view.
+    fit:              s64             // Film gate fit: fill, horizontal, vertical or overscan.
+    squeeze:          f32     = 1     // Width stretch of an anamorphic lens.
+    scale:            f32     = 1     // Camera scale, which widens the view.
     exposure:         f32
 }
 
@@ -262,13 +262,13 @@ private impl CameraAttributes
 
 private struct LightAttributes
 {
-    color:     Vector3 = {1, 1, 1}
-    intensity: f32     = 1
-    cone:      f32     = -1
-    penumbra:  f32
-    exposure:  f32               // Arnold exposure, in stops.
-    decay:     s64               // Falloff with distance: none, linear, quadratic or cubic.
-    ambientShade: f32 = 0.45     // Share of an ambient light that shades by direction.
+    color:        Vector3 = {1, 1, 1}
+    intensity:    f32     = 1
+    cone:         f32     = -1
+    penumbra:     f32
+    exposure:     f32     // Arnold exposure, in stops.
+    decay:        s64     // Falloff with distance: none, linear, quadratic or cubic.
+    ambientShade: f32     = 0.45     // Share of an ambient light that shades by direction.
 }
 
 private impl LightAttributes

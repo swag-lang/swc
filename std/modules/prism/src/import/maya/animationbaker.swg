@@ -56,8 +56,8 @@ struct AnimationBaker
         nodeInputs:      HashTable!{u32, Array!{Connection}}     // Connections into each animation node.
         driving:         HashTable!{u64, Plug}                   // Source of each animated attribute of a node.
         read:            Array!{bool}                            // Curves prepared, composed ones included.
-        weightCurves:    HashTable!{string, CurveSource}     // By the plug driving a blend shape weight.
-        parents:         Array!{u32}     // Parent of each scene node, built by the first wrap.
+        weightCurves:    HashTable!{string, CurveSource}         // By the plug driving a blend shape weight.
+        parents:         Array!{u32}                             // Parent of each scene node, built by the first wrap.
         clip:            Animation
         start:           f64 = Swag.F64.Max
         stop:            f64 = -Swag.F64.Max
@@ -138,7 +138,10 @@ impl AnimationBaker
     private mtd const noteDriven(node: u32, slot: MotionSlot, source: Plug)
     {
         let note = Format.toString("Maya % of % driven by %.% needs baking",
-                                   slotName(slot), .document.nodes[node].name, source.node, source.attribute)
+                                   slotName(slot),
+                                   .document.nodes[node].name,
+                                   source.node,
+                                   source.attribute)
         .scene.noteIgnored(note.toString())
     }
 
@@ -212,7 +215,9 @@ impl AnimationBaker
         for target, source in output where target != Missing
         {
             let placement = ref .document.nodes[.document.sourceNode(cast(u32, source))].placement
-            if placement.scaleSource == Missing or not placement.compensates or not placement.canCompensate()
+            if placement.scaleSource == Missing or
+               not placement.compensates or
+               not placement.canCompensate()
             {
                 continue
             }
@@ -376,8 +381,7 @@ impl AnimationBaker
 
                 let note = Format.toString("Maya layered rotation or scale of %, base layer only", current.node)
                 .scene.noteIgnored(note.toString())
-                current = .inputOf(node, axis == "x" ? "iax" : axis == "y" ? "iay" : "iaz",
-                                   axis == "x" ? "inputAX" : axis == "y" ? "inputAY" : "inputAZ")
+                current = .inputOf(node, axis == "x" ? "iax" : axis == "y" ? "iay" : "iaz", axis == "x" ? "inputAX" : axis == "y" ? "inputAY" : "inputAZ")
                 continue
             }
 
@@ -593,7 +597,7 @@ impl AnimationBaker
             var sum = 0_f64
             for side in 2
             {
-                let feed = feeds[side]
+                let feed  = feeds[side]
                 let value = feed.curve != Missing and not .curves[feed.curve].keys.isEmpty()
                             ? .curves[feed.curve].sample(time) * feed.factor
                             : .store.items[node].inputs[side]
@@ -786,8 +790,7 @@ impl AnimationBaker
             let camera = ref .scene.cameras[node.camera]
             if camera.kind == .Perspective
             {
-                try .bakeFilm(view, motion.sources[cast(u32, MotionSlot.FocalLength)],
-                              motion.sources[cast(u32, MotionSlot.ApertureVertical)], node.camera)
+                try .bakeFilm(view, motion.sources[cast(u32, MotionSlot.FocalLength)], motion.sources[cast(u32, MotionSlot.ApertureVertical)], node.camera)
             }
             else
             {
@@ -1274,32 +1277,32 @@ private func slotName(slot: MotionSlot)->string
 {
     switch slot
     {
-    case .TranslateX:     return "translateX"
-    case .TranslateY:     return "translateY"
-    case .TranslateZ:     return "translateZ"
-    case .RotateX:        return "rotateX"
-    case .RotateY:        return "rotateY"
-    case .RotateZ:        return "rotateZ"
-    case .ScaleX:         return "scaleX"
-    case .ScaleY:         return "scaleY"
-    case .ScaleZ:         return "scaleZ"
-    case .Visibility:     return "visibility"
-    case .FocalLength:    return "focalLength"
-    case .NearPlane:      return "nearClipPlane"
-    case .FarPlane:       return "farClipPlane"
-    case .LightIntensity: return "intensity"
-    case .LightExposure:  return "exposure"
-    case .LightColorR:    return "colorR"
-    case .LightColorG:    return "colorG"
-    case .LightColorB:    return "colorB"
-    case .ConeAngle:      return "coneAngle"
-    case .PenumbraAngle:  return "penumbraAngle"
+    case .TranslateX:         return "translateX"
+    case .TranslateY:         return "translateY"
+    case .TranslateZ:         return "translateZ"
+    case .RotateX:            return "rotateX"
+    case .RotateY:            return "rotateY"
+    case .RotateZ:            return "rotateZ"
+    case .ScaleX:             return "scaleX"
+    case .ScaleY:             return "scaleY"
+    case .ScaleZ:             return "scaleZ"
+    case .Visibility:         return "visibility"
+    case .FocalLength:        return "focalLength"
+    case .NearPlane:          return "nearClipPlane"
+    case .FarPlane:           return "farClipPlane"
+    case .LightIntensity:     return "intensity"
+    case .LightExposure:      return "exposure"
+    case .LightColorR:        return "colorR"
+    case .LightColorG:        return "colorG"
+    case .LightColorB:        return "colorB"
+    case .ConeAngle:          return "coneAngle"
+    case .PenumbraAngle:      return "penumbraAngle"
     case .ApertureHorizontal: return "horizontalFilmAperture"
     case .ApertureVertical:   return "verticalFilmAperture"
-    case .OrthoWidth:     return "orthographicWidth"
-    case .FilmOffsetX:    return "horizontalFilmOffset"
-    case .FilmOffsetY:    return "verticalFilmOffset"
-    default:              return "attribute"
+    case .OrthoWidth:         return "orthographicWidth"
+    case .FilmOffsetX:        return "horizontalFilmOffset"
+    case .FilmOffsetY:        return "verticalFilmOffset"
+    default:                  return "attribute"
     }
 }
 
@@ -1320,12 +1323,11 @@ private func appliesTo(slot: MotionSlot, document: *const Document, node: u32)->
     let isCamera = document.views[view].kind == .Camera
     switch slot
     {
-    case .FocalLength, .NearPlane, .FarPlane, .ApertureHorizontal, .ApertureVertical, .OrthoWidth,
-         .FilmOffsetX, .FilmOffsetY:
+    case .FocalLength, .NearPlane, .FarPlane, .ApertureHorizontal,
+         .ApertureVertical, .OrthoWidth, .FilmOffsetX, .FilmOffsetY:
         return isCamera
 
-    default:
-        return not isCamera
+    default: return not isCamera
     }
 }
 
@@ -1351,8 +1353,7 @@ private func hasSources(sources: [..] const CurveSource)->bool
 
 // The translation, rotation and scale of the one or two nodes that place a point like `placement`,
 // the first one applying first. `up` turns the last one.
-private func stagePoses(placement: *const Placement, inverseScale: Vector3, split: *const struct {first: Quaternion, scale: Vector3, second: Quaternion},
-                        uneven: bool, meters, degrees: f32, up: Quaternion)->StagePoses fail
+private func stagePoses(placement: *const Placement, inverseScale: Vector3, split: *const struct {first: Quaternion, scale: Vector3, second: Quaternion}, uneven: bool, meters, degrees: f32, up: Quaternion)->StagePoses fail
 {
     let turn    = placement.rotationOf(degrees)
     let factors = placement.compensation(inverseScale)
@@ -1397,26 +1398,26 @@ private func slotOf(attribute: string)->MotionSlot
 {
     switch attribute
     {
-    case "tx", "translateX":     return .TranslateX
-    case "ty", "translateY":     return .TranslateY
-    case "tz", "translateZ":     return .TranslateZ
-    case "rx", "rotateX":        return .RotateX
-    case "ry", "rotateY":        return .RotateY
-    case "rz", "rotateZ":        return .RotateZ
-    case "sx", "scaleX":         return .ScaleX
-    case "sy", "scaleY":         return .ScaleY
-    case "sz", "scaleZ":         return .ScaleZ
-    case "v", "visibility":      return .Visibility
-    case "fl", "focalLength":    return .FocalLength
-    case "ncp", "nearClipPlane": return .NearPlane
-    case "fcp", "farClipPlane":  return .FarPlane
-    case "in", "intensity":      return .LightIntensity
-    case "ai_exposure", "aiExposure": return .LightExposure
-    case "cr", "colorR":         return .LightColorR
-    case "cg", "colorG":         return .LightColorG
-    case "cb", "colorB":         return .LightColorB
-    case "ca", "coneAngle":      return .ConeAngle
-    case "pa", "penumbraAngle":  return .PenumbraAngle
+    case "tx", "translateX":              return .TranslateX
+    case "ty", "translateY":              return .TranslateY
+    case "tz", "translateZ":              return .TranslateZ
+    case "rx", "rotateX":                 return .RotateX
+    case "ry", "rotateY":                 return .RotateY
+    case "rz", "rotateZ":                 return .RotateZ
+    case "sx", "scaleX":                  return .ScaleX
+    case "sy", "scaleY":                  return .ScaleY
+    case "sz", "scaleZ":                  return .ScaleZ
+    case "v", "visibility":               return .Visibility
+    case "fl", "focalLength":             return .FocalLength
+    case "ncp", "nearClipPlane":          return .NearPlane
+    case "fcp", "farClipPlane":           return .FarPlane
+    case "in", "intensity":               return .LightIntensity
+    case "ai_exposure", "aiExposure":     return .LightExposure
+    case "cr", "colorR":                  return .LightColorR
+    case "cg", "colorG":                  return .LightColorG
+    case "cb", "colorB":                  return .LightColorB
+    case "ca", "coneAngle":               return .ConeAngle
+    case "pa", "penumbraAngle":           return .PenumbraAngle
     case "hfa", "horizontalFilmAperture": return .ApertureHorizontal
     case "vfa", "verticalFilmAperture":   return .ApertureVertical
     case "ow", "orthographicWidth":       return .OrthoWidth

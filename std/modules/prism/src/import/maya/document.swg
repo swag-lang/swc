@@ -36,12 +36,12 @@ struct Document
     {
         children:          HashTable!{u32, HashTable!{string, u32}}     // Nodes by parent, then name.
         names:             HashTable!{string, Array!{u32}}
-        paths:             PathIndex                                    // Built by the partial paths read.
-        selected:          u32 = Missing
-        selectedShader:    u32 = Missing
-        selectedGenerator: u32 = Missing
-        selectedCurve:     u32 = Missing
-        selectedSkin:      u32 = Missing
+        paths:             PathIndex     // Built by the partial paths read.
+        selected:          u32    = Missing
+        selectedShader:    u32    = Missing
+        selectedGenerator: u32    = Missing
+        selectedCurve:     u32    = Missing
+        selectedSkin:      u32    = Missing
         zUp:               bool
         unresolvedScale:   bool
         drivenOffset:      bool
@@ -54,8 +54,8 @@ struct Document
 private struct MeshVariant
 {
     shape, binding, mesh: u32
-    skin:                 maybe *const SkinBinding
-    morph:                maybe *const MorphBinding
+    skin:  maybe *const SkinBinding
+    morph: maybe *const MorphBinding
 }
 
 impl Document
@@ -216,7 +216,6 @@ impl Document
             {
                 fail limitError("Maya hierarchy exceeds the depth limit of %", MaxHierarchyDepth)
             }
-
         }
 
         try .addChild(node.parent, name, index)
@@ -635,7 +634,8 @@ impl Document
             let input = connection.destination.attribute
             switch input
             {
-            case "is", "inverseScale", "isx", "isy", "isz", "inverseScaleX", "inverseScaleY", "inverseScaleZ":
+            case "is", "inverseScale", "isx", "isy", "isz",
+                 "inverseScaleX", "inverseScaleY", "inverseScaleZ":
                 let node = .findNode(connection.destination.node)
                 if node == Missing
                 {
@@ -690,7 +690,9 @@ impl Document
                 {
                     scene.noteIgnored("Maya segment scale compensation on a joint with pivots or shear")
                 }
-                else if placement.inverseScale.x == 0 or placement.inverseScale.y == 0 or placement.inverseScale.z == 0
+                else if placement.inverseScale.x == 0 or
+                        placement.inverseScale.y == 0 or
+                        placement.inverseScale.z == 0
                 {
                     scene.noteIgnored("Maya segment scale compensation of a zero scale")
                 }
@@ -730,7 +732,9 @@ impl Document
             }
 
             let index = .findNode(connection.destination.node)
-            if index == Missing or .nodes[index].shape == Missing or .shapes[.nodes[index].shape].intermediate
+            if index == Missing or
+               .nodes[index].shape == Missing or
+               .shapes[.nodes[index].shape].intermediate
             {
                 continue
             }
@@ -775,7 +779,7 @@ impl Document
         let bindings = try .materialGraph.publish(me, ref scene, options, baseDirectory, inputBytes)
         var output:    Array!{u32}
         var areaNodes: Array!{u32}
-        var domes: Array!{u32}
+        var domes:     Array!{u32}
         output.resize(.nodes.count)
         output.fill(Missing)
         var builder = MeshBuilder{options: options, meters: .meters}
@@ -798,6 +802,7 @@ impl Document
             {
                 result.matrix = result.matrix.multiplied(try node.placement.offsetMatrix(.meters))
             }
+
             if parent == Missing
             {
                 if .zUp
@@ -865,7 +870,10 @@ impl Document
         }
 
         try publishEnvironment(me, ref scene, domes.toSlice(), options, baseDirectory, inputBytes)
-        if scene.meshes.isEmpty() and scene.cameras.isEmpty() and scene.lights.isEmpty() and not scene.environment.isValid()
+        if scene.meshes.isEmpty() and
+           scene.cameras.isEmpty() and
+           scene.lights.isEmpty() and
+           not scene.environment.isValid()
         {
             fail UnsupportedFormatError{"Maya scene has no supported polygon mesh, camera or light"}
         }
@@ -885,8 +893,7 @@ impl Document
         return scene
     }
 
-    private mtd const meshVariant(scene: *Scene, builder: *MeshBuilder, meshes: *HashTable!{u64, Array!{MeshVariant}}, bindings: [..] const MeshMaterialBindings, node: *const DagNode, bindingIndex: u32, skin: maybe *const SkinBinding,
-                                  morph: maybe *const MorphBinding)->u32 fail
+    private mtd const meshVariant(scene: *Scene, builder: *MeshBuilder, meshes: *HashTable!{u64, Array!{MeshVariant}}, bindings: [..] const MeshMaterialBindings, node: *const DagNode, bindingIndex: u32, skin: maybe *const SkinBinding, morph: maybe *const MorphBinding)->u32 fail
     {
         let binding  = bindings.count != 0 ? ref bindings[bindingIndex] : null
         let fallback = binding ? binding.fallback : NoMaterial
@@ -919,7 +926,7 @@ impl Document
 
         if not geometry.curve.isEmpty()
         {
-            let mesh = cast(u32, scene.meshes.count)
+            let mesh  = cast(u32, scene.meshes.count)
             var lines = MarkSet{kind: .Lines}
             for point, index in geometry.curve
             {
@@ -955,7 +962,7 @@ impl Document
 
         var parts = try builder.build(geometry, node.name, binding, skin, morph)
         try builder.issue.report(scene, builder.options, "Maya", node.name)
-        var mesh  = NoMesh
+        var mesh = NoMesh
         if not parts.isEmpty()
         {
             mesh = cast(u32, scene.meshes.count)

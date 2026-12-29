@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Avid DNxHD and DNxHR (VC-3, SMPTE ST 2019-1) decoder component.
 //! Supported: 4:2:0, 4:2:2 and 4:4:4 planes and RGB at the depth they are decoded with, and planar export at that depth or in eight bits.
 //! Role: This file owns picture storage, the inverse transform, and the conversion to what a reader returns.
@@ -28,6 +29,7 @@ impl Frame
 {
     // Sizes the planes for one frame, keeping what is already the right size.
     mtd prepare(header: *const FrameHeader, matrix: YuvMatrix, usesLuma: bool)
+        where ends me
     {
         .width  = header.width
         .height = header.height
@@ -59,6 +61,8 @@ impl Frame
     // Hands the visible picture over as eight-bit planes, reduced with the rounding every deeper
     // format of this module uses.
     mtd const writePlanar(target: *PlanarFrame)
+        where ends target
+        where lends target
     {
         target.resize(cast(s32, .width), cast(s32, .height), cast(s32, .shiftX), fullHeightChroma: .shiftX and not .shiftY)
         target.studioRange = .isStudio
@@ -131,12 +135,12 @@ impl Frame
 //
 // The standard states the transform and not its precision. The first pass keeps the fractional bits
 // that sixteen-bit lanes hold for the range of the coefficients: `shift` is the rest of the scale.
-func writeBlock(block: [*] const s16, target: [*] u16, stride: u64, isDeep: bool, depth: u32)
+func writeBlock(block: [..] const s16, target: [..] u16, stride: u64, isDeep: bool, depth: u32)
 {
     var rows: [8] Simd.S16x8
     for index in 8_u64
     {
-        rows[index] = Simd.load(block + index * 8)
+        rows[index] = Slice.loadAt!{Simd.S16x8}(block, index * 8)
     }
 
     // Both passes scale by 2 to the power of 31 for coefficients of the depth of the samples. Those
@@ -144,7 +148,10 @@ func writeBlock(block: [*] const s16, target: [*] u16, stride: u64, isDeep: bool
     let rowShift    = isDeep ? 12_u32 : 11_u32
     let columnShift = 31 - rowShift - (isDeep ? depth - 10 : 0)
     ProRes.transformColumns!{false}(ref rows, 1_s32 << (rowShift - 1), rowShift)
-    Simd.transpose8x8(cast(*[8] Simd.U16x8, cast(*void, ref rows)))
+    #[Swag.Trusted("Eight vectors of signed and of unsigned lanes have the same bytes, and any bytes make both")]
+    {
+        Simd.transpose8x8(cast(*[8] Simd.U16x8, cast(*void, ref rows)))
+    }
 
     // Samples are centred on zero. The middle level goes into the constant term, with the rounding.
     let center   = 1_s32 << (depth - 1)
@@ -156,6 +163,6 @@ func writeBlock(block: [*] const s16, target: [*] u16, stride: u64, isDeep: bool
     for index in 8_u64
     {
         let samples = Math.min(Math.max(rows[index], lowest), highest) + offset
-        Simd.store(target + index * stride, cast #bit(Simd.U16x8, samples))
+        Slice.storeAt(target, index * stride, cast #bit(Simd.U16x8, samples))
     }
 }

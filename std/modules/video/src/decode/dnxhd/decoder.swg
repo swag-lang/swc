@@ -161,10 +161,10 @@ private impl UnitContext
         let frame   = ref .decoder.frame
         let header  = ref .decoder.header
         let weights = plane and not header.isRgb ? 1_u64 : 0_u64
-        try .decoder.blocks.read(bits, block.buffer, weights, scale, previous)
+        try .decoder.blocks.read(bits, ref block, weights, scale, previous)
         let stride = frame.strides[plane]
-        let origin = frame.planes[plane].storage() + (.firstRow + top * .rowStep) * stride + left
-        writeBlock(block.buffer, origin, stride * step * .rowStep, header.profile.isDeep, frame.depth)
+        let origin = (.firstRow + top * .rowStep) * stride + left
+        writeBlock(block, frame.planes[plane].toSlice()[origin until], stride * step * .rowStep, header.profile.isDeep, frame.depth)
     }
 
     // Turns a macroblock coded as luma and colour differences into red, green and blue, formula 9.2

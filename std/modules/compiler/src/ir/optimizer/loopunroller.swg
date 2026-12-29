@@ -23,7 +23,7 @@ struct LoopUnroller
         vanishes:    Array!{bool}        // The value is a constant in the copies
         sizes:       Array!{u32}         // Instructions each loop leaves in a copy, without the loops inside
         hasCalls:    Array!{bool}
-        isBranched:  Array!{bool}     // The loop has more branches than the one that ends it
+        limits:      Array!{u32}      // Budget left by the branches inside each loop
         isSearch:    Array!{bool}     // One of them leaves it: most turns may never run
         firstInner:  Array!{u32}      // Loops directly inside each one, as linked lists
         nextInner:   Array!{u32}
@@ -41,6 +41,7 @@ struct LoopUnroller
 
 private const MaxTurns        = 16_u32
 private const MaxSize         = 384_u32      // Instructions that replace a loop
+private const MaxCheckedSize  = 144_u32      // An overflow branch stays in every copy and can prevent inlining
 private const MaxBranchedSize = 96_u32       // The same, when the loop has tests of its own
 private const MaxNestSize     = 768_u32      // The same, for a loop that contains other ones
 private const MaxOpenSize     = 160_u32      // The same, when these stay in the copies
@@ -105,7 +106,7 @@ impl LoopUnroller
 
             var turns: u32
             var size  = .measure(function, graph, loop, ref turns)
-            var limit = .firstInner[loop] != NoValue ? .maxNestSize() : .isForDevice ? (.isSearch[loop] ? MaxSearchSize : MaxDeviceSize) : .isBranched[loop] ? MaxBranchedSize : MaxSize
+            var limit = .firstInner[loop] != NoValue ? .maxNestSize() : .isForDevice ? (.isSearch[loop] ? MaxSearchSize : MaxDeviceSize) : .limits[loop]
             if size > limit and
                .firstInner[loop] != NoValue and
                not .isForDevice and
@@ -136,6 +137,17 @@ impl LoopUnroller
     }
 }
 
+private func branchLimit(function: *IrFunction, block: u32)->u32
+{
+    if function.blocks[block].count != 1 or not isStop(function, block)
+    {
+        return MaxBranchedSize
+    }
+
+    let reason = function.terminatorOf(block).imm
+    return reason == cast(u8, IrTrap.Bounds) ? MaxSize : reason == cast(u8, IrTrap.Overflow) ? MaxCheckedSize : MaxBranchedSize
+}
+
 // Turns.
 private impl LoopUnroller
 {
@@ -145,7 +157,7 @@ private impl LoopUnroller
         .definitions = graph.describeValues(function)
         reset(ref .counters, count, Counter{})
         reset(ref .sizes, count, 0)
-        reset(ref .isBranched, count, false)
+        reset(ref .limits, count, MaxSize)
         reset(ref .isSearch, count, false)
         reset(ref .hasCalls, count, false)
         reset(ref .firstInner, count, NoValue)
@@ -190,13 +202,12 @@ private impl LoopUnroller
 
                 if inst.op == .Branch and .counters[loop].latch != i
                 {
-                    // An index check has no second path through the loop.
-                    // Keep the check in each copy so later turns can reuse
-                    // the first one when the index did not change.
-                    .isBranched[loop] = .isBranched[loop] or not (isIndexStop(function, inst.a) or isIndexStop(function, inst.b))
-                    .isSearch[loop]   = .isSearch[loop] or
-                                        not graph.isInLoop(inst.a, loop) or
-                                        not graph.isInLoop(inst.b, loop)
+                    // A trap has no second path through a turn. Repeated index checks can also disappear.
+                    let limit = Math.max(branchLimit(function, inst.a), branchLimit(function, inst.b))
+                    .limits[loop]   = Math.min(.limits[loop], limit)
+                    .isSearch[loop] = .isSearch[loop] or
+                                      not graph.isInLoop(inst.a, loop) or
+                                      not graph.isInLoop(inst.b, loop)
                 }
             }
         }

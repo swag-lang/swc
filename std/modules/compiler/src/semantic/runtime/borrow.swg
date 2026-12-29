@@ -1097,14 +1097,29 @@ private impl BorrowReview
     // A record local to the next call cannot publish the address to another caller.
     mtd const shortBorrow(code: *const IrFunction, at: u64, argument: u32)->bool
     {
-        return argument == 1 and
-               at + 1 < code.code.count and
-               code.code[at + 1].op == .Call and
-               .holdsAcross(code, at, at + 1)
+        if argument != 1
+        {
+            return false
+        }
+
+        // Other arguments can be prepared after this one. Stop at
+        // the first ordinary call and check the whole interval.
+        const MaxSetup = 16_u64
+        let end = Swag.min(code.code.count, at + 1 + MaxSetup)
+        for i in at + 1 until end
+        {
+            let inst = code.code[i]
+            if inst.op == .Call and inst.a != .enter
+            {
+                return .holdsAcross(code, at, i)
+            }
+        }
+
+        return false
     }
 
     // A verified result writer can initialize the slot before the call. Once the unnecessary
-    // borrows are gone, also recognize slots that pass only to readers and never leave the frame.
+    // borrows are gone, also recognize slots that never leave the frame.
     mtd const keepsSlot(code: *IrFunction, origins: *const AddressRoots, slot: u32, left: *u64, at: u64 = Swag.U64.Max, next: u64 = Swag.U64.Max)->bool
     {
         let bytes = cast(u64, code.slots[slot].size)
@@ -1133,7 +1148,7 @@ private impl BorrowReview
 
                 continue
 
-            // Other calls may share this slot for reading. A live record still
+            // Other calls cannot publish the slot. A live record still
             // prevents freeSlots from dropping the guards on the caller's writes.
             case .Call:
                 for k in cast(u32, inst.imm) where origins.slotOf(code.arguments[inst.b + k]) == slot
@@ -1145,9 +1160,20 @@ private impl BorrowReview
                             return false
                         }
                     }
-                    else if inst.a == .leave or not .keepsField(inst.a, k, 0, bytes, 0, bytes, left)
+                    else if inst.a == .leave
                     {
                         return false
+                    }
+                    else if not .keepsField(inst.a, k, 0, bytes, 0, bytes, left)
+                    {
+                        // This call is outside the reviewed interval, or freeSlots
+                        // verifies that no borrow of the slot remains. Check
+                        // direct writes against the slot with no protected bytes.
+                        let offset = .fieldOffset(code, code.arguments[inst.b + k], slot, left)
+                        if not .keepsField(inst.a, k, offset, bytes, 0, 0, left)
+                        {
+                            return false
+                        }
                     }
                 }
 

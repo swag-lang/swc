@@ -585,6 +585,16 @@ private impl Combiner
             return false
         }
 
+        // A comparison with one sets the carry exactly when the unsigned value is zero.
+        if (compare.op == .Eq or compare.op == .Ne) and (compare.flags & .ImmB) and not compare.imm
+        {
+            let isEqual = compare.op == .Eq
+            compare.op    = isEqual ? .LtU : .LeU
+            compare.flags = isEqual ? compare.flags & ~.Swapped : compare.flags | .Swapped
+            compare.imm   = 1
+            return true
+        }
+
         if compare.op == .LeU and (compare.flags & .ImmB) and not (compare.flags & .Swapped)
         {
             // `x <= 9` is `x < 10`. The constant is signed.

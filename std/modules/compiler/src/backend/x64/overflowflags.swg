@@ -231,11 +231,33 @@ private impl OverflowFlags
         return false
     }
 
-    // A load folded into the extension can read the original 32 bits at exactly the same place.
+    // A small unsigned sample plus a bias can also fit in a signed word over its whole range.
     mtd signedFactor(value, low: u32)->maybe *Inst
     {
         let body = .body()
         let def  = body.onlyDef(value)
+        if def and
+           def.op == .Add and
+           def.flags == .ImmB and
+           def.form == .None and
+           body.values[value].uses == 1
+        {
+            let from = .plainDef(def.a, .ExtendU)
+            if from and body.values[def.a].uses == 1
+            {
+                let type = body.values[from.a].type
+                let bias = cast #bit(s64, def.imm)
+                if (type == .I8 or type == .I16) and
+                   bias >= Swag.S32.Min and
+                   bias <= cast(s64, Swag.S32.Max) - cast(s64, maskOf(type))
+                {
+                    return def
+                }
+            }
+
+            return null
+        }
+
         if not def or def.op != .ExtendS or def.form != .None or body.values[def.a].type != .I32
         {
             return null
@@ -251,6 +273,17 @@ private impl OverflowFlags
 
     mtd takeFactor(def: *Inst)->u32
     {
+        if def.op == .Add
+        {
+            let body = .body()
+            body.onlyDef(def.a)!.type = .I32
+            body.values[def.a].type   = .I32
+            def.type                  = .I32
+            def.imm                   &= maskOf(.I32)
+            body.values[def.dst].type = .I32
+            return def.dst
+        }
+
         if def.flags != .MemA
         {
             return def.a

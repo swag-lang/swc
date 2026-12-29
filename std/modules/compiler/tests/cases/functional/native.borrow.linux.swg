@@ -322,26 +322,77 @@ func requireConflict(source: string)
     }
 }
 
-// The temporary's two writes need no protection after the read is proved harmless. Passing
-// its address to another function that saves it must keep both checks.
+// Successive calls can write the same private slot between borrows.
+// A write during either borrow must still respect that borrow's bytes.
 #test
 {
     const Source = """
+
+        struct Item { a, b: u64 }
+        struct Row { first: Item, count: u64, last: Item }
+        #[Swag.NoInline]
+        func set(target: *u64) { deref target = 19 }
+        #[Swag.NoInline]
+        func update(value: Item, target: *u64)->u64
+        {
+            deref target = 7
+            return value.a
+        }
+        #main
+        {
+            var row = Row{first: {11, 12}, last: {31, 32}}
+            set(ref row.first.a)
+            let one = update(row.last, %)
+            let two = update(row.first, %)
+            Swag.print(one, two, row.count)
+        }
+
+        """
+    let apart   = Format.toString(Source, "ref row.count", "ref row.count")
+    let parsed  = ParsedSources.from([apart.toString()])
+    var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+    Swag.require(lowered.errorCount == 0)
+    let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
+    requireCall(ref lowered.module, "update", false)
+    let directory = ElfDirectory.create()
+    let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+    Swag.require(process.exitCode() == 0 and process.standardOutput() == "31197")
+    requireConflict(Format.toString(Source, "ref row.last.b", "ref row.count").toString())
+    requireConflict(Format.toString(Source, "ref row.count", "ref row.first.b").toString())
+}
+
+// The temporary's two writes need no protection after the read is proved harmless.
+// A direct writer leaves it private, but a function that saves its address must keep both checks.
+#test
+{
+    const Source  = """
 
         struct Item { first, second: u64 }
         var saved: u64
         #[Swag.NoInline]
         func save(item: *Item) { saved = cast(u64, item) }
         #[Swag.NoInline]
+        func set(item: *Item) { item.first = 19 }
+        #[Swag.NoInline]
         func read(value: Item)->u64 => value.first + value.second
 
         """
-    const Local  = """
+    const Local   = """
 
         func sum(i: u64)->u64 => read(Item{i, 5})
 
         """
-    const Saved  = """
+    const Written = """
+
+        func sum(i: u64)->u64
+        {
+            var item = Item{i, 5}
+            set(ref item)
+            return read(item)
+        }
+
+        """
+    const Saved   = """
 
         func sum(i: u64)->u64
         {
@@ -351,10 +402,11 @@ func requireConflict(source: string)
         }
 
         """
-    const Main   = "#main { Swag.print(sum(7)) }"
-    for escapes in [false, true]
+    const Main    = "#main { Swag.print(sum(7)) }"
+    const Expected: [3] u32 = [1, 2, 4]
+    for body, i in [Local, Written, Saved]
     {
-        let parsed  = ParsedSources.from([Source, escapes ? Saved : Local, Main])
+        let parsed  = ParsedSources.from([Source, body, Main])
         let lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
         Swag.require(lowered.errorCount == 0)
         var calls = 0
@@ -366,6 +418,6 @@ func requireConflict(source: string)
             }
         }
 
-        Swag.require(calls == (escapes ? 4 : 1))
+        Swag.require(calls == Expected[i])
     }
 }

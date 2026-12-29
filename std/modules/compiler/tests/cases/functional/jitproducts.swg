@@ -153,5 +153,9 @@ func scaleOf(size: u64, isShared: bool)->struct {scale: u8, rest: u64}
         }
     }
 
+    // Powers of two leave a shift count instead of a factor.
+    let doubled = scaleOf(16, false)
+    Swag.require(doubled.scale == 3 and doubled.rest == 1)
+    Swag.require(scaleOf(16, true).rest == 4)
     Swag.require(scaleOf(48 * 3, false).rest == 144 and scaleOf(28, false).rest == 28)
 }

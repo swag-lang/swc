@@ -561,7 +561,7 @@ func isJoined(offsets: [4] u64, isWritten: bool, isSwap: bool)->bool
 // Two sums can scale a shared product, unless another use needs the whole product.
 #test
 {
-    for factor in [6_u64, 12, 24, 20, 72]
+    for factor in [6_u64, 12, 16, 24, 20, 72]
     {
         for isRead in [false, true]
         {
@@ -583,6 +583,45 @@ func isJoined(offsets: [4] u64, isWritten: bool, isSwap: bool)->bool
 
             Swag.require(scaled == (isRead ? 0_u32 : 2))
             Swag.require(checkModule(ref module))
+        }
+    }
+}
+
+// Counting a zero or nonzero integer needs only the carry from a comparison with one.
+#test
+{
+    for type in [IrType.I8, .I16, .I32, .I64]
+    {
+        for op in [IrOp.Eq, IrOp.Ne]
+        {
+            for direct in [false, true]
+            {
+                var module: IrModule
+                var b     = IrWriter.start(ref module, "count", .I64, [.I64, .I64, .I64, .I64])
+                let value = type == .I64 ? 0_u32 : b.op(.Truncate, type, 0)
+                let truth = b.op(op, type, value, b.integer(type, 0))
+                if direct
+                {
+                    b.ret(b.op(.Add, .I64, 1, b.op(.ExtendU, .I64, truth)))
+                }
+                else
+                {
+                    let next = b.op(.Add, .I64, 1, b.integer(.I64, 1))
+                    b.ret(b.op(.Select, .I64, next, 1, truth))
+                }
+
+                var body: X64.Body
+                body.build(ref module, 0)
+                var found: bool
+                for ref inst in body.insts where inst.form == .Count
+                {
+                    let compare = body.insts[inst.c]
+                    found = compare.imm == 1 and compare.op == (op == .Eq ? .LtU : .LeU)
+                }
+
+                Swag.require(found)
+                Swag.require(checkModule(ref module))
+            }
         }
     }
 }

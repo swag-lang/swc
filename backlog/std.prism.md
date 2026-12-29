@@ -848,6 +848,8 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Progress: The headless frame-timings command returns the identity of the measured request,
   including the simulation tick, origin revision and hosted submission serial when available.
   The command catalog and MCP tests query delayed measurements after a newer view completes.
+  The device-profile command exposes the negotiated Vulkan adapter and capabilities through
+  the same catalog, including whether startup has completed.
 - Next: describe what a view lets a host change beside `Prism.ViewCommands`: for each setting a
   canonical `prism.view.*` command name, a family (look, inspect, diagnostic, performance), a
   kind (switch, exclusive choice, step, action), its values, its availability on the current

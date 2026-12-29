@@ -42,10 +42,8 @@ private const FocusedBackgroundBit   = 2_u32
 private func wideAperture(radius: f32)->f32 => smoothstep(WideStart, WideFull, radius)
 
 // Returns a signed circle of confusion in half-resolution pixels. Positive is behind the focus plane.
-private func defocusCircle!{Multisampled: bool}(push: *const DepthOfFieldPush, pixel: S32x2, farLimit: f32)->f32
+private func defocusCircle!{Multisampled: bool}(push: *const DepthOfFieldPush, at: S32x2, farLimit: f32)->f32
 {
-    let uv    = (cast(F32x2, pixel) + 0.5) / cast(F32x2, push.size.xy) + push.mapping.zw
-    let at    = Swag.min(Swag.max(cast(S32x2, Swag.floor(uv * push.mapping.xy)), 0), cast(S32x2, push.mapping.xy) - 1)
     var depth = 1.0_f32
     if Multisampled
     {
@@ -209,7 +207,10 @@ func prepareDefocus!{Multisampled: bool}(push: DepthOfFieldPush)
         var foreground, background: F32x4
         var fullRadius: F32x4
         var coverage, count, nearRadius, farRadius: f32
-        let farLimit = clamp(BaseDefocusRadius * cast(f32, push.size.y) / DefocusReferenceHeight, BaseDefocusRadius, ExtendedFarRadius)
+        let farLimit   = clamp(BaseDefocusRadius * cast(f32, push.size.y) / DefocusReferenceHeight, BaseDefocusRadius, ExtendedFarRadius)
+        let outputSize = cast(F32x2, push.size.xy)
+        let renderSize = push.mapping.xy
+        let remapDepth = Swag.vecAny(outputSize != renderSize) or Swag.vecAny(push.mapping.zw != 0)
         for i in 4_s32
         {
             let at = cell * 2 + cast(S32x2, [i & 1, i / 2])
@@ -218,7 +219,14 @@ func prepareDefocus!{Multisampled: bool}(push: DepthOfFieldPush)
                 continue
             }
 
-            let radius = defocusCircle!{Multisampled}(ref push, at, farLimit)
+            var depthAt = at
+            if remapDepth
+            {
+                let uv = (cast(F32x2, at) + 0.5) / outputSize + push.mapping.zw
+                depthAt = Swag.min(Swag.max(cast(S32x2, Swag.floor(uv * renderSize)), 0), cast(S32x2, renderSize) - 1)
+            }
+
+            let radius = defocusCircle!{Multisampled}(ref push, depthAt, farLimit)
             fullRadius[i] = radius
             let weight = smoothstep(0.35, 1.1, -radius)
             let source = Swag.min(push.color.fetch(at), 65504)
@@ -230,11 +238,21 @@ func prepareDefocus!{Multisampled: bool}(push: DepthOfFieldPush)
             farRadius  = Swag.max(farRadius, radius)
         }
 
-        nearValue = foreground / Swag.max(coverage, 0.0001)
-        farValue  = background / Swag.max(count - coverage, 0.0001)
+        // The gather reads a layer only when its coverage is positive.
+        if coverage > 0
+        {
+            nearValue = foreground / Swag.max(coverage, 0.0001)
+            Swag.Shader.store(imageAt!{.Rgba16F}(push.nearColor), cell, nearValue)
+        }
+
+        let backgroundCoverage = count - coverage
+        if backgroundCoverage > 0
+        {
+            farValue = background / Swag.max(backgroundCoverage, 0.0001)
+            Swag.Shader.store(imageAt!{.Rgba16F}(push.farColor), cell, farValue)
+        }
+
         tileGuide = [nearRadius, farRadius, coverage * 0.25, count * 0.25]
-        Swag.Shader.store(imageAt!{.Rgba16F}(push.nearColor), cell, nearValue)
-        Swag.Shader.store(imageAt!{.Rgba16F}(push.farColor), cell, farValue)
         Swag.Shader.store(imageAt!{.Rgba16F}(push.circles), cell, [nearRadius, farRadius, coverage / count, 0])
         Swag.Shader.store(imageAt!{.Rgba16F}(push.fullCircles), cell, fullRadius)
     }
@@ -620,21 +638,24 @@ func composeDefocus(push: DepthOfFieldPush)
     }
 
     var base       = Swag.min(push.color.fetch(cell), 65504)
-    let fullRadius = fetchTexel(push.fullCircles, cell / 2)
-    let circle     = fullRadius[(cell.x & 1) + (cell.y & 1) * 2]
+    let halfCell   = cell / 2
+    let phase      = cell & 1
+    let fullRadius = fetchTexel(push.fullCircles, halfCell)
+    let circle     = fullRadius[phase.x + phase.y * 2]
     let halfAt     = (cast(F32x2, cell) + 0.5) * 0.5
     let foreground = Sampled{push.nearBlur}.sample(push.linearSampler, halfAt / cast(F32x2, push.size.zw))
     let blur       = smoothstep(0.35, 1.1, Swag.abs(circle))
     if blur > 0
     {
-        let lower = Swag.floor(halfAt - 0.5)
-        let ratio = halfAt - 0.5 - lower
+        // Adjacent output pixels are one quarter or three quarters across the pair of taps.
+        let lower = halfCell + phase - 1
+        let ratio = 0.75 - cast(F32x2, phase) * 0.5
         var sum:   F32x4
         var total: f32
         for i in 4_s32
         {
             let offset = cast(S32x2, [i & 1, i / 2])
-            let at     = Swag.min(Swag.max(cast(S32x2, lower) + offset, 0), push.size.zw - 1)
+            let at     = Swag.min(Swag.max(lower + offset, 0), push.size.zw - 1)
             let tap    = fetchTexel(push.farBlur, at)
             if tap.w < 0
             {

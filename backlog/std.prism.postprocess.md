@@ -691,6 +691,13 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Cost: On lavapipe at 4K, the median bokeh pass takes 171.3 to 256.9 ms and the three depth-of-field
   passes take 501.6 to 583.0 ms across ten timed frames per version. The wider gather requires
   additional workgroup storage and no additional frame textures or passes.
+- Progress: The prefilter uses direct depth texels at native size without jitter and writes
+  layer color only when it has coverage. A fully single-layer 4K frame skips 15.82 MiB of
+  half-resolution color stores. The composite derives its exact bilinear weights from pixel parity.
+- Validation: 32 captures at 961×541 and 779×2160 match byte for byte, across far highlights
+  and a foreground focus pull. Four alternating UHD runs on Lavapipe capture 24 timed frames per
+  build in each scene. The median for all three passes is 548.5 to 525.0 ms in the far scene and
+  538.5 to 496.5 ms in the mixed scene. Individual run medians span 471.5 to 653.3 ms.
 - Next: Measure radial energy and radius error against integrated lens samples at 1440p and 8K,
   and profile strongly defocused foreground and background separately on hardware.
 - Done when: Large apertures retain their intended spread within a measured time and memory

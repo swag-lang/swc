@@ -313,6 +313,57 @@ The explicit list saves the scan for sparse writes. At full density, the explici
 follows the host's mutation order and the automatic scan follows world order. The automatic
 scan has the lower median and tail in this replay.
 
+## Submitting at a queue boundary
+
+The headless Vulkan replay records two dependent copies with the normal render-graph
+barriers. The last recorder alternates an immediate copy and a 20 ms pause. The join
+controls use normal graph submission. The early controls submit the same complete lists
+once each from caller jobs. Each frame checks the copied value and the queue tickets,
+then reads calibrated GPU timestamps. A separate rejected-tail check waits for the
+accepted prefix and submits a new pair on the same device.
+
+```sh
+taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-queue-boundary \
+  --scenario queue-boundary --workers 3 --rounds 8
+```
+
+Run on a Vulkan device exposing calibrated timestamps with the validation layer
+available. The report indicates whether compute has a distinct native queue. On a shared
+queue, the compute role uses the same Vulkan queue and the test isolates the effect of
+reusing its graph boundary. The graphics join has one batch. The graphics early controls
+add a batch. All compute-boundary controls have two batches.
+
+The `early` cases let the tail record as soon as the frame is released. The `prefix first`
+cases make the first submission a prerequisite of recording the tail. CPU and GPU
+timestamps are relative to the release job. CPU submit covers translation and the device
+submission call for all batches. A missed window means the prefix was ready before the
+tail finished and the first native submission started after the tail finished. The report
+counts how many of those windows put the tail recorder on the submitting thread.
+
+Eight Release rounds on Mesa Lavapipe used an EPYC 7763 pinned to four logical CPUs with
+three runtime workers. All 3,840 sampled frames passed the copy and ticket checks. The
+adapter ran both roles on one physical queue. Each timing cell gives the median of the
+runs' p50 and p95 in milliseconds.
+
+| Tail delay | Mode | Batches | GPU first | GPU last | CPU submit | GPU ahead of tail |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 0 ms | Graphics join | 1 | 0.22 / 1.13 | 0.58 / 2.49 | 0.15 / 0.62 | 0/320 |
+| 0 ms | Graphics early | 2 | 0.17 / 0.61 | 0.51 / 1.90 | 0.18 / 0.60 | 1/320 |
+| 0 ms | Queue join | 2 | 0.17 / 0.51 | 0.47 / 2.12 | 0.18 / 0.44 | 0/320 |
+| 0 ms | Queue prefix first | 2 | 0.17 / 0.42 | 0.55 / 1.88 | 0.21 / 0.52 | 82/320 |
+| 20 ms | Graphics join | 1 | 20.57 / 22.01 | 21.19 / 23.76 | 0.30 / 0.97 | 0/320 |
+| 20 ms | Graphics early | 2 | 20.40 / 21.03 | 20.86 / 24.74 | 0.39 / 1.86 | 117/320 |
+| 20 ms | Queue join | 2 | 20.54 / 21.86 | 21.04 / 24.26 | 0.35 / 0.84 | 0/320 |
+| 20 ms | Queue early | 2 | 20.45 / 22.10 | 20.87 / 26.25 | 0.39 / 1.29 | 67/320 |
+| 20 ms | Graphics prefix first | 2 | 0.12 / 0.38 | 20.71 / 22.44 | 0.52 / 1.87 | 320/320 |
+| 20 ms | Queue prefix first | 2 | 0.13 / 0.39 | 20.68 / 22.15 | 0.48 / 1.45 | 320/320 |
+
+With concurrent recording and the 20 ms delay, the caller recorded the tail on all 203
+missed graphics windows and all 253 missed queue windows. Ordering the prefix first used
+the existing queue boundary and increased the median first-to-last GPU span from 0.41 to
+20.50 ms because the GPU waited for the tail. Prism uses the joined path in production.
+
 ## Release replay on Linux
 
 The eight-round run used an AMD EPYC 7763 cloud worker pinned to four logical CPUs. The

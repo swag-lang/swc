@@ -240,9 +240,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.013 — Start GPU work when a complete independent prefix is ready
 
 - Tags: #optim #validate #robustness #concurrency #gpu #rendering #3d
-- Next: Compare using an existing cross-queue batch boundary with a single added graphics
-  submission. Measure which recorder occupies the submitting thread when the prefix misses
-  its window. Test record overflow, rejected submission and cancellation with a live prefix.
+- Next: Repeat caller-priority at a natural boundary on distinct physical graphics and compute
+  queues under real pass work. Check overflow and cancellation with a live prefix before
+  enabling an early path in the renderer.
+- Evidence: The [queue-boundary replay](../bench/render-benchmark/host/README.md#submitting-at-a-queue-boundary)
+  matches 3,840 Vulkan frames with Compute and Graphics aliased to one native queue. With a
+  20 ms tail and two existing submissions, concurrent early submission started the GPU before
+  the tail on 67 of 320 frames. The caller recorded the tail in all 253 missed windows.
+  Submitting the prefix first put the median GPU start at 0.13 ms versus 20.54 ms after a join,
+  with the final GPU timestamp at 20.68 versus 21.04 ms. The graphics split uses an extra batch.
+  A rejected-tail control waits for the accepted prefix and submits a fresh pair on the device.
 - Evidence: A borrowed Vulkan view alternating an immediate screen pass and a 20 ms recorder
   delay is reproducible with `integration.renderer.vulkan.earlyprefix`. In five paired
   warm Lavapipe runs, the delayed case prepared its first list 25 µs after compiling and

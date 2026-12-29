@@ -404,6 +404,13 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   batch counts and no synchronization diagnostics. The automatic-allowance p95 through
   CPU graph join was 17.38 ms on the caller and 19.47 ms on the executor. The standalone
   control measured 17.94 and 19.71 ms in the same block.
+- Evidence: A second headless Lavapipe block matched 6,000 ticks with synchronization
+  validation enabled, three pool workers, two Lavapipe workers and equal batch counts.
+  The paired report separated 1,000 main-only and 200 main-and-map ticks per mode.
+  With the automatic allowance, the executor changed the median last-submit-to-join
+  interval by +49.3 µs and +56.6 µs respectively. The full commit-to-ticket-observation
+  changes were +382.4 µs and +441.6 µs. The standalone control's full interval changed by
+  +32.8 µs and −168.2 µs. Each value is the median of the two pair medians.
 - Done when: Publish p50/p95/p99 CPU critical path, locks, driver calls, whole GPU span,
   committed memory, presentation latency and slow frame traces. Record driver, clocks, thermals,
   enabled paths and unavailable counters. Set regression budgets from repeated runs on

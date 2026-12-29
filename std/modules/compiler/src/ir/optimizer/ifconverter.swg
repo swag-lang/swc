@@ -53,6 +53,109 @@ private const MaxDeviceResults = 8_u32      // Lanes that it chooses
 
 impl IfConverter
 {
+    // A bit can choose between two small computations, one of which starts with an upper
+    // bound on the same number. Test the bound first. Below it both computations are safe
+    // to select from. Otherwise only the original choice can take the failure edge.
+    mtd liftBitGuard(function: *IrFunction, graph: *FlowGraph)->bool
+    {
+        if graph.loops.isEmpty()
+        {
+            return false
+        }
+
+        var counted = false
+        for block in graph.order where graph.loopOf[block] != NoValue
+        {
+            let head  = function.blocks[block]
+            let outer = deref function.terminatorOf(block)
+            if outer.op != .Branch or outer.a == outer.b or head.count < 3
+            {
+                continue
+            }
+
+            // The two tests are consecutive. Swapping them keeps the selected work inline.
+            let at   = head.first + head.count
+            let mask = function.code[at - 3]
+            let cmp  = function.code[at - 2]
+            if mask.op != .And or cmp.op != .Eq and cmp.op != .Ne or cmp.dst != outer.dst or cmp.a != mask.dst
+            {
+                continue
+            }
+
+            let inner = function.blocks[outer.a].first == at ? outer.a : outer.b
+            let tail  = function.blocks[inner]
+            if tail.first != at or tail.count != 2 or graph.predecessorsOf(inner).count != 1
+            {
+                continue
+            }
+
+            let limit = function.code[at]
+            let check = function.code[at + 1]
+            if check.op != .Branch or limit.op != .LtU and limit.op != .LeU or limit.dst != check.dst or limit.b != mask.a
+            {
+                continue
+            }
+
+            // A shared check can itself choose between two trap sites.
+            let stop = function.terminatorOf(check.a)
+            if stop.op != .Trap and not (stop.op == .Branch and isStop(function, stop.a) and isStop(function, stop.b))
+            {
+                continue
+            }
+
+            let defs = graph.describeValues(function)
+            if defs.isVariable[limit.dst] or
+               defs.isVariable[mask.dst] or
+               defs.isVariable[cmp.dst] or
+               not defs.isConstant[limit.a] or
+               not defs.isConstant[mask.b] or
+               not defs.isConstant[cmp.b]
+            {
+                continue
+            }
+
+            let bit      = function.code[defs.at[mask.b]].imm
+            let compared = function.code[defs.at[cmp.b]].imm
+            if not isPowerOfTwo(bit) or compared != 0 and compared != bit
+            {
+                continue
+            }
+
+            if not counted
+            {
+                .isLate = false
+                .countDefinitions(function)
+                counted = true
+            }
+
+            var choice = outer
+            choice.a = inner == outer.a ? check.b : outer.a
+            choice.b = inner == outer.b ? check.b : outer.b
+            if choice.a == choice.b or .weigh(function, choice, .shapeOf(function, graph, block, choice), true) != .Both
+            {
+                continue
+            }
+
+            // On the cold edge repeat the bit test before reporting anything. The other
+            // choice still reaches the selection, even for an input above the limit.
+            let test = function.addBlock()
+            function.blocks[block].count -= 1
+            function.blocks[inner]       = {at - 1, 3}
+            function.code[at - 3]        = limit
+            function.code[at - 2]        = {op: .Branch, dst: check.dst, a: test, b: inner, position: check.position}
+            function.code[at - 1]        = mask
+            function.code[at]            = cmp
+            function.code[at + 1]        = choice
+            function.blocks[test]        = {cast(u32, function.code.count), 3}
+            function.code.add(mask)
+            function.code.add(cmp)
+            function.code.add(IrInst{op: .Branch, dst: outer.dst, a: inner == outer.a ? check.a : inner, b: inner == outer.b ? check.a : inner, position: outer.position})
+            return true
+        }
+
+        return false
+    }
+
     // Converts the branches of `function`, and tells whether there was one. `graph` must be built.
     // The blocks that nothing reaches any more stay.
     //

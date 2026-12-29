@@ -849,6 +849,14 @@ internal impl Optimizer
     {
         .graph.build(function)
         .graph.findLoops()
+        if .ifs.liftBitGuard(function, ref .graph)
+        {
+            .graph.forgetValues()
+            discard .convertBranches(function, isLate: true)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
         if .flattener.run(function, ref .graph)
         {
             .graph.forgetValues()

@@ -206,9 +206,17 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   of 80 timed samples measured median `layoutMemory` times of 18.1 to 2.9 µs at 128 passes,
   508 to 11.6 µs at 512, and 7.85 ms to 50.0 µs at 2,048. At 2,048, the p95 fell from
   23.8 ms to 69.9 µs. Both versions reported the same peak of 768 bytes at each size.
-- Evidence: beginExecution recompiles each execution. Existing pools and memory requirement
-  caches reuse allocations and descriptions. Placement still compares each resource with
-  earlier placements in its group and orders overlapping spans.
+- Progress: Heap placement sorts its resources by size and first use, then inserts each placed
+  range into an offset-ordered list once. The next resource searches that list for its first
+  aligned gap, using only live ranges that overlap its lifetime.
+- Evidence: In a Release recording-device replay with 60 warmed samples per path, median
+  placement at 2,048 resources fell from 14.45 to 2.97 ms with fully overlapping lifetimes,
+  12.62 to 5.41 ms with short staggered lifetimes, and 96.55 to 3.38 ms with long staggered
+  lifetimes. The long-lifetime p95 fell from 229.10 to 4.98 ms. Offsets and heap extents
+  matched at 128, 512 and 2,048 resources for all three layouts. A graph test checks reuse
+  at offset zero and two adjacent placements in the gap before a higher live range.
+- Evidence: beginExecution still compiles each execution. Existing pools and memory requirement
+  caches reuse allocations and descriptions.
 - Done when: Publish hit rates, invalidation causes, bytes retained and p95 CPU cost for a
   stable camera, dynamic scale, camera cut, shader reload, reordered views and changed graph
   outputs. Compare against fresh compilation for hazards, live producers and pixels. Bound

@@ -123,6 +123,57 @@ func aliasingBarrier(graph: *const RenderGraph, pass: GraphPass, texture: Textur
                  separate.heapBytes == 0)
 }
 
+// A short range can reuse a low offset after a larger resource dies, even when
+// the resource placed before it is still live at a higher offset. Later ranges
+// must see both placements and fit into the remaining gap.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let result = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(result)
+    var graph: RenderGraph
+    graph.aliasing = true
+    defer graph.release(gpu)
+    graph.begin()
+
+    let initial = graph.createBuffer("initial", {size: 1536, usage: .Storage})
+    let shared  = graph.createBuffer("shared", {size: 1024, usage: .Storage})
+    let reused  = graph.createBuffer("reused", {size: 768, usage: .Storage})
+    let scratch = graph.createBuffer("scratch", {size: 512, usage: .Storage})
+    let final   = graph.createBuffer("final", {size: 256, usage: .Storage})
+    let output  = graph.importBuffer("output", result)
+
+    let prepare = graph.addPass("prepare", .Compute)
+    graph.write(prepare, initial)
+    let derive = graph.addPass("derive", .Compute)
+    graph.read(derive, initial)
+    graph.write(derive, shared)
+    let work = graph.addPass("work", .Compute)
+    graph.write(work, reused)
+    graph.write(work, scratch)
+    let finish = graph.addPass("finish", .Compute)
+    graph.read(finish, shared)
+    graph.read(finish, scratch)
+    graph.write(finish, final)
+    let show = graph.addPass("show", .Compute)
+    graph.read(show, reused)
+    graph.read(show, final)
+    graph.write(show, output)
+
+    var recorder: GraphBarrierPass
+    let recorders: [5] IRenderPass = [ref recorder, ref recorder, ref recorder, ref recorder, ref recorder]
+    expect graph.execute(gpu, recorders)
+    let resources = [initial, shared, reused, scratch, final]
+    let offsets: [resources.count] u64 = [0, 1536, 0, 768, 1280]
+    for resource, index in resources
+    {
+        let placed = unwrap device.placementOf(graph.buffer(resource).id)
+        Swag.require(placed.offset == offsets[index])
+    }
+    Swag.require(graph.memoryStats().transientBytes == 2560)
+}
+
 // A frame that outgrows the heap gets a larger one, and the old heap goes with the last resource
 // placed in it, once frames have stopped using them.
 #test

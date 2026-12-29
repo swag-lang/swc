@@ -333,11 +333,13 @@ struct GraphMemoryEntry
     lastUsed:    u64
 }
 
-// A range of a heap that a placed resource takes, while the frame is laid out.
+// The memory range and live passes of a resource already placed in this heap.
 struct GraphSpan
 {
-    offset: u64
-    end:    u64
+    offset:    u64
+    end:       u64
+    firstLive: u32
+    lastLive:  u32
 }
 
 // The two textures of a history, kept between frames: one is written each frame, the other holds
@@ -531,7 +533,7 @@ struct RenderGraph
     heaps:         Array!{GraphHeap}
     memoryCache:   Array!{GraphMemoryEntry}     // Memory of the transient descriptions of recent frames.
     placing:       Array!{u32}                  // Placed resources of one heap, while the frame is laid out.
-    spans:         Array!{GraphSpan}            // Ranges taken at the same time as the resource being placed.
+    spans:         Array!{GraphSpan}            // Placed ranges in ascending offset order.
     counted:       HashSet!{u32}                // Pooled resources whose memory the statistics counted.
     stats:         TransientMemoryStats         // Memory of the transient resources of the last execution.
     using history: RenderGraphHistories
@@ -2168,56 +2170,65 @@ private impl RenderGraph
     mtd placeHeap(device: IDevice, queue: QueueKind, kind: HeapKind) fail
     {
         // Larger first, then by first use and declaration: the same frame finds the same layout.
-        for i in 1 until .placing.count
+        let resources = .resources.toSlice()
+        .placing.sort(func|resources|(a, b: u32)->s32
         {
-            let moving = .placing[i]
-            var j      = i
-            while j > 0 and .placesBefore(moving, .placing[j - 1])
+            let first  = ref resources[a]
+            let second = ref resources[b]
+            let size   = second.memory.size <=> first.memory.size
+            if size
             {
-                .placing[j] = .placing[j - 1]
-                j -= 1
+                return size
             }
 
-            .placing[j] = moving
-        }
+            let use = first.firstLive <=> second.firstLive
+            return use ? use : a <=> b
+        })
 
         var extent = 0_u64
-        for placed, rank in .placing
+        .spans.clear()
+        for placed in .placing
         {
             let resource  = ref .resources[placed]
             let alignment = Math.max(resource.memory.alignment, 1)
+            let size      = resource.memory.size
 
-            // Ranges of the resources placed before it whose lifetimes overlap its own, by offset.
-            .spans.clear()
-            for before in rank
-            {
-                let earlier = .resources[.placing[before]]
-                if earlier.firstLive <= resource.lastLive and resource.firstLive <= earlier.lastLive
-                {
-                    var at = .spans.count
-                    while at > 0 and .spans[at - 1].offset > earlier.offset
-                    {
-                        at -= 1
-                    }
-
-                    .spans.insertAt(at, GraphSpan{earlier.offset, earlier.offset + earlier.memory.size})
-                }
-            }
-
+            // The first fitting aligned gap considers only ranges live at the same time.
             var offset = 0_u64
             for span in .spans
             {
-                let aligned = (offset + alignment - 1) & ~(alignment - 1)
-                if aligned + resource.memory.size <= span.offset
+                if offset + size <= span.offset
                 {
                     break
                 }
 
-                offset = Math.max(offset, span.end)
+                if span.end > offset and span.firstLive <= resource.lastLive and resource.firstLive <= span.lastLive
+                {
+                    offset = (span.end + alignment - 1) & ~(alignment - 1)
+                }
             }
 
-            resource.offset = (offset + alignment - 1) & ~(alignment - 1)
-            extent = Math.max(extent, resource.offset + resource.memory.size)
+            let end = offset + size
+            resource.offset = offset
+            extent = Math.max(extent, end)
+
+            // Insert this range once for all later resources.
+            var low  = 0_u64
+            var high = .spans.count
+            while low < high
+            {
+                let middle = low + (high - low) / 2
+                if .spans[middle].offset <= offset
+                {
+                    low = middle + 1
+                }
+                else
+                {
+                    high = middle
+                }
+            }
+
+            .spans.insertAt(low, {offset, end, resource.firstLive, resource.lastLive})
         }
 
         // A heap grows by replacement: the old one goes once no pooled resource is placed in it.
@@ -2260,24 +2271,6 @@ private impl RenderGraph
 
         .stats.placed         += cast(u32, .placing.count)
         .stats.transientBytes += extent
-    }
-
-    // Reports whether resource `a` is laid out before resource `b`.
-    mtd const placesBefore(a, b: u32)->bool
-    {
-        let first  = .resources[a]
-        let second = .resources[b]
-        if first.memory.size != second.memory.size
-        {
-            return first.memory.size > second.memory.size
-        }
-
-        if first.firstLive != second.firstLive
-        {
-            return first.firstLive < second.firstLive
-        }
-
-        return a < b
     }
 
     // Returns the index of the pooled resource placed where the layout put `resource`, creating it

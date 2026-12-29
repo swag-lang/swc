@@ -18,6 +18,8 @@ struct GuardProver
     {
         data:        [..] const u8        = []
         places:      [..] const KeptPlace = []
+        written:     Array!{WrittenTable}
+        finder:      PlaceFinder
         graph:       maybe *FlowGraph
         definitions: maybe *Definitions
         placer:      MergePlacer
@@ -58,6 +60,18 @@ struct Need
     question: Question
     op:       IrOp = .Const     // A comparison of `value` with `base` when it is one, in place of the question
     holds:    bool
+}
+
+// A bit for each word whose last entry store is known. A failed
+// scan is cached with no bits set, so each table is read only once.
+private const TableWords = 64_u64
+
+private struct WrittenTable
+{
+    place: u32
+    known: u64
+    type:  IrType
+    words: [TableWords] u64
 }
 
 private struct Name
@@ -385,6 +399,7 @@ impl GuardProver
         where ends .facts
         where ends .names
     {
+        .written.clear()
         .function    = function
         .graph       = graph
         .definitions = graph.describeValues(function)
@@ -3241,7 +3256,103 @@ private impl GuardProver
         }
     }
 
-    // A checked index can only fetch one of the values in a constant table. Read all
+    // The entry dominates every other block and has no back edge. Accept only
+    // fixed stores there. A possible alias, call, or synchronization invalidates
+    // the whole table, even when it occurs in the middle of a loop.
+    mtd readWrittenTable(table: *WrittenTable)->bool
+    {
+        let function = unwrap .function
+        let place    = .places[table.place]
+        let width    = sizeOf(table.type)
+        for block in .graph!.order
+        {
+            // Terminal blocks cannot precede a load in a different block.
+            let info = function.blocks[block]
+            let last = .code[info.first + info.count - 1]
+            if last.op == .Trap or last.op == .Return
+            {
+                continue
+            }
+
+            for at in info.first until info.first + info.count - 1
+            {
+                let inst = ref function.code[at]
+                if not (traitsOf(inst) & (.Effect | .ReadsList))
+                {
+                    continue
+                }
+
+                if inst.op != .Store and inst.op != .MemZero and inst.op != .MemCopy
+                {
+                    return false
+                }
+
+                let target = .finder.placeOf(function, .places, inst)
+                if target.object == .Unknown
+                {
+                    return false
+                }
+
+                if target.object != .Variable or target.number != table.place
+                {
+                    continue
+                }
+
+                let offset = target.offset - #wrap place.offset
+                if block != 0 or
+                   inst.op != .Store or
+                   inst.type != table.type or
+                   not target.isFixed or
+                   offset % width != 0 or
+                   offset >= place.size - 1
+                {
+                    return false
+                }
+
+                let value = .constantOf(.beforeCopy(.code[at].b))
+                if not value.isKnown
+                {
+                    return false
+                }
+
+                let index = cast(u32, offset / width)
+                table.known        |= 1_u64 << index
+                table.words[index] = value.bits
+            }
+        }
+
+        return true
+    }
+
+    mtd writtenTable(place: u32, type: IrType)->u32
+    {
+        for ref table, i in .written where table.place == place and table.type == type
+        {
+            return cast(u32, i)
+        }
+
+        const MaxTables = 4
+        if .written.count >= MaxTables
+        {
+            return NoValue
+        }
+
+        if .written.isEmpty()
+        {
+            .finder.prepare(unwrap .function)
+        }
+
+        let table = append(ref .written)
+        deref table = WrittenTable{place, type: type}
+        if not .readWrittenTable(table)
+        {
+            table.known = 0
+        }
+
+        return cast(u32, .written.count - 1)
+    }
+
+    // A checked index can only fetch one of the known words in a table. Read all
     // possible entries, keeping a shifted index on the same field of every record.
     mtd tableBound(load: *const IrInst, isSigned, isLeast: bool, moment: Moment, depth: u32)->Wide
     {
@@ -3254,29 +3365,24 @@ private impl GuardProver
 
         // markConstants gives 1 only to data that has no addresses to fill in.
         let base = .definitionOf(address.a)
-        if not base or base.op != .GlobalAddress or base.detail != 1 or base.a == WholeData
+        if not base or base.op != .GlobalAddress or base.detail > 1 or base.a == WholeData
         {
             return limit
         }
 
         let place = KeptCode.findPlace(.places, base.imm)
-        if place == NoValue or .places[place].offset != base.imm
+        if place == NoValue or base.detail == 1 and .places[place].offset != base.imm
         {
             return limit
         }
 
-        let size  = .places[place].size - 1
-        let width = sizeOf(load.type)
+        let offset = base.imm - .places[place].offset
+        let size   = .places[place].size - 1 - offset
+        let width  = sizeOf(load.type)
         if size > .data.count or
            base.imm > .data.count - size or
            load.imm >= size or
            width > size - load.imm
-        {
-            return limit
-        }
-
-        let last = .rangeOf(address.b, false, false, moment, depth - 1)
-        if last.high != 0 or last.low > size - load.imm - width
         {
             return limit
         }
@@ -3292,6 +3398,47 @@ private impl GuardProver
             }
         }
 
+        var written = NoValue
+        if base.detail == 0
+        {
+            // Bound the extra work per function. Require complete, aligned words
+            // and keep the result local to the function, outside loop versioning.
+            const MaxInstructions = 4096
+            let bytes = .places[place].size - 1
+            let block = .names[load.dst].block
+            if .loop != NoValue or
+               block == 0 or
+               base.imm == 0 or
+               not isInteger(load.type) or
+               stride < width or
+               (offset + load.imm) % width != 0 or
+               bytes > TableWords * width or
+               bytes % width != 0 or
+               .code.count > MaxInstructions or
+               .function!.blocks[0].count < bytes / width
+            {
+                return limit
+            }
+
+            let lastOp = .function!.terminatorOf(block).op
+            if lastOp == .Trap or lastOp == .Return
+            {
+                return limit
+            }
+
+            written = .writtenTable(place, load.type)
+            if written == NoValue or .written[written].known == 0
+            {
+                return limit
+            }
+        }
+
+        let last = .rangeOf(address.b, false, false, moment, depth - 1)
+        if last.high != 0 or last.low > size - load.imm - width
+        {
+            return limit
+        }
+
         let count = last.low / stride + 1
         if count > .entries
         {
@@ -3304,7 +3451,21 @@ private impl GuardProver
         {
             var bits = 0_u64
             let at   = base.imm + load.imm + i * stride
-            Swag.memcpy(cast(*u8, ref bits), ref .data[at], width)
+            if written != NoValue
+            {
+                let index = cast(u32, (at - .places[place].offset) / width)
+                if not (.written[written].known & (1_u64 << index))
+                {
+                    return limit
+                }
+
+                bits = .written[written].words[index]
+            }
+            else
+            {
+                Swag.memcpy(cast(*u8, ref bits), ref .data[at], width)
+            }
+
             let value = numberOf(bits, load.type, isSigned)
             if value.isBelow(bound) == isLeast
             {

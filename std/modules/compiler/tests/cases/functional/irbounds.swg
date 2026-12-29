@@ -171,6 +171,81 @@ func buildBounds(b: *IrBuilder, seed: u64)
     }
 }
 
+// A mutable table can be bounded after its entry stores. An unknown
+// pointer, an overlapping store or a synchronization can change the lookup.
+#test
+{
+    enum Write
+    {
+        Fits
+        Separate
+        Missing
+        TooLarge
+        Overlap
+        Indirect
+        Partial
+        Synchronized
+        Before
+        Unbounded
+    }
+
+    var prover: GuardProver
+    for kind in Write
+    {
+        for type, shift in [IrType.I8, .I16, .I32, .I64]
+        {
+            var module: IrModule
+            module.data.resize(96)
+            let width = sizeOf(type)
+            module.variables.add([{16, 4 * width + 1, 8, false}, {64, 9, 8, false}])
+            var b       = IrWriter.start(ref module, "lookup", type, [.I64, .I64])
+            let next    = b.addBlock()
+            let pass    = b.addBlock()
+            let stop    = b.addBlock()
+            let table   = b.op(.GlobalAddress, .I64, imm: 16)
+            let other   = b.op(.GlobalAddress, .I64, imm: 64)
+            let index   = kind == .Unbounded ? 0_u32 : b.op(.And, .I64, 0, b.integer(.I64, 3))
+            let offset  = b.op(.Shl, .I64, index, b.integer(.I64, cast(s64, shift)))
+            let address = b.op(.Add, .I64, table, offset)
+            let before  = kind == .Before ? b.op(.Load, type, address) : NoValue
+            for i in 4_u64 where i != 3 or kind != .Missing
+            {
+                let value = kind == .TooLarge and i == 3 ? 4_u64 : i
+                b.store(type, table, b.op(.Const, type, imm: value), i * width)
+            }
+
+            b.jump(next)
+            b.begin(next)
+            switch kind
+            {
+            case .Separate:     b.store(type, other, b.integer(type, 4))
+            case .Overlap:      b.store(type, address, b.integer(type, 4))
+            case .Indirect:     b.store(type, 1, b.integer(type, 4))
+            case .Partial:      b.store(.I8, table, b.integer(.I8, 4), 1)
+            case .Synchronized: discard b.op(.AtomicLoad, .I64, other)
+            default:            break
+            }
+
+            let entry = kind == .Before ? before : b.op(.Load, type, address)
+            b.branch(b.op(.LtU, type, entry, b.integer(type, 4)), pass, stop)
+            b.begin(pass)
+            b.ret(entry)
+            b.begin(stop)
+            b.trap(.Bounds)
+            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            var graph: FlowGraph
+            var cfg:   CfgSimplifier
+            let code = ref module.functions[0]
+            graph.build(code)
+            discard prover.run(code, ref graph, module.data.toSlice(), [KeptPlace{16, 4 * width + 1}, {64, 9}])
+            discard cfg.run(code)
+            Swag.require(verifyModule(ref module).isValid())
+            let fits = kind == .Fits or kind == .Separate
+            Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("% %", kind, type).toString())
+        }
+    }
+}
+
 // Negating a value clamped to [-15, 0] gives an index below sixteen. Extending either end
 // can fail, and the smallest signed input stays negative when negated.
 #test

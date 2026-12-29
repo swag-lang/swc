@@ -526,3 +526,65 @@ private enum Dot
         }
     }
 }
+
+// Both orders and both bounds of an unsigned half range only need the sign of the lane.
+#test
+{
+    const Count = 129_u64
+    for type in [IrType.I8, .I16, .I32, .I64]
+    {
+        let width = cast(u64, widthOf(type))
+        let high  = 1_u64 << (width * 8 - 1)
+        for upper in [false, true]
+        {
+            for strict in [false, true]
+            {
+                var module: IrModule
+                var b     = IrWriter.start(ref module, "half", .I64, [.I64, .I64, .I64])
+                let index = b.value(.I64)
+                let total = b.value(.I64)
+                b.copy(index, b.integer(.I64, 0))
+                b.copy(total, b.integer(.I64, 0))
+                let loop = b.addBlock()
+                let done = b.addBlock()
+                b.jump(loop)
+                b.begin(loop)
+                let offset = b.op(.Mul, .I64, index, b.integer(.I64, width))
+                let value  = b.op(.Load, type, b.op(.Add, .I64, 0, offset))
+                let bound  = b.integer(type, upper == strict ? high - 1 : high)
+                let test   = b.op(strict ? .LtU : .LeU, type, upper ? bound : value, upper ? value : bound)
+                b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendU, .I64, test)))
+                b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+                b.branch(b.op(.LtU, .I64, index, 2), loop, done)
+                b.begin(done)
+                b.ret(total)
+
+                var body: X64.Body
+                body.build(ref module, 0)
+                var found: bool
+                for ref op in body.vectorOps where op.isMask and op.code.opcode == X64.vectorCodeOf(.LtS, type).opcode
+                {
+                    found = true
+                }
+
+                Swag.require(found)
+                let program = expect JitProgram.compile(ref module)
+                var bytes: [Count * 8] u8
+                var unused: u8
+                var wanted: u64
+                for i in Count
+                {
+                    let isHigh = i % 3 == 0
+                    for j in width
+                    {
+                        bytes[i * width + j] = isHigh ? 0 : 255
+                    }
+
+                    bytes[(i + 1) * width - 1] = isHigh ? 128 : 127
+                    wanted += isHigh == upper ? 1 : 0
+                    Swag.require(cast(Loop, program.address(0))(ref bytes[0], ref unused, i + 1) == wanted)
+                }
+            }
+        }
+    }
+}

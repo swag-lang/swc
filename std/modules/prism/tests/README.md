@@ -111,3 +111,20 @@ through `VK_DRIVER_FILES` when the caller sets neither `VK_DRIVER_FILES` nor
 `VK_ICD_FILENAMES`.
 
 `cases/functional/shadercache.compiler.swg` checks the shaders that Prism compiles and their cache, without a driver.
+
+### GPU-assisted validation
+
+Select the GPU-assisted split submission test in a dedicated process. The reference setup is
+Mesa 25.0.7 lavapipe with Khronos validation layer 1.4.363. Set `VK_DRIVER_FILES` to the
+lavapipe ICD manifest if the loader would otherwise pick a different driver.
+
+```sh
+VK_LAYER_GPUAV_ENABLE=1 VK_LAYER_VALIDATE_CORE=0 \
+    python3 tools/tool.py std test prism --build-cfg release \
+    --test-tag integration.renderer.vulkan.gpu_assisted --test-file cases/integration/encoding.swg
+```
+
+The test requires the two `WARNING-Setting-Limit-Adjusted` setup reports as evidence of
+instrumentation. It fails on any further raw warning or error, including waived diagnostics,
+through serial and parallel encoding, submission and readback. Run standard validation and
+performance measurements in separate processes with their usual layer settings.

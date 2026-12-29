@@ -562,6 +562,69 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     Swag.require(occluded.pixelColor(64, 64).r == front)
 }
 
+// A small pair of crossing panes retains both tints when the full-size depth
+// image would exceed the budget. The oblique panes exercise cropped depth
+// interpolation on both sides of their crossing.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().sampledDepth
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, preparePipelines: false,
+                                                      brdfTableSize: 8, brdfTableSamples: 4})
+    renderer.settings = {toneMapper: .Clamp, samples: 1, exposure: {0.5}, shadows: {enabled: false},
+                         solarSky: {enabled: false}, environmentIntensity: 0, resolution: {maxPixels: 0, maxScale: 1}}
+    renderer.settings.globalIllumination.enabled = false
+    renderer.settings.tracedReflections.enabled  = false
+    renderer.settings.screenSpace.enabled       = false
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {1, 1, 1, 1}})
+    scene.materials.add(Prism.Material{baseColor: {0.3, 1, 1, 1}, metallic: 0, roughness: 0, transmission: 1, ior: 1})
+    scene.materials.add(Prism.Material{baseColor: {1, 0.42, 0.3, 1}, metallic: 0, roughness: 0, transmission: 1, ior: 1})
+    addSquare(ref scene, 4, -2, 0)
+    addSquare(ref scene, 0.73, -0.15, 1, Angle.fromDegrees(-38).radians, translation: {-0.29, 0, 0})
+    addSquare(ref scene, 0.68, 0.17, 2, Angle.fromDegrees(39).radians, translation: {0.27, 0, 0})
+
+    const Width  = 2048_u32
+    const Height = 1088_u32
+    let small = expect drawnFromFront(gpu, ref renderer, ref scene, Width / 2, Height / 2)
+    let tint  = small.pixelColor(cast(s32, Width / 4), cast(s32, Height / 4))
+    Swag.require(tint.r < 124 and tint.g < 141 and tint.b < 124, "both panes tint the reference")
+    let large = expect drawnFromFront(gpu, ref renderer, ref scene, Width, Height)
+    var pixels: u64
+    for resource in renderer.graph.resources where resource.name == "pane depth"
+    {
+        pixels = cast(u64, resource.textureDesc.width) * resource.textureDesc.height
+        Swag.check(resource.textureDesc.width < Width and resource.textureDesc.height < Height)
+    }
+
+    Console.printf("Cropped pane depth % pixels for a % by % target\n", pixels, Width, Height)
+    Swag.check(pixels > 0 and pixels * 4 <= 8 * 1024 * 1024, "pane depth must fit its existing budget")
+    Swag.check(livePasses(ref renderer, "rear glass") == 1, "an over-budget full view drops the rear pane")
+
+    var misses: u32
+    for y in cast(s32, Height / 2) - 24 to cast(s32, Height / 2) + 24
+    {
+        for x in cast(s32, Width / 2) - 52 to cast(s32, Width / 2) + 52
+        {
+            let at = large.pixelColor(x, y)
+            misses += Math.abs(cast(s32, at.r) - cast(s32, tint.r)) > 2 or
+                      Math.abs(cast(s32, at.g) - cast(s32, tint.g)) > 2 or
+                      Math.abs(cast(s32, at.b) - cast(s32, tint.b)) > 2 ? 1 : 0
+        }
+    }
+
+    Swag.check(misses <= 4, "the cropped depth drops or duplicates glass within the overlap")
+    Swag.check(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // White alpha cards between differently tinted panes receive only the front tint. Cards
 // behind, in front of, and outside the footprint of the rear pane exercise the other intervals.
 #[Swag.TestTag("integration.renderer.vulkan")]

@@ -157,6 +157,13 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   Near the parallel threshold, median changes ranged from −9 to +5 µs. A Vulkan test
   shares an initially missing attachment variant among concurrent lists and checks both
   formats after cold creation and reuse.
+- Evidence: A lavapipe encoding replay compares the existing counter layout with six packed
+  counters per list and a cache-line-aligned variant. It records scissor commands on 4, 16
+  and 64 lists with three workers and 200 warmed submissions per configuration. In four
+  paired runs the packed layout raised submit p95 by 21–32 percent in three configurations.
+  With two competing CPU jobs, the aligned layout changed submit p95 by +10, +20, −10 and
+  −12 percent for 4×512, 16×128, 16×512 and 64×32 commands per list. The 16×128 p99 rose
+  by 103 percent. Changes are medians of paired runs.
 - Next: Measure pass-view lookup and creation, native translation and pool resets during
   a representative frame replay with competing game workers and physical Vulkan hardware.
 - Done when: Compare pre-resolved views and indexed variants with the baseline, and per-worker

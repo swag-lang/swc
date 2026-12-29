@@ -2,11 +2,16 @@
 
 using Core.Math, Core
 
+// Returns whether the tests run their shaders with the checks of the CPU device, which cost several times the
+// shaders. The environment variable PRISM_CPU_UNCHECKED turns them off: `tool.py batches` sets it in every
+// functional pass but one, as what a check reports comes from the shader and its inputs, not from the host.
+func testShaderChecks()->bool => Env.variable("PRISM_CPU_UNCHECKED").count == 0
+
 // Opens a CPU device for a functional test. The shader cache is private to the run, unless the
 // environment variable PRISM_CPU_TEST_CACHE names a directory, which keeps the cooked shaders from
 // one run to the next while developing. The variable PRISM_CPU_SERIAL keeps the device on the
-// calling thread, to compare a run with the threaded one, and PRISM_CPU_UNCHECKED runs the shaders
-// without their checks, to measure the speed of a program. The device has ray queries with `rayQuery` and mesh
+// calling thread, to compare a run with the threaded one, and the shader checks follow
+// [[testShaderChecks]]. The device has ray queries with `rayQuery` and mesh
 // pipelines with `meshShaders`.
 func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false, checkShaders: bool = true)->*CpuDevice fail
 {
@@ -16,7 +21,7 @@ func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false, checkS
         cache = String.from(testShaderDirectory())
     }
 
-    let result = try Prism.openCpuDevice({cacheDirectory: cache.toString(), checkShaders: checkShaders and Env.variable("PRISM_CPU_UNCHECKED").count == 0, rayQuery: rayQuery, meshShaders: meshShaders})
+    let result = try Prism.openCpuDevice({cacheDirectory: cache.toString(), checkShaders: checkShaders and testShaderChecks(), rayQuery: rayQuery, meshShaders: meshShaders})
     result.useThreadPool(Env.variable("PRISM_CPU_SERIAL").count == 0)
     return result
 }

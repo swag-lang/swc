@@ -351,7 +351,8 @@ struct Material
     {
         name:                String                            // Name given by the source file, possibly empty.
         materialShader:      u32 = NoMaterialShader            // Index in [[Prism.Scene.materialShaders]], or [[Prism.NoMaterialShader]].
-        materialShaderParameters: Vector4                     // Values read by the shader selected in `materialShader`. The shader defines their meaning.
+        materialShaderParameters: Vector4                     // Values read by the shader selected in `materialShader`.
+        extraShaderParameters:    Vector4                     // Additional values of the same shader, independent of the first four.
         textures:            [TextureSlotCount] TextureRef     // Texture inputs, indexed by [[Prism.TextureSlot]].
         baseColor:           Vector4   = {1, 1, 1, 1}          // Linear base color and opacity.
         metallic:            f32       = 1                     // Metalness, from 0 (dielectric) to 1 (metal).

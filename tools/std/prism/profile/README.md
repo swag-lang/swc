@@ -31,6 +31,8 @@ tab for capture counts and paths.
 - **Host publication** records when the view publishes a CPU image or makes a borrowed target
   offer visible to its presenter. An offer can be published before its graphics ticket completes.
   `capture.json` counts publication events and those omitted after the separate 12,000-event limit.
+- **Presenter take** records when `View.takeFrame` or `View.takeBorrowedFrame` delivers a frame.
+  Empty takes leave no event. `capture.json` counts takes and omissions at a separate 12,000-event limit.
 - **Host presentation** records when the presenter first reports each newly displayed request
   through `View.setPresentedFrame`. Match `frame_request` to the corresponding event on the
   **Frames** track, which carries queue tickets and any hosted submission serial. The timestamp
@@ -205,18 +207,22 @@ Use a per-view capture to report median, p95 and p99 in microseconds from the ho
 and from CPU submission to the call to `View.setPresentedFrame`. `request_to_publication`
 measures the time until a CPU image or borrowed offer is published. `publication_to_host_notification`
 measures the remaining time until the host's notification, including any wait for a borrowed
-frame's ticket to complete. The report also measures from the first request in a captured
-replacement chain to its eventual presentation notification.
+frame's ticket to complete. `publication_to_take` ends at the successful take, and
+`take_to_host_notification` tracks the time the presenter holds the result before its notification.
+The report also measures from the first request in a captured replacement chain to its eventual
+presentation notification.
 
 ```sh
 python3 tools/std/prism/profile/profile.py presentation-summary <timeline-path>
 ```
 
-The report matches each starting timestamp to a notification by `frame_request`. Each latency
-distribution uses its own matching pairs. Counts describe missing events at either end
+The report joins each interval's endpoints by `frame_request`. Each latency distribution uses
+its own matching pairs. Counts describe missing events at either end
 and negative intervals outside trace rounding. Notifications can precede scanout. Captures without
 a starting or ending event for an interval return a null distribution for that interval.
 `published_requests_without_presentation` counts recorded publications without a matching notification.
+`published_requests_without_take` and `taken_requests_without_presentation` locate gaps before or
+after a take in the recorded timeline.
 
 `replaced_host_requests` counts distinct pending requests reported as replaced before
 rendering. The two `replacement_chains` counts describe whether the last observed replacement

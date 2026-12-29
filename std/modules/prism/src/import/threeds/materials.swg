@@ -31,6 +31,7 @@ impl MaterialLibrary
             return result
         }
 
+        .scene.noteIgnored(Format.toString("3DS material '%' that the file does not define", name))
         .known.add(name, NoMaterial)
         return NoMaterial
     }
@@ -38,6 +39,7 @@ impl MaterialLibrary
     // Converts a material the way the other importers convert a Phong one.
     private mtd convert(entry: *const MaterialEntry)->Material
     {
+        .noteOmissions(entry)
         var result: #returntype
         let base    = .loadBase(entry)
         let color   = base.isPresent() ? Vector3{1, 1, 1} : entry.diffuse
@@ -56,6 +58,7 @@ impl MaterialLibrary
         {
             let map    = mapOf(ref entry.shininessMap, .Shininess)
             let sheen  = .images.loadGlossiness(.scene, ref .files, ref map, entry.shininess, entry.shininessMap.amount)
+            .noteUnread(sheen, entry.shininessMap.name)
             let placed = .wrappedAs(ref entry.shininessMap, sheen)
             if placed.isPresent()
             {
@@ -108,8 +111,50 @@ impl MaterialLibrary
             return {}
         }
 
-        let map = mapOf(entry, role)
-        return .wrappedAs(entry, .images.load(.scene, ref .files, ref map))
+        let map     = mapOf(entry, role)
+        let texture = .images.load(.scene, ref .files, ref map)
+        .noteUnread(texture, entry.name)
+        return .wrappedAs(entry, texture)
+    }
+
+    private mtd noteUnread(texture: TextureRef, name: String)
+    {
+        // A cancelled import reads nothing, and fails.
+        if not texture.isPresent() and not Swag.isCancelled()
+        {
+            .scene.noteIgnored(Format.toString("3DS texture '%' that cannot be read", name))
+        }
+    }
+
+    // Lists what the material asks for and its conversion does not give.
+    private mtd noteOmissions(entry: *const MaterialEntry)
+    {
+        let flags   = [entry.isDecal, entry.isAdditive, entry.isWire, entry.isFlat, entry.isFaceMapped]
+        let effects = ["decal mapping", "additive transparency", "wireframe", "flat shading", "face mapping"]
+        for flag, index in flags where flag
+        {
+            .scene.noteIgnored(Format.toString("3DS % of material '%'", effects[index], entry.name))
+        }
+
+        let maps = [ref entry.diffuseMap, ref entry.secondMap, ref entry.opacityMap, ref entry.bumpMap,
+                    ref entry.specularMap, ref entry.shininessMap, ref entry.glowMap, ref entry.reflection]
+        for map in maps where map.isUsed()
+        {
+            if not .hasFiles
+            {
+                .scene.noteIgnored(Format.toString("3DS texture '%' that needs a model directory", map.name))
+            }
+
+            if map.isInverted
+            {
+                .scene.noteIgnored(Format.toString("3DS negative of texture '%'", map.name))
+            }
+
+            if map.isTinted
+            {
+                .scene.noteIgnored(Format.toString("3DS tint of texture '%'", map.name))
+            }
+        }
     }
 
     // Loads the image of the color: the first texture alone, or what the second one and the color of
@@ -145,6 +190,7 @@ impl MaterialLibrary
                                         first.amount,
                                         ref top,
                                         hasSecond ? second.amount : first.amount)
+        .noteUnread(result, hasSecond ? second.name : first.name)
         return .wrappedAs(hasSecond ? second : first, result)
     }
 

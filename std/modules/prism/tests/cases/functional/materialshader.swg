@@ -5,7 +5,7 @@ using Core, Core.Math
 const PaintedMaterial = """
     func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)
     {
-        let uv: F32x2 = [input.parameters.x + input.objectOrigin.x * 2 + input.cameraPosition.x * 4, 0.5]
+        let uv: F32x2 = [input.parameters.x + input.extraParameters.x + input.objectOrigin.x * 2 + input.cameraPosition.x * 4, 0.5]
         let sample = sampleMaterialTexture(input, .ShaderColor0, uv, splat2(0), splat2(0))
         let mask = sampleMaterialTexture(input, .ShaderData1, uv, splat2(0), splat2(0))
         surface.baseColor = sample.xyz * mask.r
@@ -30,6 +30,14 @@ const PaintedMaterial = """
     scene.materials.add(#move material)
     addSquare(ref scene, 1, 0, 0)
     scene.nodes[0].translation = {-0.25, 0, 0}
+    var sampler = AnimationSampler{components: 1}
+    sampler.times.add([0_f32, 1_f32])
+    sampler.values.add([0_f32, 0.5_f32])
+    var clip: Animation
+    clip.samplers.add(#move sampler)
+    clip.channels.add({target: 0, path: .MaterialShaderParameter, sampler: 0, parameterIndex: 4})
+    scene.animations.add(#move clip)
+
     let device = expect openCpuGoldenDevice()
     defer closeCpuTestDevice(device)
     var renderer = expect Renderer.create(device, {quality: .Reference, cook: {enabled: false}})
@@ -62,6 +70,18 @@ const PaintedMaterial = """
     Swag.require(cast(u32, secondColor.b) > cast(u32, secondColor.r) + 20)
     Swag.require(secondColor.b > color.r)
     Swag.require(renderer.materials[0].materialShader == registered)
+
+    let rig = AnimationRig.create(ref scene)
+    var pose = AnimationInstance.create(ref rig)
+    pose.bind(ref world)
+    pose.evaluate(ref world)
+    pose.players.add({clip: 0, time: 1, looping: false})
+    pose.evaluate(ref world)
+    expect renderer.render(ref world, frontCamera(), target, {0, 0, 0, 1})
+    let animated = (expect Prism.readTarget(device, target)).pixelColor(32, 32)
+    Swag.require(cast(u32, animated.b) > cast(u32, animated.r) + 20)
+    pose.players.clear()
+    pose.evaluate(ref world)
 
     renderer.settings.neutralLighting = false
     renderer.settings.environmentIntensity = 0

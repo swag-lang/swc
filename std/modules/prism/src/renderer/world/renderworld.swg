@@ -402,6 +402,7 @@ struct RenderWorld
     windMeshes:       u32
     lights:           WorldLights         // Lights placed by nodes or added, see `lights.swg`.
     fogVolumes:       WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
+    drawAtmosphere:    bool               // The scene shades its visible sky from directional lights.
     environmentIntensity: f32 = 1        // Authored environment light in the current scene pose.
     lightingRevision: u64                 // Identifies the current direct lights.
     fogRevision:      u64                 // Identifies the current fog volumes.
@@ -441,6 +442,7 @@ impl RenderWorld
     mtd extract(scene: *const Scene)
     {
         .clear()
+        .drawAtmosphere = scene.drawAtmosphere
         .environmentIntensity = scene.environmentIntensity
 
         // Readers compare every slot of a new world anyway: the log starts once it is filled.
@@ -976,6 +978,7 @@ impl RenderWorld
         .fogVolumes.generations.clear()
         .fogVolumes.freeSlots.clear()
         .fogVolumes.liveCount = 0
+        .drawAtmosphere = false
         .environmentIntensity = 1
         .lightingRevision     = 0
         .fogRevision          = 0
@@ -2118,7 +2121,7 @@ private impl RenderWorld
 // Reports whether two unnamed materials hold the same values.
 internal func sameMaterial(a, b: *const Material)->bool
 {
-    return Memory.compare(ref a.textures, ref b.textures, #sizeof(Material) - #offsetof(Material.textures)) == 0
+    return Memory.compare(ref a.materialShader, ref b.materialShader, #sizeof(Material) - #offsetof(Material.materialShader)) == 0
 }
 
 // A rank-two affine transform still maps oriented areas to its surviving plane. Its

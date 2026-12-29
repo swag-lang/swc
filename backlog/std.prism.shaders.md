@@ -402,6 +402,19 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   diagnostics and mutable IR per request.
 - Evidence: Prism compileStage creates a fresh ShaderText per compile. The compiler supports
   concurrent compile calls over one loaded source set.
+- Evidence: On Linux with a four-CPU quota, 1, 16 and 128 real fallback specializations compiled
+  with identical SPIR-V SHA-256 digests after reusing parsed sources, at one, four and eight
+  workers. The 128 vertex variants used three ordered source sets and the fragments used one.
+  For 128 vertices, reuse changed median wall time from 921 to 865 ms at one worker, from
+  262 to 264 ms at four, and from 271 to 259 ms at eight. At four workers the accumulated split
+  and parse time dropped from 176 to 7 ms, CPU from 1.09 to 1.07 s, and peak RSS from 40 to
+  39 MiB. For 128 fragments, the median of three four-worker runs went from 11.43 to 11.73 s.
+  In the first four-worker pair, CPU went from 42.8 to 47.7 s and peak RSS from 197 to 182 MiB.
+- Progress: An instrumented replay preserved the digests of 16 vertex and 16 fragment stages.
+  For the serial fragments, splitting and parsing took 79 ms of 5.99 s, semantic lowering took
+  316 ms, IR constant marking and optimization took 5.12 s, and emission took 442 ms.
+  Keep fresh parsing for now. A production cache would add lifetime and invalidation work,
+  and the four-worker timings show no repeatable throughput gain on these variants.
 - Done when: Report wall time, CPU, peak RSS and eviction cost with 1 to 8 workers and mixed
   scenes. Keep reuse only with measured benefit, identical words and stable source locations
   after edits, failed parsing and eviction while readers are active.
@@ -420,6 +433,15 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   creation call fell from 2,011 ms to under 1 ms. The native fixture then loads the exact
   pack from the share. A separate device with an empty local tier still draws the exact
   shared pair on its first draw.
+- Progress: A caller can request a background retry of a failed preparation after new packs
+  arrive. A compilerless Vulkan device recovers both compute and graphics pipelines after
+  three packs are delivered to its share, and the recovered graphics pipeline draws the
+  reference pixel. The paused caller takes no shared hits. Duplicate requests reuse the
+  pending or ready job, and the replay sees zero compiles, waits or validation messages.
+- Progress: A queued graphics preparation owns its stage text once. Repeating the request
+  reuses that copy. In six paired launches with two 256 KiB stages and 5,000 polls,
+  stage-sized allocations fall from 10,000 to zero and median polling time falls from
+  327.79 to 232.60 ms. At 64 KiB per stage the median falls from 81.70 to 63.46 ms.
 - Next: Count normalization, key construction, pack reads, bytes and compiler invocations per
   distinct stage. Compare a bounded memory cache with direct pack reads and exercise cancellation
   while waiting for an active cook.
@@ -866,6 +888,28 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   and records all 35 captures after nine loading frames, with no Vulkan validation errors.
   Both paired reduced replays pass the image thresholds. The native fixtures compare the
   probe rays, gather atlas and refreshed cells with both traversals and check mapped fallback.
+- Progress: Traced reflections read constant surfaces in scenes with mesh emitters and retain
+  their direct emitter sampling. In the instrumented cold Shade Cool Travel, the reflection
+  dispatch went from 58.55 to 8.31 seconds. The uninstrumented 256 × 144 pair on Lavapipe 26.1.6
+  reached first readback at 203.1 and 159.3 seconds. Both versions recorded 35 views after nine
+  loading frames with no Vulkan validation errors. The eight moving poses differ by 0.30–0.50
+  mean absolute RGB levels. The moving-to-settled error is 2.974 and 2.976 levels, within the
+  motion thresholds. The paired reduced Relay Gold Turn also records 35 views per version
+  after nine loading frames with no validation errors or motion flags. The native stage checks
+  reflected hit positions and radiance on both traversals and keeps the general ray-query trace
+  available during preparation.
+- Progress: An unmapped scalar dielectric specular weight already lives in the traced surface.
+  It can use the factor variants while tinted and mapped specular keep the material lookup.
+  On Lavapipe 26.1.6, the instrumented cold reflection dispatch in the second view of
+  `probetraversal.swg` took 68.9 seconds before and 7.9 seconds after. The old serial test
+  reached its 820-second limit in the fourth view's software probe trace. With scalar factors
+  that dispatch took 15.5 seconds, and the two normal native cases finished in 215 seconds
+  with an empty Mesa cache. With a scalar specular weight of 0.375 in Thin Divider, the lit
+  and isolated views at 256 × 144 match exactly in display RGB and reconstructed indirect
+  radiance after 64 frames, with no Vulkan validation errors. The rotated Canopy Cyanfirst
+  control reaches nine loading frames across four launches. Its four moving views have a 95th
+  percentile RGB delta of one level, with isolated larger differences in repeat launches of
+  both versions.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

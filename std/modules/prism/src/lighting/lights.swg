@@ -41,6 +41,7 @@ internal struct RenderLight
     twoSided:        bool        // Whether a rectangle or disk emits from both faces.
     live:            bool        // Whether the slot holds a light.
     fromPanorama:    bool        // A separate source, never the replacement of an authored sun.
+    atmosphereSlot:  u8          // Directional source slot in the scene's atmosphere, or zero.
     scatteringScale: f32 = 1
     indirectScale:   f32 = 1
     bakedShadowKey:  u32
@@ -63,6 +64,7 @@ internal impl RenderLight
         result.bakedShadowKey  = light.bakedShadowKey <= 0xFF_FFFF ? light.bakedShadowKey : 0
         result.twoSided        = light.twoSided
         result.live            = true
+        result.atmosphereSlot  = light.kind == .Directional ? light.atmosphereSlot : 0
 
         // KHR_lights_punctual: the falloff is the square of the cosine to the axis mapped from
         // [cos outer, cos inner] to [0, 1]. A degenerate cone keeps a narrow transition.

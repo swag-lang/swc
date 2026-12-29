@@ -14,6 +14,8 @@ struct MapEntry
     rotation: f32         // Degrees, around the center of the image.
     clamps:   bool        // Whether the image shows once.
     mirrors:  bool        // Whether every other repetition is mirrored.
+    isInverted: bool      // Whether the image shows as its negative.
+    isTinted:   bool      // Whether two colors replace those of the image.
 }
 
 struct MaterialEntry
@@ -27,6 +29,11 @@ struct MaterialEntry
     glow:         f32     // Share of the diffuse color emitted.
     isMetal:      bool
     isTwoSided:   bool
+    isDecal:      bool
+    isAdditive:   bool
+    isWire:       bool
+    isFlat:       bool
+    isFaceMapped: bool
     diffuseMap:   MapEntry
     secondMap:    MapEntry     // Drawn over `diffuseMap`.
     opacityMap:   MapEntry
@@ -193,7 +200,29 @@ impl Document
             {
             case 0xAFFF: try .readMaterial(ref chunk.body)
             case 0x4000: try .readObject(ref chunk.body)
-            default:     break
+            case 0x1101: .ignore("3DS background image")
+            case 0x1201: .ignore("3DS background color")
+            case 0x1301: .ignore("3DS background gradient")
+            case 0x2201: .ignore("3DS fog")
+            case 0x2301: .ignore("3DS distance cue")
+            case 0x2303: .ignore("3DS layered fog")
+
+            case 0x0100:
+                let scale = try chunk.body.readF32()
+                if scale != 1 and scale != 0
+                {
+                    .ignore(Format.toString("3DS master scale %", scale).toString())
+                }
+
+            case 0x2100:
+                let ambient = try readColor(ref chunk.body, {})
+                if ambient.x or ambient.y or ambient.z
+                {
+                    .ignore("3DS ambient light")
+                }
+
+            default:
+                break
             }
         }
     }
@@ -218,7 +247,16 @@ impl Document
             case 0xA084: result.glow = try readShare(data)
 
             // The last of the shading modes: wire, flat, Gouraud, Phong, metal.
-            case 0xA100: result.isMetal = try data.readU16() == 4
+            case 0xA100:
+                let shading = try data.readU16()
+                result.isMetal = shading == 4
+                result.isWire  = result.isWire or shading == 0
+                result.isFlat  = shading == 1
+
+            case 0xA082: result.isDecal = true
+            case 0xA083: result.isAdditive = true
+            case 0xA085: result.isWire = true
+            case 0xA088: result.isFaceMapped = true
             case 0xA200: result.diffuseMap = try readMap(data)
             case 0xA204: result.specularMap = try readMap(data)
             case 0xA210: result.opacityMap = try readMap(data)
@@ -328,6 +366,8 @@ impl Document
                 let flags = try data.readU16()
                 result.mirrors = (flags & 0x02) != 0
                 result.clamps  = (flags & 0x10) != 0
+                result.isInverted = (flags & 0x08) != 0
+                result.isTinted   = (flags & 0x280) != 0
 
             default:
                 break
@@ -349,6 +389,9 @@ impl Document
             {
             case 0x4010:
                 isHidden = true
+
+            case 0x4013:
+                .ignore(Format.toString("3DS matte object '%'", name).toString())
 
             case 0x4600:
                 try .readLight(name, ref chunk.body)
@@ -410,6 +453,9 @@ impl Document
             case 0x4120:
                 try readFaces(mesh, data)
 
+            case 0x4181:
+                .ignore(Format.toString("3DS procedural data of mesh '%'", mesh.name).toString())
+
             default:
                 break
             }
@@ -422,6 +468,11 @@ impl Document
 
         if mesh.texCoords.count != mesh.positions.count
         {
+            if not mesh.texCoords.isEmpty()
+            {
+                .ignore(Format.toString("3DS texture coordinates of mesh '%' that differ from its vertices in count", mesh.name).toString())
+            }
+
             mesh.texCoords.clear()
         }
     }
@@ -504,6 +555,16 @@ impl Document
                 result.hotspot = try data.readF32()
                 result.falloff = try data.readF32()
 
+                // What refines the cone follows it. A damaged record only ends the list.
+                var option: Chunk
+                while catch data.next(ref option) orelse false
+                {
+                    .noteLightOption(name, option.id)
+                }
+
+            case 0x4654:
+                .noteLightOption(name, chunk.id)
+
             case 0x4620:
                 result.isOff = data.left() == 0 or try data.readU8() != 0
 
@@ -524,6 +585,21 @@ impl Document
         result.range = fades ? result.range : 0
         result.color = {Math.max(result.color.x, 0), Math.max(result.color.y, 0), Math.max(result.color.z, 0)}
         .lights.add(#move result)
+    }
+
+    private mtd noteLightOption(name: String, id: u16)
+    {
+        var option = ""
+        switch id
+        {
+        case 0x4651: option = "rectangular cone"
+        case 0x4652: option = "overshoot"
+        case 0x4653: option = "projector image"
+        case 0x4654: option = "excluded objects"
+        default:     return
+        }
+
+        .ignore(Format.toString("3DS % of light '%'", option, name).toString())
     }
 
     private mtd readCamera(name: String, body: *ChunkReader) fail

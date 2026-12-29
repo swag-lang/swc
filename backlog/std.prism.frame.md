@@ -48,6 +48,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   A shared-executor fixture queues two independent host graphs ahead of the renderer's first
   child job. The second graph's busy rejection preserves its earlier report. The first graph
   submits on the executor, and the second submits when its caller retries after the first joins.
+  Admission claims the renderer before querying the device or validating the views. A fixture
+  pauses that query on one executor and starts a competing graph on another. The second graph
+  preserves its prior report and tickets on rejection and succeeds after the first graph joins.
+  The old implementation accepted the second batch during the paused preflight.
   A stopped device executor also rejects entry before recording and preserves previous
   tickets. The host can build the graph before starting the executor. A retry built in
   that order draws on the same thread as its pinned host predecessor.
@@ -151,6 +155,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   host upload remains readable when the caller retries with the local ticket. A recording-device
   case also rejects a first consumer on the compute queue when the host producer released the
   buffer to graphics.
+- Evidence: A native fixture rejects the fourth batch after accepting work on the logical
+  graphics and compute queues. The failed view report retains the latest accepted ticket
+  for each queue. The host can pass both to a transfer submission and drain the accepted
+  work with ViewSubmission.waitForUses. Polling still reports that the view output is
+  incomplete. Ten runs with one and three workers pass Lavapipe synchronization validation
+  with logical queues sharing a physical queue.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global
@@ -244,6 +254,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   retained. A one-probe assignment using the previous declaration index saved no memory
   and raised alternating repeated-name p95 from 75.18 to 89.19 µs. All 32,400 samples per
   comparison kept the same pass keys and list counts.
+- Progress: The per-frame pass-name table releases its slots after 64 consecutive layouts
+  using at most one eighth of a table with 1,024 slots or more. A new large layout restarts
+  that interval so nearby views can reuse the allocation.
+- Evidence: Eight paired Release rounds on one EPYC 7763 logical CPU matched pass-key
+  checksums and list counts across 42,752 layouts per version. After an isolated
+  4,096-pass spike, the 16-pass control kept 1 KiB of name-table slots instead of 256 KiB.
+  From layout 80 onward, list-layout p95 fell from 11.19 to 0.91 µs. A spike every 64
+  layouts kept its table. With a spike every 128 layouts, rebuilding the table raised the
+  next spike's median layout from 0.40 to 0.98 ms. At 1,024 stable distinct passes, p95
+  rose from 105.56 to 118.38 µs. Timings are medians across the paired runs.
 - Progress: Lifetime analysis adds each transient at its first live use and subtracts it after
   its last live pass. Peak accounting follows the declared bindings and release lists, including
   lifetimes that span otherwise independent passes. It uses no extra allocation.
@@ -346,6 +366,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   both cases with adjustable passes and checks exact list sizes and draw order.
   The multiview test uses enough distinct draw items to train both tuners and verifies
   that one view can advance without changing the other view or the stand-alone renderer.
+- Progress: A recording layout changes its pass's retained part count only after the graph
+  submits successfully. A fixture plans four lists in a cancelled graph and a rejected
+  submission. Its retry still uses the previous nine-list preference near the hysteresis
+  threshold. An accepted hard item cap can require six lists while retaining the adaptive
+  preference for four. Accepted draws keep their original order.
 - Evidence: Cost-based cuts under a hard 512-item bound preserved order but raised recording
   p99 for the 256-item control with three available workers and competing jobs from 155 to
   322 µs. The 7,600-item p99 under the same load stayed near 1.88 ms. Keep equal spans for
@@ -422,6 +447,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   on a fresh pair of submissions on the same device. Four llvmpipe rounds validated 1,920
   timed frames and four cancellation/retry pairs without Vulkan synchronization messages.
   The new pairs added zero state mismatches on the shared queue family.
+- Evidence: The native queue-boundary replay also records two entries into a tail list that
+  reserved one. It verifies the reservation error after the prefix is accepted, drains that
+  ticket, checks the previous output bytes and then submits a fresh pair. Four Lavapipe
+  validation runs with one and three workers checked this recovery and 1,920 timed frames
+  on a shared physical queue. The overflow and recovery added no state mismatches.
 - Evidence: A borrowed Vulkan view alternating an immediate screen pass and a 20 ms recorder
   delay is reproducible with `integration.renderer.vulkan.earlyprefix`. In five paired
   warm Lavapipe runs, the delayed case prepared its first list 25 µs after compiling and
@@ -657,6 +687,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   identity, request order and borrowed inputs surviving the compaction.
   Across four paired Release rounds, steady cancel-and-replace p95 per request went from
   0.060 to 0.085 microseconds at eight pending requests and from 0.089 to 0.104 at 8,192.
+- Evidence: Two host threads compete to cancel or take the same completed request. Across
+  1,920 attempts with one and three runtime workers, exactly one call consumed the request.
+  The losing take leaves its caller's result intact. A duplicate reply cannot restore the
+  serial, and a different completed request remains available throughout.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding
@@ -1150,6 +1184,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   map still recovers one tick sooner and both burst schedules keep main sample age
   within five ticks. All existing recording-device table rows match, and the new
   reports match between one and three workers.
+- Evidence: A localized restoration replay distributes the same eight secondary slots across
+  the first eight wakes after the long pause. The last fresh secondary sample arrives in three
+  ticks with an early burst, five with regular slots and seven with a late burst. Both burst
+  policies admit 313 secondary draws versus 316 with regular slots at 336 offered slots.
+  Four synchronization-validated Lavapipe replays with and without skipped wakes agree on
+  recovery. The main view's maximum age stays within two ticks without gaps and five with
+  gaps. All twelve earlier recording-device configurations match their original tables.
 - Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.

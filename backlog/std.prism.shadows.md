@@ -702,9 +702,10 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   55.2 ms as the larger on-screen shadow reached more receivers. With all 18 views active
   on both builds it stayed at 81.1 to 81.3 ms. CPU shadow planning with 603 authored lights
   went from 49 to 53 µs at the median and 90 to 92 µs at p95 (96 timed frames per variant).
-- Next: Move a camera across a wall lit by 1,000 competing points and spots. Compare the current
-  screen-clipped footprint weighted by peak intensity with measured receiver energy, temporal
-  retention and sparse cached cube faces. Track rejected energy and time to refresh moving lights.
+- Next: Compare the viewport estimate with measured receiver energy in a wall lit by 1,000
+  competing points and spots. Evaluate sparse cached cube faces and time to refresh moving lights.
+  Use the per-view 12.5% admission margin as the control for churn at the cutoff. It gives the
+  previous winner a slight advantage but keeps the fixed atlas and view budgets.
 - Done when: Plot unoccluded light leaking through the wall against exhaustive visibility,
   admission churn, memory and p95. Check spot versus cube cost, one-sided panel masks, atlas
   saturation and a dominant lamp crossing the admission boundary. Preserve direct illumination

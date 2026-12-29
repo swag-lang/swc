@@ -415,6 +415,15 @@ impl SceneBuilder
     // Adds the objects that no node of the keyframer places, where the file has them.
     private mtd addOthers() fail
     {
+        // The keyframer places one object of each name.
+        for ref mesh, index in .document.meshes where .placed.contains(mesh.name.toString())
+        {
+            if .objects[mesh.name.toString()] != index
+            {
+                .scene.noteIgnored(Format.toString("3DS object '%' that shares its name with another", mesh.name))
+            }
+        }
+
         for ref mesh, index in .document.meshes where not .placed.contains(mesh.name.toString())
         {
             try checkImportCancellation("3DS")
@@ -478,11 +487,20 @@ impl SceneBuilder
         var mesh    = Mesh{name: object.name}
         mesh.primitives = try builder.build(toNode)
         var result = NoMesh
-        if not mesh.primitives.isEmpty()
+        if mesh.primitives.isEmpty()
+        {
+            .scene.noteIgnored(Format.toString("3DS mesh '%' without a face that has an area", object.name))
+        }
+        else
         {
             for ref primitive in mesh.primitives where primitive.material != NoMaterial
             {
                 primitive.material = .materials.resolve(object.groups[primitive.material].material)
+                if object.texCoords.isEmpty() and primitive.material != NoMaterial and
+                   isImageMapped(.scene.materials[primitive.material])
+                {
+                    .scene.noteIgnored(Format.toString("3DS textures of mesh '%', which has no texture coordinates", object.name))
+                }
             }
 
             for ref position in mesh.primitives[0].positions where not position.isFinite()
@@ -645,6 +663,20 @@ impl SceneBuilder
         try .bakeTrack(number, .InnerConeAngle, 1, ref source.hotspot, func|source|(frame)->[4] f32 => [coneOf(source.hotspot.valueAt(frame, {}).x).radians, 0, 0, 0])
         return node
     }
+}
+
+// Whether an image of the material is placed by texture coordinates. A sphere map needs none.
+private func isImageMapped(material: Material)->bool
+{
+    for slot in [TextureSlot.BaseColor, .Opacity, .Normal, .SpecularColor, .Emissive, .MetallicRoughness]
+    {
+        if material.texture(slot).isPresent()
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Product of the focal length in millimeters and of the horizontal field of view in degrees.

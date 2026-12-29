@@ -35,7 +35,7 @@ func findAnimatedMaterials(scene: *const Scene)->Array!{AnimatedMaterial}
             }
 
             let entry   = known.tryFind(channel.target)
-            let numbers = materialNumbers(ref result[entry!.value].reach, channel.path, channel.slot)
+            let numbers = materialNumbers(ref result[entry!.value].reach, channel.path, channel.slot, channel.parameterIndex)
             for component in channel.path.components()
             {
                 numbers[component] = reachedNumber(channel.path, channel.slot)

@@ -3149,7 +3149,11 @@ private impl RayScene
         result.surface     = {material.metallic, material.roughness, material.normalScale, material.specular.factor}
         result.alphaCutoff = material.alphaCutoff
         result.ior         = material.ior
-        if material.features() & .Specular
+        // The scalar weight already lives in surface.w. Only a tint or a map needs the
+        // extended specular record for a finite nonnegative index of refraction.
+        if material.features() & .Specular and
+           (material.specular.color != (Vector3{1, 1, 1}) or material.texture(.Specular).isPresent() or
+            material.texture(.SpecularColor).isPresent() or material.ior < 0 or not Math.isFinite(material.ior))
         {
             result.flags |= Shading.MaterialSpecular
         }

@@ -133,6 +133,10 @@ func sameExtensionFeatures(first, second: Gpu.VulkanExtensionFeatures)->bool
                  retired.startupFailure.reason == .NoAdapterId and
                  not retired.deviceLost)
     Swag.require(not retired.completedTiming.requestedAt and not retired.completedTiming.publishedAt)
+    if Env.variable("SWAG_PRISM_VALIDATION") == "1"
+    {
+        Swag.require(view.startupValidationReport().layerVersion != 0)
+    }
 }
 
 // Device creation and both owned startup paths use the backend's automatic selection.
@@ -170,4 +174,35 @@ func sameExtensionFeatures(first, second: Gpu.VulkanExtensionFeatures)->bool
     Swag.require(view.frameFailure().isEmpty())
     let profile = view.deviceProfile()
     Swag.require(profile.opened and profile.adapterId == expected)
+    if Env.variable("SWAG_PRISM_VALIDATION") == "1"
+    {
+        Swag.require(view.startupValidationReport().layerVersion != 0)
+    }
+}
+
+// Run with validation enabled and VK_DRIVER_FILES pointing to a nonexistent manifest.
+#[Swag.TestTag("integration.renderer.vulkan.startup.no_driver")]
+#test
+{
+    var report: Gpu.VulkanValidationReport
+    scope
+    {
+        let view = expect Prism.View.start()
+        defer Prism.View.close(view)
+        let requested = view.request({}, 1, 1, {})
+        view.ready.wait()
+        let status = view.status()
+        Swag.require(status.startupFailed and status.startupFailure.known and status.startupFailure.reason == .NoDriver)
+        Swag.require(status.completedFrame == requested)
+        report = view.startupValidationReport()
+        Swag.require(report.layerVersion != 0 and report.received != 0 and not report.messages.isEmpty())
+
+        let later = view.request({}, 1, 1, {})
+        Swag.require(view.status().completedFrame == later)
+        let retained = view.startupValidationReport()
+        Swag.require(retained.received == report.received and retained.messages[0].text == report.messages[0].text)
+    }
+
+    let diagnostic = ref report.messages[0]
+    Swag.require(not diagnostic.text.isEmpty() and diagnostic.observedAt and diagnostic.thread != Env.Process.currentThreadId())
 }

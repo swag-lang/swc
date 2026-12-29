@@ -93,22 +93,40 @@ using Core, Core.Math, Core.Threading
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 
+struct RejectedNativeBatch {}
+
 struct QueueTraceDevice
 {
     using base:        DeviceProxy
     owner:             u64
     tickets:           Array!{SubmitTicket}
     renderSerials:     Array!{u64}
+    rejectAfter:       u64
+    keepComputeQueue:  bool
     cancelAfterSubmit: maybe *TaskGraph
 }
 
 impl IDevice for QueueTraceDevice
 {
+    mtd impl features()->DeviceFeatures
+    {
+        var result = .device.features()
+
+        // Exercise logical compute tickets even when Vulkan maps them to graphics.
+        result.asyncCompute = result.asyncCompute or .keepComputeQueue
+        return result
+    }
+
     mtd impl submit(desc: SubmitDesc)->SubmitTicket fail
     {
         if .owner
         {
             Swag.require(Env.Process.currentThreadId() == .owner, "the host owns submission to this device")
+        }
+
+        if .rejectAfter and .tickets.count == .rejectAfter
+        {
+            fail RejectedNativeBatch{}
         }
 
         let ticket = try .device.submit(desc)
@@ -367,6 +385,60 @@ impl IDevice for QueueTraceDevice
     expect prefix.waitForUses(gpu)
     expect retry.waitForUses(gpu)
     Swag.require(expect prefix.pollReady(gpu) and expect retry.pollReady(gpu))
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+struct NativeTicketProbePass {}
+
+impl IRenderPass for NativeTicketProbePass
+{
+    mtd impl record(_: *const RenderGraph, _: *CommandList, _: GraphItems) {}
+}
+
+// A failed view output still hands the host accepted tickets from every queue.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let native: IDevice = device
+    var traced          = QueueTraceDevice{base: {device: native}, keepComputeQueue: true}
+    let gpu:    IDevice = ref traced
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let graph           = ref renderer.graph
+
+    var pass:      NativeTicketProbePass
+    let recorders: [4] IRenderPass = [ref pass, ref pass, ref pass, ref pass]
+    graph.begin()
+
+    // Barrier passes stay live without shaders or resources. Alternating queues splits the batches.
+    for queue in [QueueKind.Graphics, QueueKind.Compute, QueueKind.Graphics, QueueKind.Compute]
+    {
+        discard graph.addPass("ticket probe", .Barriers, queue)
+    }
+
+    let pieces = expect renderer.beginViewExecution(recorders, null)
+    graph.recordPieces(pieces, recorders)
+    traced.owner       = Env.Process.currentThreadId()
+    traced.rejectAfter = 3
+    var report = ViewSubmission{status: .Failed}
+    requireError(try renderer.endViewExecution(recorders, submission: ref report), RejectedNativeBatch)
+    traced.rejectAfter = 0
+
+    Swag.require(traced.tickets.count == 3 and report.status == .Failed)
+    let graphics = report.tickets[cast(u32, QueueKind.Graphics)]
+    let compute  = report.tickets[cast(u32, QueueKind.Compute)]
+    Swag.require(graphics.isValid() and graphics.queue == .Graphics and graphics == traced.tickets[2])
+    Swag.require(compute.isValid() and compute.queue == .Compute and compute == traced.tickets[1])
+    Swag.require(traced.tickets[0].queue == .Graphics and graphics.value > traced.tickets[0].value)
+    Swag.require(not report.tickets[cast(u32, QueueKind.Transfer)].isValid())
+    Swag.require(not (expect report.pollReady(native)))
+
+    let handoff = expect gpu.submit({queue: .Transfer, lists: [], waits: [graphics, compute]})
+    expect report.waitForUses(native)
+    Swag.require(native.isComplete(graphics) and native.isComplete(compute))
+    expect native.wait(handoff)
+    Swag.require(native.isComplete(handoff) and not (expect report.pollReady(native)))
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 

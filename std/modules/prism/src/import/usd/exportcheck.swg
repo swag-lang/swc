@@ -75,6 +75,11 @@ func checkAnimation(scene: Scene, index: u32) fail
             fail invalidError("USD cannot store animation %: channel % refers to a missing texture slot", index, channelIndex)
         }
 
+        if channel.path == .MaterialShaderParameter and channel.parameterIndex >= MaterialShaderParameterCount
+        {
+            fail invalidError("USD cannot store animation %: channel % refers to a missing shader parameter", index, channelIndex)
+        }
+
         var components = cast(u64, channel.path.components())
         if channel.path == .Weights
         {

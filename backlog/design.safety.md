@@ -156,11 +156,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the three GPU files of `pixel` go from 52 errors to 39, the 12 on `.device` gone, and its 7 trusted blocks on the device are not needed.
   An interface that shows an element of an own list, or a local, is still refused. The half that proves is not written: without it
   `memory.interface_after_end.swg` with the mark loses one of its two errors. Next: check the types that implement a marked interface.
-  Written on 2026-12-29, on the owner's request (`memory.sealed_interface.swg`): the check is on the types, a strict struct that implements a
-  marked interface owns all that it has. No interface of the workspaces is marked yet, so `rendergpu` waits. `Gpu.IDevice` cannot be: with
-  its two devices made strict, the check refuses 32 of their fields, mostly for `string` values and callbacks in what they own, which the
-  types do not tell from a view of a caller. Next: judge what each such field receives, where it is stored, as a view of a field of its own
-  object is judged, or make these devices own their texts.
+  Written on 2026-12-29, on the owner's request (`memory.sealed_interface.swg`): the check is on the writes. A strict function never keeps
+  data of a caller in an object that implements a marked interface, or in what this object owns. No interface of the workspaces is marked
+  yet, so `rendergpu` waits. With `Gpu.IDevice` marked and its two devices made strict (4,651 errors, they are far from it), 22 writes are
+  refused. Some keep what a caller gave (`observePipelines`), others are driver handles that the check takes for that. Next: settle these
+  22 writes while `gpu` becomes strict, then mark the interface. Marking it before would be a claim that nothing checks.
 - Open: writing the missing clauses of `gui` does not lower its count of errors. With every source strict it has 10,910 errors, 3,349 of them
   missing clauses. Inserting the clauses that the compiler proposes, in rounds until no new place is found, gives 15,499 errors after twelve
   rounds and 7,914 clauses: `drops` and `ends` clauses reach the lists of the whole application (`Application.timersToDelete`,
@@ -1169,4 +1169,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: decide what a function value can do with its arguments, and refuse at its creation a closure that keeps one in what it captured. A
   function without captures that keeps one is already refused with `strict_err_missing_clause`.
 - Done when: the two functions of that program are refused.
+- Related: design.safety.004, design.safety.008
+
+### design.safety.022 — A view of the block of another element is lost, and sorts stay refused
+
+- Problem: a hole and a refusal with the same cause, the elements of a list are one object for the memory checker. A function without a clause
+  can give an element a view of a block that another element owns, and its caller sees nothing. In the other direction, a function that says
+  `values keeps values` is taken to keep the whole object as soon as an element owns a block, which refuses `heapSort` and `quickSort` for
+  elements with an owned block and a view.
+- Evidence: `tests/strict/open/memory.element_block_view.swg`, accepted although `things[0].view` is read after the text that it shows grew.
+  On 2026-12-29, keeping only the views of such an object and refusing own block views in the function that says `keeps` accepted the sorts,
+  and was not committed: a function that says it and writes through a function without a clause then passed, which is refused today.
+- Next: a function has to tell its callers when it writes a view of a block of an object into it, which `values keeps values` then excludes
+  from what it moves. Decide how this is said or inferred.
+- Done when: that program is refused, and `heapSort` is accepted for elements with a `String` and a view.
 - Related: design.safety.004, design.safety.008

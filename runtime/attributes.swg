@@ -253,9 +253,9 @@ namespace Swag
 
     // Says of an interface that what implements it shows nothing that a caller has.
     //
-    // In a source with [[Swag.StrictSafety]], a struct that implements it has no view field, closure or `any`, also in what it owns, except
-    // interfaces with this mark. A function that holds such an interface then changes its own lists and reads through it after. A field of
-    // this interface never receives a view of its own object.
+    // In a source with [[Swag.StrictSafety]], an object that implements it keeps nothing of a caller, also in what it owns. A function that
+    // holds such an interface then changes its own lists and reads through it after. A field of this interface never receives a view of its
+    // own object.
     attr SelfContained()
 
     // Names the lock that a variable is used with.

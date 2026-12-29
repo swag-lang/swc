@@ -270,6 +270,9 @@ impl LightingReader
     mtd readLight(mounts: *ProjectMounts, package: *const Package, object: ObjectExport, kind: LightComponentKind)->LightSource fail
     {
         var source = defaultLight(kind)
+        // UE5's directional-light component enables atmosphere participation in its class
+        // defaults. An instance saves the flag only when it overrides those defaults.
+        source.atmosphereSun = kind == .Directional and package.version != 0
         if object.outer > 0 and cast(u64, object.outer) <= package.exports.count
         {
             let actor = package.exports[cast(u64, object.outer - 1)]
@@ -501,6 +504,15 @@ impl LightingReader
         {
             scene.environment = #move .bakedSky
             return
+        }
+
+        if .atmosphere.present and not .sky.present and not scene.animations.isEmpty()
+        {
+            for node, slot in .atmosphereSuns where node != Prism.NoLight
+            {
+                scene.lights[scene.nodes[node].light].atmosphereSlot = cast(u8, slot + 1)
+                scene.drawAtmosphere = true
+            }
         }
 
         var lightIndex: u32

@@ -20,6 +20,17 @@ enum MotionSlot: u32
     NearPlane
     FarPlane
     LightIntensity
+    LightExposure
+    LightColorR
+    LightColorG
+    LightColorB
+    ConeAngle
+    PenumbraAngle
+    ApertureHorizontal
+    ApertureVertical
+    OrthoWidth
+    FilmOffsetX
+    FilmOffsetY
     Count
 }
 
@@ -113,11 +124,6 @@ impl AnimationStore
 
     mtd const publish(document: *Document, scene: *Scene, output: [..] const u32, zUp: bool, maxNodes: u64) fail
     {
-        if .items.isEmpty()
-        {
-            return
-        }
-
         var baker = AnimationBaker{store: me, document: document, scene: scene, zUp: zUp, maxNodes: maxNodes}
         try baker.build(output)
     }

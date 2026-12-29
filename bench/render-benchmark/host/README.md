@@ -463,6 +463,13 @@ schedules draw 26 map frames and leave the map stale for 50 ticks. Regular slots
 frames with 39 stale ticks and the same five-tick recovery as aligned bursts. Skipped wakes
 can remove unequal numbers of slots, and the budget table reports the slots actually offered.
 
+Use `--cadence-recovery-bursts` to concentrate capacity around the end of the 24-tick pause.
+All three policies offer eight secondary slots across ticks 264 through 271 and use earliest
+expiry. One slot per wake spreads the budget evenly. The burst policies offer two slots per
+wake in the first or last four wakes of that window. They offer one slot per wake after the
+window. The recovery table reports the first fresh sample for each feed, including the last
+feed to recover. `--cadence-gaps` applies the same earlier skipped wakes to all three budgets.
+
 ## Reconciling view requests at presentation
 
 ```sh
@@ -699,9 +706,11 @@ then reads calibrated GPU timestamps. A separate rejected-tail check waits for t
 accepted prefix and submits a new pair on the same device. The cancellation control stops
 the graph after the first native submission. It verifies that the dependent copy never
 records, the prior output keeps its bytes, and a retry copies the new input on the same device.
-It uses separate queue families when available and two graphics batches on a shared family.
-The readback buffer stays in the copy-destination state between runs. The cancellation and
-retry must add zero state mismatches to the count from the timing replay.
+A recording overflow control writes two records into a tail list that reserved one. It verifies
+that only the prefix submits, the prior output keeps its bytes, and the next pair copies the
+new input. These controls use separate queue families when available and two graphics batches
+on a shared family. The readback buffer stays in the copy-destination state between runs.
+Neither interruption nor its retry may add state mismatches to the timing replay.
 
 ```sh
 taskset -c 0-3 python3 bench/render-benchmark/host/run.py \

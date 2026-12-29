@@ -45,7 +45,8 @@ private struct SequenceReader
 }
 
 func readMapSequences(scene: *Prism.Scene, lighting: *LightingReader, mounts: *ProjectMounts,
-                      map: *const Package, nodes: [..] const s32, report: *ImportReport, maximumNodes: u64) fail
+                      map: *const Package, nodes: [..] const s32, report: *ImportReport, maximumNodes: u64,
+                      collectionClips: *Array!{SequenceCollectionClip}) fail
 {
     for actor in map.exports where map.className(actor) == "LevelSequenceActor" and not (actor.flags & 0x30)
     {
@@ -68,7 +69,7 @@ func readMapSequences(scene: *Prism.Scene, lighting: *LightingReader, mounts: *P
             label = path
             let asset = try loadMountedAsset(mounts, path)
             var reader = SequenceReader{asset: ref asset, map: map, mounts: mounts, report: report, label: label}
-            try reader.addClip(scene, lighting, nodes, maximumNodes)
+            try reader.addClip(scene, lighting, nodes, maximumNodes, collectionClips)
         } as error
         {
             try checkCancellation()
@@ -79,7 +80,8 @@ func readMapSequences(scene: *Prism.Scene, lighting: *LightingReader, mounts: *P
 
 private impl SequenceReader
 {
-    mtd addClip(scene: *Prism.Scene, lighting: *LightingReader, nodes: [..] const s32, maximumNodes: u64) fail
+    mtd addClip(scene: *Prism.Scene, lighting: *LightingReader, nodes: [..] const s32, maximumNodes: u64,
+                collectionClips: *Array!{SequenceCollectionClip}) fail
     {
         let assetName = Path.fileNameWithoutExtension(.asset.path) orelse ""
         for sequence in .asset.exports where sequence.outer == 0 and .asset.className(sequence) == "LevelSequence" and
@@ -90,7 +92,7 @@ private impl SequenceReader
             try .asset.beginObjectProperties(ref reader)
             var property: Property
             var objects: [..] const u8 = []
-            var hasGlobalTracks = false
+            var globalTracks: [..] const u8 = []
             while try .asset.readProperty(ref reader, ref property)
             {
                 var field = Archive{bytes: property.data}
@@ -100,7 +102,7 @@ private impl SequenceReader
                 case "PlaybackRange":  .range = try sequenceRange(ref field)
                 case "Possessables":   try .readPossessables(ref field)
                 case "ObjectBindings": objects = property.data
-                case "Tracks":         hasGlobalTracks = (try field.count(MaximumSequenceEntries)) > 0
+                case "Tracks":         globalTracks = property.data
                 default: break
                 }
             }
@@ -108,11 +110,6 @@ private impl SequenceReader
             if .seconds <= 0 or .range.end <= .range.start
             {
                 fail UnsupportedFormatError{"The Level Sequence needs a bounded playback range and positive tick rate."}
-            }
-
-            if hasGlobalTracks
-            {
-                .report.add(.label, .Animation, .Approximate, "Global Sequencer tracks are not imported.")
             }
 
             .paths = try readSequencePaths(.asset)
@@ -160,6 +157,18 @@ private impl SequenceReader
                 try .readTracks(scene, lighting, nodes, objects, ref clip, maximumNodes)
             }
 
+            if globalTracks.count
+            {
+                var pending = SequenceCollectionClip{label: .label, index: cast(u32, scene.animations.count)}
+                try .readGlobalTracks({bytes: globalTracks}, ref pending.parameters)
+                if not pending.parameters.isEmpty()
+                {
+                    collectionClips.add(#move pending)
+                    scene.animations.add(#move clip)
+                    return
+                }
+            }
+
             if not clip.channels.isEmpty()
             {
                 scene.animations.add(#move clip)
@@ -169,6 +178,44 @@ private impl SequenceReader
         }
 
         fail InvalidFormatError{"No Level Sequence export matches the asset name."}
+    }
+
+    mtd readGlobalTracks(reader: Archive, parameters: *Array!{SequenceCollectionParameter}) fail
+    {
+        var input = reader
+        let count = try input.count(MaximumSequenceEntries)
+        for _ in count
+        {
+            try checkCancellation()
+            let reference = try input.number!{s32}()
+            var kind: string = ""
+            catch
+            {
+                let track = try sequenceExport(.asset, reference)
+                kind = .asset.className(track)
+                if kind != "MovieSceneMaterialParameterCollectionTrack"
+                {
+                    fail UnsupportedFormatError{"This global Sequencer track type is not imported."}
+                }
+
+                let collection = .asset.importPath(try .asset.objectReference(track, "MPC"))
+                if not isContentReference(collection)
+                {
+                    fail InvalidFormatError{"The global track lacks a material collection reference."}
+                }
+
+                let section = try sequenceTrackSection(.asset, track, "MovieSceneParameterSection")
+                var curves = try readSequenceCollection(.asset, section, collection, .range, .seconds)
+                for ref curve in curves
+                {
+                    parameters.add(#move deref curve)
+                }
+            } as error
+            {
+                try checkCancellation()
+                .report.add(.label, .Animation, .Approximate, Format.toString("%: %", kind, Errors.message(error)))
+            }
+        }
     }
 
     mtd readPossessables(reader: *Archive) fail

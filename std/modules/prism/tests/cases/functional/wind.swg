@@ -102,6 +102,34 @@ using Core, Core.Math, Core.Errors
     Swag.require(vector3Of(root.offset) == Vector3.Zero)
 }
 
+// Only the shading slopes fade when the flutter wavelength becomes too fine to resolve.
+#test
+{
+    let projection = Matrix4x4.createPerspective(Math.ConstF32.Pi * 0.5, 1, 0.1, 300)
+    let ray        = columnsOf(projection.inverted())[1].xyz
+    let wave       = Shading.LeafWindWave
+    let nearby     = Shading.flutterSlopeWeight(wave, ray, 15, 600)
+    let middle     = Shading.flutterSlopeWeight(wave, ray, 50, 600)
+    let far        = Shading.flutterSlopeWeight(wave, ray, 120, 600)
+    Swag.require(nearby == 1 and middle > 0 and middle < 1 and far == 0)
+    Swag.require(Shading.flutterSlopeWeight(wave * 0.5, ray, 120, 600) > far)
+
+    let orthographic = Matrix4x4.createOrthographic(-100, 100, -100, 100, 0.1, 300)
+    let orthoRay     = columnsOf(orthographic.inverted())[1].xyz
+    Swag.require(Shading.flutterSlopeWeight(wave, orthoRay, 1, 600) == 0)
+    Swag.require(Shading.flutterSlopeWeight(wave, orthoRay, 1, 2400) == 1)
+
+    let air     = WindField{velocity: {6, 0, 0}}
+    let sample  = expect air.prepareSample(0, 0, 0, 0.3)
+    let model   = columnsOf(Matrix4x4.createIdentity())
+    let bend    = Shading.windBend(sample.values, [0, 1, 0.25, 0.5], model, [0.2, 0.8, 0.4])
+    var shading = bend
+    shading.leafSlope *= far
+    Swag.require(Swag.vecAll(shading.offset == bend.offset))
+    Swag.require(Swag.vecAll(shading.branchSlope == bend.branchSlope))
+    Swag.require(Swag.vecAny(shading.normal([0, 1, 0]) != bend.normal([0, 1, 0])))
+}
+
 // An uploaded wind profile expands bounds and marks a moving caster without changing the model.
 #test
 {

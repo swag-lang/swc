@@ -111,7 +111,7 @@ internal impl Renderer
     func backgroundDesc()->PipelineDesc
     {
         return {shaders: {vertex: CoverFarPlaneSwag, fragment: BackgroundSwag, name: "background.frag"},
-                pushConstantBytes: cast(u32, #sizeof(Shading.ForwardPush)),
+                pushConstantBytes: cast(u32, #sizeof(Shading.BackgroundPush)),
                 cullMode: .None,
                 depthCompare: .LessEqual,
                 depthWrite: false}
@@ -550,7 +550,9 @@ private impl Renderer
     const CoverAlphaSwag   = #run kept(swagStage("coverAlphaRegion", [SwagCommon, SwagFullScreen, SwagAlphaLayers, SwagAlphaResolve]))
     const ResolveAlphaSwag = #run kept(swagStage("resolveAlphaLayers", [SwagCommon, SwagFullScreen, SwagAlphaLayers, SwagAlphaResolve]))
 
-    const BackgroundSwag = #run kept(swagStage("paintBackground", [SwagCommon, SwagIbl, SwagFrame, swagFile("background.swg", #include("shaders/background.swg"))]))
+    const BackgroundSwag = #run kept(swagStage("paintBackground", [SwagCommon, SwagIbl, SwagFrame,
+                                                 swagFile("backgrounddata.swg", #include("shaders/backgrounddata.swg")),
+                                                 swagFile("background.swg", #include("shaders/background.swg"))]))
 
     const CopySwag = #run swagShader("copyScene", "copy.swg", #include("shaders/copy.swg"))
 

@@ -102,6 +102,8 @@ through `VulkanDevice.enabledDeviceExtensions()`.
   before its job started builds the pipeline itself. `Renderer.create` prepares every fixed pass
   the device runs (`RendererOptions.preparePipelines`), so the first frame of a scene compiles
   none of them once the preparation finished.
+  After shader packs arrive in a tier, `retryFailed: true` explicitly prepares a failed request
+  again on a lane. A pending or ready preparation is reused.
 - The pipeline lanes (`pipelinelanes.swg`) are background threads of the device, a third of the
   processors and at most eight. The shared pool admits one background job at a time when memory runs
   short, and decodes share it: pipelines on that pool ended up compiling one after the other. A lane

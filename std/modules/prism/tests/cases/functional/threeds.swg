@@ -279,7 +279,7 @@ const OneFace:  [3] u16     = [0, 1, 2]
     discard body.chunk(0xA040, shareOf(50)).chunk(0xA041, shareOf(40)).chunk(0xA050, shareOf(25)).chunk(0xA081, {}).chunk(0xA100, kind)
     var plain: Writer
     discard plain.chunk(0xAFFF, body)
-    let mesh  = object("Pane", meshOf(Triangle, OneFace, [], "Glass"))
+    let mesh  = object("Pane", meshOf(Triangle, OneFace, [], "Glass", texCoords: [{0, 0}, {1, 0}, {0, 1}]))
     let scene = expect load(fileOf(join([plain, mesh])))
     let glass = ref scene.materials[scene.meshes[0].primitives[0].material]
     Swag.require(glass.name == "Glass" and isNear({glass.baseColor.x, glass.baseColor.y, glass.baseColor.z}, {1, 0, 0.2}))
@@ -333,7 +333,7 @@ func loadMaps(maps: Writer, directory: string)->Scene fail
     discard body.chunk(0xA000, name).chunk(0xA020, colorOf(255, 255, 255))
     body.bytes.add(maps.bytes.toSlice())
     discard material.chunk(0xAFFF, body)
-    return try load(fileOf(join([material, object("Pane", meshOf(Triangle, OneFace, [], "Maps"))])), directory: directory)
+    return try load(fileOf(join([material, object("Pane", meshOf(Triangle, OneFace, [], "Maps", texCoords: [{0, 0}, {1, 0}, {0, 1}]))])), directory: directory)
 }
 
 func texelOf(scene: *const Scene, slot: TextureSlot, x: s32 = 0)->Pixel.Color
@@ -564,4 +564,90 @@ func valueAt(scene: *const Scene, path: AnimationPath, time: f32)->Array!{f32}
         cut.resize(index)
         discard catch load(cut) orelse {}
     }
+}
+
+// What a file asks for and the scene cannot show is listed, with the object or material it is on.
+#test
+{
+    let folder = CookDirectory.create("prism-3ds-omissions")
+    var name, shading, flags, mapName, map, material, empty: Writer
+    discard name.text("Glass")
+    discard shading.put(0_u16)
+    discard mapName.text("absent.png")
+    discard flags.put(0x208_u16)
+    discard map.chunk(0xA300, mapName).chunk(0xA351, flags)
+    discard material.chunk(0xA000, name).chunk(0xA100, shading).chunk(0xA083, empty).chunk(0xA200, map)
+
+    var scale, ambient, matte, spot, rectangle, light: Writer
+    discard scale.real(2.5)
+    discard ambient.chunk(0x0011, Writer{bytes: [10_u8, 10, 10]})
+    discard rectangle.chunk(0x4651, empty)
+    discard spot.real(0, 0, 0, 30, 40)
+    spot.bytes.add(rectangle.bytes.toSlice())
+    discard light.real(0, 0, 5).chunk(0x4610, spot).chunk(0x4654, empty)
+
+    let corners: [..] const Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    var glass = meshOf(corners, [0, 1, 2], [], "Glass")
+    discard glass.chunk(0x4013, empty)
+
+    var editor: Writer
+    discard editor.chunk(0x0100, scale).chunk(0x2100, ambient).chunk(0x2201, empty).chunk(0x1101, empty)
+    discard editor.chunk(0xAFFF, material)
+    editor.bytes.add(object("Pane", glass).bytes.toSlice())
+    editor.bytes.add(object("Stray", meshOf(corners, [0, 1, 2], [], "Missing", texCoords: [{0, 0}])).bytes.toSlice())
+    editor.bytes.add(object("Dot", meshOf(corners, [0, 0, 0], [])).bytes.toSlice())
+    var lamp: Writer
+    discard lamp.chunk(0x4600, light)
+    editor.bytes.add(object("Lamp", lamp).bytes.toSlice())
+
+    let bytes = fileOf(editor)
+    let scene = expect Scene.decode(bytes.toSlice(), "omissions.3ds", folder.path)
+    for feature in ["3DS master scale 2.5",
+                    "3DS ambient light",
+                    "3DS fog",
+                    "3DS background image",
+                    "3DS additive transparency of material 'Glass'",
+                    "3DS wireframe of material 'Glass'",
+                    "3DS negative of texture 'absent.png'",
+                    "3DS tint of texture 'absent.png'",
+                    "3DS texture 'absent.png' that cannot be read",
+                    "3DS matte object 'Pane'",
+                    "3DS material 'Missing' that the file does not define",
+                    "3DS texture coordinates of mesh 'Stray' that differ from its vertices in count",
+                    "3DS mesh 'Dot' without a face that has an area",
+                    "3DS rectangular cone of light 'Lamp'",
+                    "3DS excluded objects of light 'Lamp'"]
+    {
+        Swag.require(scene.ignoredExtensions.contains(String.from(feature)), feature)
+    }
+
+    let unlocated = expect Scene.decode(bytes.toSlice(), "omissions.3ds")
+    Swag.require(unlocated.ignoredExtensions.contains(String.from("3DS texture 'absent.png' that needs a model directory")))
+}
+
+// A textured mesh without coordinates, and an object hidden behind the name of another, are listed.
+#test
+{
+    let folder = CookDirectory.create("prism-3ds-omitted-objects")
+    let image  = Pixel.Image.create(1, 1, .RGB8, [10_u8, 20, 30])
+    let png    = expect image.encodeToBytes(".png")
+    expect File.writeAllBytes(folder.file("skin.png"), png.toSlice())
+
+    var name, mapName, map, material: Writer
+    discard name.text("Skin")
+    discard mapName.text("skin.png")
+    discard map.chunk(0xA300, mapName)
+    discard material.chunk(0xA000, name).chunk(0xA200, map)
+
+    let corners: [..] const Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    var editor: Writer
+    discard editor.chunk(0xAFFF, material)
+    editor.bytes.add(object("Body", meshOf(corners, [0, 1, 2], [], "Skin")).bytes.toSlice())
+    editor.bytes.add(object("Body", meshOf(corners, [0, 1, 2], [])).bytes.toSlice())
+
+    let keyframer = nodeOf(0xB002, 0, "Body", 0xFFFF, {})
+    let bytes     = fileOf(editor, keyframer)
+    let scene     = expect Scene.decode(bytes.toSlice(), "body.3ds", folder.path)
+    Swag.require(scene.ignoredExtensions.contains(String.from("3DS textures of mesh 'Body', which has no texture coordinates")))
+    Swag.require(scene.ignoredExtensions.contains(String.from("3DS object 'Body' that shares its name with another")))
 }

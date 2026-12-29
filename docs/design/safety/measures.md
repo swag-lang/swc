@@ -693,3 +693,7 @@ that have a view and a number. `sema`, release, millions of instructions: `core`
 **A sealed interface.** `Swag.SelfContained` on an interface, and the check of the strict types that implement it. No source of the workspaces
 marks one yet. `sema`, release, millions of instructions: `core` 3,980.2 to 3,979.4, `compiler` 12,337.5 to 12,338.7, `gui` 18,784.7 to
 18,786.6, `swagvault` 10,712.7 to 10,713.9.
+
+**A sealed object keeps nothing of a caller.** The writes are judged, not the field types; the types that implement a marked interface are
+collected once. `sema`, release, millions of instructions: `core` 3,979.4 to 3,979.5, `compiler` 12,337.8 to 12,337.8, `gui` 18,926.6 to
+18,928.5, `swagvault` 10,768.1 to 10,768.2.

@@ -444,6 +444,7 @@ impl SceneReader
 
         try .splitTiles(source, ref primitives)
         .reportFrozen(source)
+        .reportUnskinned(source)
         var result = NoMesh
         if not primitives.isEmpty()
         {
@@ -458,6 +459,26 @@ impl SceneReader
 
         .meshes.add(key, result)
         return result
+    }
+
+    // Names as ignored the skinning of the gprim `prim`, which only a mesh follows: any other one
+    // stays in its rest pose.
+    private mtd reportUnskinned(prim: u32)
+    {
+        let builder  = .builder
+        let typeName = builder.stage.prims[prim].typeName
+        if typeName == "Mesh" or typeName == "TetMesh"
+        {
+            return
+        }
+
+        let ancestors = ancestorsOf(builder, prim)
+        let around    = ancestors.toSlice()
+        if inheritedTarget(builder, around, "skel:skeleton", "Skeleton") != NoPrim and
+           inheritedProperty(builder.stage, around, "primvars:skel:jointIndices") != null
+        {
+            builder.ignore(Format.toString("UsdSkel skinning of UsdGeom%", typeName))
+        }
     }
 
     // Names as ignored what changes the shape of the gprim `prim` over time and stays as it starts:

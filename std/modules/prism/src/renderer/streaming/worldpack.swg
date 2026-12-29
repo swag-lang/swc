@@ -45,6 +45,7 @@ impl WorldPack
     // The cell coordinates must be distinct and the placements must name meshes in the catalog.
     // The transforms are finite affine matrices relative to the cell origin. Empty cells use no
     // storage. Mesh buffers and images remain in the GLB and are shared across cells.
+    // External buffer and image URIs cause the write to fail before publication.
     func write(path: string, glb: [..] const u8, cells: [..] const Cell) fail
     {
         if not Gltf.isGlb(glb)
@@ -52,10 +53,10 @@ impl WorldPack
             fail Errors.InvalidFormatError{"a Prism world pack needs a GLB catalog"}
         }
 
-        var key = Hash.xxHash64(glb)
+        let meshes = try validateCatalog(glb, readMeshes: cells.count != 0)
+        var key    = Hash.xxHash64(glb)
         if cells.count
         {
-            let meshes = try catalogMeshCount(glb)
             var coordinates: HashSet!{u64}
             for cell in cells
             {
@@ -93,7 +94,9 @@ impl WorldPack
         try writer.save(path)
     }
 
-    internal func catalogMeshCount(glb: [..] const u8)->u64 fail
+    // Pack reads resolve ranges in the installed file. Reject references that would need
+    // a source directory before either writer creates or replaces the output.
+    internal func validateCatalog(glb: [..] const u8, readMeshes: bool)->u64 fail
     {
         let layout = try Gltf.readGlbLayout(glb.count, func|glb|(offset, destination)->bool fail
         {
@@ -106,17 +109,49 @@ impl WorldPack
             return true
         })
 
-        // Mesh indices in the runtime catalog follow the GLB's table.
-        struct MeshTable
+        struct ResourceTable
         {
-            meshes: Array!{Gltf.MeshEntry}
+            buffers: Array!{CatalogUri}
+            images:  Array!{CatalogUri}
+        }
+
+        // Mesh indices in the runtime catalog follow the GLB's table.
+        struct PlacementCatalog
+        {
+            buffers: Array!{CatalogUri}
+            images:  Array!{CatalogUri}
+            meshes:  Array!{Gltf.MeshEntry}
         }
 
         var decoder: Serialization.Decoder!{Serialization.Read.Json}
-        let json    = glb[layout.json.offset until layout.json.offset + layout.json.size]
-        let catalog = try decoder.readAll!{MeshTable}(json)
+        let json = glb[layout.json.offset until layout.json.offset + layout.json.size]
+        if readMeshes
+        {
+            let catalog = try decoder.readAll!{PlacementCatalog}(json)
+            defer Memory.delete(catalog)
+            try validateCatalogUris(catalog.buffers.toSlice(), "buffer")
+            try validateCatalogUris(catalog.images.toSlice(), "image")
+            return catalog.meshes.count
+        }
+
+        let catalog = try decoder.readAll!{ResourceTable}(json)
         defer Memory.delete(catalog)
-        return catalog.meshes.count
+        try validateCatalogUris(catalog.buffers.toSlice(), "buffer")
+        try validateCatalogUris(catalog.images.toSlice(), "image")
+        return 0
+    }
+
+    private func validateCatalogUris(entries: [..] const CatalogUri, kind: string) fail
+    {
+        for entry, index in entries
+        {
+            let uri = entry.uri.toString()
+            if uri.count and not Utf8.startsWith(uri, "data:")
+            {
+                let message = Format.toString("world pack catalog % % refers to the external file \"%\"", kind, index, uri)
+                fail Errors.UnsupportedFormatError{Errors.mkString(message)}
+            }
+        }
     }
 
     // Loads the placements of one grid cell from the pack without reading the others.
@@ -309,6 +344,11 @@ impl WorldPack
             return catalog.read(offset, destination)
         })
     }
+}
+
+private struct CatalogUri
+{
+    uri: String
 }
 
 private struct CatalogChunk

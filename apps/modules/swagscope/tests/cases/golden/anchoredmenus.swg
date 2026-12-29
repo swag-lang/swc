@@ -197,7 +197,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
     })
 }
 
-// The window menu shows recent files and the active document theme beside each other.
+// On an empty history, both appearance settings fit on the first page.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -214,32 +214,31 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
     window.applyLayout()
     Swag.require(host.app.appearance == .Light)
 
-    var captured: bool
-    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
-    {
-        let menu = host.capturedPopupMenu()
-        if deref captured or not menu
-        {
-            return
-        }
+    var page: OptionSheet.Page
+    let paths = window.viewerRecentMenuPaths()
+    window.describeWindowMenu(ref page, paths.toSlice())
+    Swag.require(page.rows[1].kind == .Segments and page.rows[1].selected == 3)
+    assertScopeAnchoredMenu(ref host, window, ref window.windowMenuCaptionButton.button, "appearance.document.papier")
+}
 
-        var documentTheme: bool
-        for item in menu.items where item and item.id == "gui.appearance.theme.document"
-        {
-            documentTheme = item.checked and not item.disabled
-        }
+// The window sheet lists recent files with both appearance settings still in view.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("cpp/sample.cpp"), false, 880, 490)
+    let viewer = window.recentViewerKey()
+    window.viewerRecent.clear()
+    window.rememberViewerRecent(scopeTestFixturePath("cpp/code-example.cpp"), viewer)
+    window.rememberViewerRecent(scopeTestFixturePath("cpp/field-station.cpp"), viewer)
+    window.rememberViewerRecent(scopeTestFixturePath("cpp/sample.cpp"), viewer)
 
-        Swag.require(documentTheme)
-        host.finishAnimations()
-        var image = host.render(ref host.surfaceWnd)
-        assertScopeImageGolden(ref image, "appearance.document.papier")
-        deref captured = true
-        Swag.require(host.dismissPopupMenu())
-    }
-
-    host.clickWnd(window.windowMenuCaptionButton)
-    host.app.sigFrame.clear()
-    Swag.require(captured)
+    var page: OptionSheet.Page
+    let paths = window.viewerRecentMenuPaths()
+    window.describeWindowMenu(ref page, paths.toSlice())
+    Swag.require(page.rows[4].label == "Recent Files · Code")
+    Swag.require(page.rows[5].label == "sample.cpp" and page.rows[5].closesSheet)
+    assertScopeAnchoredMenu(ref host, window, ref window.windowMenuCaptionButton.button, "appearance.recent.encre")
 }
 
 #[Swag.TestTag("golden")]

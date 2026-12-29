@@ -48,6 +48,54 @@ containing two views. Each `host stages` line contains the mode index, host tick
 serial, start of camera setup, end of culling, view entry and end of submission. The last
 four values are monotonic milliseconds on a common clock, so they can be compared across views.
 
+## View families
+
+The recording-device replay submits one, two, four or eight views of the same 8,192
+placements. The fixed-total layout divides a 128 × 128 pixel budget among the views. The
+fixed-per-view layout uses 128 × 128 pixels for each. View modes compare independent cameras,
+a chain where each view samples the previous target, and independent cameras with the same
+overlay object. All three modes submit the same indexed instances and finish with increasing
+view serials. The view chain and shared overlay add their own recording work.
+
+```sh
+taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-host-family \
+  --scenario family --workers 3 --rounds 4
+```
+
+Each round discards 12 warm-up frames and records 100 samples for each case. Alternate
+rounds reverse the case order. The table gives the median of the runs' p50, p95 and p99
+in microseconds, the median list count and the maximum transient heap size reported by
+the recording device.
+
+- Batch time covers the CPU call through the last view's submission report.
+- Cull to entry measures from the end of culling to acquisition of the shared renderer state.
+- Submit to next entry measures the interval from a view's submission to the next view's entry.
+- Early culls counts the share of secondary views whose culling ended before the immediately
+  preceding view submitted. Both interval columns use the maximum among those views per batch.
+
+Four Release rounds on an AMD EPYC 7763 cloud worker used four logical CPUs and three
+runtime pool workers. The 8,000 sampled batches matched indexed work across the modes.
+Each view sees the same number of placements at either viewport size. Increasing the
+view count increases total draw work, even at a fixed pixel budget.
+
+The fixed-total layout produced these timings. Batch and interval columns are p50 /
+p95 / p99 in milliseconds.
+
+| Views | Mode | Batch | Cull to entry | Submit to next entry | Early culls |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | Independent | 0.64 / 1.93 / 4.21 | — | — | — |
+| 2 | Independent | 1.35 / 3.03 / 6.62 | 0.60 / 1.49 / 2.69 | 0.10 / 0.24 / 0.48 | 97.5% |
+| 4 | Independent | 2.40 / 4.98 / 5.61 | 1.63 / 4.04 / 4.82 | 0.12 / 0.76 / 2.10 | 99.4% |
+| 8 | Independent | 5.31 / 10.81 / 16.44 | 4.21 / 8.94 / 13.26 | 0.18 / 1.55 / 2.71 | 99.7% |
+| 8 | Producer chain | 5.01 / 11.67 / 16.72 | 4.09 / 10.19 / 10.84 | 0.16 / 1.41 / 2.39 | 99.7% |
+| 8 | Shared overlay | 5.39 / 11.74 / 13.92 | 4.25 / 10.01 / 12.27 | 0.18 / 1.47 / 2.46 | 99.6% |
+
+At fixed size per view, the eight-camera batch medians were 4.67, 4.87 and 4.54 ms in the
+same mode order. Every case used a peak transient heap of 1 MiB. The shared overlay added
+one recorded list per view. The replay measures the CPU handoff and submission reports
+with a recording device.
+
 ## Secondary view cadence
 
 The cadence replay drives a 60 Hz main view, four 15 Hz monitors with staggered starts and

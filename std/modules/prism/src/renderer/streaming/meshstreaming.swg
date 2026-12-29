@@ -3819,13 +3819,10 @@ internal impl Renderer
         }
 
         var retry = MeshUploadRetry{delivery.mesh, delivery.level, .meshUploadHeadroom(), .meshDeviceHeadroom()}
-        if error is Gpu.Vulkan.ResultError as failure
+        retry.heapMask = Gpu.allocationFailureHeaps(error) & ((1_u32 << .deviceMemory.heapCount) - 1)
+        for heap, index in .deviceMemory.heaps[until .deviceMemory.heapCount] where retry.heapMask & (1_u32 << cast(u32, index))
         {
-            retry.heapMask = failure.memoryHeaps & ((1_u32 << .deviceMemory.heapCount) - 1)
-            for heap, index in .deviceMemory.heaps[until .deviceMemory.heapCount] where retry.heapMask & (1_u32 << cast(u32, index))
-            {
-                retry.heapRoom[index] = meshHeapRoom(heap)
-            }
+            retry.heapRoom[index] = meshHeapRoom(heap)
         }
 
         streaming.retryUploads.add(retry)

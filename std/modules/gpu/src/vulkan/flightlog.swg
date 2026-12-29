@@ -118,7 +118,10 @@ impl VulkanDevice
             return
         }
 
+        let observedAt = Time.monotonicTicks()
         var report = Format.toString("% returned VK_ERROR_DEVICE_LOST on %\nqueue % value %\n", operation, .identity, queueIndex, value)
+        report.appendFormat("process % device issuer % Vulkan adapter %\n", Env.Process.currentProcessId(), .ticketIssuer, .selectedAdapterId)
+        report.appendFormat("host monotonic tick % at % ticks/second\n", observedAt, Time.monotonicFrequency())
         for ref queue, index in .queues
         {
             report.appendFormat("queue % family % submitted % last known complete %\n",

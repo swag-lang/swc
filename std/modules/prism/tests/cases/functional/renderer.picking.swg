@@ -206,6 +206,37 @@ private func waitForViewPick(thread: *const Threading.Thread)
     Swag.check(view.picks.isEmpty())
 }
 
+// An owned view can observe terminal device loss with only a pick copy in flight.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var output: ViewOutput
+    var view: View
+    view.ready.init()
+    view.wake.init()
+    view.serial      = 4
+    view.frameSerial = 4
+    view.completedTiming = {11, 12}
+    let picked = view.requestPick(2, 2, 3)
+    var copy = ViewPickCopy{serial: picked, readback: {ticket: {.Graphics, 1}},
+                            result: {frameRequest: 3, width: 20, height: 12, available: true, inBounds: true, originRevision: 41}}
+    Swag.require(not view.status().deviceLost)
+    output.published.notifier.indicateFailure(.VK_ERROR_DEVICE_LOST)
+    output.publishReadyPick(ref view, ref renderer, ref copy, 1)
+
+    let terminal = view.status()
+    Swag.require(terminal.deviceLost and terminal.failure.contains("wait for a pick copy"),
+                 "a lost pick wait did not retire the device")
+    Swag.require(terminal.completedFrame == 4 and terminal.completedTiming.requestedAt == 11 and terminal.completedTiming.publishedAt == 12)
+    var result: ViewPick
+    Swag.require(view.takePick(picked, ref result) and result.frameRequest == 3 and not result.available and not result.originRevision)
+    Swag.require(not copy.pending() and not device.waited)
+    let later = view.request({}, 20, 12, {})
+    Swag.require(view.status().deviceLost and view.status().completedFrame == later and not view.hasRequest())
+}
+
 // A cached snapshot, a late frame, and a queued pick can all outlive a scene replacement.
 #test
 {

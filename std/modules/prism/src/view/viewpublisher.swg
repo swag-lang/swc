@@ -354,6 +354,53 @@ internal struct ViewOutput
 
 internal impl ViewOutput
 {
+    // Retires an owned view's pick copy when its wait finishes.
+    mtd publishReadyPick(view: *View, renderer: *Renderer, pickCopy: *ViewPickCopy, signaled: u64)
+    {
+        if not pickCopy.pending()
+        {
+            return
+        }
+
+        var failure: Swag.Error
+        catch .published.notifier.check("wait for a pick copy", pickCopy.readback.ticket.value) into failure
+        let failed = not failure.isEmpty()
+        if not failed and signaled < pickCopy.readback.ticket.value
+        {
+            return
+        }
+
+        renderer.finishFrames()
+        .presenting.wait()
+        let device = renderer.device
+        if let error = failure.value() where Gpu.isDeviceLoss(error)
+        {
+            // A frame copy can be waiting on the same timeline. Publish its failure first,
+            // so that it retains its frame completion timestamps.
+            .published.publishReady(view, device, renderer.profiler())
+            view.failDevice(Errors.message(error))
+        }
+
+        if failed
+        {
+            pickCopy.cancel()
+        }
+        else
+        {
+            Sync.scopedLock(ref view.mutex)
+            if view.scene
+            {
+                pickCopy.cancel()
+            }
+        }
+
+        pickCopy.publish(view, device)
+        if failed
+        {
+            pickCopy.release(device)
+        }
+    }
+
     // Holds the next frame, which draws `request` posed by `players` into `target`.
     mtd hold(request: FrameRequest, players: [..] const AnimationPlayer, target: TargetHandle, mirrored: bool)->*ViewPendingFrame
     {

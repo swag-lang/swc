@@ -18,6 +18,9 @@ struct ViewCompletionTiming
 }
 
 // Reports the render worker's progress and its latest error.
+//
+// `deviceLost` identifies a terminal graphics-device failure. Subsequent requests complete
+// with this error. Create a new view on a working device to resume drawing.
 struct ViewStatus
 {
     public
@@ -25,11 +28,12 @@ struct ViewStatus
         requestedFrame:   u64                // Most recent request serial, or zero before the first request.
         completedFrame:   u64                // Last request the worker finished, including failed requests.
         startupFailed:    bool               // Whether the renderer failed to open.
-        failure:          String             // Startup or frame failure, or an empty string.
+        failure:          String             // Startup, frame or device failure, or an empty string.
         drawnMeshRegions: u32                // Cluster draws of dense primitives in the completed frame, zero before a frame or on failure.
         worldHandoffs:    u64                // Hand-offs from attached [[Prism.WorldHandoff]] values applied up to the completed frame.
         resolution:       ViewResolution     // Sizes of the completed frame, zero before a frame.
         completedTiming:  ViewCompletionTiming    // Host timestamps for the same completed request.
+        deviceLost:       bool               // Whether this view has observed terminal device loss.
     }
 }
 

@@ -67,6 +67,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   A nonempty batch cancelled by the host while waiting for a predecessor clears its reports
   before the host's cleanup job runs. It issues no GPU work or view serial, and a retry on
   the same executor submits the next serial.
+- Evidence: One host graph chains two batches through a simulation update on the same
+  renderer, reusing the report slice. The host saves the first report before the second
+  batch starts. Both reports retain separate GPU tickets and the simulation tick and
+  origin accepted by their batch. The recording device leaves both tickets pending.
+  A cancelled third batch clears its own report, and the host can retire the two
+  accepted reports in order after the graph joins. The tests repeat with one and three
+  workers while other work occupies the pool. The Vulkan fixture inserts a host queue
+  signal between the two rendering jobs on the shared executor. It checks ticket order
+  and each view's traced submission serial over three rounds with synchronization validation.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired

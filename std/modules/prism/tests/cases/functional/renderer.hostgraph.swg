@@ -377,6 +377,75 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
                  prefix.temporal.previousViewProjection.m[0, 0] == acceptedProjection)
 }
 
+// Consecutive batches release CPU ownership even while the preceding GPU ticket is pending.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let rendererPtr = ref renderer
+    let mainTarget = expect gpu.createTarget({width: 20, height: 16})
+    defer gpu.destroyTarget(mainTarget)
+    let sideTarget = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(sideTarget)
+    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let main: [1] RenderView = [{view: renderer.createView(), target: mainTarget, settings: settings,
+                                simulationTick: {value: 23, known: true}}]
+    let side: [1] RenderView = [{view: renderer.createView(), target: sideTarget, settings: settings,
+                                simulationTick: {value: 24, known: true}}]
+    var world: RenderWorld
+    var graph: TaskGraph
+    var report, skipped: [1] ViewSubmission
+    var earlier: ViewSubmission
+    let graphics = cast(u32, QueueKind.Graphics)
+    world.originRevision = 41
+    device.holdQueues = true
+    defer device.completeAll()
+
+    let first = expect renderer.scheduleViews(ref graph, ref world, main, report, executor: ref executor)
+    let advance = graph.addCaller(func|rendererPtr, ref report, ref earlier, ref world, gpu|(_) fail
+    {
+        Swag.require(not rendererPtr.viewBatch.owner.isValid() and not rendererPtr.enteredView.state)
+        earlier = report[0]
+        Swag.require(earlier.status == .Submitted and earlier.originRevision == 41)
+        Swag.require(earlier.simulationTick.known and earlier.simulationTick.value == 23)
+        Swag.require(not (try earlier.pollReady(gpu)))
+        world.originRevision = 42
+    })
+    graph.precede(first, advance)
+    let second = expect renderer.scheduleViews(ref graph, ref world, side, report, [advance], executor: ref executor)
+    let stop = graph.addCaller(func|rendererPtr, ref report, ref earlier, ref skipped, gpu, graphics|(job) fail
+    {
+        Swag.require(not rendererPtr.viewBatch.owner.isValid() and not rendererPtr.enteredView.state)
+        let current = report[0]
+        Swag.require(current.status == .Submitted and current.serial == earlier.serial + 1 and current.originRevision == 42)
+        Swag.require(current.simulationTick.known and current.simulationTick.value == 24)
+        Swag.require(current.tickets[graphics].value > earlier.tickets[graphics].value)
+        Swag.require(not (try earlier.pollReady(gpu)) and not (try current.pollReady(gpu)))
+        skipped[0] = current
+        job.graph().cancel()
+    })
+    graph.precede(second, stop)
+    discard expect renderer.scheduleViews(ref graph, ref world, main, skipped, [stop], executor: ref executor)
+    runWithOccupiedWorkers(ref graph)
+
+    Swag.require(not renderer.viewBatch.owner.isValid() and not renderer.enteredView.state)
+    Swag.require(report[0].status == .Submitted and renderer.acceptedViewSerial == report[0].serial)
+    Swag.require(skipped[0].status == .Skipped and skipped[0].serial == 0)
+    for ticket in skipped[0].tickets
+    {
+        Swag.require(not ticket.isValid())
+    }
+
+    expect earlier.waitForUses(gpu)
+    Swag.require(expect earlier.pollReady(gpu) and not (expect report[0].pollReady(gpu)))
+    device.completeAll()
+    Swag.require(expect report[0].pollReady(gpu))
+}
+
 // Device work waits for a running executor, even when the host builds its graph first.
 #test
 {

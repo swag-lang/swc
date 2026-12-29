@@ -108,27 +108,26 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ### std.prism.import.007 — Preserve affine and joint placement in Maya rigs
 
-- Tags: #bug #conformance #animation #3d
-- Evidence: the transform reader handles TRS, pivots, shear, rotate axis, joint orientation and
-  rotation order. It drops `offsetParentMatrix` and segment scale compensation. Animation on
-  a sheared node is explicitly skipped.
-- Next: compare Maya world and bind matrices for a short stepped rig using each of these
-  operations. Carry the supported operations through hierarchy and animation sampling.
-- Done when: world matrices and deformed positions agree with the reference at rest and at
-  intermediate poses for negative and nonuniform scales, pivots and mixed affine transforms.
-  Remaining approximations identify the affected node.
+- Tags: #validate #conformance #3d #animation
+- Next: Compare world and bind matrices with a rig saved by Maya, including a non-centimeter file
+  with `offsetParentMatrix`. Then settle `offsetParentMatrix` with `inheritsTransform` off, driven
+  offsets and inverse scales, and compensation on joints with pivots or shear.
+- Done when: World matrices and deformed positions agree with the reference at rest and at
+  intermediate poses, and each remaining approximation names the affected node.
+- Evidence: `offsetParentMatrix`, segment scale compensation and animated shear are checked against
+  the documented matrix formulas only.
+- Related: std.prism.import.006
 
 ### std.prism.import.008 — Preserve Maya polygon attributes in both encodings
 
 - Tags: #feature #conformance #3d
-- Evidence: ASCII reads the first UV and color sets. Binary skips its stored normal table and
-  only reads the first UV set. The importer reconstructs normals from edge hardness. Polygon
-  holes cause an import error.
-- Next: decode locked corner normals, named UV sets and face-varying RGBA in the shared mesh
-  writer. Route inner rings into a triangulator that can preserve holes.
-- Done when: paired native files agree on normals, face-corner colors, both texture UV sets
-  and the visible hole. Add a nearly flat or self-intersecting face to separate geometric
-  cleanup from indices that are invalid in the file.
+- Next: From paired native files, decode binary holes, the normal index table and face colors, and
+  confirm the ASCII `.n` face-corner order, holed meshes included. Read color sets after the first
+  once Prism can hold them, and keep UV set names.
+- Done when: Paired native files agree on normals, face-corner colors, both texture UV sets and the
+  visible hole.
+- Evidence: ASCII reads holes, four UV sets, locked corner normals and the first color set. Binary
+  reads four UV sets and reports locked normals, rejects holes and drops face colors silently.
 
 ### std.prism.import.009 — Recover visible Maya geometry from common shape sources
 

@@ -457,6 +457,13 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.095 — Cook reproducible stage packs without a rendering device
 
 - Tags: #feature #test #gpu #build #compiler #streaming
+- Progress: The bake cooks the stock indexed fallback stages through the shader store without
+  creating their native pipelines. It shares stage selection with the renderer and takes the
+  declared device capabilities. A clean stage-only replay produced the same 801 pack files
+  byte for byte with an unavailable Vulkan driver. Peak RSS for the paired runs was 66 MiB
+  for stage cooking and 5.1 GiB for the native fallback bake. The full bake renders the
+  declared scenes to discover their stages. The resulting 915-pack set replays this corpus
+  with 2,382 shader hits, zero compiles and zero Vulkan validation messages.
 - Next: Feed the manifest's ordered text and arguments to the embedded compiler on a worker
   without Vulkan. Resolve device-dependent source choices from the declared profile. Compare the
   resulting modules against those requested by the native renderer.

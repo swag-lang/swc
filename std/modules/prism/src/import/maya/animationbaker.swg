@@ -26,6 +26,18 @@ private struct SampledTransform
     scale:       Vector3
 }
 
+// A sheared or compensated node plays through two nodes, one above the other.
+private const MaxStages = 2
+
+// The inverse scale of a joint follows its three own values and six other transform curves.
+private const BakedCurveCount = TransformCurveCount + 3
+
+private struct StagePoses
+{
+    items: [MaxStages] SampledTransform
+    count: u32 = 1
+}
+
 // Builds the Maya timeline from the curves driving emitted nodes and views.
 struct AnimationBaker
 {
@@ -33,12 +45,14 @@ struct AnimationBaker
     document: *Document
     scene:    *Scene
     zUp:      bool
+    maxNodes: u64
 
     private
     {
         curves:          Array!{PreparedCurve}
         nodes:           HashTable!{u32, NodeCurves}
         converted:       HashTable!{u32, Plug}
+        parents:         Array!{u32}     // Parent of each scene node, built by the first wrap.
         clip:            Animation
         start:           f64 = Swag.F64.Max
         stop:            f64 = -Swag.F64.Max
@@ -135,6 +149,22 @@ impl AnimationBaker
             }
         }
 
+        // An animated scale moves the joints that compensate it, with or without curves of their own.
+        for target, source in output where target != Missing
+        {
+            let placement = ref .document.nodes[.document.sourceNode(cast(u32, source))].placement
+            if placement.scaleSource == Missing or not placement.compensates or not placement.canCompensate()
+            {
+                continue
+            }
+
+            let feed = .nodes.tryFind(placement.scaleSource)
+            if feed and hasSources(feed.value.sources[cast(u32, MotionSlot.ScaleX) until TransformCurveCount])
+            {
+                discard .nodes.findOrAdd(.document.sourceNode(cast(u32, source)))
+            }
+        }
+
         for _, item in .nodes
         {
             for source in item.sources where source.curve != Missing
@@ -183,19 +213,29 @@ impl AnimationBaker
 
     private mtd bakeNode(index, target: u32, motion: *const NodeCurves) fail
     {
-        let source    = ref .document.nodes[index]
-        let transform = motion.sources[until TransformCurveCount]
+        let source = ref .document.nodes[index]
+        var transform: [BakedCurveCount] CurveSource
+        for slot in TransformCurveCount
+        {
+            transform[slot] = motion.sources[slot]
+        }
+
+        let placement = ref source.placement
+        if placement.scaleSource != Missing and placement.compensates and placement.canCompensate()
+        {
+            if let feed = .nodes.tryFind(placement.scaleSource)
+            {
+                for axis in 3
+                {
+                    transform[TransformCurveCount + axis] = feed.value.sources[cast(u32, MotionSlot.ScaleX) + axis]
+                }
+            }
+        }
+
         if hasSources(transform)
         {
-            if source.placement.shear.isZero()
-            {
-                let root = source.parent == Missing or not source.placement.inherits
-                try .bakeTransform(ref source.placement, target, transform, .zUp and root)
-            }
-            else
-            {
-                .scene.noteIgnored("Maya animation on sheared nodes")
-            }
+            let root = source.parent == Missing or not placement.inherits
+            try .bakeTransform(placement, target, transform, .zUp and root)
         }
 
         let visibility = motion.sources[cast(u32, MotionSlot.Visibility)]
@@ -231,25 +271,67 @@ impl AnimationBaker
         }
     }
 
+    // Plays the local transform of a node. A shear between the scale and the rotation, or the
+    // inverse of an uneven parent scale after the rotation, does not fit one translation, rotation
+    // and scale: a second node above the first holds the rest. The offset parent matrix never
+    // moves, and stays above them as a matrix.
     private mtd bakeTransform(placement: *const Placement, target: u32, sources: [..] const CurveSource, zUp: bool) fail
     {
         let meters  = .document.meters
         let degrees = .document.degrees
         let times   = try .schedule(sources, degrees, false)
+        let offset  = placement.hasOffset and placement.inherits
         let up      = zUp ? Quaternion.fromAxisAngle(Vector3.UnitX, -Math.ConstF32.Pi / 2) : Quaternion.Identity
+        let turn    = offset ? Quaternion.Identity : up
+        let split   = splitShear(placement.shear)
 
-        let rest = try placementTransform(placement, meters, degrees, up)
-        let node = ref .scene.nodes[target]
-        node.hasMatrix   = false
-        node.translation = rest.translation
-        node.rotation    = rest.rotation
-        node.scale       = rest.scale
+        var uneven = false
+        for time in times
+        {
+            let inverse = try .vectorAt(placement.inverseScale, sources[TransformCurveCount until BakedCurveCount], time)
+            let factors = placement.compensation(inverse)
+            uneven = uneven or factors.x != factors.y or factors.x != factors.z
+        }
 
-        var position = AnimationSampler{components: 3}
-        var rotation = AnimationSampler{components: 4}
-        var scale    = AnimationSampler{components: 3}
-        var previous = rest.rotation
-        var positionChanged, rotationChanged, scaleChanged: bool
+        let rest = try stagePoses(placement, placement.inverseScale, ref split, uneven, meters, degrees, turn)
+        var stages: [MaxStages] u32
+        stages[0] = target
+        for stage in 1 until rest.count
+        {
+            stages[stage] = try .wrap(stages[stage - 1], {})
+        }
+
+        for stage in rest.count
+        {
+            let node = ref .scene.nodes[stages[stage]]
+            node.hasMatrix   = false
+            node.translation = rest.items[stage].translation
+            node.rotation    = rest.items[stage].rotation
+            node.scale       = rest.items[stage].scale
+        }
+
+        if offset
+        {
+            var matrix = try placement.offsetMatrix(meters)
+            if zUp
+            {
+                matrix = matrix.multiplied(up.toMatrix4x4())
+            }
+
+            discard try .wrap(stages[rest.count - 1], {hasMatrix: true, matrix: matrix})
+        }
+
+        var position, rotation, scale: [MaxStages] AnimationSampler
+        var previous: [MaxStages] Quaternion
+        var positionChanged, rotationChanged, scaleChanged: [MaxStages] bool
+        for stage in MaxStages
+        {
+            position[stage].components = 3
+            rotation[stage].components = 4
+            scale[stage].components    = 3
+            previous[stage]            = rest.items[stage].rotation
+        }
+
         for time, index in times
         {
             if index % 4096 == 0
@@ -257,45 +339,98 @@ impl AnimationBaker
                 try checkImportCancellation("Maya animation")
             }
 
-            if not .addTime(ref position, time)
+            if not .addTime(ref position[0], time)
             {
                 continue
             }
 
-            let stamp = position.times.back()
-            rotation.times.add(stamp)
-            scale.times.add(stamp)
             var pose = deref placement
             pose.translation = try .vectorAt(pose.translation, sources[until 3], time)
             pose.rotation    = try .vectorAt(pose.rotation, sources[3 until 6], time)
             pose.scale       = try .vectorAt(pose.scale, sources[6 until 9], time)
-            let local = try placementTransform(ref pose, meters, degrees, up)
-            let spin  = local.rotation
-            let sign  = previous.dot(spin) < 0 ? -1_f32 : 1_f32
-            position.values.add([local.translation.x, local.translation.y, local.translation.z])
-            rotation.values.add([spin.x * sign, spin.y * sign, spin.z * sign, spin.w * sign])
-            scale.values.add([local.scale.x, local.scale.y, local.scale.z])
-            previous = {spin.x * sign, spin.y * sign, spin.z * sign, spin.w * sign}
+            let inverse = try .vectorAt(pose.inverseScale, sources[TransformCurveCount until BakedCurveCount], time)
+            let local   = try stagePoses(ref pose, inverse, ref split, uneven, meters, degrees, turn)
+            let stamp   = position[0].times.back()
+            for stage in local.count
+            {
+                let item = ref local.items[stage]
+                let spin = item.rotation
+                let sign = previous[stage].dot(spin) < 0 ? -1_f32 : 1_f32
+                if stage != 0
+                {
+                    position[stage].times.add(stamp)
+                }
 
-            positionChanged = positionChanged or local.translation != rest.translation
-            rotationChanged = rotationChanged or spin != rest.rotation
-            scaleChanged    = scaleChanged or local.scale != rest.scale
+                rotation[stage].times.add(stamp)
+                scale[stage].times.add(stamp)
+                position[stage].values.add([item.translation.x, item.translation.y, item.translation.z])
+                rotation[stage].values.add([spin.x * sign, spin.y * sign, spin.z * sign, spin.w * sign])
+                scale[stage].values.add([item.scale.x, item.scale.y, item.scale.z])
+                previous[stage] = {spin.x * sign, spin.y * sign, spin.z * sign, spin.w * sign}
+
+                positionChanged[stage] = positionChanged[stage] or item.translation != rest.items[stage].translation
+                rotationChanged[stage] = rotationChanged[stage] or spin != rest.items[stage].rotation
+                scaleChanged[stage]    = scaleChanged[stage] or item.scale != rest.items[stage].scale
+            }
         }
 
-        if positionChanged
+        for stage in rest.count
         {
-            try .addChannel(target, .Translation, #move position)
+            if positionChanged[stage]
+            {
+                try .addChannel(stages[stage], .Translation, #move position[stage])
+            }
+
+            if rotationChanged[stage]
+            {
+                try .addChannel(stages[stage], .Rotation, #move rotation[stage])
+            }
+
+            if scaleChanged[stage]
+            {
+                try .addChannel(stages[stage], .Scale, #move scale[stage])
+            }
+        }
+    }
+
+    // Puts `outer` in the place of the node `inner`, which becomes its child.
+    private mtd wrap(inner: u32, outer: #move Node)->u32 fail
+    {
+        let scene = .scene
+        if scene.nodes.count >= Math.min(.maxNodes, Swag.U32.Max)
+        {
+            fail limitError("Maya scene exceeds the limit of % nodes", .maxNodes)
         }
 
-        if rotationChanged
+        if .parents.isEmpty()
         {
-            try .addChannel(target, .Rotation, #move rotation)
+            .parents.resize(scene.nodes.count)
+            .parents.fill(Missing)
+            for ref node, index in scene.nodes
+            {
+                for child in node.children
+                {
+                    .parents[child] = cast(u32, index)
+                }
+            }
         }
 
-        if scaleChanged
+        let index    = cast(u32, scene.nodes.count)
+        let parent   = .parents[inner]
+        var siblings = parent == Missing ? ref scene.roots : ref scene.nodes[parent].children
+        for ref sibling in siblings
         {
-            try .addChannel(target, .Scale, #move scale)
+            if deref sibling == inner
+            {
+                deref sibling = index
+            }
         }
+
+        outer.children.add(inner)
+        scene.nodes.add(#move outer)
+        .parents.add(parent)
+        .parents[inner] = index
+        return index
     }
 
     private mtd const vectorAt(rest: Vector3, sources: [..] const CurveSource, time: f64)->Vector3 fail
@@ -346,7 +481,7 @@ impl AnimationBaker
         var times: #returntype
         times.add(.start)
         times.add(.stop)
-        let limit = .remainingValues / (sources.count == TransformCurveCount ? 10 : 1) + 2
+        let limit = .remainingValues / (sources.count == BakedCurveCount ? 10 : 1) + 2
         for source, slot in sources where source.curve != Missing
         {
             let curve = ref .curves[source.curve]
@@ -379,7 +514,8 @@ impl AnimationBaker
                 }
                 else
                 {
-                    var pieces = curve.curvedSegment(index) ? SplinePieces : 1
+                    // The inverse of a scale is not linear in time, even between linear keys.
+                    var pieces = curve.curvedSegment(index) or slot >= TransformCurveCount ? SplinePieces : 1
                     if degrees != 0 and slot >= 3 and slot < 6
                     {
                         let angle = Math.abs((next.value - key.value) * cast(f64, degrees) * source.factor)
@@ -445,12 +581,48 @@ private func hasSources(sources: [..] const CurveSource)->bool
     return false
 }
 
-private func placementTransform(placement: *const Placement, meters, degrees: f32, up: Quaternion)
-    ->SampledTransform fail
+// The translation, rotation and scale of the one or two nodes that place a point like `placement`,
+// the first one applying first. `up` turns the last one.
+private func stagePoses(placement: *const Placement, inverseScale: Vector3, split: *const struct {first: Quaternion, scale: Vector3, second: Quaternion},
+                        uneven: bool, meters, degrees: f32, up: Quaternion)->StagePoses fail
 {
-    let matrix = try placement.matrix(meters, degrees)
-    let offset = Vector3{matrix.m[3, 0], matrix.m[3, 1], matrix.m[3, 2]}
-    return {up.rotate(offset), up.multiply(placement.rotationOf(degrees)).normalized(), placement.scale}
+    let turn    = placement.rotationOf(degrees)
+    let factors = placement.compensation(inverseScale)
+    let pivot   = placement.scalePivot * meters
+    let start   = Vector3{-pivot.x * placement.scale.x, -pivot.y * placement.scale.y, -pivot.z * placement.scale.z}
+    let middle  = (placement.scalePivot + placement.scalePivotMove - placement.rotatePivot) * meters
+    let end     = (placement.rotatePivot + placement.rotatePivotMove + placement.translation) * meters
+    var result: StagePoses
+    if not placement.shear.isZero()
+    {
+        result.count    = 2
+        result.items[0] = {split.first.rotate(start), split.first, placement.scale}
+        result.items[1] = {turn.rotate(middle) + end, turn.multiply(split.second).normalized(), split.scale}
+    }
+    else if uneven
+    {
+        result.count    = 2
+        result.items[0] = {turn.rotate(start + middle), turn, placement.scale}
+        result.items[1] = {end, Quaternion.Identity, factors}
+    }
+    else
+    {
+        result.items[0] = {turn.rotate(start + middle) * factors.x + end, turn, placement.scale * factors.x}
+    }
+
+    let last = ref result.items[result.count - 1]
+    last.translation = up.rotate(last.translation)
+    last.rotation    = up.multiply(last.rotation).normalized()
+    for stage in result.count
+    {
+        let item = ref result.items[stage]
+        if not item.translation.isFinite() or not item.scale.isFinite()
+        {
+            fail InvalidFormatError{"Maya animation transform exceeds the finite range"}
+        }
+    }
+
+    return result
 }
 
 private func slotOf(attribute: string)->MotionSlot

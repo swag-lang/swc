@@ -67,6 +67,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   A nonempty batch cancelled by the host while waiting for a predecessor clears its reports
   before the host's cleanup job runs. It issues no GPU work or view serial, and a retry on
   the same executor submits the next serial.
+- Evidence: One host graph chains two batches through a simulation update on the same
+  renderer, reusing the report slice. The host saves the first report before the second
+  batch starts. Both reports retain separate GPU tickets and the simulation tick and
+  origin accepted by their batch. The recording device leaves both tickets pending.
+  A cancelled third batch clears its own report, and the host can retire the two
+  accepted reports in order after the graph joins. The tests repeat with one and three
+  workers while other work occupies the pool. The Vulkan fixture inserts a host queue
+  signal between the two rendering jobs on the shared executor. It checks ticket order
+  and each view's traced submission serial over three rounds with synchronization validation.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
@@ -361,6 +370,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   For the changing allowance, the median run p95/p99 of the per-view maximum dispatch
   interval was 65.0/89.4 microseconds. The median run p95 for the summed recording
   time was 45.3 microseconds. The standalone control has no host dispatch samples.
+- Evidence: The changing-allowance replay now reports each quota against its fixed mode at
+  the exact same simulation ticks. Two Release rounds with one of three workers held matched
+  7,200 ticks and supplied 400 ticks per mode and quota. Whole-tick p99 was 2.42 ms fixed and
+  10.32 ms changing for allowance one, 9.73 and 4.25 ms for allowance two, and 3.26 and 3.41 ms
+  for the automatic allowance. Values are medians of run p99s.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small
@@ -964,6 +978,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   selective high and low components.
 - Evidence: WorldCell addresses X and Z only. A shared origin cannot guarantee fine local detail
   for both remote cameras.
+- Evidence: A CPU coordinate replay places two cameras 1,000 km apart and repeats them at
+  sea level and one million meters of elevation. At 1 m in UHD, 252 point pairs per axis
+  are 2 mm apart. A shared grid origin collapses 236 horizontal pairs and 122 vertical
+  pairs, with maximum errors of 18.14 and 59.62 pixels. Separate XZ origins preserve all
+  horizontal pairs and bound horizontal error to 0.006 pixel. Subtracting a host vertical
+  origin before rounding also preserves all vertical pairs, with 0.00002 pixel error.
+  Release and DevMode report the same CPU projection results.
 - Done when: Specify which catalogs, instance tables and histories can be shared. Verify
   mirrored views, minimaps, editor picking and elevation against local references. Report memory
   per view, projected error and additional shader or upload time.

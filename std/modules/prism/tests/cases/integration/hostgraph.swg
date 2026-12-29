@@ -155,7 +155,7 @@ impl IDevice for QueueTraceDevice
     let caller   = Env.Process.currentThreadId()
     let graphics = cast(u32, QueueKind.Graphics)
     var reports:      [2] ViewSubmission
-    var transfer, compute, handoff: SubmitTicket
+    var transfer, compute, between, handoff: SubmitTicket
     var lastOnFamily: [3] u64
     defer traced.owner = 0
     for _ in 3
@@ -186,25 +186,37 @@ impl IDevice for QueueTraceDevice
         graph.pin(computed, ref executor)
         graph.precede(uploaded, computed)
 
-        let rendered = expect renderer.scheduleViews(ref graph, ref world, views, reports, [computed], executor: ref executor)
-        let consume  = graph.add(func|gpu, ref compute, ref reports, ref handoff, graphics|(_) fail
+        let mainDrawn = expect renderer.scheduleViews(ref graph, ref world, views[until 1], reports[until 1],
+                                                      [computed], executor: ref executor)
+        let checkpoint = graph.add(func|gpu, ref reports, ref between, graphics|(_) fail
+        {
+            let report = reports[0]
+            Swag.require(report.status == .Submitted and report.tickets[graphics].isValid())
+            between = try gpu.submit({lists: [], waits: [report.tickets[graphics]]})
+        })
+        graph.pin(checkpoint, ref executor)
+        graph.precede(mainDrawn, checkpoint)
+        let sideDrawn = expect renderer.scheduleViews(ref graph, ref world, views[1 until 2], reports[1 until 2],
+                                                      [checkpoint], executor: ref executor)
+        let consume = graph.add(func|gpu, ref compute, ref reports, ref between, ref handoff, graphics|(_) fail
         {
             Swag.require(reports[0].status == .Submitted and reports[1].status == .Submitted)
             let first  = reports[0].tickets[graphics]
             let second = reports[1].tickets[graphics]
-            Swag.require(first.isValid() and second.value > first.value)
+            Swag.require(first.isValid() and between.value > first.value and second.value > between.value)
             handoff = try gpu.submit({lists: [], waits: [compute, first, second]})
         })
         graph.pin(consume, ref executor)
-        graph.precede(rendered, consume)
+        graph.precede(sideDrawn, consume)
         expect graph.run()
 
         Swag.require(traced.owner != caller and
                      transfer.value > previousTransfer and
                      compute.value > previousCompute)
-        Swag.require(traced.tickets.count >= 5 and
+        Swag.require(traced.tickets.count >= 6 and
                      traced.tickets.front() == transfer and
                      traced.tickets[1] == compute and
+                     Slice.contains(traced.tickets.toSlice(), between) and
                      traced.tickets.back() == handoff)
         for ticket in traced.tickets
         {

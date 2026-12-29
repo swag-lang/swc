@@ -617,6 +617,73 @@ impl Streaming.ISource for CatalogReadSource
                    maximumError[1][1])
 }
 
+// Compare view-relative projection after quantizing positions in different render origins.
+#test
+{
+    const CellWidth = 128_u32
+    let projection = Camera{verticalFov: Angle.fromDegrees(90), nearPlane: 0.1, farPlane: 32}.projectionMatrix(16_f32 / 9)
+    let shared     = WorldCell{3906, 0}
+    let cells: [2] WorldCell = [{}, {7812, 0}]
+    var errorX, errorY:         [3] f64
+    var collapsedX, collapsedY: [3] u32
+    for cell, view in cells
+    {
+        // 7812 cells plus 64 meters puts the second eye 1000 km from the first.
+        let localX  = view == 0 ? 0.2175_f64 : 64.2175_f64
+        let localY  = 0.1631_f64
+        let origins = [shared, cell, cell]
+        for elevation in [0_f64, 1_000_000]
+        {
+            var previous: [3] Vector3
+            for sample in 64
+            {
+                let deltaX   = 0.1843 + cast(f64, sample) * 0.002
+                let deltaY   = 0.1167 + cast(f64, sample) * 0.002
+                let expected = projection.transformPoint({cast(f32, deltaX), cast(f32, deltaY), -1})
+                for origin, mode in origins
+                {
+                    let offsetX = cast(f32, cast(s64, cell.x) - cast(s64, origin.x)) * CellWidth
+                    let offsetZ = cast(f32, cast(s64, cell.z) - cast(s64, origin.z)) * CellWidth
+
+                    // The third mode also subtracts a host-provided vertical origin before rounding.
+                    let baseY  = mode == 2 ? 0.0_f64 : elevation
+                    let eye    = Vector3{offsetX + cast(f32, localX), cast(f32, baseY + localY), offsetZ + 0.125}
+                    let point  = Vector3{offsetX + cast(f32, localX + deltaX), cast(f32, baseY + localY + deltaY), offsetZ - 0.875}
+                    let actual = projection.transformPoint(point - eye)
+                    errorX[mode] = Math.max(errorX[mode], Math.abs(cast(f64, actual.x) - cast(f64, expected.x)) * 1920)
+                    errorY[mode] = Math.max(errorY[mode], Math.abs(cast(f64, actual.y) - cast(f64, expected.y)) * 1080)
+                    if sample
+                    {
+                        collapsedX[mode] += actual.x == previous[mode].x ? 1 : 0
+                        collapsedY[mode] += actual.y == previous[mode].y ? 1 : 0
+                    }
+
+                    previous[mode] = actual
+                }
+            }
+        }
+    }
+
+    Swag.require(errorX[0] > 10 and collapsedX[0] != 0 and errorX[1] < 0.01 and collapsedX[1] == 0)
+    Swag.require(errorY[0] == errorY[1] and collapsedY[0] == collapsedY[1])
+    Swag.require(errorY[1] > 10 and collapsedY[1] != 0 and errorY[2] < 0.01 and collapsedY[2] == 0)
+    Swag.require(errorX[2] < 0.01 and collapsedX[2] == 0)
+    Console.printf("Prism CPU distant views at 1 m, UHD axis errors in pixels: shared XZ % %, local XZ % %, local XYZ % %\n",
+                   errorX[0],
+                   errorY[0],
+                   errorX[1],
+                   errorY[1],
+                   errorX[2],
+                   errorY[2])
+    Console.printf("Prism CPU distant views collapsed pairs by axis: shared XZ % %, local XZ % %, local XYZ % %\n",
+                   collapsedX[0],
+                   collapsedY[0],
+                   collapsedX[1],
+                   collapsedY[1],
+                   collapsedX[2],
+                   collapsedY[2])
+}
+
 // A rebase journals changed slots in cell and placement order, even during a wrap.
 func checkGridRebaseJournal(cellCount, placementsPerCell: u32)
 {

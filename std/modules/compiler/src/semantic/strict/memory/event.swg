@@ -3494,7 +3494,17 @@ impl MemoryChecker
         return isOne and target != Native.Invalid and target != Native.Void ? types.sizeOf(target) : WholeSize
     }
 
-    private mtd const isInside(type: TypeId, offset: u64)->bool => type != Native.Invalid and offset != AnyOffset and offset + 8 <= .types.sizeOf(type)
+    // An offset can be before the value, and wraps: the comparison does not add to it.
+    private mtd const isInside(type: TypeId, offset: u64)->bool
+    {
+        if type == Native.Invalid or offset == AnyOffset
+        {
+            return false
+        }
+
+        let size = .types.sizeOf(type)
+        return size >= 8 and offset <= size - 8
+    }
 
     // Returns whether a place of a type has no address. The one that has a way tells the type of the object: a cast reads it.
     private mtd isTypeWord(type: TypeId, offset: u64)->bool => .isInside(type, offset) and .types.wordAt(type, offset).use == .None

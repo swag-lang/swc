@@ -78,6 +78,31 @@ func keepCube(gpu: IDevice, trial: *StageTrial, cube: CubeMap)
     Swag.require(trial.results.count == 6 * (5 + 3 + 2) + 3)
 }
 
+// The same environment can light the mesh and show at a different exposure in the camera.
+#test
+{
+    var rig = expect GoldenRig.open(checked: true)
+    defer rig.close()
+    rig.renderer.settings.background = .Environment
+    rig.renderer.settings.environmentIntensity = 1
+    rig.renderer.settings.bloom.intensity = 0
+
+    var scene = expect Scene.load(testFixturePath("cube.glb"))
+    expect rig.renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let camera = orbit(ref scene, 35, 25, 1.7)
+    let original = expect rig.frame(ref world, camera, 96, 96)
+
+    rig.renderer.settings.environmentBackgroundIntensity = 0.25
+    rig.renderer.settings.environmentBackgroundTint = {1, 0.5, 1}
+    let adjusted = expect rig.frame(ref world, camera, 96, 96)
+    let skyBefore = original.pixelColor(4, 4)
+    let skyAfter = adjusted.pixelColor(4, 4)
+    Swag.require(skyAfter.r < skyBefore.r and skyAfter.g < skyAfter.r)
+    Swag.require(adjusted.pixelColor(48, 48) == original.pixelColor(48, 48))
+}
+
 // Returns the environment behind a cube, in perspective then without, then the same with marks.
 func drawBackground()->[4] Pixel.Image
 {

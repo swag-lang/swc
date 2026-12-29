@@ -212,6 +212,7 @@ struct AutoExposure
         saturation:      f32     = 1             // Linear color saturation before tone mapping. Zero gives gray.
         colorGain:       Vector3 = {1, 1, 1}     // Linear RGB gains after exposure and before tone mapping.
         colorPower:      Vector3 = {1, 1, 1}     // Positive RGB exponents applied before the gains.
+        shadowSaturation: f32    = 1             // Color saturation in the shadows, before the global saturation.
         shadowPower:     Vector3 = {1, 1, 1}     // RGB exponents at black, blended into the main correction.
         shadowGain:      Vector3 = {1, 1, 1}     // RGB gains of the shadow correction.
         localContrast:   Vector3                 // Local shadow, highlight and detail contrast about exposed middle gray. Zero uses localStrength.
@@ -376,6 +377,8 @@ struct RenderSettings
         #[Gui.Properties.Category("Environment")]
         background:           BackgroundMode = .Color     // What shows where no surface is drawn.
         environmentIntensity: f32 = 1     // Scale of the environment's radiance, linear.
+        environmentBackgroundIntensity: f32 = -1         // Visible radiance of the background. Negative uses environmentIntensity.
+        environmentBackgroundTint: Vector3 = Vector3.One  // Linear tint applied only to the visible environment.
         environmentRotation:  Angle       // Counter-clockwise turn of the environment about +Y, seen from above.
         headlight:            f32         // Irradiance of the headlight on a surface facing it; zero for none.
         neutralLighting:      bool        // Inspects base colors with a bright, shadow-free camera light, independent of the scene and exposure.

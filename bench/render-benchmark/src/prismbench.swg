@@ -77,6 +77,8 @@ struct Options
     points:               Array!{f32}                        // Point lights: position x y z, then intensity r g b in candela, per light.
     stops:                Array!{f32}                        // Exposure offsets, in stops, of the linear frames saved by a rig.
     gi:                   bool                               // Whether Prism's GPU probe volume computes diffuse indirect light.
+    #[CommandLine.ArgParams(hidden: true)]
+    giSpecified:          bool                               // Whether the command line overrides the preset.
     giSpacing:            f32                                // Finest probe spacing in meters; nonpositive for Prism's default.
     giHysteresis:         f32              = -1              // Hysteresis of the probe volume; negative for Prism's default.
     giBudget:             u32                                // Rays the probe volume traces per frame; zero for Prism's default.
@@ -118,9 +120,9 @@ struct Options
 // Applies a preset after the individual options that affect quality. The benchmark renders at the
 // preset's largest size: dynamic resolution, which the presets turn on, would make its images and
 // times depend on the frame time of the machine.
-func applyQuality(settings: *Prism.RenderSettings, quality: BenchmarkQuality)
+func applyQuality(settings: *Prism.RenderSettings, options: *const Options)
 {
-    switch quality
+    switch options.quality
     {
     case .Custom:    return
     case .Low:       settings.setQuality(.Low)
@@ -131,6 +133,16 @@ func applyQuality(settings: *Prism.RenderSettings, quality: BenchmarkQuality)
     }
 
     settings.resolution.dynamic = false
+
+    if options.giSpecified
+    {
+        settings.globalIllumination.enabled = options.gi
+    }
+
+    if options.giBudget
+    {
+        settings.globalIllumination.rayBudget = options.giBudget
+    }
 }
 
 // Returns the cook cache settings of the renderer: they borrow the strings of `options`.
@@ -219,7 +231,7 @@ func renderSettings(options: Options)->Prism.RenderSettings
     result.samples                          = Math.max(options.samples, 1)
     result.screenSpace.antiAliasing.enabled = options.antiAliasing
     result.globalIllumination               = probeSettings(options)
-    applyQuality(ref result, options.quality)
+    applyQuality(ref result, ref options)
     result.screenSpace.diffuse.enabled     = result.screenSpace.diffuse.enabled and options.screenDiffuse
     result.screenSpace.reflections.enabled = result.screenSpace.reflections.enabled and options.screenReflections
     result.screenSpace.occlusion.traced    = options.tracedOcclusion
@@ -242,6 +254,25 @@ func renderSettings(options: Options)->Prism.RenderSettings
     }
 
     return result
+}
+
+// An explicit probe budget and GI switch take priority over the quality preset.
+#test
+{
+    let high = renderSettings({quality: .High})
+    Swag.require(high.globalIllumination.enabled and high.globalIllumination.rayBudget == 131072)
+
+    var options: Options
+    let parsed = expect CommandLine.parse(ref options, ["-quality", "High", "-gi", "false", "-gi-budget", "16384"])
+    options.giSpecified = parsed.isSet(ref options.gi)
+    let overridden = renderSettings(options)
+    Swag.require(not overridden.globalIllumination.enabled)
+    Swag.require(overridden.globalIllumination.rayBudget == 16384)
+
+    let reference = renderSettings({quality: .Reference})
+    Swag.require(not reference.globalIllumination.enabled)
+    let referenceWithGi = renderSettings({quality: .Reference, gi: true, giSpecified: true})
+    Swag.require(referenceWithGi.globalIllumination.enabled)
 }
 
 // Returns the probe options shared by the authored scene and the benchmark rigs.
@@ -1161,7 +1192,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.emissiveLights                   = options.emissiveLights
     settings.samples                          = Math.max(options.samples, 1)
     settings.screenSpace.antiAliasing.enabled = options.antiAliasing
-    applyQuality(ref settings, options.quality)
+    applyQuality(ref settings, ref options)
     settings.screenSpace.diffuse.enabled     = settings.screenSpace.diffuse.enabled and options.screenDiffuse
     settings.screenSpace.reflections.enabled = settings.screenSpace.reflections.enabled and options.screenReflections
     settings.screenSpace.occlusion.traced    = options.tracedOcclusion
@@ -1333,6 +1364,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
 {
     var options: Options
     let parsed = expect CommandLine.parse(ref options, Env.arguments()[1 to], {capturePositionals: true})
+    options.giSpecified = parsed.isSet(ref options.gi)
     let args   = parsed.positionals
     Swag.require(args.count == 5)
     let width  = expect StrConv.toU32(args[2])

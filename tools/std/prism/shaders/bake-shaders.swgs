@@ -82,6 +82,7 @@ func bakeShipping(output, scenes: string)->struct {scenes, compiled: u64} fail
         coverage.meshShaders  = features.meshShaders
         coverage.storageRange = features.maxStorageBufferBytes
 
+        try Prism.Renderer.bakeFallbackStages(unwrap device.shaderStore(), features)
         coverage.scenes = try bake(gpu, scenes)
         device.waitForShaderCooks()
         try gpu.wait(device.graphicsTicket())
@@ -109,11 +110,10 @@ func bakeShipping(output, scenes: string)->struct {scenes, compiled: u64} fail
     return {rendered, compiled}
 }
 
-// Creates the neutral permutations and fixed passes, then draws each scene at both sample counts.
+// Cooks the fixed passes and draws each scene at both sample counts.
 func bake(gpu: Prism.IDevice, scenes: string)->Array!{BakeScene} fail
 {
     var renderer = try Prism.Renderer.create(gpu)
-    try renderer.bakeFallbacks()
     let target = try gpu.createTarget({width: FrameSize, height: FrameSize})
     defer gpu.destroyTarget(target)
 

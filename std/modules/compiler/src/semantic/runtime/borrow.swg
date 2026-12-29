@@ -1349,9 +1349,11 @@ private impl BorrowReview
             return .apart(caller, call.a, copy.a, count.imm, left)
         }
 
-        let bytes = cast(u64, code.slots[slot].size)
-        let first = .fieldOffset(code, copy.a, slot, left)
-        if code.arguments[call.b + place] != address or first >= bytes or count.imm > bytes - first
+        let bytes  = cast(u64, code.slots[slot].size)
+        let offset = .fieldOffset(code, copy.a, slot, left)
+        let fixed  = offset != Swag.U64.Max
+        let last   = fixed ? offset : .fieldOffset(code, copy.a, slot, left, maximum: true)
+        if code.arguments[call.b + place] != address or last >= bytes or count.imm > bytes - last
         {
             return false
         }
@@ -1361,14 +1363,18 @@ private impl BorrowReview
             return false
         }
 
-        // A second argument can expose another part of the same slot.
+        // A second argument can expose another part of the same slot. For a
+        // variable index, protect the whole slot so each such argument must
+        // be read-only even when the elements coincide.
+        let first = fixed ? offset : 0_u64
+        let end   = fixed ? offset + count.imm : bytes
         for i in cast(u32, call.imm)
         {
             let argument = code.arguments[call.b + i]
             if origins.slotOf(argument) == slot
             {
-                let offset = i == place ? first : .fieldOffset(code, argument, slot, left)
-                if not .keepsField(call.a, i, offset, bytes, first, first + count.imm, left)
+                let start = i == place ? last : .fieldOffset(code, argument, slot, left)
+                if not .keepsField(call.a, i, start, bytes, first, end, left)
                 {
                     return false
                 }

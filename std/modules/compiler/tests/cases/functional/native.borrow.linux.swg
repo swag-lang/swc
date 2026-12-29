@@ -20,6 +20,20 @@ const Writes = """
 
     """
 
+func requireCallCount(module: *const IrModule, name: string, expected: u32)
+{
+    var calls: u32
+    for ref code in module.functions where code.name == name
+    {
+        for inst in code.code where inst.op == .Call
+        {
+            calls += 1
+        }
+    }
+
+    Swag.require(calls == expected, Format.toString("% calls to other functions from %, expected %", calls, name, expected).toString())
+}
+
 func requireCall(module: *const IrModule, name: string, expected: bool)
 {
     for ref code in module.functions where code.name == name
@@ -232,16 +246,7 @@ func requireConflict(source: string)
     var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
     Swag.require(lowered.errorCount == 0)
     discard expect finishProgram(ref lowered, parsed.sources.toSlice(), {native: {output: .Object}, exports: [FunctionExport{"update"}]})
-    var calls: u32
-    for ref code in lowered.module.functions where code.name == "update"
-    {
-        for inst in code.code where inst.op == .Call
-        {
-            calls += 1
-        }
-    }
-
-    Swag.require(calls == 3)
+    requireCallCount(ref lowered.module, "update", 3)
 }
 
 // Both value arguments come from the same stack slot. The pointer can write between them,
@@ -409,16 +414,7 @@ func requireConflict(source: string)
         let parsed  = ParsedSources.from([Source, body, Main])
         let lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
         Swag.require(lowered.errorCount == 0)
-        var calls = 0
-        for ref code in lowered.module.functions where code.name == "sum"
-        {
-            for inst in code.code where inst.op == .Call
-            {
-                calls += 1
-            }
-        }
-
-        Swag.require(calls == Expected[i])
+        requireCallCount(ref lowered.module, "sum", Expected[i])
     }
 }
 
@@ -457,16 +453,7 @@ func requireConflict(source: string)
     let parsed  = ParsedSources.from([source.toString()])
     let lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
     Swag.require(lowered.errorCount == 0)
-    var calls: u32
-    for ref code in lowered.module.functions where code.name == "sum"
-    {
-        for inst in code.code where inst.op == .Call
-        {
-            calls += 1
-        }
-    }
-
-    Swag.require(calls == 2 * Items + 3, Format.toString("%", calls).toString())
+    requireCallCount(ref lowered.module, "sum", 2 * Items + 3)
 }
 
 // Both indices must be checked to keep the write inside the private slot.
@@ -494,15 +481,45 @@ func requireConflict(source: string)
     {
         let lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true, bounds: checked}})
         Swag.require(lowered.errorCount == 0)
-        var calls: u32
-        for ref code in lowered.module.functions where code.name == "sum"
+        requireCallCount(ref lowered.module, "sum", (checked ? 2 : 4))
+    }
+}
+
+// A writer can receive an unrelated destination while it reads an indexed
+// element. A pointer to a fixed element of the same array may alias it.
+#test
+{
+    const Source = """
+
+        struct Item { a, b: u64 }
+        #[Swag.NoInline]
+        func read(value: Item, dest: *Item)->u64
         {
-            for inst in code.code where inst.op == .Call
-            {
-                calls += 1
-            }
+            dest.b = value.b
+            return value.a + value.b
+        }
+        func sum(i: u64, dest: *Item)->u64
+        {
+            var items: [4] Item
+            items[i].a = i
+            items[i].b = 5
+            return read(items[i], %) + dest.a
+        }
+        #main
+        {
+            var output: Item
+            Swag.print(sum(3, ref output))
         }
 
-        Swag.require(calls == (checked ? 2 : 4), Format.toString("% %", checked, calls).toString())
+        """
+    let source = Format.toString(Source, "dest")
+    let parsed = ParsedSources.from([source.toString()])
+    for checked in [true, false]
+    {
+        let lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true, bounds: checked}})
+        Swag.require(lowered.errorCount == 0)
+        requireCallCount(ref lowered.module, "sum", (checked ? 1 : 6))
     }
+
+    requireConflict(Format.toString(Source, "ref items[3]").toString())
 }

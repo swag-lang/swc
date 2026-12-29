@@ -653,9 +653,16 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   pairs saved terrain viewpoints with outdoor screenshots. Bookmark 2 aligns the river, cliffs
   and mountains in `HighresScreenshot00000.png`. The shipped `Castle.umap` has no saved castle
   or tree placements matching that image. Use only its shared landmarks.
-- Next: compare texture inputs, normal detail, shaded fabric and the sun stripe in Sponza at
-  fixed exposure. For Castle compare terrain layer blending and mountain color before pursuing
-  a complete outdoor fixture. Pin a licensed forest or jungle with all placements present and
+- Progress: the Castle terrain palette recovered 15 images for a total of 49 and 1,776,509
+  triangles. The High capture at Bookmark 2 shows the terrain textures. Missing castle and tree
+  placements, missing Fab parent materials, and the remaining slope and triplanar differences
+  keep this source from qualifying as a complete visual fixture. The Low Sponza run found all
+  25 material references and reported approximations on all 25. Its material graphs connect
+  the Interchange Phong conversion, and several use the engine's normal-from-height function.
+- Next: use the import report and a 640-pixel Low capture to verify visible placements and
+  texture assignments. Once the scene content matches, capture High at the same camera to
+  compare light, shadows and material detail. Compare Sponza at fixed exposure. Inspect Castle's
+  terrain layer blending and mountain color. Pin a licensed forest or jungle with all placements present and
   use a camera path across a partition boundary. Include cold and warm opens, cancellation and
   an intentionally absent plugin.
 - Done when: Publish a reproducible manifest, dependencies, fixed time, FOV, exposure, internal

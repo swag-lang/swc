@@ -118,3 +118,55 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Swag.require(selects == (isLarge ? 1 : 0))
     }
 }
+
+// A table of four records gives the next index in its second byte. The other fields are
+// unrestricted, and the last record can be the only one that would fail the check.
+#test
+{
+    enum Table
+    {
+        Small
+        TooLarge
+        Signed
+        Variable
+        Linked
+        Unbounded
+        CrossesEnd
+    }
+
+    for kind in Table
+    {
+        var module: IrModule
+        module.data.resize(32)
+        module.data[0]  = 255
+        module.data[1]  = 2
+        module.data[5]  = 3
+        module.data[9]  = 0
+        module.data[13] = kind == .TooLarge ? 4 : kind == .Signed ? 255 : 1
+        module.variables.add([{0, 17, 8, kind != .Variable}, {16, 16, 8, false}])
+        if kind == .Linked
+        {
+            module.relocations.add({offset: 0, target: 16})
+        }
+
+        var b       = IrWriter.start(ref module, "lookup", .I64, [.I64])
+        let pass    = b.addBlock()
+        let stop    = b.addBlock()
+        let table   = b.op(.GlobalAddress, .I64)
+        let index   = kind == .Unbounded ? 0_u32 : b.op(.And, .I64, 0, b.integer(.I64, 3))
+        let offset  = b.op(.Shl, .I64, index, b.integer(.I64, 2))
+        let address = b.op(.Add, .I64, table, offset)
+        let entry   = b.op(.Load, .I8, address, imm: kind == .CrossesEnd ? 4 : 1)
+        let value   = b.op(kind == .Signed ? .ExtendS : .ExtendU, .I64, entry)
+        b.branch(b.op(.LtU, .I64, value, b.integer(.I64, 4)), pass, stop)
+        b.begin(pass)
+        b.ret(value)
+        b.begin(stop)
+        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Bounds)})
+        Swag.require(verifyModule(ref module).isValid())
+        markConstants(ref module)
+        optimizeModule(ref module, .Full)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countOf(ref module, 0, .Trap) == (kind == .Small ? 0 : 1), Format.toString("%", kind).toString())
+    }
+}

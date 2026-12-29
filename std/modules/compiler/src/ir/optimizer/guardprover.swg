@@ -16,6 +16,8 @@ struct GuardProver
 {
     private
     {
+        data:        [..] const u8        = []
+        places:      [..] const KeptPlace = []
         graph:       maybe *FlowGraph
         definitions: maybe *Definitions
         placer:      MergePlacer
@@ -32,6 +34,7 @@ struct GuardProver
         firstNow:    u32                    // From this one on, `assumed` tells about the moment being looked at
         active:      Array!{Question}       // Questions on merges being answered, which the turns before can use
         ranges:      Array!{KnownRange}     // Ends found for the test being looked at
+        entries:     u32                    // Table entries left to read for this test
         steps:       u32                    // What can still be tried for this test
         findsSign:   bool                   // The question is already about a sign
         isDerived:   bool                   // The question is already about what is made of the value that another one is about
@@ -203,10 +206,19 @@ impl Wide
 
 impl GuardProver
 {
+    // Reading table entries has its own budget so one table does not exhaust the proof.
+    private mtd beginProof(steps: u32)
+    {
+        .steps   = steps
+        .entries = steps * 4
+        .ranges.clear()
+    }
+
     // Improves `function`, and tells whether it changed. `graph` must be built.
     //
     // A test that always passes becomes a jump. The blocks that nothing reaches any more stay.
-    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
+    // With the module data and its places, a read of a constant table can also give a bound.
+    mtd run(function: *IrFunction, graph: *FlowGraph, data: [..] const u8 = [], places: [..] const KeptPlace = [])->bool
     {
         // What enters the function and a loop at the same place has no merge.
         let isTested = hasStop(function)
@@ -216,6 +228,8 @@ impl GuardProver
             return false
         }
 
+        .data   = data
+        .places = places
         .start(function, graph)
         .hasDivided = .divideUnsigned(function, graph)
         if .decideSelections(function, graph)
@@ -239,8 +253,7 @@ impl GuardProver
                 continue
             }
 
-            .steps = MaxSteps
-            .ranges.clear()
+            .beginProof(MaxSteps)
             if .decide(last.dst, not stopsYes, {block}, MaxDepth)
             {
                 .passes.add(Pass{block, stopsYes ? last.b : last.a})
@@ -385,8 +398,7 @@ impl GuardProver
         let last  = ref .code[function.blocks[block].first + function.blocks[block].count - 1]
         .loop = loop
         defer .loop = NoValue
-        .steps = MaxLoopSteps
-        .ranges.clear()
+        .beginProof(MaxLoopSteps)
         if .decide(last.dst, not isStop(function, last.a), {block}, MaxDepth)
         {
             return true
@@ -487,8 +499,7 @@ private impl GuardProver
 
                 for holds in [true, false]
                 {
-                    .steps = MaxSteps
-                    .ranges.clear()
+                    .beginProof(MaxSteps)
                     if .decide(condition, holds, {block}, MaxDepth)
                     {
                         let inst = ref function.code[at]
@@ -527,8 +538,7 @@ private impl GuardProver
                     continue
                 }
 
-                .steps = MaxSteps
-                .ranges.clear()
+                .beginProof(MaxSteps)
                 if not .prove({inst.a, NoValue, isSigned: true, isBaseSigned: true, isLeast: true, offset: Wide{}}, {block}, MaxDepth)
                 {
                     continue
@@ -568,8 +578,7 @@ private impl GuardProver
             let first = function.blocks[block].first
             for at in first until first + function.blocks[block].count where isIndex(function, ref function.code[at])
             {
-                .steps = MaxSteps
-                .ranges.clear()
+                .beginProof(MaxSteps)
                 let inst = ref function.code[at]
                 let name = .code[at].a
                 let def  = .definitionOf(name)
@@ -2145,6 +2154,15 @@ private impl GuardProver
         case .Shl:
             return .proveGroup(question, def, moment, depth) or .proveByRange(question, moment)
 
+        case .Load:
+            if question.base != NoValue
+            {
+                return false
+            }
+
+            let limit = .tableBound(def, isSigned, isLeast, moment, MaxRange)
+            return isLeast ? question.offset.isAtMost(limit) : limit.isAtMost(question.offset)
+
         case .Mul, .Or, .Xor, .CountOnes, .LeadingZeros, .TrailingZeros:
             return .proveByRange(question, moment)
 
@@ -2626,6 +2644,9 @@ private impl GuardProver
 
         switch def.op
         {
+        case .Load:
+            return .tableBound(def, isSigned, isLeast, moment, depth)
+
         case .Copy:
             return .rangeOf(def.a, isSigned, isLeast, moment, depth - 1)
 
@@ -2749,6 +2770,80 @@ private impl GuardProver
         default:
             return limit
         }
+    }
+
+    // A checked index can only fetch one of the values in a constant table. Read all
+    // possible entries, keeping a shifted index on the same field of every record.
+    mtd tableBound(load: *const IrInst, isSigned, isLeast: bool, moment: Moment, depth: u32)->Wide
+    {
+        let limit   = limitOf(load.type, isSigned, isLeast)
+        let address = .definitionOf(load.a)
+        if not address or address.op != .Add or .places.count == 0
+        {
+            return limit
+        }
+
+        // markConstants gives 1 only to data that has no addresses to fill in.
+        let base = .definitionOf(address.a)
+        if not base or base.op != .GlobalAddress or base.detail != 1 or base.a == WholeData
+        {
+            return limit
+        }
+
+        let place = KeptCode.findPlace(.places, base.imm)
+        if place == NoValue or .places[place].offset != base.imm
+        {
+            return limit
+        }
+
+        let size  = .places[place].size - 1
+        let width = sizeOf(load.type)
+        if size > .data.count or
+           base.imm > .data.count - size or
+           load.imm >= size or
+           width > size - load.imm
+        {
+            return limit
+        }
+
+        let last = .rangeOf(address.b, false, false, moment, depth - 1)
+        if last.high != 0 or last.low > size - load.imm - width
+        {
+            return limit
+        }
+
+        var stride = 1_u64
+        let scale  = .definitionOf(address.b)
+        if scale and scale.op == .Shl
+        {
+            let bits = .constantOf(scale.b)
+            if bits.isKnown and bits.bits < 64
+            {
+                stride <<= cast(u32, bits.bits)
+            }
+        }
+
+        let count = last.low / stride + 1
+        if count > .entries
+        {
+            return limit
+        }
+
+        .entries -= cast(u32, count)
+        var bound = limitOf(load.type, isSigned, not isLeast)
+        for i in count
+        {
+            var bits = 0_u64
+            let at   = base.imm + load.imm + i * stride
+            Swag.memcpy(cast(*u8, ref bits), ref .data[at], width)
+            let value = numberOf(bits, load.type, isSigned)
+            if value.isBelow(bound) == isLeast
+            {
+                bound = value
+            }
+        }
+
+        return bound
     }
 
     // Returns `c` when `def` is `x - x / c * c`, where `c` is positive, or zero.

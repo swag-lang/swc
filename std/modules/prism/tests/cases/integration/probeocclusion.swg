@@ -339,6 +339,83 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     Swag.require(device.stats().stateMismatches == 0)
 }
 
+// A round prop under a uniform sky has a soft contact shadow. Mixing the square roots of
+// the probe light can draw a much darker corner where bright floor probes meet a dark probe.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        reportSkippedCase()
+        return
+    }
+
+    const Sides = 64_u32
+    const Size  = 192_u32
+    let center  = Vector3{0.13, 0, -0.13}
+    let rise    = Vector3{0, 0.57, 0}
+    var wall    = Primitive{material: 1}
+    var cap     = Primitive{material: 1}
+    cap.positions.add(center + rise)
+    cap.normals.add({0, 1, 0})
+    for i in Sides
+    {
+        let angle  = Angle.fromDegrees(360 * cast(f32, i) / cast(f32, Sides))
+        let normal = Vector3{angle.cos(), 0, angle.sin()}
+        let foot   = center + normal * 0.32
+        let next   = (i + 1) % Sides
+        wall.positions.add([foot, foot + rise])
+        wall.normals.add([normal, normal])
+        wall.indices.add([2 * i, 2 * i + 1, 2 * next + 1, 2 * i, 2 * next + 1, 2 * next])
+        cap.positions.add(foot + rise)
+        cap.normals.add({0, 1, 0})
+        cap.indices.add([0, next + 1, i + 1])
+    }
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {0.64, 0.62, 0.59, 1}, metallic: 0, specular: {factor: 0}})
+    scene.materials.add(Material{baseColor: {0.30, 0.105, 0.065, 1}, metallic: 0, specular: {factor: 0}})
+    scene.meshes.resize(2)
+    scene.meshes[0].primitives.add(corridorQuad({}, {4, 0, 0}, {0, 0, 4}, 0))
+    scene.meshes[1].primitives.add(#move wall)
+    scene.meshes[1].primitives.add(#move cap)
+    scene.nodes.add([Node{mesh: 0}, Node{mesh: 1}])
+    scene.roots.add([0_u32, 1_u32])
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 8, brdfTableSamples: 4})
+    renderer.settings = {toneMapper: .Clamp, samples: 1, exposure: {1.45}, solarSky: {enabled: false},
+                         environmentIntensity: 1, shadows: {enabled: false}, resolution: {maxPixels: 0, maxScale: 1}}
+    renderer.settings.globalIllumination = {enabled: true, probeCounts: [12, 8, 12], cascades: 1,
+                                            probeSpacing: 0.25, raysPerProbe: 64, rayBudget: 73728, hysteresis: 0.965}
+    let sky = uniformEnvironment(0.5)
+    expect renderer.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4,
+                                         specularSamples: 16, irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
+    expect renderer.upload(ref scene)
+    let camera = OrbitCamera{target: {0.25, 0.10, -0.13}, distance: 2.45, yaw: Angle.fromDegrees(15),
+                             pitch: Angle.fromDegrees(56), sceneRadius: 6, verticalFov: Angle.fromDegrees(49)}
+    let target = expect gpu.createTarget({width: Size, height: Size})
+    defer gpu.destroyTarget(target)
+    for _ in 64
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    let image  = expect Prism.readTarget(gpu, target)
+    let corner = corridorLinear(image, corridorPixel(camera, {-0.33, 0, -0.18}, Size))
+    let rim    = corridorLinear(image, corridorPixel(camera, {0.59, 0, -0.085}, Size))
+    let open   = corridorLinear(image, corridorPixel(camera, {0.5, 0, 0.8}, Size))
+    Console.printf("pot probe shadow relative to open floor: corner %, rim %\n", corner / open, rim / open)
+    Swag.require(open > 0.25, "the sky lights the exposed floor")
+    Swag.check(corner > 0.34 * open, "the round prop must not cast a dark rectangular corner")
+    Swag.check(rim < 0.9 * open, "the contact shadow around the prop stays visible")
+}
+
 // A raised tabletop blocks most of the sky seen by the floor underneath it. Preserve that
 // world-space shadow through a pane as well as in the direct view of the floor.
 #[Swag.TestTag("integration.renderer.vulkan.long")]

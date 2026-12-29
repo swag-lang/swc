@@ -797,7 +797,11 @@ impl LitSurface
         {
             let share      = isBlended ? 0.0_f32 : probeReflectionShare(core.roughness, core.metallic)
             let hasDiffuse = (baked.w == 0 and screen.needsDiffuse) or .key.has(SurfaceKey.Sheen)
-            probes = field.gather({.place, .face, .bentNormal, mirrored, hasDiffuse, screen.reflection.w < 1 or share > 0, true})
+            // Interpolate sky-lit diffuse light in linear units so a dark probe does not draw its cell into a contact shadow.
+            // Keep the square-root filter where probes supply direct mesh light, which can arrive through a few bright probes.
+            var source = field
+            source.isLinear = field.isLinear or (sky.intensity() > 0 and field.constants().schedule.z != 0)
+            probes = source.gather({.place, .face, .bentNormal, mirrored, hasDiffuse, screen.reflection.w < 1 or share > 0, true})
             if baked.w == 0 and screen.isGathered and probes.sky.w > 0 and screen.indirect.w > 0.25
             {
                 // A probe across a thin wall can see an open sky at a closed corner. The screen has its own visibility where it covers the

@@ -100,6 +100,32 @@ A hand-off mirror keeps the source world's lifetime, so a pick can refer back to
 simulation world. An independently extracted world or a replacement of the same scene
 rejects references from the previous world.
 
+## Publish world and view inputs together
+
+Call [[Prism.WorldHandoff.publishFrame]] after the simulation updates the world
+and its views. The hand-off copies the camera, timing, particle and other view
+inputs for that tick. A full hand-off queue leaves the previous publications
+available to the render thread. Try the latest simulation state again when
+space becomes available.
+
+```swag
+// The simulation thread publishes its current world and views.
+let queued = handoff.publishFrame(ref simulationWorld, views, simulationTick)
+
+// The render thread updates its mirror before drawing.
+if handoff.receiveFrame(ref renderWorld, ref snapshot) and snapshot.hasFrame()
+{
+    try renderer.renderViews(ref renderWorld, snapshot.views())
+}
+```
+
+Keep a [[Prism.WorldFrameSnapshot]] with the render mirror between calls.
+[[Prism.WorldFrameSnapshot.simulationTick]] identifies the state drawn or picked.
+The publisher can reuse its CPU input lists after publishing. Keep borrowed
+overlay objects, GPU particle systems and device resources available for the
+reader. Use [[Prism.ViewSubmission]] tickets to determine when issued GPU work
+has finished reading the resources.
+
 ## Deliver the last simulation update
 
 Use [[Prism.WorldHandoff.publish]] while the simulation is running. When the producer

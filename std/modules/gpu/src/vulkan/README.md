@@ -47,6 +47,15 @@ The portable contract is described in `../../help/01-device-contract.md`.
   data have size limits and a truncation flag. Unexpected diagnostics are printed and counted in
   `stats().validationMessages`, which the integration tests check.
 
+### Adapter features
+
+`VulkanDevice.adapters()` reports device extensions and the physical feature bits for depth
+clip control, mesh and task shaders, acceleration structures, ray queries and swapchain
+maintenance. Compare those bits with `VulkanDevice.enabledExtensionFeatures()` for the
+opened device. For example, an adapter can advertise ray queries while a device opened with
+`rayQueries: false` leaves the feature disabled. The enabled extension names are available
+through `VulkanDevice.enabledDeviceExtensions()`.
+
 ## Shaders
 
 - Prism shaders are written in Swag. The text of a stage names its function and the bits of its generic

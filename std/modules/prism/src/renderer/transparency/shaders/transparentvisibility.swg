@@ -74,9 +74,21 @@ impl Tracer
     // the order of the layers.
     private mtd visibility(origin, direction: F32x3, reach, threshold: f32)->f32
     {
+        var hit: TraceHit
+        return .reflectionVisibility!{false}(origin, direction, reach, reach, threshold, ref hit)
+    }
+
+    // Emissive reflections keep the nearest stochastically covered hit without
+    // committing a partial blocker. The query then still visits each short
+    // layer needed by the visibility product.
+    private mtd reflectionVisibility!{FindEmitter: bool}(origin, direction: F32x3, reach, farthest, threshold: f32, hit: *TraceHit)->f32
+    {
         const ExactLayers = 4_u32
+        const Flags = FindEmitter ? Swag.Shader.RayFlags.None : Swag.Shader.RayFlags.FirstHit
         var query: Swag.Shader.RayQuery
-        Swag.Shader.startRay(ref query, .scene.frame().top, .FirstHit, 3, origin, Swag.min(reach, 1e-6), direction, reach)
+        Swag.Shader.startRay(ref query, .scene.frame().top, Flags, 3, origin, Swag.min(reach, 1e-6), direction, farthest)
+        var sampled = TraceHit.none(farthest)
+        let ray = TraceRay.of(origin, direction)
         var result = 1.0_f32
         var layers: u32
         while Swag.Shader.nextCandidate(ref query)
@@ -94,9 +106,12 @@ impl Tracer
             }
 
             let instance  = Swag.Shader.hitCustomIndex(ref query, .Candidate)
-            let primitive = .scene.primitive(.scene.instance(instance).info.x)
-            let triangle  = .scene.triangle(primitive.y + Swag.Shader.hitPrimitive(ref query, .Candidate))
-            let coverage  = .scene.coverage(primitive.z, primitive.w, flags, triangle.xyz, Swag.Shader.hitWeights(ref query, .Candidate))
+            let info      = .scene.instance(instance).info
+            let primitive = .scene.primitive(info.x)
+            let index     = primitive.y + Swag.Shader.hitPrimitive(ref query, .Candidate)
+            let triangle  = .scene.triangle(index)
+            let weights   = Swag.Shader.hitWeights(ref query, .Candidate)
+            let coverage  = .scene.coverage(primitive.z, primitive.w, flags, triangle.xyz, weights)
             let isMasked  = (flags & MaterialMasked) != 0
             if coverage.x >= (isMasked ? coverage.y : 1.0_f32)
             {
@@ -109,21 +124,59 @@ impl Tracer
                 continue
             }
 
+            #static if FindEmitter
+            {
+                let distance = Swag.Shader.hitDistance(ref query, .Candidate)
+                let closer   = distance < sampled.distance or (distance == sampled.distance and sampled.isAfter(instance, index))
+                if closer and not .isBlendMissed(ref ray, info, coverage.x, triangle.w)
+                {
+                    sampled = {distance, instance, index, weights}
+                }
+
+                if distance > reach
+                {
+                    continue
+                }
+            }
+
             result *= 1 - coverage.x
             layers += 1
-            if layers > ExactLayers and result <= threshold
+            #static if not FindEmitter
             {
-                Swag.Shader.stopRay(ref query)
-                return 0
+                if layers > ExactLayers and result <= threshold
+                {
+                    Swag.Shader.stopRay(ref query)
+                    return 0
+                }
             }
         }
 
-        if Swag.Shader.hitKind(ref query, .Committed) != .None
+        let solid = Swag.Shader.hitKind(ref query, .Committed) == .Triangle
+        #static if FindEmitter
         {
-            return 0
+            var solidDistance = farthest
+            if solid
+            {
+                solidDistance = Swag.Shader.hitDistance(ref query, .Committed)
+                if solidDistance <= sampled.distance
+                {
+                    let instance = Swag.Shader.hitCustomIndex(ref query, .Committed)
+                    let first    = .scene.primitive(.scene.instance(instance).info.x).y
+                    sampled      = {solidDistance, instance, first + Swag.Shader.hitPrimitive(ref query, .Committed),
+                                    Swag.Shader.hitWeights(ref query, .Committed)}
+                }
+            }
+
+            deref hit = sampled
+            if solid and solidDistance <= reach
+            {
+                return 0
+            }
+
+            return layers <= ExactLayers ? result : (result > threshold ? 1 : 0)
         }
 
-        return layers <= ExactLayers ? result : 1.0_f32
+        return solid ? 0 : (layers <= ExactLayers ? result : 1)
     }
 
     // Tells whether a hit comes before another, by its distance and then by the name of its placement.
@@ -257,14 +310,12 @@ impl Tracer
         return result
     }
 
-    // Returns the light of an emitter that a reflection finds, with its coverage in W, and sets the visibility of the rest.
+    // Returns reflected emitter light and its coverage in W.
     //
-    // A covered hit close enough can bring the image of an emitter. The probes already have the visibility of the others past the
-    // near field.
-    private mtd reflectedEmission(origin, direction: F32x3, reach, farthest: f32, visibility: *f32)->F32x4
+    // The short visibility ray already accounts for a nearby emitter's opacity.
+    // A farther emitter replaces its share of the open reflection.
+    private mtd reflectedEmission(hit: TraceHit, direction: F32x3, reach, farthest: f32, visibility: *f32)->F32x4
     {
-        let hit = .closest(origin, direction, farthest)
-        deref visibility = not hit.isFound() or hit.distance > reach ? 1 : 0
         if not hit.isFound()
         {
             return splat4(0)
@@ -286,7 +337,7 @@ impl Tracer
         if hit.distance > reach
         {
             coverage         = 1 - smoothstep(Swag.max(reach, 0.75 * farthest), farthest, hit.distance)
-            deref visibility = 1 - coverage
+            deref visibility -= coverage
         }
 
         let light = emitted * coverage
@@ -324,7 +375,9 @@ impl Tracer
             #static if Visibility == .Emissive
             {
                 let farthest = draw.isOrdered ? emitterReach(reach, surface.roughness) : reach
-                emission += .reflectedEmission(start, direction, reach, farthest, ref open)
+                var hit: TraceHit
+                open = .reflectionVisibility!{true}(start, direction, reach, farthest, random.next(), ref hit)
+                emission += .reflectedEmission(hit, direction, reach, farthest, ref open)
             }
             else
             {
@@ -333,6 +386,13 @@ impl Tracer
 
             sum   += open
             count += 1
+        }
+
+        // A sampled far emitter can cover more than this ray's exact short visibility.
+        // Subtract its share across the whole sample before bounding the result.
+        #static if Visibility == .Emissive
+        {
+            sum = Swag.max(sum, 0)
         }
 
         let bits = packTransparentEmission(emission / Swag.max(count, 1)) | (cast(u32, count) << 24)

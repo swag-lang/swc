@@ -1002,7 +1002,8 @@ impl MemoryChecker
         for ref place, i in .stales where .flow.isSet(.flow.firstStale + i) and
                                           .graph.find(place.region) == region and
                                           meets(place.first, place.size, first, size) and
-                                          .isExact(place)
+                                          .isExact(place) and
+                                          not .hasIdentity(place)
         {
             if .flow.isNew(.flow.firstStale + i)
             {
@@ -1019,6 +1020,13 @@ impl MemoryChecker
 
             return
         }
+    }
+
+    // Returns whether a place keeps the identity of its type, which is read to keep it where a value is relocated to.
+    private mtd hasIdentity(place: *const MemoryPlace)->bool
+    {
+        let type = place.type != Native.Invalid ? place.type : .graph.regions[.graph.find(place.region)].type
+        return type != Native.Invalid and holdsIdentity(ref .program!.types, type)
     }
 
     // Adds the bits of a place to the state of the argument that leads there.

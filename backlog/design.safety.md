@@ -979,6 +979,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `reverse` of `slice/treat`, `rand/rng`, `priorityqueue`, and part of `staticarray`, `orderedmap` and `deque`. (2) The end of a lock ends the views of `me`
   in `SharedList!{maybe *Thing}`: `return .elementAt(index)` after the scope that locked is refused. `sharedlist` has no other error that its source cannot
   answer: trusted blocks around the places of its blocks, `total.add(1)` for the store of its own load, `addOnce` calling `isSame` without the lock.
+- Tried on 2026-12-29 with every source of `core/src/{serialization,compress}` marked: 555 errors in 33 files, and none became strict. Two limits of the
+  memory checker block most codecs. A `parallel for` closure forgets that the local array that it fills is apart from the slice that it reads
+  (`compress/{snappy/codec,snappy/frame,zstd/encoder,lz4/frame,deflate/parallel}`), also with `where result apart from` on the callee. And
+  `compress/{gzip,zlib}/codec.swg` are clean alone but not to their callers: a `ZLib` declared in a loop keeps the input, and on the next turn the input
+  is said to show what its drop ended (`truetype/woff`, `pixel` `tiff/blocks`). In `serialization`, the readers and writers take an address and a type:
+  `IDecoder.beginSequence` and `IEncoder.beginSequence` have to say `NeedsTrust`, `replaceArray` needs a form that takes its values away from a local, and
+  `plan.swg` and `tagbin/plan.swg` keep views of their own fields and return views of guarded tables that live as long as the program.
 - Waiting files of `pixel`: `sccimage.swg`, `metafile/{wmf,plus,decoder}`, `text/typeface`,
   `encode/png/animation`, `encode/jpg/{progressive,sequentialsegments}`  meet refusals that the owner of the checker has. `image/decode/tiff/tiff.swg` waits
   for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The tessellator, the painter and the CPU and GPU devices belong to other sessions.

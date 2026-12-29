@@ -176,6 +176,18 @@ submissions, compared with 1,645 at full rate. Secondary stale samples rise from
 23. Three Lavapipe runs also admit 358 secondary submissions each. The main view
 submits 348 to 353 times with cadence, with oldest sample age of five ticks in each run.
 
+Add `--cadence-contention` to align the secondary deadlines and allow one secondary view
+per host wake. The replay compares choosing the first due feed in declaration order with
+choosing the due feed whose current output expires first. Both policies use the same
+60 Hz main view, monitor and map periods, pause, camera cut and capacity limits. This case
+also accepts `--cadence-gaps` and `--native-cadence`.
+
+With the recording device and no gaps, expiry order reduces the map's oldest sample from
+152 to 13 ticks and its unavailable time from 100 to five ticks. The four monitors together
+have 85 stale ticks, up from 12, and the map falls from 140 to 18. The main view presents
+with the same one-tick maximum age. With skipped host wakes the map's oldest sample falls
+from 152 to 16 ticks, and the main view reaches five ticks under both policies.
+
 ## Reconciling view requests at presentation
 
 ```sh

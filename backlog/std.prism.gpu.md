@@ -55,8 +55,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   An unknown UUID reaches the synchronous error or asynchronous view failure without selecting
   the default device. Hosts can require dedicated compute or transfer families. Headless
   discovery and startup identify the same missing queue requirement for an exact adapter.
-- Next: Report presentation compatibility before opening. Compare available and enabled features,
-  and let the host supply required and optional profiles.
+  Hosts can also require shader 64-bit integers, buffer or shared 64-bit atomics and indirect
+  draw counts. Discovery and startup check the complete capability and report the same first
+  unmet requirement. The default profile continues to enable these capabilities where available.
+- Next: Report presentation compatibility before opening. Compare available and enabled extension
+  features, and let the host supply optional feature preferences.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
   rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip
   control constrain admission.

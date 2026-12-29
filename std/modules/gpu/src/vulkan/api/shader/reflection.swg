@@ -67,6 +67,8 @@ struct InterfaceVariable
         name:     String     // Variable name; empty when stripped.
         location: u32        // First location the variable occupies.
     }
+
+    internal typeLayout: Array!{u32}
 }
 
 // The resource interface of one SPIR-V shader: its stage, descriptor bindings, push constants and
@@ -223,12 +225,12 @@ impl Reflection
     //
     // Fails when the words are not a valid SPIR-V module or declare no entry point. Only the first
     // entry point is described; resources are those of the whole module.
-    func parse(words: [..] const u32)->Reflection fail => try parseModule(words, withPushLayout: false)
+    func parse(words: [..] const u32)->Reflection fail => try parseModule(words, withReloadLayout: false)
 
-    // Includes the exact type and placement of push constants for a reload compatibility check.
-    internal func parseForReload(words: [..] const u32)->Reflection fail => try parseModule(words, withPushLayout: true)
+    // Includes push-constant and vertex input layouts for a reload compatibility check.
+    internal func parseForReload(words: [..] const u32)->Reflection fail => try parseModule(words, withReloadLayout: true)
 
-    private func parseModule(words: [..] const u32, withPushLayout: bool)->Reflection fail
+    private func parseModule(words: [..] const u32, withReloadLayout: bool)->Reflection fail
     {
         var parser = SpirvParser{words: words}
         try parser.scan()
@@ -257,7 +259,7 @@ impl Reflection
             {
                 let range = try parser.blockRange(pointee)
                 result.pushConstants = {range.offset, range.size, stages}
-                if withPushLayout
+                if withReloadLayout
                 {
                     try parser.appendTypeLayout(pointee, ref result.pushLayout)
                 }
@@ -269,14 +271,19 @@ impl Reflection
             {
                 if variable.location != Swag.U32.Max
                 {
-                    let located = InterfaceVariable{parser.literal(variable.nameAt), variable.location}
+                    var located = InterfaceVariable{parser.literal(variable.nameAt), variable.location}
                     if storage == Spv.StorageInput
                     {
-                        result.inputs.add(located)
+                        if withReloadLayout and result.stage == .Vertex
+                        {
+                            try parser.appendTypeLayout(pointee, ref located.typeLayout)
+                        }
+
+                        result.inputs.add(#move located)
                     }
                     else
                     {
-                        result.outputs.add(located)
+                        result.outputs.add(#move located)
                     }
                 }
 

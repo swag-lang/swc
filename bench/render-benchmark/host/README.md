@@ -75,6 +75,40 @@ and render tail use p99. Whole tick gives p50, p95 and p99.
 | 3/4 | Standalone | 2.24 | 3.03 | 1.80 / 3.22 / 5.08 |
 | 3/4 | Shared default | 1.50 | 1.52 | 2.13 / 2.38 / 3.51 |
 
+## Changing worker allowance
+
+Use `--changing-allowance` to add a hosted mode that rotates through one, two and the
+automatic allowance every five ticks. A run uses the same workload and view cadence for
+the five fixed controls and the changing mode. It warms up for 120 ticks and measures 600
+ticks per mode. Each five-tick block is shorter than a 12-observation tuning epoch, so
+the changing mode accumulates observations for each allowance across several blocks.
+
+```sh
+taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-allowance \
+  --workers 3 --rounds 4 --changing-allowance --worker-occupancy 50
+```
+
+The runner checks the allowance sequence as well as equivalent indexed work and simulation
+totals on each tick. The log records the requested allowance and its effective count after
+capping it by the pool size plus the caller. A requested zero selects that full count.
+`--worker-occupancy` holds a share of the same pool throughout the replay. The report gives
+the median of run p50, p95 and p99 for each delay.
+
+Four Release rounds per occupancy on an AMD EPYC 7763 used four logical CPUs and three
+pool workers. All 28,800 measured ticks matched the simulation and indexed instance totals.
+Times below are in milliseconds. Simulation and render tail use p99. Whole tick gives
+p50, p95 and p99.
+
+| Held workers | Mode | Simulation p99 | Render tail p99 | Whole tick |
+| ---: | --- | ---: | ---: | ---: |
+| 0/3 | Shared two | 1.41 | 2.27 | 1.41 / 1.95 / 3.47 |
+| 0/3 | Shared automatic | 1.89 | 4.32 | 1.53 / 2.80 / 5.28 |
+| 0/3 | Shared changing | 2.35 | 4.41 | 1.57 / 2.88 / 5.76 |
+| 1/3 | Shared two | 1.08 | 1.37 | 1.62 / 1.96 / 2.33 |
+| 1/3 | Shared automatic | 1.68 | 2.59 | 1.55 / 2.63 / 4.04 |
+| 1/3 | Shared changing | 1.61 | 2.62 | 1.56 / 2.24 / 3.73 |
+
 ## View preparation trace
 
 Run a scheduling round with `--trace-views` to include phase times for each sampled tick

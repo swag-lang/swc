@@ -84,7 +84,7 @@ func sceneTexels()->Array!{Shading.F32x4}
         var resolve: StageTrial
         resolve.add(Swag.makeSlice(bins, PostProcess.HistogramWords))
         resolve.add!{f32}([3, 0.1, -2, 0])
-        resolve.run!{Shading.ExposurePush}(PostProcess.ResolveShaders, {tables: [0, 0, isFirst, PostProcess.HistogramStripes], range: [-16, 32, 0.7, 0.5], limits: [-4, 12, 0.3, 0.1], extra: [0.9, 1.0_f32 / 256, 0, 0]}, func(push: *Shading.ExposurePush, tables: [..] const u32)
+        resolve.run!{Shading.ExposurePush}(PostProcess.ResolveShaders, {tables: [0, 0, isFirst, PostProcess.HistogramStripes], range: [-16, 32, 0.7, 0.5], limits: [-4, 12, 0.3, 0.1], extra: [0.9, 1.0_f32 / 256]}, func(push: *Shading.ExposurePush, tables: [..] const u32)
         {
             push.tables = [tables[0], tables[1], push.tables.z, push.tables.w]
         })

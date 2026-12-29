@@ -230,6 +230,48 @@ private func waitForViewPick(thread: *const Threading.Thread)
     Swag.check(view.picks.isEmpty())
 }
 
+// Cancelling a submitted pick leaves its copy on the GPU and skips reading the discarded pixel.
+#test
+{
+    var device: RecordingDevice
+    device.holdQueues = true
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let target = expect gpu.createTarget({width: PickTileSize, height: PickTileSize, format: .Rgba32Float})
+    defer gpu.destroyTarget(target)
+    let buffer = expect gpu.createBuffer({size: PickReadback.Bytes, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(buffer)
+
+    var output: ViewOutput
+    var view:   View
+    view.wake.init()
+    view.frameSerial = 2
+    let cancelled = view.requestPick(2, 2, 1)
+    let ticket    = expect gpu.copyTargetToBuffer(target, buffer, 0)
+    var copy = ViewPickCopy{serial: cancelled, readback: {buffer, ticket},
+                            result: {frameRequest: 1, width: 20, height: 12, available: true, inBounds: true}}
+    view.cancelPick(cancelled)
+    let retained = view.requestPick(2, 2, 2)
+    output.publishReadyPick(ref view, ref renderer, ref copy, 0)
+    Swag.require(copy.pending() and copy.readback.ticket == ticket and not gpu.isComplete(ticket))
+    Swag.require(not device.invalidates and not device.waited)
+
+    device.completeAll()
+    output.publishReadyPick(ref view, ref renderer, ref copy, ticket.value)
+    Swag.require(not copy.pending() and not device.invalidates, "the cancelled pick must retire without reading its pixel")
+    var result = ViewPick{frameRequest: 9, width: 19}
+    Swag.require(not view.takePick(cancelled, ref result) and not view.takePick(retained, ref result))
+    Swag.require(result.frameRequest == 9 and result.width == 19)
+
+    let next = expect gpu.copyTargetToBuffer(target, buffer, 0)
+    copy.readback.ticket = next
+    copy.offer(ref view, retained, {frameRequest: 2, width: 32, height: 24, available: true, inBounds: true})
+    device.completeAll()
+    output.publishReadyPick(ref view, ref renderer, ref copy, next.value)
+    Swag.require(view.takePick(retained, ref result) and result.frameRequest == 2 and result.available and result.width == 32)
+    Swag.require(device.invalidates == 1 and not device.waited and not copy.pending())
+}
+
 // An owned view can observe terminal device loss with only a pick copy in flight.
 #test
 {

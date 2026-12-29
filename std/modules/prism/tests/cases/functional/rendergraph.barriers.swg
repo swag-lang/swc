@@ -704,6 +704,14 @@ impl IRenderPass for TextureDrawPass
     let beforeInvalid = device.batches.count
     requireError(try graph.execute(gpu, single), message: "the producer ticket of 'future upload' names no usable submission on this device")
     Swag.require(device.batches.count == beforeInvalid)
+
+    graph.begin()
+    let released   = overlay.importBufferAfter("released host data", buffer, ready).id
+    let wrongQueue = graph.addPass("compute before graphics acquires", .Compute, .Compute)
+    graph.read(wrongQueue, released)
+    graph.write(wrongQueue, graph.importBuffer("result", output))
+    requireError(try graph.execute(gpu, single), message: "the producer of 'released host data' released it to graphics")
+    Swag.require(graph.tickets.isEmpty() and device.batches.count == beforeInvalid and device.waited == 0)
 }
 
 // A device intermediary can expose the polling service without exposing the separate

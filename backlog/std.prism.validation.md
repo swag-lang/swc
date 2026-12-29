@@ -698,6 +698,8 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   `FIT3097-A1_Custom-Shaders_MatthewSiegenthaler.pdf` aligns the gate, statues and lanterns with
   the Prism replay using eye `15.65 2.97 9.45`, target `15.65 2.97 19.45`, vertical FOV
   `56.66` and aspect `1.85484`. Low settles 23 visible streamed textures in 29 frames.
+  The native High replay at 1280 × 690 settles the same 23 textures and four streamed meshes
+  in 30 frames on Vulkan with Lavapipe. The gate and lantern pools align at the frontal view.
   Scaling the sky with the 0.36-lux sun removes the daylight glare. Linking external actor
   attachments restores the orange pools around the stone lanterns at the same camera. The
   author reference has a darker, more cyan sky with clouds and a different bloom and material

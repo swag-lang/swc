@@ -898,9 +898,9 @@ private impl BorrowReview
                not .program.keptParams.contains((cast(u64, target) << 32) | param)
     }
 
-    // A parameter showing the slot can read it or write directly into another field. The
-    // address must never be published, including through a copy or a call.
-    mtd const keepsField(target, param: u32, offset, bytes, first, end: u64, left: *u64)->bool
+    // A parameter showing the slot can read it or write directly into another field.
+    // Forwarding is limited to four levels and shares the instruction budget of the caller.
+    mtd const keepsField(target, param: u32, offset, bytes, first, end: u64, left: *u64, depth = 0_u32)->bool
     {
         let code = ref .program.module.functions[target]
         let from = ref .sources[target]
@@ -913,7 +913,7 @@ private impl BorrowReview
         }
 
         deref left -= code.code.count
-        for ref inst in code.code
+        for ref inst, at in code.code
         {
             if inst.dst == param and inst.op != .Branch
             {
@@ -926,6 +926,34 @@ private impl BorrowReview
                 continue
 
             case .Call where inst.a == .guard:
+                continue
+
+            // The input addresses of a memory vector operation are only read.
+            case .Vector where from.paramOf(inst.a) != param:
+                continue
+
+            // Forward a whole private slot only to readers. Members may be at
+            // different offsets in the next call, so any write there must fail.
+            case .Call where first == 0 and end == bytes:
+                for k in cast(u32, inst.imm) where from.paramOf(code.arguments[inst.b + k]) == param
+                {
+                    if inst.a == .enter
+                    {
+                        // A nested borrow records the address only for the duration of this call.
+                        if k != 1 or
+                           at + 1 >= code.code.count or
+                           code.code[at + 1].op != .Call or
+                           not .holdsAcross(code, at, at + 1)
+                        {
+                            return false
+                        }
+                    }
+                    else if depth >= 4 or not .keepsField(inst.a, k, 0, bytes, 0, bytes, left, depth + 1)
+                    {
+                        return false
+                    }
+                }
+
                 continue
 
             case .MemCopy where from.paramOf(inst.a) != param:

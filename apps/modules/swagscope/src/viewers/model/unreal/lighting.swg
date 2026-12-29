@@ -108,7 +108,7 @@ impl LightingReader
                 {
                     catch
                     {
-                        let asset        = try Package.load(try projectAsset(mounts, path))
+                        let asset        = try loadMountedAsset(mounts, path)
                         let templateName = Format.toString("%_GEN_VARIABLE", name)
                         for item in asset.exports where asset.className(item) == package.className(object) and
                                                         asset.name(item.nameIndex) == templateName

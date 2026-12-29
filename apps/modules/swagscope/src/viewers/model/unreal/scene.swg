@@ -224,7 +224,7 @@ private impl SceneReader
 
     mtd addAsset(path: string, gallery: bool) fail
     {
-        var package = try Package.load(path)
+        let package = try loadAssetFile(ref .mounts, path)
         for object, index in package.exports where package.className(object) == "StaticMesh" or
                                                    package.className(object) == "SkeletalMesh"
         {
@@ -729,7 +729,7 @@ private impl SceneReader
                 fail UnsupportedFormatError{"The local Unreal Blueprint package is missing."}
             }
 
-            let blueprint = try Package.load(file)
+            let blueprint = try loadAssetFile(ref .mounts, file)
             let index     = blueprintComponent(ref blueprint, name, "StaticMeshComponent")
             if index >= 0
             {
@@ -792,11 +792,21 @@ private impl SceneReader
         {
             catch
             {
-                let asset = try Package.load(path)
+                let asset = try loadAssetFile(ref .mounts, path)
                 let expected = skeletal ? "SkeletalMesh" : "StaticMesh"
                 for object, index in asset.exports where asset.className(object) == expected
                 {
-                    meshIndex = cast(s32, try .addMesh(ref asset, index, key))
+                    let resolved = Format.toString("%#%", asset.path, index)
+                    if let cached = .loaded.tryFind(resolved)
+                    {
+                        meshIndex = cached.value
+                    }
+                    else
+                    {
+                        meshIndex = cast(s32, try .addMesh(ref asset, index, key))
+                        .loaded[resolved] = meshIndex
+                    }
+
                     break
                 }
 

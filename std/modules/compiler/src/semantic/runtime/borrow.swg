@@ -885,31 +885,60 @@ private impl BorrowReview
         return true
     }
 
-    // Returns a fixed offset into the slot. Dynamic indices and addresses that could run past
-    // the slot have no offset here.
-    mtd const fieldOffset(code: *const IrFunction, value, slot: u32, left: *u64)->u64
+    // Two fields must have known offsets to prove they are apart. A write to a
+    // private slot only needs an upper bound: a checked array index can reach
+    // at most the last element, even when the array itself is a field.
+    mtd const fieldOffset(code: *const IrFunction, value, slot: u32, left: *u64, maximum = false)->u64
     {
-        let bytes = code.slots[slot].size
-        var base  = .definition(code, value, left)
-        if base.op == .Copy
-        {
-            base = .definition(code, base.a, left)
-        }
-
+        const MaxSteps = 8
+        let bytes  = cast(u64, code.slots[slot].size)
+        var at     = value
         var offset = 0_u64
-        if base.op == .Add
+        for _ in MaxSteps
         {
-            let distance = .definition(code, base.b, left)
-            if distance.op != .Const or distance.imm > bytes
+            let base = .definition(code, at, left)
+            switch base.op
             {
+            case .SlotAddress:
+                return base.a == slot and base.imm <= bytes - offset ? base.imm + offset : Swag.U64.Max
+
+            case .Copy:
+                break
+
+            case .Add:
+                let distance = .definition(code, base.b, left)
+                var step     = distance.imm
+                if distance.op != .Const
+                {
+                    if not maximum or .indexed >= .program.marks.count
+                    {
+                        return Swag.U64.Max
+                    }
+
+                    let room = .program.marksOf(.indexed).roomOf(at, true)
+                    if room == 0
+                    {
+                        return Swag.U64.Max
+                    }
+
+                    step = room - 1
+                }
+
+                if step > bytes - offset
+                {
+                    return Swag.U64.Max
+                }
+
+                offset += step
+
+            default:
                 return Swag.U64.Max
             }
 
-            offset = distance.imm
-            base   = .definition(code, base.a, left)
+            at = base.a
         }
 
-        return base.op == .SlotAddress and base.a == slot and base.imm <= bytes - offset ? base.imm + offset : Swag.U64.Max
+        return Swag.U64.Max
     }
 
     // A replacement or a body supplied later can use the argument differently.
@@ -1249,7 +1278,7 @@ private impl BorrowReview
             }
 
             let bytes  = cast(u64, code.slots[slot].size)
-            let offset = .fieldOffset(code, address, slot, ref left)
+            let offset = .fieldOffset(code, address, slot, ref left, maximum: true)
             let size   = .definition(code, code.arguments[inst.b + 1], ref left)
             if offset >= bytes or size.op != .Const or size.imm > bytes - offset
             {

@@ -468,3 +468,41 @@ func requireConflict(source: string)
 
     Swag.require(calls == 2 * Items + 3, Format.toString("%", calls).toString())
 }
+
+// Both indices must be checked to keep the write inside the private slot.
+// Even then a clear past the last element still needs the range check.
+#test
+{
+    const Source = """
+
+        struct Item { a, b: u64 }
+        #[Swag.NoInline]
+        func read(value: Item)->u64 => value.a + value.b
+        func sum(i: u64)->u64
+        {
+            var items: [2][4] Item
+            items[i >> 2][i & 3].a = i
+            items[i >> 2][i & 3].b = 5
+            Swag.memset(ref items[i >> 2][i & 3], 0, 17)
+            return read(items[i >> 2][i & 3])
+        }
+        #main { Swag.print(sum(1)) }
+
+        """
+    let parsed = ParsedSources.from([Source])
+    for checked in [true, false]
+    {
+        let lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true, bounds: checked}})
+        Swag.require(lowered.errorCount == 0)
+        var calls: u32
+        for ref code in lowered.module.functions where code.name == "sum"
+        {
+            for inst in code.code where inst.op == .Call
+            {
+                calls += 1
+            }
+        }
+
+        Swag.require(calls == (checked ? 2 : 4), Format.toString("% %", checked, calls).toString())
+    }
+}

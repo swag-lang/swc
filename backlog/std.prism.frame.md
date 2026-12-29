@@ -317,6 +317,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Compare independent branches with a chain, reverse independent inputs and repeat with a
   shared overlay. Separate queue overlap from CPU submission order. Record CPU and GPU
   p50/p95/p99, descriptor churn, shadow redraws, persistent histories and transient peaks.
+- Progress: draws in one view reuse ready camera pipeline selections for the same primitive
+  and draw variant. With 16,385 placements and eight independent recording-device views,
+  two paired Release runs reduced host p50 from 15.0–15.9 ms to 7.8–8.8 ms. With alternating
+  winding it fell from 24.6–25.7 ms to 11.8–12.7 ms. The same 1 MiB transient heap served each batch.
+  Overlapping view preparation is still open.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe

@@ -720,6 +720,54 @@ func checkDuplicateTransforms(slotCount: u32)
     Swag.require(frame.deformationData() == source.deformationData())
 }
 
+// A palette displaced by slot growth can serve a new instance without disturbing either mirror.
+#test
+{
+    let scene = rowScene(0)
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    let identity = Matrix4x4.createIdentity()
+    let small    = source.addDeformed(0, identity, jointCount: 2, weightCount: 4)
+    let stable   = source.addDeformed(0, identity, jointCount: 1, weightCount: 1)
+    source.setMorphWeights(small, [0.25_f32])
+    source.setMorphWeights(stable, [0.5_f32])
+    let previous = source.deformationOf(small.slot)
+    var handoff: WorldHandoff
+    var relay:   [2] WorldHandoff
+    var frames:  [2] RenderWorld
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    for ref stream, index in relay
+    {
+        Swag.require(stream.publish(ref mirror) and stream.receive(ref frames[index]) == 1)
+    }
+
+    source.remove(small)
+    let grown = source.addDeformed(0, identity, jointCount: 4, weightCount: 4)
+    Swag.require(grown.slot == small.slot and grown.generation != small.generation)
+    source.setMorphWeights(grown, [0.75_f32])
+    let allocated = source.deformationData().count
+    let replacement = source.addDeformed(0, identity, jointCount: 2, weightCount: 4)
+    let reused      = source.deformationOf(replacement.slot)
+    Swag.require(reused.joints == previous.joints and source.deformationData().count == allocated)
+    Swag.require(source.deformationData()[reused.weights].x == 0)
+    source.setMorphWeights(replacement, [0.125_f32])
+    let grownRange  = source.deformationOf(grown.slot)
+    let stableRange = source.deformationOf(stable.slot)
+
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    for ref stream, index in relay
+    {
+        let frame = ref frames[index]
+        Swag.require(frame.contains(small) and frame.deformationData()[previous.weights].x == 0.25)
+        Swag.require(stream.publish(ref mirror) and stream.receive(frame) == 1)
+        requireMirror(frame, ref source)
+        Swag.require(not frame.contains(small) and frame.contains(replacement) and frame.contains(grown))
+        Swag.require(frame.deformationData()[reused.weights].x == 0.125 and
+                     frame.deformationData()[grownRange.weights].x == 0.75 and
+                     frame.deformationData()[stableRange.weights].x == 0.5)
+    }
+}
+
 // Removing and replacing the last skinned instance reuses its palette allocation.
 // The mirror keeps the persistent instance and uploads a bounded array.
 #test

@@ -147,11 +147,12 @@ internal impl RenderWorld
 
     // Gives `slot` a range of `jointCount` identity matrices and `weightCount` zero weights.
     //
-    // A reused slot keeps its range when it is large enough; otherwise a new range is appended,
-    // and the old one stays unused until the world is cleared.
+    // A reused slot keeps its range when it fits. A displaced range can serve another slot
+    // that needs its exact size.
     mtd reserveDeformation(slot: u32, jointCount, weightCount: u32)
         where ends .deformation
         where ends .deformationSerials
+        where ends .spareDeformation
     {
         .jointCounts[slot]  = jointCount
         .jointSkins[slot]   = NoSkin
@@ -163,11 +164,27 @@ internal impl RenderWorld
         }
 
         .deformationSerials[slot] = 0
-        if needed > .deformCapacity[slot]
+        let previous = .deformCapacity[slot]
+        if needed > previous
         {
-            let first = .deformation.count
-            .deformation.resize(first + needed)
-            .deformFirst[slot]    = cast(u32, first)
+            if previous
+            {
+                .spareDeformation.findOrAdd(previous).value.add(.deformFirst[slot])
+            }
+
+            var first: u32
+            if let spare = .spareDeformation.tryFind(needed) where not spare.value.isEmpty()
+            {
+                first = spare.value.popBack()
+            }
+            else
+            {
+                let end = .deformation.count
+                first = cast(u32, end)
+                .deformation.resize(end + needed)
+            }
+
+            .deformFirst[slot]    = first
             .deformCapacity[slot] = needed
         }
 

@@ -680,6 +680,7 @@ impl IRenderPass for TextureDrawPass
     let recorders: [2] IRenderPass = [ref recorder, ref recorder]
     expect graph.execute(gpu, recorders)
     Swag.require(device.batches.count == 3 and device.waited == 0)
+    Swag.require(graph.passTickets.capacity == 0)
     Swag.require(device.batches[1].waits.isEmpty())
     let waits = device.batches[2].waits.toSlice()
     Swag.require(waits.count == 1 and waits[0].queue == .Transfer and waits[0].value == ready.value)

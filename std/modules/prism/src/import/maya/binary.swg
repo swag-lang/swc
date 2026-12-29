@@ -218,6 +218,13 @@ private func readNode(form: BinaryChunk, wide: bool, document: *Document) fail
                 }
             }
 
+        case "MATR":
+            // Only transforms have a matrix attribute to read, their offset parent matrix.
+            if document.nodes[node].shape == Missing and document.nodes[node].view == Missing
+            {
+                try readAttribute(chunk, node, document)
+            }
+
         default:
             if isNumericAttribute(chunk.tag)
             {

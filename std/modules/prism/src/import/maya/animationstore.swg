@@ -111,14 +111,14 @@ impl AnimationStore
     mtd readBinary(index: u32, chunk: BinaryChunk) fail
         => try .items[index].readBinary(chunk)
 
-    mtd const publish(document: *Document, scene: *Scene, output: [..] const u32, zUp: bool) fail
+    mtd const publish(document: *Document, scene: *Scene, output: [..] const u32, zUp: bool, maxNodes: u64) fail
     {
         if .items.isEmpty()
         {
             return
         }
 
-        var baker = AnimationBaker{store: me, document: document, scene: scene, zUp: zUp}
+        var baker = AnimationBaker{store: me, document: document, scene: scene, zUp: zUp, maxNodes: maxNodes}
         try baker.build(output)
     }
 }

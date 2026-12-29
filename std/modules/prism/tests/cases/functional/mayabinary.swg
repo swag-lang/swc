@@ -97,12 +97,24 @@ impl BinaryMayaFixture
         return file
     }
 
-    func quad(wide: bool, lastEdge = 0xE000_0003_u32, styled = false)->BinaryMayaFixture
+    func quad(wide: bool, lastEdge = 0xE000_0003_u32, styled = false, offset = false)->BinaryMayaFixture
     {
         var transform = BinaryMayaFixture{wide: wide}
         transform.chunk("CREA", "\x0CRoot\0")
         transform.vector("t", 100, 25, 0)
         transform.vector("r", 0, 0, Math.ConstF64.Pi / 2)
+
+        if offset
+        {
+            var matrix: BinaryMayaFixture
+            matrix.bytes.add("opm\0 ")
+            for value in [1_f64, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 300, 1]
+            {
+                matrix.word(cast #bit(u64, value))
+            }
+
+            transform.chunk("MATR", matrix.bytes.toSlice())
+        }
 
         var mesh = BinaryMayaFixture{wide: wide}
         var creation: Array!{u8}
@@ -306,4 +318,16 @@ impl BinaryMayaFixture
     let fixture = BinaryMayaFixture.cylinder(true, 0)
     let scene   = expect Scene.decode(fixture.bytes.toSlice(), "cylinder.mb")
     Swag.require(scene.meshes[0].primitives[0].texCoords().count == 0)
+}
+
+// A binary matrix attribute carries the offset parent matrix as sixteen doubles.
+#test
+{
+    for wide in [false, true]
+    {
+        let fixture = BinaryMayaFixture.quad(wide, offset: true)
+        let scene   = expect Scene.decode(fixture.bytes.toSlice(), "quad.mb")
+        let world   = scene.worldTransforms()
+        Swag.require(world[1].transformPoint({1, 0, 0}).isEqualEpsilon({1, 1.25, 3}, 1e-5))
+    }
 }

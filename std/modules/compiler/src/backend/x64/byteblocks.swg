@@ -197,69 +197,82 @@ private impl Emitter
         }
     }
 
-    // Compares two ranges with the widest pieces that fit, the last one over the end of the one before.
-    // `Rsi` and `Rdi` hold the ranges, and `Rcx` their size when it is not known.
-    mtd emitMemEqual(inst: *const Inst, at: u32)
+    // Compares a fixed number of bytes directly through the registers that hold the two addresses.
+    // The last vector may overlap the previous one: a difference only needs to set one bit.
+    mtd emitFixedEqual(inst: *const Inst)
     {
-        const MaxUnrolled = 4 * VectorBytes
-
         let asm     = ref .asm
-        let isKnown = cast(bool, inst.flags & .ImmB)
-        .load(R10, inst.a)
-        .load(R11, inst.b)
-        if not isKnown
+        let left    = .registerOf(inst.a, R10)
+        let right   = .registerOf(inst.b, R11)
+        let size    = cast(s32, inst.imm)
+        let wide    = inst.imm >= VectorBytes
+        let width   = wide ? 32 : 16
+        let first   = .abi.floatScratch
+        for var at = 0; at < size; at += width
         {
-            .load(Rcx, inst.c)
+            let offset = Swag.min(at, size - width)
+            let reg    = at ? first + 1 : first
+            asm.vex(wide, .None, .Op0F, 0x10, reg, NoReg, memOperand(Mem{base: left, disp: offset}))
+            asm.vex(wide, .P66, .Op0F, 0xEF, reg, reg, memOperand(Mem{base: right, disp: offset}))
+            if at
+            {
+                asm.vex(wide, .P66, .Op0F, 0xEB, first, first, regOperand(reg))
+            }
         }
 
-        asm.mov(true, Rsi, R10)
-        asm.mov(true, Rdi, R11)
-        if isKnown
+        asm.vex(wide, .P66, .Op0F38, 0x17, first, NoReg, regOperand(first))
+    }
+
+    mtd emitMemEqual(inst: *const Inst, at: u32)
+    {
+        let asm     = ref .asm
+        let isKnown = cast(bool, inst.flags & .ImmB)
+        if comparesVectors(inst)
         {
-            let size = inst.imm
-            if size > MaxUnrolled
+            .emitFixedEqual(inst)
+        }
+        else
+        {
+            .load(R10, inst.a)
+            .load(R11, inst.b)
+            if not isKnown
             {
-                let last = cast(s64, size - VectorBytes)
+                .load(Rcx, inst.c)
+            }
+
+            asm.mov(true, Rsi, R10)
+            asm.mov(true, Rdi, R11)
+            if isKnown and inst.imm > 4 * VectorBytes
+            {
+                let last = cast(s64, inst.imm - VectorBytes)
                 asm.movImm(Rcx, cast #bit (u64, -last))
                 .addTo(Rsi, last)
                 .addTo(Rdi, last)
                 .patchHere(.emitEqualVectors())
             }
-            else if size >= VectorBytes
-            {
-                .emitEqualMask(R10, true, 0)
-                var at = cast(s32, VectorBytes)
-                while at < cast(s32, size)
-                {
-                    .emitEqualMask(R11, true, Swag.min(at, cast(s32, size - VectorBytes)))
-                    asm.alu(.And, false, R10, regOperand(R11))
-                    at += cast(s32, VectorBytes)
-                }
-
-                asm.aluImm(.Cmp, false, regOperand(R10), -1)
-            }
-            else if not size
+            else if isKnown and not inst.imm
             {
                 asm.alu(.Cmp, true, Rcx, regOperand(Rcx))
             }
-            else
+            else if isKnown
             {
-                var log2 = 4_u8
-                while log2 and (1_u64 << log2) > size
+                var log2 = 3_u8
+                while log2 and (1_u64 << log2) > inst.imm
                 {
                     log2 -= 1
                 }
 
-                .emitEqualEnds(log2, Mem{base: Rsi, disp: cast(s32, size) - (1 << log2)}, Mem{base: Rdi, disp: cast(s32, size) - (1 << log2)})
+                let offset = cast(s32, inst.imm) - (1 << log2)
+                .emitEqualEnds(log2, Mem{base: Rsi, disp: offset}, Mem{base: Rdi, disp: offset})
             }
-        }
-        else if .isNative
-        {
-            asm.callTo(.Label, cast(u8, Routine.Equal))
-        }
-        else
-        {
-            .emitEqualBytes()
+            else if .isNative
+            {
+                asm.callTo(.Label, cast(u8, Routine.Equal))
+            }
+            else
+            {
+                .emitEqualBytes()
+            }
         }
 
         if isKnown and inst.imm >= VectorBytes

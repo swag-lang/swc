@@ -1384,6 +1384,23 @@ private func offsetPointer(body: *Body, operator: TokenKind, left, right: Operan
 // ------------------------------------------------------------------------------------------------
 // Comparisons
 
+// Tells a memory comparison whether finding the first differing byte would give a result no one reads.
+private func testsZero(body: *Body, call, other: NodeId)->NodeId
+{
+    let tree = body.tree()
+    let kind = tree.kindOf(call)
+    if kind != .IntrinsicCallExpr and kind != .IntrinsicCall
+    {
+        return 0
+    }
+
+    let literal = insideParens(tree, other)
+    let form    = tree.kindOf(literal)
+    var number: WideInteger
+    return (form == .IntegerLiteral or form == .HexaLiteral or form == .BinaryLiteral) and
+           parseInteger(body.program.tokenText(body.unit, tree.node(literal).token), ref number) and number.isZero() ? call : 0
+}
+
 func evaluateRelational(body: *Body, node: NodeId)->Operand
 {
     let tree      = body.tree()
@@ -1411,11 +1428,13 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
     if isEquality
     {
         body.nullTested = insideParens(tree, leftNode)
+        body.zeroTested = testsZero(body, body.nullTested, rightNode)
     }
 
     // Whether a `late` value was given can be asked without reading it.
     body.compared = tree.kindOf(leftNode) == .UnaryExpr ? tree.slot(leftNode, 0) : 0_u32
     var left = tree.kindOf(rightNode) == .NullLiteral ? evaluateSlot(body, leftNode, false) : evaluate(body, leftNode)
+    body.zeroTested = 0
     if left.isError() and tree.kindOf(rightNode) == .AutoMemberAccessExpr
     {
         return left
@@ -1428,6 +1447,7 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
     if isEquality
     {
         body.nullTested = insideParens(tree, rightNode)
+        body.zeroTested = testsZero(body, body.nullTested, leftNode)
     }
 
     body.compared = tree.kindOf(rightNode) == .UnaryExpr ? tree.slot(rightNode, 0) : 0_u32
@@ -1441,6 +1461,7 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
     let right = tree.kindOf(leftNode) == .NullLiteral
                 ? evaluateSlot(body, rightNode, false)
                 : evaluate(body, rightNode, peer)
+    body.zeroTested = 0
     if tree.kindOf(leftNode) == .ArrayLiteral and right.isValue() and body.kindOf(right.type) == .Slice
     {
         let view = body.program.types.withFlags(right.type, .Const)

@@ -254,6 +254,7 @@ struct Body
     part:           PartFacts                    // What the left part of the last `and` or `or` lowered proves
     noted:          maybe *PartFacts             // Receives what a condition proves and changes, or null
     nullTested:     NodeId                       // Call whose result is only compared
+    zeroTested:     NodeId                       // Intrinsic whose result is only tested for equality with zero
     asserted:       AssertedMember               // Member of a tagged union that `!` or `unwrap` applies to
     checked:        FactSet                      // Paths that are proven not to be null here
     slotNode:       NodeId                       // Expression whose place is asked for, whether it has a value or not

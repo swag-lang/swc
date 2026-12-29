@@ -286,7 +286,7 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
 // Branches on a comparison of ranges, whose result can also be read afterward.
 #test
 {
-    const Sizes: [9] u64 = [0, 1, 3, 8, 13, 16, 33, 70, 200]
+    const Sizes: [15] u64 = [0, 1, 3, 8, 13, 16, 24, 31, 32, 33, 64, 70, 128, 129, 200]
 
     var module: IrModule
     for isRead in [false, true]

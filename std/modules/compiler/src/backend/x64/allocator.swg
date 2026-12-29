@@ -18,6 +18,9 @@ const MaxInlineBytes = 192_u64
 const MaxVectorBytes = 2048_u64
 const MoveBlockBytes = 128_u64     // Bytes that one turn of this loop moves
 
+// A fixed comparison of one to four vectors needs only the two vector scratch registers.
+func comparesVectors(inst: *const Inst)->bool => inst.flags & .ImmB and inst.imm >= 16 and inst.imm <= 4 * VectorBytes
+
 // Marks a run of instructions where a value must keep its place.
 //
 // Instruction `i` reads its operands at `4 * i`, destroys registers at `4 * i + 2` and writes its
@@ -463,6 +466,11 @@ private impl Allocator
             }
 
         case .MemEqual:
+            if comparesVectors(inst)
+            {
+                return inst.imm >= VectorBytes ? highClobbers(body) : 0
+            }
+
             return (1_u32 << Rcx) | (1_u32 << Rsi) | (1_u32 << Rdi) | highClobbers(body)
 
         case .MemCopy, .MemZero:

@@ -324,7 +324,7 @@ func countsBytes(program: *const Program, info: *const FunctionInfo)->bool
 func provesBytes(body: *Body, address, size: Operand, node: NodeId)->bool => showsNumbers(body, address) and hasBytes(body, address, size, node)
 
 // Copies, clears or compares a range of bytes.
-func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
+func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand}, needsOrder: bool)->Operand
 {
     let builder = ref body.builder
     for i in kind == .MemSet ? 1 : 2 where not isMemory(body, values[i], i == 0 and kind != .MemCmp)
@@ -398,7 +398,14 @@ func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
     }
 
     // Look for the difference only when there is one.
-    let count  = body.scalar(size)
+    let count = body.scalar(size)
+    if not needsOrder
+    {
+        let same = builder.compute(.MemEqual, .I8, first, second, count)
+        let different = builder.compare(.Eq, .I8, same, builder.constant(.I8, 0))
+        return Operand.value(Native.S32, builder.compute(.ExtendU, .I32, different))
+    }
+
     let result = builder.newValue(.I32)
     let differ = builder.addBlock()
     let after  = builder.addBlock()

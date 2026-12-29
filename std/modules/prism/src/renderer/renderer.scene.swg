@@ -714,6 +714,7 @@ internal impl Renderer
 
         if .meshStreaming
         {
+            .rayScene.releaseReadyProxySources()
             .meshStreaming.clear()
             .meshStreaming.cookGeneration = .cookGeneration
         }

@@ -1822,6 +1822,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     published.publishReady(ref view, gpu, ref profiler)
     let pending = view.status()
     Swag.require(pending.completedFrame == 0 and pending.completedTiming.publishedAt == 0)
+    Swag.require(not pending.skippedReadbacks and not pending.lastSkippedReadbackFrame)
     Swag.require(not published.hasReadbackRoom() and device.waited == 0)
 
     device.queueDone[0] = device.targetCopies[0].ticket.value
@@ -1848,7 +1849,9 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     let newest = view.takeFrame(ref serial)
     Swag.require(serial == 3 and newest.pixels[0] == cast(u8, device.targetCopies[2].ticket.value))
     Swag.require(published.recent[published.latest].request.serial == 3)
-    let newestTiming = view.status().completedTiming
+    let coalesced = view.status()
+    let newestTiming = coalesced.completedTiming
+    Swag.require(coalesced.replacedRequests == 0 and coalesced.skippedReadbacks == 1 and coalesced.lastSkippedReadbackFrame == 2)
     Swag.require(newestTiming.requestedAt == requested[2] and newestTiming.publishedAt >= firstTiming.publishedAt)
     Swag.require(published.reserved == 0 and device.waited == 0)
     var keptPose = false
@@ -1859,16 +1862,58 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
 
     Swag.require(keptPose)
 
-    published.reserveReadback()
-    published.current.request.serial = 4
-    published.startReadback(ref view, gpu, target)
+    for request in [4_u64, 5]
+    {
+        published.reserveReadback()
+        published.current.request.serial = request
+        published.startReadback(ref view, gpu, target)
+    }
+
     published.forgetReadbacks()
-    device.queueDone[0] = device.targetCopies[3].ticket.value
+    device.queueDone[0] = device.targetCopies[4].ticket.value
     published.publishReady(ref view, gpu, ref profiler)
     let afterDiscard = view.status()
     Swag.require(afterDiscard.completedFrame == 3 and view.takeFrame().width == 0 and published.reserved == 0)
+    Swag.require(afterDiscard.skippedReadbacks == 1 and afterDiscard.lastSkippedReadbackFrame == 2)
     Swag.require(afterDiscard.completedTiming.requestedAt == newestTiming.requestedAt and
                  afterDiscard.completedTiming.publishedAt == newestTiming.publishedAt)
+}
+
+// The host can distinguish unread published images from requests and readbacks dropped earlier.
+#test
+{
+    var view: View
+    view.ready.init()
+    var output: ViewOutput
+    let publisher = ref output.published
+    let frame = ref publisher.current
+    frame.request.serial = 1
+    frame.frame = Pixel.Image.create(1, 1, .RGBA8)
+    publisher.publish(ref view, frame)
+    Swag.require(not view.status().replacedUnreadFrames and not view.status().lastReplacedUnreadFrame)
+
+    frame.request.serial = 2
+    frame.frame = Pixel.Image.create(1, 1, .RGBA8)
+    publisher.publish(ref view, frame)
+    let replaced = view.status()
+    Swag.require(replaced.completedFrame == 2 and replaced.replacedUnreadFrames == 1 and replaced.lastReplacedUnreadFrame == 1)
+    Swag.require(not replaced.replacedRequests and not replaced.skippedReadbacks)
+    var taken: u64
+    Swag.require(view.takeFrame(ref taken).width == 1 and taken == 2)
+
+    frame.request.serial = 3
+    frame.frame = Pixel.Image.create(1, 1, .RGBA8)
+    publisher.publish(ref view, frame)
+    Swag.require(view.status().replacedUnreadFrames == 1)
+    publisher.publish(ref view, frame)
+    Swag.require(view.status().replacedUnreadFrames == 1)
+
+    frame.request.serial = 4
+    frame.failure = "the newer frame failed"
+    publisher.publish(ref view, frame)
+    let failed = view.status()
+    Swag.require(failed.completedFrame == 4 and failed.replacedUnreadFrames == 2 and failed.lastReplacedUnreadFrame == 3)
+    Swag.require(view.takeFrame(ref taken).pixels.isEmpty() and taken == 0)
 }
 
 // The host can count pending replacements separately from started requests and terminal failures.

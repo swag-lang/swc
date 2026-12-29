@@ -56,10 +56,20 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
 // Rays that the screen answers, and those that it leaves to the scene.
 #test
 {
-    for kind in 4_u32
+    let device = openStageDevice()
+    defer CpuDevice.close(device)
+    let gpu: IDevice = device
+    let nearest     = expect gpu.createSampler({magFilter: .Nearest, minFilter: .Nearest, addressU: .ClampToEdge, addressV: .ClampToEdge})
+    let linear      = expect gpu.createSampler({magFilter: .Linear, minFilter: .Linear, addressU: .ClampToEdge, addressV: .ClampToEdge})
+    let nearestSlot = (expect gpu.createSamplerDescriptor(nearest)).index
+    let linearSlot  = (expect gpu.createSamplerDescriptor(linear)).index
+    for kind in 6_u32
     {
-        let scale               = 1 + kind % 2
-        let scene               = ScreenScene.create(kind >= 2)
+        let scale   = 1 + kind % 2
+        let layered = kind >= 4
+        var scene   = ScreenScene.create(kind % 4 >= 2)
+        scene.view.samplers.x = nearestSlot
+        scene.view.samplers.y = linearSlot
         let views:      [1] Shading.ScreenView = [scene.view]
         let parameters: [1] Shading.ReflectionParameters = [parametersOf(scale)]
         let isCut:      [1] f32 = [0]
@@ -68,13 +78,27 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
         var list:       Array!{u32}
         for normal, i in scene.normals
         {
-            lit.add([normal.x, 0.5, normal.y, i % 50 == 0 ? 1.0_f32 : 0])
+            if layered
+            {
+                // Offset the last raster by a quarter pixel so one filter footprint spans red and blue layers.
+                let accepted = (i % SceneWidth) % 4 < 2
+                let jitter   = (scene.view.jitter.zw - scene.view.jitter.xy) * 0.5
+                let red      = accepted ? 1.0_f32 : 0
+                scene.previous[i] = accepted ? 2 : 4
+                scene.motion[i]   = [jitter.x + 0.25 / SceneWidth, jitter.y, 1, 0]
+                lit.add([red, 0, 1 - red, 1 - red])
+            }
+            else
+            {
+                lit.add([normal.x, 0.5, normal.y, i % 50 == 0 ? 1.0_f32 : 0])
+            }
         }
 
         list.add(header)
         let cells = cast(u64, SceneWidth / scale) * (SceneHeight / scale)
         list.resize(Shading.ReflectionMissOffset + cells)
         var trial: StageTrial
+        trial.device = device
         trial.add(views)
         trial.add(parameters)
         trial.add(list.toSlice())
@@ -121,11 +145,19 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
         }
 
         var hits: u32
-        for ray in rays
+        var clean  = true
+        let colors = cast([*] const Shading.F32x4, trial.results[4].toSlice().buffer)
+        for ray, i in rays where ray.w == 1
         {
-            hits += ray.w == 1 ? 1 : 0
+            hits += 1
+            if layered
+            {
+                let color = colors[i]
+                clean = clean and color.x == 1 and color.z == 0 and color.w == 1
+            }
         }
 
+        Swag.check(clean, "the rejected blue layer affected the reflected light or its history")
         Swag.require(count > 50 and hits > 10, Format.toString("% rays for the scene, % hits", count, hits))
     }
 }

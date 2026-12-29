@@ -36,6 +36,10 @@ struct ViewStatus
         deviceLost:       bool               // Whether this view has observed terminal device loss.
         replacedRequests: u64                // Requests replaced by newer requests before rendering started.
         lastReplacedFrame: u64               // Serial of the latest replaced request, or zero before a replacement.
+        skippedReadbacks:  u64               // Frame readbacks skipped when a newer copy completed in the same poll.
+        lastSkippedReadbackFrame: u64        // Latest frame serial counted in `skippedReadbacks`, or zero before a skip.
+        replacedUnreadFrames: u64            // Published CPU images replaced before [[Prism.View.takeFrame]].
+        lastReplacedUnreadFrame: u64         // Latest serial counted in `replacedUnreadFrames`, or zero before a replacement.
     }
 }
 

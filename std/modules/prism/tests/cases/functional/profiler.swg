@@ -317,11 +317,27 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     gpu.destroyTarget(display)
 }
 
+// An untimed pass and a measured zero-duration pass have different query results.
+#test
+{
+    var stats: FrameStats
+    stats.passes.add(PassTiming{name: "fast", gpuMs: 0})
+    stats.passes.add(PassTiming{name: "draw", gpuMs: 0.25})
+    stats.passes.add(PassTiming{name: "draw", gpuMs: 0.5})
+
+    let missing = stats.timedPassMs("copy")
+    let zero    = stats.timedPassMs("fast")
+    let total   = stats.timedPassMs("draw")
+    Swag.require(not missing.valid and stats.passMs("copy") == 0)
+    Swag.require(zero.valid and zero.milliseconds == 0)
+    Swag.require(total.valid and total.milliseconds == 0.75 and stats.passMs("draw") == 0.75)
+}
+
 // Trace events use the calibrated GPU origin and fall back to submission when no sample exists.
 #test
 {
     var stats = FrameStats{submissionSerial: 43, frameRequest: 19, originRevision: 7, startNs: 1_000_000, submitNs: 2_000_000,
-                           gpuStart: {monotonicNs: 3_000_000, maxDeviationNs: 50}, simulationTick: {known: true}}
+                           gpuTimed: true, gpuStart: {monotonicNs: 3_000_000, maxDeviationNs: 50}, simulationTick: {known: true}}
     stats.tickets[cast(u32, QueueKind.Graphics)] = {queue: .Graphics, value: 32}
     stats.tickets[cast(u32, QueueKind.Transfer)] = {queue: .Transfer, value: 51}
     stats.passes.add(PassTiming{name: "aligned", startMs: 0.125, gpuMs: 0.25})
@@ -339,7 +355,16 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     stats.passes[0].name   = "estimated"
     trace.add(ref stats)
 
+    stats.frameIndex = 2
+    stats.submitNs   = 5_000_000
+    stats.gpuTimed   = false
+    stats.passes.clear()
+    trace.add(ref stats)
+
     let json = trace.toJson()
+    Swag.require(Utf8.contains(json, #raw """"frame_index":0,"gpu_timed":true,"gpu_calibrated":true"""))
+    Swag.require(Utf8.contains(json, #raw """"frame_index":1,"gpu_timed":true,"gpu_calibrated":false"""))
+    Swag.require(Utf8.contains(json, #raw """"frame_index":2,"gpu_timed":false,"gpu_calibrated":false"""))
     Swag.require(Utf8.contains(json, #raw """"name":"aligned","cat":"gpu","ph":"X","pid":2,"tid":1,"ts":2125.000"""))
     Swag.require(Utf8.contains(json, #raw """"name":"estimated","cat":"gpu","ph":"X","pid":2,"tid":1,"ts":3125.000"""))
     Swag.require(Utf8.contains(json, #raw """"submission_serial":43"""))

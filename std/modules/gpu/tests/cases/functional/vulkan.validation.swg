@@ -60,3 +60,48 @@ using Core, Gpu.Vulkan
         Swag.require(message.number == cast(s32, index + 2))
     }
 }
+
+// Bounded diagnostics keep complete UTF-8 characters and own their text after the log wraps.
+#test
+{
+    var log: VulkanValidationLog
+    var id, exactName, splitName: String
+    for _ in 253
+    {
+        id.append("i")
+        exactName.append("x")
+        splitName.append("s")
+    }
+
+    id.append("iié")
+    exactName.append("xé with more text")
+    splitName.append("💡")
+    let idPrefix = id.toString()[0 until 255]
+    let exactPrefix = exactName.toString()[0 until 256]
+    let splitPrefix = splitName.toString()[0 until 253]
+    let objects = [VkDebugUtilsObjectNameInfoEXT{objectType: .VK_OBJECT_TYPE_QUEUE, objectHandle: 7, pObjectName: exactName.buffer},
+                   VkDebugUtilsObjectNameInfoEXT{objectType: .VK_OBJECT_TYPE_COMMAND_BUFFER, objectHandle: 8, pObjectName: splitName.buffer}]
+    let data = VkDebugUtilsMessengerCallbackDataEXT{pMessageIdName: id.buffer, messageIdNumber: 19,
+                                                   pMessage: "UTF-8 validation diagnostic".buffer, objectCount: 2, pObjects: ref objects[0]}
+    discard onValidationMessage(.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT, .VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT, ref data, ref log)
+    let saved = log.report()
+    let bounded = ref saved.messages[0]
+    Swag.check(bounded.truncated and bounded.id == idPrefix and Utf8.isValid(bounded.id.toString()))
+    Swag.check(bounded.objects[0].name == exactPrefix and Utf8.isValid(bounded.objects[0].name.toString()))
+    Swag.check(bounded.objects[1].name == splitPrefix and Utf8.isValid(bounded.objects[1].name.toString()))
+
+    id.clear()
+    exactName.clear()
+    splitName.clear()
+    for index in VulkanValidationLog.Capacity
+    {
+        var message = VulkanValidationMessage{number: cast(s32, index), text: "replacement"}
+        log.record(ref message)
+    }
+
+    let latest = log.report()
+    Swag.require(latest.received == VulkanValidationLog.Capacity + 1 and latest.messages[0].number == 0)
+    Swag.require(saved.received == 1 and bounded.number == 19 and bounded.text == "UTF-8 validation diagnostic")
+    Swag.require(bounded.objects[0].handle == 7 and bounded.objects[1].handle == 8)
+    Swag.check(bounded.id.count == 255 and bounded.objects[0].name.count == 256 and bounded.objects[1].name.count == 253)
+}

@@ -957,11 +957,25 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   to 3.72–3.88 ms. Median publication moves from 32.18–34.61 ms to 38.14–55.68 ms. Native
   validation checks a published focus view, successful replacement and teardown while
   compaction is pending.
+- Large streamed proxies let the worker convert the ready loader delivery directly. The
+  worker releases its handle before simplification and hierarchy construction. Outstanding
+  loans charge the whole delivery and use up to an eighth of the applicable staging budget.
+  Other proxies still take a snapshot. In two pairs of CPU replays with 24.75 MiB of
+  decoded geometry, median staging time falls from 3.14–3.33 ms to 17–20 µs and the
+  median time to a built hierarchy falls from 11.96–13.37 ms to 9.52–9.57 ms. The
+  renderer waits for any remaining loans before resetting its mesh loader.
+- For Vulkan proxy appends over 8 MiB, a worker copies and rebases data in reserved
+  array slots. Their published counts advance after the copy completes. In paired
+  llvmpipe replays of a 524,288-triangle proxy polled at 16 ms, the median longest
+  service call drops from 19.67–29.29 ms to 11.97–18.24 ms. Median publication moves
+  from 53.99–64.18 ms to 55.83–71.91 ms, with a median 3.5–4 service calls versus
+  three before. Native validation covers the published prefix, withdrawal during
+  the copy, and rebasing for a later successful append.
 - Next: measure between-graph publication on a hardware device, isolate the worst driver calls,
   and move dedicated allocation retirement off that path while keeping it charged through
-  completion. Write mesh deliveries into mapped buffers from the loader and lend the source
-  geometry to proxy workers. Size the traced CPU arrays from the proxy levels of the headers or
-  split them into fixed pages. Cook the proxy hierarchies with the levels.
+  completion. Write classic mesh deliveries into mapped buffers from the loader. Size the traced
+  CPU arrays from the proxy levels of the headers or split them into fixed pages. Cook the proxy
+  hierarchies with the levels.
 - Next: separate device-side visibility readback polling from CPU demand measurement. Batch
   image and mesh measurement from a versioned visibility snapshot on a worker and use the latest
   compatible demand at admission. Measure frame time and time to full detail during camera

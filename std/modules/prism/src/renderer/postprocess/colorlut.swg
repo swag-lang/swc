@@ -23,6 +23,40 @@ impl ColorLut
         return try parse(text.toString())
     }
 
+    // Reads a display-referred color LUT from a horizontal strip of square tiles.
+    //
+    // The tiles are blue slices with red across each tile and green increasing down the image.
+    // Samples hold sRGB values.
+    // The width must equal the square of the height, from 2 to 65 samples per axis.
+    func fromStrip(image: *const Pixel.Image)->ColorLut fail
+    {
+        if not image.isValid() or image.height < 2 or image.height > 65 or
+           image.width != image.height * image.height
+        {
+            fail Errors.InvalidFormatError{"A color LUT strip needs square slices arranged horizontally."}
+        }
+
+        let side = cast(u32, image.height)
+        let rgb  = image.convertedSamplesTo(.RGBF32)
+        let data = cast([*] const Vector3, rgb.pixels.storage())
+        var result = ColorLut{size: side}
+        result.texels.reserve(side * side * side)
+        for blue in side
+        {
+            for green in side
+            {
+                // Pixel.Image stores the bottom row first.
+                let start = (side - 1 - green) * side * side + blue * side
+                for red in side
+                {
+                    try result.addSample(data[start + red])
+                }
+            }
+        }
+
+        return #move result
+    }
+
     // Reads a 3D `.cube` table with 2 to 65 samples per axis and input domain [0, 1].
     // Fails on invalid dimensions, samples or headers, including a 1D shaper or a different domain.
     func parse(text: string)->ColorLut fail
@@ -79,15 +113,7 @@ impl ColorLut
                     fail Errors.InvalidFormatError{"color LUT samples exceed the declared cube size"}
                 }
 
-                let rgb = try triple(first, ref rest)
-                if not Math.isFinite(rgb.x) or not Math.isFinite(rgb.y) or not Math.isFinite(rgb.z) or
-                   Math.max(Math.abs(rgb.x), Math.max(Math.abs(rgb.y), Math.abs(rgb.z))) > 65504
-                {
-                    fail Errors.InvalidFormatError{"a color LUT sample must fit a finite half float"}
-                }
-
-                result.texels.add([Gpu.CpuTexel.floatToHalf(rgb.x), Gpu.CpuTexel.floatToHalf(rgb.y),
-                                   Gpu.CpuTexel.floatToHalf(rgb.z), Gpu.CpuTexel.floatToHalf(1)])
+                try result.addSample(try triple(first, ref rest))
             }
 
             if word(ref rest).count != 0
@@ -102,6 +128,17 @@ impl ColorLut
         }
 
         return result
+    }
+
+    private mtd addSample(rgb: Vector3) fail
+    {
+        if not rgb.isFinite() or Math.max(Math.abs(rgb.x), Math.max(Math.abs(rgb.y), Math.abs(rgb.z))) > 65504
+        {
+            fail Errors.InvalidFormatError{"a color LUT sample must fit a finite half float"}
+        }
+
+        .texels.add([Gpu.CpuTexel.floatToHalf(rgb.x), Gpu.CpuTexel.floatToHalf(rgb.y),
+                     Gpu.CpuTexel.floatToHalf(rgb.z), Gpu.CpuTexel.floatToHalf(1)])
     }
 }
 

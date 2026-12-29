@@ -3576,11 +3576,20 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.176 — Check hybrid screen hit filtering at discontinuous depths
 
 - Tags: #test #investigate #gpu #rendering #3d
-- Next: Move a thin red bar across a blue background. Hold the reflector still and vary only the
-  hit, then only the camera. Compare standalone SSR and hybrid acceptance at matched pixel
-  footprints, motion vectors and exposure.
-- Evidence: Hybrid screen hits check nearest previous depth with a relative tolerance of 0.005
-  before sampling bilinear light. Standalone SSR tests compatible base-level taps separately.
+- Progress: Hybrid hits keep the nearest-depth visibility test at a relative tolerance of 0.005.
+  The base-level color now normalizes the contribution of the compatible depth taps. The shared
+  history sampler retains the standalone SSR mip blend and coverage rules.
+- Evidence: In a 16-frame 768 × 432 replay of moving red strips against a blue wall, excess
+  linear red above the reflected strips fell from 0.288 to 0.033 points in the mirror and
+  from 0.102 to 0.024 on the polished floor, against scene rays. In a separate 640 × 360
+  camera move with the strips still, the mirror crop fell from 0.282 to 0.014 points. The
+  compact miss counts match in every frame of the two 768 × 432 replays.
+- Cost: Four paired software Vulkan runs at 768 × 432 timed 36 moving frames per variant.
+  The median paired changes were +0.9% for both trace passes together and +0.6% for the whole
+  frame. The corresponding p95 changes were −2.4% and −2.2%. Frame medians varied by
+  −1.3% to +10.8% between pairs.
+- Next: Measure decay as a hit is uncovered and compare wider reflection lobes against more
+  exhaustive scene tracing at matched footprints and exposure.
 - Done when: Measure cross-edge color leakage, rejected taps, extra scene rays and ghost duration.
   Check a support-weighted reconstruction against full scene tracing without losing intentional
   rough-lobe filtering.

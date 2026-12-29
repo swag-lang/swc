@@ -186,9 +186,25 @@ internal impl ViewPublisher
         }
 
         defer .releaseReadbacks(view, cast(s32, ready))
+        var skipped, lastSkipped: u64
         for offset in ready - 1
         {
-            .readback.skip((.first + cast(u32, offset)) % Slots)
+            let slot = (.first + cast(u32, offset)) % Slots
+            let serial = .frames[slot].request.serial
+            if serial
+            {
+                skipped += 1
+                lastSkipped = serial
+            }
+
+            .readback.skip(slot)
+        }
+
+        if skipped
+        {
+            Sync.scopedLock(ref view.mutex)
+            view.skippedReadbacks += skipped
+            view.lastSkippedReadbackFrame = lastSkipped
         }
 
         let last = (.first + ready - 1) % Slots
@@ -295,6 +311,12 @@ internal impl ViewPublisher
             rendered.pickRegion = record.pickRegion
             rendered.players.clear()
             rendered.players.add(record.players.toSlice())
+        }
+
+        if view.framePending
+        {
+            view.replacedUnreadFrames += 1
+            view.lastReplacedUnreadFrame = view.frameSerial
         }
 
         view.frame            = #move record.frame

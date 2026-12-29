@@ -2095,7 +2095,7 @@ internal func rasterNormalMatrix(transform: Matrix4x4, determinant: f32)->Matrix
 {
     if determinant != 0
     {
-        return transform.inverted().transposed()
+        return transform.invertedWithDeterminant(determinant).transposed()
     }
 
     let x      = Vector3{transform.m[0, 0], transform.m[0, 1], transform.m[0, 2]}

@@ -494,6 +494,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   separates animation and physics dispatch delay from worker time with opt-in `TaskGraph`
   readiness timestamps. The default scheduler leaves the readiness clock disabled, and the
   node footprint is unchanged on Linux x64.
+- Progress: `FrameStats.timedPassMs` returns no sample for a pass without a GPU measurement,
+  including untimed transfer passes. A measured zero has its own value. Frame traces flag
+  whether GPU timing is present separately from whether the clocks were calibrated.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.

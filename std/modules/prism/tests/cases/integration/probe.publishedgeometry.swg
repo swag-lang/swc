@@ -130,8 +130,22 @@ using Core, Core.Math
     wide.vertices[1].position = {1, 0, -2}
     wide.vertices[2].position = {0, 1, -2}
     let indices: [3] u32 = [0, 1, 2]
-    rays.stage(0, wide.view(indices), 0)
-    rays.awaitStaged()
+    scope
+    {
+        var bytes: Array!{u8}
+        encodeGeometry(ref bytes, {}, wide.view(indices))
+        var source: Streaming.MemorySource
+        source.add("wide proxy", bytes.toSlice())
+        var loader  = Streaming.Loader.create({})
+        let request = loader.request({source: ref source, resource: "wide proxy", size: bytes.count})
+        loader.waitFor(request)
+        let geometry = expect geometryOf(loader.data(request))
+        rays.stage(0, geometry.view, 0, loader: ref loader, request: request)
+        Swag.require(rays.staged[0].sourceClaim.isValid())
+        loader.release(request)
+        rays.awaitStaged()
+        Swag.require(loader.stats().stagingBytes == 0)
+    }
     Swag.require(expect rays.update(device))
     Swag.require(rays.vertices.capacity == wide.vertices.count)
 
@@ -252,5 +266,78 @@ private impl RayScene
     mtd prepareFocusTestPlacements(device: IDevice, world: *const RenderWorld) fail
     {
         try .preparePlacements(device, world)
+    }
+}
+
+// A large append can finish or be withdrawn while the published arrays are still readable.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    var rays: RayScene
+    defer rays.release(device)
+    rays.emits.resize(1)
+    rays.primitives.resize(2)
+    rays.spans.resize(2)
+    rays.emission.resize(2)
+    rays.errors.resize(2)
+
+    let first: [3] Vertex = [{position: {0, 0, -2}}, {position: {1, 0, -2}}, {position: {0, 1, -2}}]
+    rays.stage(0, {vertices: first, indices: [0_u32, 1, 2]}, 0)
+    rays.awaitStaged()
+    Swag.require(expect rays.update(device))
+
+    const TriangleCount = 16_u32
+    var wide: GeometryStreams
+    wide.vertices.resize(196_608)
+    var indices: Array!{u32}
+    for index in TriangleCount
+    {
+        let start = index * 3
+        let x     = cast(f32, index) * 2
+        wide.vertices[start].position     = {x, 0, -4}
+        wide.vertices[start + 1].position = {x + 1, 0, -4}
+        wide.vertices[start + 2].position = {x, 1, -4}
+        indices.add([start, start + 1, start + 2])
+    }
+
+    let buffer = rays.primitiveArray.buffer
+    let nodes  = rays.blasNodes.count
+    for attempt in 2
+    {
+        rays.stage(1, wide.view(indices.toSlice()), 0)
+        rays.awaitStaged()
+        Swag.require(not expect rays.update(device, asyncTransfer: true))
+        Swag.require(not rays.pendingUpload and not rays.proxyTransfer and rays.staged.count == 1)
+        Swag.require(rays.revision == 1 and rays.primitiveArray.buffer == buffer)
+        Swag.require(rays.vertices.count == first.count and rays.vertices[0].position == first[0].position)
+        Swag.require(rays.blasNodes.count == nodes and rays.triangles.count == 1)
+
+        if attempt == 0
+        {
+            rays.withdraw(1)
+            Threading.waitUntil("retire an in-flight proxy append", func|ref rays, device|()->bool
+            {
+                Swag.require(not expect rays.update(device, asyncTransfer: true))
+                return rays.retired.isEmpty()
+            })
+            Swag.require(not rays.pendingUpload and rays.revision == 1 and rays.vertices.count == first.count)
+        }
+    }
+
+    Threading.waitUntil("publish the appended proxy", func|ref rays, device|()->bool
+    {
+        device.collectStreamTransfers()
+        return expect rays.update(device, asyncTransfer: true)
+    })
+    Swag.require(rays.revision == 2 and rays.entered.count == 1 and rays.entered[0] == 1)
+    let proxy = rays.primitives[1]
+    Swag.require(rays.vertices.count == first.count + wide.vertices.count and rays.vertices[0].position == first[0].position)
+    Swag.require(proxy.root == nodes and proxy.firstTriangle == 1 and proxy.triangleCount == TriangleCount)
+    Swag.require(rays.blasNodes[proxy.root].first == proxy.root + 1)
+    for triangle in rays.triangles.toSlice()[1 until]
+    {
+        Swag.require(triangle.a == first.count + triangle.original * 3 and triangle.c == triangle.a + 2)
     }
 }

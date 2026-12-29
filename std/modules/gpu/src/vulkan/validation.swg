@@ -14,6 +14,8 @@ struct VulkanValidationObject
 }
 
 // A copy of the metadata and text received by the validation messenger.
+//
+// Text truncated to its storage limit ends on a UTF-8 character boundary.
 struct VulkanValidationMessage
 {
     public
@@ -190,10 +192,15 @@ private func isSplitValidationFalsePositive(log: *VulkanValidationLog, types: Vk
 
 private func copyValidationText(value: string, limit: u64, truncated: *bool)->String
 {
-    let size = Math.min(value.count, limit)
-    if size != value.count
+    var size = Math.min(value.count, limit)
+    if size < value.count
     {
         deref truncated = true
+        // A continuation byte at the cut belongs to a character that does not fit.
+        while size and value[size] & 0xC0 == 0x80
+        {
+            size -= 1
+        }
     }
 
     var result: String

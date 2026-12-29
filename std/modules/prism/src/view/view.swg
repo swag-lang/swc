@@ -147,6 +147,10 @@ struct View
     picks:            Array!{PendingViewPick}
     frameSerial:      u64
     completedTiming:  ViewCompletionTiming
+    skippedReadbacks: u64
+    lastSkippedReadbackFrame: u64
+    replacedUnreadFrames: u64
+    lastReplacedUnreadFrame: u64
     framePending:     bool
     deviceFailed:     Swag.AtomicFlag       // Terminal loss observed by the view or its device executor.
     drawnMeshRegions: u32
@@ -542,7 +546,9 @@ impl View
     }
 
     // Returns the newest frame rendered since the last call, or an empty image when there is none.
+    //
     // When supplied, `serial` receives the request number of that image, or zero for an empty image.
+    // [[Prism.View.status]] counts unread images replaced when a newer frame result arrives.
     mtd takeFrame(serial: maybe *u64 = null)->Pixel.Image
     {
         Sync.scopedLock(ref .mutex)
@@ -824,7 +830,9 @@ impl View
         return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
                 resolution: .resolution, completedTiming: .completedTiming, deviceLost: .deviceFailed.isRaised(),
-                replacedRequests: .replacedRequests, lastReplacedFrame: .lastReplacedFrame}
+                replacedRequests: .replacedRequests, lastReplacedFrame: .lastReplacedFrame,
+                skippedReadbacks: .skippedReadbacks, lastSkippedReadbackFrame: .lastSkippedReadbackFrame,
+                replacedUnreadFrames: .replacedUnreadFrames, lastReplacedUnreadFrame: .lastReplacedUnreadFrame}
     }
 
     // Reads resource preparation counters without clearing [[Prism.View.takeActivity]].

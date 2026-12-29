@@ -402,6 +402,19 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   diagnostics and mutable IR per request.
 - Evidence: Prism compileStage creates a fresh ShaderText per compile. The compiler supports
   concurrent compile calls over one loaded source set.
+- Evidence: On Linux with a four-CPU quota, 1, 16 and 128 real fallback specializations compiled
+  with identical SPIR-V SHA-256 digests after reusing parsed sources, at one, four and eight
+  workers. The 128 vertex variants used three ordered source sets and the fragments used one.
+  For 128 vertices, reuse changed median wall time from 921 to 865 ms at one worker, from
+  262 to 264 ms at four, and from 271 to 259 ms at eight. At four workers the accumulated split
+  and parse time dropped from 176 to 7 ms, CPU from 1.09 to 1.07 s, and peak RSS from 40 to
+  39 MiB. For 128 fragments, the median of three four-worker runs went from 11.43 to 11.73 s.
+  In the first four-worker pair, CPU went from 42.8 to 47.7 s and peak RSS from 197 to 182 MiB.
+- Progress: An instrumented replay preserved the digests of 16 vertex and 16 fragment stages.
+  For the serial fragments, splitting and parsing took 79 ms of 5.99 s, semantic lowering took
+  316 ms, IR constant marking and optimization took 5.12 s, and emission took 442 ms.
+  Keep fresh parsing for now. A production cache would add lifetime and invalidation work,
+  and the four-worker timings show no repeatable throughput gain on these variants.
 - Done when: Report wall time, CPU, peak RSS and eviction cost with 1 to 8 workers and mixed
   scenes. Keep reuse only with measured benefit, identical words and stable source locations
   after edits, failed parsing and eviction while readers are active.

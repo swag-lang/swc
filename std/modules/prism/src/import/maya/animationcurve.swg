@@ -11,6 +11,11 @@ enum CurveKind
     Distance
     Number
     Conversion
+    DrivenAngle     // Keys against a driving value in place of time.
+    DrivenDistance
+    DrivenNumber
+    Blend           // Adds two inputs, as animation layers do.
+    BlendVector     // Blends three components at once, which the importer does not do.
 }
 
 func animationKind(kind: string)->CurveKind
@@ -21,6 +26,17 @@ func animationKind(kind: string)->CurveKind
     case "animCurveTL", "PCTL":    return .Distance
     case "animCurveTU", "PCTU":    return .Number
     case "unitConversion", "DUNT": return .Conversion
+
+    // Driven keys and layers are read from ASCII only: their binary key inputs are not decoded.
+    case "animCurveUA": return .DrivenAngle
+    case "animCurveUL": return .DrivenDistance
+    case "animCurveUU": return .DrivenNumber
+
+    case "animBlendNodeAdditive", "animBlendNodeAdditiveDA", "animBlendNodeAdditiveDL",
+         "animBlendNodeAdditiveF", "animBlendNodeAdditiveFA", "animBlendNodeAdditiveFL":
+        return .Blend
+
+    case "animBlendNodeAdditiveRotation", "animBlendNodeAdditiveScale": return .BlendVector
     default: return .None
     }
 }
@@ -39,7 +55,7 @@ private enum CurveField
 
 // The tangent codes in a Maya animation attribute or per key; zero inherits the curve default.
 private const TangentFixed  = 1_u32
-private const TangentLinear = 2_u32
+const TangentLinear         = 2_u32
 private const TangentFlat   = 3_u32
 private const TangentSmooth = 4_u32
 const TangentStep           = 5_u32
@@ -58,10 +74,12 @@ struct MayaKey
 struct MayaCurve
 {
     kind:          CurveKind
-    factor:        f64 = 1     // Conversion nodes have a factor in place of keys.
-    tangent:       u32 = TangentAuto
+    factor:        f64     = 1     // Conversion nodes have a factor in place of keys.
+    tangent:       u32     = TangentAuto
     weighted:      bool
     before, after: u32
+    inputs:        [2] f64     // Unconnected inputs of a blend node.
+    weights:       [2] f64 = [1.0, 1.0]
     private keys:  HashTable!{u32, MayaKey}
 }
 
@@ -80,6 +98,10 @@ impl MayaCurve
             case "pre", "preInfinity":      .before = try readMode(reader)
             case "pst", "postInfinity":     .after = try readMode(reader)
             case "cf", "conversionFactor":  .factor = try number64(reader)
+            case "ia", "inputA":            try .readBlend(ref .inputs[0], reader)
+            case "ib", "inputB":            try .readBlend(ref .inputs[1], reader)
+            case "wa", "weightA":           try .readBlend(ref .weights[0], reader)
+            case "wb", "weightB":           try .readBlend(ref .weights[1], reader)
             default: try reader.skipArguments()
             }
 
@@ -106,6 +128,19 @@ impl MayaCurve
             let first = try number64(reader)
             let other = field == .TimeValue ? try number64(reader) : 0_f64
             try writeField(item, field, first, other)
+        }
+    }
+
+    // Unit conversions and curves have other attributes of these short names.
+    private mtd const readBlend(value: *f64, reader: *Reader) fail
+    {
+        if .kind == .Blend
+        {
+            deref value = try number64(reader)
+        }
+        else
+        {
+            try reader.skipArguments()
         }
     }
 

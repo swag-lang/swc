@@ -155,6 +155,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   host upload remains readable when the caller retries with the local ticket. A recording-device
   case also rejects a first consumer on the compute queue when the host producer released the
   buffer to graphics.
+- Evidence: A native fixture rejects the fourth batch after accepting work on the logical
+  graphics and compute queues. The failed view report retains the latest accepted ticket
+  for each queue. The host can pass both to a transfer submission and drain the accepted
+  work with ViewSubmission.waitForUses. Polling still reports that the view output is
+  incomplete. Ten runs with one and three workers pass Lavapipe synchronization validation
+  with logical queues sharing a physical queue.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global
@@ -676,6 +682,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   identity, request order and borrowed inputs surviving the compaction.
   Across four paired Release rounds, steady cancel-and-replace p95 per request went from
   0.060 to 0.085 microseconds at eight pending requests and from 0.089 to 0.104 at 8,192.
+- Evidence: Two host threads compete to cancel or take the same completed request. Across
+  1,920 attempts with one and three runtime workers, exactly one call consumed the request.
+  The losing take leaves its caller's result intact. A duplicate reply cannot restore the
+  serial, and a different completed request remains available throughout.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding
@@ -1169,6 +1179,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   map still recovers one tick sooner and both burst schedules keep main sample age
   within five ticks. All existing recording-device table rows match, and the new
   reports match between one and three workers.
+- Evidence: A localized restoration replay distributes the same eight secondary slots across
+  the first eight wakes after the long pause. The last fresh secondary sample arrives in three
+  ticks with an early burst, five with regular slots and seven with a late burst. Both burst
+  policies admit 313 secondary draws versus 316 with regular slots at 336 offered slots.
+  Four synchronization-validated Lavapipe replays with and without skipped wakes agree on
+  recovery. The main view's maximum age stays within two ticks without gaps and five with
+  gaps. All twelve earlier recording-device configurations match their original tables.
 - Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.

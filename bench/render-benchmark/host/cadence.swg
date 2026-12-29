@@ -15,6 +15,7 @@ const Phases: [FeedCount] u32 = [0, 0, 1, 2, 3, 0]
 
 const BudgetPauseStart = 240_u32
 const LongBudgetPause  = 24_u32
+const RecoveryBurstWakes = 4_u32
 
 enum CadenceMode
 {
@@ -24,6 +25,15 @@ enum CadenceMode
     ContendedExpiry
     ContendedLateBurst
     ContendedAlignedBurst
+    ContendedEarlyRecovery
+    ContendedLateRecovery
+}
+
+enum CadenceComparison
+{
+    Default
+    BurstAlignment
+    BurstRecovery
 }
 
 struct Feed
@@ -56,12 +66,20 @@ func visible(index: u64, tick: u32)->bool => index != PausedFeed or tick < Pause
 
 func contended(mode: CadenceMode)->bool => mode != .FullRate and mode != .Cadence
 
-func secondaryAllowance(mode: CadenceMode, tick: u32)->u32
+func secondaryAllowance(mode: CadenceMode, tick, budgetResume: u32)->u32
 {
     switch mode
     {
     case .ContendedLateBurst:    return 2 * (tick % 2)
     case .ContendedAlignedBurst: return 2 * ((tick + 1) % 2)
+    case .ContendedEarlyRecovery, .ContendedLateRecovery:
+        if tick >= budgetResume and tick - budgetResume < 2 * RecoveryBurstWakes
+        {
+            let early = tick - budgetResume < RecoveryBurstWakes
+            return early == (mode == .ContendedEarlyRecovery) ? 2 : 0
+        }
+
+        return 1
     case .ContendedOrder, .ContendedExpiry: return 1
     default: return 2
     }
@@ -252,7 +270,7 @@ func replayCadence(gpu: IDevice, recording: maybe *RecordingDevice, mode: Cadenc
         var views:   [FeedCount] RenderView
         var timings: [FeedCount] RenderViewTiming
         let budgetPaused = tick >= BudgetPauseStart and tick < budgetResume
-        let slots = budgetPaused ? 0 : secondaryAllowance(mode, tick)
+        let slots = budgetPaused ? 0 : secondaryAllowance(mode, tick, budgetResume)
         let selected = admit(feeds, tick, mode, slots)
         result.secondarySlots += mode == .FullRate ? FeedCount - 1 : slots
         for ref feed, index in feeds where visible(index, tick)
@@ -338,7 +356,8 @@ func replayCadence(gpu: IDevice, recording: maybe *RecordingDevice, mode: Cadenc
     return result
 }
 
-func reportCadence(runs: [..] const CadenceStats, modes: [..] const string, recording, gaps, contention, showRecovery, budgetBursts: bool)
+func reportCadence(runs: [..] const CadenceStats, modes: [..] const string, recording, gaps, contention, showRecovery: bool,
+                   comparison: CadenceComparison = .Default)
 {
     let first  = runs[0].feeds
     let second = runs[1].feeds
@@ -346,6 +365,14 @@ func reportCadence(runs: [..] const CadenceStats, modes: [..] const string, reco
     for ref run in runs
     {
         Swag.require(run.feeds[0].unavailable < ReplayTicks)
+        if comparison == .BurstRecovery
+        {
+            Swag.require(run.secondarySlots == runs[0].secondarySlots)
+            for counts, index in run.feeds where index
+            {
+                Swag.require(counts.recoveryDelay != NoSample)
+            }
+        }
     }
     if recording
     {
@@ -366,7 +393,7 @@ func reportCadence(runs: [..] const CadenceStats, modes: [..] const string, reco
             }
         }
 
-        if budgetBursts
+        if comparison == .BurstAlignment
         {
             let extra = gaps ? 1 : 0
             Swag.require(runs[1].secondarySlots == runs[0].secondarySlots + extra)
@@ -379,13 +406,13 @@ func reportCadence(runs: [..] const CadenceStats, modes: [..] const string, reco
             }
             Swag.require(alignedMisses < lateMisses)
         }
-        else if contention
+        else if comparison == .Default and contention
         {
             let map = FeedCount - 1
             Swag.require(second[map].draws > first[map].draws and second[map].unavailable < first[map].unavailable)
             Swag.require(second[map].oldest < first[map].oldest and second[map].stale < first[map].stale)
         }
-        else
+        else if comparison == .Default
         {
             Swag.require(first[PausedFeed].draws == wakes - (ResumeTick - PauseStart))
             let unavailable = second[PausedFeed].unavailable
@@ -398,7 +425,7 @@ func reportCadence(runs: [..] const CadenceStats, modes: [..] const string, reco
     Console.printf("| --- | --- | ---: | ---: | ---: | ---: | ---: |\n")
     for index in FeedCount
     {
-        if recording and not contention and not budgetBursts
+        if recording and not contention and comparison == .Default
         {
             if not gaps
             {
@@ -430,7 +457,7 @@ func reportCadence(runs: [..] const CadenceStats, modes: [..] const string, reco
         }
     }
 
-    if budgetBursts
+    if comparison != .Default
     {
         Console.printf("\n| Mode | Secondary slots offered | Secondary views admitted |\n")
         Console.printf("| --- | ---: | ---: |\n")
@@ -447,17 +474,22 @@ func reportCadence(runs: [..] const CadenceStats, modes: [..] const string, reco
     }
 }
 
-func runCadence(gpu: IDevice, recording: maybe *RecordingDevice, gaps, contention, longPause, budgetBursts: bool) fail
+func runCadence(gpu: IDevice, recording: maybe *RecordingDevice, gaps, contention, longPause: bool, comparison: CadenceComparison) fail
 {
-    let budgetResume = BudgetPauseStart + (longPause ? LongBudgetPause : 2)
-    if budgetBursts
+    let recovery     = comparison == .BurstRecovery
+    let showRecovery = longPause or recovery
+    let budgetResume = BudgetPauseStart + (showRecovery ? LongBudgetPause : 2)
+    if comparison != .Default
     {
-        let modes: [3] string = ["One slot per wake", "Two slots on alternate wakes", "Two slots on aligned wakes"]
-        let fixed   = try replayCadence(gpu, recording, .ContendedExpiry, gaps, budgetResume)
-        let delayed = try replayCadence(gpu, recording, .ContendedLateBurst, gaps, budgetResume)
-        let aligned = try replayCadence(gpu, recording, .ContendedAlignedBurst, gaps, budgetResume)
-        let runs: [3] CadenceStats = [fixed, delayed, aligned]
-        reportCadence(runs, modes, recording != null, gaps, contention, longPause, true)
+        let modes: [3] string = recovery ? ["One slot per wake", "Burst in last four wakes", "Burst in first four wakes"] :
+                                           ["One slot per wake", "Two slots on alternate wakes", "Two slots on aligned wakes"]
+        let lateMode  = recovery ? CadenceMode.ContendedLateRecovery : .ContendedLateBurst
+        let earlyMode = recovery ? CadenceMode.ContendedEarlyRecovery : .ContendedAlignedBurst
+        let fixed = try replayCadence(gpu, recording, .ContendedExpiry, gaps, budgetResume)
+        let later = try replayCadence(gpu, recording, lateMode, gaps, budgetResume)
+        let earlier = try replayCadence(gpu, recording, earlyMode, gaps, budgetResume)
+        let runs: [3] CadenceStats = [fixed, later, earlier]
+        reportCadence(runs, modes, recording != null, gaps, contention, showRecovery, comparison)
         return
     }
 
@@ -467,7 +499,7 @@ func runCadence(gpu: IDevice, recording: maybe *RecordingDevice, gaps, contentio
     let second     = try replayCadence(gpu, recording, secondMode, gaps, budgetResume)
     let modes: [2] string = [contention ? "Declaration order" : "Full rate", contention ? "Earliest expiry" : "Cadence"]
     let runs:  [2] CadenceStats = [first, second]
-    reportCadence(runs, modes, recording != null, gaps, contention, longPause, false)
+    reportCadence(runs, modes, recording != null, gaps, contention, showRecovery)
 }
 
 #test
@@ -476,18 +508,20 @@ func runCadence(gpu: IDevice, recording: maybe *RecordingDevice, gaps, contentio
     let contention = Env.variable("PRISM_HOST_CADENCE_CONTENTION") == "1"
     let longPause  = Env.variable("PRISM_HOST_CADENCE_BUDGET_PAUSE") == "1"
     let budgetBursts = Env.variable("PRISM_HOST_CADENCE_BUDGET_BURSTS") == "1"
+    let recoveryBursts = Env.variable("PRISM_HOST_CADENCE_RECOVERY_BURSTS") == "1"
+    let comparison = recoveryBursts ? CadenceComparison.BurstRecovery : (budgetBursts ? .BurstAlignment : .Default)
     if Env.variable("PRISM_HOST_NATIVE_CADENCE") == "1"
     {
         let device = expect openVulkanDevice({validation: true, shaderFallbacks: false})
         defer VulkanDevice.close(device)
         let gpu: IDevice = device
-        expect runCadence(gpu, null, gaps, contention, longPause, budgetBursts)
+        expect runCadence(gpu, null, gaps, contention, longPause, comparison)
         Swag.require(not device.stats().validationMessages and not device.stats().stateMismatches)
     }
     else
     {
         var device: RecordingDevice
         let gpu:    IDevice = ref device
-        expect runCadence(gpu, ref device, gaps, contention, longPause, budgetBursts)
+        expect runCadence(gpu, ref device, gaps, contention, longPause, comparison)
     }
 }

@@ -475,7 +475,13 @@ private func readExposureVolume(package: *const Package, reader: *Archive, exten
 
     var data = Archive{bytes: settings}
     var minimum, maximum, bias: f32
+    var shutter = 60_f32
+    var aperture = 4_f32
+    var iso = 100_f32
     var useMinimum, useMaximum, useBias: bool
+    var useMethod, manual: bool
+    var physical = true
+    var usePhysical, useShutter, useAperture, useIso: bool
     while try package.readProperty(ref data, ref property)
     {
         switch package.name(property.nameIndex)
@@ -483,11 +489,44 @@ private func readExposureVolume(package: *const Package, reader: *Archive, exten
         case "bOverride_AutoExposureMinBrightness": useMinimum = property.truth
         case "bOverride_AutoExposureMaxBrightness": useMaximum = property.truth
         case "bOverride_AutoExposureBias":          useBias = property.truth
+        case "bOverride_AutoExposureMethod":        useMethod = property.truth
+        case "bOverride_AutoExposureApplyPhysicalCameraExposure": usePhysical = property.truth
+        case "bOverride_CameraShutterSpeed":        useShutter = property.truth
+        case "bOverride_DepthOfFieldFstop":         useAperture = property.truth
+        case "bOverride_CameraISO":                 useIso = property.truth
+        case "AutoExposureMethod":
+            var value = Archive{bytes: property.data}
+            manual = property.data.count == 1 ? (try value.number!{u8}()) == 2 :
+                     (try package.readNumberedName(ref value)) == "AEM_Manual"
+        case "AutoExposureApplyPhysicalCameraExposure": physical = property.truth
+        case "CameraShutterSpeed": shutter = try lightFloat(property.data)
+        case "DepthOfFieldFstop":  aperture = try lightFloat(property.data)
+        case "CameraISO":          iso = try lightFloat(property.data)
         case "AutoExposureMinBrightness":           minimum = try lightFloat(property.data)
         case "AutoExposureMaxBrightness":           maximum = try lightFloat(property.data)
         case "AutoExposureBias": bias = try lightFloat(property.data)
         default: break
         }
+    }
+
+    if useMethod and manual
+    {
+        // Unreal saves the reciprocal exposure time. Missing overrides keep the
+        // engine defaults for the manual post-process camera.
+        let time = useShutter ? Math.max(shutter, 1e-4) : 60
+        let stop = useAperture ? Math.max(aperture, 1e-4) : 4
+        let sensitivity = useIso ? Math.max(iso, 1e-4) : 100
+        let ev = not usePhysical or physical ? Math.log2(stop * stop * time * 100 / sensitivity) : 0
+        if not Math.isFinite(ev)
+        {
+            fail InvalidFormatError{"Invalid Unreal manual exposure."}
+        }
+
+        meter.minEv100 = ev
+        meter.maxEv100 = ev
+        meter.compensation = useBias ? bias * weight : 0
+        meter.enabled = true
+        return {meter, priority}
     }
 
     if useMinimum

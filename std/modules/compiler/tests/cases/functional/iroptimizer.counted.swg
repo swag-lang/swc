@@ -97,3 +97,51 @@ private func isUnrolled(first, step, limit: s64, size = 1_u32, isBranched = fals
     Swag.require(not isUnrolled(0, 100, 101, type: .I8))
     Swag.require(not isUnrolled(0, 1, 4, isCalling: true))
 }
+
+// A row of checked products fits the unrolling budget once the unused
+// extensions of its factors are gone. Wide inputs still need the tests.
+#test
+{
+    for wide in [false, true]
+    {
+        var module: IrModule
+        var b       = IrWriter.start(ref module, "rows", .I32, [.I64, .I64])
+        let counter = b.value(.I64)
+        let sum     = b.value(.I32)
+        let header  = b.addBlock()
+        let stop    = b.addBlock()
+        let done    = b.addBlock()
+        b.copy(counter, b.integer(.I64, 0))
+        b.copy(sum, b.integer(.I32, 0))
+        b.jump(header)
+        b.begin(header)
+        let offset = b.op(.Shl, .I64, counter, b.integer(.I64, 5))
+        let first  = b.op(.Add, .I64, 0, offset)
+        let second = b.op(.Add, .I64, 1, offset)
+        for i in 7_u64
+        {
+            let a       = b.op(.Load, .I32, first, imm: i * 4)
+            let c       = b.op(.Load, .I32, second, imm: i * 4)
+            let x       = wide ? a : b.op(.And, .I32, a, b.integer(.I32, 32767))
+            let y       = wide ? c : b.op(.And, .I32, c, b.integer(.I32, 32767))
+            let product = b.op(.Mul, .I64, b.op(.ExtendS, .I64, x), b.op(.ExtendS, .I64, y))
+            let word    = b.op(.Truncate, .I32, product)
+            let next    = b.addBlock()
+            b.branch(b.op(.Ne, .I64, product, b.op(.ExtendS, .I64, word)), stop, next)
+            b.begin(next)
+            b.copy(sum, b.op(.Add, .I32, sum, word))
+        }
+
+        b.copy(counter, b.op(.Add, .I64, counter, b.integer(.I64, 1)))
+        b.branch(b.op(.LtU, .I64, counter, b.integer(.I64, 8)), header, done)
+        b.begin(stop)
+        b.trap(.Overflow)
+        b.begin(done)
+        b.ret(sum)
+        Swag.require(verifyModule(ref module).isValid())
+        optimizeModule(ref module, .Full)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require((countOf(ref module, 0, .Trap) != 0) == wide)
+        Swag.require(hasLoop(ref module) == wide)
+    }
+}

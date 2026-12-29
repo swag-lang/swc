@@ -819,6 +819,9 @@ internal impl Optimizer
             if .products.run(function, ref .graph)
             {
                 .graph.forgetValues()
+
+                // The unroller must not count extensions that only the wide products needed.
+                .deadCode.run(module, function)
             }
         }
     }

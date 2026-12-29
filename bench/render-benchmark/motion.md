@@ -48,9 +48,10 @@ python bench/render-benchmark/motion.py --preflight --local "$samples" --scene S
 ```
 
 For each GI change, replay its affected paths before and after the edit, including Turn or
-Travel when the change affects moving views. For a focused check add
-`--scene salon-cove --motion Travel`. Repeat `--scene` for several views. Run the entire
-selection again before accepting a fix. To save a new baseline, omit `--reference`.
+Travel when the change affects moving views. Include a few other scenes and rotate that sample
+between changes. For a focused check add `--scene salon-cove --motion Travel`. Repeat `--scene`
+for several views. Run the entire selection periodically to cover interactions outside the
+sample. To save a new baseline, omit `--reference`.
 Later, pass `--baseline ../gi-fixtures/metrics.csv` instead of a reference
 executable. The runner checks SHA-256 for each requested GLB. The following example compares
 against the archived run on Intel Arc graphics, whose timing is machine specific.

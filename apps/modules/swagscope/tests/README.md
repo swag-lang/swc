@@ -1972,3 +1972,20 @@ no mark for the deleted paragraph mark and none for property changes of paragrap
 markup by default as well and adds numbered markers for property changes, a pilcrow for paragraph marks and a
 change list.
 SHA-256 `bc7703b114547620f96fc5cc3172c030c17c8b4d335fa2ae95bcb6067c420f63`.
+
+## External Unreal map integration test
+
+Set `SWAGSCOPE_TEST_UNREAL_MAP` to an absolute path to a local editor `.umap` or `.uproject`.
+Keep the project's Content, Config, plugins, external actors and bulk files together.
+For engine references, set `SWAGSCOPE_UNREAL_ENGINE_CONTENT` to the engine Content directory.
+Allow temporary disk space for losslessly encoded textures and static geometry.
+Run the following command from the repository root.
+
+```sh
+python tools/tool.py apps test swagscope -bc release --test-file unrealmap.swg --test-tag integration.unreal
+```
+
+The test reports missing dependencies and checks scene references, file sizes and deferred
+geometry decoding. Set `SWAGSCOPE_TEST_UNREAL_RENDER=1` to also exercise a 320 × 180 Prism
+view on a Vulkan device and wait for visible resources. The test returns immediately if the
+map variable is unset. No third-party project is distributed with the test.

@@ -11,7 +11,7 @@ private struct LightVolumeLayer
 
 private func readLightVolumeLayer(reader: *Archive)->LightVolumeLayer fail
 {
-    let bytes = try reader.read(try reader.count(cast(u32, MaximumPackageBytes)))
+    let bytes = try reader.read(try reader.count(cast(u32, MaximumLightingArrayBytes)))
     return {bytes, format: try reader.text()}
 }
 
@@ -49,9 +49,9 @@ func readBuiltLightVolume(reader: *Archive, budget: u64)->Prism.BakedLightVolume
         discard try readLightVolumeLayer(reader)     // Sky, directional visibility and two mobile layers.
     }
 
-    let positions = try reader.count(cast(u32, MaximumPackageBytes / 12))
+    let positions = try reader.count(cast(u32, MaximumLightingArrayBytes / 12))
     try reader.skip(cast(u64, positions) * 12)
-    let originals = try reader.count(cast(u32, MaximumPackageBytes / 4))
+    let originals = try reader.count(cast(u32, MaximumLightingArrayBytes / 4))
     try reader.skip(cast(u64, originals) * 4)
     if not valid or
        positions or

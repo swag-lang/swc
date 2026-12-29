@@ -12,14 +12,14 @@ struct Placement
 
 // Returns every placement of a mesh that a root reaches through visible nodes, as the renderer
 // draws them: one per node, or one per instance of a node that has instances.
-func placements(scene: *const Prism.Scene)->Array!{Placement}
+func placements(scene: *const Prism.Scene, limit = Swag.U64.Max)->Array!{Placement}
 {
     var result: #returntype
 
-    func visit(scene: *const Prism.Scene, result: *Array!{Placement}, index: u32, parent: Matrix4x4)
+    func visit(scene: *const Prism.Scene, result: *Array!{Placement}, index: u32, parent: Matrix4x4, limit: u64)
     {
         let node = ref scene.nodes[index]
-        if not node.visible or Swag.isCancelled()
+        if result.count >= limit or not node.visible or Swag.isCancelled()
         {
             return
         }
@@ -34,19 +34,29 @@ func placements(scene: *const Prism.Scene)->Array!{Placement}
 
             for instance in node.instances
             {
+                if result.count >= limit or Swag.isCancelled()
+                {
+                    return
+                }
+
                 result.add(Placement{node.mesh, instance.toMatrix4x4().multiplied(world)})
             }
         }
 
         for child in node.children
         {
-            visit(scene, result, child, world)
+            visit(scene, result, child, world, limit)
         }
     }
 
     for root in scene.roots
     {
-        visit(scene, ref result, root, Matrix4x4.createIdentity())
+        if result.count >= limit
+        {
+            break
+        }
+
+        visit(scene, ref result, root, Matrix4x4.createIdentity(), limit)
     }
 
     return result
@@ -115,7 +125,15 @@ impl DebugViews
         where ends .shapes
     {
         .release()
-        let placed = placements(scene)
+        // Diagnostic overlays should not expand millions of foliage transforms
+        // before the first frame. The actual scene still owns every placement.
+        const MaxPlacements = 65536_u64
+        var placed = placements(scene, MaxPlacements + 1)
+        if placed.count > MaxPlacements
+        {
+            placed.removeBack()
+            .counts.dropped += 1
+        }
         var frame: Prism.DebugDraw.Frame
         .writeBounds(ref frame, scene, placed)
         .bounds = .overlay.addBatch(ref frame, settings.isOn(.Bounds))
@@ -224,7 +242,7 @@ private impl DebugViews
         }
 
         var writer = frame.writer()
-        var vertex: u64
+        var nextNormal: u64
         for placement in placed
         {
             if Swag.isCancelled()
@@ -236,18 +254,15 @@ private impl DebugViews
             let normalTransform = placement.transform.inverted().transposed()
             for primitive in scene.meshes[placement.mesh].primitives where primitive.normals.count == primitive.positions.count
             {
-                for normal, i in primitive.normals
+                while nextNormal < primitive.normals.count
                 {
-                    vertex += 1
-                    if (vertex - 1) % stride
-                    {
-                        continue
-                    }
-
-                    let base      = placement.transform.transformPoint(primitive.positions[i])
-                    let direction = normalTransform.transformDirection(normal).normalizedOrZero()
+                    let base      = placement.transform.transformPoint(primitive.positions[nextNormal])
+                    let direction = normalTransform.transformDirection(primitive.normals[nextNormal]).normalizedOrZero()
                     writer.line(base, base + direction * length, NormalColor)
+                    nextNormal += stride
                 }
+
+                nextNormal -= primitive.normals.count
             }
         }
 

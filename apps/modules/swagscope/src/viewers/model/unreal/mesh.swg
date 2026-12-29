@@ -3,7 +3,7 @@
 
 using Core, Core.Math, Core.Errors
 
-const MaximumMeshElements = 1_500_000_u32
+const MaximumMeshElements = 8_000_000_u32
 private const EditorVersionUsesMeshDescription = 28_s32
 private const AttributeWidths                  = [16_u64, 12, 8, 4, 4, 1, 0, 80]
 
@@ -122,15 +122,39 @@ private func readPackageMesh(package: *const Package, objectIndex: u64)->Importe
         return #move imported
     }
 
-    for payload in package.exports where payload.outer == cast(s32, objectIndex + 1) and
-                                         package.className(payload) == "StaticMeshDescriptionBulkData" and
-                                         package.name(payload.nameIndex) != "HiResMeshDescription"
+    // A Nanite asset may retain a separate high resolution editor source.
+    // Prefer it, but a missing virtualized payload must not hide a usable LOD.
+    var reason: String
+    for high in [true, false]
     {
-        var reader = try package.objectData(payload)
-        try package.skipObjectProperties(ref reader)
-        let bytes       = try readEditorPayload(package, ref reader)
-        var description = try readMeshDescription(bytes.toSlice())
-        return try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source))
+        for payload in package.exports where payload.outer == cast(s32, objectIndex + 1) and
+                                             package.className(payload) == "StaticMeshDescriptionBulkData" and
+                                             (package.name(payload.nameIndex) == "HiResMeshDescription") == high
+        {
+            try checkCancellation()
+            catch
+            {
+                var reader = try package.objectData(payload)
+                try package.skipObjectProperties(ref reader)
+                let bytes = try readEditorPayload(package, ref reader, 512 * 1024 * 1024_u64)
+                var description = try readMeshDescription(bytes.toSlice())
+                var imported = try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source))
+                imported.geometryReason = #move reason
+                return #move imported
+            } as error
+            {
+                try checkCancellation()
+                if reason.isEmpty()
+                {
+                    reason = String.from(Errors.message(error))
+                }
+            }
+        }
+    }
+
+    if not reason.isEmpty()
+    {
+        fail UnsupportedFormatError{Errors.mkString(reason)}
     }
 
     fail UnsupportedFormatError{"This Unreal static mesh has no local editor mesh description."}
@@ -428,6 +452,11 @@ private impl MeshDescription
         result.materials = #move materials
         for triangle in count
         {
+            if triangle % 16384 == 0
+            {
+                try checkCancellation()
+            }
+
             if not .active.isEmpty()
             {
                 let byte = triangle / 8
@@ -596,7 +625,7 @@ private func readLegacyMesh(package: *const Package, object: ObjectExport, light
         fail UnsupportedFormatError{"This legacy Unreal mesh has no LOD 0 source mesh."}
     }
 
-    let bytes = try readLegacyPayload(package, ref reader)
+    let bytes = try readLegacyPayload(package, ref reader, 512 * 1024 * 1024_u64)
     if rawMesh
     {
         return try readRawMesh(bytes.toSlice())

@@ -7,6 +7,7 @@ using Core, Vulkan
 struct VulkanSubmissionTrace
 {
     queueIndex: u32
+    result:     VkResult
     value:      u64
     lists:      u64
     commands:   u64
@@ -28,7 +29,8 @@ impl VulkanFlightLog
     const Capacity     = 128_u64
     const MaxPassBytes = 2048_u64
 
-    mtd record(queueIndex: u32, value: u64, lists: [..] const (*const CommandList), operation: string, trace: SubmitTraceContext = {})
+    mtd record(queueIndex: u32, value: u64, lists: [..] const (*const CommandList), operation: string,
+               trace: SubmitTraceContext = {}, result: VkResult = .VK_SUCCESS)
         where ends .entries
     {
         if .entries.isEmpty()
@@ -39,6 +41,7 @@ impl VulkanFlightLog
         let entry = ref .entries[.next % Capacity]
         .next            += 1
         entry.queueIndex = queueIndex
+        entry.result     = result
         entry.value      = value
         entry.lists      = lists.count
         entry.commands   = 0
@@ -94,7 +97,12 @@ impl VulkanFlightLog
         for i in count
         {
             let entry = ref .entries[(.next - count + i) % Capacity]
-            report.appendFormat("queue % value % lists % commands %", entry.queueIndex, entry.value, entry.lists, entry.commands)
+            report.appendFormat("queue % value %", entry.queueIndex, entry.value)
+            if entry.result != .VK_SUCCESS
+            {
+                report.appendFormat(" failed attempt %", entry.result)
+            }
+            report.appendFormat(" lists % commands %", entry.lists, entry.commands)
             if entry.trace.requestSerial
             {
                 report.appendFormat(" frame request %", entry.trace.requestSerial)
@@ -217,7 +225,7 @@ impl VulkanDevice
         }
 
         report.appendFormat("stream submitted % last known complete %\n", Swag.atomicLoad(ref .streamSubmitted), Swag.atomicLoad(ref .streamCompleted))
-        report.append("Recent queue submissions in host order (the GPU may execute queues concurrently)\n")
+        report.append("Recent queue submissions and failed attempts in host order (the GPU may execute queues concurrently)\n")
         .flightLog.appendTo(ref report)
         let validation = .validationReport()
         appendLossValidation(ref report, ref validation)

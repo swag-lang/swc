@@ -212,6 +212,11 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
     Swag.check(report.contains("queue 1 value 7 lists 4 commands 10 frame request 71 render submission 19 passes "))
     Swag.check(report.contains(" ...\n"), "the report must mark the omitted labels")
 
+    log.record(1, 8, [], "submit", result: .VK_ERROR_DEVICE_LOST)
+    report.clear()
+    log.appendTo(ref report)
+    Swag.check(report.contains("queue 1 value 8 failed attempt VkResult.VK_ERROR_DEVICE_LOST lists 0 commands 0 passes submit\n"))
+
     for _ in VulkanFlightLog.Capacity
     {
         log.record(1, 8, [], "readback")
@@ -222,6 +227,7 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
     Swag.check(report.contains("queue 1 value 8 lists 0 commands 0 passes readback\n"))
     Swag.check(not report.contains(" ...\n"), "reusing a record must clear its truncation marker")
     Swag.check(not report.contains("frame request 71"), "reusing a record must clear its request serial")
+    Swag.check(not report.contains("failed attempt"), "reusing a record must clear its failed attempt status")
 }
 
 #test

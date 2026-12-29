@@ -27,8 +27,8 @@ struct AntiAliasingPush
     depthTolerance: f32                   // Relative depth difference past which a moving pixel's history is dropped.
     cut:            Sampled               // Camera cut flag of the frame, sampled, with `CutTested`.
     opaque:         Sampled               // Copy of the scene color before the transparent pass, with `Reactive`.
-    reactive:       Sampled               // Previous reactive mask, sampled, with `PreviousReactive`.
-    reactiveOut:    Texels!{.R32F}        // Image of this frame's reactive mask, with `Reactive`.
+    reactive:       Sampled               // Previous reactive strength and signed color change, with `PreviousReactive`.
+    reactiveOut:    Texels!{.Rgba8}       // Image of this frame's reactive strength and color change, with `Reactive`.
     flags:          AntiAliasingFlags
     response:       f32         // Gain from the change transparent surfaces make to the weight of the current frame.
     samples:        Sampled     // Previous count of the frames the history holds and thin-feature lock, sampled, with `HistoryValid`.
@@ -59,6 +59,23 @@ private func isGap(depth: Sampled, p, last, axis: S32x2)->bool
     return depth.fetch(Swag.max(p - axis, 0)).x < 1 and depth.fetch(Swag.min(p + axis, last)).x < 1
 }
 
+// A signed color change retains the palette that produced a stable scalar mask.
+// Normalize both changes before comparing them so that the jitter of a steady
+// tinted edge, which usually changes only the strength of the tint, can settle.
+private func changedTint(current, previous: F32x3, coverage: f32)->f32
+{
+    let strength = Swag.vecReduceMax(Swag.abs(current))
+    let old      = Swag.vecReduceMax(Swag.abs(previous))
+    if coverage <= 0.12 or Swag.min(strength, old) <= 0.025
+    {
+        return 0
+    }
+
+    let delta = Swag.vecReduceMax(Swag.abs(current - previous))
+    let hue   = Swag.vecReduceMax(Swag.abs(current / strength - previous / old))
+    return smoothstep(0.028, 0.115, delta) * smoothstep(0.20, 0.70, hue) * smoothstep(0.12, 0.28, coverage)
+}
+
 // Resolves the sub-pixel jitter of the projection over frames, after lighting and before post-processing (Karis 2014, with the
 // variance clipping of Salvi 2016).
 //
@@ -84,9 +101,9 @@ private func isGap(depth: Sampled, p, last, axis: S32x2)->bool
 // moved. This is the automatic reactive mask of FidelityFX Super Resolution 2, which the pass keeps for the next frame. The
 // larger of the mask now and the mask the previous frame left at the reprojected place raises the weight of the current frame
 // toward one, where the transparent surface is and where it was, as far as it moves: with the pixel, or across it as the two
-// masks differ. A still pane over a still scene keeps its history, so that what shows through it converges. The G-buffer pass
-// also marks the surfaces whose look changes without motion, as a material that shows a view, in the motion's fourth channel,
-// which raises it the same way.
+// masks differ. The signed, jitter-centered color change also discounts history where the tint changes at steady coverage.
+// A still pane over a still scene keeps its history so that what shows through it converges. The G-buffer pass marks surfaces
+// such as opaque view materials in the motion's fourth channel and raises the current weight there.
 #[Swag.Shader.Compute(8, 8)]
 func antiAlias(push: AntiAliasingPush)
 {
@@ -122,11 +139,18 @@ func antiAlias(push: AntiAliasingPush)
 
     // The current neighborhood: its moments in YCoCg and coverage, and its bounds.
     let centerDepth = push.depth.fetch(p).x
-    var m1, m2:   F32x4
+    var m1, m2:      F32x4
     var low         = splat4(1e30)
     var high        = splat4(-1e30)
-    var colorSum: F32x4
-    var lumas:    [9] f32
+    var colorSum:    F32x4
+    var centeredSum: F32x3
+    var lumas:       [9] f32
+
+    // Move the chroma estimate with the jitter correction. Keep the original
+    // box average for the scalar mask that detects moving coverage.
+    let alignment = clamp(view.jitter.xy * size * 0.75, splat2(-0.75), splat2(0.75))
+    let wx: F32x3 = [1 - alignment.x, 1, 1 + alignment.x]
+    let wy: F32x3 = [1 - alignment.y, 1, 1 + alignment.y]
     for i in 9_s32
     {
         let color = push.color.fetch(neighborOf(p, i, last))
@@ -137,6 +161,11 @@ func antiAlias(push: AntiAliasingPush)
 
         let value = toYCoCg(color)
         colorSum += color
+        if isMasked
+        {
+            centeredSum += color.xyz * (wx[i % 3] * wy[i / 3])
+        }
+
         lumas[i] = Swag.vecDot(color.xyz, Luminance)
         m1       += value
         m2       += value * value
@@ -219,16 +248,23 @@ func antiAlias(push: AntiAliasingPush)
     // The reactive mask: how much the transparent draws change the neighborhood, so that the pixels of a transparent surface
     // that leaves their color unchanged follow it as well.
     var reactive = 0.0_f32
+    var tint: F32x3
     if isMasked
     {
-        var opaqueSum: F32x4
+        var opaqueSum:      F32x4
+        var centeredOpaque: F32x3
         for i in 9_s32
         {
-            opaqueSum += push.opaque.fetch(neighborOf(p, i, last))
+            let color = push.opaque.fetch(neighborOf(p, i, last))
+            opaqueSum      += color
+            centeredOpaque += color.xyz * (wx[i % 3] * wy[i / 3])
         }
 
+        let color  = centeredSum / 9
+        let opaque = centeredOpaque / 9
+        tint     = (color - opaque) / ((1 + color) * (1 + opaque))
         reactive = clamp(transparencyChange(colorSum / 9, opaqueSum / 9) * push.response, 0.0_f32, 1.0_f32)
-        Swag.Shader.store(push.reactiveOut.image(), p, splat4(reactive))
+        Swag.Shader.store(push.reactiveOut.image(), p, withAlpha(tint * 0.5 + 0.5, reactive).wxyz)
     }
 
     // The resolved color history stays on the unjittered grid. Depth, written by the G-buffer, still lives on the previous
@@ -276,24 +312,30 @@ func antiAlias(push: AntiAliasingPush)
         let exposure = view.exposure.z
         history = Swag.max(history, 0.0_f32) * cast(F32x4, [exposure, exposure, exposure, 1])
 
-        // Where a transparent surface is or was, or where the G-buffer pass marked the surface reactive, as a material that shows a
-        // view, the current frame weighs more. A transparent surface that stays where it was, over a still pixel, leaves the history
-        // right: it is reactive only as it moves with the pixel, or where its mask changed since the previous frame, as it moves over
-        // a still background. Making a still pane reactive would show the raw jittered frame through all of it.
+        // A change in the scalar mask tracks moving coverage, and a change in tint can free the history of a stationary display.
         let settling = smoothstep(0, 0.25, travelled)
-        var wasShown = 0.0_f32
+        var previousMask: F32x4
         if (push.flags & .PreviousReactive) != .None
         {
-            wasShown = isSameTexel ? push.reactive.fetch(p).x : push.reactive.sample(view.linear(), previous).x
+            previousMask = isSameTexel ? push.reactive.fetch(p) : push.reactive.sample(view.linear(), previous)
         }
 
-        let most = Swag.max(reactive, wasShown)
+        let wasShown = previousMask.x
+        let most     = Swag.max(reactive, wasShown)
+
         // Check the previous mask toward the point the new jitter sampled.
-        let phase  = Swag.vecSelect(view.jitter.zw >= view.jitter.xy, splat2(0.5), splat2(-0.5)) / size
+        let phase = Swag.vecSelect(view.jitter.zw >= view.jitter.xy, splat2(0.5), splat2(-0.5)) / size
         var reject: f32
         if isMasked
         {
             reject = transparencyHistoryRejection!{0_u32, false}(reactive, wasShown, settling, push.reactive, view.nearest(), previous, phase)
+            let exposureShift = Swag.abs(exposure - 1)
+            if travelled < 0.16 and exposureShift < 0.07
+            {
+                let tintRejection = changedTint(tint, previousMask.yzw * 2 - 1, Swag.min(reactive, wasShown))
+                let stable        = (1 - smoothstep(0.03, 0.16, travelled)) * (1 - smoothstep(0.015, 0.07, exposureShift))
+                reject = Swag.max(reject, tintRejection * stable)
+            }
         }
         else if wasShown > 0
         {
@@ -303,7 +345,8 @@ func antiAlias(push: AntiAliasingPush)
             let fresh = push.color.sample(view.linear(), uv + view.jitter.xy * 0.5)
             current = mix(current, fresh, reject)
         }
-        let shown  = Swag.max(Swag.max(surfaceReactive, reject), 1 - smoothstep(0.1, 0.65, visible))
+
+        let shown = Swag.max(Swag.max(surfaceReactive, reject), 1 - smoothstep(0.1, 0.65, visible))
 
         // The lock moves with the surface, and its luminance, linear, with the exposure. A frame whose neighborhood does not hold
         // that luminance shortens it twice as fast, so that a feature that moved away or whose light changed releases its texel

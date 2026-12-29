@@ -1574,3 +1574,106 @@ func linearContrast(image: Pixel.Image, low, high: struct {x: s32, y: s32})->f32
         Swag.require(contrast[2] >= contrast[1] * 0.97, "the stationary resolve keeps the contrast of multisampling")
     }
 }
+
+// A transparent screen swaps the colors of narrow bars at fixed opacity.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {0.023, 0.037, 0.054, 1}, unlit: true})
+    scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 0.74}, unlit: true, alphaMode: .Blend})
+    scene.samplers.add(Prism.Sampler{magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
+    addSquare(ref scene, 1.1, 0, 0)
+    addSquare(ref scene, 1, 0.04, 1)
+    const Bars = 54_u32
+    for pattern in 2_u32
+    {
+        var texels: [4 * Bars] u8
+        for stripe in Bars
+        {
+            let at   = 4 * stripe
+            let warm = (stripe + pattern) & 1 == 0
+            texels[at]     = warm ? 254 : 60
+            texels[at + 1] = warm ? 151 : 226
+            texels[at + 2] = warm ? 89 : 254
+            texels[at + 3] = 255
+        }
+
+        scene.images.add(Pixel.Image.create(Bars, 1, .RGBA8, texels))
+        scene.textures.add(Prism.Texture{image: pattern, sampler: 0})
+        var material = Prism.Material{unlit: true}
+        material.setTexture(.BaseColor, {texture: pattern})
+        let id = cast(u32, scene.materials.count)
+        scene.materials.add(material)
+        addSquare(ref scene, 1, 0, id, translation: {50 * cast(f32, pattern + 1), 0, 0})
+    }
+
+    var renderer = antiAliasingRenderer(gpu, ref scene, true)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let oldFeed = expect gpu.createTarget({width: 216, height: 216, sampled: true})
+    let newFeed = expect gpu.createTarget({width: 216, height: 216, sampled: true})
+    let live    = expect gpu.createTarget({width: 192, height: 108})
+    let control = expect gpu.createTarget({width: 192, height: 108})
+    defer
+    {
+        gpu.destroyTarget(control)
+        gpu.destroyTarget(live)
+        gpu.destroyTarget(newFeed)
+        gpu.destroyTarget(oldFeed)
+    }
+
+    let camera     = Prism.OrbitCamera{distance: 4, halfHeight: 1, sceneRadius: 2, nearClip: 0.04}
+    var feedCamera = camera
+    feedCamera.target.x = 50
+    var feedSettings = renderer.settings
+    feedSettings.screenSpace.enabled = false
+    var feed = Prism.RenderView{view: renderer.createView(), camera: feedCamera, target: oldFeed, settings: feedSettings}
+    expect renderer.renderViews(ref world, [feed])
+    feed.camera.target.x = 100
+    feed.target = newFeed
+    expect renderer.renderViews(ref world, [feed])
+
+    var liveBinding:    [1] Prism.ViewTexture = [{material: 1, target: oldFeed}]
+    let controlBinding: [1] Prism.ViewTexture = [{material: 1, target: newFeed}]
+    let requests:       [2] Prism.RenderView  = [
+        {view: renderer.createView(), camera, target: live,    settings: renderer.settings, textures: liveBinding},
+        {view: renderer.createView(), camera, target: control, settings: renderer.settings, textures: controlBinding}]
+    for _ in 24
+    {
+        expect renderer.renderViews(ref world, requests)
+    }
+
+    let steady = expect Prism.readTarget(gpu, control)
+    liveBinding[0].target = newFeed
+    expect renderer.renderViews(ref world, requests)
+    let changed   = expect Prism.readTarget(gpu, live)
+    let reference = expect Prism.readTarget(gpu, control)
+    var switchedError, steadyError: u32
+    for y in 35_s32 until 72
+    {
+        for x in 55_s32 until 136
+        {
+            let a = changed.pixelColor(x, y)
+            let b = reference.pixelColor(x, y)
+            let c = steady.pixelColor(x, y)
+            switchedError += cast(u32, Math.abs(cast(s32, a.r) - b.r) + Math.abs(cast(s32, a.b) - b.b))
+            steadyError   += cast(u32, Math.abs(cast(s32, c.r) - b.r) + Math.abs(cast(s32, c.b) - b.b))
+        }
+    }
+
+    const Samples = 2 * 37 * 81
+    let meanError = cast(f32, switchedError) / Samples
+    Swag.require(meanError < 50, Format.toString("stale color in the display after changing the feed, mean red and blue code error %", meanError))
+    Swag.require(cast(f32, steadyError) / Samples < 5, "a steady display should keep its fine color pattern across jitter phases")
+    Swag.require(device.stats().stateMismatches == 0)
+}

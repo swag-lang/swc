@@ -339,6 +339,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   back to other available editor payloads. The importer does not preserve the authored LOD chain,
   screen-size thresholds or Nanite resource pages. A source FBX or saved collision can stand in for absent geometry.
   Action Roguelike UE5.8 `TestLevel` exposes collision substitutes and unavailable meshes.
+  SakuraDays UE5.8 stores a second count for the serialized names in its mesh attributes
+  and can save a uniform name array once. Reading both forms restores the cafe, houses,
+  cherry trees and hills, increasing the saved street from 84,986 to 764,629 triangles.
   [Static mesh reader](../apps/modules/swagscope/src/viewers/model/unreal/mesh.swg)
   · [Action Roguelike TestLevel](https://github.com/TomLooman/ActionRoguelike/blob/42a9f05f678373fddc86346b1470e3147d14ace9/Content/ActionRoguelike/Maps/TestLevel.umap)
 - Next: compare a native three-LOD mesh and a Nanite mesh with exposed fallback geometry.

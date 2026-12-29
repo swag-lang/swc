@@ -56,6 +56,7 @@ private struct MeshShape
     tangents:  bool            // Whether the parts have the tangents of the file.
     isBuilt:   bool
     used:      MeshBudget     // What the parts take from the budget of the scene.
+    issue:     PolygonIssue     // First polygon cut approximately.
 }
 
 // A mesh placed by a node.
@@ -407,6 +408,12 @@ impl SceneBuilder
         let source    = ref shape.source
         let partSlots = ref shape.slots
         var result    = BuiltMesh{geometry: object, materials: slots}
+        if shape.issue.reason != .None
+        {
+            let name = .graph.nameOf(object)
+            try shape.issue.report(.scene, .options, "FBX", name)
+        }
+
         if not shape.parts.isEmpty()
         {
             var mesh: Mesh
@@ -888,7 +895,8 @@ private impl MeshShape
             try .source.readTangents(graph.document, graph.objects[object].element)
         }
 
-        .parts = try .source.build(cast(u32, .materials.count), ref .slots, budget)
+        .issue = {}
+        .parts = try .source.build(cast(u32, .materials.count), ref .slots, budget, ref .issue)
 
         // Skins and shapes move the control points of a surface, not those of its polygons.
         if .parts.isEmpty() or graph.classOf(object) == "NurbsSurface"

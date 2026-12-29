@@ -925,7 +925,7 @@ private impl Renderer
     mtd addMaterial(scene: *const Scene, material: Material, imageFirst: u32 = 0, samplerFirst: u32 = 0, materialFirst: u32 = 0)
     {
         var gpu = .gpuMaterial(scene, material, imageFirst, samplerFirst)
-        if material.materialShader < scene.materialShaders.count and not material.unlit
+        if material.materialShader < scene.materialShaders.count
         {
             let source = scene.materialShaders[material.materialShader].source.toString()
             if source.count

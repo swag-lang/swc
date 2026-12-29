@@ -147,6 +147,15 @@ containing two views. Each `host stages` line contains the mode index, host tick
 serial, start of camera setup, end of culling, view entry and end of submission. The last
 four values are monotonic milliseconds on a common clock, so they can be compared across views.
 
+The two-view table counts how often map culling finishes by the main view's submission. It reports
+map cull-to-entry time and main-submit-to-map-entry time separately on the same ticks. The second
+interval is negative if the map enters before the main submission completes. The runner matches
+both stage rows and their submission serials for every sampled tick containing the map.
+
+The two Lavapipe rounds above captured 240 two-view ticks. In every case, map culling finished by
+the main submission. With the automatic host allowance the map's cull-to-entry p50 and p99 were
+2.26 and 6.65 ms. The interval beginning at main submission was 20.6 µs at p50 and 25.7 µs at p99.
+
 The same option emits a `host partition` row for each measured tick and simulation partition.
 It lists the mode, tick and partition, then the ready, start and end timestamps of animation
 and physics. The timestamps use the frequency in `host clock`. A `host workers` row lists the
@@ -340,6 +349,20 @@ that window and measures ticks from budget restoration to the first observed sam
 new draw. A dash means no fresh sample was observed before the replay ended. The full-rate
 control continues issuing secondary draws during the same window.
 
+Add `--cadence-budget-bursts` to compare one slot per wake with two slots every other
+wake. The two-slot schedule starts on the second wake in the alternate-wake case and on the
+first wake in the aligned case. All three schedules align secondary deadlines and admit the
+feeds whose current output expires first. The budget table reports slots offered and views
+admitted. This option combines with `--cadence-budget-pause` and `--cadence-gaps`.
+
+With the 24-tick pause on the recording device, all three schedules offer 336 slots and admit
+316 secondary draws. Main submits all 360 frames and its oldest sample stays one tick old.
+Regular slots, alternate bursts and aligned bursts miss 281, 360 and 199 secondary refreshes,
+respectively. Aligning the bursts reduces map recovery from six ticks to five. Both burst
+schedules draw 26 map frames and leave the map stale for 50 ticks. Regular slots draw 28 map
+frames with 39 stale ticks and the same five-tick recovery as aligned bursts. Skipped wakes
+can remove unequal numbers of slots, and the budget table reports the slots actually offered.
+
 ## Reconciling view requests at presentation
 
 ```sh
@@ -360,6 +383,18 @@ of completed copies, or published and replaced before the presenter takes it. De
 measured from the request to presentation in simulated
 1/120-second steps. The recording device controls copy completion explicitly, and the
 replay exercises CPU publication and presentation without running a renderer or a window.
+
+Add `--retirement-stalls` to suspend view admissions for three simulation ticks every
+12 ticks. Two requests arrive before the first admission after each stall. The replay
+matches every replacement edge in the capture to the new request's timestamp, including
+two replacements between status reads. Each presented image is matched to its host
+notification and to the first request in its replacement chain.
+
+Each presentation rate checks 650 requests and 50 complete chains of four replacements.
+The newest request arrives one half-tick before presentation, and the first request in its
+chain arrives seven half-ticks before presentation. At 30 Hz, 50 presentation wakes keep
+the previous image and 250 wake with a new one. The 60 and 120 Hz cases each present 450
+new images.
 
 ## Final minimap frame after simulation stops
 

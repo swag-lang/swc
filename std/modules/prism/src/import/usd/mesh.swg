@@ -312,6 +312,7 @@ private struct FaceBlock
 {
     corners: Array!{u32}     // Three drawn corners per triangle.
     start:   u64             // Index of the first one in the primitive.
+    issue:   PolygonIssue    // First face of the block cut approximately.
 }
 
 // The primvars that the vertices of a primitive carry. A vertex is a row of numbers: the normal, each
@@ -1081,6 +1082,13 @@ impl SceneReader
             try checkImportCancellation("USD")
         }
 
+        var issue: PolygonIssue
+        for ref block in blocks
+        {
+            issue.add(block.issue.face, block.issue.reason)
+        }
+
+        try .reportIssue(prim, drawing, issue)
         var indexCount = 0_u64
         for ref block in blocks
         {
@@ -1179,6 +1187,7 @@ impl SceneReader
         var facePoints:   Array!{Vector3}
         var faceVertices: Array!{u32}
         row.resize(welder.stride)
+        var issue: PolygonIssue
         for face in faces
         {
             let points = topology.cornersOf(face)
@@ -1189,6 +1198,7 @@ impl SceneReader
             }
 
             .cutter.cut(facePoints.toSlice())
+            issue.add(face, .cutter.fallback)
             let triangles = ref .cutter.triangles
             if triangles.isEmpty()
             {
@@ -1212,6 +1222,7 @@ impl SceneReader
             }
         }
 
+        try .reportIssue(prim, drawing, issue)
         let vertexCount = welder.points.count
         try .checkBudget(prim, vertexCount, primitive.indices.count)
         primitive.positions.reserve(vertexCount)
@@ -1224,6 +1235,20 @@ impl SceneReader
 
         // Tangents split vertices, so the joints and the targets that name points come first.
         try drawing.deform(.builder, prim, welder.points.toSlice(), welder.corners.toSlice(), primitive)
+    }
+
+    // Rejects or lists the mesh of `prim` when a face of it was cut approximately. A subdivided
+    // surface is tessellated, not cut: its quads are not polygons of the source.
+    private mtd reportIssue(prim: u32, drawing: *const MeshDrawing, issue: PolygonIssue) fail
+    {
+        if issue.reason == .None or drawing.isRefined
+        {
+            return
+        }
+
+        let builder = .builder
+        let name    = builder.nameOf(prim)
+        try issue.report(ref builder.scene, builder.options, "USD", name.toString())
     }
 
     // Cuts the block of faces that starts at `first` into triangles, and marks those that have some.
@@ -1242,6 +1267,7 @@ impl SceneReader
             }
 
             cutter.cut(facePoints.toSlice())
+            block.issue.add(drawn.faces[index], cutter.fallback)
             let start     = drawn.firstSlots[index]
             let triangles = ref cutter.triangles
             drawn.isDrawn[index] = not triangles.isEmpty()

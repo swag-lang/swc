@@ -5,9 +5,9 @@
 struct EnvironmentConstants
 {
     rotation: Columns4x4     // Turns world directions into environment directions.
-    params:   F32x4          // Intensity, levels of the specular cube, levels of the sheen cube, zero.
+    params:   F32x4          // Intensity, levels of the specular cube, levels of the sheen cube, background intensity.
     maps:     U32x4          // Texture table entries of the specular cube, the irradiance, the BRDF table and the sheen cube.
-    samplers: U32x4          // Sampler table entries of the cube sampler and of the table sampler, then zeros.
+    samplers: U32x4          // Sampler table entries of the cube and table samplers, then packed half floats for background RGB.
 }
 
 // Returns real spherical harmonic `index`, in band order, at unit direction `d`.

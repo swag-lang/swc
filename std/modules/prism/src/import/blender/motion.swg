@@ -38,81 +38,29 @@ impl NodeMotion
             return result
         }
 
-        var frames: Array!{f64}
-        frames.add(start)
-        frames.add(stop)
-        var holds, varies, hasBezier: bool
+        var curves: Array!{*const FCurve}
         for ref track in .tracks
         {
-            for ref key, index in track.curve.keys
+            curves.add(ref track.curve)
+        }
+
+        // Rotations are sampled at least every half frame, and finely enough to stay short arcs.
+        var swinging: Array!{*const FCurve}
+        if .path == .Rotation and basis.rotationMode != 0
+        {
+            for ref track in .tracks where basis.rotationMode != -1 or track.curve.component == 0
             {
-                frames.add(key.point.frame)
-                if index + 1 < track.curve.keys.count
-                {
-                    if key.interpolation == HoldInterpolation
-                    {
-                        holds = true
-                    }
-                    else
-                    {
-                        varies = true
-                        hasBezier = hasBezier or key.interpolation == BezierInterpolation
-                    }
-                }
+                swinging.add(ref track.curve)
             }
         }
 
-        frames.sort()
-        // True held curves can use Prism's Step interpolation. A mixed sampler instead has
-        // samples immediately on either side of a discontinuity.
-        result.interpolation = varies ? .Linear : .Step
-        var previous = start
+        let schedule = try SampleSchedule.create(curves.toSlice(), swinging.toSlice(), start, stop, secondsPerFrame,
+                                                 .path == .Rotation, deref budget / components)
+        result.interpolation = schedule.holdsOnly ? .Step : .Linear
         try .appendSample(ref result, basis, weights, start, 0, budget)
-        for frame in frames where frame > previous
+        for sample in schedule.samples
         {
-            let time = cast(f32, (frame - start) * secondsPerFrame)
-            if not Math.isFinite(time)
-            {
-                fail invalidError("Blender animation duration is not finite")
-            }
-
-            var steps = hasBezier or (.path == .Rotation and varies) ? Math.ceil((frame - previous) * 2) : 1_f64
-            if .path == .Rotation and basis.rotationMode != 0 and varies
-            {
-                var swing = 0_f64
-                for ref track in .tracks
-                {
-                    if basis.rotationMode != -1 or track.curve.component == 0
-                    {
-                        swing += Math.abs(track.curve.sample(frame) - track.curve.sample(previous))
-                    }
-                }
-
-                steps = Math.max(steps, Math.ceil(swing / (Math.ConstF64.Pi / 4)))
-            }
-
-            if steps > cast(f64, deref budget / components)
-            {
-                fail limitError("Blender animation exceeds the baked value limit")
-            }
-
-            for step in 1 until cast(u64, steps)
-            {
-                let key = previous + (frame - previous) * (cast(f64, step) / steps)
-                let seconds = cast(f32, (key - start) * secondsPerFrame)
-                try .appendSample(ref result, basis, weights, key, seconds, budget)
-            }
-
-            if holds and varies and time > 0
-            {
-                let predecessor = cast #bit(f32, cast #bit(u32, time) - 1)
-                let before = Math.min(start + cast(f64, predecessor) / secondsPerFrame,
-                                      frame - Math.abs(frame - previous) * 1e-12)
-                try .appendSample(ref result, basis, weights, before, predecessor, budget)
-            }
-
-            try .appendSample(ref result, basis, weights, frame, time, budget)
-            previous = frame
+            try .appendSample(ref result, basis, weights, sample.frame, sample.time, budget)
         }
 
         return result
@@ -185,7 +133,7 @@ impl NodeMotion
     }
 }
 
-private func valueAt(curve: *const FCurve, frame: f64)->f32 fail
+func valueAt(curve: *const FCurve, frame: f64)->f32 fail
 {
     let value = cast(f32, curve.sample(frame))
     if not Math.isFinite(value)
@@ -203,5 +151,99 @@ private func assignComponent(vector: *Vector3, index: u64, value: f32)
     case 0: vector.x = value
     case 1: vector.y = value
     case 2: vector.z = value
+    }
+}
+
+struct FrameSample
+{
+    frame: f64
+    time:  f32     // Seconds from the start of the clip.
+}
+
+// The frames at which a clip is sampled to reproduce a set of curves with linear keys.
+struct SampleSchedule
+{
+    samples:   Array!{FrameSample}
+    holdsOnly: bool     // The curves only hold their values between keys.
+}
+
+impl SampleSchedule
+{
+    func create(curves, swinging: [..] *const FCurve, start, stop, secondsPerFrame: f64,
+                halfFrames: bool, limit: u64)->SampleSchedule fail
+    {
+        var frames: Array!{f64}
+        frames.add(start)
+        frames.add(stop)
+        var holds, varies, hasBezier: bool
+        for curve in curves
+        {
+            for ref key, index in curve.keys
+            {
+                frames.add(key.point.frame)
+                if index + 1 < curve.keys.count
+                {
+                    if key.interpolation == HoldInterpolation
+                    {
+                        holds = true
+                    }
+                    else
+                    {
+                        varies = true
+                        hasBezier = hasBezier or key.interpolation == BezierInterpolation
+                    }
+                }
+            }
+        }
+
+        frames.sort()
+        // True held curves can use Prism's Step interpolation. A mixed sampler instead has
+        // samples immediately on either side of a discontinuity.
+        var result = SampleSchedule{holdsOnly: not varies}
+        var previous = start
+        for frame in frames where frame > previous
+        {
+            let time = cast(f32, (frame - start) * secondsPerFrame)
+            if not Math.isFinite(time)
+            {
+                fail invalidError("Blender animation duration is not finite")
+            }
+
+            var steps = hasBezier or (halfFrames and varies) ? Math.ceil((frame - previous) * 2) : 1_f64
+            if swinging.count and varies
+            {
+                var swing = 0_f64
+                for curve in swinging
+                {
+                    swing += Math.abs(curve.sample(frame) - curve.sample(previous))
+                }
+
+                steps = Math.max(steps, Math.ceil(swing / (Math.ConstF64.Pi / 4)))
+            }
+
+            if steps > cast(f64, limit) or cast(u64, steps) > limit - result.samples.count
+            {
+                fail limitError("Blender animation exceeds the baked value limit")
+            }
+
+            for step in 1 until cast(u64, steps)
+            {
+                let key = previous + (frame - previous) * (cast(f64, step) / steps)
+                result.samples.add({key, cast(f32, (key - start) * secondsPerFrame)})
+            }
+
+            if holds and varies and time > 0
+            {
+                let predecessor = cast #bit(f32, cast #bit(u32, time) - 1)
+                let before = Math.min(start + cast(f64, predecessor) / secondsPerFrame,
+                                      frame - Math.abs(frame - previous) * 1e-12)
+                result.samples.add({before, predecessor})
+            }
+
+            result.samples.add({frame, time})
+            previous = frame
+        }
+
+        return result
     }
 }

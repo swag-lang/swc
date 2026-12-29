@@ -177,6 +177,25 @@ internal func selectVulkanQueueFamilies(families: [..] const VkQueueFamilyProper
     return result
 }
 
+// Extension feature bits that the Vulkan device can request at creation.
+//
+// [[Gpu.VulkanAdapter.extensionFeatures]] reports the bits advertised by the physical
+// adapter. [[Gpu.VulkanDevice.enabledExtensionFeatures]] reports the bits enabled on
+// the logical device. A missing extension leaves its bits false in either snapshot.
+struct VulkanExtensionFeatures
+{
+    public readonly
+    {
+        depthClipControl:      bool     // Negative-one-to-one depth clip range.
+        taskShader:            bool     // Task shader stage.
+        meshShader:            bool     // Mesh shader stage.
+        accelerationStructure: bool     // Acceleration structure objects.
+        descriptorBindingAccelerationStructureUpdateAfterBind: bool     // Updates for acceleration structure descriptors after binding.
+        rayQuery:              bool     // Ray queries in shader stages.
+        swapchainMaintenance1: bool     // Swapchain maintenance, including presentation fences.
+    }
+}
+
 // A physical adapter reported by Vulkan device discovery.
 // The Vulkan 1.2 and 1.3 snapshots have empty feature bits below their respective API versions.
 // Compare the physical feature bits with [[Gpu.VulkanDevice.features]] for an opened device.
@@ -193,6 +212,7 @@ struct VulkanAdapter
         headlessRequirement: String                     // First missing headless prerequisite, or empty when the prerequisites are met.
         queueFamilies:       Array!{VkQueueFamilyProperties}     // Available families in Vulkan index order.
         deviceExtensions:    Array!{VkExtensionProperties}       // Advertised device extension names and specification revisions.
+        extensionFeatures:   VulkanExtensionFeatures              // Advertised extension feature bits on Vulkan 1.1 or later.
         limits:              VkPhysicalDeviceLimits     // Physical limits reported by the driver.
         coreFeatures:        VkPhysicalDeviceFeatures         // Vulkan 1.0 features available on the physical adapter.
         vulkan12Features:    VkPhysicalDeviceVulkan12Features // Available features promoted to Vulkan 1.2. `pNext` is null.
@@ -366,6 +386,7 @@ struct VulkanDevice
     device:                     VkDevice
     vkd:                        DeviceTable
     enabledExtensionNames:      Array!{string} // Names passed to the Vulkan device creation call.
+    extensionFeatureBits:       VulkanExtensionFeatures
     multiDrawIndirect:          bool     // Several draw records in one indirect command.
     indirectCount:              bool     // Indirect draws with a count, of several records, from any first instance.
     maintenance4:               bool     // Whether linked shader inputs may use fewer components than their outputs.
@@ -528,6 +549,9 @@ impl VulkanDevice
     mtd const enabledDeviceExtensions()->[..] const string
         where result from me
             => .enabledExtensionNames.toSlice()
+
+    // Returns the extension feature bits enabled when opening this device.
+    mtd const enabledExtensionFeatures()->VulkanExtensionFeatures => .extensionFeatureBits
 
     // Returns the Vulkan queue family used for this kind of submission.
     //
@@ -1237,6 +1261,56 @@ internal impl VulkanDevice
         return result
     }
 
+    // Reads extension feature bits independently of the options used to open a device.
+    private mtd queryExtensionFeatures(physical: VkPhysicalDevice, extensions: *const Array!{VkExtensionProperties})->VulkanExtensionFeatures
+    {
+        var probe: VkPhysicalDeviceFeatures2
+        var clip:  VkPhysicalDeviceDepthClipControlFeaturesEXT
+        var mesh:  VkPhysicalDeviceMeshShaderFeaturesEXT
+        var accel: VkPhysicalDeviceAccelerationStructureFeaturesKHR
+        var query: VkPhysicalDeviceRayQueryFeaturesKHR
+        var swap:  VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT
+        if hasExtension(deref extensions, VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME)
+        {
+            clip.pNext  = probe.pNext
+            probe.pNext = ref clip
+        }
+
+        if hasExtension(deref extensions, VK_EXT_MESH_SHADER_EXTENSION_NAME)
+        {
+            mesh.pNext  = probe.pNext
+            probe.pNext = ref mesh
+        }
+
+        if hasExtension(deref extensions, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME)
+        {
+            accel.pNext = probe.pNext
+            probe.pNext = ref accel
+        }
+
+        if hasExtension(deref extensions, VK_KHR_RAY_QUERY_EXTENSION_NAME)
+        {
+            query.pNext = probe.pNext
+            probe.pNext = ref query
+        }
+
+        if hasExtension(deref extensions, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME)
+        {
+            swap.pNext  = probe.pNext
+            probe.pNext = ref swap
+        }
+
+        if probe.pNext
+        {
+            .vki.vkGetPhysicalDeviceFeatures2(physical, ref probe)
+        }
+
+        return {depthClipControl: clip.depthClipControl != 0, taskShader: mesh.taskShader != 0,
+                meshShader: mesh.meshShader != 0, accelerationStructure: accel.accelerationStructure != 0,
+                descriptorBindingAccelerationStructureUpdateAfterBind: accel.descriptorBindingAccelerationStructureUpdateAfterBind != 0,
+                rayQuery: query.rayQuery != 0, swapchainMaintenance1: swap.swapchainMaintenance1 != 0}
+    }
+
     // Returns the first unavailable prerequisite of a Vulkan 1.3 device.
     private mtd missingDeviceRequirement(physical: VkPhysicalDevice, families: [..] const VkQueueFamilyProperties,
                                          presentation: maybe *const void, features: *const VulkanAdapterFeatureQuery,
@@ -1620,6 +1694,13 @@ internal impl VulkanDevice
 
         try check(.vki.vkCreateDevice(.physical, ref info, null, ref .device), "vkCreateDevice")
         .enabledExtensionNames = #move enabled
+        .extensionFeatureBits  = {depthClipControl: clipControl.depthClipControl != 0,
+                                  taskShader: .meshShaders and meshFeatures.taskShader != 0,
+                                  meshShader: .meshShaders and meshFeatures.meshShader != 0,
+                                  accelerationStructure: .rayQuery and accelFeatures.accelerationStructure != 0,
+                                  descriptorBindingAccelerationStructureUpdateAfterBind: .rayQuery and accelFeatures.descriptorBindingAccelerationStructureUpdateAfterBind != 0,
+                                  rayQuery: .rayQuery and rayQueryFeatures.rayQuery != 0,
+                                  swapchainMaintenance1: .windowPresentFences and presentFeatures.swapchainMaintenance1 != 0}
         .vkd = try .loader.loadDevice(.instance, .device)
         if .timestampDomain != .VK_TIME_DOMAIN_DEVICE_KHR
         {
@@ -1925,10 +2006,12 @@ impl VulkanDevice
         {
             var properties: VkPhysicalDeviceProperties
             probe.vki.vkGetPhysicalDeviceProperties(physical, ref properties)
-            let features = probe.queryAdapterFeatures(physical, properties.apiVersion)
-            let id          = properties.apiVersion >= VK_API_VERSION_1_1 ? probe.physicalAdapterId(physical) : Guid128{}
-            var families    = probe.physicalQueueFamilies(physical)
-            var extensions  = try probe.deviceExtensions(physical)
+            let features          = probe.queryAdapterFeatures(physical, properties.apiVersion)
+            let id                = properties.apiVersion >= VK_API_VERSION_1_1 ? probe.physicalAdapterId(physical) : Guid128{}
+            var families          = probe.physicalQueueFamilies(physical)
+            var extensions        = try probe.deviceExtensions(physical)
+            let extensionFeatures = properties.apiVersion >= VK_API_VERSION_1_1 ?
+                                    probe.queryExtensionFeatures(physical, ref extensions) : VulkanExtensionFeatures{}
             let tooOld = properties.apiVersion < VK_API_VERSION_1_3
             let headlessRequirement = tooOld ? "Vulkan 1.3" :
                                       try probe.missingDeviceRequirement(physical, families.toSlice(), null, ref features, ref extensions)
@@ -1947,7 +2030,8 @@ impl VulkanDevice
                                      kind: properties.deviceType, apiVersion: properties.apiVersion,
                                      vendorId: properties.vendorID, deviceId: properties.deviceID,
                                      headlessRequirement: String.from(headlessRequirement), queueFamilies: #move families,
-                                     deviceExtensions: #move extensions, limits: properties.limits, coreFeatures: features.core,
+                                     deviceExtensions: #move extensions, extensionFeatures: extensionFeatures,
+                                     limits: properties.limits, coreFeatures: features.core,
                                      vulkan12Features: features.version12, vulkan13Features: features.version13,
                                      presentationChecked: presentation != null,
                                      presentationRequirement: String.from(presentationRequirement)})

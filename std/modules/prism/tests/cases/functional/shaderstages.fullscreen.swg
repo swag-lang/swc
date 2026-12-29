@@ -77,7 +77,7 @@ private func scaled(factor: f32)->Array!{Vector4}
             {
                 push.bloomLevels = 3
                 push.toneAndGrain |= Shading.TonemapGradeBit
-                push.post        = [0.3, 8, 8, 0.2]
+                push.post        = [0.3, 8, 8, cast #bit (f32, packPair(1.2, 0.2))]
                 push.contrast    = packPair(0.4, 0)
                 push.spacing     = 2
                 push.shadowRange = 0.2

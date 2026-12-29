@@ -33,6 +33,7 @@ struct Document
     reader:               ByteReader
     schema:               Schema
     blocks:               Array!{Block}
+    version:              u64     // Blender version that wrote the file, 405 for 4.5.
     private byAddress:    HashTable!{u64, u64}
     private byOwner:      HashTable!{DataKey, u64}
     private pointerBytes: u64
@@ -71,9 +72,14 @@ impl Document
 
             .reader.bigEndian = bytes[8] == 'V'
             .reader.offset    = 12
-            for index in 9 until 12 where bytes[index] < '0' or bytes[index] > '9'
+            for index in 9 until 12
             {
-                fail invalidError("Blender header has an invalid version")
+                if bytes[index] < '0' or bytes[index] > '9'
+                {
+                    fail invalidError("Blender header has an invalid version")
+                }
+
+                .version = .version * 10 + (bytes[index] - '0')
             }
 
             return
@@ -84,9 +90,14 @@ impl Document
             fail UnsupportedFormatError{"unsupported Blender file header version"}
         }
 
-        for index in 13 until 17 where bytes[index] < '0' or bytes[index] > '9'
+        for index in 13 until 17
         {
-            fail invalidError("Blender header has an invalid version")
+            if bytes[index] < '0' or bytes[index] > '9'
+            {
+                fail invalidError("Blender header has an invalid version")
+            }
+
+            .version = .version * 10 + (bytes[index] - '0')
         }
 
         .pointerBytes  = 8

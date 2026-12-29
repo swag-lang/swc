@@ -406,6 +406,86 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     graphProperty(bytes, name, 17, [cast(u8, expression), 0_u8, 0, 0])
 }
 
+// Levels layer their unbound look settings, independently of their exposure.
+#test
+{
+    var package = Package{version: 1012}
+    for name in ["None", "Settings", "StructProperty", "BoolProperty", "FloatProperty", "bUnbound",
+                 "BlendWeight", "Priority", "bOverride_ColorSaturation", "ColorSaturation",
+                 "bOverride_ColorGammaShadows", "ColorGammaShadows", "bOverride_BloomIntensity",
+                 "BloomIntensity", "bOverride_VignetteIntensity", "VignetteIntensity", "SkyLuminanceFactor",
+                 "bOverride_ColorSaturationShadows", "ColorSaturationShadows"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    var scene: Prism.Scene
+    var lighting: LightingReader
+    for priority in [80_f32, 50]
+    {
+        var settings: Array!{u8}
+        for field in [8_u32, 10, 12, 14, 17]
+        {
+            graphProperty(ref settings, field, 3, [], 0x10)
+        }
+
+        let tint = priority == 80 ? 2_f64 : 1.2
+        let saturation = [tint, tint, tint, 1]
+        graphProperty(ref settings, 9, 2, Swag.makeSlice(cast([*] const u8, saturation), #sizeof(saturation)))
+        let gamma: [4] f64 = [1, 1, 2, 1]
+        graphProperty(ref settings, 11, 2, Swag.makeSlice(cast([*] const u8, gamma), #sizeof(gamma)))
+        graphProperty(ref settings, 13, 4, [0_u8, 0, 0, 0])
+        graphProperty(ref settings, 15, 4, [0_u8, 0, 0, 0])
+        let saturationInShadows: [4] f64 = [0.8, 0.8, 0.8, 1]
+        graphProperty(ref settings, 18, 2, Swag.makeSlice(cast([*] const u8, saturationInShadows), #sizeof(saturationInShadows)))
+        settings.addLittleEndian(0_u64)
+
+        let start = package.data.count
+        package.data.add(0)
+        graphProperty(ref package.data, 5, 3, [], 0x10)
+        graphProperty(ref package.data, 1, 2, settings.toSlice())
+        graphProperty(ref package.data, 7, 4, Swag.makeSlice(cast([*] const u8, ref priority), 4))
+        let weight = priority == 80 ? 0.5_f32 : 1
+        graphProperty(ref package.data, 6, 4, Swag.makeSlice(cast([*] const u8, ref weight), 4))
+        package.data.addLittleEndian(0_u64)
+        expect lighting.readSceneLighting(ref scene, ref package, {offset: start, size: package.data.count - start}, "PostProcessVolume")
+    }
+
+    var mounts: ProjectMounts
+    var report: ImportReport
+    let look = expect lighting.readColorGrade(ref mounts, ref report)
+    var settings: Prism.RenderSettings
+    settings.bloom.intensity = 0.5
+    settings.vignetteStops   = 1
+    look.apply(ref settings)
+    Swag.require(Math.abs(settings.autoExposure.saturation - 1.6) < 1e-5)
+    Swag.require(settings.autoExposure.shadowPower == Vector3{1, 1, 0.5})
+    Swag.require(settings.autoExposure.shadowRange == 0.09)
+    Swag.require(Math.abs(settings.autoExposure.shadowSaturation - 0.8) < 1e-5)
+    Swag.require(settings.bloom.intensity == 0 and settings.vignetteStops == 0)
+    Swag.require(not scene.metering.enabled)
+
+    scene.nodes.add({})
+    scene.roots.add(0)
+    scene.nodes[0].rotation = Quaternion.fromAxisAngle({0, 0, 1}, -0.5)
+    expect lighting.addLight(ref scene, 0, {light: {kind: .Directional, intensity: 10}})
+    expect lighting.addDaylight(ref scene)
+    let baseline = deref cast(*const Vector3, scene.environment.pixels.storage())
+    let start = package.data.count
+    package.data.add(0)
+    let luminance: [4] f32 = [0.5, 1, 2, 1]
+    graphProperty(ref package.data, 16, 2, Swag.makeSlice(cast([*] const u8, luminance), #sizeof(luminance)))
+    package.data.addLittleEndian(0_u64)
+    expect lighting.readSceneLighting(ref scene, ref package, {offset: start, size: package.data.count - start}, "SkyAtmosphereComponent")
+    expect lighting.addDaylight(ref scene)
+    let actual = deref cast(*const Vector3, scene.environment.pixels.storage())
+    Swag.require((actual - baseline).length() < 1e-5)
+    settings.environmentIntensity = 1.65
+    lighting.atmosphere.apply(ref settings)
+    Swag.require(settings.environmentIntensity == 1.65 and settings.environmentBackgroundIntensity == 1)
+    Swag.require(settings.environmentBackgroundTint == Vector3{0.5, 1, 2})
+}
+
 #test
 {
     var package = Package{version: 1012}
@@ -547,7 +627,13 @@ private func linkedMaterialGraph(custom: bool)->Package
             if custom
             {
                 const Body = """
+                    uint3 bytes = (uint3)round(saturate(float3(VC,.25,.5))*255.);
+                    uint id = (bytes.r << 16) | (bytes.g << 8) | bytes.b;
+                    if (!(id == 0u || ((id & 255u) == 128u && bytes.r > 128u && 4294967294u != 4294967295u)))
+                        return 0.;
+                    if (bytes.r < 128u) { return 1.; }
                     float2 scaled = UV.xy * float2(1.,.5);
+                    scaled.x += fwidth(UV.x);
                     float edge = smoothstep(.5,1.5,scaled.x);
                     return VC * lerp(.25,1.25,edge);
                     """

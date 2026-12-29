@@ -237,10 +237,20 @@ Emitters, CPU and GPU simulation, sprite and ribbon rendering, coverage budgets,
   RGB. A scalar pack predicts (1024, 3, 1) becomes (1024, 0, 0). At maximum weight and brightness
   128 full-alpha tail terms can sum to 65,280 in one channel.
 - Check: Add two black front layers at alpha 0.1 over red and blue layers at alpha 0.9 and depths
-  0.98 and 0.99 on black. Both tail weights hit the same floor. With encoded alpha, sorted
-  linear RGB is about (0.729, 0, 0.073) versus (0.401, 0, 0.401) for the weighted tail.
+  0.98 and 0.99 on black. With the previous device-depth weights both hit the same floor.
+  With encoded alpha, sorted linear RGB is about (0.729, 0, 0.073) versus (0.401, 0, 0.401)
+  for that original weighting.
   Swap depths independently of submission order. Compare two and four retained layers at
   equal peak bytes on dense tiles and repeat with meshes interleaved with ribbons.
+- Evidence: The weighted tail now falls off smoothly with view-space depth, keeping its previous
+  weight range and making the result independent of the near clip. A Vulkan regression places two
+  colored sprites behind two gray ones and checks perspective, orthographic and reverse submission.
+  In an 832 by 468 Prism render with ten such overlaps at 1 to 20 meters, mean absolute RGB error
+  within 32 pixels of each stack center falls from 24.5 to 10.6 display codes against the sorted
+  MSAA replay. The comparison uses the same scene, exposure and camera.
+- Cost: The weighting adds no storage or pass. Across six paired lavapipe runs (240 warmed frames
+  per version), median alpha capture plus resolve is 27.18 to 27.50 ms and full-frame GPU time is
+  40.60 to 41.17 ms.
 - Done when: Report alpha, linear energy, hue and display error before and after refraction. Check
   finite results, weak channel loss and temporal stability under FP16 and FP32 accumulation. Define
   where additional precision or another path is required.

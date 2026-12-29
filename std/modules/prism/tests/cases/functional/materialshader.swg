@@ -9,6 +9,8 @@ const PaintedMaterial = """
         let sample = sampleMaterialTexture(input, .ShaderColor0, uv, splat2(0), splat2(0))
         let mask = sampleMaterialTexture(input, .ShaderData1, uv, splat2(0), splat2(0))
         surface.baseColor = sample.xyz * mask.r
+        surface.emission = [0, 4, 0]
+        surface.tangentNormal = [0.25, 0, 1]
     }
     """
 
@@ -61,6 +63,21 @@ const PaintedMaterial = """
     Swag.require(secondColor.b > color.r)
     Swag.require(renderer.materials[0].materialShader == registered)
 
+    renderer.settings.neutralLighting = false
+    renderer.settings.environmentIntensity = 0
+    expect renderer.render(ref world, moved, target, {0, 0, 0, 1})
+    let lit = (expect Prism.readTarget(device, target)).pixelColor(32, 32)
+    Swag.require(cast(u32, lit.g) > cast(u32, lit.r) + 20 and cast(u32, lit.g) > cast(u32, lit.b) + 20)
+
+    scene.materials[0].unlit = true
+    expect renderer.upload(ref scene)
+    expect renderer.render(ref world, moved, target, {0, 0, 0, 1})
+    let unlit = (expect Prism.readTarget(device, target)).pixelColor(32, 32)
+    Swag.require(cast(u32, unlit.b) > cast(u32, unlit.r) + 20 and cast(u32, unlit.b) > cast(u32, unlit.g) + 20)
+
+    // Cook the lit G-buffer and visibility stages as well as the forward path above.
+    scene.materials[0].unlit = false
+    expect renderer.upload(ref scene)
     let directory = emptyTestDirectory("material-shader")
     defer discard catch Directory.delete(directory, recurse: true)
     let tiers: [1] Cook.Tier = [{path: directory}]

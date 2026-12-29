@@ -71,7 +71,16 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   resolving equal ranks. An exact UUID selection still applies only the admission requirements.
   The ranking test checks that incomplete atomic or indirect features earn no preference.
   The generic Prism device opener and both owned view startup paths forward the same preferences.
-- Next: Compare available and enabled extension feature bits.
+- Progress: Adapter discovery and device creation report extension feature bits separately
+  for depth clip control, mesh and task shaders, acceleration structures, ray queries and
+  swapchain maintenance. The native fixture compares discovery with direct physical queries
+  and checks that opening with ray queries disabled keeps those logical-device bits clear.
+  `View.deviceProfile()` and the `prism.view.deviceProfile` command also return the enabled
+  extension bits. The startup fixture compares owned and borrowed views with the selected
+  Vulkan device. A view whose device failed to open keeps every extension bit clear.
+  `View.status()` and the `prism.view.status` command preserve typed Vulkan startup
+  errors, including the missing feature or available API version when supplied. The
+  unknown-UUID startup reports `NoAdapterId` alongside its existing failure message.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
   rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip
   control constrain admission.

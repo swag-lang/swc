@@ -276,14 +276,13 @@ using Core, Core.Math
 {
     let model = expect Scene.load(testFixturePath("shapes-5.3.blend"))
     requireCounts(model, 3, 3, 3, 1, 9)
-    var masked, absolute: bool
+    var absolute: bool
     for note in model.ignoredExtensions
     {
-        masked   = masked or deref note == "Blender vertex-group-masked shape keys"
         absolute = absolute or deref note == "Blender absolute shape keys"
     }
 
-    Swag.require(masked and absolute)
+    Swag.require(absolute)
     for ref node in model.nodes
     {
         let mesh = ref model.meshes[node.mesh]
@@ -293,12 +292,13 @@ using Core, Core.Math
             continue
         }
 
-        Swag.require(mesh.primitives.count == 2 and mesh.targetCount() == 3)
-        Swag.require(node.weights.count == 3 and mesh.weights.count == 3)
-        Swag.require(node.weights[0] == 0.25 and node.weights[1] == -0.5 and node.weights[2] == 0)
-        Swag.require(mesh.weights[0] == node.weights[0] and
-                     mesh.weights[1] == node.weights[1] and
-                     mesh.weights[2] == node.weights[2])
+        Swag.require(mesh.primitives.count == 2 and mesh.targetCount() == 4)
+        Swag.require(node.weights.count == 4 and mesh.weights.count == 4)
+        Swag.require(node.weights[0] == 0.25 and node.weights[1] == -0.5 and node.weights[2] == 0 and node.weights[3] == 0.75)
+        for weight, index in node.weights
+        {
+            Swag.require(mesh.weights[index] == weight)
+        }
         for ref part in mesh.primitives
         {
             for vertex, index in part.positions
@@ -306,6 +306,10 @@ using Core, Core.Math
                 Swag.require(part.targets[0].positions[index] == Vector3{0, 0, 1 + vertex.x / 4})
                 Swag.require(part.targets[1].positions[index] == Vector3{0, 0.5 + vertex.x / 8, -0.5})
                 Swag.require(part.targets[2].positions[index] == Vector3{2, 0, 0})
+
+                // The last key raises only the one vertex of its mask group.
+                let masked = vertex.x == 0 and vertex.y == 0 ? Vector3{0, 0, 3} : Vector3{}
+                Swag.require(part.targets[3].positions[index] == masked)
             }
         }
     }

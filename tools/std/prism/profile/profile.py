@@ -8,7 +8,7 @@ import csv
 import gzip
 import heapq
 import json
-from math import ceil
+from math import ceil, isfinite
 import os
 from pathlib import Path
 import selectors
@@ -409,8 +409,9 @@ def notification_timing(notifications, timestamps):
 
 
 def presentation_summary(events):
-    """Match one view's notifications to its request and CPU submission timestamps."""
+    """Match one view's notifications to its request, replacement chain and submission timestamps."""
     requests, submissions, replacements = {}, {}, {}
+    original_requests = {}
     notifications = []
     for event in events:
         args = event.get("args", {})
@@ -424,8 +425,12 @@ def presentation_summary(events):
             requests[request] = event["ts"]
         elif kind == ("request_replaced", "I"):
             replacement = args.get("replacement_request")
-            if type(request) is int and type(replacement) is int and 0 < request < replacement:
-                replacements.setdefault(request, replacement)
+            if (type(request) is int and type(replacement) is int
+                    and 0 < request < replacement and request not in replacements):
+                replacements[request] = replacement
+                original = args.get("requested_us")
+                if type(original) in (int, float) and 0 <= original <= event["ts"] + 0.002 and isfinite(original):
+                    original_requests[request] = original
         elif kind == ("presentation", "I"):
             notifications.append((request, event["ts"]))
 
@@ -434,6 +439,14 @@ def presentation_summary(events):
     notified = {request for request, _ in notifications}
     measured, unmatched, inconsistent, timings = notification_timing(notifications, submissions)
     requested, missing_request, before_request, request_timings = notification_timing(notifications, requests)
+    # Each link advances the serial. Carry the first request's time through the chain,
+    # including a missing time when the chain began outside the capture.
+    chain_starts = {}
+    for request in sorted(replacements):
+        chain_starts[replacements[request]] = chain_starts.pop(request, original_requests.get(request))
+    chain_starts = {request: time for request, time in chain_starts.items() if time is not None}
+    chain_notifications = [notice for notice in notifications if notice[0] in last_replacements]
+    chained, missing_start, before_start, chain_timings = notification_timing(chain_notifications, chain_starts)
     return {
         "timed_requests": len(submissions),
         "presentation_events": len(notifications),
@@ -451,6 +464,10 @@ def presentation_summary(events):
         "presentations_before_host_request": before_request,
         "presentations_timed_from_request": requested,
         "request_to_host_notification": request_timings,
+        "presentations_timed_from_replacement_chain": chained,
+        "replacement_chain_presentations_without_start": missing_start,
+        "presentations_before_replacement_chain_start": before_start,
+        "replacement_chain_to_host_notification": chain_timings,
     }
 
 

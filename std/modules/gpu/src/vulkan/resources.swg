@@ -1155,9 +1155,10 @@ impl VulkanDevice
             }
 
             // The transfer batch ends with a memory barrier on the graphics queue.
-            if queueIndex and .streamSubmitted
+            let streamSubmitted = Swag.atomicLoad(ref .streamSubmitted)
+            if queueIndex and streamSubmitted
             {
-                waitInfos.add(VkSemaphoreSubmitInfo{semaphore: .streamTimeline, value: .streamSubmitted,
+                waitInfos.add(VkSemaphoreSubmitInfo{semaphore: .streamTimeline, value: streamSubmitted,
                                                     stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
             }
 

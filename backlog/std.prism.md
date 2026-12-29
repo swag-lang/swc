@@ -897,6 +897,11 @@ window samples the scene texture directly. Headless callers can request CPU read
   known completion when a query returns a value greater than the last submitted signal. The
   retirement regression checks both the impossible success value and the subsequent device-loss
   error.
+- Asset transfers now apply the same bound to their separate timeline. An invalid counter leaves
+  the last known completion and keeps the recording slot and staging occupied. When loss has
+  already been observed, collection uses the saved completion without querying the device.
+  A Vulkan regression holds the graphics queue, returns an impossible counter for a pending asset
+  copy, then opens the queue and confirms publication and exact readback on the real signal.
 - Next: retest the Sponza camera now that rejected visibility fragments exit before shading.
   Use `VK_AMD_buffer_marker` or `VK_NV_device_diagnostic_checkpoints` where available to report
   the last completed pass on `VK_ERROR_DEVICE_LOST`. Recreate the device and re-upload the scene

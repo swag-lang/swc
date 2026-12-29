@@ -74,6 +74,9 @@ func replayFrame(view: *View, camera: OrbitCamera)
         replayFrame(view, camera)
     }
 
+    let stats = view.frameStats()
+    Swag.require(stats.frameRequest > 0 and stats.frameRequest <= view.status().completedFrame)
+
     discard expect view.snapshot.start(ref view.hud, 0)
     Threading.waitUntil("profile armed", func|view|()->bool => view.profileStatus().phase == .Recording)
     const Captured = 30

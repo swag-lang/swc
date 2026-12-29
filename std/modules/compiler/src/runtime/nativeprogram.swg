@@ -441,10 +441,39 @@ private func dropPrivateWrites(module: *IrModule, names: *ModuleNames, moved: [.
     }
 }
 
-// Only a standalone executable owns the whole process. Keep the checks in libraries and objects.
-private func dropFreeWrites(module: *IrModule, names: *ModuleNames, guards: [2] const u32)
+// An allocator can call the registry directly before releasing memory.
+// Its optional cache is an observable output even when no borrow is open.
+private func noBorrowCache(code: *const IrFunction, call: *const IrInst)->bool
 {
-    if guards[0] == NoValue and guards[1] == NoValue
+    if call.imm != 4
+    {
+        return false
+    }
+
+    let cache = code.arguments[call.b + 3]
+    if cache < code.paramCount
+    {
+        return false
+    }
+
+    var found = false
+    for ref inst in code.code where inst.dst == cache and inst.op != .Branch
+    {
+        if inst.op != .Const or inst.imm != 0
+        {
+            return false
+        }
+
+        found = true
+    }
+
+    return found
+}
+
+// Only a standalone executable owns the whole process. Keep the checks in libraries and objects.
+private func dropFreeWrites(module: *IrModule, names: *ModuleNames, guards: [3] const u32)
+{
+    if guards[0] == NoValue and guards[1] == NoValue and guards[2] == NoValue
     {
         return
     }
@@ -452,8 +481,15 @@ private func dropFreeWrites(module: *IrModule, names: *ModuleNames, guards: [2] 
     for list, i in names.lists
     {
         var changed = false
-        for ref it in list.names where it.op == .Call and (it.index == guards[0] or it.index == guards[1])
+        for ref it in list.names where it.op == .Call
         {
+            if it.index != guards[0] and
+               it.index != guards[1] and
+               (it.index != guards[2] or not noBorrowCache(ref module.functions[i], it.inst))
+            {
+                continue
+            }
+
             deref it.inst = {op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: it.inst.position}
             changed       = true
         }

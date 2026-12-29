@@ -45,13 +45,14 @@ private struct LoadPart
 
 impl Combiner
 {
-    mtd run(body: *Body)
+    // Before vectorization only assemble complete lanes from neighboring loads.
+    mtd run(body: *Body, isEarly = false)
         where .target keeps body
         where ends .inner
         where ends .parts
     {
         .target = body
-        for block in body.blocks
+        for block in body.blocks where not isEarly or block.depth
         {
             // The root of a tree comes last, so it is seen before the smaller trees inside.
             .first = block.first
@@ -60,6 +61,21 @@ impl Combiner
             {
                 i -= 1
                 let inst = ref body.insts[i]
+                if isEarly
+                {
+                    if (inst.op == .Or or inst.op == .Xor) and
+                       inst.form == .None and
+                       inst.flags == .Zero and
+                       inst.type != .I8 and
+                       body.values[inst.dst].uses
+                    {
+                        .at = i
+                        discard .joinLoads(inst, isLane: true)
+                    }
+
+                    continue
+                }
+
                 if inst.op == .Select and
                    inst.form == .None and
                    (inst.type == .I32 or inst.type == .I64) and
@@ -951,7 +967,7 @@ private impl Combiner
 // Loads.
 private impl Combiner
 {
-    mtd joinLoads(inst: *Inst)->bool
+    mtd joinLoads(inst: *Inst, isLane = false)->bool
     {
         .parts.clear()
         .inner.clear()
@@ -994,6 +1010,11 @@ private impl Combiner
         let start  = body.addresses[low.c]
         let end    = body.addresses[high.c]
         let isSwap = end.disp < start.disp
+        if isLane and size != 1_u64 << sizeLog2(inst.type)
+        {
+            return false
+        }
+
         let lowest = isSwap ? high.c : low.c
         let base   = body.addresses[lowest]
         var oldest = .at
@@ -1006,6 +1027,7 @@ private impl Combiner
             if address.kind != base.kind or
                address.scale != base.scale or
                address.base != base.base or
+               (isLane and address.object != base.object) or
                address.index != base.index or
                address.disp != base.disp + place or
                (isSwap and bytes != 1)
@@ -1045,6 +1067,12 @@ private impl Combiner
         for value in .inner
         {
             .erase(ref body.insts[body.values[value].lastDef - 1])
+        }
+
+        if isLane and isSwap
+        {
+            deref inst = Inst{op: .SwapBytes, type: inst.type, flags: .MemA, dst: inst.dst, c: lowest}
+            return true
         }
 
         inst.op   = .Load

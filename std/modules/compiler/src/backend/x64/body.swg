@@ -347,6 +347,7 @@ impl Body
 
         .packer.setTarget(me, function.hasNewResult)
         .joiner.run(me, ref .packer, isLast: false)
+        .combiner.run(me, isEarly: true)
         .vectorizer.run(me)
         .rootPairer.run(me, ref .packer)
         .packer.run()
@@ -1334,7 +1335,7 @@ private impl Body
         case .ExtendS, .ExtendU, .Truncate:
             .simplifyExtension(inst)
 
-        case .CountOnes, .LeadingZeros, .TrailingZeros:
+        case .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
             inst.c = .foldLoad(inst.a, inst.type)
             if inst.c != NoValue
             {

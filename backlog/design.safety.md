@@ -1170,3 +1170,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: follow a value that is relocated into a local and back.
 - Done when: `sort.swg` is strict and the tests of `core` pass.
 - Related: design.safety.004, design.safety.008
+
+### design.safety.023 — A list that ends can end an object with no type that it cannot own
+
+- Tags: #safety #compiler
+- Problem: in the sources of `gui`, most of the views that `create` ends are refused through an object that has no type, such as the one behind an
+  interface or a `*void`: the end of the list of the children of a window is guessed to own it, then what calls found in it ends too.
+- Evidence: in a strict source, a structure has `name: Array!{*Win}` and `actions: Array!{IAct}`. A function has `where result from win` and
+  `where ends win.name`. A caller that ignores its result cannot pass `win` to another function after it: `strict_err_ended_view`.
+- Evidence: with every file of `gui` strict, limiting such guesses to contents that have a structure, a block of numbers or an address with no
+  type removes 190 of 3026 ended views, but it is not shown sound: a `*void` can show an element of a block of addresses. Filtering what the
+  parts of the ended place have, as what the other objects show, removed more, and four cases of `tests/strict` stopped being refused: a list
+  can own the objects of its pointers without a mark.
+- Next: tell an object behind an interface, which is a structure, from an address with no type, and know the lists that own their objects.
+- Done when: the program of the first evidence is accepted, and the corpus and `gui` say that nothing that ends is missed.
+- Related: design.safety.004

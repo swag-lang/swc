@@ -69,6 +69,7 @@ struct Parser
     document:          Document
     options:           ImportOptions
     baseDirectory:     maybe string
+    mount:             maybe *const SceneImportMount
     binaryChunk:       [..] const u8 = ""     // Binary payload when the document was given in memory.
     binary:            GlbRange
     glbRead:           maybe func||(u64, [..] u8)->bool fail     // Range reader borrowed for the import.
@@ -341,6 +342,35 @@ impl Parser
 
                 fail invalidError("glTF % has malformed base64 data: %", element, Errors.message(e))
             }
+        }
+        else if let mount = .mount
+        {
+            let decoded = try percentDecode(uri)
+            var relative: String
+            if not Path.resolveContained(ref relative, decoded.toString(), mount.directory) or relative.isEmpty()
+            {
+                fail unsupportedError("glTF % refers to \"%\", which leaves the mounted project", element, uri)
+            }
+
+            try checkImportCancellation("glTF")
+            bytes = catch mount.read(relative.toString(), remaining) as e
+            {
+                try checkImportCancellation("glTF")
+                try mount.checkRevision()
+                if e is ImportSourceChangedError or e is ImportCancelledError
+                {
+                    fail e
+                }
+
+                if e is Errors.OverflowError
+                {
+                    fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
+                }
+
+                fail invalidError("glTF % cannot read \"%\": %", element, uri, Errors.message(e))
+            }
+
+            try checkImportCancellation("glTF")
         }
         else
         {
@@ -909,7 +939,7 @@ impl Parser
             var file:     String
             var fileSize: u64
             var modified: Time.DateTime
-            if not image.uri.isEmpty() and not Utf8.startsWith(image.uri, "data:")
+            if not .mount and not image.uri.isEmpty() and not Utf8.startsWith(image.uri, "data:")
             {
                 let element = Format.toString("image %", index)
                 file = try .filePath(image.uri, element)

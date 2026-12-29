@@ -1110,8 +1110,8 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   Interchange materials share one shader asset with per-material Phong inputs. Following its
   diffuse pins increased the scene from 19 to 27 images. The conversion remains approximate while the Interchange function is
   unavailable and traced surfaces retain the fallback material.
-- Progress: lit raster material shaders can sample two color textures and one linear data
-  texture at shader-selected coordinates. Each material instance binds its own image and sampler
+- Progress: lit raster material shaders can sample two color textures and two linear data
+  textures at shader-selected coordinates. Each material instance binds its own image and sampler
   through the regular texture residency path. The shader receives world and UV gradients for
   forward and visibility-resolved sampling. The cook test switches texels on a draw using one
   shader asset and verifies ordinary cache reuse.
@@ -1122,6 +1122,9 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Progress: shader-only slots retain descriptors without allocating unused UV mapping rows.
   The forward cube golden holds a 2,368-byte material buffer instead of 2,560 bytes. A
   streamed image shared across a base-color slot and a shader slot publishes both bindings.
+  The second linear texture fits in the same record stride. Material shader inputs also carry
+  the camera’s world position. Moving the camera in the cook test changes the color sampled
+  through the same pipeline and exercises the second mask binding.
 - Next: extend Unreal translation
   to nested material functions, texture objects, masks, and overrides. Validate shader bindings
   in a streamed catalog and keep shader code available in a packaged scene.

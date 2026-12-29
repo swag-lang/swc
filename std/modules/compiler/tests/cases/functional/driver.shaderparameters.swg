@@ -38,7 +38,7 @@ private const Source = """
 
         let code = Swag.Shader.of!{Large}(large)
         Swag.require(code.constantSize == #sizeof(Large) and code.constantSize == 272)
-        Swag.require(code.hasResourceInfo and code.resources[0].descriptorOffset == #offsetof(Large.target))
+        Swag.require(code.hasResourceInfo and code.hasResourceTableInfo and code.resources[0].descriptorOffset == #offsetof(Large.target))
         let physical = unwrap code.parameterVariant
         Swag.require(physical.parameterVariant == null and physical.constantSize == 4)
         Swag.require(physical.name == code.name and physical.workgroup == code.workgroup)
@@ -46,12 +46,12 @@ private const Source = """
         Swag.require(physical.specializationSize == code.specializationSize)
         Swag.require(physical.specializationLayout == code.specializationLayout)
         Swag.require(physical.sourceFile == code.sourceFile and physical.sourceLine == code.sourceLine)
-        Swag.require(not physical.hasResourceInfo and physical.resources.count == 1)
+        Swag.require(not physical.hasResourceInfo and not physical.hasResourceTableInfo and physical.resources.count == 1)
         let data = physical.resources[0]
         Swag.require(data.kind == .ReadBuffer and data.access == .Read and data.stride == 4)
         Swag.require(data.set == 0 and data.binding == 2 and data.descriptorOffset == 0)
         let external = Swag.ShaderCode{name: "raw", words: code.words, constantSize: 272}
-        Swag.require(external.parameterVariant == null)
+        Swag.require(external.parameterVariant == null and not external.hasResourceTableInfo)
     }
     """).toString())
     let actual = work.run("run -f large.swg")

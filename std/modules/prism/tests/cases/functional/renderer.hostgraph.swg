@@ -426,7 +426,29 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
                  Errors.BadParameterError)
     Swag.require(graph.count() == 1 and not ran)
 
-    discard expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [rebuilt])
+    let completed = expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [rebuilt])
+    Swag.require(graph.count() == 2)
+    var inspected = false
+    let inspect = graph.addCaller(func|ref ran, ref inspected|(_)
+    {
+        Swag.require(ran)
+        inspected = true
+    })
+    graph.precede(completed, inspect)
     expect graph.run()
+    Swag.require(inspected)
+
+    graph.reset()
+    ran = false
+    let failed = graph.addCaller(func(_) fail { fail HostPhysicsFailure{3} })
+    let cancelled = expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [failed])
+    let cleanUp = graph.addCaller(func|ref ran|(job)
+    {
+        Swag.require(job.isCancelled())
+        ran = true
+    })
+    graph.keepOnCancel(cleanUp)
+    graph.precede(cancelled, cleanUp)
+    requireError(try graph.run(), HostPhysicsFailure)
     Swag.require(ran)
 }

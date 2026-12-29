@@ -81,7 +81,7 @@ func readMapBuiltLighting(scene: *Prism.Scene, mounts: *ProjectMounts, map: *con
         return
     }
 
-    let package = try Package.load(try projectAsset(mounts, asset.toString()))
+    let package = try loadMountedAsset(mounts, asset.toString())
 
     // The UE4.26 editor layout has one virtual-texture reference, the mobile light volume
     // layers and a nullable encoded mobile cube reference after each full HDR cube.

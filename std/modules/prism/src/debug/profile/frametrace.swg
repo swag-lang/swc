@@ -156,10 +156,13 @@ impl FrameTrace
         .event("Host replaced pending frame", "request_replaced", 3, 2, .microseconds(nanoseconds), 0, args, instant: true)
     }
 
-    internal mtd addStartupRejections(first, last, nanoseconds: u64)
+    internal mtd addRetiredRequests(reason: ProfileRetirementReason, first, last, nanoseconds: u64)
     {
-        let args = Format.toString("{\"frame_request\":%,\"last_frame_request\":%}", first, last)
-        .event("Startup failed for frame requests", "request_startup_failed", 3, 2, .microseconds(nanoseconds), 0, args, instant: true)
+        let startup  = reason == .StartupFailure
+        let name     = startup ? "Startup failed for frame requests" : "Device loss retired frame requests"
+        let category = startup ? "request_startup_failed" : "request_device_lost"
+        let args     = Format.toString("{\"frame_request\":%,\"last_frame_request\":%}", first, last)
+        .event(name, category, 3, 2, .microseconds(nanoseconds), 0, args, instant: true)
     }
 
     internal mtd addPresentation(request, nanoseconds: u64)

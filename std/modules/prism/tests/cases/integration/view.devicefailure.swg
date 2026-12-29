@@ -79,6 +79,26 @@ impl Gpu.ISubmissionTicketPolling for LossPollingProxy
     mtd impl pollSubmissionTicket(ticket: SubmitTicket)->bool fail => try .polling.pollSubmissionTicket(ticket)
 }
 
+func startLossCapture(view: *View)
+{
+    discard expect view.snapshot.start(ref view.hud, 0)
+    Threading.waitUntil("device loss capture armed", func|view|()->bool => view.profileStatus().phase == .Recording)
+}
+
+func checkLossCapture(view: *View, first, last: u64)
+{
+    discard view.snapshot.stop()
+    view.snapshot.wait()
+    let profile  = view.profileStatus()
+    Swag.require(profile.phase == .Complete, profile.error)
+    let timeline = expect File.readAllText(profile.timeline)
+    let metadata = expect File.readAllText(Path.combine(profile.directory, "capture.json"))
+    let count    = Format.toString("\"device_lost_requests\":%}", last - first + 1)
+    let range    = Format.toString("{\"frame_request\":%,\"last_frame_request\":%}", first, last)
+    Swag.require(Utf8.contains(timeline, "\"cat\":\"request_device_lost\"") and Utf8.contains(timeline, range.toString()))
+    Swag.require(Utf8.contains(metadata, count.toString()))
+}
+
 // A borrowed view and its readback report loss on the host's graphics timeline. A replacement
 // device rejects their old submission.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -127,6 +147,8 @@ impl Gpu.ISubmissionTicketPolling for LossPollingProxy
     // A previous frame can still be displayed while the next frame and a pick are queued.
     view.serial      = 1
     view.frameSerial = 1
+    startLossCapture(view)
+    discard view.request({}, 4, 4, {})
     let frame = view.request({}, 4, 4, {})
     let pick  = view.requestPick(2, 2, 1)
     var result: ViewPick
@@ -154,6 +176,7 @@ impl Gpu.ISubmissionTicketPolling for LossPollingProxy
     Swag.check(not status.completedTiming.requestedAt and not status.completedTiming.publishedAt)
     Swag.check(view.takePick(pick, ref result) and not result.available and result.frameRequest == 1)
     let laterFrame = view.request({}, 4, 4, {})
+    checkLossCapture(view, frame, laterFrame)
     let laterPick  = view.requestPick(2, 2, 1)
     let retiredStatus = view.status()
     Swag.check(retiredStatus.completedFrame == laterFrame and retiredStatus.deviceLost and not view.hasRequest())
@@ -230,6 +253,7 @@ func failSecondViewSubmit(queue: VkQueue, count: u32, infos: maybe [*] const VkS
     defer Swag.require(view.releaseBorrowedFrame(displayed.lease))
     view.setPresentedFrame(first)
 
+    startLossCapture(view)
     let before = device.graphicsTicket()
     let posted = Time.monotonicTicks()
     let failed = view.request(camera, 32, 24, {})
@@ -274,6 +298,7 @@ func failSecondViewSubmit(queue: VkQueue, count: u32, infos: maybe [*] const VkS
     Swag.require(latest.failure == terminal.failure and not latest.completedTiming.publishedAt)
     Swag.require(latest.deviceLossFrame == failed and latest.deviceLossObservedAt == terminal.deviceLossObservedAt)
     Swag.require(view.deviceLossReportPath() == archive)
+    checkLossCapture(view, retired, retired)
 }
 
 struct OwnedDeviceLossOverlay {}

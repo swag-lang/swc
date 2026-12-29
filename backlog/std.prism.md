@@ -843,6 +843,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   the scene: its row says it applies when the next scene is loaded while it differs from
   `Prism.View.uploadedSettings`. Swag Scope shows the defaults in its general options and, when
   a model is shown, that view's options first, opened from the viewer's options sheet.
+- Progress: The headless frame-timings command returns the identity of the measured request,
+  including the simulation tick, origin revision and hosted submission serial when available.
+  The command catalog and MCP tests query delayed measurements after a newer view completes.
 - Next: describe what a view lets a host change beside `Prism.ViewCommands`: for each setting a
   canonical `prism.view.*` command name, a family (look, inspect, diagnostic, performance), a
   kind (switch, exclusive choice, step, action), its values, its availability on the current

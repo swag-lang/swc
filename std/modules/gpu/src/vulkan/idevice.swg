@@ -1895,12 +1895,11 @@ internal impl VulkanDevice
             return heaps
         }
 
-        // Without the driver's count, committed Vulkan memory belongs to the first local heap.
+        // Without driver telemetry, report this device's commitments on their actual heaps.
         var result = heaps
-        for ref heap in result.heaps[0 until result.heapCount] where heap.deviceLocal
+        for ref heap, index in result.heaps[0 until result.heapCount]
         {
-            heap.usage = .memory.allocatedBytes
-            break
+            heap.usage = .memory.committedByHeap[index]
         }
 
         return result

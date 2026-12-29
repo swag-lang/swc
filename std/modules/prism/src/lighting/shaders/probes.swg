@@ -247,6 +247,7 @@ struct ProbeLight
     coverage:    f32     // How much the volumes cover the point. The caller blends the rest from the environment.
     specular:    F32x3
     sky:         F32x4
+    displayGain: f32       // Intensity applied to the covered light, separately from geometric sky visibility.
     diagnostics: F32x4     // Confidence, relative weight, mean depth bound.
 }
 
@@ -837,7 +838,8 @@ impl ProbeField
             return {coverage: covered}
         }
 
-        let intensity = (.isTransport ? 1.0_f32 : .constants().params.z) / covered
+        result.displayGain = .isTransport ? 1.0_f32 : .constants().params.z
+        let intensity      = result.displayGain / covered
         result.coverage    = covered
         result.irradiance  *= intensity
         result.specular    *= intensity

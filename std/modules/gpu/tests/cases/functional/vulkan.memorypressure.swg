@@ -12,6 +12,7 @@ var g_MemoryAttempts: [4] MemoryAttempt
 var g_MemoryCalls:   u32
 var g_PrimaryLimit:  u64
 var g_PrimaryError:  VkResult = .VK_ERROR_OUT_OF_DEVICE_MEMORY
+var g_MappedBytes:   [8192] u8
 
 #[Swag.CallingConvention(.C)]
 func allocateUnderPressure(_: VkDevice, info: maybe *const VkMemoryAllocateInfo,
@@ -32,12 +33,21 @@ func allocateUnderPressure(_: VkDevice, info: maybe *const VkMemoryAllocateInfo,
 #[Swag.CallingConvention(.C)]
 func freeUnderPressure(_: VkDevice, _: VkDeviceMemory, _: maybe *const VkAllocationCallbacks) {}
 
+#[Swag.CallingConvention(.C)]
+func mapUnderPressure(_: VkDevice, _: VkDeviceMemory, _: VkDeviceSize, _: VkDeviceSize,
+                      _: VkMemoryMapFlags, data: maybe *maybe *void)->VkResult
+{
+    deref unwrap data = cast(*void, g_MappedBytes.buffer)
+    return .VK_SUCCESS
+}
+
 impl DeviceTable
 {
     mtd usePressureMock()
     {
         .vkAllocateMemory = ref allocateUnderPressure
         .vkFreeMemory = ref freeUnderPressure
+        .vkMapMemory = ref mapUnderPressure
     }
 }
 
@@ -69,6 +79,7 @@ func pressureMemory(dispatch: *const DeviceTable)->VulkanMemory
     Swag.require(g_MemoryCalls == 2 and g_MemoryAttempts[0].type == 0 and g_MemoryAttempts[1].type == 2)
     Swag.require(allocation.memory == cast(VkDeviceMemory, 3) and memory.usedBytes == requirements.size)
     Swag.require(memory.allocatedBytes == requirements.size and memory.allocations == 1)
+    Swag.require(memory.committedByHeap[0] == 0 and memory.committedByHeap[1] == requirements.size)
     Console.printf("Vulkan allocation committed % bytes on type % after % attempts\n",
                    memory.allocatedBytes, g_MemoryAttempts[1].type, g_MemoryCalls)
     memory.free(allocation)
@@ -134,4 +145,43 @@ func pressureMemory(dispatch: *const DeviceTable)->VulkanMemory
     }
 
     Swag.require(lost and g_MemoryCalls == 1 and not memory.allocatedBytes)
+}
+
+
+// Budget queries are optional. A nonlocal upload pool must still appear on its own
+// heap, and a second upload in the pool must not increase committed bytes.
+#test
+{
+    var dispatch: DeviceTable
+    dispatch.usePressureMock()
+    var loader: Loader
+    var device = VulkanDevice{loader: ref loader, memory: pressureMemory(ref dispatch)}
+    device.memory.properties.memoryTypes[2].propertyFlags = .VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | .VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+    g_MemoryCalls = 0
+    g_PrimaryLimit = Swag.U64.Max
+    let local = expect device.memory.allocate({size: VulkanBlockSize, alignment: 256, memoryTypeBits: 1}, .Device, false)
+    let upload = VkMemoryRequirements{size: 4096, alignment: 256, memoryTypeBits: 0b100}
+    let first  = expect device.memory.allocate(upload, .Upload, true)
+    let second = expect device.memory.allocate(upload, .Upload, true)
+    Swag.require(g_MemoryCalls == 2 and second.offset > first.offset)
+
+    var topology = DeviceMemory{heapCount: 2}
+    topology.heaps[0].deviceLocal = true
+    let full = device.accountHeapUsage(topology)
+    Swag.require(full.heaps[0].usage == VulkanBlockSize and full.heaps[1].usage == VulkanBlockSize)
+    Swag.require(full.localUsage() == VulkanBlockSize and device.memory.allocatedBytes == 2 * VulkanBlockSize)
+
+    device.memory.free(first)
+    Swag.require(device.accountHeapUsage(topology).heaps[1].usage == VulkanBlockSize)
+    device.memory.free(local)
+    let staging = device.accountHeapUsage(topology)
+    Swag.require(staging.localUsage() == 0 and staging.heaps[1].usage == VulkanBlockSize)
+    device.memory.free(second)
+    Swag.require(device.accountHeapUsage(topology).heaps[1].usage == 0 and device.memory.allocatedBytes == 0)
+
+    topology.measured = true
+    topology.heaps[0].usage = 100
+    topology.heaps[1].usage = 200
+    let measured = device.accountHeapUsage(topology)
+    Swag.require(measured.heaps[0].usage == 100 and measured.heaps[1].usage == 200)
 }

@@ -21,8 +21,7 @@ struct DeviceMemoryHeap
 //
 // The budget of a heap follows the other processes of the system and changes from frame to frame
 // where the driver reports it ([[Gpu.DeviceMemory.measured]]). Without such a report, each budget
-// is the size of its heap and the usage counts what this device allocated, against its first
-// device-local heap.
+// is the size of its heap and usage counts the memory this device committed on that heap.
 struct DeviceMemory
 {
     public

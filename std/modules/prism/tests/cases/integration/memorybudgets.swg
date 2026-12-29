@@ -42,6 +42,16 @@ func budgetedCube()->Prism.Scene
         Swag.require(heap.budget <= heap.size, "a heap has a budget larger than itself")
     }
 
+    var topology = before
+    topology.measured = false
+    let fallback = device.accountHeapUsage(topology)
+    var committed: u64
+    for heap in fallback.heaps[0 until fallback.heapCount]
+    {
+        committed += heap.usage
+    }
+    Swag.require(committed == device.stats().allocatedBytes)
+
     // Lavapipe and the drivers of current GPUs have the extension: the driver counts the memory
     // in use, the device's first allocations among it. Lavapipe counts the memory of the host,
     // without the pages a buffer has not touched yet, so the test does not weigh a buffer.

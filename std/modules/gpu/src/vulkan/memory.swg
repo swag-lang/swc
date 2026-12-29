@@ -19,6 +19,7 @@ struct VulkanAllocation
     block:    u32
     coherent: bool
     placed:   bool
+    heapIndex: u8    // Heap of a dedicated commitment. A pooled range uses its block.
 }
 
 // A free range inside a block.
@@ -56,6 +57,7 @@ struct VulkanMemory
     deviceAddress:      bool     // Whether memory is allocated with device addresses.
     blocks:             Array!{VulkanMemoryBlock}     // Blocks by index; a released block has no memory.
     allocatedBytes:     u64      // Bytes of every live `VkDeviceMemory`.
+    committedByHeap:    [MaxDeviceMemoryHeaps] u64    // Same commitments, partitioned by physical heap.
     allocations:        u64      // Allocations made through `vkAllocateMemory`, including those since freed.
     usedBytes:          u64      // Bytes handed out to resources.
     budget:             u64
@@ -73,8 +75,7 @@ impl VulkanMemory
     {
         for ref block in .blocks where block.memory != cast(VkDeviceMemory, 0)
         {
-            .vkd.vkFreeMemory(.device, block.memory, null)
-            block.memory = cast(VkDeviceMemory, 0)
+            .releaseBlock(block)
         }
 
         .blocks.clear()
@@ -275,11 +276,15 @@ impl VulkanMemory
         return limit - Math.min(limit, .allocatedBytes)
     }
 
-    mtd accountAllocation(size: u64)
+    // Records a successful native commitment and remembers its heap for dedicated frees.
+    mtd accountAllocation(allocation: *VulkanAllocation, typeIndex: u32)
     {
-        .allocatedBytes     += size
-        .allocations        += 1
-        .peakAllocatedBytes = Math.max(.peakAllocatedBytes, .allocatedBytes)
+        let heapIndex = cast(u8, .properties.memoryTypes[typeIndex].heapIndex)
+        allocation.heapIndex        = heapIndex
+        .committedByHeap[heapIndex] += allocation.size
+        .allocatedBytes            += allocation.size
+        .allocations               += 1
+        .peakAllocatedBytes         = Math.max(.peakAllocatedBytes, .allocatedBytes)
     }
 
     // Returns a range to its block, or frees a dedicated allocation.
@@ -293,8 +298,7 @@ impl VulkanMemory
         .usedBytes -= allocation.size
         if not allocation.block
         {
-            .vkd.vkFreeMemory(.device, allocation.memory, null)
-            .allocatedBytes -= allocation.size
+            .releaseCommitment(allocation.memory, allocation.size, allocation.heapIndex)
             return
         }
 
@@ -323,11 +327,7 @@ impl VulkanMemory
         // An empty block goes back to the driver, so memory follows the working set.
         if block.free.count == 1 and block.free[0].size == block.size
         {
-            .vkd.vkFreeMemory(.device, block.memory, null)
-            .allocatedBytes -= block.size
-            block.memory    = cast(VkDeviceMemory, 0)
-            block.mapped    = null
-            block.free.clear()
+            .releaseBlock(block)
         }
     }
 
@@ -364,6 +364,22 @@ impl VulkanMemory
 
 private impl VulkanMemory
 {
+    mtd releaseCommitment(memory: VkDeviceMemory, size: u64, heapIndex: u8)
+    {
+        .vkd.vkFreeMemory(.device, memory, null)
+        .allocatedBytes            -= size
+        .committedByHeap[heapIndex] -= size
+    }
+
+    mtd releaseBlock(block: *VulkanMemoryBlock)
+    {
+        let heapIndex = cast(u8, .properties.memoryTypes[block.typeIndex].heapIndex)
+        .releaseCommitment(block.memory, block.size, heapIndex)
+        block.memory = cast(VkDeviceMemory, 0)
+        block.mapped = null
+        block.free.clear()
+    }
+
     mtd allocateDedicated(size: u64, typeIndex: u32, coherent: bool)->VulkanAllocation fail
     {
         var result = try .allocateMemory(size, typeIndex, allowHeapPressure: true)
@@ -405,7 +421,7 @@ private impl VulkanMemory
             result.mapped = cast(maybe [*] u8, mapped)
         }
 
-        .accountAllocation(size)
+        .accountAllocation(ref result, typeIndex)
         return result
     }
 

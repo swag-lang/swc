@@ -2801,22 +2801,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   sides of the sky rounding threshold and still tracks real edits.
 - Related: std.prism.gi.023
 
-### std.prism.gi.114 — Apply probe display gain across the specular roughness range
-
-- Tags: #bug #rendering #3d
-- Evidence: the gather scales local and sky RGB by GI intensity,
-  while keeping sky openness independent. With full probe
-  coverage and an open uniform sky, only the rough lobe reads
-  the scaled sky RGB. At zero GI intensity the rough lobe loses
-  its sky and the smooth lobe still shows it at full intensity.
-- Next: measure a display gain step on two metal finishes with
-  screen and traced reflections disabled. Apply the same gain
-  to both estimates of the covered sky, and keep it out of the
-  probe transport and the fallback outside the volume.
-- Done when: the covered term responds immediately at both
-  roughnesses and the uncovered environment keeps its own gain.
-- Related: std.prism.gi.034, std.prism.gi.111
-
 ### std.prism.gi.115 — Separate local light from sky openness in cloth sheen
 
 - Tags: #bug #rendering #3d

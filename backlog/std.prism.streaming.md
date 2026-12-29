@@ -1012,19 +1012,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.109 — Avoid queue-wide waits for independent asset uploads
 
 - Tags: #optim #concurrency #gpu #image #3d #streaming
-- Evidence: every Vulkan streaming batch on the graphics
-  queue waits for all prior submissions on the other queues.
-  Every later submission on those queues also waits for the
-  last submitted streaming batch. This creates a round trip
-  through graphics even for fresh images with no readers in
-  the in-flight frame and compute work unrelated to the upload.
-- Next: trace a fresh image upload beside a long unrelated
-  compute pass on a multi-queue device. Scope the waits to
-  resources touched by the batch and keep explicit cases
-  for overwrites and copies from live allocations.
-  Pair a fresh buffer range with a disjoint page upload, then repeat with overlapping
-  ranges and different queue families. Compare timeline dependencies, queue ownership
-  barriers, submission count, compute overlap and first-use latency under validation.
+- Evidence: Vulkan asset uploads used to wait for every earlier submission on another queue.
+  The other queues still wait for the newest submitted transfer so a later bindless reader sees
+  its data.
+- Progress: batches that initialize private buffers and unaliased image levels from internal
+  staging or loader-written upload ranges can overlap earlier work on other queues. Overwrites,
+  placed images and copies of live data retain their waits. A submission test with two other
+  queues observed zero incoming waits for a new batch and two for a mixed batch. Native Vulkan
+  validation checked the uploaded image, preserved copy and replacement contents.
+- Next: trace a fresh image upload and disjoint buffer ranges beside a long compute pass on a
+  device with multiple queues, then repeat with overlapping ranges and distinct queue families.
+  Track first-use dependencies so later submissions that read unrelated resources can skip their
+  wait too. Compare compute overlap, frame time and first-use latency.
 - Done when: unrelated queue work can overlap the upload,
   and transfers that access published data remain correctly
   ordered with their readers and writers.

@@ -457,6 +457,12 @@ impl TerrainStreaming
             return false
         }
 
+        // A caller can retry while the last frame still reads this catalogue.
+        for ref slot in renderer.frameSlots where slot.pending and not slot.jobs.isDone()
+        {
+            return false
+        }
+
         let tree = ref found.value
         for ref node in region.region.nodes
         {

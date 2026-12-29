@@ -1382,6 +1382,21 @@ owner and no decode request still owned a file. The control held a reader of the
 through publication of its replacement and checked the material and uploaded vertex height
 on every visit. The 32-region control also checks cancellation while a frame holds the old slot.
 
+A native Vulkan route on Lavapipe visits six packs twice with two sealed five-tile slots.
+The catalog retains ten primitive and stream rows through both laps. After clearing, each of
+the ten file descriptors has one owner.
+Each active root reads back its expected vertex elevation and draws with its assigned material.
+The route peaks at 1,632 bytes of raster geometry, 168 bytes of shared textures and 2,976 bytes
+of traced geometry. A held proxy withdrawal keeps the published 25 triangles available and
+holds 1,636 device bytes in retirement. The attempted replacement preserves the old slot until
+publication completes. Clearing the terrain releases its roots and proxies while the scene keeps
+the shared textures.
+
+An overlay holds the device-thread work of the preceding frame for two seconds. The former
+replacement call joined that frame and took 2.03 seconds. With the frame check, the same call
+returns within 5 microseconds in the measured runs and leaves the frame in flight. The next poll reuses the slot once its
+readers retire. [Vulkan terrain catalog regression](../../../std/modules/prism/tests/cases/integration/terrain.catalogue.swg)
+
 ## Paint at forced terrain levels
 
 The native Release cook used a flat height field and a two-layer paint weight

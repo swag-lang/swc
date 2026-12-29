@@ -108,6 +108,26 @@ class MotionTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(motion.regressions(base, dict(base, sha256="other")))
 
+    def test_paired_load_frames_are_recorded_per_launch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            view = motion.View("scene", root / "scene.glb")
+            candidate, reference, output = (root / name for name in ("candidate", "reference", "out"))
+            for path in (view.file, candidate, reference):
+                path.touch()
+            args = ["motion.py", "--driver", str(candidate), "--reference", str(reference), "--output", str(output),
+                    "--motion", "Turn"]
+            report = io.StringIO()
+            captures = [dict(error=1.0, load_frames=12), dict(error=1.0, load_frames=9)]
+            with patch.object(motion, "views", return_value=[view]), patch("sys.argv", args), \
+                 patch.object(motion, "capture", side_effect=captures), redirect_stdout(report):
+                self.assertEqual(motion.main(), 0)
+            self.assertIn("load_frames candidate=12 reference=9", report.getvalue())
+            with (output / "runs.csv").open() as file:
+                rows = list(csv.DictReader(file))
+            self.assertEqual([row["load_frames"] for row in rows], ["12", "9"])
+            self.assertEqual((output / "regressions.txt").read_text(), "")
+
     def test_moving_edge_and_signed_variation(self):
         def image(path):
             _, part, index, _ = path.name.split(".")
@@ -120,7 +140,7 @@ class MotionTest(unittest.TestCase):
                       passes={k: dict(median=.1) for k in (*motion.GATHER, "temporal upscale")})
         with tempfile.TemporaryDirectory() as folder, patch.object(Image, "open", image):
             directory = Path(folder)
-            log = "motion " + json.dumps(dict(moving=moving))
+            log = "motion " + json.dumps(dict(moving=moving)) + "\nok quiet=8 load_frames=12\n"
             (directory / "log.txt").write_text(log)
             view = motion.View("scene", directory)
             result = motion.measure(directory, view, "Travel")
@@ -130,6 +150,7 @@ class MotionTest(unittest.TestCase):
             self.assertEqual(result["edgevar"], 24)
             self.assertEqual(result["bias"], 0)
             self.assertEqual(result["stop8"], 0)
+            self.assertEqual(result["load_frames"], 12)
             self.assertEqual(motion.measure(directory, view, "Turn")["edge"], 0)
 
 

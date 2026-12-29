@@ -45,6 +45,8 @@ struct Document
         zUp:               bool
         unresolvedScale:   bool
         drivenOffset:      bool
+        rationalNurbs:     bool
+        trimmedNurbs:      bool
     }
 }
 
@@ -52,6 +54,7 @@ private struct MeshVariant
 {
     shape, binding, mesh: u32
     skin:                 maybe *const SkinBinding
+    morph:                maybe *const MorphBinding
 }
 
 impl Document
@@ -102,9 +105,12 @@ impl Document
         .selectedGenerator = Missing
         .selectedCurve     = Missing
         .selectedSkin      = Missing
+        let nurbs = kind == "nurbsCurve" ? NurbsKind.Curve :
+                    kind == "nurbsSurface" ? NurbsKind.Surface : NurbsKind.None
         if kind != "transform" and
            kind != "joint" and
            kind != "mesh" and
+           nurbs == .None and
            view == .None and
            shader == .None and
            generator == .None and
@@ -147,8 +153,12 @@ impl Document
         }
         else
         {
-            .selected = view == .None ? try .addNode(name, parentName, isMesh: kind == "mesh")
+            .selected = view == .None ? try .addNode(name, parentName, isMesh: kind == "mesh" or nurbs != .None)
                         : try .addViewNode(view, name, parentName)
+            if nurbs != .None
+            {
+                .shapes[.nodes[.selected].shape].nurbs.kind = nurbs
+            }
         }
 
         if skipSelect
@@ -683,6 +693,42 @@ impl Document
         }
     }
 
+    // Names the construction history that would have to be baked, and the NURBS data left out.
+    private mtd publishHistory(scene: *Scene)
+    {
+        if .rationalNurbs
+        {
+            scene.noteIgnored("Maya rational NURBS weights")
+        }
+
+        if .trimmedNurbs
+        {
+            scene.noteIgnored("Maya NURBS trim curves")
+        }
+
+        for ref connection in .materialGraph.connections
+        {
+            let input = connection.destination.attribute
+            if input != "i" and input != "inMesh" and input != "cr" and input != "create"
+            {
+                continue
+            }
+
+            let index = .findNode(connection.destination.node)
+            if index == Missing or .nodes[index].shape == Missing or .shapes[.nodes[index].shape].intermediate
+            {
+                continue
+            }
+
+            let geometry = .geometry(.nodes[index].shape)
+            if geometry.faceCount == 0 and geometry.curve.isEmpty()
+            {
+                let note = Format.toString("Maya history % of % needs baking", connection.source.node, .nodes[index].name)
+                scene.noteIgnored(note.toString())
+            }
+        }
+    }
+
     mtd build(options: ImportOptions, baseDirectory: maybe string, inputBytes: u64)->Scene fail
     {
         var included: Array!{bool}
@@ -693,7 +739,9 @@ impl Document
             let node = ref .nodes[index]
             if node.shape != Missing
             {
-                let drawn = not .shapes[node.shape].intermediate and .geometry(node.shape).faceCount > 0
+                let geometry = .geometry(node.shape)
+                let drawn    = not .shapes[node.shape].intermediate and
+                               (geometry.faceCount > 0 or not geometry.curve.isEmpty())
                 included[index] = included[index] or drawn
             }
             else if node.view != Missing
@@ -769,7 +817,8 @@ impl Document
                                 node.inheritMaterial and
                                 not bindings[index].hasAssignment()
                 let binding = cast(u32, useSource ? source : index)
-                result.mesh = try .meshVariant(ref scene, ref builder, ref meshes, bindings.toSlice(), node, binding, skin)
+                let morph   = .skinStore.morph(source)
+                result.mesh = try .meshVariant(ref scene, ref builder, ref meshes, bindings.toSlice(), node, binding, skin, morph)
             }
             else if node.view != Missing
             {
@@ -805,6 +854,7 @@ impl Document
         }
 
         .publishTransforms(ref scene)
+        .publishHistory(ref scene)
         .dag.publish(ref scene)
         .generators.publish(ref scene)
         try .skinStore.publish(ref scene, output.toSlice())
@@ -812,7 +862,8 @@ impl Document
         return scene
     }
 
-    private mtd const meshVariant(scene: *Scene, builder: *MeshBuilder, meshes: *HashTable!{u64, Array!{MeshVariant}}, bindings: [..] const MeshMaterialBindings, node: *const DagNode, bindingIndex: u32, skin: maybe *const SkinBinding)->u32 fail
+    private mtd const meshVariant(scene: *Scene, builder: *MeshBuilder, meshes: *HashTable!{u64, Array!{MeshVariant}}, bindings: [..] const MeshMaterialBindings, node: *const DagNode, bindingIndex: u32, skin: maybe *const SkinBinding,
+                                  morph: maybe *const MorphBinding)->u32 fail
     {
         let binding  = bindings.count != 0 ? ref bindings[bindingIndex] : null
         let fallback = binding ? binding.fallback : NoMaterial
@@ -826,7 +877,7 @@ impl Document
         }
 
         let variants = ref meshes.findOrAdd(key).value
-        for variant in variants where variant.shape == shape and variant.skin == skin
+        for variant in variants where variant.shape == shape and variant.skin == skin and variant.morph == morph
         {
             if not binding or
                (bindings[variant.binding].fallback == fallback and
@@ -837,7 +888,33 @@ impl Document
         }
 
         let geometry = .geometry(node.shape)
-        let normals  = geometry.normalsNote()
+        if .shapes[node.shape].smoothed
+        {
+            let note = Format.toString("Maya smooth mesh preview on mesh % drawn as its cage", node.name)
+            scene.noteIgnored(note.toString())
+        }
+
+        if not geometry.curve.isEmpty()
+        {
+            let mesh = cast(u32, scene.meshes.count)
+            var lines = MarkSet{kind: .Lines}
+            for point, index in geometry.curve
+            {
+                lines.positions.add(point * .meters)
+                if index
+                {
+                    lines.indices.add([cast(u32, index - 1), cast(u32, index)])
+                }
+            }
+
+            var curve = Mesh{name: node.name}
+            curve.marks.add(#move lines)
+            scene.meshes.add(#move curve)
+            variants.add({shape, bindingIndex, mesh, skin, morph})
+            return mesh
+        }
+
+        let normals = geometry.normalsNote()
         if normals != ""
         {
             scene.noteIgnored(normals)
@@ -853,16 +930,22 @@ impl Document
             scene.noteIgnored("Maya UV sets after the fourth")
         }
 
-        var parts = try builder.build(geometry, node.name, binding, skin)
+        var parts = try builder.build(geometry, node.name, binding, skin, morph)
         try builder.issue.report(scene, builder.options, "Maya", node.name)
         var mesh  = NoMesh
         if not parts.isEmpty()
         {
             mesh = cast(u32, scene.meshes.count)
-            scene.meshes.add({name: node.name, primitives: #move parts})
+            var built = Mesh{name: node.name, primitives: #move parts}
+            if morph
+            {
+                built.weights = morph.weights
+            }
+
+            scene.meshes.add(#move built)
         }
 
-        variants.add({shape, bindingIndex, mesh, skin})
+        variants.add({shape, bindingIndex, mesh, skin, morph})
         return mesh
     }
 }

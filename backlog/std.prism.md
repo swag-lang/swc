@@ -984,6 +984,10 @@ window samples the scene texture directly. Headless callers can request CPU read
   devices can be correlated with the view's terminal observation. Render graph submissions
   and borrowed view handoffs carry the host request serial or accepted render serial when
   available. The Vulkan log keeps these values with the queue ticket and pass names.
+  A submit that returns device loss records its proposed signal as a failed attempt with the
+  Vulkan result. The queue summary retains the last accepted ticket. A native fixture accepts
+  the first submission, fails the second and checks both values and the request serial on the
+  failed line. A recorder test checks that a reused trace entry clears the failed result.
   Each lost device keeps a report named for its process, issuer and observation time.
   The compatibility path is replaced atomically. Two devices sharing a cache retain both
   reports, and later errors on the first device keep its original report.

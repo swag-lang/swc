@@ -52,6 +52,7 @@ struct AnimationBaker
         curves:          Array!{PreparedCurve}
         nodes:           HashTable!{u32, NodeCurves}
         converted:       HashTable!{u32, Plug}
+        weightCurves:    HashTable!{string, CurveSource}     // By the plug driving a blend shape weight.
         parents:         Array!{u32}     // Parent of each scene node, built by the first wrap.
         clip:            Animation
         start:           f64 = Swag.F64.Max
@@ -65,7 +66,7 @@ impl AnimationBaker
     mtd build(output: [..] const u32) fail
     {
         try .gather(output)
-        if .nodes.isEmpty()
+        if .nodes.isEmpty() and .weightCurves.isEmpty()
         {
             return
         }
@@ -78,6 +79,11 @@ impl AnimationBaker
         .clip.name = "Maya Timeline"
         for target, source in output where target != Missing
         {
+            if let morph = .document.skinStore.morph(.document.sourceNode(cast(u32, source)))
+            {
+                try .bakeWeights(morph, target)
+            }
+
             let item = .nodes.tryFind(.document.sourceNode(cast(u32, source)))
             if not item
             {
@@ -165,15 +171,135 @@ impl AnimationBaker
             }
         }
 
+        for target, source in output where target != Missing
+        {
+            let morph = document.skinStore.morph(document.sourceNode(cast(u32, source)))
+            if not morph
+            {
+                continue
+            }
+
+            for ref channel in morph.channels where channel.driver.node.count
+            {
+                let feed = .sourceOf(channel.driver)
+                if feed.curve == Missing
+                {
+                    continue
+                }
+
+                if not read[feed.curve]
+                {
+                    .curves[feed.curve] = try store.items[feed.curve].prepare(store.secondsPerUnit, 1)
+                    read[feed.curve]    = true
+                }
+
+                if not .curves[feed.curve].keys.isEmpty()
+                {
+                    discard .weightCurves.add(channel.driver.node, feed)
+                }
+            }
+        }
+
         for _, item in .nodes
         {
             for source in item.sources where source.curve != Missing
             {
-                let keys = ref .curves[source.curve].keys
-                .start = Math.min(.start, keys.front().time)
-                .stop  = Math.max(.stop, keys.back().time)
+                .extend(source.curve)
             }
         }
+
+        for _, source in .weightCurves
+        {
+            .extend(source.curve)
+        }
+    }
+
+    private mtd extend(curve: u32)
+    {
+        let keys = ref .curves[curve].keys
+        .start = Math.min(.start, keys.front().time)
+        .stop  = Math.max(.stop, keys.back().time)
+    }
+
+    // Plays the blend shape weights of one mesh node. A time is also set where a weight passes an
+    // in-between, so that the linear samples follow the two shapes around it.
+    private mtd bakeWeights(morph: *const MorphBinding, target: u32) fail
+    {
+        var sources: Array!{CurveSource}
+        var feeds:   Array!{u32}     // Index in `sources` of each channel, or `Missing` for one at rest.
+        for ref channel in morph.channels
+        {
+            var feed = Missing
+            if let found = .weightCurves.tryFind(channel.driver.node)
+            {
+                feed = cast(u32, sources.count)
+                sources.add(found.value)
+            }
+
+            feeds.add(feed)
+        }
+
+        if sources.isEmpty()
+        {
+            return
+        }
+
+        var times = try .schedule(sources.toSlice(), 0, false)
+        let count = times.count
+        for ref channel, index in morph.channels where feeds[index] != Missing
+        {
+            // A shape without in-between is linear over the whole weight range.
+            if channel.shape.lower == 0 and channel.shape.upper == channel.shape.full
+            {
+                continue
+            }
+
+            let source = sources[feeds[index]]
+            let bends  = [channel.shape.lower, channel.shape.full, channel.shape.upper]
+            for at in 1 until count
+            {
+                let before = .curves[source.curve].sample(times[at - 1]) * source.factor
+                let after  = .curves[source.curve].sample(times[at]) * source.factor
+                for bend in bends where (bend - before) * (bend - after) < 0
+                {
+                    times.add(times[at - 1] + (times[at] - times[at - 1]) * (bend - before) / (after - before))
+                }
+            }
+        }
+
+        times.sort()
+        var sampler = AnimationSampler{components: cast(u32, morph.channels.count)}
+        for time, index in times
+        {
+            if index % 4096 == 0
+            {
+                try checkImportCancellation("Maya animation")
+            }
+
+            if sampler.values.count + morph.channels.count > .remainingValues
+            {
+                fail limitError("Maya animation exceeds the limit of % baked values", MaxAnimationValues)
+            }
+
+            if not .addTime(ref sampler, time)
+            {
+                continue
+            }
+
+            for ref channel, at in morph.channels
+            {
+                if feeds[at] == Missing
+                {
+                    sampler.values.add(morph.weights[at])
+                    continue
+                }
+
+                let source = sources[feeds[at]]
+                sampler.values.add(channel.shape.at(.curves[source.curve].sample(time) * source.factor))
+            }
+        }
+
+        try .addChannel(target, .Weights, #move sampler)
     }
 
     private mtd const sourceOf(plug: Plug)->CurveSource

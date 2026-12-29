@@ -47,6 +47,7 @@ impl ISceneImporter for Importer
         }
 
         try document.generate(options)
+        try document.tessellate(options)
         try document.prepareSkins(options)
         document.resolveTransforms()
         try document.expandDag(options)

@@ -413,6 +413,7 @@ def presentation_summary(events):
     requests, submissions, replacements = {}, {}, {}
     original_requests = {}
     notifications = []
+    first_rejected = last_rejected = 0
     for event in events:
         args = event.get("args", {})
         request = args.get("frame_request")
@@ -431,11 +432,16 @@ def presentation_summary(events):
                 original = args.get("requested_us")
                 if type(original) in (int, float) and 0 <= original <= event["ts"] + 0.002 and isfinite(original):
                     original_requests[request] = original
+        elif kind == ("request_startup_failed", "I"):
+            last = args.get("last_frame_request")
+            if not first_rejected and type(request) is int and type(last) is int and 0 < request <= last:
+                first_rejected, last_rejected = request, last
         elif kind == ("presentation", "I"):
             notifications.append((request, event["ts"]))
 
     last_replacements = set(replacements.values()) - replacements.keys()
     rendered = requests.keys() | submissions.keys()
+    unfinished_chains = last_replacements - rendered
     notified = {request for request, _ in notifications}
     measured, unmatched, inconsistent, timings = notification_timing(notifications, submissions)
     requested, missing_request, before_request, request_timings = notification_timing(notifications, requests)
@@ -458,7 +464,10 @@ def presentation_summary(events):
         "recorded_host_requests": len(requests),
         "replaced_host_requests": len(replacements),
         "replacement_chains_with_completed_draw": len(last_replacements & rendered),
-        "replacement_chains_without_completed_draw": len(last_replacements - rendered),
+        "replacement_chains_without_completed_draw": len(unfinished_chains),
+        "replacement_chains_with_startup_failure": sum(first_rejected <= request <= last_rejected
+                                                       for request in unfinished_chains),
+        "startup_failed_host_requests": last_rejected - first_rejected + 1 if first_rejected else 0,
         "host_requests_without_presentation": len(requests.keys() - notified),
         "presentations_without_host_request": missing_request,
         "presentations_before_host_request": before_request,

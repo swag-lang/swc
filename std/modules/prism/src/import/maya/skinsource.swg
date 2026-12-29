@@ -8,6 +8,7 @@ enum SkinKind
     Cluster
     GroupParts
     Tweak
+    Blend
 }
 
 func skinKind(name: string)->SkinKind
@@ -17,11 +18,13 @@ func skinKind(name: string)->SkinKind
     case "skinCluster", "FSCL": return .Cluster
     case "groupParts", "GRPP":  return .GroupParts
     case "tweak", "FMPT":       return .Tweak
+    case "blendShape":          return .Blend     // Its binary type and encodings are not decoded.
     default: return .None
     }
 }
 
-// One skinCluster's logical influence indices, bind matrices, and point weights.
+// One deformer of the history: a skinCluster's influences, bind matrices and point weights, or the
+// targets of a blendShape.
 struct SkinSource
 {
     kind:         SkinKind
@@ -32,6 +35,7 @@ struct SkinSource
     envelope:     f32    = 1
     method:       u32
     hasTweaks:    bool
+    blend:        BlendData
 }
 
 impl SkinSource
@@ -43,6 +47,18 @@ impl SkinSource
         {
             .hasTweaks = .hasTweaks or tweakValue(property)
             try reader.skipArguments()
+            return
+        }
+
+        if .kind == .Blend
+        {
+            if property == "en" or property == "envelope"
+            {
+                .envelope = Math.saturate(try reader.number())
+                return
+            }
+
+            try .blend.readAscii(property, reader)
             return
         }
 

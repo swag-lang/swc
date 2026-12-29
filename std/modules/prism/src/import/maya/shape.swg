@@ -85,6 +85,10 @@ struct Shape
     intermediate: bool
     otherColors:  bool     // The file holds color sets after the first.
     lockedBinary: bool     // The binary file holds locked normals.
+    smoothed:     bool     // Maya displays the smooth preview of this cage.
+    flipped:      bool     // A NURBS surface whose normals point the other way.
+    nurbs:        NurbsData
+    curve:        Array!{Vector3}     // Sampled points of a NURBS curve.
 
     // Undeformed shape whose topology a skinned shape draws, or `Missing` for its own. Many
     // shapes can name one source, so none of them keeps a copy. See `Document.geometry`.
@@ -98,6 +102,30 @@ impl Shape
         if name == ".io" or name == ".intermediateObject"
         {
             .intermediate = try reader.boolean()
+            return
+        }
+
+        if name == ".dsm" or name == ".displaySmoothMesh"
+        {
+            .smoothed = (try reader.integer()) != 0
+            return
+        }
+
+        if .nurbs.kind != .None
+        {
+            if name == ".cc" or name == ".cached"
+            {
+                try .nurbs.readAscii(reader)
+            }
+            else if name == ".op" or name == ".opposite"
+            {
+                .flipped = try reader.boolean()
+            }
+            else
+            {
+                try reader.skipArguments()
+            }
+
             return
         }
 

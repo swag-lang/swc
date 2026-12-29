@@ -10,6 +10,7 @@ struct SubdivisionRules
     isTriangular:     bool     // Loop, on triangles; else each corner of a face becomes a quad.
     isLinear:         bool     // Whether points stay on the flat faces, edges and points they come from.
     smoothsTriangles: bool     // Whether Catmull-Clark evens out the triangles of the control mesh.
+    dropsSharpness:   bool     // Whether the limit surface ignores what is left of the creases after the levels.
 }
 
 // How the points of a control mesh become those of its limit surface, a few levels down.
@@ -68,6 +69,19 @@ impl Subdivision
 
         if not rules.isLinear
         {
+            if rules.dropsSharpness
+            {
+                for ref sharpness in refiner.mesh.edgeSharpness where deref sharpness < InfinitelySharp
+                {
+                    deref sharpness = 0
+                }
+
+                for ref sharpness in refiner.mesh.pointSharpness where deref sharpness < InfinitelySharp
+                {
+                    deref sharpness = 0
+                }
+            }
+
             try refiner.reachLimit()
         }
 

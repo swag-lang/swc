@@ -11,6 +11,9 @@ private const MaxElements = 4_u64 * 1024 * 1024
 // Nodes nested deeper than this are refused: poses are computed by walking the hierarchy.
 const MaxHierarchyDepth = 1024_u32
 
+// Numbers or faces read between two checks for cancellation: one list can hold millions.
+const CancellationBatch = 65536_u64
+
 // Elements nested in one document: the deepest node, with the elements above and inside it.
 private const MaxElementDepth = MaxHierarchyDepth + 16
 
@@ -404,6 +407,11 @@ impl Document
                 return result
             }
 
+            if result.count % CancellationBatch == CancellationBatch - 1
+            {
+                try checkImportCancellation("COLLADA")
+            }
+
             let plain = plainF32(text, offset)
             if plain.end and (plain.end == text.count or isBlankByte(text[plain.end]))
             {
@@ -462,6 +470,11 @@ impl Document
             if offset == text.count
             {
                 return
+            }
+
+            if result.count % CancellationBatch == CancellationBatch - 1
+            {
+                try checkImportCancellation("COLLADA")
             }
 
             let plain = plainInteger(text, offset)

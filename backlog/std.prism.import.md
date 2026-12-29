@@ -25,36 +25,26 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ### std.prism.import.002 — Calibrate the workspace estimates for streamed image decode
 
-- Tags: #performance #streaming #memory #3d
-- Evidence: uncached whole-image and KTX2 decodes reserve process-wide workspace before
-  allocating pixels. Their charge is based on input bytes and texel counts.
-- Progress: Whole-image extent probes borrow the staged encoded bytes and release their
-  temporary image index before reserving decode workspace.
-- Next: Measure peak allocations for high-bit-depth, animated and BasisLZ inputs, separating
-  decoder tables, conversion scratch and delivered output. Compare the observed peak with
-  the reservation on each codec.
-- Done when: The reservation covers measured peaks and leaves enough room for other loads.
-  Use codec-specific estimates where measured costs fall outside the shared estimate.
+- Tags: #performance #memory #3d #streaming
+- Next: Measure large BasisLZ and UASTC KTX2 files through `decodeLevels`. When bytes-only decoding
+  accepts JPEG XR, give it its own estimate.
+- Done when: The reservation covers measured peaks for BasisLZ, UASTC and every codec that streaming
+  can decode.
+- Evidence: At 4096 by 4096, whole-image decodes reachable from bytes peak at 12 to 32 bytes per
+  pixel beyond the input, within the reservation. JPEG XR peaks at 40 and 48, but bytes-only probing
+  rejects it today.
+- Related: std.prism.import.003
 
 ### std.prism.import.003 — Bound the cost of importing dense scenes
 
 - Tags: #performance #memory #stress #3d
-- Evidence: the three codecs construct their triangle buffers eagerly. Blender can inflate a
-  complete compressed file before building geometry, and Maya retains sparse source data before
-  emitting corner-expanded buffers. A local 2.1-million-triangle GoZ reached roughly 580 MiB
-  peak RSS in the Release import probe.
-- Progress: glTF checks cancellation before each primitive. A task cancelled during the first
-  Draco decode of a 4,096-primitive mesh returns before starting the second. A new import
-  builds the complete mesh.
-- Next: measure parsing, tessellation, partitioning and depth/texture preparation separately.
-  Extend budget and cancellation checks to expensive inner loops within a primitive or codec.
-  Evaluate deferred buffers or an incremental cook where the source provides stable ranges.
-  Include parser, archive expansion, geometry snapshots, simplification and pack writes in the
-  process peak. Measure cancellation latency within large decode steps and the time until
-  reservations return without another frame.
-- Done when: a reproducible density series measures time and peak RSS for raw and compressed
-  inputs, shared placements and image sidecars. Over-budget imports and cancellations leave
-  no partial scene. Repeat the dense-scene checks in Scope on a supported renderer.
+- Next: Reduce peaks far above the output (OBJ, USDA, 3MF and many-mesh scenes) and explain the
+  higher FBX peak above 16,000 meshes. Measure GoZ, Blender, Maya, Draco, image sidecars, shared
+  placements and over-budget imports, and check cancellation inside whole-file reads and inflation.
+- Done when: A reproducible series covers time and peak RSS for those inputs, rejected and cancelled
+  imports leave no partial scene, and the dense scenes pass in Scope on a supported renderer.
+- Evidence: At 2 million triangles, Release imports take 50 ms to 1.5 s and peak at 98 to 600 MB;
+  OBJ peaks at 462 MB from 149 MB and 3MF at 502 MB from 17 MB.
 - Related: std.prism.streaming.040, std.prism.187
 
 ### std.prism.import.004 — Grow a reproducible native scene conformance corpus
@@ -252,32 +242,25 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.022 — Draw Blender non-mesh geometry and selected modifier output
 
 - Tags: #feature #conformance #3d
-- Evidence: the importer selects stored polygon meshes and skips loose points and edges,
-  curves and other drawable object types. A subdivision test imports 12 cage triangles in place
-  of 192 evaluated triangles without an omission notice. Objects parented to vertices or
-  driven along a curve can also lose their evaluated placement.
-- Next: carry loose geometry into `MarkSet`, tessellate authored curves and surface profiles
-  with bounded resolution, and support a chosen subdivision subset. Use authored vertices
-  and curve samples to recover supported attachment transforms. Distinguish native generated
-  meshes, unloaded simulation caches, hair, volumes and Geometry Nodes from stored source data.
-- Done when: the fixture renders loose marks and curve geometry and matches the supported
-  subdivision result including crease boundaries. A vertex attachment and a path-driven object
-  agree with reference placements. Remaining procedural geometry has a visible notice and a
-  documented bake route.
+- Next: Apply the Mirror modifier first. Then cover subdivision after another modifier, sharp edges
+  and custom normals on subdivided meshes, three-vertex parents, path-follow rotation and animation,
+  curve bevel objects and taper, and filled curves with holes.
+- Done when: A mirrored and subdivided fixture matches Blender, an animated path follower agrees with
+  reference placements, marks and curves are checked in a rendered image, and each remaining
+  procedural type keeps a notice with its bake route.
+- Evidence: Modifiers other than Subdivision Surface and Armature keep the stored mesh, so mirrored
+  models import half their surface with a notice. Surfaces, text, metaballs, hair, point clouds,
+  volumes, grease pencil and Geometry Nodes are only reported.
 
 ### std.prism.import.023 — Resolve Blender scene dependencies and world data
 
 - Tags: #feature #conformance #3d
-- Evidence: the loader opens the saved scene and reports linked libraries as ignored.
-  Blender world lighting and nonstandard cameras have incomplete representation. Three
-  Assimp corpus files from Blender 2.49, 2.50 and 2.76 open in Blender and fail Prism with
-  generic SDNA field or layout errors.
-- Next: document the supported scene/header/schema pairs, and bound resolution of local linked
-  objects and materials. Map an image-backed World to Prism's environment, and compare
-  camera gate and area light shape and intensity against Blender.
-- Done when: linked and nested local scene assets preserve sharing and overrides, unresolved
-  libraries identify a source path, and named cameras plus a textured World match the
-  documented projection and lighting. Validate older supported layouts with authentic files.
+- Next: Import the textures of pre-node materials (`Material.mtex`), legacy face vertex colors
+  (`mcol`) and legacy Auto Smooth. Then decide whether procedural and mirror-ball Worlds need
+  support.
+- Done when: The textured Assimp 2.48 and 2.79 files show their maps and vertex colors as Blender
+  does, and the remaining World kinds are imported or documented as reported only.
+- Evidence: These cases load with a notice and without the data.
 - Related: std.prism.import.004, std.prism.025
 
 ## ZBrush GoZ
@@ -550,3 +533,14 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   been checked against a saved file.
 - Evidence: `LookAtProperty` targets are now listed in `ignoredExtensions`; following them is open.
 - Related: std.prism.193, std.prism.import.001
+
+### std.prism.import.077 — Stream deferred TGA textures
+
+- Tags: #bug #validate #materials #3d #streaming
+- Next: Import a scene with a deferred `.tga` texture and let it stream. If it fails, pass the file
+  extension or the codec to the deferred decode.
+- Done when: A deferred TGA texture streams and matches the eager import.
+- Evidence: `Pixel.ImageReader.probe("", bytes)` and `Image.decode(bytes)` fail for TGA, and
+  `decodeWhole` and `textureSourceExtent` pass bytes only. Read in code, not reproduced end to end.
+- Related: std.prism.import.002
+

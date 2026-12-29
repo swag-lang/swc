@@ -1,11 +1,10 @@
-#global #[Swag.StrictSafety]
 #global namespace Blender
 
 using Core, Core.Math
 
 // Conversion from radiometric watts to a nominal photometric power at the standard
 // 555 nm reference. Blender light colors are still kept independently as linear RGB.
-private const LumensPerWatt = 683_f32
+const LumensPerWatt = 683_f32
 
 // The stored values of a camera or light data-block that its conversion reads. Animation
 // overwrites some of them and converts again, so both follow the same rules.
@@ -44,6 +43,7 @@ struct ViewSource
     areaShape: u64
     mode:      u64
     name:      String
+    areaScale: [2] f32 = [1, 1]     // Scale of the objects that place an area light, along its two sides.
 }
 
 struct ViewObjects
@@ -56,6 +56,7 @@ struct ViewObjects
     lightSources:    Array!{ViewSource}
     private cameras: HashTable!{u64, u32}
     private lights:  HashTable!{u64, u32}
+    private claimed: Array!{bool}     // Lights whose scale an object has set.
 }
 
 impl ViewObjects
@@ -202,7 +203,15 @@ impl ViewObjects
         try .readParam(ref source, data, .AreaSize, "area_size", 0.25)
         try .readParam(ref source, data, .AreaSizeY, "area_sizey", 0.25)
         try .readParam(ref source, data, .SunAngle, "sun_angle", 0)
+        if source.kind == 4 and try .document.floatIf(data, "area_spread", Math.ConstF32.Pi) < Math.ConstF32.Pi - 0.01
+        {
+            scene.noteIgnored("Blender area light spread")
+        }
         try .readParam(ref source, data, .Cutoff, "att_dist", try .document.floatIf(data, "dist", 0))
+        if .document.versionOf(data) < 280
+        {
+            modernizeLamp(ref source)
+        }
 
         if source.kind != 0 and source.kind != 1 and source.kind != 2 and source.kind != 4
         {
@@ -259,8 +268,10 @@ impl ViewObjects
 
         default:
             let shape  = source.areaShape
-            let width  = Math.max(0, value(source, .AreaSize)) * .unit
-            let height = shape == 1 or shape == 5 ? Math.max(0, value(source, .AreaSizeY)) * .unit : width
+            let sizeX  = Math.max(0, value(source, .AreaSize))
+            let sizeY  = shape == 1 or shape == 5 ? Math.max(0, value(source, .AreaSizeY)) : sizeX
+            let width  = sizeX * source.areaScale[0] * .unit
+            let height = sizeY * source.areaScale[1] * .unit
             if shape == 4 or shape == 5
             {
                 light.kind   = .Disk
@@ -295,8 +306,67 @@ impl ViewObjects
         return light
     }
 
+    // Lamps before 2.80 hold an energy without unit, which Blender turns into watts when it
+    // opens the file. A hemisphere lamp, which no longer exists, becomes a sun.
+    private func modernizeLamp(source: *ViewSource)
+    {
+        if source.kind == 3
+        {
+            source.kind = 1
+        }
+
+        let energy = cast(u64, ViewParam.Energy)
+        switch source.kind
+        {
+        case 0:  source.values[energy] *= 100
+        case 2:  source.values[energy] *= 100
+        case 4:  source.values[energy] *= 25 * Math.ConstF32.Pi
+        default: break
+        }
+    }
+
     private mtd const readParam(source: *ViewSource, data: Record, param: ViewParam, field: string, fallback: f32) fail
     {
         source.values[cast(u64, param)] = try .document.floatIf(data, field, fallback)
+    }
+
+    // Blender multiplies the sides of an area light by the scale of its object, and keeps its
+    // power. Returns the light that has the given scale: `light` itself for its first object, and
+    // one more light for each other scale of the same data-block.
+    mtd scaledLight(light: u32, width, height: f32, scene: *Scene)->u32 fail
+    {
+        // A rotation leaves a unit scale a rounding away from one.
+        func snapped(value: f32)->f32 => Math.abs(value - 1) <= 1e-5 ? 1_f32 : value
+        .claimed.resize(scene.lights.count)
+        let scale: [2] f32 = [snapped(width), snapped(height)]
+        func same(left, right: [2] f32)->bool
+            => Math.abs(left[0] - right[0]) <= 1e-4 * Math.abs(left[0]) and Math.abs(left[1] - right[1]) <= 1e-4 * Math.abs(left[1])
+
+        if .claimed[light]
+        {
+            for ref source, index in .lightSources
+            {
+                if source.address == .lightSources[light].address and same(source.areaScale, scale)
+                {
+                    return cast(u32, index)
+                }
+            }
+        }
+
+        var source = .lightSources[light]
+        source.areaScale = scale
+        let converted = try .convertLight(source)
+        if not .claimed[light]
+        {
+            .claimed[light]      = true
+            .lightSources[light] = #move source
+            scene.lights[light]  = converted
+            return light
+        }
+
+        scene.lights.add(converted)
+        .lightSources.add(#move source)
+        .claimed.add(true)
+        return cast(u32, scene.lights.count - 1)
     }
 }

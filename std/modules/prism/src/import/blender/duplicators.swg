@@ -86,7 +86,12 @@ impl Document
         for face in source.faceCount
         {
             var start, end: u64
-            if source.faceOffsets
+            if not source.triangleStarts.isEmpty()
+            {
+                start = source.triangleStarts[face]
+                end   = source.triangleStarts[face + 1]
+            }
+            else if source.faceOffsets
             {
                 start = .reader.number(source.faceOffsets + face * 4, 4)
                 end   = .reader.number(source.faceOffsets + (face + 1) * 4, 4)
@@ -108,7 +113,7 @@ impl Document
             corners.clear()
             for index in start until end
             {
-                let vertex = .reader.number(source.cornerVertices.at(index), 4)
+                let vertex = source.cornerVertex(me, index)
                 if vertex >= count
                 {
                     fail invalidError("Blender corner refers to a vertex outside its mesh")

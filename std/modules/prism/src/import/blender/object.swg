@@ -40,12 +40,26 @@ impl Document
 
     mtd const objectValues(object: Record)->TransformValues fail
     {
-        let mode = try .rotationMode(object)
+        // Before 2.5 an object holds Euler angles alone, and an additive delta scale.
+        let mode = .schema.find(object.structure, "rotmode") ? try .rotationMode(object) : 1_s16
+        let scale = try .transformVector(object, try .fieldAny(object, "scale", "size"))
+        var deltaScale = Vector3{1, 1, 1}
+        if .schema.find(object.structure, "dscale")
+        {
+            deltaScale = try .transformVector(object, try .field(object, "dscale"))
+        }
+        else if .schema.find(object.structure, "dsize")
+        {
+            let added = try .transformVector(object, try .field(object, "dsize"))
+            deltaScale = {scale.x != 0 ? 1 + added.x / scale.x : 1, scale.y != 0 ? 1 + added.y / scale.y : 1,
+                          scale.z != 0 ? 1 + added.z / scale.z : 1}
+        }
+
         return TransformValues{location: try .transformVector(object, try .field(object, "loc")),
-                               scale: try .transformVector(object, try .fieldAny(object, "scale", "size")),
+                               scale: scale,
                                orientation: try .readOrientation(object, mode, "rot", "quat", "rotAxis", "rotAngle"),
                                deltaLocation: try .transformVector(object, try .field(object, "dloc")),
-                               deltaScale: try .transformVector(object, try .field(object, "dscale")),
+                               deltaScale: deltaScale,
                                deltaRotation: try .readOrientation(object, mode, "drot", "dquat", "drotAxis", "drotAngle"),
                                rotationMode: mode}
     }

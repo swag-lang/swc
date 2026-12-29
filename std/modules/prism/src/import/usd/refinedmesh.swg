@@ -66,6 +66,43 @@ impl RefinedMesh
         return result
     }
 
+    // Subdivides the faces of `cage`, which carries its sharpness, `levelCount` times: the meshes of
+    // other formats. `linearity` is a value of `faceVaryingLinearInterpolation`.
+    func createFromCage(cage: #move HalfEdges, rules: SubdivisionRules, levelCount: u32, linearity: string)->RefinedMesh fail
+    {
+        var result: #returntype
+        result.rules      = rules
+        result.levelCount = levelCount
+        result.linearity  = String.from(linearity)
+        result.cage       = #move cage
+        for corner in result.cage.points.count
+        {
+            result.cageCorners.add(cast(u32, corner))
+        }
+
+        result.surface             = try Subdivision.create(ref result.cage, rules, levelCount)
+        result.topology.corners    = result.surface.mesh.points
+        result.topology.faceStarts = result.surface.mesh.faceStarts
+
+        // A face of the cage gives one refined face per corner, and each of them four per level after.
+        var first = 0_u64
+        let each  = 1_u64 << (2 * (levelCount - 1))
+        for face in result.cage.faceCount()
+        {
+            result.firstFaces.add(cast(u32, first))
+            first += cast(u64, result.cage.faceStarts[face + 1] - result.cage.faceStarts[face]) * each
+        }
+
+        result.firstFaces.add(cast(u32, first))
+        return result
+    }
+
+    // Sets how the face-varying primvars refined from now on smooth.
+    mtd setLinearity(linearity: string)
+    {
+        .linearity = String.from(linearity)
+    }
+
     // Reads the sharpness of the creases and corners of `prim`. What names no edge or point of the
     // mesh is left out, as OpenUSD does.
     private mtd readSharpness(prim: *const Prim, code: f64)

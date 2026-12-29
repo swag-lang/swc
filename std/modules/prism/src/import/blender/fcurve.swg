@@ -87,13 +87,15 @@ impl FCurve
         let size = bezier ? 36_u64 : 8_u64
         let start = try document.fieldOffset(first, try document.field(first, "vec"), size)
         let mode = bezier ? try document.field(first, "ipo") : Field{}
-        if bezier and mode.size != 1
+        if bezier and mode.size != 1 and mode.size != 2
         {
             fail invalidError("Blender animation interpolation has an unexpected size")
         }
 
         var easing, back, amplitude, period: Field
-        if bezier
+        // Easing curves came with 2.71.
+        let eased = bezier != 0 and document.schema.find(first.structure, "easing") != null
+        if eased
         {
             easing    = try document.field(first, "easing")
             back      = try document.field(first, "back")
@@ -127,13 +129,13 @@ impl FCurve
                 key.before = try point(ref document.reader, start + offset)
                 key.point  = try point(ref document.reader, start + offset + 12)
                 key.after  = try point(ref document.reader, start + offset + 24)
-                key.interpolation = document.reader.number(first.offset + offset + mode.offset, 1)
+                key.interpolation = document.reader.number(first.offset + offset + mode.offset, mode.size)
                 if key.interpolation > SineInterpolation
                 {
                     key.interpolation = LinearInterpolation
                     result.hasUnsupportedFeature = true
                 }
-                else if key.interpolation > BezierInterpolation
+                else if key.interpolation > BezierInterpolation and eased
                 {
                     key.easing    = document.reader.number(first.offset + offset + easing.offset, 1)
                     key.back      = document.reader.floatAt(first.offset + offset + back.offset)

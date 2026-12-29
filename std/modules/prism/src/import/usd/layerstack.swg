@@ -6,7 +6,7 @@ using Core, Core.Math
 const NoLayer = Swag.U32.Max
 
 // Prims with more children than this find them through a table instead of a scan.
-private const ScannedChildren = 16_u64
+const ScannedChildren = 16_u64
 
 // Layers one composition reads, and layers of one stack.
 private const MaxLayers = 65536_u64

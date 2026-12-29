@@ -29,6 +29,18 @@ struct MeshSource
     legacyStartOffset, legacyCountOffset, legacyStride: u64
     legacyEdgeFlags:  AttributeData
     legacyEdgeStride: u64
+
+    // Faces of a file older than 2.63, which stores each with its three or four corners.
+    triangleStarts:   Array!{u32}     // First corner of each face, then the corner count.
+    triangleCorners:  Array!{u32}
+    triangleMaterial: Array!{u32}
+    triangleSharp:    Array!{bool}
+
+    // Values that subdivision computed, which replace those of the file. The faces are then those of
+    // the arrays above.
+    positionValues: Array!{Vector3}
+    uvValues:       Array!{Array!{Vector2}}     // Per corner, with V as the file stores it.
+    colorValues:    Array!{Vector4}             // Per corner or per vertex, as `colors.isCorner` tells.
 }
 
 impl MeshSource
@@ -38,6 +50,22 @@ impl MeshSource
     {
         var result: MeshSource
         result.vertexCount = try document.count(mesh, "verts_num", "totvert")
+        let hasPolygons = document.schema.find(mesh.structure, "faces_num") != null or
+                          document.schema.find(mesh.structure, "totpoly") != null
+        if not hasPolygons or not try document.count(mesh, "faces_num", "totpoly")
+        {
+            if try document.numberIf(mesh, "totface")
+            {
+                try result.readTriangleFaces(document, mesh, scene)
+                return result
+            }
+        }
+
+        if not hasPolygons
+        {
+            return result
+        }
+
         result.faceCount   = try document.count(mesh, "faces_num", "totpoly")
         result.cornerCount = try document.count(mesh, "corners_num", "totloop")
         if not result.faceCount
@@ -110,6 +138,111 @@ impl MeshSource
         return result
     }
 
+    // Files older than 2.63 store triangles and quads in place of polygons.
+    private mtd readTriangleFaces(document: *const Document, mesh: Record, scene: *Scene) fail
+    {
+        let faces = try document.count(mesh, "totface", "totface")
+        let block = try document.requireBlock(try document.pointer(mesh, try document.field(mesh, "mface")), mesh.owner)
+        let first = try document.record(block, "MFace")
+        discard try document.record(block, "MFace", faces - 1)
+        let stride = document.schema.structures[first.structure].size
+        var at: [4] u64
+        for name, index in ["v1", "v2", "v3", "v4"]
+        {
+            at[index] = try document.fieldOffset(first, try document.field(first, name), 4)
+        }
+
+        // A byte before 2.5, two since.
+        let materialField = try document.field(first, "mat_nr")
+        let materialSize  = materialField.size == 1 ? 1_u64 : 2_u64
+        let material      = try document.fieldOffset(first, materialField, materialSize)
+        let flags    = try document.fieldOffset(first, try document.field(first, "flag"), 1)
+
+        // A texture-face layer holds the four UVs of each face.
+        var layer: UvSet
+        var layerStride, layerOffset: u64
+        for name in ["mtface", "tface"]
+        {
+            let address = try document.pointerIf(mesh, name)
+            if not address
+            {
+                continue
+            }
+
+            let values = try document.requireBlock(address, mesh.owner)
+            let record = try document.record(values, name == "mtface" ? "MTFace" : "TFace")
+            discard try document.record(values, name == "mtface" ? "MTFace" : "TFace", faces - 1)
+            layerStride = document.schema.structures[record.structure].size
+            layerOffset = try document.fieldOffset(record, try document.field(record, "uv"), 32)
+            layer.name  = String.from("UVMap")
+            break
+        }
+
+        .vertexCount = try document.count(mesh, "totvert", "totvert")
+        let vertices = try document.requireBlock(try document.pointer(mesh, try document.field(mesh, "mvert")), mesh.owner)
+        let vertex   = try document.record(vertices, "MVert")
+        discard try document.record(vertices, "MVert", .vertexCount - 1)
+        .positions = {try document.fieldOffset(vertex, try document.field(vertex, "co"), 12),
+                      document.schema.structures[vertex.structure].size}
+
+        for face in faces
+        {
+            var corners: [4] u32
+            for index in 4
+            {
+                corners[index] = cast(u32, document.reader.number(at[index] + face * stride, 4))
+            }
+
+            // A quad cannot end on vertex 0, which marks a triangle.
+            let count = corners[3] ? 4_u32 : 3_u32
+            .triangleStarts.add(cast(u32, .triangleCorners.count))
+            for index in count
+            {
+                .triangleCorners.add(corners[index])
+                if layerStride
+                {
+                    layer.corners.add(layerOffset + face * layerStride + index * 8)
+                }
+            }
+
+            .triangleMaterial.add(cast(u32, document.reader.number(material + face * stride, materialSize)))
+            .triangleSharp.add(document.reader.number(flags + face * stride, 1) & 1 == 0)
+            if face % 4096 == 0
+            {
+                try checkImportCancellation("Blender")
+            }
+        }
+
+        .faceCount   = faces
+        .cornerCount = .triangleCorners.count
+        .triangleStarts.add(cast(u32, .cornerCount))
+        if layerStride
+        {
+            .uvSets.add(#move layer)
+        }
+
+        if try document.pointerIf(mesh, "mcol")
+        {
+            scene.noteIgnored("Blender vertex colors of legacy face layers")
+        }
+
+        if (try document.numberIf(mesh, "flag")) & (1 << 5)
+        {
+            scene.noteIgnored("Blender Auto Smooth of legacy meshes")
+        }
+    }
+
+    // The vertex that corner `corner` uses.
+    mtd const cornerVertex(document: *const Document, corner: u64)->u64
+    {
+        if not .triangleStarts.isEmpty()
+        {
+            return .triangleCorners[corner]
+        }
+
+        return document.reader.number(.cornerVertices.at(corner), 4)
+    }
+
     // The edges a file marks sharp, the edge of every corner, and the normals it authors.
     private mtd readEdges(document: *const Document, mesh: Record) fail
     {
@@ -145,7 +278,7 @@ impl MeshSource
             }
         }
 
-        if document.version >= 401
+        if document.versionOf(mesh) >= 401
         {
             return
         }
@@ -183,7 +316,7 @@ impl MeshSource
         sourcePositions.reserve(.vertexCount)
         for index in .vertexCount
         {
-            let position = document.reader.vectorAt(.positions.at(index))
+            let position = .positionValues.isEmpty() ? document.reader.vectorAt(.positions.at(index)) : .positionValues[index]
             if not position.isFinite()
             {
                 fail invalidError("Blender vertex position is not finite")
@@ -275,11 +408,11 @@ impl MeshSource
                 }
             }
 
-            if .colors.data.offset
+            if .hasColors()
             {
                 for vertex in .vertexCount
                 {
-                    result.colors.add(try .colors.read(ref document.reader, vertex, 0))
+                    result.colors.add(try .color(document, vertex, 0))
                 }
             }
         }
@@ -310,17 +443,7 @@ impl MeshSource
         var previousEnd = 0_u64
         for face in .faceCount
         {
-            var start, end: u64
-            if .faceOffsets
-            {
-                start = document.reader.number(.faceOffsets + face * 4, 4)
-                end   = document.reader.number(.faceOffsets + (face + 1) * 4, 4)
-            }
-            else
-            {
-                start = document.reader.number(.legacyStartOffset + face * .legacyStride, 4)
-                end   = start + document.reader.number(.legacyCountOffset + face * .legacyStride, 4)
-            }
+            let (start, end) = .faceRange(document, face)
 
             if start != previousEnd or end < start or end > .cornerCount or end - start < 3
             {
@@ -337,7 +460,7 @@ impl MeshSource
             outline.clear()
             for index in start until end
             {
-                let vertex = document.reader.number(.cornerVertices.at(index), 4)
+                let vertex = .cornerVertex(document, index)
                 if vertex >= .vertexCount
                 {
                     fail invalidError("Blender corner refers to a vertex outside its mesh")
@@ -511,9 +634,19 @@ impl MeshSource
             hash = mix(hash, normal)
             for set, index in .uvSets
             {
-                let offset = set.data.at(corner)
-                let u      = document.reader.floatAt(offset)
-                let v      = 1 - document.reader.floatAt(offset + 4)
+                var stored: Vector2
+                if .uvValues.isEmpty()
+                {
+                    let offset = set.corners.isEmpty() ? set.data.at(corner) : set.corners[corner]
+                    stored = {document.reader.floatAt(offset), document.reader.floatAt(offset + 4)}
+                }
+                else
+                {
+                    stored = .uvValues[index][corner]
+                }
+
+                let u = stored.x
+                let v = 1 - stored.y
                 if not Math.isFinite(u) or not Math.isFinite(v)
                 {
                     fail invalidError("Blender UV coordinate is not finite")
@@ -524,9 +657,9 @@ impl MeshSource
             }
 
             var color: Vector4
-            if .colors.data.offset
+            if .hasColors()
             {
-                color = try .colors.read(ref document.reader, vertex, corner)
+                color = try .color(document, vertex, corner)
                 hash  = mix(mix(mix(mix(hash, color.x), color.y), color.z), color.w)
             }
 
@@ -535,7 +668,7 @@ impl MeshSource
             while found != Swag.U32.Max
             {
                 var same = source[found] == vertex and result.normals[found] == normal
-                same = same and (not .colors.data.offset or result.colors[found] == color)
+                same = same and (not .hasColors() or result.colors[found] == color)
                 for index in coords.count where same
                 {
                     same = uvs[index][found] == coords[index]
@@ -567,7 +700,7 @@ impl MeshSource
                     uvs[index].add(coords[index])
                 }
 
-                if .colors.data.offset
+                if .hasColors()
                 {
                     result.colors.add(color)
                 }
@@ -596,8 +729,42 @@ impl MeshSource
         }
     }
 
+    mtd const hasColors()->bool => .colors.data.offset != 0 or not .colorValues.isEmpty()
+
+    mtd const color(document: *const Document, vertex, corner: u64)->Vector4 fail
+    {
+        if not .colorValues.isEmpty()
+        {
+            return .colorValues[.colors.isCorner ? corner : vertex]
+        }
+
+        return try .colors.read(ref document.reader, vertex, corner)
+    }
+
+    // The corners of face `face`, from the first until the one past the last.
+    mtd const faceRange(document: *const Document, face: u64)->(u64, u64)
+    {
+        if not .triangleStarts.isEmpty()
+        {
+            return (.triangleStarts[face], .triangleStarts[face + 1])
+        }
+
+        if .faceOffsets
+        {
+            return (document.reader.number(.faceOffsets + face * 4, 4), document.reader.number(.faceOffsets + (face + 1) * 4, 4))
+        }
+
+        let start = document.reader.number(.legacyStartOffset + face * .legacyStride, 4)
+        return (start, start + document.reader.number(.legacyCountOffset + face * .legacyStride, 4))
+    }
+
     private mtd const faceMaterial(document: *const Document, face: u64)->u64
     {
+        if not .triangleStarts.isEmpty()
+        {
+            return .triangleMaterial[face]
+        }
+
         if .materialIndex.offset
         {
             return document.reader.number(.materialIndex.at(face), 4)
@@ -608,6 +775,11 @@ impl MeshSource
 
     private mtd const isSharp(document: *const Document, face: u64)->bool
     {
+        if not .triangleStarts.isEmpty()
+        {
+            return .triangleSharp[face]
+        }
+
         if .sharpFaces.offset
         {
             return document.reader.number(.sharpFaces.at(face), 1) != 0

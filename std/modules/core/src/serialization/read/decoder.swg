@@ -507,7 +507,12 @@ impl Decoder
             return
         }
 
-        try validateDecodedScalar(declaredType, data)
+        catch validateDecodedScalar(declaredType, data) as e
+        {
+            // What was read is none of the values of the type, and the caller keeps its storage after a failure.
+            Memory.defaultInit(data, declaredType)
+            fail e
+        }
     }
 
     // Reads a native value. `type` is the underlying type of `declaredType` when that one is an enum.

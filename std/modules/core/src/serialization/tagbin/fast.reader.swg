@@ -257,6 +257,15 @@ impl FastReader
             {
                 if not Reflection.hasDeclaredValue(field.enumType, values + index * size)
                 {
+                    // The elements stay in the value of the caller: each gets one that its type has.
+                    for rest in index until count
+                    {
+                        if not Reflection.hasDeclaredValue(field.enumType, values + rest * size)
+                        {
+                            Memory.defaultInit(values + rest * size, field.enumType)
+                        }
+                    }
+
                     fail SerializationError{"serialized value is not a member of the requested enum"}
                 }
             }
@@ -570,6 +579,7 @@ impl FastReader
             try .storeScalar(field.kind, destination, pos, end, nodeKind, true)
             if field.enumType and not Reflection.hasDeclaredValue(field.enumType, destination)
             {
+                Memory.defaultInit(destination, field.enumType)
                 fail SerializationError{"serialized value is not a member of the requested enum"}
             }
 

@@ -261,6 +261,15 @@ func screenShader(entry, name: string, source: [..] const u8, arguments: [..] co
     return kept(swagStage(entry, [SwagCommon, SwagScreenSpace, swagFile(name, source)], arguments))
 }
 
+// Only the screen resolve and hybrid screen trace need the previous radiance sampler.
+const SwagHitHistory = #run swagFile("hithistory.swg", #include("shaders/hithistory.swg"))
+
+private func screenResolveShader(diffuse: u64)->string
+{
+    let resolve = swagFile("resolve.swg", #include("shaders/resolve.swg"))
+    return kept(swagStage("resolveScreenRays", [SwagCommon, SwagScreenSpace, SwagHitHistory, resolve], [diffuse]))
+}
+
 impl ScreenSpaceLighting
 {
     // Formats of the G-buffer: octahedral normal, roughness and metallicity, then motion, previous
@@ -298,12 +307,12 @@ impl ScreenSpaceLighting
     const GuideShaders          = ShaderSources{compute: #run screenShader("writeGuide", "guide.swg", #include("shaders/guide.swg")), name: "guide.comp"}
     const GtaoShaders           = ShaderSources{compute: #run screenShader("traceAmbientOcclusion", "gtao.swg", #include("shaders/gtao.swg")), name: "gtao.comp"}
     const TraceShaders          = ShaderSources{compute: #run traceShader(isDiffuse: false), name: "trace.comp"}
-    const ResolveShaders        = ShaderSources{compute: #run screenShader("resolveScreenRays", "resolve.swg", #include("shaders/resolve.swg"), [0]), name: "resolve.comp"}
+    const ResolveShaders        = ShaderSources{compute: #run screenResolveShader(0), name: "resolve.comp"}
     const HzbShaders            = ShaderSources{compute: #run screenShader("reduceDepth", "hzb.swg", #include("../visibility/shaders/hzb.swg"), [0]), name: "hzb.comp"}
 
     // The variants of the trace and of the resolve for diffuse light.
     const DiffuseTraceShaders   = ShaderSources{compute: #run traceShader(isDiffuse: true), name: "trace.comp"}
-    const DiffuseResolveShaders = ShaderSources{compute: #run screenShader("resolveScreenRays", "resolve.swg", #include("shaders/resolve.swg"), [1]), name: "resolve.comp"}
+    const DiffuseResolveShaders = ShaderSources{compute: #run screenResolveShader(1), name: "resolve.comp"}
 
     const GatherFilterShaders     = ShaderSources{compute: #run kept(swagStage("filterGather", [SwagCommon, SwagScreenSpace, SwagGatherProbe, swagFile("gatherfilter.swg", #include("shaders/gatherfilter.swg"))])), name: "gatherfilter.comp"}
     private const SwagGatherProbe = #run swagFile("gatherprobe.swg", #include("shaders/gatherprobe.swg"))

@@ -11,6 +11,12 @@ func reflectionShader(entry, name: string, source: [..] const u8)->string
 // What the passes of the traced reflections share.
 const SwagReflections = #run swagFile("tracedreflections.swg", #include("shaders/tracedreflections.swg"))
 
+private func reflectionScreenShader()->string
+{
+    let screen = swagFile("screen.swg", #include("shaders/tracedreflections.screen.swg"))
+    return kept(swagStage("traceScreenReflections", [SwagCommon, SwagScreenSpace, SwagReflections, SwagHitHistory, screen]))
+}
+
 // Records the trace of the traced reflections, 
 // whose descriptors of the graph's resources are filled when it records.
 struct TracedReflectionTrace
@@ -77,7 +83,7 @@ struct TracedReflections
 impl TracedReflections
 {
     const ClearShaders   = ShaderSources{compute: #run reflectionShader("clearReflectionMisses", "clear.swg", #include("shaders/tracedreflections.clear.swg")), name: "tracedreflections.clear.comp"}
-    const ScreenShaders  = ShaderSources{compute: #run reflectionShader("traceScreenReflections", "screen.swg", #include("shaders/tracedreflections.screen.swg")), name: "tracedreflections.screen.comp"}
+    const ScreenShaders  = ShaderSources{compute: #run reflectionScreenShader(), name: "tracedreflections.screen.comp"}
     const ResolveShaders = ShaderSources{compute: #run reflectionShader("resolveTracedReflections", "resolve.swg", #include("shaders/tracedreflections.resolve.swg")), name: "tracedreflections.resolve.comp"}
     const ComposeShaders = ShaderSources{compute: #run reflectionShader("composeReflections", "compose.swg", #include("shaders/tracedreflections.compose.swg")), name: "tracedreflections.compose.comp"}
 

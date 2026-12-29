@@ -118,7 +118,7 @@ struct Scene
         skins:              Array!{Skin}                  // Joint hierarchies that deform skinned meshes.
         animations:         Array!{Animation}             // Clips that animate nodes, morph weights, visibility, materials, lights and cameras.
         variants:           Array!{String}                // Names of the material variants primitives can switch to.
-        ignoredExtensions:  Array!{String}                // Extensions the source file uses that the importer did not read.
+        ignoredExtensions:  Array!{String}                // Extensions, features and files of the source that the scene lacks.
 
         // Curves and surfaces the source file holds and the importer left out, since a scene draws
         // triangles, points and segments only: the free-form curves and surfaces of an OBJ file, and

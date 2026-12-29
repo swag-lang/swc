@@ -713,11 +713,16 @@ impl MaterialAssembly
     // Returns the image source of `read`, or `NoImage` when it is unusable. Names a missing tile.
     mtd open(read: TextureRead)->u32
     {
-        let result = .reader.images.open(.filePath(read))
+        let path   = .filePath(read)
+        let result = .reader.images.open(path)
         let tile   = .tileOf(read)
         if result == NoImage and tile
         {
             .reader.builder.ignore(Format.toString("USD texture tile %", tile + 1000))
+        }
+        else if result == NoImage and not path.isEmpty() and not Swag.isCancelled()
+        {
+            .reader.builder.ignore(Format.toString("USD texture '%' that cannot be read", read.path))
         }
 
         return result

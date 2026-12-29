@@ -10,19 +10,17 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.001 — Describe visible omissions after a successful import
 
 - Tags: #conformance #diagnostics #3d
-- Evidence: a Blender comparison scene loses collection placements, a curve, an evaluated
-  subdivision surface, animated camera and light properties, and a linked roughness value with an
-  empty `ignoredExtensions` list. Maya skips many unrecognized DAG and DG forms. GoZ reports
-  masks, creases and levels that cannot be read from its mesh transfer.
-- Evidence: Scope exposes a structured Unreal report for dependencies, approximations and
-  substitutes. Unhandled visible classes, some failed component reads and an empty scene still
-  need attributed reasons. [Unreal reporting work](app.scope.model.md#appscopemodel017--report-visible-omissions-and-their-causes-in-unreal-previews)
-- Next: mark each of those supported fallbacks or rejected features at the point that detects it,
-  distinguish visible omissions from irrelevant editor metadata, and keep the remaining scene.
-  Expose severity, source location, replacement and visible effect through a shared host report.
-  Compare permissive preview and strict build policies on missing rigs and materials.
-- Done when: fixtures exercise one unsupported feature and one missing dependency per codec.
-  Each retained scene has an actionable report identifying the source object or resource.
+- Next: Design a shared report that carries severity, source object, replacement and visible effect,
+  which needs a public API beyond the strings of `Scene.ignoredExtensions`. Then decide how a
+  permissive preview and a strict build treat missing rigs and materials.
+- Done when: Fixtures exercise one unsupported feature and one missing dependency per codec that can
+  keep its scene without it, and each report identifies the source object or resource.
+- Evidence: The USD, FBX, glTF, OBJ, COLLADA, STL and PLY importers list unreadable files and dropped
+  features, often without the object that uses them. Still silent: OBJ textures on faces without
+  texture coordinates and FBX deformers of line geometry. 3DS and ZBrush are not audited.
+- Evidence: Scope exposes a structured Unreal report. Unhandled visible classes, some failed
+  component reads and an empty scene still need attributed reasons.
+  [Unreal reporting work](app.scope.model.md#appscopemodel017--report-visible-omissions-and-their-causes-in-unreal-previews)
 - Related: app.scope.model.003, app.scope.model.017, std.prism.193, std.prism.194
 
 ### std.prism.import.002 — Calibrate the workspace estimates for streamed image decode
@@ -576,14 +574,5 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Done when: A targeted camera or light matches the source or is reported.
 - Evidence: `LookAtProperty` is never read. Geometric transforms of cameras and lights have not
   been checked against a saved file.
+- Evidence: `LookAtProperty` targets are now listed in `ignoredExtensions`; following them is open.
 - Related: std.prism.193, std.prism.import.001
-
-### std.prism.import.076 — Apply or report USD blend shapes on curves, points and patches
-
-- Tags: #bug #validate #conformance #3d #animation
-- Next: Bind `skel:blendShapes` on a `Points` and a `BasisCurves` prim, then carry the offsets to
-  the generated triangles or list them in `ignoredExtensions`.
-- Done when: A blend-shaped groom and point cloud match the source at two weights, or are reported.
-- Evidence: Only `readMesh` calls `readBlendShapes`; the other gprim readers never read the shapes
-  and nothing lists them. Read in the code, not reproduced.
-- Related: std.prism.import.005

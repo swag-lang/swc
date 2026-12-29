@@ -128,6 +128,8 @@ struct Attributes
     joints2: u32 = Missing
     #[Serialization.Key("JOINTS_3")]
     joints3: u32 = Missing
+    #[Serialization.Key("JOINTS_4")]
+    joints4: u32 = Missing     // Only detected, to say that the sets beyond the fourth are not read.
     #[Serialization.Key("WEIGHTS_0")]
     weights0: u32 = Missing
     #[Serialization.Key("WEIGHTS_1")]
@@ -174,6 +176,14 @@ struct TargetAttributes
     normal: u32 = Missing
     #[Serialization.Key("TANGENT")]
     tangent: u32 = Missing
+
+    // The offsets below are only detected, to say that they are not read.
+    #[Serialization.Key("TEXCOORD_0")]
+    texCoord0: u32 = Missing
+    #[Serialization.Key("TEXCOORD_1")]
+    texCoord1: u32 = Missing
+    #[Serialization.Key("COLOR_0")]
+    color0: u32 = Missing
 }
 
 struct VariantMappingEntry

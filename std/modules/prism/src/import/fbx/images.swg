@@ -123,6 +123,7 @@ impl ImageStore
         let source = .sourceOf(texture)
         if Swag.isCancelled() or not source.isPresent()
         {
+            .noteUnreadable(texture)
             return {}
         }
 
@@ -139,6 +140,11 @@ impl ImageStore
             .indices.add(key, image)
         }
 
+        if image == NoImage
+        {
+            .noteUnreadable(texture)
+        }
+
         return .reference(texture, image)
     }
 
@@ -151,6 +157,8 @@ impl ImageStore
         let roughSource = .sourceOf(roughness)
         if Swag.isCancelled() or (not metalSource.isPresent() and not roughSource.isPresent())
         {
+            .noteUnreadable(metalness)
+            .noteUnreadable(roughness)
             return {}
         }
 
@@ -162,8 +170,44 @@ impl ImageStore
             .packed.add(key, result)
         }
 
+        if not result.hasMetalness
+        {
+            .noteUnreadable(metalness)
+        }
+
+        if not result.hasRoughness
+        {
+            .noteUnreadable(roughness)
+        }
+
         result.reference = .reference(result.hasRoughness ? roughness : metalness, result.image)
         return result
+    }
+
+    // Says that the image of texture object `texture`, which can be `Missing`, is missing, damaged
+    // or over the limits.
+    private mtd noteUnreadable(texture: u32)
+        where ends .scene.ignoredExtensions
+    {
+        if texture == Missing or Swag.isCancelled()
+        {
+            return
+        }
+
+        // The path the file states says which image to restore.
+        let graph = .graph
+        var name  = graph.nameOf(texture)
+        for member in ["RelativeFilename", "FileName", "Filename"]
+        {
+            let stated = graph.document.text(graph.member(texture, member))
+            if stated.count
+            {
+                name = localPath(lastSegment(stated)).toString()
+                break
+            }
+        }
+
+        .scene.noteIgnored(Format.toString("FBX texture '%' that cannot be read", name))
     }
 
     // Reports whether two texture objects read the same image.

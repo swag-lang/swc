@@ -744,6 +744,10 @@ impl SceneReader
         {
             frames = try readFrames(builder, prim, control.points.toSlice())
         }
+        else
+        {
+            reportAnimatedPoints(builder, prim)
+        }
 
         let scheme     = isSolid ? "none" : element.tokenAt("subdivisionScheme", builder.timeStart, "catmullClark")
         let levelCount = .levelCount(control, scheme, shapes.count + frames.codes.count)

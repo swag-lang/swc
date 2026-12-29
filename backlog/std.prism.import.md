@@ -452,11 +452,11 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.038 — Keep source revisions consistent through publication
 
 - Tags: #test #robustness #concurrency #3d #streaming
-- Next: Pause after SourceIndex lookup and before CookContext.read. Replace one sidecar, change
-  a range during decode and repeat with equal sizes and preserved modification times. Use
-  verifySources and a clean build as controls.
-- Evidence: Source metadata lookup, digest calculation and consumption occur at different
-  points.
+- Progress: Graph cooks discard an attempt when a source read cannot be verified against its
+  key, even when a cooker catches the error and prepares a fallback. Same-length replacements
+  and truncated ranges leave neither a pack nor a manifest. A reopened cache cooks the new revision.
+- Next: Exercise concurrent source edits with preserved modification times, and check mesh and
+  texture publication with verified sources and independent clean builds.
 - Done when: A published key always corresponds to the consumed revision. Retry or abandon stale
   work without exposing partial results. Confirm recovery after restart and concurrent edits on
   another worker.

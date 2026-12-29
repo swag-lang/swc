@@ -59,6 +59,7 @@ struct CookContext
     graph:      *Graph
     unreadBytes: u64          // Maximum cumulative source bytes this attempt may hold.
     inputDigests: [..] const Hash.Md5.Digest
+    unverifiedInput: u64 = Swag.U64.Max     // A source read that could not be verified against its key.
     node:       *GraphNode
     pending:    Array!{u32}     // Dependencies asked for and not cooked yet.
     missing:    bool            // Whether a dependency asked for is missing.
@@ -68,9 +69,19 @@ struct CookContext
 impl CookContext
 {
     // Returns the bytes of input `index` of the recipe. Fails if they differ from the keyed input.
+    // Once a source cannot be verified, the graph discards this attempt even if its cooker catches the error.
     mtd read(index: u64)->Array!{u8} fail
     {
-        let input  = .node.recipe.inputs[index]
+        let input = .node.recipe.inputs[index]
+        var verifyingSource = true
+        defer #fail
+        {
+            if verifyingSource
+            {
+                .unverifiedInput = index
+            }
+        }
+
         var stream = try File.openRead(input.path)
         let length = try stream.size()
         if input.offset > length or (input.size != Swag.U64.Max and input.size > length - input.offset)
@@ -80,6 +91,7 @@ impl CookContext
         let size = input.size == Swag.U64.Max ? length - input.offset : input.size
         if size > .unreadBytes
         {
+            verifyingSource = false
             fail Errors.BadParameterError{"asset input exceeds its CPU cook memory reservation"}
         }
         .unreadBytes -= size
@@ -862,6 +874,12 @@ internal impl Graph
 
             .failNode(node, message, context.missing ? .Missing : .Failed)
             return
+        }
+
+        if context.unverifiedInput != Swag.U64.Max
+        {
+            let input = ref node.recipe.inputs[context.unverifiedInput]
+            fail Errors.InvalidFormatError{Errors.mkString(Format.toString("the cook source '%' could not be verified against its key", input.path))}
         }
 
         // The final key hashes the keys of the dependencies discovered.

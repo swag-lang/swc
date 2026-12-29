@@ -207,3 +207,39 @@ func requireConflict(source: string)
         """
     requireConflict(Source)
 }
+
+// Each intrinsic checks its range once. An ordinary write after them still checks its own address.
+#test
+{
+    const Source = """
+
+        #[Swag.NoInline]
+        func update(first, second: *u64)
+        {
+            Swag.memcpy(first, second, 8)
+            Swag.memset(second, 0, 8)
+            deref first = 5
+        }
+
+        #main
+        {
+            var a, b: u64
+            update(ref a, ref b)
+        }
+
+        """
+    let parsed  = ParsedSources.from([Source])
+    var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+    Swag.require(lowered.errorCount == 0)
+    discard expect finishProgram(ref lowered, parsed.sources.toSlice(), {native: {output: .Object}, exports: [FunctionExport{"update"}]})
+    var calls: u32
+    for ref code in lowered.module.functions where code.name == "update"
+    {
+        for inst in code.code where inst.op == .Call
+        {
+            calls += 1
+        }
+    }
+
+    Swag.require(calls == 3)
+}

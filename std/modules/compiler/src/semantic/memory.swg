@@ -361,19 +361,27 @@ func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
             checkElementRange(body, second, size, 1)
         }
 
+        if size.kind == .Constant and (kind == .MemCpy or kind == .MemSet and fill.kind == .Constant and fill.bits == 0)
+        {
+            // These lower to one write. The explicit check covers its full range, including
+            // pointers into stack storage. Do not have guardWrites check the same bytes again.
+            guardRange(body, first, NoValue, size.bits, node)
+            let previous = builder.isGuarded
+            defer builder.isGuarded = previous
+            builder.isGuarded = false
+            if kind == .MemCpy
+            {
+                builder.copyMemory(first, 0, second, 0, size.bits)
+            }
+            else
+            {
+                builder.clearMemory(first, 0, size.bits)
+            }
+
+            return Operand.nothing()
+        }
+
         guardRange(body, first, body.scalar(size), 1, node)
-    }
-
-    if size.kind == .Constant and kind == .MemCpy
-    {
-        builder.copyMemory(first, 0, second, 0, size.bits)
-        return Operand.nothing()
-    }
-
-    if size.kind == .Constant and kind == .MemSet and fill.kind == .Constant and fill.bits == 0
-    {
-        builder.clearMemory(first, 0, size.bits)
-        return Operand.nothing()
     }
 
     let types  = ref body.program.types

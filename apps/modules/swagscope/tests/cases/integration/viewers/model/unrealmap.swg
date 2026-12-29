@@ -87,6 +87,29 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
                     " streamed images ", report.streamedImages, " streamed bytes ", report.streamedImageBytes,
                     " streamed vertices ", report.streamedVertices, " material shaders ", report.materialShaders,
                     " issues ", report.issues.count)
+    let sample = Env.variable("SWAGSCOPE_TEST_UNREAL_SEQUENCE_TIME")
+    var sampleTime = 0_f32
+    if not sample.isEmpty()
+    {
+        let parsed = expect StrConv.parseF32Invariant(sample)
+        Swag.require(parsed.eat == sample.count and Math.isFinite(parsed.value) and parsed.value >= 0)
+        sampleTime = parsed.value
+        Swag.require(not scene.animations.isEmpty(), "The map contains no imported Unreal sequence.")
+        let clip = ref scene.animations[0]
+        Swag.require(sampleTime <= clip.duration())
+        Console.println("Sequence ", clip.name, " channels ", clip.channels.count, " duration ", clip.duration(), " time ", sampleTime)
+        let rig = Prism.AnimationRig.create(scene)
+        var pose = Prism.AnimationInstance.create(ref rig)
+        pose.players.add({clip: 0, time: sampleTime, looping: false, paused: true})
+        pose.evaluateNodes()
+        for channel in clip.channels where channel.path == .LightIntensity or channel.path == .LightColor
+        {
+            let light = pose.light(channel.target)
+            Console.println("Sequence light ", channel.target, " ", light.kind, " ", channel.path,
+                            " intensity ", light.intensity, " color ", light.color)
+        }
+    }
+
     if reportAll
     {
         for ref shader in scene.materialShaders
@@ -228,6 +251,11 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
 
         view.setRenderSettings(settings)
         view.setScene(#move opened.scene)
+        if not sample.isEmpty()
+        {
+            view.setAnimation([Prism.AnimationPlayer{clip: 0, time: sampleTime, looping: false, paused: true}])
+        }
+
         var stable = 0_u32
         var previousMeshes, previousImages: u32
         var memory: Prism.RendererMemory

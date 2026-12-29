@@ -226,7 +226,7 @@ func grabFirst(source: *Source, window: *Env.Window, image: *Image, copyUnchange
     let lastPresentationTime = source.lastFramePresentationMicroseconds()
     Swag.require(lastPresentationTime > 0)
 
-    let native    = source.sources[0]
+    let native    = ref source.sources[0]
     let originalX = native.options.x
     native.options.x = Env.getSystemMetric(.DesktopX) + Env.getSystemMetric(.DesktopWidth) + 32
     var rejected = false
@@ -350,7 +350,7 @@ func grabFirst(source: *Source, window: *Env.Window, image: *Image, copyUnchange
     Swag.require(source.sources[0].device == source.sources[1].device and
                  source.sources[0].context == source.sources[1].context)
     discard grabFirst(ref source, ref frame, ref image)
-    for native in source.sources
+    for ref native in source.sources
     {
         Swag.require(not native.pending)
     }
@@ -399,7 +399,7 @@ func grabFirst(source: *Source, window: *Env.Window, image: *Image, copyUnchange
     expect frame.show()
     var image: Image
     Swag.require(grabFirst(ref source, ref frame, ref image, copyUnchanged: false, updateChangedOnly: true))
-    for native in source.sources
+    for ref native in source.sources
     {
         Swag.require(not native.pending)
     }
@@ -417,7 +417,7 @@ func grabFirst(source: *Source, window: *Env.Window, image: *Image, copyUnchange
 
         // A nonblocking grab may defer GPU readbacks. A blocking grab drains them.
         discard expect source.grabInto(ref image)
-        for native in source.sources
+        for ref native in source.sources
         {
             Swag.require(not native.pending)
         }

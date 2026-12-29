@@ -42,7 +42,9 @@ tab for capture counts and paths.
   `replaced_request_events` and `skipped_replaced_request_events` for the separate 12,000-event limit.
   A `request_startup_failed` event records the first observed rejection and identifies the inclusive
   range of requests retired during capture with `frame_request` and `last_frame_request`.
-  `capture.json` counts these requests as `startup_failed_requests`.
+  `capture.json` counts these requests as `startup_failed_requests`. The `request_device_lost`
+  event uses the same range for requests retired after device loss without a published frame
+  result. `device_lost_requests` counts that range.
 - **Prism CPU** has one track per thread with recorded jobs. Perfetto sorts the tracks by their
   operating system names, such as **Prism Device** or **Swag Job**. Threads with the same name
   sort by ID. Threads with no name appear last and display their ID. Parallel jobs appear on
@@ -216,7 +218,9 @@ These counts reflect the observed trace events. Use `skipped_replaced_request_ev
 `capture.json` to see whether the replacement event budget was reached.
 `startup_failed_host_requests` counts requests retired after a startup failure within the capture.
 `replacement_chains_with_startup_failure` counts chains without a draw whose last request was
-retired this way.
+retired this way. `device_lost_host_requests` counts requests retired after device loss.
+`replacement_chains_with_device_loss` counts chains whose last request was retired for that
+reason. A render may have recorded timings before the device loss prevented publication.
 
 `replacement_chain_to_host_notification` uses the timestamp of the first observed request in
 each chain whose final replacement was presented. `replacement_chain_presentations_without_start`

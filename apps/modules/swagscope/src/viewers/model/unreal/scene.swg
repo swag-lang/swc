@@ -555,6 +555,9 @@ private impl SceneReader
             }
         }
 
+        try readMapSequences(ref .result.scene, ref .lighting, ref .mounts, package, nodeIndices.toSlice(),
+                             ref .result.report, MaximumSceneNodes)
+
         catch readMapBuiltLighting(ref .result.scene, ref .mounts, package, nodeIndices.toSlice(), .lightmapUvSets.toSlice(), ref .lighting.bakedLights) as error
         {
             try checkCancellation()

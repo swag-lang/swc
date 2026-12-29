@@ -193,6 +193,45 @@ struct LightingReader
     bakedLights:      HashTable!{Guid128, u32}
 }
 
+// Use the same photometric conversion for the saved component and its keyframes.
+func lightIntensity(source: *const LightSource, intensity: f32)->f32 fail
+{
+    var light = source.light
+    light.intensity = intensity
+    if light.kind != .Directional
+    {
+        switch source.units
+        {
+        case .Lumens:
+            light.setPower(intensity)
+
+        case .Luminance:
+            light.intensity = Math.exp2(intensity - 3)
+
+        case .Unitless, .Candelas:
+            // Unreal uses 625 unitless intensity units per candela for inverse-square lights.
+            if source.units == .Unitless
+            {
+                light.intensity /= 625
+            }
+
+            if light.kind == .Rect
+            {
+                light.intensity /= light.area()
+            }
+        }
+    }
+
+    if not Math.isFinite(light.intensity)
+    {
+        fail InvalidFormatError{"Invalid Unreal light intensity."}
+    }
+
+    return light.intensity
+}
+
+func linearLightIntensity(source: *const LightSource)->bool => source.light.kind == .Directional or source.units != .Luminance
+
 func lightComponentKind(name: string)->LightComponentKind
 {
     switch name
@@ -411,43 +450,16 @@ impl LightingReader
         return #move result
     }
 
-    mtd addLight(scene: *Prism.Scene, component: u32, source: LightSource) fail
+    mtd addLight(scene: *Prism.Scene, component: u32, source: LightSource, keepUnlit = false) fail
     {
-        if not source.component.visible or (source.light.intensity <= 0 and (source.units != .Luminance or source.light.kind == .Directional))
+        if not source.component.visible or (not keepUnlit and source.light.intensity <= 0 and
+                                            (source.units != .Luminance or source.light.kind == .Directional))
         {
             return
         }
 
         var light = source.light
-        if light.kind != .Directional
-        {
-            switch source.units
-            {
-            case .Lumens:
-                light.setPower(light.intensity)
-
-            case .Luminance:
-                light.intensity = Math.exp2(light.intensity - 3)
-
-            case .Unitless, .Candelas:
-
-                // Unreal uses 625 unitless intensity units per candela for inverse-square lights.
-                if source.units == .Unitless
-                {
-                    light.intensity /= 625
-                }
-
-                if light.kind == .Rect
-                {
-                    light.intensity /= light.area()
-                }
-            }
-        }
-
-        if not Math.isFinite(light.intensity)
-        {
-            fail InvalidFormatError{"Invalid Unreal light intensity."}
-        }
+        light.intensity = try lightIntensity(ref source, light.intensity)
 
         // Components face +X in Unreal. The child leaves their attachment axes unchanged.
         let node = Prism.Node{name: light.name, light: cast(u32, scene.lights.count),

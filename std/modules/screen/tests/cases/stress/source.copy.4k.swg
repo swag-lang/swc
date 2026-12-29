@@ -16,6 +16,6 @@ using Swag, Core, Pixel
         pixels[index] = cast(u32, (index * 2_654_435_761_u64) & 0xFFFF_FFFF)
     }
 
-    copyFrameBytes(output.pixels.storage(), source.pixels.storage(), source.byteCount)
+    copyFrameBytes(output.pixels.toSlice()[until source.byteCount], source.pixels.toSlice()[until source.byteCount])
     Swag.require(Slice.equals(output.pixels.toSlice(), source.pixels.toSlice()))
 }

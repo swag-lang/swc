@@ -369,7 +369,8 @@ impl View
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool, waterTime: f64 = 0)->u64
     {
         var replaced, replacement, replacedRequestedAt, replacementTicks: u64
-        var rejected, rejectedAt: u64
+        var retired: ProfileRequestRetirement
+        var reason:  ProfileRetirementReason
         // Write the trace after releasing the request lock.
         defer
         {
@@ -378,9 +379,9 @@ impl View
                 .snapshot.recordReplacement(replaced, replacement, replacementTicks, replacedRequestedAt)
             }
 
-            if rejected
+            if retired.request
             {
-                .snapshot.recordStartupRejection(rejected, rejectedAt)
+                .snapshot.recordRequestRetirement(reason, retired)
             }
         }
 
@@ -388,10 +389,10 @@ impl View
         .serial += 1
         if .startupFailed or .deviceFailed.isRaised()
         {
-            if .startupFailed and .snapshot.isRecording()
+            if .snapshot.isRecording()
             {
-                rejected   = .serial
-                rejectedAt = Time.monotonicTicks()
+                retired = {.serial, Time.monotonicTicks()}
+                reason  = .startupFailed ? .StartupFailure : .DeviceLoss
             }
 
             .frameSerial             = .serial
@@ -1250,17 +1251,21 @@ internal impl View
     // Retires queued requests when the device is lost.
     mtd failDevice(message: #move String)
     {
+        var retired: ProfileRequestRetirement
+        defer .snapshot.recordRequestRetirement(.DeviceLoss, retired)
         Sync.scopedLock(ref .mutex)
-        .retireDeviceFailure(#move message, 0)
+        retired = .retireDeviceFailure(#move message, 0)
     }
 
     // Call with the view mutex held so the terminal state follows the frame result atomically.
-    mtd retireDeviceFailure(message: #move String, failedRequest: u64)
+    mtd retireDeviceFailure(message: #move String, failedRequest: u64)->ProfileRequestRetirement
     {
         if .deviceFailed.isRaised()
         {
-            return
+            return {}
         }
+
+        var retired: u64
 
         // A rendered failure already carries its own error and timestamps. A loss found
         // while idle or picking leaves the last completed frame's timestamps in place.
@@ -1269,6 +1274,7 @@ internal impl View
             .failure = #move message
             if .frameSerial != .serial
             {
+                retired                  = .serial
                 .frameSerial             = .serial
                 .completedTiming         = {}
                 .completedOriginRevision = 0
@@ -1296,6 +1302,7 @@ internal impl View
         .firstPick, .lastPick, .freePick = 0
         .ready.signal()
         .wake.signal()
+        return {retired, .deviceLossObservedAt}
     }
 
     // Reports whether the owner asked for a frame that the view's thread has not taken yet.
@@ -1308,20 +1315,13 @@ internal impl View
     mtd failStartup(message: #move String, error: any)
     {
         var details = ViewStartupFailure.capture(error)
-        var rejected, rejectedAt: u64
-        defer
-        {
-            if rejected
-            {
-                .snapshot.recordStartupRejection(rejected, rejectedAt)
-            }
-        }
+        var retired: ProfileRequestRetirement
+        defer .snapshot.recordRequestRetirement(.StartupFailure, retired)
 
         Sync.scopedLock(ref .mutex)
         if .requested and .snapshot.isRecording()
         {
-            rejected   = .wanted.serial
-            rejectedAt = Time.monotonicTicks()
+            retired = {.wanted.serial, Time.monotonicTicks()}
         }
 
         .failure        = #move message

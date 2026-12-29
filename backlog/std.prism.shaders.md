@@ -574,6 +574,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   cooks. Reducing the limit counts all running builds until they finish, including lanes
   outside the new limit. Vulkan fixtures reproduce both scheduler faults and exercise
   pause, resume and adoption over ten repeated runs.
+- Progress: Base material cooks keep priority. Prepared passes and exact materials are
+  admitted in enqueue order, including after adoption removes a completed preparation.
+  In six paired single-lane Lavapipe launches with four older and 128 later preparations,
+  the exact material starts sixth instead of 135th. Median time to its start falls from
+  8.48 to 1.23 ms. The base material starts first in every launch.
 - Next: Share admission limits with simulation and streaming through the host scheduler. Compare
   current essential, prepared and exact priorities with per-view deadlines and aging. Exercise
   pause, resume, zone replacement, camera cuts and shutdown during a driver call.

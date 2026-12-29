@@ -83,11 +83,29 @@ private struct SnapshotReplacement
     requested:   u64     // Time of the replaced request within the capture, or zero.
 }
 
-// All requests retired after a startup failure within one recording are consecutive.
-private struct SnapshotStartupRejections
+enum ProfileRetirementReason
+{
+    StartupFailure
+    DeviceLoss
+}
+
+private const RetirementReasons = [ProfileRetirementReason.StartupFailure, .DeviceLoss]
+
+struct ProfileRequestRetirement
+{
+    request, ticks: u64
+}
+
+// Requests retired by a terminal failure have consecutive serials within a recording.
+private struct SnapshotRetiredRequests
 {
     first, last: u64
-    time:        u64     // Time of the first observed rejection.
+    time:        u64     // Time of the first observed retirement.
+}
+
+private impl SnapshotRetiredRequests
+{
+    mtd const count()->u64 => .first ? .last - .first + 1 : 0
 }
 
 enum ProfileAssetType: string
@@ -263,7 +281,7 @@ struct ProfileSnapshot
 
     skippedPresentations: u64
     skippedReplacements:  u64
-    startupRejections:    SnapshotStartupRejections
+    retiredRequests:      [RetirementReasons.count] SnapshotRetiredRequests
 }
 
 impl ProfileSnapshot
@@ -528,15 +546,15 @@ impl ProfileSnapshot
     }
 
     // Retains the serial range without growing storage when a failed view keeps receiving requests.
-    mtd recordStartupRejection(request, ticks: u64)
+    mtd recordRequestRetirement(reason: ProfileRetirementReason, retired: ProfileRequestRetirement)
     {
         let session = .collecting.load()
-        if not session
+        if not session or not retired.request
         {
             return
         }
 
-        let time = Gpu.monotonicTicksToNanoseconds(ticks)
+        let time = Gpu.monotonicTicksToNanoseconds(retired.ticks)
         Sync.scopedLock(ref .mutex)
         if .collecting.load() != session or
            time < session or
@@ -545,16 +563,16 @@ impl ProfileSnapshot
             return
         }
 
-        let rejected = ref .startupRejections
+        let range = ref .retiredRequests[cast(u32, reason)]
 
         // Host threads can reach the capture out of serial order after releasing the view lock.
-        if not rejected.first or request < rejected.first
+        if not range.first or retired.request < range.first
         {
-            rejected.first = request
-            rejected.time  = time
+            range.first = retired.request
+            range.time  = time
         }
 
-        rejected.last = Math.max(rejected.last, request)
+        range.last = Math.max(range.last, retired.request)
     }
 
     // Records each newly published measurement, including a batch of completed GPU queries.
@@ -653,7 +671,7 @@ impl ProfileSnapshot
         .shadowFrames         = {}
         .presentations        = {}
         .replacements         = {}
-        .startupRejections    = {}
+        .retiredRequests      = [{}, {}]
         .skippedPresentations = 0
         .skippedReplacements  = 0
         .hud?.remove(.BottomRight, HudKey)
@@ -768,7 +786,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     var origin:           u64
     var metadata:         String
     var end:              u64
-    var startupRejections: SnapshotStartupRejections
+    var retiredRequests: [RetirementReasons.count] SnapshotRetiredRequests
     scope
     {
         Sync.scopedLock(ref snapshot.streamMutex)
@@ -806,9 +824,9 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
             origin = Math.min(origin, time)
         }
 
-        startupRejections = snapshot.startupRejections
-        let rejected      = startupRejections.first ? startupRejections.last - startupRejections.first + 1 : 0
-        metadata          = Format.toString("{\"pid\":%,\"logical_cpus\":%,\"clock_frequency_hz\":%,\"start_ns\":%,\"end_ns\":%,\"frames\":%,\"frame_origin_ns\":%,\"timed_frames\":%,\"skipped_frame_stats\":%,\"streaming_frames\":%,\"streaming_spans\":%,\"skipped_streaming_spans\":%,\"presentation_events\":%,\"skipped_presentation_events\":%,\"replaced_request_events\":%,\"skipped_replaced_request_events\":%,\"startup_failed_requests\":%}",
+        retiredRequests = snapshot.retiredRequests
+
+        metadata = Format.toString("{\"pid\":%,\"logical_cpus\":%,\"clock_frequency_hz\":%,\"start_ns\":%,\"end_ns\":%,\"frames\":%,\"frame_origin_ns\":%,\"timed_frames\":%,\"skipped_frame_stats\":%,\"streaming_frames\":%,\"streaming_spans\":%,\"skipped_streaming_spans\":%,\"presentation_events\":%,\"skipped_presentation_events\":%,\"replaced_request_events\":%,\"skipped_replaced_request_events\":%,\"startup_failed_requests\":%,\"device_lost_requests\":%}",
                                    Env.Process.currentProcessId(),
                                    Hardware.processorCount(),
                                    Time.monotonicFrequency(),
@@ -825,7 +843,8 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
                                    snapshot.skippedPresentations,
                                    snapshot.replacements.count,
                                    snapshot.skippedReplacements,
-                                   rejected)
+                                   retiredRequests[cast(u32, ProfileRetirementReason.StartupFailure)].count(),
+                                   retiredRequests[cast(u32, ProfileRetirementReason.DeviceLoss)].count())
         timings       = #move snapshot.timings
         frames        = #move snapshot.frameRows
         shadowFrames  = #move snapshot.shadowFrames
@@ -897,9 +916,9 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
         trace.addReplacement(replacement.request, replacement.replacement, replacement.time, replacement.requested)
     }
 
-    if startupRejections.first
+    for range, index in retiredRequests where range.first
     {
-        trace.addStartupRejections(startupRejections.first, startupRejections.last, startupRejections.time)
+        trace.addRetiredRequests(RetirementReasons[index], range.first, range.last, range.time)
     }
 
     for ref span in streaming

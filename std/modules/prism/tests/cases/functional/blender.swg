@@ -218,6 +218,8 @@ using Core, Core.Math
 }
 
 // Cameras and lights survive on their own, including physical sizes in a scene with scaled units.
+// Blender renders in its own units whatever the unit scale says, so lengths halved by this scene's
+// scale come with a quarter of the flux. A spot has the intensity of a point light of its power.
 #test
 {
     let model = expect Scene.load(testFixturePath("views-5.3.blend"))
@@ -247,7 +249,7 @@ using Core, Core.Math
             let light = ref model.lights[node.light]
             Swag.require(light.kind == .Rect and light.width == 1.5 and light.height == 0.75)
             Swag.require(light.color == Vector3{0.25, 0.5, 0.75})
-            Swag.require(Math.abs(light.power() - 60 * 683) < 0.01)
+            Swag.require(Math.abs(light.power() - 60 * 683 * 0.25) < 0.01)
         }
         else if node.name == "Spot"
         {
@@ -256,6 +258,7 @@ using Core, Core.Math
             Swag.require(light.range == 6.5)
             Swag.require(Math.abs(light.outerConeAngle.radians - Math.ConstF32.Pi / 6) < 1e-5)
             Swag.require(Math.abs(light.innerConeAngle.radians - Math.ConstF32.Pi / 8) < 1e-5)
+            Swag.require(Math.abs(light.intensity - 18 * 683 * 0.25 / (4 * Math.ConstF32.Pi)) < 0.01)
         }
         else
         {

@@ -94,6 +94,46 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
 
 #test
 {
+    var exported: Package
+    for name in ["PersistentLevel", "Lantern", "MeshComponent"]
+    {
+        exported.names.add(String.from(name))
+    }
+    exported.imports.add({nameIndex: 0})
+    exported.exports.add({nameIndex: 1, outer: -1, number: 8})
+    exported.exports.add({nameIndex: 2, outer: 1})
+
+    var imported: Package
+    for name in ["MeshComponent", "Lantern", "PersistentLevel"]
+    {
+        imported.names.add(String.from(name))
+    }
+    imported.imports.add({nameIndex: 0, outer: -2})
+    imported.imports.add({nameIndex: 1, outer: -3, number: 8})
+    imported.imports.add({nameIndex: 2})
+    let source = levelComponentKey(ref imported, -1)
+    Swag.require(source == "meshcomponent:lantern_7")
+
+    var scene: Prism.Scene
+    scene.nodes.add([Prism.Node{translation: {0, 3, 0}}, {translation: {10, 0, 2}},
+                     {translation: {1, 0, 0}}])
+    var attachments: ActorAttachments
+    attachments.pending.add({key: source, node: 0, root: -1})
+    attachments.remember(levelComponentKey(ref exported, 2), 1)
+    attachments.attach(ref scene, 2, 0)
+    attachments.remember(String.from("descendant"), 2)
+    attachments.pending.add({key: String.from("descendant"), node: 1, root: -1})
+
+    var report: ImportReport
+    expect attachments.finish(ref scene, ref report)
+    let transforms = scene.worldTransforms()
+    Swag.require(transforms[0].transformPoint({}) == Vector3{10, 3, 2})
+    Swag.require(scene.roots.count == 1 and scene.roots[0] == 1)
+    Swag.require(report.issues.count == 1 and report.issues[0].asset == "descendant")
+}
+
+#test
+{
     var scene: Prism.Scene
     scene.images.add(Pixel.Image.create(1, 1, .RGBA8, [0_u8, 0, 0, 255]))
     scene.images.add(Pixel.Image.create(1, 1, .RGBA8, [255_u8, 255, 255, 255]))

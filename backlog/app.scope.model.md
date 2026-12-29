@@ -356,6 +356,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   LevelStreaming and Level Instance references. It does not evaluate Data Layer loading and
   visibility, runtime cells, or HLOD selection. LSMDemo exercises a saved external Level Instance
   and its sublevel transform.
+  Tormented Shrine stores lantern lights in separate packages from their parent components.
+  The importer now resolves these attachments by scoped component identity after reading a level's
+  actor packages. Missing, ambiguous and cyclic targets keep level-relative placement with a
+  component diagnostic. Sockets and targets in a different level still need coverage.
   [LSMDemo editor project](https://github.com/Dexied/LSMDemo/tree/56e98fabc9217f08ba2576740df3f3b032a4394f)
 - Next: save two nested Data Layers with different enabled states, one external actor in each,
   a shared sublevel placed twice, and an HLOD proxy. Compare actor identities and world transforms

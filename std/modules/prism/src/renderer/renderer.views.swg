@@ -117,6 +117,8 @@ impl Renderer
     // use of the renderer and finish any stand-alone frame before starting a
     // host batch. Device jobs use `executor` when given, the renderer's executor
     // when it has one, or the thread that starts and waits for the graph.
+    // Start the selected executor before starting the graph and keep it running
+    // through the completion job.
     //
     // To share a submission owner with the host, pin the host's jobs that submit to the same
     // device to that executor. Task graph predecessors order CPU work. Pass GPU producer tickets
@@ -125,8 +127,9 @@ impl Renderer
     //
     // A nonzero `workers` sizes culling and recording for the available workers.
     // Pool jobs run at `priority`. After its predecessors complete, a batch clears its
-    // reports on entry or cancellation. If a previous frame still owns the renderer, an
-    // attempted batch raises [[Core.Errors.BadParameterError]] and keeps the reports.
+    // reports on entry or cancellation. If the selected executor is stopped or a previous
+    // frame still owns the renderer, entry raises [[Core.Errors.BadParameterError]] and
+    // keeps the reports.
     // Read the reports after the completion job and before the next batch that uses the
     // same storage. Cancellation skips untouched views and releases CPU ownership.
     // Issued tickets remain in the reports, and
@@ -181,14 +184,23 @@ impl Renderer
         let jobs = FrameJobs{graph: graph, executor: device, workers: workers}
         let frame = jobs.device(func|renderer, world, views, submissions, device, workers|(job) fail
         {
-            if job.isCancelled() or not views.count
+            if job.isCancelled()
             {
                 clearViewSubmissions(submissions)
                 return
             }
 
-            try renderer.scheduleViewBatch(FrameJobs{graph: job.graph(), parent: job, executor: device, workers: workers},
-                                           world, views, submissions)
+            // A stopped executor can run this job on the thread releasing its prerequisite.
+            if device and not Swag.jit() and not device.isStarted()
+            {
+                fail Errors.BadParameterError{"a host view batch needs a running device executor"}
+            }
+
+            if views.count
+            {
+                try renderer.scheduleViewBatch(FrameJobs{graph: job.graph(), parent: job, executor: device, workers: workers},
+                                               world, views, submissions)
+            }
         })
         graph.setPriority(frame, priority)
         graph.keepOnCancel(frame)

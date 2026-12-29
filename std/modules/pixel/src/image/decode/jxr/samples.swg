@@ -12,72 +12,30 @@ internal struct ReconstructedPlane
     width, height: u64
 }
 
-internal impl ReconstructedPlane
+internal func reconstructedPlane(stream: *const StreamHeader, plane: *const PlaneHeader, component: u64)->ReconstructedPlane
 {
-    mtd allocate(stream: *const StreamHeader, plane: *const PlaneHeader, component: u64)
-        where ends .lowpass
-        where ends .samples
-    {
-        .columns = blockColumns(plane.model, component)
-        .rows    = blockRows(plane.model, component)
-        .width   = cast(u64, stream.columns) * .columns * 4
-        .height  = cast(u64, stream.rows) * .rows * 4
+    var result: #returntype
+    result.columns = blockColumns(plane.model, component)
+    result.rows    = blockRows(plane.model, component)
+    result.width   = cast(u64, stream.columns) * result.columns * 4
+    result.height  = cast(u64, stream.rows) * result.rows * 4
 
-        // Tile reconstruction initializes every block, with the grid bounded by reconstructFrame.
-        discard .samples.emplaceInitSlice(.width * .height)
-        if stream.overlap == 2
-        {
-            discard .lowpass.emplaceInitSlice(.width * .height / 16)
-        }
+    // Tile reconstruction initializes every block, with the grid bounded by reconstructFrame.
+    discard result.samples.emplaceInitSlice(result.width * result.height)
+    if stream.overlap == 2
+    {
+        discard result.lowpass.emplaceInitSlice(result.width * result.height / 16)
     }
 
-    mtd write(left, top: u64, lows: *const ([16]s64), highs: *const ([16][16]s32), active: u32)
+    return result
+}
+
+internal impl ReconstructedPlane
+{
+    mtd takeSamples()->Array!{s64}
+        where ends .samples
     {
-        let width   = .width
-        let columns = cast(u64, .columns)
-        let rows    = cast(u64, .rows)
-        let x       = left * columns
-        let y       = top * rows
-        let start   = .samples.toSlice()[(y * width + x) * 4 to]
-        if not .lowpass.count
-        {
-            writeSpatialMacroblock(start, width, columns, rows, lows, highs, active)
-            return
-        }
-
-        let lowWidth = width / 4
-        let low      = .lowpass.toSlice()[y * lowWidth + x to]
-        for row in rows
-        {
-            Slice.copy(low[row * lowWidth until row * lowWidth + columns], (deref lows)[row * columns until (row + 1) * columns])
-        }
-
-        for row in rows
-        {
-            for col in columns
-            {
-                let index = row * columns + col
-                let dst   = start[(row * width + col) * 4 until (row * width + col) * 4 + 3 * width + 4]
-                if not ((active >> index) & 1)
-                {
-                    // The remaining slots are initialized together by writeDcBlock.
-                    dst[0] = 0
-                    continue
-                }
-
-                let high = (deref highs)[index][0 to]
-                for blockY in 4
-                {
-                    for blockX in 4
-                    {
-                        dst[blockY * width + blockX] = high[blockY * 4 + blockX]
-                    }
-                }
-
-                // This slot is replaced by the filtered lowpass value at projection.
-                dst[0] = 1
-            }
-        }
+        return #move .samples
     }
 
     mtd finish(stream: *const StreamHeader)
@@ -110,31 +68,101 @@ internal impl ReconstructedPlane
     }
 }
 
-#[Swag.Inline]
-internal func writeSpatialMacroblock(start: [..] s64, width, columns, rows: u64, lows: *const ([16]s64), highs: *const ([16][16]s32), active: u32)
+// Where a tile writes the samples of a component, which has `columns` by `rows` blocks in a macroblock.
+internal struct PlaneTile
 {
-    for row in rows
+    #[Swag.View]
+    samples: Swag.Tile!{s64}
+    #[Swag.View]
+    lowpass:       Swag.Tile!{s64}     // Without a row when the frame has no second overlap stage
+    columns, rows: u32
+}
+
+internal impl PlaneTile
+{
+    // Writes the macroblock at `left` and `top`, counted from the tile.
+    mtd const write(left, top: u64, lows: *const ([16]s64), highs: *const ([16][16]s32), active: u32)
     {
-        for col in columns
+        let columns = cast(u64, .columns)
+        let rows    = cast(u64, .rows)
+        let x       = left * columns
+        let y       = top * rows
+        let filter  = .lowpass.count() != 0
+        for row in rows
         {
-            let index  = row * columns + col
-            let target = start[(row * width + col) * 4 until (row * width + col) * 4 + 3 * width + 4]
-            if not ((active >> index) & 1)
+            let line  = (y + row) * 4
+            let lines = [.samples[line], .samples[line + 1], .samples[line + 2], .samples[line + 3]]
+            if not filter
             {
-                writeDcBlock(target, width, (deref lows)[index])
+                writeBlockRow(ref lines, x * 4, row, columns, lows, highs, active)
                 continue
             }
 
-            var block: [16]s64
-            let high = (deref highs)[index][0 to]
-            for sample in 1 until 16
+            Slice.copy(.lowpass[y + row][x until x + columns], (deref lows)[row * columns until (row + 1) * columns])
+            for col in columns
             {
-                block[sample] = high[sample]
-            }
+                let index = row * columns + col
+                let at    = (x + col) * 4
+                if not ((active >> index) & 1)
+                {
+                    // The remaining slots are initialized together by writeDcBlock.
+                    lines[0][at] = 0
+                    continue
+                }
 
-            block[0] = (deref lows)[index]
-            writeBlock(target, width, ref block)
+                let high = (deref highs)[index][0 to]
+                for blockY in 4
+                {
+                    let target = lines[blockY][at until at + 4]
+                    for blockX in 4
+                    {
+                        target[blockX] = high[blockY * 4 + blockX]
+                    }
+                }
+
+                // This slot is replaced by the filtered lowpass value at projection.
+                lines[0][at] = 1
+            }
         }
+    }
+}
+
+// Writes the row `row` of the blocks of a macroblock into the four `lines` of samples, from the sample `left`.
+#[Swag.Inline]
+private func writeBlockRow(lines: *const ([4] [..] s64), left, row, columns: u64, lows: *const ([16]s64), highs: *const ([16][16]s32), active: u32)
+{
+    for col in columns
+    {
+        let index = row * columns + col
+        let at    = left + col * 4
+        if not ((active >> index) & 1)
+        {
+            writeDcBlock(lines, at, (deref lows)[index])
+            continue
+        }
+
+        var block: [16]s64
+        let high = (deref highs)[index][0 to]
+        for sample in 1 until 16
+        {
+            block[sample] = high[sample]
+        }
+
+        block[0] = (deref lows)[index]
+        writeBlock(lines, at, ref block)
+    }
+}
+
+// Writes a macroblock of 16 by 16 samples, one row after another.
+#[Swag.Inline]
+internal func writeSpatialMacroblock(target: *[256] s64, lows: *const ([16]s64), highs: *const ([16][16]s32), active: u32)
+{
+    let samples = (deref target)[0 to]
+    for row in 4
+    {
+        let start = row * 64
+        let lines = [samples[start until start + 16], samples[start + 16 until start + 32], samples[start + 32 until start + 48], samples[start + 48 until start + 64]]
+        writeBlockRow(ref lines, 0, row, 4, lows, highs, active)
     }
 }
 
@@ -144,27 +172,28 @@ private func inverseHighpassRows(samples: [..] s64, lows: [..] const s64, width,
     let columns = width / 4
     for row in samples.count / (width * 4)
     {
-        let target = samples[row * width * 4 until (row + 1) * width * 4]
-        let low    = lows[(first + row) * columns until (first + row + 1) * columns]
+        let start = row * width * 4
+        let lines = [samples[start until start + width], samples[start + width until start + 2 * width], samples[start + 2 * width until start + 3 * width], samples[start + 3 * width until start + 4 * width]]
+        let low   = lows[(first + row) * columns until (first + row + 1) * columns]
         for col in columns
         {
-            let blockStart = target[col * 4 until col * 4 + 3 * width + 4]
-            let dc         = low[col]
-            if not blockStart[0]
+            let at = col * 4
+            let dc = low[col]
+            if not lines[0][at]
             {
-                writeDcBlock(blockStart, width, dc)
+                writeDcBlock(ref lines, at, dc)
                 continue
             }
 
             var block: [16]s64
-            for blockY in 4
+            for line, blockY in lines
             {
-                Slice.storeAt(block, blockY * 4, Slice.loadAt!{Math.Simd.S64x2}(blockStart, width * blockY))
-                Slice.storeAt(block, blockY * 4 + 2, Slice.loadAt!{Math.Simd.S64x2}(blockStart, width * blockY + 2))
+                Slice.storeAt(block, blockY * 4, Slice.loadAt!{Math.Simd.S64x2}(line, at))
+                Slice.storeAt(block, blockY * 4 + 2, Slice.loadAt!{Math.Simd.S64x2}(line, at + 2))
             }
 
             block[0] = dc
-            writeBlock(blockStart, width, ref block)
+            writeBlock(ref lines, at, ref block)
         }
     }
 }
@@ -198,7 +227,7 @@ private func inverseHighpass(samples: [..] s64, lows: [..] const s64, width, hei
 }
 
 #[Swag.Inline]
-private func writeDcBlock(target: [..] s64, width: u64, dc: s64)
+private func writeDcBlock(lines: *const ([4] [..] s64), at: u64, dc: s64)
 {
     // The inverse lifting steps distribute the remainder according to the even groups.
     let first = dc >> 1
@@ -206,10 +235,10 @@ private func writeDcBlock(target: [..] s64, width: u64, dc: s64)
     let a     = first >> 1
     let b     = other >> 1
     let c     = other - b
-    let row0  = target[0 until 4]
-    let row1  = target[width until width + 4]
-    let row2  = target[2 * width until 2 * width + 4]
-    let row3  = target[3 * width until 3 * width + 4]
+    let row0  = (deref lines)[0][at until at + 4]
+    let row1  = (deref lines)[1][at until at + 4]
+    let row2  = (deref lines)[2][at until at + 4]
+    let row3  = (deref lines)[3][at until at + 4]
     row0[0] = first - a
     row0[1] = c
     row0[2] = b
@@ -229,12 +258,13 @@ private func writeDcBlock(target: [..] s64, width: u64, dc: s64)
 }
 
 #[Swag.Inline]
-private func writeBlock(target: [..] s64, width: u64, coefficients: *const ([16]s64))
+private func writeBlock(lines: *const ([4] [..] s64), at: u64, coefficients: *const ([16]s64))
 {
     let samples = inverse4x4(coefficients)
     for row in 4
     {
-        Slice.storeAt(target, width * row, Slice.loadAt!{Math.Simd.S64x2}(samples, 4 * row))
-        Slice.storeAt(target, width * row + 2, Slice.loadAt!{Math.Simd.S64x2}(samples, 4 * row + 2))
+        let line = (deref lines)[row]
+        Slice.storeAt(line, at, Slice.loadAt!{Math.Simd.S64x2}(samples, 4 * row))
+        Slice.storeAt(line, at + 2, Slice.loadAt!{Math.Simd.S64x2}(samples, 4 * row + 2))
     }
 }

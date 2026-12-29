@@ -3,14 +3,14 @@
 //! Not supported: Palettes, and any picture codec other than those named here.
 //! Role: This file owns what a bitmap header says about a picture codec, for every container that carries one.
 //
+#global #[Swag.StrictSafety]
 #global namespace Video
 #global internal
 
 using Core, Audio
 
 // What a container that stored its frames whole took off their front, which is nothing.
-var noStoredPrefix: [1] u8
-func storedNothing()->[..] const u8 => noStoredPrefix[0 until 0]
+func storedNothing()->[..] const u8 => []
 
 // Size of the bitmap header a track of that era carries before anything else it states.
 const BitmapInfoHeaderSize = 40_u64

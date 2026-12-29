@@ -17,8 +17,8 @@ using Swag, Core, Core.Errors
     {
         let first  = cast(u32, Expected[index])
         let second = cast(u32, Expected[index + 1])
-        Swag.require(Raw.readPanasonicC7Sample(Packed.buffer, index) == first)
-        Swag.require(Raw.readPanasonicC7Pair(Packed.buffer, index) == (first | (second << 14)))
+        Swag.require(Raw.readPanasonicC7Sample(Packed, index) == first)
+        Swag.require(Raw.readPanasonicC7Pair(Packed, index) == (first | (second << 14)))
     }
 
     requireError(try Raw.decodePanasonicC7(samples, Packed[until 31], 9, 2), InvalidFormatError)

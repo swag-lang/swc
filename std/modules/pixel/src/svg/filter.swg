@@ -146,271 +146,6 @@ impl SvgFilter
     }
 }
 
-#[Swag.Inline]
-private func filterPixels(image: *const Image)->[*] const Vector4
-{
-    return cast([*] const Vector4, image.pixels.storage())
-}
-
-#[Swag.Inline]
-private func filterPixel(source: [*] const Vector4, width, height, x, y: s32)->Vector4
-{
-    if x < 0 or y < 0 or x >= width or y >= height
-    {
-        return Vector4.Zero
-    }
-
-    return source[cast(u64, y) * cast(u64, width) + cast(u64, x)]
-}
-
-private func filterImage(width, height: s32)->Image => Image.create(width, height, .RGBAF32, alphaMode: .Premultiplied)
-
-private func filterOffset(input: *const Image, dx, dy: f32, output: *Image)
-{
-    let src    = filterPixels(input)
-    let dst    = cast([*] Vector4, output.pixels.storage())
-    let width  = input.width
-    let height = input.height
-
-    // The image buffer is bottom-up. A positive SVG dy moves pixels downward.
-    let shiftX = cast(s32, Math.floor(-dx))
-    let shiftY = cast(s32, Math.floor(dy))
-    let fracX  = -dx - cast(f32, shiftX)
-    let fracY  = dy - cast(f32, shiftY)
-    for row in height
-    {
-        let y      = cast(s32, row) + shiftY
-        let offset = cast(u64, row) * cast(u64, width)
-        for column in width
-        {
-            let x = cast(s32, column) + shiftX
-            if fracX == 0 and fracY == 0
-            {
-                dst[offset + cast(u64, column)] = filterPixel(src, width, height, x, y)
-                continue
-            }
-
-            let top = filterPixel(src, width, height, x, y) * (1 - fracX) +
-                      filterPixel(src, width, height, x + 1, y) * fracX
-            let bottom = filterPixel(src, width, height, x, y + 1) * (1 - fracX) +
-                         filterPixel(src, width, height, x + 1, y + 1) * fracX
-            dst[offset + cast(u64, column)] = top * (1 - fracY) + bottom * fracY
-        }
-    }
-}
-
-// Blurs with three box averages in a row. The specification of SVG filters gives their widths.
-private func filterBoxAxis!{Vertical: bool}(input: *const Image, sigma: f32, output: *Image)
-{
-    let width  = input.width
-    let height = input.height
-    let side   = Vertical ? height : width
-    let lines  = Vertical ? width : height
-    let step   = Vertical ? cast(u64, width) : 1_u64
-
-    // Past twice the side, a wider box only makes the picture fainter.
-    let extent = Math.min(cast(f64, sigma) * 3 * Math.sqrt(2 * Math.ConstF64.Pi) / 4 + 0.5, 1 << 24)
-    let box    = cast(s32, Math.floor(extent))
-    let half   = box / 2
-    let before = box & 1 ? [half, half, half] : [half, half - 1, half]
-    let after  = box & 1 ? [half, half, half] : [half - 1, half, half]
-    var buffer: Array!{Vector4}
-    buffer.resize(cast(u64, side) * 2)
-    var line     = buffer.storage()
-    var averaged = line + cast(u64, side)
-
-    let src = filterPixels(input)
-    let dst = cast([*] Vector4, output.pixels.storage())
-    for lineIndex in lines
-    {
-        let origin = cast(u64, lineIndex) * (Vertical ? 1_u64 : cast(u64, width))
-        for index in cast(u64, side)
-        {
-            line[index] = src[origin + index * step]
-        }
-
-        for pass in 3
-        {
-            let left   = before[pass]
-            let right  = after[pass]
-            let weight = 1 / cast(f32, left + right + 1)
-            var sum: Vector4
-            for index in Math.min(right, side)
-            {
-                sum += line[index]
-            }
-
-            for index in side
-            {
-                if index + right < side
-                {
-                    sum += line[index + right]
-                }
-
-                averaged[index] = sum * weight
-                if index >= left
-                {
-                    sum -= line[index - left]
-                }
-            }
-
-            swap(ref line, ref averaged)
-        }
-
-        for index in cast(u64, side)
-        {
-            dst[origin + index * step] = line[index]
-        }
-    }
-}
-
-private func filterGaussianAxis!{Vertical: bool}(input: *const Image, sigma: f32, output: *Image)
-{
-    if sigma <= 0
-    {
-        Memory.copy(output.pixels.storage(), input.pixels.storage(), input.byteCount)
-        return
-    }
-
-    // The boxes cost the same at every width, and three of them are close to a wide Gaussian.
-    const MaxExactSigma = 2.0_f32
-    if sigma > MaxExactSigma
-    {
-        filterBoxAxis!{Vertical}(input, sigma, output)
-        return
-    }
-
-    let radius = cast(s32, Math.ceil(3 * sigma))
-    let width  = input.width
-    let height = input.height
-    var weights: Array!{f32}
-    weights.resize(cast(u64, radius * 2 + 1))
-    var total: f32
-    for index in weights.count
-    {
-        let distance = cast(f64, cast(s32, index) - radius) / cast(f64, sigma)
-        let weight   = cast(f32, Math.exp(-0.5 * distance * distance))
-        weights[index] = weight
-        total += weight
-    }
-
-    for ref weight in weights
-    {
-        deref weight /= total
-    }
-
-    let src = filterPixels(input)
-    let dst = cast([*] Vector4, output.pixels.storage())
-    for row in height
-    {
-        let offset = cast(u64, row) * cast(u64, width)
-        for column in width
-        {
-            let x      = cast(s32, column)
-            let y      = cast(s32, row)
-            let origin = Vertical ? y : x
-            let side   = Vertical ? height : width
-            let step   = Vertical ? cast(u64, width) : 1_u64
-            let line   = src + (Vertical ? cast(u64, column) : offset)
-
-            // Out-of-region inputs are transparent, with the kernel still fully normalized.
-            let start = Math.max(0, origin - radius)
-            let end   = Math.min(side, origin + radius + 1)
-            var value: Vector4
-            for sample in start until end
-            {
-                value += line[cast(u64, sample) * step] * weights[sample - origin + radius]
-            }
-
-            dst[offset + cast(u64, column)] = value
-        }
-    }
-}
-
-#[Swag.Inline]
-private func filterMatrixComponent(row: [*] const f32, value: Vector4)->f32
-{
-    let r = cast(f64, row[0]) * cast(f64, value.x)
-    let g = cast(f64, row[1]) * cast(f64, value.y)
-    let b = cast(f64, row[2]) * cast(f64, value.z)
-    let a = cast(f64, row[3]) * cast(f64, value.w)
-    return cast(f32, Math.clamp(r + g + b + a + cast(f64, row[4]), 0, 1))
-}
-
-private func filterColorMatrix(input: *const Image, matrix: [*] const f32, output: *Image)
-{
-    let src = filterPixels(input)
-    let dst = cast([*] Vector4, output.pixels.storage())
-    for index in input.byteCount / 16
-    {
-        let p     = src[index]
-        let rgb   = p.w ? p / p.w : Vector4.Zero
-        let rgba  = Vector4{rgb.x, rgb.y, rgb.z, p.w}
-        let alpha = filterMatrixComponent(matrix + 15, rgba)
-        dst[index] = Vector4{filterMatrixComponent(matrix, rgba) * alpha,
-                             filterMatrixComponent(matrix + 5, rgba) * alpha,
-                             filterMatrixComponent(matrix + 10, rgba) * alpha,
-                             alpha}
-    }
-}
-
-#[Swag.Inline]
-private func filterArithmetic(a, b: f32, k: Vector4, maxValue: f32)->f32
-{
-    let first  = cast(f64, a)
-    let second = cast(f64, b)
-    let result = first * second * cast(f64, k.x) + first * cast(f64, k.y) +
-                 second * cast(f64, k.z) + cast(f64, k.w)
-    return cast(f32, Math.clamp(result, 0, cast(f64, maxValue)))
-}
-
-private func filterComposite(first, second: *const Image, operator: FilterComposite, k: Vector4, output: *Image)
-{
-    let a   = filterPixels(first)
-    let b   = filterPixels(second)
-    let dst = cast([*] Vector4, output.pixels.storage())
-    for index in output.byteCount / 16
-    {
-        let left  = a[index]
-        let right = b[index]
-        switch #complete operator
-        {
-        case .Over:
-            dst[index] = left + right * (1 - left.w)
-
-        case .In:
-            dst[index] = left * right.w
-
-        case .Out:
-            dst[index] = left * (1 - right.w)
-
-        case .Atop:
-            dst[index] = left * right.w + right * (1 - left.w)
-
-        case .Xor:
-            dst[index] = left * (1 - right.w) + right * (1 - left.w)
-
-        case .Multiply:
-            dst[index] = left * (1 - right.w) + right * (1 - left.w) + left * right
-
-        case .Screen:
-            dst[index] = left + right - left * right
-
-        case .Darken:
-            dst[index] = left + right - Vector4.max(left * right.w, right * left.w)
-
-        case .Lighten:
-            dst[index] = left + right - Vector4.min(left * right.w, right * left.w)
-
-        case .Arithmetic:
-            let alpha = filterArithmetic(left.w, right.w, k, 1)
-            dst[index] = Vector4{filterArithmetic(left.x, right.x, k, alpha),
-                                 filterArithmetic(left.y, right.y, k, alpha),
-                                 filterArithmetic(left.z, right.z, k, alpha), alpha}
-        }
-    }
-}
-
 // Returns an input of a primitive in the color space that the primitive works in. `converted` holds a copy when
 // the input has another one.
 private func graphInput(id: s32, values: [..] const Image, graphic, alpha: *const Image, isLinear: bool, converted: *Image)->*const Image
@@ -432,14 +167,8 @@ private func evaluateFilter(filter: *const SvgFilter, raster: *const Image, scal
 {
     var graphic = raster.convertedTo(.RGBAF32)
     graphic.convertAlphaTo(.Premultiplied)
-    let graphicPixels = filterPixels(ref graphic)
-    var mask          = filterImage(raster.width, raster.height)
-    let alpha         = cast([*] Vector4, mask.pixels.storage())
-    let count         = graphic.byteCount / 16
-    for index in count
-    {
-        alpha[index] = Vector4{0, 0, 0, graphicPixels[index].w}
-    }
+    var mask = filterImage(raster.width, raster.height)
+    filterAlpha(ref graphic, ref mask)
 
     var values: Array!{Image}
     values.resize(filter.primitives.count)
@@ -458,12 +187,7 @@ private func evaluateFilter(filter: *const SvgFilter, raster: *const Image, scal
         {
         case .Flood:
             let light = primitive.isLinear ? primitive.color.toLinear() : primitive.color.toVector4()
-            let color = Vector4{light.x * light.w, light.y * light.w, light.z * light.w, light.w}
-            let dest  = cast([*] Vector4, output.pixels.storage())
-            for pixel in count
-            {
-                dest[pixel] = color
-            }
+            filterFlood(Vector4{light.x * light.w, light.y * light.w, light.z * light.w, light.w}, ref output)
 
         case .Offset:
             filterOffset(first, primitive.x * scale.x, primitive.y * scale.y, ref output)
@@ -474,7 +198,7 @@ private func evaluateFilter(filter: *const SvgFilter, raster: *const Image, scal
             filterGaussianAxis!{true}(ref across, primitive.radiusY * scale.y, ref output)
 
         case .ColorMatrix:
-            filterColorMatrix(first, primitive.matrix.buffer, ref output)
+            filterColorMatrix(first, primitive.matrix[0 to], ref output)
 
         case .Composite:
             let second = graphInput(primitive.second, values.toSlice(), ref graphic, ref mask, primitive.isLinear, ref secondCopy)

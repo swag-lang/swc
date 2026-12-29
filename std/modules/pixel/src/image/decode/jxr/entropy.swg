@@ -126,7 +126,7 @@ internal impl BinaryVlc
     }
 
     mtd writeMagnitude(output: *BitOutput, value: u32)
-        where ends any ConcatBuffer.firstBucket
+        where ends output.bytes
     {
         let symbol = value < MagnitudeSymbols.count ? MagnitudeSymbols[value] : 6_u8
         let code   = MagnitudeCodes[.table][symbol]
@@ -258,7 +258,7 @@ internal impl DcContext
     }
 
     mtd encode(output: *BitOutput, plane: *const PlaneHeader, residual: *const ([16]s64), adapt: bool)
-        where ends any ConcatBuffer.firstBucket
+        where ends output.bytes
     {
         let joint = plane.channels == 3
         var pattern:   u32

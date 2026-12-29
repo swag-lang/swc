@@ -3,6 +3,8 @@
 //! Not supported: This file does not write a concrete image format.
 //! Role: This file owns format-neutral encoder registration and dispatch.
 //
+#global #[Swag.StrictSafety]
+
 using Swag, Core, Core.Errors
 
 // One registered encoder: the format it writes, and the type that writes it.
@@ -137,6 +139,7 @@ public impl Image
     // The result is owned by the caller and is a snapshot: registering another encoder
     // afterwards does not change it. Use it to build the format list of a save dialog.
     func encodableFormats()->Array!{ImageFormat}
+        where result from customEncoders
     {
         var result: #returntype
         result.reserve(BuiltinEncoders.count + customEncoders.count())
@@ -209,8 +212,11 @@ public impl Image
         }
 
         // The registry only ever holds types that implement the interface, so the table resolves.
-        let itf = unwrap Swag.makeInterface(ptrEncoder, encoderType, IImageEncoder)
-        return try .encodeUsing(itf, options)
+        #[Swag.Trusted("The object was made with this type, which implements the interface: no other type is registered")]
+        {
+            let itf = unwrap Swag.makeInterface(ptrEncoder, encoderType, IImageEncoder)
+            return try .encodeUsing(itf, options)
+        }
     }
 
     private mtd const encodeUsing(itf: IImageEncoder, options: maybe any)->ConcatBuffer fail

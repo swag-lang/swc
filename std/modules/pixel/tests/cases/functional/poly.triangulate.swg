@@ -348,7 +348,8 @@ func assertRecycledMatchesFresh(reused: *Pixel.Poly2Tri.Tessellate, pts: [..] Ve
     contours.flatten()
 
     var filled: Pixel.LinePath
-    Pixel.tessellateFillSlabs(ref filled, contours.toSlice(), [0_u64, 1_u64, 2_u64], outward: 1)
+    let source = FillContours{list: ref contours}
+    Pixel.tessellateFillSlabs(ref filled, ref source, [0_u64, 1_u64, 2_u64], outward: 1)
     let triangles = filled.triangles.vertices.toSlice()
     Swag.require(triangles.count == 30)
     Swag.require(filled.triangleOffsets.count == triangles.count)

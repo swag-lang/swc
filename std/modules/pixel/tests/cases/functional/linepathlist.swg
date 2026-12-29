@@ -50,7 +50,7 @@ func nestedSquares()->LinePathList
     Swag.require(solid.count() == 1)
 
     // A geometry change is seen through the contours' revisions and rebuilds the cache.
-    with let hole = list.paths[1]
+    with let hole = list.atMutable(1)
     {
         .start(10, 10)
         .lineTo(20, 10)
@@ -63,8 +63,9 @@ func nestedSquares()->LinePathList
     let moved = list.normalizedFill(.EvenOdd, byDirection: false)
     Swag.require(moved.count() == 2)
     var holeBounds: Math.Rectangle
-    for p in moved.paths where not p.polygon.isClockwise
+    for ref owner in moved.paths where not owner.get().polygon.isClockwise
     {
+        let p = owner.get()
         holeBounds = Math.Rectangle{p.minBounds.x, p.minBounds.y, p.maxBounds.x - p.minBounds.x, p.maxBounds.y - p.minBounds.y}
     }
 
@@ -130,7 +131,7 @@ func nestedSquares()->LinePathList
         }
 
         list.flatten(.Normal)
-        Swag.require(list.paths[0].polygon.points.count > 32)
+        Swag.require(list.at(0).polygon.points.count > 32)
         let normalized = list.normalizedFill(.NonZero, byDirection: true)
         Swag.require((normalized != ref list) == (top != 25))
     }
@@ -164,8 +165,9 @@ func nestedSquares()->LinePathList
 
     let cache         = unwrap list.fillCache
     var triangleCount = 0_u64
-    for p in cache.paths
+    for ref owner in cache.paths
     {
+        let p = owner.get()
         triangleCount += p.triangles.vertices.count
     }
 
@@ -176,8 +178,9 @@ func nestedSquares()->LinePathList
     painter.end()
     Swag.require(list.fillCache == cache)
     var again = 0_u64
-    for p in cache.paths
+    for ref owner in cache.paths
     {
+        let p = owner.get()
         again += p.triangles.vertices.count
     }
 
@@ -267,8 +270,8 @@ func square(x, y, size: f32)->LinePathList
     let bounds = list.controlBounds()
     Swag.require(Math.isEqualEpsilon(bounds.x, 5, 0.001) and Math.isEqualEpsilon(bounds.y, 7, 0.001))
     Swag.require(Math.isEqualEpsilon(bounds.width, 80, 0.001) and Math.isEqualEpsilon(bounds.height, 30, 0.001))
-    Swag.require(list.paths[1].startPoint.isEqualEpsilon({45, 7}, 0.001))
-    Swag.require(list.paths[1].endPoint.isEqualEpsilon({85, 7}, 0.001))
+    Swag.require(list.at(1).startPoint.isEqualEpsilon({45, 7}, 0.001))
+    Swag.require(list.at(1).endPoint.isEqualEpsilon({85, 7}, 0.001))
 
     // A half circle of radius 10 about (10, 10) becomes a half ellipse about (25, 37) with radii
     // 20 and 30: every flattened point lies on it.
@@ -282,7 +285,7 @@ func square(x, y, size: f32)->LinePathList
     Swag.require(arc.controlBounds() == {0, 0, 20, 20})
     arc.transform(placement)
     arc.flatten(.High)
-    let polygon = arc.paths[0].flattenedPolygon(.High)
+    let polygon = arc.atMutable(0).flattenedPolygon(.High)
     Swag.require(polygon.points.count > 8)
     for i in polygon.points.count
     {
@@ -306,7 +309,7 @@ func square(x, y, size: f32)->LinePathList
     Swag.require(shape.minBounds.isEqualEpsilon({50, 50}, 0.01))
     Swag.require(shape.maxBounds.isEqualEpsilon({100, 100}, 0.01))
     Swag.require(shape.controlBounds() == {50, 50, 50, 50})
-    Swag.require(shape.paths[0].controlBounds() == {50, 50, 50, 50})
+    Swag.require(shape.at(0).controlBounds() == {50, 50, 50, 50})
 
     // A ring under the alternating rule clips as a ring: its hole lets nothing through.
     var ring = nestedSquares()
@@ -367,7 +370,7 @@ const TouchingCells: [5] Cell = [
 
     // Six corners, because the step from the left column's top down to the right column's is the
     // only place the outline turns away from its bounding box.
-    let outline = list.paths[0].polygon.points
+    let outline = list.at(0).polygon.points
     Swag.require(outline.count == 7 and outline[0] == outline[6])
     Swag.require(outline[3].isEqualEpsilon({44.815, 195.505}, 0.01))
     Swag.require(outline[4].isEqualEpsilon({44.815, 206.843}, 0.01))
@@ -386,10 +389,11 @@ const TouchingCells: [5] Cell = [
     painter.end()
 
     let cache     = unwrap list.fillCache
-    let revision  = list.paths[0].revision
+    let revision  = list.at(0).revision
     var triangles = 0_u64
-    for p in cache.paths
+    for ref owner in cache.paths
     {
+        let p = owner.get()
         triangles += p.triangles.vertices.count
     }
 
@@ -401,11 +405,12 @@ const TouchingCells: [5] Cell = [
     painter.fillPath(ref list, Color.fromArgb(Argb.Black), .EvenOdd)
     painter.end()
 
-    Swag.require(list.paths[0].revision == revision)
+    Swag.require(list.at(0).revision == revision)
     Swag.require(list.fillCache == cache)
     var again = 0_u64
-    for p in cache.paths
+    for ref owner in cache.paths
     {
+        let p = owner.get()
         again += p.triangles.vertices.count
     }
 
@@ -419,11 +424,11 @@ const TouchingCells: [5] Cell = [
     list.newPath().setEllipseRaw(50, 50, 40, 40)
     list.flatten(.Normal)
 
-    let revision = list.paths[0].revision
-    let coarse   = list.paths[0].polygon.points.count
+    let revision = list.at(0).revision
+    let coarse   = list.at(0).polygon.points.count
     list.flatten(.Normal, 8)
-    Swag.require(list.paths[0].revision != revision)
-    Swag.require(list.paths[0].polygon.points.count > coarse)
+    Swag.require(list.at(0).revision != revision)
+    Swag.require(list.at(0).polygon.points.count > coarse)
 }
 
 // A contour resolves the outward direction of its points once for the state it is in, so the
@@ -467,8 +472,9 @@ const TouchingCells: [5] Cell = [
 
     let cache     = unwrap list.fillCache
     var triangles = 0_u64
-    for p in cache.paths
+    for ref owner in cache.paths
     {
+        let p = owner.get()
         triangles += p.triangles.vertices.count
     }
 
@@ -481,8 +487,9 @@ const TouchingCells: [5] Cell = [
 
     Swag.require(list.fillCache == cache)
     var again = 0_u64
-    for p in cache.paths
+    for ref owner in cache.paths
     {
+        let p = owner.get()
         again += p.triangles.vertices.count
     }
 
@@ -502,12 +509,12 @@ const TouchingCells: [5] Cell = [
 
     var preparer: FillPreparer
     preparer.prepare(ref list, 8, .NonZero)
-    let fine = list.paths[0].polygon.points.count
+    let fine = list.at(0).polygon.points.count
 
     var painter: Painter
     painter.begin()
     painter.setFlattenScale(2)
     painter.fillPath(ref list, Color.fromArgb(Argb.Black), .NonZero)
     painter.end()
-    Swag.require(list.paths[0].polygon.points.count == fine)
+    Swag.require(list.at(0).polygon.points.count == fine)
 }

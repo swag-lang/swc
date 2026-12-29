@@ -131,6 +131,15 @@ func playWmf(device: *Device, bytes: [..] const u8)
     where ends device.path.verbs
     where ends device.saved
     where ends device.state
+    where device.canvas apart from bytes
+    where device.fallbacks apart from bytes
+    where device.fonts apart from bytes
+    where device.objects apart from bytes
+    where device.palette apart from bytes
+    where device.path.points apart from bytes
+    where device.path.verbs apart from bytes
+    where device.saved apart from bytes
+    where device.state apart from bytes
 {
     let frame = readFrame(bytes)
     if not frame.present
@@ -222,6 +231,24 @@ private func readPoints(record: *RecordReader, count: u64)->Array!{Spot}
 }
 
 private func playWmfRecord(device: *Device, function: u16, record: *RecordReader)
+    where ends device.canvas
+    where ends device.fallbacks
+    where ends device.fonts
+    where ends device.objects
+    where ends device.palette
+    where ends device.path.points
+    where ends device.path.verbs
+    where ends device.saved
+    where ends device.state
+    where device.canvas apart from record
+    where device.fallbacks apart from record
+    where device.fonts apart from record
+    where device.objects apart from record
+    where device.palette apart from record
+    where device.path.points apart from record
+    where device.path.verbs apart from record
+    where device.saved apart from record
+    where device.state apart from record
 {
     let state = ref device.state
     switch function
@@ -709,6 +736,8 @@ private func readDeviceBitmap(device: *Device, header, pixels: [..] const u8)->D
 
 // `BitBlt`, `StretchBlt`, `DIBBitBlt`, `DIBStretchBlt` and `StretchDIB`, which differ by the order of their fields.
 private func playTransfer(device: *Device, function: u16, record: *RecordReader)
+    where ends device.canvas
+    where device.canvas apart from record
 {
     let words = record.bytes.count / 2 + 3
     let code  = Math.byteAt(record.readU32(), 2)

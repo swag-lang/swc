@@ -1,6 +1,7 @@
 //! Format: VP9 quantizers.
 //! Role: Maps the quantizer indices of a picture to the factors of its coefficients.
 //
+#global #[Swag.StrictSafety]
 #global namespace Vp9
 #global internal
 

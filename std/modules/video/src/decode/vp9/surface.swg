@@ -138,7 +138,7 @@ impl Surface
 
     private mtd const copyDeepPlanes!{T}(target: *DeepFrame)
     {
-        copyDeepPlane!{T}(target.luma.storage(), target.strideLuma, cast([*] const T, .luma.storage()), .strideLuma, cast(u64, .width), cast(u64, .height))
+        copyDeepPlane!{T}(target.luma.toSlice(), target.strideLuma, Swag.makeSlice(cast([*] const T, .luma.storage()), .strideLuma * cast(u64, .height)), .strideLuma, cast(u64, .width), cast(u64, .height))
         let width  = cast(u32, .chromaWidth())
         let height = cast(u32, .chromaHeight())
         for chroma in 2_u32
@@ -151,7 +151,7 @@ impl Surface
             }
             else
             {
-                copyDeepPlane!{T}(output, target.strideChroma, source, .strideChroma, width, height)
+                copyDeepPlane!{T}(Swag.makeSlice(output, target.strideChroma * height), target.strideChroma, Swag.makeSlice(source, .strideChroma * height), .strideChroma, width, height)
             }
         }
     }

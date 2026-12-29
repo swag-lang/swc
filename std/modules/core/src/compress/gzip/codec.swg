@@ -139,16 +139,17 @@ impl Gzip
         return result.count
     }
 
-    // Appends the content of all gzip members in `buffer` to `result`.
+    // Appends the content of all gzip members in `buffer` to `output`.
     //
     // `hintSize` and `maxOutputSize` apply only to appended bytes. Input overlapping the
     // array's storage fails with [[Core.Errors.BadParameterError]]. On failure the original
     // bytes and count are preserved. A growth can invalidate borrowed views even on failure.
-    mtd decompress(result: *Array!{u8}, buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
+    mtd decompress(output: *Array!{u8}, buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
         where .decoder.stream.stream keeps buffer
-        where ends result
+        where ends output
+        where output apart from buffer, me
     {
-        if overlapsStorage(result, buffer)
+        if overlapsStorage(output, buffer)
         {
             fail BadParameterError{}
         }
@@ -158,30 +159,31 @@ impl Gzip
             fail InvalidFormatError{"missing gzip member"}
         }
 
-        let start = result.count
+        let start = output.count
         if hintSize > maxOutputSize or hintSize > Swag.U64.Max - start
         {
             fail UnsupportedFormatError{"gzip output exceeds the configured limit"}
         }
 
-        defer #fail result.truncate(start)
+        defer #fail output.truncate(start)
         if hintSize
         {
-            result.grow(start + hintSize)
+            output.grow(start + hintSize)
         }
 
-        try .readMembers(result, buffer, maxOutputSize)
+        try .readMembers(output, buffer, maxOutputSize)
     }
 
-    private mtd readMembers!{Output}(result: *Output, buffer: [..] const u8, maxOutputSize: u64) fail
+    private mtd readMembers!{Output}(output: *Output, buffer: [..] const u8, maxOutputSize: u64) fail
         where .decoder.stream.stream keeps buffer
-        where ends result
+        where ends output
+        where output apart from buffer, me
     {
-        let start = result.count
+        let start = output.count
         var offset: u64
         while offset < buffer.count
         {
-            let member = try .readMember(result, buffer[offset to], maxOutputSize - (result.count - start), Swag.U64.Max)
+            let member = try .readMember(output, buffer[offset to], maxOutputSize - (output.count - start), Swag.U64.Max)
             offset += member.encodedSize
         }
     }
@@ -200,7 +202,7 @@ impl Gzip
         return .decoder.decompressPrefix(buffer[headerSize to], limit)
     }
 
-    // Appends the verified content of the first gzip member in `buffer` to `result`.
+    // Appends the verified content of the first gzip member in `buffer` to `output`.
     //
     // `maxOutputSize` bounds the bytes appended. `maxHeaderSize` bounds the bytes consumed
     // by the header, including optional fields. Input may continue with another member.
@@ -208,27 +210,29 @@ impl Gzip
     // Overlap fails with [[Core.Errors.BadParameterError]]. Exceeding `maxOutputSize` fails
     // with [[Core.Errors.UnsupportedFormatError]]. Existing bytes and count survive failure,
     // but growth can invalidate borrowed views even when the call fails.
-    mtd decompressMember(result: *Array!{u8}, buffer: [..] const u8, maxOutputSize: u64 = Swag.U64.Max, maxHeaderSize: u64 = Swag.U64.Max)->GzipMember fail
+    mtd decompressMember(output: *Array!{u8}, buffer: [..] const u8, maxOutputSize: u64 = Swag.U64.Max, maxHeaderSize: u64 = Swag.U64.Max)->GzipMember fail
         where .decoder.stream.stream keeps buffer
-        where ends result
+        where ends output
+        where output apart from buffer, me
     {
-        if overlapsStorage(result, buffer)
+        if overlapsStorage(output, buffer)
         {
             fail BadParameterError{}
         }
 
-        return try .readMember(result, buffer, maxOutputSize, maxHeaderSize)
+        return try .readMember(output, buffer, maxOutputSize, maxHeaderSize)
     }
 
-    private mtd readMember!{Output}(result: *Output, buffer: [..] const u8, maxOutputSize, maxHeaderSize: u64)->GzipMember fail
+    private mtd readMember!{Output}(output: *Output, buffer: [..] const u8, maxOutputSize, maxHeaderSize: u64)->GzipMember fail
         where .decoder.stream.stream keeps buffer
-        where ends result
+        where ends output
+        where output apart from buffer, me
     {
         var member: GzipMember
         let headerSize = try readGzipHeader(buffer[until Math.min(buffer.count, maxHeaderSize)], ref member)
-        let start      = result.count
-        defer #fail result.truncate(start)
-        try .decoder.decompressBlocks(result, buffer[headerSize to], Inflate.MaxDistance, maxOutputSize, computeAdler: false)
+        let start      = output.count
+        defer #fail output.truncate(start)
+        try .decoder.decompressBlocks(output, buffer[headerSize to], Inflate.MaxDistance, maxOutputSize, computeAdler: false)
 
         // Inflate may have prefetched bytes of the trailer or the next member.
         .decoder.stream.discardToNextByte()
@@ -239,7 +243,7 @@ impl Gzip
             fail InvalidFormatError{"truncated gzip trailer"}
         }
 
-        let decoded = result.toSlice()[start to]
+        let decoded = output.toSlice()[start to]
         if Math.readLittleEndian!{u32}(buffer, trailer + 4) != cast #wrap (u32, decoded.count)
         {
             fail InvalidFormatError{"gzip size does not match the trailer"}

@@ -406,7 +406,7 @@ impl Frame
             => plane + (cast(u64, top) + FramePadding) * stride + left + FramePadding
 
         let source = origin(.luma.storage(), .strideLuma, .cropLeft * .subWidthC, .cropTop * .subHeightC)
-        copyDeepPlane!{u16}(target.luma.storage(), target.strideLuma, source, .strideLuma, target.strideLuma, .visibleHeight)
+        copyDeepPlane!{u16}(target.luma.toSlice(), target.strideLuma, Swag.makeSlice(source, .strideLuma * .visibleHeight), .strideLuma, target.strideLuma, .visibleHeight)
         if not hasChroma
         {
             target.clearChroma()
@@ -415,8 +415,8 @@ impl Frame
 
         let width = target.strideChroma
         let rows  = cast(u64, target.chromaHeight())
-        copyDeepPlane!{u16}(target.chromaB.storage(), width, origin(.chromaB.storage(), .strideChroma, .cropLeft, .cropTop), .strideChroma, width, rows)
-        copyDeepPlane!{u16}(target.chromaR.storage(), width, origin(.chromaR.storage(), .strideChroma, .cropLeft, .cropTop), .strideChroma, width, rows)
+        copyDeepPlane!{u16}(target.chromaB.toSlice(), width, Swag.makeSlice(origin(.chromaB.storage(), .strideChroma, .cropLeft, .cropTop), .strideChroma * rows), .strideChroma, width, rows)
+        copyDeepPlane!{u16}(target.chromaR.toSlice(), width, Swag.makeSlice(origin(.chromaR.storage(), .strideChroma, .cropLeft, .cropTop), .strideChroma * rows), .strideChroma, width, rows)
     }
 
     mtd const write(target: *PlanarFrame) => .writePlanar(target)

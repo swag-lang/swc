@@ -57,14 +57,14 @@ func replaceString(dest: *String, fmt: string, values: ...)
     buf.allocator = dest.allocator
     append(ref buf, fmt, values)
 
+    // Nothing to keep when the storage grows, and a text that stays empty is terminated in the storage that it has at the end.
     dest.clear()
     dest.grow(buf.count() + 1)
+    dest.clear()
     for bucket in buf
     {
         dest.append(cast(string, bucket.bytes()))
     }
-
-    dest.storage()[dest.length] = 0
 }
 
 // Returns a new [[Core.String]] holding `fmt` with each '%' placeholder replaced by the next value.
@@ -95,12 +95,12 @@ func toString(fmt: string, values: ...)->String
 // Appends `fmt` formatted with `values` to `buf`, following the rules of [[Core.Format.toString]].
 func append(buf: *ConcatBuffer, fmt: string, values: ...)
     where ends buf.firstBucket
+    where buf.firstBucket apart from fmt, values
 {
-    let bytes     = fmt.buffer
     let byteCount = fmt.count
 
-    var literalStart  = 0_u32
-    var cursor        = 0_u32
+    var literalStart  = 0_u64
+    var cursor        = 0_u64
     var nextArgument  = 0_u32
     let argumentCount = values.count
 
@@ -108,7 +108,7 @@ func append(buf: *ConcatBuffer, fmt: string, values: ...)
 
     while cursor < byteCount
     {
-        if bytes[cursor] != '%'_u8
+        if fmt[cursor] != '%'_u8
         {
             cursor += 1
             continue
@@ -121,7 +121,7 @@ func append(buf: *ConcatBuffer, fmt: string, values: ...)
 
         // An escaped percent consumes no argument. This view has no guaranteed terminator;
         // check the end before reading beyond a percent or a format delimiter.
-        if cursor < byteCount and bytes[cursor] == '%'_u8
+        if cursor < byteCount and fmt[cursor] == '%'_u8
         {
             buf.addNative('%'_u8)
             cursor       += 1
@@ -130,25 +130,23 @@ func append(buf: *ConcatBuffer, fmt: string, values: ...)
         }
 
         // Optional string format, like '%{whatever}'
-        var formatOptions: maybe [..] const u8
-        if cursor < byteCount and bytes[cursor] == '{'_u8
+        var formatOptions: maybe string
+        if cursor < byteCount and fmt[cursor] == '{'_u8
         {
             cursor += 1
-            let optionStart  = bytes + cursor
-            var optionLength = 0_u32
-            while cursor < byteCount and bytes[cursor] != '}'_u8
+            let optionStart = cursor
+            while cursor < byteCount and fmt[cursor] != '}'_u8
             {
-                optionLength += 1
-                cursor       += 1
+                cursor += 1
             }
 
+            formatOptions = fmt[optionStart until cursor]
             if cursor < byteCount
             {
                 cursor += 1
             }
 
-            literalStart  = cursor
-            formatOptions = Swag.makeSlice(optionStart, cast(u64, optionLength))
+            literalStart = cursor
         }
 
         // '#' starts an explicit 0-based argument index, so a translation can reorder
@@ -157,7 +155,7 @@ func append(buf: *ConcatBuffer, fmt: string, values: ...)
         var argumentIndex = nextArgument
         if formatOptions != null and formatOptions.count and formatOptions[0] == '#'_u8
         {
-            let indexSpec = cast(string, Swag.makeSlice(formatOptions.buffer + 1, formatOptions.count - 1))
+            let indexSpec = formatOptions[1 to]
             let {value: parsedIndex, eat: consumedBytes, ovf} = expect StrConv.parseU64(indexSpec)
             Swag.assert(consumedBytes != 0, "missing argument index after '#'")
             Swag.assert(not ovf and parsedIndex <= Swag.U32.Max, "format argument index is out of range")
@@ -167,8 +165,7 @@ func append(buf: *ConcatBuffer, fmt: string, values: ...)
             formatOptions = null
             if consumedBytes < indexSpec.count and indexSpec[consumedBytes] == ':'_u8
             {
-                formatOptions = Swag.makeSlice(indexSpec.buffer + consumedBytes + 1,
-                                               indexSpec.count - consumedBytes - 1)
+                formatOptions = indexSpec[consumedBytes + 1 to]
             }
         }
         else
@@ -178,7 +175,7 @@ func append(buf: *ConcatBuffer, fmt: string, values: ...)
 
         // Convert the selected argument with this placeholder's options.
         Swag.assert(argumentIndex < argumentCount, "not enough 'format' parameters")
-        StrConv.convertAny(buf, values[argumentIndex], defaultFormat, cast(maybe string, formatOptions))
+        StrConv.convertAny(buf, values[argumentIndex], defaultFormat, formatOptions)
     }
 
     // Add the remaining text.

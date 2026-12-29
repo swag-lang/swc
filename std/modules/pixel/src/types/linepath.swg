@@ -129,6 +129,7 @@ public impl LinePath
         where ends .polygon.points
         where ends .triangleInsetVertices
         where ends .triangleOffsets
+        where ends .triangles
     {
         .clearCache()
     }
@@ -137,6 +138,7 @@ public impl LinePath
     mtd opPostCopy()
         where ends .triangleOffsets
         where ends .triangleInsetVertices
+        where ends .triangles
     {
         .triangles.clear()
         .triangleOffsets.clear()
@@ -148,6 +150,7 @@ public impl LinePath
         where ends .polygon.points
         where ends .triangleOffsets
         where ends .triangleInsetVertices
+        where ends .triangles
     {
         .triangles.clear()
         .triangleOffsets.clear()
@@ -193,6 +196,7 @@ public impl LinePath
         where ends .polygon.points
         where ends .triangleInsetVertices
         where ends .triangleOffsets
+        where ends .triangles
     {
         .clearCache()
         .start(start.x, start.y)
@@ -789,6 +793,7 @@ public impl LinePath
         where ends .polygon.points
         where ends .triangleOffsets
         where ends .triangleInsetVertices
+        where ends .triangles
     {
         .flatten(quality)
         return ref .polygon
@@ -798,6 +803,7 @@ public impl LinePath
     mtd recomputeFlattenedPolygon()
         where ends .triangleOffsets
         where ends .triangleInsetVertices
+        where ends .triangles
     {
         .polygon.recompute()
         .hasPolygonMetrics = true
@@ -820,6 +826,7 @@ public impl LinePath
         where ends .polygon.points
         where ends .triangleOffsets
         where ends .triangleInsetVertices
+        where ends .triangles
     {
         .flattenPoints(quality, scale)
         if not .hasPolygonMetrics and .polygon.points.count
@@ -845,6 +852,7 @@ public impl LinePath
         where ends .polygon.points
         where ends .triangleOffsets
         where ends .triangleInsetVertices
+        where ends .triangles
     {
         // A path adopted from a polygon has no segments to flatten.
         if .isPolyOnly

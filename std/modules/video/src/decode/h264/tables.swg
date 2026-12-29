@@ -3,6 +3,7 @@
 //! Not supported: Bit depths above 10, planes of different depths, SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns normative entropy, scan, quantization, and filter tables.
 //
+#global #[Swag.StrictSafety]
 #global namespace H264
 
 // Constant tables of ITU-T H.264, grouped here so every other decoding file holds logic only.

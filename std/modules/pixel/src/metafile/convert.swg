@@ -111,6 +111,7 @@ public func naturalSize(bytes: [..] const u8)->Math.Vector2 fail
 // otherwise. A damaged file gives what comes before the damage, and [[Pixel.Metafile.Conversion.omitted]]
 // states it. Nothing outside `bytes` is read. Fails when `bytes` is not a metafile or states no size.
 public func convert(bytes: [..] const u8, options: ConvertOptions = {})->Conversion fail
+    where waits
 {
     if not isMetafile(bytes)
     {
@@ -157,6 +158,8 @@ internal func playMetafile(device: *Device, bytes: [..] const u8)
     where ends device.path.verbs
     where ends device.saved
     where ends device.state
+    where waits
+    where waits
 {
     if not isEmf(bytes)
     {

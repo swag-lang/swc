@@ -404,11 +404,12 @@ internal func imageOfColors(colors: [..] const u32, width, height: u32)->Image
 {
     var result   = Image.create(cast(s32, width), cast(s32, height), .RGBA8)
     let rowBytes = cast(u64, width) * #sizeof(u32)
-    let source   = cast([*] const u8, colors.buffer)
+    let source   = Slice.asBytes(colors)
     for row in height
     {
         // An image starts with its bottom row.
-        Memory.copy(result.pixels.storage() + (height - 1 - row) * rowBytes, source + row * rowBytes, rowBytes)
+        let start = (height - 1 - row) * rowBytes
+        Slice.copy(result.pixels.toSlice()[start until start + rowBytes], source[row * rowBytes until (row + 1) * rowBytes])
     }
 
     return result

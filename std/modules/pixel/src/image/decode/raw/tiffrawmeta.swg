@@ -1,6 +1,7 @@
 //! Role: Reads the model and stored CFA pattern of TIFF-based camera RAW files.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 

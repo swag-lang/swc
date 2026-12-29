@@ -274,3 +274,45 @@ struct ShortestFloatCase
     Swag.require(Format.toString("%", 42) == "42")
     Swag.require(Format.toString("%{#1} % tail", "first", "second") == "second first tail")
 }
+
+// A list converts its elements by their own type, with the same text as a value alone.
+#test
+{
+    func isSameInList!{T}(value: T)->bool
+    {
+        var values: Array!{T}
+        values.add(value)
+        return Format.toString("%", values).toString() == Format.toString("[%]", value).toString()
+    }
+
+    Swag.require(isSameInList(Swag.S8.Min))
+    Swag.require(isSameInList(Swag.S16.Min))
+    Swag.require(isSameInList(Swag.S32.Min))
+    Swag.require(isSameInList(Swag.S64.Min))
+    Swag.require(isSameInList(Swag.S64.Max))
+    Swag.require(isSameInList(Swag.U8.Max))
+    Swag.require(isSameInList(Swag.U64.Max))
+    Swag.require(isSameInList(-1.5_f32))
+    Swag.require(isSameInList(0.1))
+
+    // A function has no text.
+    let half: func||(u32)->u32 = func(value: u32)->u32 => value / 2
+    var functions: Array!{func||(u32)->u32}
+    functions.add(half)
+    Swag.require(isExactString(Format.toString("%", functions), "[?]"))
+}
+
+// An empty text is terminated, in the storage that the string has and in a new one.
+#test
+{
+    var text: String
+    Format.replaceString(ref text, "")
+    Swag.require(text.toString() == "" and text.storage()[0] == 0)
+
+    text = "some text that needs a block of its own, longer than what is inline"
+    Format.replaceString(ref text, "")
+    Swag.require(text.toString() == "" and text.storage()[0] == 0)
+
+    Format.replaceString(ref text, "-%", 12)
+    Swag.require(text.toString() == "-12" and text.storage()[3] == 0)
+}

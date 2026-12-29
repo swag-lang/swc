@@ -577,9 +577,9 @@ impl Frame
         let blue         = .pixChroma(0, cropLeft >> .chromaShift, cropTop >> .chromaShiftY)
         let red          = .monochrome ? blue : .pixChroma(1, cropLeft >> .chromaShift, cropTop >> .chromaShiftY)
         return {
-            luma: planeSamples(.pixLuma(cropLeft, cropTop), .strideLuma, width, height),
-            chromaB: planeSamples(blue, .strideChroma, chromaWidth, chromaHeight),
-            chromaR: planeSamples(red, .strideChroma, chromaWidth, chromaHeight),
+            luma: planeSamples(Swag.makeSlice(.pixLuma(cropLeft, cropTop), .strideLuma * cast(u64, height)), .strideLuma, width, height),
+            chromaB: planeSamples(Swag.makeSlice(blue, .strideChroma * cast(u64, chromaHeight)), .strideChroma, chromaWidth, chromaHeight),
+            chromaR: planeSamples(Swag.makeSlice(red, .strideChroma * cast(u64, chromaHeight)), .strideChroma, chromaWidth, chromaHeight),
             lumaStride: .strideLuma,
             chromaStride: .strideChroma,
             width: width,
@@ -650,7 +650,7 @@ impl Frame
 
     private mtd copyDeepWindow!{T}(target: *DeepFrame)
     {
-        copyDeepPlane!{T}(target.luma.storage(), target.strideLuma, .lumaAt!{T}(.cropLeft, .cropTop), .strideLuma, target.strideLuma, cast(u64, .height))
+        copyDeepPlane!{T}(target.luma.toSlice(), target.strideLuma, Swag.makeSlice(.lumaAt!{T}(.cropLeft, .cropTop), .strideLuma * cast(u64, .height)), .strideLuma, target.strideLuma, cast(u64, .height))
         if .monochrome
         {
             target.clearChroma()
@@ -661,8 +661,8 @@ impl Frame
         let top   = .cropTop >> .chromaShiftY
         let width = target.strideChroma
         let rows  = cast(u64, target.chromaHeight())
-        copyDeepPlane!{T}(target.chromaB.storage(), width, .chromaAt!{T}(0, left, top), .strideChroma, width, rows)
-        copyDeepPlane!{T}(target.chromaR.storage(), width, .chromaAt!{T}(1, left, top), .strideChroma, width, rows)
+        copyDeepPlane!{T}(target.chromaB.toSlice(), width, Swag.makeSlice(.chromaAt!{T}(0, left, top), .strideChroma * rows), .strideChroma, width, rows)
+        copyDeepPlane!{T}(target.chromaR.toSlice(), width, Swag.makeSlice(.chromaAt!{T}(1, left, top), .strideChroma * rows), .strideChroma, width, rows)
     }
 
     private mtd copyWindow!{T}(target: *PlanarFrame)

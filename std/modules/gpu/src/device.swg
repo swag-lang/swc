@@ -842,8 +842,8 @@ struct PipelineDesc
         pushConstantBytes: u32                                 // Size of the push constants, at most [[Gpu.DeviceFeatures.maxPushConstantBytes]]; zero for what the stages given as code read.
     }
 
-    public dynamicDepthBias: bool     // The Vulkan shadow passes supply the bias when recording.
-    public dynamicFrontFace: bool     // Vulkan material draws select the winding when binding.
+    public dynamicDepthBias: bool     // Shadow passes supply the bias when recording.
+    public dynamicFrontFace: bool     // Material draws select the winding when binding.
     public colorWriteMask:   ColorWriteMask = .All     // Channels written when `colorWrite` is enabled.
 }
 

@@ -445,8 +445,9 @@ func dropUnusedAlpha(layout: *Layout) fail
 // Decodes BMP or packed DIB bytes using the supplied input and decoded image limits.
 //
 // Malformed or unsupported input fails. The returned image owns its pixel data.
-public func decode(bytes: [..] const u8, options: DecodeOptions = {})->Image fail =>
-    try Image.decodeWith!{Decoder}(bytes, options)
+public func decode(bytes: [..] const u8, options: DecodeOptions = {})->Image fail
+    where waits =>
+        try Image.decodeWith!{Decoder}(bytes, options)
 
 internal impl IImageDecoder for Decoder
 {

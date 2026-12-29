@@ -260,7 +260,7 @@ internal impl Renderer
     mtd drawableMaterial(cache: *PipelineCache, key: ShaderKey, exact: u32, baseOnly: bool)->u32 fail
     {
         let missing = PipelineCache.Missing
-        if key.has(ShaderKey.MirroredBit) and .device is VulkanDevice
+        if key.has(ShaderKey.MirroredBit) and .device.features().dynamicFrontFace
         {
             // Use the canonical material and its fallback readiness. The draw index still encodes winding.
             let normal   = ShaderKey{key.bits & ~ShaderKey.MirroredBit, key.drawPages}
@@ -359,13 +359,14 @@ internal impl Renderer
                                      colorWrite: pass != .Depth and not shadow and not paneDepth,
                                      alphaToCoverage: pass == .Depth and key.has(ShaderKey.MultisampleBit),
                                      blend: pass == .Transparent ? .Alpha : .Opaque}
+        let features = .device.features()
         desc.pushConstantBytes = #sizeof(Shading.ForwardPush)
-        desc.dynamicFrontFace  = pass != .VisibilityResolve and (.device is VulkanDevice)
+        desc.dynamicFrontFace  = pass != .VisibilityResolve and features.dynamicFrontFace
 
         if shadow
         {
             desc.attachments      = {noColor: true, samples: 1}
-            desc.dynamicDepthBias = .device is VulkanDevice
+            desc.dynamicDepthBias = features.dynamicDepthBias
             if not desc.dynamicDepthBias
             {
                 desc.depthBias = .settings.shadows.depthBias
@@ -417,7 +418,7 @@ internal impl Renderer
         // The G-buffer stores normals and motion, with diffuse reflectance on devices with a third output.
         if gbuffer
         {
-            let target = ScreenSpaceLighting.gbufferDesc(0, 0, .device.features().maxColorImages >= 3, key.has(ShaderKey.VisibilityBit))
+            let target = ScreenSpaceLighting.gbufferDesc(0, 0, features.maxColorImages >= 3, key.has(ShaderKey.VisibilityBit))
             desc.attachments = {color: target.format, samples: target.samples, colorCount: target.colorCount, extraColors: target.extraFormats}
         }
 

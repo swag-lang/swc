@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Fujifilm RAF still-image container.
 //! Supported: The header's JPEG preview and a JPEG thumbnail in its EXIF IFD1.
 //! Role: Selects a stored image range or a validated sensor fallback.
@@ -31,8 +32,8 @@ internal func findRafPreview(bytes: [..] const u8, preferredSide: u32)->Candidat
     let canDevelop = hasRafSensorProfile(bytes)
 
     // The preview offset and byte count are absolute big-endian values.
-    let offset = cast(u64, Tiff.rd32(bytes.buffer + 84, false))
-    let length = cast(u64, Tiff.rd32(bytes.buffer + 88, false))
+    let offset = cast(u64, Tiff.rd32(bytes, 84, false))
+    let length = cast(u64, Tiff.rd32(bytes, 88, false))
     if not offset and not length
     {
         if canDevelop

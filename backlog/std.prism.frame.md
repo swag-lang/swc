@@ -7,16 +7,17 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.001 — Let a game host submit a frame on its own device
 
 - Tags: #feature #design #concurrency #gpu #rendering #api #3d
-- Next: Specify a public submission contract around Renderer, RenderWorld and RenderView.
-  Start with one host-owned IDevice, target and presenter. Expose acceptance, render serial,
-  CPU completion, output readiness, last GPU uses and failure. Define callback thread, polling,
-  submission ordering and the result of a request replaced before acceptance.
+- Next: Exercise a host-owned device, target and presenter in one loop. Correlate a request
+  replaced before acceptance with the presented output and each accepted render serial.
 - Evidence: Renderer.render returns after CPU submission. The overlap callback of renderPrepared
   is internal and may run on a later call. View.request updates the latest wanted frame.
 - Progress: Renderer.renderViews assigns a serial on acceptance and reports each draw's final
   CPU status and issued graph tickets. The host can poll output with ViewSubmission.pollReady
   and retire partial work with waitForUses without another render request. Tests distinguish
   skipped, failed and submitted draws in a batch and verify typed Vulkan device loss on poll.
+  Scheduled batches initialize reports after their predecessors, including when a predecessor
+  cancels the batch. A host graph checks that reusing a slice preserves the first batch's
+  report until it is consumed and leaves the cancelled batch with no serial or GPU tickets.
 - Done when: A host submits and observes a frame without a Prism-owned window or calls into
   renderer internals. Every accepted serial has one terminal outcome even when no later frame
   arrives. Retain the standalone and synchronous paths with matching output.

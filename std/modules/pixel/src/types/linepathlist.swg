@@ -1,14 +1,72 @@
 #global public
+#global #[Swag.StrictSafety]
 
 using Core, Core.Math
+
+// Owns one path of a list, which keeps its address when the list grows, and copies it with the list.
+internal struct OwnedPath
+{
+    #[Swag.Owns]
+    private path: maybe *LinePath
+}
+
+impl OwnedPath
+{
+    // Allocates an empty path.
+    func create()->OwnedPath
+    {
+        return {Memory.new!{LinePath}()}
+    }
+
+    mtd opDrop()
+        where ends .path
+        where drops LinePath
+    {
+        if .path
+        {
+            Memory.delete(.path)
+            .path = null
+        }
+    }
+
+    // Gives the copy a path of its own.
+    mtd opPostCopy()
+    {
+        let source = .path
+        .path = null
+        if source
+        {
+            let path = Memory.new!{LinePath}()
+            deref path = deref source
+            .path      = path
+        }
+    }
+
+    // Hands the path over, and leaves this owner empty.
+    mtd take()->OwnedPath
+    {
+        let path = .path
+        .path = null
+        return {path}
+    }
+
+    // Returns the path, which this owner keeps.
+    #[Swag.Inline]
+    mtd const get()->*const LinePath
+        where result from .path => unwrap .path
+
+    // Returns the path for modification.
+    #[Swag.Inline]
+    mtd getMutable()->*LinePath
+        where result from .path => unwrap .path
+}
 
 // Owns an ordered collection of heap-allocated paths and their combined bounds.
 //
 // Copies are deep: each path is duplicated and remains independently mutable.
 struct LinePathList
 {
-    #[Swag.Owns]
-    internal paths: Array!{*LinePath}     // Owned path pointers.
+    internal paths: Array!{OwnedPath}     // Contours, each at an address of its own.
 
     // Combined bounds of the paths, derived when the list is flattened.
 
@@ -25,10 +83,9 @@ struct LinePathList
     internal
     {
         #[Swag.Owns]
-        fillCache: maybe *LinePathList     // Owned normalized copy, when one was needed.
-        #[Swag.Owns]
-        fillCacheRevisions:   maybe [*] u64     // Revisions of two or more contours.
-        fillCacheRevision:    u64     // A single revision, or the number allocated above.
+        fillCache:            maybe *LinePathList     // Owned normalized copy, when one was needed.
+        fillCacheRevisions:   Array!{u64}             // Revisions of two or more contours.
+        fillCacheRevision:    u64                     // The revision of a single contour.
         fillCacheRule:        Clipper.PolyFillType = NonZero
         fillCacheEmpty:       bool     // The cache describes an empty list.
         fillCacheByDirection: bool     // The cache serves the winding-direction fill.
@@ -106,8 +163,8 @@ private func contoursIntersect(a, b: *const Polygon, blocks: *Array!{ContourEdge
         return false
     }
 
-    let pointsA = a.points.storage()
-    let pointsB = b.points.storage()
+    let pointsA = a.points.toSlice()
+    let pointsB = b.points.toSlice()
     if countA >= ContourEdgeBlockSize * 2 and blocks.isEmpty()
     {
         // Consecutive edges tend to stay local. Build their bounds once and reuse them
@@ -116,14 +173,14 @@ private func contoursIntersect(a, b: *const Polygon, blocks: *Array!{ContourEdge
         {
             let first = block * ContourEdgeBlockSize
             let end   = first + Math.min(ContourEdgeBlockSize, countA - first)
-            blocks.add(contourEdgeBounds(Swag.makeSlice(pointsA + first, end - first), pointsA[end == countA ? 0 : end]))
+            blocks.add(contourEdgeBounds(pointsA[first until end], pointsA[end == countA ? 0 : end]))
         }
     }
 
     var probe: ContourEdgeBounds
     if blocks.count
     {
-        probe = contourEdgeBounds(Swag.makeSlice(pointsB, countB), pointsB[0])
+        probe = contourEdgeBounds(pointsB[until countB], pointsB[0])
     }
 
     for block in Math.max(blocks.count, 1)
@@ -190,7 +247,7 @@ private func contourBoundsArea(polygon: *const Polygon)->f64
 
 private func pathListNeedsCleaning(pathList: *const LinePathList)->bool
 {
-    for p in pathList.paths where not p.polygon.isSimple
+    for ref p in pathList.paths where not p.get().polygon.isSimple
     {
         return true
     }
@@ -201,7 +258,7 @@ private func pathListNeedsCleaning(pathList: *const LinePathList)->bool
         blocks.clear()
         for j in i + 1 until pathList.paths.count
         {
-            if contoursIntersect(ref pathList.paths[i].polygon, ref pathList.paths[j].polygon, ref blocks)
+            if contoursIntersect(ref pathList.at(i).polygon, ref pathList.at(j).polygon, ref blocks)
             {
                 return true
             }
@@ -220,15 +277,10 @@ impl LinePathList
     mtd const memoryUsage()->u64
     {
         var result = cast(u64, #sizeof(LinePathList))
-        result += .paths.capacity * #sizeof(*LinePath)
-        for path in .paths
+        result += .paths.capacity * #sizeof(OwnedPath) + .fillCacheRevisions.capacity * #sizeof(u64)
+        for ref path in .paths
         {
-            result += path.memoryUsage()
-        }
-
-        if .fillCacheRevisions
-        {
-            result += .fillCacheRevision * #sizeof(u64)
+            result += path.get().memoryUsage()
         }
 
         if .fillCache
@@ -251,27 +303,21 @@ impl LinePathList
 
     // Releases every owned path when the list leaves scope.
     mtd opDrop()
+        where ends .fillCache
     {
-        .clear()
-        .releaseFillCacheRevisions()
+        .invalidateFillCache()
     }
 
-    // Deep-copies every owned path after copying the list.
+    // Detaches the fill cache of a copy.
     //
-    // The fill cache stays with the source: its pointer was copied raw, so it is detached
+    // The cache stays with the source: its pointer was copied raw, so it is detached
     // here rather than dropped, and the copy rebuilds its own on first use.
     mtd opPostCopy()
+        where ends .fillCacheRevisions
     {
-        for p, i in .paths
-        {
-            var ptr = Memory.new!{LinePath}()
-            deref ptr = deref p
-            .paths[i] = ptr
-        }
-
-        .fillCache          = null
-        .fillCacheRevisions = null
-        .fillCacheValid     = false
+        .fillCache      = null
+        .fillCacheValid = false
+        .fillCacheRevisions.clear()
     }
 
     // Drops the cached fill normalization; the next fill rebuilds it.
@@ -286,26 +332,19 @@ impl LinePathList
         .fillCacheValid = false
     }
 
-    private mtd releaseFillCacheRevisions()
-    {
-        if not .fillCacheRevisions
-        {
-            return
-        }
-
-        Memory.free(.fillCacheRevisions, .fillCacheRevision * #sizeof(u64))
-        .fillCacheRevisions = null
-    }
-
     // Returns the number of owned paths.
     #[Swag.Inline]
     mtd const count() => .paths.count
 
-    // Returns a borrowed read-only view of the owned path pointers.
-    //
-    // The view is invalidated when the list is cleared, offset, cleaned, copied,
-    // or destroyed.
-    mtd const toSlice()->[..] const (*LinePath) => .paths.toSlice()
+    // Returns the path at `index`, which lasts until the list is cleared, offset, cleaned or destroyed.
+    #[Swag.Inline]
+    mtd const at(index: u64)->*const LinePath
+        where result from .paths => .paths[index].get()
+
+    // Returns the path at `index` for modification.
+    #[Swag.Inline]
+    mtd atMutable(index: u64)->*LinePath
+        where result from .paths => .paths[index].getMutable()
 
     // Returns the rectangle enclosing every point that defines the owned paths.
     //
@@ -315,9 +354,9 @@ impl LinePathList
     mtd const controlBounds()->Math.Rectangle
     {
         var result: #returntype
-        for path, index in .paths
+        for ref path, index in .paths
         {
-            let bounds = path.controlBounds()
+            let bounds = path.get().controlBounds()
             if not index
             {
                 result = bounds
@@ -335,14 +374,8 @@ impl LinePathList
     mtd clear()
         where ends .fillCache
         where ends .paths
-        where drops LinePath
     {
         .invalidateFillCache()
-        for p in .paths
-        {
-            Memory.delete(p)
-        }
-
         .paths.clear()
         .setBounds({}, {})
     }
@@ -352,9 +385,8 @@ impl LinePathList
         where result from .paths
         where ends .paths
     {
-        let ptr = Memory.new!{LinePath}()
-        .paths.add(ptr)
-        return ptr
+        .paths.add(OwnedPath.create())
+        return .paths[.paths.count - 1].getMutable()
     }
 
     // Flattens all paths at `quality` and recomputes combined bounds.
@@ -362,7 +394,7 @@ impl LinePathList
     // `scale` is the number of device pixels one path unit covers when the result is drawn;
     // see [[Pixel.LinePath.flatten]].
     mtd flatten(quality: PaintQuality = .Normal, scale = 1.0_f32)
-        where ends .paths.polygon.points
+        where ends .paths
     {
         if .paths.isEmpty()
         {
@@ -372,8 +404,9 @@ impl LinePathList
 
         .minBounds = Vector2.Max
         .maxBounds = Vector2.Min
-        for p in .paths
+        for ref owner in .paths
         {
+            let p = owner.getMutable()
             p.flatten(quality, scale)
             .minBounds = Vector2.min(.minBounds, p.minBounds)
             .maxBounds = Vector2.max(.maxBounds, p.maxBounds)
@@ -387,9 +420,9 @@ impl LinePathList
     mtd transform(transform: Math.Transform2)
         where ends .paths
     {
-        for p in .paths
+        for ref p in .paths
         {
-            p.transform(transform)
+            p.getMutable().transform(transform)
         }
 
         .setBounds({}, {})
@@ -397,15 +430,16 @@ impl LinePathList
 
     // Offsets every already-flattened polygon using its winding direction.
     mtd offset(value: f32)
-        where ends .paths.polygon.points
+        where ends .paths
     {
         if Math.isZeroEpsilon(value)
         {
             return
         }
 
-        for p, i in .paths
+        for ref owner, i in .paths
         {
+            let p = owner.getMutable()
             let v = p.polygon.isClockwise ? value : -value
             p.polygon.offset(v)
             p.touchContour()
@@ -426,9 +460,8 @@ impl LinePathList
     //
     // `toler` controls round-join approximation in pixels.
     mtd offset(value: f32, joinStyle: JoinStyle, toler: f32 = 0.5)
+        where ends .fillCache
         where ends .paths
-        where ends .paths.polygon.points
-        where drops LinePath
     {
         if Math.isZeroEpsilon(value)
         {
@@ -451,14 +484,14 @@ impl LinePathList
         var i      = 0_u64
         while i < .paths.count
         {
-            serial = .paths[i].serial
+            serial = .at(i).serial
 
             var off: Clipper.Offset
             off.arcTolerance = toler * ClipperScaleCoords
 
-            while i < .paths.count and .paths[i].serial == serial
+            while i < .paths.count and .at(i).serial == serial
             {
-                .paths[i].polygon.addOffsetInputs(ref off, joinType)
+                .atMutable(i).polygon.addOffsetInputs(ref off, joinType)
                 i += 1
             }
 
@@ -487,9 +520,7 @@ impl LinePathList
     // this type deletes, so they are handed over rather than copied.
     private mtd appendGroupedByContainment(solved: *LinePathList)
         where ends .paths
-        where ends .paths.elements
         where ends solved
-        where ends solved.paths.elements
     {
         var claimed: Array!{bool}
         claimed.resize(solved.paths.count)
@@ -502,17 +533,17 @@ impl LinePathList
 
         // The contours do not cross, so containing outers are nested. The smallest bounds area
         // therefore identifies the immediate parent for each hole.
-        for hole, holeIndex in solved.paths where not hole.polygon.isClockwise
+        for ref hole, holeIndex in solved.paths where not hole.get().polygon.isClockwise
         {
             var smallestArea = Swag.F64.Max
-            for outer, outerIndex in solved.paths where outer.polygon.isClockwise
+            for ref outer, outerIndex in solved.paths where outer.get().polygon.isClockwise
             {
-                if not contourContainsContour(ref outer.polygon, ref hole.polygon)
+                if not contourContainsContour(ref outer.get().polygon, ref hole.get().polygon)
                 {
                     continue
                 }
 
-                let area = contourBoundsArea(ref outer.polygon)
+                let area = contourBoundsArea(ref outer.get().polygon)
                 if area < smallestArea
                 {
                     smallestArea = area
@@ -521,26 +552,20 @@ impl LinePathList
             }
         }
 
-        for outer, outerIndex in solved.paths where outer.polygon.isClockwise
+        // A path that was handed over leaves an empty owner behind, which is in no contour of the list any more.
+        for outerIndex in solved.paths.count where not claimed[outerIndex] and solved.at(outerIndex).polygon.isClockwise
         {
-            .paths.add(outer)
-            for hole, index in solved.paths
-                where not hole.polygon.isClockwise and
-                      not claimed[index] and
-                      parentOuter[index] == outerIndex
+            claimed[outerIndex] = true
+            .paths.add(solved.paths[outerIndex].take())
+            for index in solved.paths.count where not claimed[index] and parentOuter[index] == outerIndex
             {
                 claimed[index] = true
-                .paths.add(hole)
+                .paths.add(solved.paths[index].take())
             }
         }
 
         // A hole no outer claims encloses nothing, and the fill would paint it as a shape
         // of its own. Dropping it is what keeps the result the region the rule defined.
-        for path, index in solved.paths where not path.polygon.isClockwise and not claimed[index]
-        {
-            Memory.delete(path)
-        }
-
         solved.paths.clear()
     }
 
@@ -552,8 +577,8 @@ impl LinePathList
     // `EvenOdd` for geometry authored under the alternating rule, where two overlapping
     // contours of the same direction cancel instead of merging.
     mtd clean(rule = Clipper.PolyFillType.NonZero)
+        where ends .fillCache
         where ends .paths
-        where drops LinePath
     {
         var newList: LinePathList
         newList.minBounds = Vector2.Max
@@ -563,13 +588,13 @@ impl LinePathList
         var i      = 0_u64
         while i < .paths.count
         {
-            serial = .paths[i].serial
+            serial = .at(i).serial
 
             var trf: Clipper.Transform
-            while i < .paths.count and .paths[i].serial == serial
+            while i < .paths.count and .at(i).serial == serial
             {
                 var path: Clipper.ClipperPath
-                .paths[i].polygon.appendClipperPath(ref path)
+                .at(i).polygon.appendClipperPath(ref path)
                 trf.addPath(ref path, .Subject)
                 i += 1
             }
@@ -619,10 +644,10 @@ impl LinePathList
 
         var minimum = Vector2.Max
         var maximum = Vector2.Min
-        for path in .paths
+        for ref path in .paths
         {
-            minimum = Vector2.min(minimum, path.minBounds)
-            maximum = Vector2.max(maximum, path.maxBounds)
+            minimum = Vector2.min(minimum, path.get().minBounds)
+            maximum = Vector2.max(maximum, path.get().maxBounds)
         }
 
         .setBounds(minimum, maximum)
@@ -642,21 +667,21 @@ impl LinePathList
     // shape.intersect(ref frame)
     // ```
     mtd intersect(clip: *LinePathList, rule = Clipper.PolyFillType.NonZero, clipRule = Clipper.PolyFillType.NonZero)
+        where ends .fillCache
         where ends .paths
-        where drops LinePath
     {
         var trf: Clipper.Transform
-        for p in .paths
+        for ref p in .paths
         {
             var path: Clipper.ClipperPath
-            p.polygon.appendClipperPath(ref path)
+            p.get().polygon.appendClipperPath(ref path)
             trf.addPath(ref path, .Subject)
         }
 
-        for p in clip.paths
+        for ref p in clip.paths
         {
             var path: Clipper.ClipperPath
-            p.polygon.appendClipperPath(ref path)
+            p.get().polygon.appendClipperPath(ref path)
             trf.addPath(ref path, .Clip)
         }
 
@@ -698,18 +723,17 @@ impl LinePathList
             return false
         }
 
-        let revisions = .fillCacheRevisions
         if count == 1
         {
-            return not revisions and .fillCacheRevision == .paths[0].revision
+            return .fillCacheRevisions.isEmpty() and .fillCacheRevision == .at(0).revision
         }
 
-        if not revisions or .fillCacheRevision != count
+        if .fillCacheRevisions.count != count
         {
             return false
         }
 
-        for p, i in .paths where revisions[i] != p.revision
+        for ref p, i in .paths where .fillCacheRevisions[i] != p.get().revision
         {
             return false
         }
@@ -721,25 +745,29 @@ impl LinePathList
     {
         let count = .paths.count
         .fillCacheEmpty = count == 0
+        .fillCacheRevisions.clear()
         if count < 2
         {
-            .releaseFillCacheRevisions()
-            .fillCacheRevision = count ? .paths[0].revision : 0
+            .fillCacheRevision = count ? .at(0).revision : 0
             return
         }
 
-        if not .fillCacheRevisions or .fillCacheRevision != count
+        .fillCacheRevisions.reserve(count)
+        for ref p in .paths
         {
-            let previousBytes = .fillCacheRevisions ? .fillCacheRevision * #sizeof(u64) : 0
-            .fillCacheRevisions = cast([*] u64, Memory.realloc(.fillCacheRevisions, count * #sizeof(u64), previousBytes, alignment: #alignof(u64)))
-            .fillCacheRevision  = count
+            .fillCacheRevisions.add(p.get().revision)
         }
+    }
 
-        let revisions = .fillCacheRevisions
-        for p, i in .paths
-        {
-            revisions[i] = p.revision
-        }
+    // Returns a new list with the region of this one under `rule`, without overlaps.
+    private mtd const cleanedCopy(rule: Clipper.PolyFillType)->*LinePathList
+        where result from nothing
+    {
+        let copy = Memory.new!{LinePathList}()
+        copy.paths = .paths
+        copy.setBounds(.minBounds, .maxBounds)
+        copy.clean(rule)
+        return copy
     }
 
     // Returns the geometry a fill can triangulate directly under `rule`, normalizing at most
@@ -758,6 +786,7 @@ impl LinePathList
     // skips normalization. The list must be flattened first.
     #[Swag.Trusted("The only paths that end are those of the copy that the list keeps for itself")]
     internal mtd normalizedFill(rule: Clipper.PolyFillType, byDirection: bool)->*LinePathList
+        where result from me or .fillCache
         where ends .fillCache
         where ends .fillCacheRevisions
     {
@@ -778,15 +807,12 @@ impl LinePathList
             // The antialiased edge follows the points, so an open contour needs its closing segment.
             direct = .paths.count < 2 and
                      (.paths.isEmpty() or
-                      (.paths[0].polygon.isSimple and returnsToStart(ref .paths[0].polygon.points)))
+                      (.at(0).polygon.isSimple and returnsToStart(ref .at(0).polygon.points)))
         }
 
         if not direct
         {
-            let cache = Memory.new!{LinePathList}()
-            deref cache = deref me
-            cache.clean(rule)
-            .fillCache = cache
+            .fillCache = .cleanedCopy(rule)
         }
 
         .storeFillCacheRevisions()

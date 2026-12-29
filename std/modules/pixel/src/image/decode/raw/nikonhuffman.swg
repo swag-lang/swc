@@ -222,7 +222,7 @@ private func parseNikonCurve(metadata: [..] const u8, bits: u32, littleEndian: b
         result.split = Tiff.rd16(metadata, 562, littleEndian)
         for i in count
         {
-            values[i * step] = cast(u16, Tiff.rd16(metadata.buffer + positions + cast(u64, i) * 2, littleEndian))
+            values[i * step] = cast(u16, Tiff.rd16(metadata, positions + cast(u64, i) * 2, littleEndian))
         }
 
         for segment in count - 1
@@ -242,7 +242,7 @@ private func parseNikonCurve(metadata: [..] const u8, bits: u32, littleEndian: b
     {
         for i in count
         {
-            values[i] = cast(u16, Tiff.rd16(metadata.buffer + positions + cast(u64, i) * 2, littleEndian))
+            values[i] = cast(u16, Tiff.rd16(metadata, positions + cast(u64, i) * 2, littleEndian))
         }
 
         result.maxCode = cast(s32, count)

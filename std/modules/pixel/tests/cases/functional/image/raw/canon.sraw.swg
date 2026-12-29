@@ -17,10 +17,10 @@ using Swag, Core, Core.Errors
         16382, 16381, 16383, 16386, 16382, 16383, 16387, 16384]
     let layout = Raw.CanonSliceLayout{4, 2, 1, 2, 2}
     var samples: [16] u16
-    expect Raw.decodeCanonSmallLossless(Frame, ref layout, samples.buffer)
+    expect Raw.decodeCanonSmallLossless(Frame, ref layout, samples)
     Swag.require(Memory.compare(samples.buffer, Expected.buffer, #sizeof(Expected)) == 0)
 
     requireError(try Raw.inspectCanonLossless(Frame, ref layout), UnsupportedFormatError)
     let invalid = Raw.CanonSliceLayout{4, 2, 1, 1, 3}
-    requireError(try Raw.decodeCanonSmallLossless(Frame, ref invalid, samples.buffer), InvalidFormatError)
+    requireError(try Raw.decodeCanonSmallLossless(Frame, ref invalid, samples), InvalidFormatError)
 }

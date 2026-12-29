@@ -1457,7 +1457,11 @@ internal func writeSampleFile()->String
     Swag.require(Hex.texts().ui_Empty == "This file is empty.")
     var options: OptionSheet.Page
     view.describeOptions(ref options)
-    Swag.require(options.rows[1].value == "8-bit" and options.rows[3].value == "Little Endian")
+    Swag.require(options.rows[1].value == "8-bit")
+    Swag.require(options.rows[4].kind == .Choice and options.rows[4].checked and options.rows[4].label == "Little Endian")
+    host.activateOptionRowWhenShown(Hex.texts().ui_EndianBig)
+    view.showOptions()
+    Swag.require(view.bigEndian)
     discard host.render(view)
 
     expect host.app.setLanguage("fr")
@@ -1468,7 +1472,7 @@ internal func writeSampleFile()->String
     var translated: OptionSheet.Page
     view.describeOptions(ref translated)
     Swag.require(translated.rows[1].label == "Largeur des valeurs" and translated.rows[1].value == "8 bits")
-    Swag.require(translated.rows[3].value == "Petit-boutiste")
+    Swag.require(translated.rows[4].label == "Petit-boutiste" and not translated.rows[4].checked and translated.rows[5].checked)
     Swag.require(view.optionsButton.toolTip == "Options")
     Swag.require(view.goToButton.toolTip == "Aller au décalage" and not view.goToButton.isEnabled())
     Swag.require(view.copyFormatsButton.toolTip == "Autres formats de copie" and not view.copyFormatsButton.isEnabled())

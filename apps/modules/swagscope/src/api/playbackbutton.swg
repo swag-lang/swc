@@ -75,7 +75,16 @@ impl PlaybackButton
         let sheet  = OptionSheet.View.create(opener,
                                              func|button = me|(page)
                                             {
-                                                button.playback.addOptionRows(page, button.view, button.showSlideDuration)
+                                                if button.showSlideDuration
+                                                {
+                                                    page.addHeading(appStrings().ui_PlayMode)
+                                                }
+
+                                                button.playback.describePlayModes(page, button.view)
+                                                if button.showSlideDuration
+                                                {
+                                                    button.playback.addSlideDurationLink(page, button.view)
+                                                }
                                             },
                                              owner: .view)
         sheet.doModal(opener, autoDestroy: true)

@@ -118,7 +118,7 @@ impl Panel
         for mode in [PitchLabelMode.Scientific, .MidiNumber]
         {
             let token = Viewer.enumOption("pitchLabels", mode)
-            entries.addInvocation(Configure, [token.toString()], pitchLabelText(mode), .LineNumbers, checked: .pitchLabelMode == mode)
+            entries.addInvocation(Configure, [token.toString()], pitchLabelText(mode), .MatchCase, checked: .pitchLabelMode == mode)
         }
 
         for width in KeyboardWidths.count

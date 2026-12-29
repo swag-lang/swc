@@ -91,7 +91,6 @@ ui_SubtitleTrackNumber     Sous-titres %
 ui_SubtitleTrackLang       (%)
 ui_SubtitleEmbedded        Intégrés
 ui_SubtitleSidecar         Fichier externe
-ui_SubtitleTrack           Piste
 ui_SubtitleAppearance      Apparence
 ui_SubtitleFont            Police
 ui_SubtitleFontSans        Sans empattement système

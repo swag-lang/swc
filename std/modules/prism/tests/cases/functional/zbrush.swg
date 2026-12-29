@@ -519,3 +519,41 @@ func requireInvalid(bytes: [..] const u8, location = #callerlocation)
         Swag.require(scene.ignoredExtensions.contains(String.from("GoZ diffuse map 'C:\\GoZProjects\\Paint.png' matches several files that differ in case only")))
     }
 }
+
+// The height image keeps the samples of a 16-bit or a floating-point displacement map.
+#test
+{
+    let folder = CookDirectory.create("prism-goz-relief-precision")
+    let heights: [2] u16 = [0x1234, 0xABCD]
+    let gray    = Pixel.Image.create(2, 1, .Gray16, Swag.makeSlice(cast(*const u8, heights.buffer), 4))
+    let png     = expect gray.encodeToBytes(".png")
+    expect File.writeAllBytes(folder.file("height.png"), png.toSlice())
+
+    let writer   = Writer.mappedSculpt("", "", "height.png")
+    let scene    = expect Scene.decode(writer.bytes.toSlice(), "relief.goz", folder.path)
+    let material = ref scene.materials[0]
+    let packed   = ref scene.images[scene.imageOf(material.texture(.MetallicRoughness))]
+    Swag.require(packed.pixelFormat == .RGB16)
+    let samples = cast([*] const u16, packed.pixels.storage())
+    Swag.require(samples[0] == 0x1234 and samples[1] == 0xFFFF and samples[2] == 0)
+    Swag.require(samples[3] == 0xABCD and samples[4] == 0xFFFF and samples[5] == 0)
+
+    // Vector displacement that differs below the eighth bit is still not scalar.
+    let vectors: [3] u16 = [0x1200, 0x1201, 0x1200]
+    let vector    = Pixel.Image.create(1, 1, .RGB16, Swag.makeSlice(cast(*const u8, vectors.buffer), 6))
+    let vectorPng = expect vector.encodeToBytes(".png")
+    expect File.writeAllBytes(folder.file("height.png"), vectorPng.toSlice())
+    let skipped = expect Scene.decode(writer.bytes.toSlice(), "relief.goz", folder.path)
+    Swag.require(skipped.images.isEmpty() and skipped.materials[0].parallaxDepthUv == 0)
+
+    let floats: [2] f32 = [-0.25, 1.5]
+    let real = Pixel.Image.create(2, 1, .GrayF32, Swag.makeSlice(cast(*const u8, floats.buffer), 8))
+    let exr  = expect real.encodeToBytes(".exr")
+    expect File.writeAllBytes(folder.file("height.exr"), exr.toSlice())
+    let floating = Writer.mappedSculpt("", "", "height.exr")
+    let decoded  = expect Scene.decode(floating.bytes.toSlice(), "relief.goz", folder.path)
+    let values   = ref decoded.images[decoded.imageOf(decoded.materials[0].texture(.MetallicRoughness))]
+    Swag.require(values.pixelFormat == .RGBF32)
+    let kept = cast([*] const f32, values.pixels.storage())
+    Swag.require(kept[0] == -0.25 and kept[3] == 1.5)
+}

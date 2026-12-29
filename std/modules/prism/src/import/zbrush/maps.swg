@@ -70,33 +70,58 @@ private func addRelief(loader: *Ply.TextureLoader, scene: *Scene, material: *Mat
     material.parallaxDepthUv = DefaultParallaxDepthUv
 }
 
-// Packs normalized scalar height in R, keeping roughness at one and metalness at zero.
+// Packs scalar height in R, keeping roughness at one and metalness at zero. A source of more than
+// eight bits keeps its samples, as 16-bit integers or floating point. Returns an empty image when
+// the channels differ, which is how vector displacement shows.
 private func packHeight(image: *const Pixel.Image, options: ImportOptions)->Pixel.Image
 {
+    let format = heightFormat(image.pixelFormat)
     let limits = Pixel.DecodeOptions{maxPixels: options.maxImagePixels, maxDecodedBytes: options.maxImageBytes}
-    catch limits.checkImage(image.width, image.height, .RGB8) { return {} }
+    catch limits.checkImage(image.width, image.height, format) { return {} }
 
-    var result = Pixel.Image.create(image.width, image.height, .RGB8)
-    for y in image.height
+    switch format
+    {
+    case .RGBF32: return packSamples!{f32}(image, format, 1)
+    case .RGB16:  return packSamples!{u16}(image, format, Swag.U16.Max)
+    default:      return packSamples!{u8}(image, format, Swag.U8.Max)
+    }
+}
+
+private func heightFormat(source: Pixel.PixelFormat)->Pixel.PixelFormat
+{
+    switch source
+    {
+    case .Gray16, .GrayAlpha16, .RGB16, .RGBA16:
+        return .RGB16
+
+    case .GrayF16, .GrayAlphaF16, .GrayF32, .GrayAlphaF32, .RGBF16, .RGBAF16, .RGBF32, .RGBAF32:
+        return .RGBF32
+
+    default:
+        return .RGB8
+    }
+}
+
+private func packSamples!{T}(image: *const Pixel.Image, format: Pixel.PixelFormat, one: T)->Pixel.Image
+{
+    var result = image.convertedSamplesTo(format)
+    for y in result.height
     {
         if Swag.isCancelled()
         {
             return {}
         }
 
-        // Pixel stores rows bottom up, while texture coordinates count rows from the top.
-        let row = result.pixels.storage() + cast(u64, result.height - 1 - y) * cast(u64, result.rowStride)
-        for x in image.width
+        let row = cast([*] T, result.pixels.storage() + cast(u64, y) * cast(u64, result.rowStride))
+        for x in result.width
         {
-            let color = image.pixelColor(x, y)
-            if color.r != color.g or color.r != color.b
+            let pixel = row + cast(u64, x) * 3
+            if pixel[0] != pixel[1] or pixel[0] != pixel[2]
             {
                 return {}
             }
 
-            let pixel = row + cast(u64, x) * 3
-            pixel[0] = color.r
-            pixel[1] = 255
+            pixel[1] = one
             pixel[2] = 0
         }
     }

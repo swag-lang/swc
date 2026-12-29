@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 

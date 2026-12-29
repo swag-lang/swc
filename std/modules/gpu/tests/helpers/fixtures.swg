@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core
 

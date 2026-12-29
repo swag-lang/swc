@@ -73,6 +73,8 @@ CPU.
 
 */
 
+#global #[Swag.StrictSafety]
+
 #import("core")
 
 #static if #os == Swag.TargetOs.Linux

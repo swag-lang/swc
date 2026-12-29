@@ -1,20 +1,36 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
 struct WebSocketServerFixture
 {
+    #[Swag.View]
     late listener: *Http.Server
 }
 
 struct WebSocketStatusFixture
 {
+    #[Swag.View]
     late listener: *TcpListener
+}
+
+// The thread of each server receives the address of the fixture that its test declares, and the test waits for the thread.
+#[Swag.Trusted("Each test starts this thread with the address of a 'WebSocketStatusFixture' that outlives it")]
+private func statusFixture(thread: *const Threading.Thread)->*WebSocketStatusFixture
+{
+    return cast(*WebSocketStatusFixture, unwrap thread.userParam)
+}
+
+#[Swag.Trusted("Each test starts this thread with the address of a 'WebSocketServerFixture' that outlives it")]
+private func serverFixture(thread: *const Threading.Thread)->*WebSocketServerFixture
+{
+    return cast(*WebSocketServerFixture, unwrap thread.userParam)
 }
 
 func serveWebSocketCustomStatus(thread: *const Threading.Thread)
 {
-    let fixture = cast(*WebSocketStatusFixture, unwrap thread.userParam)
+    let fixture = statusFixture(thread)
     var stream  = expect fixture.listener.accept()
     var request: String
     var buffer:  [1024] u8
@@ -50,7 +66,7 @@ func serveWebSocketCustomStatus(thread: *const Threading.Thread)
 
 func serveWebSocket(thread: *const Threading.Thread)
 {
-    let fixture    = cast(*WebSocketServerFixture, unwrap thread.userParam)
+    let fixture    = serverFixture(thread)
     var connection = expect fixture.listener.accept()
     let request    = expect connection.readRequest()
     var socket     = expect connection.upgradeWebSocket(request)

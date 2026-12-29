@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 // Texel encoders round to nearest even and pin their byte values.
 #test

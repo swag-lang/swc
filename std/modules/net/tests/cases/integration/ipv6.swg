@@ -1,15 +1,23 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
 struct Ipv6HttpFixture
 {
+    #[Swag.View]
     server: *Http.Server
+}
+
+#[Swag.Trusted("The test starts this thread with the address of its fixture, and waits for it before the fixture ends")]
+private func ipv6Fixture(thread: *const Threading.Thread)->*Ipv6HttpFixture
+{
+    return cast(*Ipv6HttpFixture, unwrap thread.userParam)
 }
 
 func serveIpv6Http(thread: *const Threading.Thread)
 {
-    let fixture    = cast(*Ipv6HttpFixture, unwrap thread.userParam)
+    let fixture    = ipv6Fixture(thread)
     var connection = expect fixture.server.accept()
     let request    = expect connection.readRequest()
     Swag.require(request.target == "/")

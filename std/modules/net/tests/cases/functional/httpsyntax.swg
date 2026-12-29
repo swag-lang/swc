@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -89,7 +90,7 @@ func parseHeaders(response: *Http.Response, lines: [..] const string)->Http.Head
     var response: Http.Response
     var bytes:    Array!{u8}
     bytes.resize(Http.MaxLocationBytes + 1)
-    Memory.set(bytes.storage(), 'x', bytes.count)
+    Slice.fill(bytes.toSlice(), 'x')
     let location = Format.toString("Location: %\r\n", cast(string, bytes.toSlice()))
     Swag.require(parseHeaders(ref response, ["HTTP/1.1 200 OK\r\n", location.toString()]) == .Accepted)
     requireError(try Http.resolveLocation(ref response), Errors.OverflowError)

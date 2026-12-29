@@ -1,5 +1,6 @@
 #global private
 #global namespace Vulkan
+#global #[Swag.StrictSafety]
 
 using Core
 

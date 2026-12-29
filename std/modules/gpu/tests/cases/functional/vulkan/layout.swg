@@ -2,6 +2,7 @@
 // @NOTICE: /THIRDPARTY.md#khronos-vulkan-registry
 #global private
 #global namespace Vulkan
+#global #[Swag.StrictSafety]
 
 // Sizes, alignments and field offsets follow the C rules of the 64-bit Vulkan ABI.
 #assert(#sizeof(VkExtent2D) == 8 and #alignof(VkExtent2D) == 4)

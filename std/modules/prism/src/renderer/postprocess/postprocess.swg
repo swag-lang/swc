@@ -480,7 +480,6 @@ impl PostProcess
                 recorders.add(ref .localPass)
 
                 output.localExposure       = local
-                output.constants.localGrid = [cast(s32, width), cast(s32, height)]
                 output.constants.spacing   = cast(f32, LocalMapStep)
                 output.constants.contrast  = auto.localContrast.z > 0 ?
                                              packPair(auto.localContrast.x, auto.localContrast.y) : packPair(Math.clamp(auto.localStrength, 0, 1), 0)

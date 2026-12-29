@@ -178,3 +178,60 @@ using Core, Core.Math
     requireError(try renderer.renderViews(ref world, views, submissions), Errors.BadParameterError)
     Swag.require(device.batches.count == before and submissions[0].status == .Skipped and submissions[1].status == .Skipped)
 }
+
+// Falloff follows the principal point on both perspective and orthographic outputs.
+#test
+{
+    const Width   = 121_u32
+    const Height  = 81_u32
+    const CenterX = 80_s32
+    const CenterY = 49_s32
+    const Ring    = 20_s32
+    var rig = expect GoldenRig.open()
+    defer rig.close()
+    let gpu = rig.gpu
+    var scene: Scene
+    scene.materials.add({baseColor: {0, 0, 0, 1}, emissive: {0.5, 0.5, 0.5}, visibleEmissionOnly: true})
+    var primitive: Primitive
+    primitive.positions.add([{-8, -8, 0}, {8, -8, 0}, {8, 8, 0}, {-8, 8, 0}])
+    primitive.normals.add([{0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}])
+    primitive.indices.add([0, 1, 2, 0, 2, 3])
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add({mesh: 0})
+    scene.roots.add(0)
+    expect rig.renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(target)
+    let handle = rig.renderer.createView()
+    defer rig.renderer.destroyView(handle)
+    var settings = rig.renderer.settings
+    settings.toneMapper      = .Clamp
+    settings.exposure        = {1}
+    settings.bloom.intensity = 0
+    for kind in [CameraKind.Perspective, .Orthographic]
+    {
+        let lens = Camera{kind: kind, nearPlane: 0.1, farPlane: 20, xMagnify: 2, yMagnify: 1.5,
+                          xShift: 1 - (2 * CenterX + 1) / cast(f32, Width), yShift: (2 * CenterY + 1) / cast(f32, Height) - 1}
+        let camera = RenderCamera{view: Matrix4x4.createLookAt({0, 0, 4}, {}, {0, 1, 0}),
+                                  projection: lens.projectionMatrix(cast(f32, Width) / Height)}
+        var views: [1] RenderView = [{view: handle, target: target, settings: settings, explicitCamera: ref camera}]
+        expect rig.renderer.renderViews(ref world, views)
+        let unfiltered = (expect Prism.readTarget(gpu, target)).pixelColor(CenterX, CenterY).r
+        views[0].settings.vignetteStops = 4
+        expect rig.renderer.renderViews(ref world, views)
+        let image  = expect Prism.readTarget(gpu, target)
+        let center = image.pixelColor(CenterX, CenterY).r
+        let left   = image.pixelColor(CenterX - Ring, CenterY).r
+        let right  = image.pixelColor(CenterX + Ring, CenterY).r
+        let top    = image.pixelColor(CenterX, CenterY - Ring).r
+        let bottom = image.pixelColor(CenterX, CenterY + Ring).r
+        Swag.check(Math.abs(cast(s32, center) - unfiltered) <= 1 and left + 5 < center,
+                   Format.toString("the falloff misses the optical axis: center %, unfiltered %, ring %", center, unfiltered, left))
+        Swag.check(Math.abs(cast(s32, left) - right) <= 1 and Math.abs(cast(s32, top) - bottom) <= 1 and
+                   Math.abs(cast(s32, left) - top) <= 1, "equal sensor distances give different falloff")
+    }
+}

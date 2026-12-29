@@ -372,6 +372,8 @@ internal impl Renderer
         outputPass.background             = d.background
         outputPass.constants.toneAndGrain = packToneAndGrain(.settings.toneMapper, .settings.filmGrain, .frames.frameCount())
         outputPass.constants.effects    = displayEffects(try .device.targetDesc(d.target).format, .settings.vignetteStops, .settings.chromaticAberration)
+        let opticalShift = projectionShift(d.cameraFrame.projection)
+        outputPass.constants.opticalShift = [opticalShift.x, opticalShift.y]
         if d.overlays.count
         {
             with overlayContext

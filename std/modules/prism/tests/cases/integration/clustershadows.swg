@@ -897,3 +897,140 @@ func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, c
                    onGpu.viewState.gpuCulling.overflows,
                    onGpu.viewState.gpuCulling.casterPool.room * 100 / MeasuredRoom.Whole)
 }
+
+// Copies the root bytes as a reader of the packed cluster pool.
+func queueClusterRootRead(gpu: IDevice, pages: BufferHandle, place: ClusterPagePlace, readback: BufferHandle, offset: u64)->SubmitTicket
+{
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(pages, .AnyRead, .CopySource))
+    commands.copyBuffer(pages, place.byteOffset(), readback, offset, place.bytes)
+    commands.barrier(Barrier.ofBuffer(pages, .CopySource, .AnyRead))
+    return expect submitList(gpu, ref commands)
+}
+
+// Two outstanding native reads keep the retired root's bytes alive. Both of
+// the previously seeded cameras can then draw from the classic mesh.
+#[Swag.TestTag("integration.renderer.vulkan.clusterrootoverlap")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.06)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world = shadowGrid(ref scene)
+    let cameras: [2] OrbitCamera = [{distance: 24, sceneRadius: 40, pitch: Angle.fromDegrees(35)},
+                                    {target: {3, 0, -3}, distance: 18, sceneRadius: 40, pitch: Angle.fromDegrees(48)}]
+
+    var renderer = shadowClusterRenderer(gpu, ref scene, directory.toString(), true)
+    renderer.settings.shadows.atlasSize    = 512
+    renderer.settings.shadows.cascadeSize = 256
+    var views: [2] RenderView
+    defer
+    {
+        for view in views
+        {
+            renderer.destroyView(view.view)
+            gpu.destroyTarget(view.target)
+        }
+    }
+
+    for ref view, index in views
+    {
+        deref view = {view: renderer.createView(), camera: cameras[index],
+                      target: expect gpu.createTarget({width: 96, height: 96}),
+                      settings: renderer.settings, background: {0, 0, 0, 1}}
+    }
+
+    discard drawSettledShadows(gpu, ref renderer, ref world, cameras[0], views[0].target,
+                               func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.shadowBuckets.count > 0)
+    renderer.finishFrames()
+    for _ in 4
+    {
+        expect renderer.renderViews(ref world, views)
+    }
+
+    for view in views
+    {
+        let state = unwrap renderer.stateOf(view.view)
+        Swag.require(state.gpuCulling.seeded and state.gpuCulling.shadowBuckets.count > 0)
+        discard expect Prism.readTarget(gpu, view.target)
+    }
+
+    let streaming = unwrap renderer.meshStreaming
+    let meshIndex = streaming.byPrimitive[0]
+    let mesh      = ref streaming.meshes[meshIndex]
+    let root      = mesh.clusters.groups.back().firstChild
+    let place     = mesh.clusters.clusters[root].place
+    Swag.require(place.chunk != ClusterPagePool.NoChunk)
+    let pages = renderer.clusterPages.chunks[place.chunk].words
+
+    let bytes = place.bytes
+    let readback = expect gpu.createBuffer({size: bytes * 3, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+    expect gpu.wait(queueClusterRootRead(gpu, pages, place, readback, 0))
+
+    var read = struct {pages: BufferHandle, place: ClusterPagePlace, result: BufferHandle}{pages, place, readback}
+    expect Gpu.Diagnostics.withGatedGraphicsQueue(device, func|device, ref renderer, ref read|()
+    {
+        let gpu: IDevice = device
+        let first  = queueClusterRootRead(gpu, read.pages, read.place, read.result, read.place.bytes)
+        let second = queueClusterRootRead(gpu, read.pages, read.place, read.result, read.place.bytes * 2)
+        Swag.require(not gpu.isComplete(first) and not gpu.isComplete(second))
+
+        let live      = unwrap renderer.meshStreaming
+        let meshIndex = live.byPrimitive[0]
+        renderer.retireMeshClusters(live, meshIndex)
+        live.meshes[meshIndex].clustersFailed = true
+        Swag.require(device.bufferAwaitingRetirement(read.pages) and not renderer.seedsClusterCut(0))
+        Swag.require(renderer.primitives[0].indexCount > 0, "root retirement removed the classic draw")
+        Swag.require(not gpu.isComplete(first) and not gpu.isComplete(second), "the root was retired after its readers completed")
+    })
+
+    expect gpu.invalidateBuffer(readback, 0, bytes * 3)
+    let mapped = expect gpu.mapBuffer(readback)
+    Swag.require(mapped[until bytes] == mapped[bytes until bytes * 2])
+    Swag.require(mapped[until bytes] == mapped[bytes * 2 until bytes * 3])
+    Console.printf("root overlap: both queued reads retained the original % bytes\n", bytes)
+
+    renderer.setMeshLevelError(1e6)
+    renderer.setMeshShadowLevelError(1e6)
+    renderer.dropRetainedShadows = true
+    expect renderer.renderViews(ref world, views)
+    var classic: [2] Pixel.Image
+    for view, index in views
+    {
+        classic[index] = expect Prism.readTarget(gpu, view.target)
+        let state = unwrap renderer.stateOf(view.view)
+        Swag.require(state.drawnTriangles > 0 and not state.shadowCulling.seedsCut)
+    }
+
+    // Compare each camera and its cascade atlas with the synchronous CPU classic draw.
+    var cpu = shadowClusterRenderer(gpu, ref scene, directory.toString(), false)
+    cpu.settings.shadows.atlasSize    = 512
+    cpu.settings.shadows.cascadeSize = 256
+    cpu.setMeshLevelError(1e6)
+    cpu.setMeshShadowLevelError(1e6)
+    let cpuStream = unwrap cpu.meshStreaming
+    let cpuIndex  = cpuStream.byPrimitive[0]
+    cpuStream.meshes[cpuIndex].clustersFailed = true
+    for view, index in views
+    {
+        let expected = drawSettledShadows(gpu, ref cpu, ref world, cameras[index], view.target,
+                                          func(renderer: *Renderer)->bool => renderer.drawnTriangles > 0)
+        Swag.require(classic[index].pixels.toSlice() == expected.pixels.toSlice(), "the camera's fallback differs from its CPU classic draw")
+        let state = unwrap renderer.stateOf(view.view)
+        requireSameShadowDepth(gpu, ref cpu.shadows, ref state.shadows, "root retired with two pending readers")
+    }
+
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}

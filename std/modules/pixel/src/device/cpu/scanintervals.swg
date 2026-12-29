@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Math
 
 // A stroke sample usually resolves only a few intervals. The overflow keeps its allocation
@@ -12,7 +14,7 @@ internal struct StrokeIntervalRow
 
 private impl StrokeIntervalRow
 {
-    #[Swag.Inline]
+    #[Swag.Inline, Swag.Trusted("'local' or 'overflow' holds 'count' intervals: 'add' and 'clear' are the only places that write them")]
     mtd storage()->[*] ScanInterval => .count > InlineCount ? .overflow.storage() : cast([*] ScanInterval, ref .local[0])
 
     #[Swag.Inline]
@@ -42,7 +44,7 @@ private impl StrokeIntervalRow
     }
 }
 
-#[Swag.Inline]
+#[Swag.Inline, Swag.Trusted("Each caller passes two indices below the count of the row, which its switch on that count shows")]
 private func compareSwapIntervals(intervals: [*] ScanInterval, first, second: u64)
 {
     if intervals[first].left > intervals[second].left
@@ -73,52 +75,60 @@ internal impl ScanScratch
         where ends .coverage
     {
         .coverage.growResize(cast(u64, width))
-        let coverage = .coverage.storage()
+        var coverage: [*] f32
+        #[Swag.Trusted("'growResize' just gave 'coverage' at least the 'width' values that this address is used for")]
+        {
+            coverage = .coverage.storage()
+        }
+
         let start    = cast(u64, row) * VerticalSamples
         let samples  = rows[start until start + VerticalSamples]
         var low      = cast(f32, width)
         var high: f32
-        for ref sample in samples where sample.count
+        #[Swag.Trusted("'storage' gives the 'count' intervals of the row, and each index and slice here stays below this count")]
         {
-            var ordered   = true
-            let intervals = sample.storage()
-            var previous: f32
-            for index in sample.count
+            for ref sample in samples where sample.count
             {
-                let item = intervals[index]
-                ordered  = ordered and previous <= item.left
-                previous = item.left
-                high     = Math.max(high, item.right)
-            }
-
-            if not ordered
-            {
-                switch sample.count
+                var ordered   = true
+                let intervals = sample.storage()
+                var previous: f32
+                for index in sample.count
                 {
-                case 1:
-                    break
-
-                case 2:
-                    compareSwapIntervals(intervals, 0, 1)
-
-                case 3:
-                    compareSwapIntervals(intervals, 0, 1)
-                    compareSwapIntervals(intervals, 1, 2)
-                    compareSwapIntervals(intervals, 0, 1)
-
-                case 4:
-                    compareSwapIntervals(intervals, 0, 1)
-                    compareSwapIntervals(intervals, 2, 3)
-                    compareSwapIntervals(intervals, 0, 2)
-                    compareSwapIntervals(intervals, 1, 3)
-                    compareSwapIntervals(intervals, 1, 2)
-
-                default:
-                    Slice.sort(Swag.makeSlice(intervals, sample.count), func||(lhs, rhs) => lhs.left <=> rhs.left)
+                    let item = intervals[index]
+                    ordered  = ordered and previous <= item.left
+                    previous = item.left
+                    high     = Math.max(high, item.right)
                 }
-            }
 
-            low = Math.min(low, intervals[0].left)
+                if not ordered
+                {
+                    switch sample.count
+                    {
+                    case 1:
+                        break
+
+                    case 2:
+                        compareSwapIntervals(intervals, 0, 1)
+
+                    case 3:
+                        compareSwapIntervals(intervals, 0, 1)
+                        compareSwapIntervals(intervals, 1, 2)
+                        compareSwapIntervals(intervals, 0, 1)
+
+                    case 4:
+                        compareSwapIntervals(intervals, 0, 1)
+                        compareSwapIntervals(intervals, 2, 3)
+                        compareSwapIntervals(intervals, 0, 2)
+                        compareSwapIntervals(intervals, 1, 3)
+                        compareSwapIntervals(intervals, 1, 2)
+
+                    default:
+                        Slice.sort(Swag.makeSlice(intervals, sample.count), func||(lhs, rhs) => lhs.left <=> rhs.left)
+                    }
+                }
+
+                low = Math.min(low, intervals[0].left)
+            }
         }
 
         let first = cast(u64, Math.floor(low))
@@ -128,10 +138,13 @@ internal impl ScanScratch
             return {coverage, 0, 0}
         }
 
-        Memory.clear(coverage + first, (end - first) * #sizeof(f32))
-        for ref sample in samples where sample.count
+        #[Swag.Trusted("'coverage' has 'width' values, and 'addStrokeIntervals' clamps each interval between bounds that its caller keeps there")]
         {
-            paintIntervals(coverage, Swag.makeSlice(sample.storage(), sample.count))
+            Memory.clear(coverage + first, (end - first) * #sizeof(f32))
+            for ref sample in samples where sample.count
+            {
+                paintIntervals(coverage, Swag.makeSlice(sample.storage(), sample.count))
+            }
         }
 
         return {coverage, first, end}
@@ -166,7 +179,7 @@ private struct IntervalEdge
 }
 
 // Projects a quad's four vertices onto the same sample grid as the scalar collector.
-#[Swag.Inline]
+#[Swag.Inline, Swag.Trusted("The only caller passes a source of four points, and 'points' and 'samples' of at least four elements")]
 private func projectStrokeQuad(source: [*] const Vector2, transform: *const Transform2, origin: Vector2, start, end: s32, points: [*] Vector2, samples: [*] s32)->struct {valid: bool, low, high: s32, top, bottom: u64}
 {
     using Math.Simd
@@ -204,6 +217,7 @@ private func projectStrokeQuad(source: [*] const Vector2, transform: *const Tran
 // Both chains of a vertically monotone stroke fragment cover the same sample rows.
 // Pair their crossings as they are generated, so the winding resolver sees only intervals.
 internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: [..] const Vector2, transform: *const Transform2, origin: Vector2, forwardRight: bool, firstRow: s32, minX, maxX: f32)->bool
+    where ends rows
 {
     const Capacity = 16
     if source.count < 3 or source.count > Capacity
@@ -327,12 +341,15 @@ internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: [..] cons
                     let list = ref rows[row]
                     if list.count
                     {
-                        let previous = list.storage() + list.count - 1
-                        if a <= previous.right and b >= previous.left
+                        #[Swag.Trusted("A row with a count has that many intervals in 'storage'")]
                         {
-                            previous.left  = Math.min(previous.left, a)
-                            previous.right = Math.max(previous.right, b)
-                            continue
+                            let previous = list.storage() + list.count - 1
+                            if a <= previous.right and b >= previous.left
+                            {
+                                previous.left  = Math.min(previous.left, a)
+                                previous.right = Math.max(previous.right, b)
+                                continue
+                            }
                         }
                     }
 
@@ -361,14 +378,17 @@ internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: [..] cons
                     let list = ref rows[row]
                     if list.count
                     {
-                        let previous = list.storage() + list.count - 1
-                        if a <= previous.right and b >= previous.left
+                        #[Swag.Trusted("A row with a count has that many intervals in 'storage'")]
                         {
-                            previous.left  = Math.min(previous.left, a)
-                            previous.right = Math.max(previous.right, b)
-                            xLeft          += leftStep
-                            xRight         += rightStep
-                            continue
+                            let previous = list.storage() + list.count - 1
+                            if a <= previous.right and b >= previous.left
+                            {
+                                previous.left  = Math.min(previous.left, a)
+                                previous.right = Math.max(previous.right, b)
+                                xLeft          += leftStep
+                                xRight         += rightStep
+                                continue
+                            }
                         }
                     }
 

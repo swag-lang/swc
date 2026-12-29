@@ -3,6 +3,7 @@
 //! Role: Schedule scans and feed them the same quantized blocks as sequential encoding.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -24,6 +25,7 @@ private struct ProgressiveBlock
 impl Writer
 {
     mtd finishScan()
+        where ends .stream
     {
         let padding = (8 - (.bitCount & 7)) & 7
         if padding
@@ -50,6 +52,16 @@ impl Writer
         {
             .stream.addBytes(bucket.bytes(), false)
         }
+    }
+
+    // Ends the own stream of a scan, and appends it to the file.
+    private mtd closeProgressiveScan(scan: *ProgressiveScan)
+        where ends .stream
+        where ends scan.writer.stream
+        where .stream apart from scan
+    {
+        scan.writer.finishScan()
+        .appendProgressiveScan(ref scan.writer.stream)
     }
 
     #[Swag.Inline]
@@ -413,6 +425,7 @@ impl Writer
     }
 
     private mtd encodeProgressiveScans!{Optimize: bool}(chroma: EncodeChromaMode, grayscale: bool, lumaBlocks: u32)
+        where ends .stream
     {
         var scans: [3] ProgressiveScan
         let components = grayscale ? 1 : 3
@@ -459,14 +472,13 @@ impl Writer
             .finishScan()
             for component in components
             {
-                let writer = ref scans[component].writer
-                writer.finishScan()
-                .appendProgressiveScan(ref writer.stream)
+                .closeProgressiveScan(ref scans[component])
             }
         }
     }
 
     mtd encodeProgressive(chroma: EncodeChromaMode, grayscale: bool)
+        where ends .stream
     {
         let mcuWidth   = grayscale or chroma == .Yuv444 ? 8_u32 : 16
         let mcuHeight  = grayscale or chroma != .Yuv420 ? 8_u32 : 16

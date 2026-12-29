@@ -7,6 +7,7 @@ using Win32
 
 // Converts a file system time to UTC, or to the default date when it is out of range.
 internal func nativeDateTime(fileTime: FILETIME)->Time.DateTime
+    where never locks
 {
     var systemTime: SYSTEMTIME
     catch FileTimeToSystemTime(ref fileTime, ref systemTime) { return {} }

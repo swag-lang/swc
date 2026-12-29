@@ -688,11 +688,23 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 ### std.prism.shadows.019 — Stabilize local shadow coverage by visible light energy
 
 - Tags: #feature #optim #gpu #rendering #3d
+- Evidence: Local admission weights peak intensity by the screen-clipped projection of the
+  light's influence bound. Tile resolution still follows the unclipped bound. A scarce cube
+  stays with the on-screen light when the stronger light's influence only grazes the viewport,
+  in both perspective and shifted orthographic views. The brighter light wins when equally
+  visible and rejected lights retain direct lighting.
+- Evidence: In a nine-frame Vulkan pan across a gallery at 960 × 540, with six views and
+  256-texel tiles on both builds, the mean pixel count exceeding the fully shadowed reference
+  by at least 24 display codes fell from 29,893 to 10,600. Mean absolute RGB error fell from
+  3.45 to 1.33 display codes. High budgets 48 local views and UltraHigh 96, enough for at most
+  8 and 16 complete point cubes before atlas constraints.
+- Evidence: In alternating lavapipe runs, the six-view gallery GPU median rose from 47.1 to
+  55.2 ms as the larger on-screen shadow reached more receivers. With all 18 views active
+  on both builds it stayed at 81.1 to 81.3 ms. CPU shadow planning with 603 authored lights
+  went from 49 to 53 µs at the median and 90 to 92 µs at p95 (96 timed frames per variant).
 - Next: Move a camera across a wall lit by 1,000 competing points and spots. Compare the current
-  footprint weighted by peak intensity with measured receiver energy, temporal retention and
-  sparse cached cube faces. Track rejected energy and time to refresh moving lights.
-- Evidence: High budgets 48 local views and UltraHigh 96, enough for at most 8 and 16 complete
-  point cubes before atlas constraints. Rejected lights retain direct lighting.
+  screen-clipped footprint weighted by peak intensity with measured receiver energy, temporal
+  retention and sparse cached cube faces. Track rejected energy and time to refresh moving lights.
 - Done when: Plot unoccluded light leaking through the wall against exhaustive visibility,
   admission churn, memory and p95. Check spot versus cube cost, one-sided panel masks, atlas
   saturation and a dominant lamp crossing the admission boundary. Preserve direct illumination

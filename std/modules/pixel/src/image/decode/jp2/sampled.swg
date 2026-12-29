@@ -18,9 +18,9 @@ private func storeTile!{Sample}(plane: *ComponentPlane, bounds: Rect, source: [.
     let scale = OutputScale{midpoint: 1_s64 << (precision - 1)}
     for y in cast(u64, bounds.height())
     {
-        let row    = source.buffer + y * width
-        let target = plane.samples.storage() +
-                     (bounds.y0 - plane.bounds.y0 + y) * plane.bounds.width() + (bounds.x0 - plane.bounds.x0)
+        let row    = source[y * width until y * width + width]
+        let first  = cast(u64, bounds.y0 - plane.bounds.y0 + y) * plane.bounds.width() + (bounds.x0 - plane.bounds.x0)
+        let target = plane.samples.toSlice()[first until first + width]
         for x in width
         {
             #static if Sample == s32
@@ -99,18 +99,17 @@ private func extendPlane(plane: *const ComponentPlane, image: Rect, dx, dy: u32)
         return result
     }
 
-    var target = result.storage()
+    let samples = plane.samples.toSlice()
     for y in image.height()
     {
         // The first pixels can precede the first sample, which then covers them.
         let sourceY = Math.clamp((image.y0 + y) / dy, bounds.y0, bounds.y1 - 1) - bounds.y0
-        let row     = plane.samples.storage() + cast(u64, sourceY) * bounds.width()
+        let row     = samples[cast(u64, sourceY) * bounds.width() to]
+        let target  = result.toSlice()[cast(u64, y) * width until cast(u64, y) * width + width]
         for x in width
         {
             target[x] = row[Math.clamp((image.x0 + cast(u32, x)) / dx, bounds.x0, bounds.x1 - 1) - bounds.x0]
         }
-
-        target += width
     }
 
     return result

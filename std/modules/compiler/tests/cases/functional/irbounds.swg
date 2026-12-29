@@ -259,3 +259,71 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("%", kind).toString())
     }
 }
+
+// A 16-bit sum takes 257 unsigned bytes or 256 signed bytes, including -128.
+// One more addition, a different starting value or testing the old counter can overflow.
+#test
+{
+    enum Addition
+    {
+        Fits
+        Extra
+        Seed
+        OldIndex
+        StartsBelow
+    }
+
+    for isSigned in [false, true]
+    {
+        for kind in Addition
+        {
+            var module: IrModule
+            var b     = IrWriter.start(ref module, "sum", .I16, [.I64])
+            let index = b.value(.I64)
+            let sum   = b.value(.I16)
+            let loop  = b.addBlock()
+            let next  = b.addBlock()
+            let stop  = b.addBlock()
+            let done  = b.addBlock()
+            let turns = (isSigned ? 256_s64 : 257) + (kind == .Extra ? 1 : 0)
+            let seed  = kind == .Seed ? (isSigned ? -1_s64 : 1) : 0
+            b.copy(index, b.integer(.I64, kind == .StartsBelow ? -1 : 0))
+            b.copy(sum, b.integer(.I16, seed))
+            b.jump(loop)
+            b.begin(loop)
+            let item  = b.op(.Load, .I8, b.op(.Add, .I64, 0, index))
+            let part  = b.op(isSigned ? .ExtendS : .ExtendU, .I16, item)
+            let total = b.op(.Add, .I16, sum, part)
+            if isSigned
+            {
+                let signs = b.op(.And, .I16, b.op(.Xor, .I16, total, sum), b.op(.Xor, .I16, total, part))
+                b.branch(b.op(.LtS, .I16, signs, b.integer(.I16, 0)), stop, next)
+            }
+            else
+            {
+                b.branch(b.op(.LtU, .I16, total, sum), stop, next)
+            }
+
+            b.begin(next)
+            b.copy(sum, total)
+            let grown = b.op(.Add, .I64, index, b.integer(.I64, 1))
+            let again = b.op(.LtS, .I64, kind == .OldIndex ? index : grown, b.integer(.I64, turns))
+            b.copy(index, grown)
+            b.branch(again, loop, done)
+            b.begin(stop)
+            b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow)})
+            b.begin(done)
+            b.ret(sum)
+            Swag.require(verifyModule(ref module).isValid())
+            var graph:  FlowGraph
+            var prover: GuardProver
+            var cfg:    CfgSimplifier
+            let code = ref module.functions[0]
+            graph.build(code)
+            discard prover.run(code, ref graph)
+            discard cfg.run(code)
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(countOf(ref module, 0, .Trap) == (kind == .Fits ? 0 : 1), Format.toString("% %", kind, isSigned).toString())
+        }
+    }
+}

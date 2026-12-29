@@ -230,3 +230,80 @@ using Core, Core.Math
     Swag.require(shown.nodes[0].children.count == 2 and shown.animations[0].channels.count == 2)
     Swag.require(shown.ignoredExtensions.count == 1 and shown.ignoredExtensions[0] == "UsdGeomPointInstancer.invisibleIds.timeSamples")
 }
+
+// A collection binds by the path of each instance, so two instances of one prototype can take other
+// materials, with and without a material variant. Equal bindings still share one mesh.
+#test
+{
+    let scene = expect sceneOfUsda("""
+        def Material "Red" {}
+        def Material "Blue" {}
+        def Material "Green" {}
+        class Xform "Proto"
+        {
+            def Cube "Box" {}
+        }
+        def Xform "W" (
+            prepend apiSchemas = ["MaterialBindingAPI", "CollectionAPI:c"]
+            variants = { string look = "blue" }
+            prepend variantSets = "look"
+        )
+        {
+            rel collection:c:includes = </W/A>
+            rel material:binding:collection:c = [</W.collection:c>, </Red>]
+            def "A" (instanceable = true
+                     references = </Proto>) {}
+            def "B" (instanceable = true
+                     references = </Proto>) {}
+            def "C" (instanceable = true
+                     references = </Proto>) {}
+            variantSet "look" = {
+                "blue" { rel material:binding = </Blue> }
+                "green" { rel material:binding = </Green> }
+            }
+        }
+        """)
+    Swag.require(scene.variants.count == 2 and scene.meshes.count == 2)
+
+    func primitiveOf(scene: *const Scene, name: string)->*const Primitive
+    {
+        let box = scene.nodes[nodeNamed(scene, name)].children[0]
+        return ref scene.meshes[scene.nodes[box].mesh].primitives[0]
+    }
+
+    let a = primitiveOf(ref scene, "A")
+    let b = primitiveOf(ref scene, "B")
+    Swag.require(scene.materials[a.material].name == "Red" and a.variants.isEmpty())
+    Swag.require(scene.materials[b.material].name == "Blue")
+    Swag.require(b.variants.count == 1 and scene.materials[b.variants[0].material].name == "Green")
+    Swag.require(primitiveOf(ref scene, "C") == b)
+}
+
+// An instance that is itself the gprim takes the materials bound above its own place.
+#test
+{
+    let scene = expect sceneOfUsda("""
+        def Material "Red" {}
+        def Material "Blue" {}
+        class Cube "Proto" {}
+        def Xform "R" (prepend apiSchemas = ["MaterialBindingAPI"])
+        {
+            rel material:binding = </Red>
+            def "A" (instanceable = true
+                     references = </Proto>) {}
+        }
+        def Xform "S" (prepend apiSchemas = ["MaterialBindingAPI"])
+        {
+            rel material:binding = </Blue>
+            def "B" (instanceable = true
+                     references = </Proto>) {}
+        }
+        """)
+    func materialOf(scene: *const Scene, name: string)->string
+    {
+        let mesh = ref scene.meshes[scene.nodes[nodeNamed(scene, name)].mesh]
+        return scene.materials[mesh.primitives[0].material].name
+    }
+
+    Swag.require(materialOf(ref scene, "A") == "Red" and materialOf(ref scene, "B") == "Blue")
+}

@@ -675,6 +675,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   compares the same image on each. Previously the middle profile borrowed pipelines made for
   a five-binding descriptor set and used a four-binding set, reporting 26 layout violations
   on graphics draws and compute dispatches. A fixture with a restricted profile opens its own device.
+- Progress: Mesh shadow pipelines that bake depth bias now keep the cache of their view.
+  A bias change rebuilds the canonical indexed and mesh handles and preserves their mirrored
+  aliases. The fixture alternates two views and changes one bias, and also checks that a
+  dynamic-bias device shares its pipelines across the views.
 - Done when: Reverse request order and randomize insertion across mirrored, paged, deformed,
   mesh and indexed paths. Shared stage keys produce equivalent code and shared native entries
   preserve all required state. Report the smallest conflicting pair and compare rendered IDs and

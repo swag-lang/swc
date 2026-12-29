@@ -88,6 +88,8 @@ private enum ReplacementCase
     Partial
     SamePassRead
     Observed
+    ObservedAfter
+    UnusedRead
     ExportedHistory
 }
 
@@ -123,7 +125,7 @@ impl IRenderPass for ReplacementPass
     var graph: RenderGraph
     defer graph.release(gpu)
 
-    for scenario in [ReplacementCase.Complete, .Partial, .SamePassRead, .Observed, .ExportedHistory]
+    for scenario in [ReplacementCase.Complete, .Partial, .SamePassRead, .Observed, .ObservedAfter, .UnusedRead, .ExportedHistory]
     {
         graph.begin()
         let output = graph.importTarget("display", display)
@@ -140,7 +142,7 @@ impl IRenderPass for ReplacementPass
         }
 
         let observe = graph.addPass("observe earlier output", scenario == .Observed ? .Barriers : .Graphics)
-        if scenario == .Observed
+        if scenario == .Observed or scenario == .UnusedRead
         {
             graph.read(observe, output)
         }
@@ -152,17 +154,28 @@ impl IRenderPass for ReplacementPass
             graph.read(last, output)
         }
 
+        let inspect = graph.addPass("observe replacement", scenario == .ObservedAfter ? .Barriers : .Graphics)
+        if scenario == .ObservedAfter
+        {
+            graph.read(inspect, output)
+        }
+
         var source = LoggedPass{input}
         var previous = LoggedPass{output}
         var diagnostic: NotedPass
         var replacement = ReplacementPass{output, scenario}
-        let recorders: [4] IRenderPass = [ref source, ref previous, ref diagnostic, ref replacement]
+        var finalDiagnostic: NotedPass
+        let recorders: [5] IRenderPass = [ref source, ref previous, ref diagnostic, ref replacement, ref finalDiagnostic]
         expect graph.execute(gpu, recorders)
-        let retainsOld = scenario != .Complete
+        let retainsOld = scenario == .Partial or
+                         scenario == .SamePassRead or
+                         scenario == .Observed or
+                         scenario == .ExportedHistory
         Swag.require(graph.isLive(first) == retainsOld and graph.isLive(old) == retainsOld)
         Swag.require(source.recorded == retainsOld and previous.recorded == retainsOld)
         Swag.require(graph.target(input).isValid() == retainsOld)
         Swag.require(diagnostic.recorded == (scenario == .Observed))
+        Swag.require(finalDiagnostic.recorded == (scenario == .ObservedAfter))
         Swag.require(graph.isLive(last))
     }
 }

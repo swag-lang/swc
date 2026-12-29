@@ -166,7 +166,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: An explicitly full resource write ends the need for the earlier contents. The reverse
   graph walk still visits reads in the same pass, observable earlier reads, and exported histories.
   Partial and load-preserving writes keep their earlier producers. Transient lifetimes follow the
-  live accesses even when an older version is dead.
+  live accesses even when an older version is dead. The liveness fixture covers a diagnostic
+  after a replacement and a read belonging to a discarded pass. A later diagnostic keeps the
+  replacement as its producer. An earlier live reader keeps the earlier producer.
 - Evidence: A 1920 × 1080 motion-vector debug frame with bloom kept its output but dropped three
   passes and 14.5 MiB of summed transient allocations with exposure off. With exposure on, it
   dropped three passes and 10.7 MiB while retaining global meter updates. Earlier passes still
@@ -429,24 +431,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Next: Verify resident texture demand and traced hits with the same relays on native Vulkan.
   Measure sparse versus per-record transfer overhead.
 - Related: std.prism.frame.002
-
-### std.prism.frame.021 — Deliver or cancel the final world update under reader pressure
-
-- Tags: #feature #test #concurrency #api #3d
-- Progress: WorldHandoff.deliver waits for the reader to apply the final state even when both
-  packets are occupied. Detaching or closing the view cancels the wait; callers can also
-  cancel a standalone reader. Concurrency fixtures check receipt after a final removal and
-  cancellation during back pressure.
-  WorldHandoff.deliverFrame uses the same wait for the final paired world and view inputs.
-  A two-thread fixture checks the final tick, camera and placement after draining two older
-  packets. Cancelling the producer's wait leaves an already published final tick readable.
-- Progress: a recording-device minimap test queues two older ticks and replaces its render
-  mirror while the final delta waits. Receipt requires a full resend and happens before any
-  render submission. The presenter sees the final serial once, after its graphics ticket
-  completes, without another producer update.
-- Next: Measure receipt, rendering and presentation separately in a native host minimap
-  while the simulation is stopped, with and without replacing the render mirror.
-- Related: std.prism.frame.001, std.prism.frame.002, std.prism.frame.007
 
 ### std.prism.frame.023 — Limit deformation discovery to affected rigs
 

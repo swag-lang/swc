@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: raw high-throughput JPEG 2000 codestreams that hold rasters of any count and depth.
 //! Role: Restores the samples of such rasters for containers that store them, as OpenEXR does.
 //
@@ -9,7 +10,7 @@ using Core, Core.Errors
 // Where the little-endian samples of one component go.
 internal struct PlaneTarget
 {
-    output:        [*] u8
+    output:        [..] u8 // Holds every row that the other fields describe.
     stride:        u64     // Bytes between rows.
     sampleBytes:   u64     // Two or four.
     width, height: u64
@@ -130,23 +131,23 @@ internal func restoreLossyColors(luma, blueDifference, redDifference: [..] f32)
 }
 
 #[Swag.Inline]
-private func storeSample!{Stored}(output: [*] u8, value: s64, complement: bool)
+private func storeSample!{Stored}(output: [..] u8, at: u64, value: s64, complement: bool)
 {
     const Magnitude = cast(Stored, (1_u64 << (#sizeof(Stored) * 8 - 1)) - 1)
     let sample = cast #wrap(Stored, value)
     let stored = Math.nativeToLittleEndian(complement and value < 0 ? sample ^ Magnitude : sample)
-    Memory.copy(output, ref stored, #sizeof(Stored))
+    Slice.storeAt(output, at, stored)
 }
 
 private func writeRaster!{T, Stored}(samples: [..] const T, rowSamples: u64, target: *const PlaneTarget, offset: s64, complement: bool)
 {
     for y in target.height
     {
-        let input  = samples.buffer + y * rowSamples
-        let output = target.output + y * target.stride
+        let input  = samples[y * rowSamples until y * rowSamples + target.width]
+        let output = target.output[y * target.stride to]
         for x in target.width
         {
-            storeSample!{Stored}(output + x * #sizeof(Stored), input[x] + #wrap offset, complement)
+            storeSample!{Stored}(output, x * #sizeof(Stored), input[x] + #wrap offset, complement)
         }
     }
 }
@@ -172,11 +173,11 @@ private func writeLossyRaster!{Stored}(raster: *const PlanarRaster, target: *con
     let highest    = (signed ? half : full) - 1
     let normalize  = cast(f32, 1.0 / full)
     let complement = transform and transform.complement and signed
-    let samples    = raster.lossy.storage()
+    let samples    = raster.lossy.toSlice()
     for y in target.height
     {
-        let input  = samples + y * raster.width
-        let output = target.output + y * target.stride
+        let input  = samples[y * raster.width until y * raster.width + target.width]
+        let output = target.output[y * target.stride to]
         for x in target.width
         {
             // Samples span one unit around zero until here, and start from zero in the lookup.
@@ -193,16 +194,16 @@ private func writeLossyRaster!{Stored}(raster: *const PlanarRaster, target: *con
 
             let integer = cast(f64, value) * full - (signed ? half : 0.0)
             let rounded = cast(s64, Math.clamp(Math.round(integer), lowest, highest))
-            let place   = output + x * #sizeof(Stored)
+            let place   = x * #sizeof(Stored)
             if not convert
             {
-                storeSample!{Stored}(place, rounded, complement)
+                storeSample!{Stored}(output, place, rounded, complement)
                 continue
             }
 
             // An early file has no lookup, but the format does not exclude a complement.
             let ordered = complement and rounded < 0 ? rounded ^ cast(s64, half - 1) : rounded
-            storeSample!{Stored}(place, convert(cast #wrap(s32, ordered), target.sampleBytes), false)
+            storeSample!{Stored}(output, place, convert(cast #wrap(s32, ordered), target.sampleBytes), false)
         }
     }
 }

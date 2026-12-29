@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: JPEG 2000 QCD and QCC quantization fields.
 //! Role: Resolves subband parameters and places inverse-quantized code blocks in a raster.
 
@@ -116,8 +117,10 @@ internal func storeQuantized53(target: [..] s32, stride: u32, source: [..] const
     try checkBlock(target.count, source.count, stride, width, height)
     for y in height
     {
-        let output = target.buffer + cast(u64, y) * stride
-        let input  = source.buffer + cast(u64, y) * width
+        let first  = cast(u64, y) * stride
+        let start  = cast(u64, y) * width
+        let output = target[first until first + width]
+        let input  = source[start until start + width]
         for x in width
         {
             // The Tier-1 midpoint is in half units, including for negative coefficients.
@@ -136,8 +139,10 @@ internal func storeQuantized97(target: [..] f32, stride: u32, source: [..] const
 
     for y in height
     {
-        let output = target.buffer + cast(u64, y) * stride
-        let input  = source.buffer + cast(u64, y) * width
+        let first  = cast(u64, y) * stride
+        let start  = cast(u64, y) * width
+        let output = target[first until first + width]
+        let input  = source[start until start + width]
         for x in width
         {
             output[x] = cast(f32, input[x]) * step.halfStep

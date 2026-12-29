@@ -2118,7 +2118,7 @@ private impl RenderWorld
 // Reports whether two unnamed materials hold the same values.
 internal func sameMaterial(a, b: *const Material)->bool
 {
-    return Memory.compare(ref a.textures, ref b.textures, #sizeof(Material) - #offsetof(Material.textures)) == 0
+    return Memory.compare(ref a.materialShader, ref b.materialShader, #sizeof(Material) - #offsetof(Material.materialShader)) == 0
 }
 
 // A rank-two affine transform still maps oriented areas to its surviving plane. Its

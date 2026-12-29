@@ -61,8 +61,12 @@ func materialNumbers(material: *Material, path: AnimationPath, slot: TextureSlot
     case .TextureRotation:             return cast([*] f32, ref transform.rotation)
     case .TextureScale:                return cast([*] f32, ref transform.scale.x)
     case .MaterialShaderParameter:
-        Swag.assert(parameterIndex < 4)
-        return cast([*] f32, ref material.materialShaderParameters.x) + parameterIndex
+        Swag.assert(parameterIndex < MaterialShaderParameterCount)
+        if parameterIndex < 4
+        {
+            return cast([*] f32, ref material.materialShaderParameters.x) + parameterIndex
+        }
+        return cast([*] f32, ref material.extraShaderParameters.x) + (parameterIndex - 4)
     default:                           unreachable
     }
 }

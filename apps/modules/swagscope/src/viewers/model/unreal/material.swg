@@ -284,6 +284,7 @@ impl MaterialLibrary
             {
                 material.materialShader = scene.addMaterialShader(material.name.toString(), shader.source.toString())
                 material.materialShaderParameters = shader.parameters
+                material.extraShaderParameters = shader.extraParameters
                 approximate = approximate or shader.collectionDefaults
                 boundGraph = true
             }

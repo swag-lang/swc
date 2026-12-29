@@ -111,6 +111,31 @@ func drawWindowColor(output: *VulkanWindow, probe: WindowProbe, width, height: u
     }
 
     Swag.require(compatible, "discovery must accept the adapter used to open this window")
+    let strictOptions = VulkanDeviceOptions{adapterId: gpu.adapterId(), requireHardwareCompute: true, compileShaders: false}
+    let strict = expect VulkanDevice.adaptersForWindow(drawable, strictOptions)
+    Swag.require(strict.count == discovered.count)
+    for ref adapter, index in strict
+    {
+        let prior = ref discovered[index]
+        Swag.require(adapter.id == prior.id and adapter.presentationChecked)
+        if Gpu.isHardwareComputeAdapter(adapter.kind)
+        {
+            Swag.require(adapter.headlessRequirement == prior.headlessRequirement and
+                         adapter.presentationRequirement == prior.presentationRequirement)
+        }
+        else
+        {
+            Swag.require(adapter.headlessRequirement == "an integrated or discrete GPU" and
+                         adapter.presentationRequirement == "an integrated or discrete GPU")
+        }
+    }
+
+    if not gpu.hasHardwareCompute()
+    {
+        requireError(try VulkanDevice.openForWindow(drawable, strictOptions), VulkanStartupError,
+                     message: "Vulkan found no integrated or discrete GPU")
+    }
+
     Swag.require(Slice.findLinear(gpu.enabledDeviceExtensions(), Gpu.Vulkan.VK_KHR_SWAPCHAIN_EXTENSION_NAME) != Swag.U64.Max)
     var output: VulkanWindow
     expect output.open(gpu, drawable)

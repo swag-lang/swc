@@ -463,6 +463,13 @@ schedules draw 26 map frames and leave the map stale for 50 ticks. Regular slots
 frames with 39 stale ticks and the same five-tick recovery as aligned bursts. Skipped wakes
 can remove unequal numbers of slots, and the budget table reports the slots actually offered.
 
+Use `--cadence-recovery-bursts` to concentrate capacity around the end of the 24-tick pause.
+All three policies offer eight secondary slots across ticks 264 through 271 and use earliest
+expiry. One slot per wake spreads the budget evenly. The burst policies offer two slots per
+wake in the first or last four wakes of that window. They offer one slot per wake after the
+window. The recovery table reports the first fresh sample for each feed, including the last
+feed to recover. `--cadence-gaps` applies the same earlier skipped wakes to all three budgets.
+
 ## Reconciling view requests at presentation
 
 ```sh

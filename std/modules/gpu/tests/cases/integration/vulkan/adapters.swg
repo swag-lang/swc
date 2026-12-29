@@ -40,7 +40,8 @@ using Core
     }
 
     let adapter = unwrap selected
-    let device  = expect Gpu.VulkanDevice.open({adapterId: adapter.id, compileShaders: false})
+    let preferences = Gpu.VulkanCoreRequirements.BufferInt64Atomics | .SharedInt64Atomics | .IndirectCount
+    let device      = expect Gpu.VulkanDevice.open({adapterId: adapter.id, compileShaders: false, preferredCoreFeatures: preferences})
     defer Gpu.VulkanDevice.close(device)
     Swag.require(device.adapterId() == adapter.id)
     var native: VkPhysicalDeviceIDProperties
@@ -165,6 +166,46 @@ using Core
     }
 
     Swag.require(reason == .NoAdapterId)
+}
+
+// The automatic choice ranks the compatible adapters that match the existing name filter.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let coreKinds   = [Gpu.VulkanCoreRequirements.BufferInt64Atomics, .SharedInt64Atomics, .IndirectCount]
+    let preferences = coreKinds[0] | coreKinds[1] | coreKinds[2]
+    let adapters    = expect Gpu.VulkanDevice.adapters()
+    let named       = Env.variable("SWAG_VULKAN_ADAPTER")
+    var chosen:      maybe *const Gpu.VulkanAdapter
+    var bestMatches: u32
+    for ref candidate in adapters where candidate.headlessRequirement.isEmpty() and
+                                        (named.isEmpty() or Utf8.contains(candidate.name.toString(), named.toString()))
+    {
+        var count: u32
+        for capability in coreKinds
+        {
+            let missing = Gpu.missingVulkanCoreRequirement(capability, ref candidate.coreFeatures, ref candidate.vulkan12Features)
+            if not missing.count
+            {
+                count += 1
+            }
+        }
+
+        let discrete = candidate.kind == .VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
+        if not chosen or
+           count > bestMatches or
+           (count == bestMatches and
+            discrete and
+            chosen.kind != .VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
+        {
+            chosen      = candidate
+            bestMatches = count
+        }
+    }
+
+    let device = expect Gpu.VulkanDevice.open({compileShaders: false, preferredCoreFeatures: preferences})
+    defer Gpu.VulkanDevice.close(device)
+    Swag.require(device.adapterId() == (unwrap chosen).id)
 }
 
 func checkAdapterProfile(id: Guid128, expected: string, queues: Gpu.VulkanQueueRequirements = .None,

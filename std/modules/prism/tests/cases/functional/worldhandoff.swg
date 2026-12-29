@@ -492,11 +492,17 @@ func waitForWorldPacket(handoff: *WorldHandoff, ready: u32, serial: u64)
 }
 
 // Duplicate edits reduce to the last live generation before motion and bounds are updated.
-#test
+func checkDuplicateTransforms(slotCount: u32)
 {
     let scene = rowScene(4)
     var world, mirror: RenderWorld
     world.extract(ref scene)
+    let identity = Matrix4x4.createIdentity()
+    for _ in 4 until slotCount
+    {
+        discard world.add(0, identity)
+    }
+
     let first = world.instanceOf(0)
     let stale = world.instanceOf(1)
     let third = world.instanceOf(2)
@@ -536,6 +542,13 @@ func waitForWorldPacket(handoff: *WorldHandoff, ready: u32, serial: u64)
     Swag.require(world.setTransforms(edits) == 0)
     Swag.require(world.changeCursor().serial == current.serial and world.placementRevision == revision and world.depthRevision == depth + 1)
     Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 0)
+}
+
+// Exercise both dense and sparse duplicate tracking with the same effective edits.
+#test
+{
+    checkDuplicateTransforms(4)
+    checkDuplicateTransforms(32768)
 }
 
 // Disjoint workers publish only changed slots in winner order, including across journal wrap.

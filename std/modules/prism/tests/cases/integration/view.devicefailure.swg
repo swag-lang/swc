@@ -252,7 +252,17 @@ func failSecondViewSubmit(queue: VkQueue, count: u32, infos: maybe [*] const VkS
     let archive     = view.deviceLossReportPath()
     let report      = expect File.readAllText(archive)
     let correlation = Format.toString("frame request %", failed)
-    Swag.require(Utf8.contains(report, correlation.toString()), "the GPU report did not identify the failed view request")
+    let last = device.graphicsTicket().value
+    let accepted = Format.toString("\nqueue 0 value % lists ", last)
+    let failedAttempt = Format.toString("\nqueue 0 value % failed attempt VkResult.VK_ERROR_DEVICE_LOST lists ", last + 1)
+    let queueState = Format.toString("queue 0 family % submitted % last known complete ", device.queueFamily(.Graphics), last)
+    Swag.require(Utf8.contains(report, accepted.toString()) and Utf8.contains(report, queueState.toString()),
+                 "the report did not preserve the last accepted ticket")
+    let attempt = Utf8.indexOf(report, failedAttempt.toString())
+    Swag.require(attempt != Swag.U64.Max, "the driver failure looked like an accepted ticket")
+    let end = Utf8.indexOf(report, "\n", attempt + 1)
+    Swag.require(end != Swag.U64.Max and Utf8.contains(report[attempt + 1 until end], correlation.toString()),
+                 "the failed attempt did not identify its view request")
     Swag.require(terminal.completedTiming.requestedAt >= posted and
                  terminal.completedTiming.publishedAt >= terminal.completedTiming.requestedAt)
     Swag.require(terminal.deviceLossFrame == failed and terminal.deviceLossObservedAt >= terminal.completedTiming.publishedAt)

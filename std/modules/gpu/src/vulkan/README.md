@@ -279,7 +279,8 @@ saves `vulkan-device-lost-<pid>-<issuer>-<tick>.txt` under the device cache dire
 has been saved. `vulkan-device-lost.txt` holds the most recently saved report for existing
 tools. Each report includes the reporting call, device and driver identity, the submitted and last
 confirmed timeline values for each queue and the streaming timeline, and up to 128 recent timeline
-submissions with graph pass names. A failed submit is identified as an attempt.
+submissions with graph pass names. A failed submit records its proposed signal value and the
+Vulkan result on a `failed attempt` line. The queue summary shows the last accepted signal.
 The report also includes the validation layer version, message and waiver counts, and the recent
 diagnostics retained by the messenger. Each diagnostic keeps its identifier, text, objects and
 labels, along with its waiver and truncation markers. A diagnostic's host tick and callback

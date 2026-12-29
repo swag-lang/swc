@@ -63,11 +63,12 @@ def build(compiler, output, scenario):
 
 
 def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_cadence=False,
-               worker_occupancy=None, cadence_gaps=False):
+               worker_occupancy=None, cadence_gaps=False, cadence_contention=False):
     env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)),
                PRISM_HOST_TRACE_VIEWS=str(int(trace_views)), PRISM_HOST_NATIVE_CADENCE=str(int(native_cadence)),
                PRISM_HOST_WORKER_OCCUPANCY='' if worker_occupancy is None else str(worker_occupancy),
-               PRISM_HOST_CADENCE_GAPS=str(int(cadence_gaps)))
+               PRISM_HOST_CADENCE_GAPS=str(int(cadence_gaps)),
+               PRISM_HOST_CADENCE_CONTENTION=str(int(cadence_contention)))
     with log.open('w', encoding='utf-8') as stream:
         subprocess.run([str(artifact), 'swag.test'], cwd=log.parent, env=env, stdout=stream,
                        stderr=subprocess.STDOUT, timeout=120, check=True)
@@ -495,6 +496,8 @@ def main():
     parser.add_argument('--trace-views', action='store_true', help='record view stages in scheduling replay logs')
     parser.add_argument('--native-cadence', action='store_true', help='pace cadence at 60 Hz and poll native Vulkan tickets')
     parser.add_argument('--cadence-gaps', action='store_true', help='skip two groups of host wakes during the cadence replay')
+    parser.add_argument('--cadence-contention', action='store_true',
+                        help='compare secondary view ordering with aligned refreshes and one available slot')
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')
     parser.add_argument('--worker-occupancy', type=int, choices=(0, 50, 90),
                         help='hold this percentage of pool workers in the scheduling or native encoding replay')
@@ -509,13 +512,16 @@ def main():
         parser.error('--native-cadence requires the cadence scenario')
     if args.cadence_gaps and args.scenario != 'cadence':
         parser.error('--cadence-gaps requires the cadence scenario')
+    if args.cadence_contention and args.scenario != 'cadence':
+        parser.error('--cadence-contention requires the cadence scenario')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     artifact = build(args.compiler.resolve(), output, args.scenario)
 
     if args.scenario in ('cadence', 'view-retirement'):
         log = output / f'{args.scenario}.log'
-        run_replay(artifact, log, args.workers, native_cadence=args.native_cadence, cadence_gaps=args.cadence_gaps)
+        run_replay(artifact, log, args.workers, native_cadence=args.native_cadence, cadence_gaps=args.cadence_gaps,
+                   cadence_contention=args.cadence_contention)
         for line in log.read_text(encoding='utf-8').splitlines():
             if line.startswith('| '):
                 print(line)

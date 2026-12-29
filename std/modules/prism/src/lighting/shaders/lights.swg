@@ -278,17 +278,43 @@ impl CosineFrame
         return {x, Swag.vecCross(normal, x), normal}
     }
 
-    // Returns the frame of a GGX lobe seen from the unit direction `view`, from its entry of [[Prism.LtcTable]].
-    func ggx(entry: F32x4, normal, view: F32x3)->CosineFrame
+    private func viewAxis(normal, view: F32x3)->F32x3
     {
         var axis = view - normal * Swag.vecDot(view, normal)
         if Swag.vecDot(axis, axis) < 1e-10
         {
-            axis = Swag.abs(normal.x) < 0.9 ? [1, 0, 0] : [0, 1, 0]
+            axis = Swag.abs(normal.x) < 0.9 ? cast(F32x3, [1, 0, 0]) : cast(F32x3, [0, 1, 0])
         }
 
-        let x = normalize(axis - normal * Swag.vecDot(axis, normal))
+        return normalize(axis - normal * Swag.vecDot(axis, normal))
+    }
+
+    // Returns the frame of a GGX lobe seen from the unit direction `view`, from its entry of [[Prism.LtcTable]].
+    func ggx(entry: F32x4, normal, view: F32x3)->CosineFrame
+    {
+        let x = viewAxis(normal, view)
         return {x * entry.x + normal * entry.y, Swag.vecCross(normal, x), x * entry.z + normal * entry.w}
+    }
+
+    // Stretches the emitter directions around the mirror ray in the plane parallel to the
+    // surface. Stretch the tangent axes before forming the cosine rows; the normal is fixed.
+    // Fade the stretch at the horizon, where projecting the mirror ray is singular.
+    func brushedGgx(entry: F32x4, normal, view, tangent: F32x3, scale: F32x2)->CosineFrame
+    {
+        let x      = viewAxis(normal, view)
+        let y      = Swag.vecCross(normal, x)
+        let across = Swag.vecCross(normal, tangent)
+        let nv     = Swag.vecDot(normal, view)
+        let gain   = (scale - 1) * smoothstep(0.12, 0.30, nv)
+        let slope  = normal * (Swag.vecDot(view, x) / Swag.max(nv, 0.12))
+
+        let c = Swag.vecDot(x, tangent)
+        let s = Swag.vecDot(x, across)
+        let u = (tangent + slope * c) * gain.x
+        let v = (across + slope * s) * gain.y
+        let brushX = x + u * c + v * s
+        let brushY = y - u * s + v * c
+        return {brushX * entry.x + normal * entry.y, brushY, brushX * entry.z + normal * entry.w}
     }
 }
 

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Math
@@ -125,6 +126,10 @@ impl CommandList
 
     // Forgets every recorded command.
     mtd clear()
+        where ends .commands
+        where ends .data
+        where ends .barrierData
+        where ends .viewData
     {
         .passName = ""
         .commands.clear()
@@ -273,8 +278,9 @@ impl CommandList
     // shader's push constant block. Descriptor indices among them are `u32` values.
     mtd setPushConstants!{T}(value: T)
         where ends .commands
+        where ends .data
     {
-        let dataOffset = .copyData(cast(*const u8, ref value), #sizeof(T))
+        let dataOffset = .copyData(value)
         .commands.add(Command{kind: .SetPushConstants, dataOffset: dataOffset, dataSize: #sizeof(T)})
     }
 
@@ -352,10 +358,11 @@ impl CommandList
 
     public mtd beginShadowDepthPass(view: TextureView, region: PassRegion, bias: Vector2, keep = false)
         where ends .commands
+        where ends .data
     {
         .beginDepthPass(view, region, keep: keep)
         let command = .commands.backPtr()
-        command.dataOffset = .copyData(cast(*const u8, ref bias), #sizeof(Vector2))
+        command.dataOffset = .copyData(bias)
         command.dataSize   = #sizeof(Vector2)
     }
 
@@ -619,12 +626,17 @@ impl CommandList
 
 private impl CommandList
 {
-    // Copies `size` bytes into `data` at the next push constant alignment, and returns their offset.
-    mtd copyData(source: *const u8, size: u64)->u64
+    // Copies `value` into `data` at the next push constant alignment, and returns its offset.
+    mtd copyData!{T}(value: T)->u64
+        where ends .data
     {
         let dataOffset = (.data.count + PushAlignment - 1) & ~(PushAlignment - 1)
-        .data.resize(dataOffset + size)
-        Memory.copy(.data.storage() + dataOffset, source, size)
+        .data.resize(dataOffset + #sizeof(T))
+        #[Swag.Trusted("The resize above leaves room for the bytes of the value, which are only copied")]
+        {
+            Memory.copy(.data.storage() + dataOffset, cast(*const u8, ref value), #sizeof(T))
+        }
+
         return dataOffset
     }
 }

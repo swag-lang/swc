@@ -109,7 +109,13 @@ private
     func fmtEnum!{T}(value: T)->String
     {
         var v = value
-        return Reflection.enumName(T, ref v, fullyQualified: false)
+        var name: String
+        #[Swag.Trusted("'v' is a value of 'T', the enum that the description states")]
+        {
+            name = Reflection.enumName(T, ref v, fullyQualified: false)
+        }
+
+        return name
     }
 
     #[Swag.NoCopy]

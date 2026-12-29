@@ -509,7 +509,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     const Emission = cast(u32, Shading.SurfaceMap.Emissive)
     const MapWords = cast(u32, #offsetof(Shading.MaterialConstants.maps) / 4)
     var materials: [2] Shading.MaterialConstants
-    materials[0].emissive.w = cast(f32, (1_u32 << Base) | (1_u32 << Emission))
+    materials[0].emissive.w = cast #bit (f32, (1_u32 << Base) | (1_u32 << Emission))
     materials[0].mappings[Base * 2] = [1, 0, 0.5, 0]
     materials[0].mappings[Base * 2 + 1] = [0, 1, 0, 0]
     materials[0].mappings[Emission * 2] = [1, 0, 0, 0]

@@ -29,6 +29,31 @@ struct PartitionTrace
     animationStart, animationEnd, physicsStart: u64
 }
 
+// Writes CPU marks on one clock so jobs from two view reports can be compared.
+func traceViewStages(renderer: *const Renderer, mode: ReplayMode, tick: u32, views: [..] const RenderView, reports: [..] const ViewSubmission)
+{
+    for request, index in views
+    {
+        let stats = unwrap renderer.frameStats(request.view)
+        Swag.require(stats.submissionSerial == reports[index].serial)
+        let origin = cast(f64, stats.startNs) / 1000000
+        var camera, culled, entered, submitted: f64
+        for job in stats.jobs where not job.parent
+        {
+            switch job.name
+            {
+            case "camera setup": camera = origin + job.startMs
+            case "cull":         culled = origin + job.endMs
+            case "enter view":   entered = origin + job.startMs
+            case "submit":       submitted = origin + job.endMs
+            }
+        }
+
+        Swag.require(camera > 0 and camera <= culled and culled <= entered and entered <= submitted)
+        Console.printf("host stages % % % % % % % %\n", cast(u32, mode), tick, index, stats.submissionSerial, camera, culled, entered, submitted)
+    }
+}
+
 func replay(mode: ReplayMode) fail
 {
     var device:   RecordingDevice
@@ -70,6 +95,7 @@ func replay(mode: ReplayMode) fail
     var trace:    [PartitionCount] PartitionTrace
     var routes:   [BackgroundCount] f32
     let mutableBodies = bodies.toSlice()
+    let traceViews    = Env.variable("PRISM_HOST_TRACE_VIEWS") == "1"
     Console.printf("host mode % pool workers %\n", cast(u32, mode), Swag.workerCount())
 
     for tick in 176
@@ -205,6 +231,11 @@ func replay(mode: ReplayMode) fail
 
         if tick >= 32
         {
+            if traceViews and tickViews.count > 1
+            {
+                traceViewStages(ref renderer, mode, tick, tickViews, tickReports)
+            }
+
             Console.printf("host sample % % % % % % % % % % %\n",
                            cast(u32, mode),
                            tick,

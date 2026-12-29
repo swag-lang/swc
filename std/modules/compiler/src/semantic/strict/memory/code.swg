@@ -234,11 +234,16 @@ impl MemoryChecker
 
             case .FuncAddress:
                 .given[inst.dst] = .signatures!.namedBy(inst)
-                if .given[inst.dst] != NoValue and
-                   not program.functions[.given[inst.dst]].isClosure and
-                   not .isOnlyShown(inst.dst)
+                if .given[inst.dst] != NoValue
                 {
-                    .judgeGiven(at, .given[inst.dst])
+                    if program.functions[.given[inst.dst]].isClosure
+                    {
+                        .judgeKeeper(at, .given[inst.dst])
+                    }
+                    else if not .isOnlyShown(inst.dst)
+                    {
+                        .judgeGiven(at, .given[inst.dst])
+                    }
                 }
 
             case .Store, .AtomicStore:

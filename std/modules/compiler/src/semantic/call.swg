@@ -1381,6 +1381,11 @@ func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, re
     body.locate(node)
     let type  = inMemory or result == Native.Void ? IrType.Void : body.irType(result)
     let first = builder.call(op, type, callee, registers.toSlice())
+    if capture != NoValue and op == .CallIndirect and not builder.isDead
+    {
+        builder.target.code.backPtr().detail = ClosureCall
+    }
+
     if state != NoValue
     {
         propagateFailure(body, state)

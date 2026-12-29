@@ -189,6 +189,7 @@ internal struct Optimizer
     previous:  StepReader
     products:  ProductNarrower
     safeLoops: LoopGuardMover
+    checked:   CheckedRows
     copies:    CopyCoalescer
     chains:    ChainShortener
     hoister:   BranchHoister
@@ -783,7 +784,7 @@ internal impl Optimizer
         where ends function.values
     {
         .graph.build(function)
-        if .guards.run(function, ref .graph)
+        if .guards.run(function, ref .graph, module.data.toSlice(), .plan!.places.toSlice())
         {
             .graph.forgetValues()
             discard .cfg.run(function)
@@ -1009,6 +1010,14 @@ internal impl Optimizer
     {
         .graph.build(function)
         .graph.findLoops()
+        if .checked.run(function, ref .graph, .plan!.places.toSlice())
+        {
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
         if not .safeLoops.run(function, ref .graph)
         {
             return
@@ -1030,7 +1039,7 @@ internal impl Optimizer
             .graph.forgetValues()
         }
 
-        discard .mover.run(function, .plan!.places.toSlice(), ref .graph)
+        discard .mover.run(function, .plan.places.toSlice(), ref .graph)
         .numberValues(module, function)
         discard .cfg.run(function)
     }

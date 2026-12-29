@@ -257,3 +257,59 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
         Swag.require(Math.countOnes(allocator.used & abi.calleeSaved) == (kind == .SystemV ? 1 : 0))
     }
 }
+
+private func keyOfCaller(module: *const IrModule)->u64
+{
+    var names:  X64.PieceNames
+    var pieces: X64.KeptPieces
+    let emitter = X64.Emitter{module: module, abi: X64.abiOf(.SystemV)}
+    names.start(module)
+    return pieces.keyOf(ref emitter, 1, ref names)
+}
+
+// A direct call can leave a sum in a register. Give the callee enough live values to need that register itself.
+#test
+{
+    var module: IrModule
+    var b = IrWriter.start(ref module, "sum", .F64, [.I64])
+    var terms: [14] u32
+    for ref term, i in terms
+    {
+        deref term = b.op(.IntToFloatS, .F64, b.op(.Add, .I64, 0, b.integer(.I64, i)))
+    }
+
+    var total = terms[0]
+    for i in 1 until terms.count
+    {
+        total = b.op(.AddF, .F64, total, terms[i])
+    }
+
+    b.ret(total)
+    module.functions[0].isKept  = true
+    module.functions[0].isLocal = true
+    b = IrWriter.start(ref module, "more", .I64, [.I64, .I64, .I64, .I64])
+    let held = b.op(.IntToFloatS, .F64, 1)
+    let more = b.call(.Call, .F64, 0, [0])
+    b.ret(b.op(.BitCast, .I64, b.op(.AddF, .F64, held, more)))
+    Swag.require(verifyModule(ref module).isValid())
+    Swag.require(checkModule(ref module))
+
+    let local = keyOfCaller(ref module)
+    module.functions[0].isLocal = false
+    Swag.require(keyOfCaller(ref module) != local)
+    module.functions[0].isLocal = true
+    for isSplit in [false, true]
+    {
+        for isReplaced in [false, true]
+        {
+            module.functions[0].isReplaced = isReplaced
+            var body:      X64.Body
+            var allocator: X64.Allocator
+            var abi = X64.abiOf(.SystemV)
+            abi.isSplit = isSplit
+            body.build(ref module, 1)
+            allocator.run(ref module, 1, ref body, ref abi, ref abi)
+            Swag.require(allocator.spillCount == (isSplit or isReplaced ? 1 : 0))
+        }
+    }
+}

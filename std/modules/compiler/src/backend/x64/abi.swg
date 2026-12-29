@@ -26,7 +26,8 @@ struct Abi
     reserved:      u32          // Registers no value may live in
     intOrder:      [13] Reg     // Registers a value can live in, the preferred ones first
     floatOrder:    [14] Reg
-    floatScratch:  Reg     // The other one is the next register
+    floatScratch:  Reg      // The other one is the next register
+    isSplit:       bool     // A direct call may wait for its target or reach code from another compilation
 }
 
 private func maskOf(regs: [..] const Reg)->u32

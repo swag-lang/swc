@@ -3,6 +3,41 @@
 
 using Core
 
+// Keep a caller's accumulator in the last allocatable vector register on System V.
+// A short scalar leaf uses only the allocated registers and the two scratch registers.
+// One block rules out vector loops. Stores, divisions and square roots could form packs, which
+// assign their own registers.
+const LeafFloatMask = 1_u32 << (FirstXmm + 13)
+
+func keepsLeafRegister(function: *const IrFunction)->bool
+{
+    const MaxSize = 64
+    if not function.isLocal or function.isReplaced or function.isWindows or
+       not isFloat(function.returnType) or function.blocks.count != 1 or function.code.count > MaxSize
+    {
+        return false
+    }
+
+    for ref inst in function.code
+    {
+        switch inst.op
+        {
+        case .Nop, .Const, .Copy, .Add, .Sub, .Mul, .And, .Or, .Xor, .Shl, .ShrU, .ShrS,
+             .AddF, .SubF, .MulF, .NegF, .MulAddF, .FloatToFloat, .IntToFloatS, .IntToFloatU,
+             .ExtendS, .ExtendU, .Truncate, .Load, .GlobalAddress, .Return:
+            if inst.type >= .V128
+            {
+                return false
+            }
+
+        default:
+            return false
+        }
+    }
+
+    return true
+}
+
 // Parameters that stay in the registers where [[Compiler.IrFunction.carried]] puts them.
 //
 // A function that gives the same value to all the functions which receive something in such a register never writes it, and has

@@ -1,0 +1,367 @@
+#global internal
+
+using Core
+
+// Compute a row of checked integer results before storing it. A failing lane leaves
+// the whole row to the scalar loop, which writes the prefix and reports the first error.
+struct CheckedRows
+{
+    private
+    {
+        defs:     maybe *const Definitions
+        code:     Array!{IrInst}
+        lanes:    Array!{u32}
+        types:    Array!{IrType}
+        first:    u32
+        counter:  u32
+        count:    u64
+        valid:    u32
+        position: u32
+        store:    u32
+    }
+}
+
+private const RowSize = 8_u32
+
+impl CheckedRows
+{
+    mtd run(function: *IrFunction, graph: *FlowGraph, places: [..] const KeptPlace)->bool
+    {
+        if places.count == 0 or graph.loops.isEmpty() or graph.predecessorsOf(0).count != 0
+        {
+            return false
+        }
+
+        for loop, i in graph.loops
+        {
+            let header = loop.header
+            let last   = function.terminatorOf(header)
+            if header == 0 or
+               last.op != .Branch or
+               (not isStop(function, last.a) and function.blocks[header].count != 2) or
+               graph.predecessorsOf(header).count != 2
+            {
+                continue
+            }
+
+            let preds = graph.predecessorsOf(header)
+            let entry = graph.loopOf[preds[0]] == i ? preds[1] : preds[0]
+            let latch = preds[0] == entry ? preds[1] : preds[0]
+            if function.terminatorOf(latch).op != .Branch or
+               graph.loopOf[function.terminatorOf(latch).b] == i or
+               graph.loopOf[entry] == i or
+               graph.loopOf[latch] != i or
+               function.terminatorOf(entry).op != .Jump
+            {
+                continue
+            }
+
+            .defs = graph.describeValues(function)
+            if .matches(function, entry, header, latch) and .build(function, graph, places, header, latch)
+            {
+                .write(function, entry, header)
+                return true
+            }
+        }
+
+        return false
+    }
+}
+
+private impl CheckedRows
+{
+    mtd constant(function: *IrFunction, value: u32)->u64
+    {
+        return .defs!.isConstant[value] and not .defs.isVariable[value] ? function.code[.defs.at[value]].imm : Swag.U64.Max
+    }
+
+    mtd matches(function: *IrFunction, entry, header, latch: u32)->bool
+    {
+        let start = function.blocks[entry]
+        let end   = function.blocks[latch]
+        if start.count < 2 or end.count < 5
+        {
+            return false
+        }
+
+        let at   = end.first + end.count - 1
+        let step = function.code[at - 3]
+        let copy = function.code[at - 2]
+        let test = function.code[at - 1]
+        let back = function.code[at]
+        if step.op != .Add or
+           step.type != .I64 or
+           step.a != copy.dst or
+           .constant(function, step.b) != 1 or
+           copy.op != .Copy or
+           copy.a != step.dst or
+           (test.op != .LtS and test.op != .LtU) or
+           test.type != .I64 or
+           test.a != step.dst or
+           back.op != .Branch or
+           back.a != header or
+           back.dst != test.dst or
+           .defs!.writes[copy.dst] != 2 or
+           .defs!.isVariable[step.dst] or
+           .defs!.isVariable[test.dst]
+        {
+            return false
+        }
+
+        .counter = copy.dst
+        .count   = .constant(function, test.b)
+        if .count < 4 * RowSize or .count > Swag.U32.Max
+        {
+            return false
+        }
+
+        for index in start.first until start.first + start.count - 1
+        {
+            let init = function.code[index]
+            if init.op == .Copy and init.type == .I64 and init.dst == .counter
+            {
+                return .constant(function, init.a) == 0
+            }
+        }
+
+        return false
+    }
+
+    mtd emit(inst: IrInst)->u32
+    {
+        var item = inst
+        item.dst      = .first + cast(u32, .types.count)
+        item.position = .position
+        .types.add(traitsOf(inst.op) & .Compares ? IrType.I8 : inst.type)
+        .code.add(item)
+        return item.dst
+    }
+
+    mtd packed(op: IrVector, a, b: u32)->u32
+    {
+        let detail = packedDetail(op, .I32, true)
+        return .emit(IrInst{op: .Packed, type: packedResult(detail), a: a, b: b, imm: a, detail: detail})
+    }
+
+    mtd vector(function: *IrFunction, value: u32)->u32
+    {
+        if .lanes[value] == NoValue and .constant(function, value) <= Swag.U32.Max
+        {
+            .lanes[value] = .packed(.Splat, value, value)
+        }
+
+        return .lanes[value]
+    }
+
+    mtd build(function: *IrFunction, graph: *FlowGraph, places: [..] const KeptPlace, header, latch: u32)->bool
+    {
+        .code.clear()
+        .types.clear()
+        .first = cast(u32, function.values.count)
+        reset(ref .lanes, function.values.count, NoValue)
+        .valid = NoValue
+        var block        = header
+        var offset       = NoValue
+        var displacement = NoValue
+        for _ in 8
+        {
+            let range = function.blocks[block]
+            if range.count < 2 or range.count > 32
+            {
+                return false
+            }
+
+            let last = range.first + range.count - (block == latch ? 5_u32 : 2)
+            for at in range.first until last
+            {
+                let inst = function.code[at]
+                .position = inst.position
+                if not writesValue(ref inst) or .defs!.isVariable[inst.dst]
+                {
+                    return false
+                }
+
+                if inst.type == .I64
+                {
+                    var address = inst
+                    if inst.op == .Shl and inst.a == .counter and .constant(function, inst.b) == 2
+                    {
+                        offset       = inst.dst
+                        displacement = .emit(inst)
+                    }
+                    else if inst.op == .Add and
+                            offset != NoValue and
+                            inst.b == offset and
+                            not .defs!.isVariable[inst.a] and
+                            .defs!.at[inst.a] != NoValue
+                    {
+                        // All accesses start at a whole global and use the same index. Even an
+                        // in-place update cannot change the inputs of a later lane.
+                        let base = function.code[.defs!.at[inst.a]]
+                        if base.op != .GlobalAddress or base.a == WholeData or base.detail != 0
+                        {
+                            return false
+                        }
+
+                        let index = KeptCode.findPlace(places, base.imm)
+                        if index == NoValue or
+                           places[index].offset != base.imm or
+                           places[index].size < .count * 4
+                        {
+                            return false
+                        }
+
+                        address.b        = displacement
+                        .lanes[inst.dst] = .emit(address)
+                    }
+                    else
+                    {
+                        return false
+                    }
+                }
+                else if inst.type != .I32 or not .operation(function, inst)
+                {
+                    return false
+                }
+            }
+
+            if block == latch
+            {
+                let store = function.code[last]
+                .store = last
+                if store.op != .Store or
+                   store.type != .I32 or
+                   store.imm != 0 or
+                   .lanes[store.a] == NoValue or
+                   .lanes[store.b] == NoValue
+                {
+                    return false
+                }
+
+                return .valid != NoValue
+            }
+
+            let test   = function.code[last]
+            let branch = function.code[last + 1]
+
+            // A bounds check at the head may lead to code that formats a diagnostic.
+            // The row and its last lane are both below the same exclusive limit.
+            if block == header and
+               last == range.first and
+               test.op == .LeU and
+               test.type == .I64 and
+               test.b == .counter and
+               .constant(function, test.a) == .count and
+               not .defs!.isVariable[test.dst] and
+               branch.dst == test.dst and
+               graph.predecessorsOf(branch.b).count == 1
+            {
+                block = branch.b
+                continue
+            }
+
+            if test.op != .LtU or
+               test.type != .I32 or
+               branch.op != .Branch or
+               branch.dst != test.dst or
+               .defs!.isVariable[test.dst] or
+               not isStop(function, branch.a) or
+               graph.predecessorsOf(branch.b).count != 1
+            {
+                return false
+            }
+
+            let a = .vector(function, test.a)
+            let b = .vector(function, test.b)
+            if a == NoValue or b == NoValue
+            {
+                return false
+            }
+
+            // The trap edge tests a < b. Each safe lane has min(a, b) == b.
+            let least = .packed(.MinU, a, b)
+            let safe  = .packed(.Eq, least, b)
+            .valid = .valid == NoValue ? safe : .packed(.And, .valid, safe)
+            block  = branch.b
+        }
+
+        return false
+    }
+
+    mtd operation(function: *IrFunction, inst: IrInst)->bool
+    {
+        if inst.op == .Load and inst.imm == 0 and .lanes[inst.a] != NoValue
+        {
+            .lanes[inst.dst] = .emit(IrInst{op: .Load, type: .V256, a: .lanes[inst.a], b: NoValue})
+            return true
+        }
+
+        const Ops     = [IrOp.Add, .Sub, .Mul, .And, .Or, .Xor, .Shl, .ShrU, .ShrS]
+        const Vectors = [IrVector.Add, .Sub, .Mul, .And, .Or, .Xor, .Shl, .ShrU, .ShrS]
+        for op, i in Ops where inst.op == op
+        {
+            let a = .vector(function, inst.a)
+            if a == NoValue
+            {
+                return false
+            }
+
+            var b = NoValue
+            if op == .Shl or op == .ShrU or op == .ShrS
+            {
+                let bits = .constant(function, inst.b)
+                if bits >= 32
+                {
+                    return false
+                }
+
+                b = .literal(.I64, bits)
+            }
+            else
+            {
+                b = .vector(function, inst.b)
+            }
+
+            if b == NoValue
+            {
+                return false
+            }
+
+            .lanes[inst.dst] = .packed(Vectors[i], a, b)
+            return true
+        }
+
+        return false
+    }
+
+    mtd literal(type: IrType, bits: u64)->u32
+    {
+        return .emit(IrInst{op: .Const, type: type, a: NoValue, b: NoValue, imm: bits})
+    }
+
+    mtd write(function: *IrFunction, entry, header: u32)
+    {
+        let row    = function.addBlock()
+        let commit = function.addBlock()
+        function.terminatorOf(entry).a = row
+        let bits  = .packed(.SignMask, .valid, .valid)
+        let all   = .literal(.I32, (1 << RowSize) - 1)
+        let holds = .emit(IrInst{op: .Eq, type: .I32, a: bits, b: all})
+        .code.add(IrInst{op: .Branch, dst: holds, a: commit, b: header, position: .position})
+        let size = cast(u32, .code.count)
+        function.blocks[row] = {cast(u32, function.code.count), size}
+
+        let store = function.code[.store]
+        .code.add(IrInst{op: .Store, type: .V256, dst: NoValue, a: .lanes[store.a], b: .lanes[store.b], position: store.position})
+        let step = .literal(.I64, RowSize)
+        .code.add(IrInst{op: .Add, type: .I64, dst: .counter, a: .counter, b: step, position: .position})
+
+        // Leave at least one scalar turn to define every value live after the loop.
+        let end  = .literal(.I64, .count - RowSize)
+        let more = .emit(IrInst{op: .LtU, type: .I64, a: .counter, b: end})
+        .code.add(IrInst{op: .Branch, dst: more, a: row, b: header, position: .position})
+        function.blocks[commit] = {cast(u32, function.code.count) + size, cast(u32, .code.count) - size}
+        function.values.add(.types.toSlice())
+        function.code.add(.code.toSlice())
+    }
+}

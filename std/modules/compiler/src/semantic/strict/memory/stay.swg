@@ -360,7 +360,7 @@ impl MemoryChecker
         let code = unwrap .code
         var read: Array!{u32}
         reset(ref read, .regionOf.count, NoValue)
-        for ref inst in code.code
+        for ref inst, i in code.code
         {
             switch inst.op
             {
@@ -385,7 +385,7 @@ impl MemoryChecker
 
             case .MemCopy:
                 let slot = .variableBehind(inst.b)
-                if slot != NoValue and .stayBlocks[slot] != NoValue
+                if slot != NoValue and .stayBlocks[slot] != NoValue and not .isDuplicated(i + 1, inst.a)
                 {
                     .judgeCopyOut(slot, inst.a)
                 }
@@ -400,6 +400,33 @@ impl MemoryChecker
                 break
             }
         }
+    }
+
+    // A copy that the hook of the type completes, as for an array given to an inline function, owns what it shows: it takes nothing from
+    // the value.
+    private mtd const isDuplicated(at: u64, target: IrValue)->bool
+    {
+        let code = unwrap .code
+        if at >= code.code.count or target == NoValue
+        {
+            return false
+        }
+
+        let inst = ref code.code[at]
+        if inst.op != .Call or inst.imm != 1 or .variableBehind(code.arguments[inst.b]) != .variableBehind(target)
+        {
+            return false
+        }
+
+        let callee = .signatures!.calledBy(inst)
+        if callee == NoValue
+        {
+            return false
+        }
+
+        let program = unwrap .program
+        let symbol  = program.functions[callee].symbol
+        return program.functions[callee].hook & LifetimeFlags.PostCopy or symbol != 0 and program.names.get(program.symbols[symbol].name) == "opPostCopy"
     }
 
     private mtd judgeCopyOut(slot: u32, target: IrValue)

@@ -118,3 +118,144 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Swag.require(selects == (isLarge ? 1 : 0))
     }
 }
+
+// A table of four records gives the next index in its second byte. The other fields are
+// unrestricted, and the last record can be the only one that would fail the check.
+#test
+{
+    enum Table
+    {
+        Small
+        TooLarge
+        Signed
+        Variable
+        Linked
+        Unbounded
+        CrossesEnd
+    }
+
+    for kind in Table
+    {
+        var module: IrModule
+        module.data.resize(32)
+        module.data[0]  = 255
+        module.data[1]  = 2
+        module.data[5]  = 3
+        module.data[9]  = 0
+        module.data[13] = kind == .TooLarge ? 4 : kind == .Signed ? 255 : 1
+        module.variables.add([{0, 17, 8, kind != .Variable}, {16, 16, 8, false}])
+        if kind == .Linked
+        {
+            module.relocations.add({offset: 0, target: 16})
+        }
+
+        var b       = IrWriter.start(ref module, "lookup", .I64, [.I64])
+        let pass    = b.addBlock()
+        let stop    = b.addBlock()
+        let table   = b.op(.GlobalAddress, .I64)
+        let index   = kind == .Unbounded ? 0_u32 : b.op(.And, .I64, 0, b.integer(.I64, 3))
+        let offset  = b.op(.Shl, .I64, index, b.integer(.I64, 2))
+        let address = b.op(.Add, .I64, table, offset)
+        let entry   = b.op(.Load, .I8, address, imm: kind == .CrossesEnd ? 4 : 1)
+        let value   = b.op(kind == .Signed ? .ExtendS : .ExtendU, .I64, entry)
+        b.branch(b.op(.LtU, .I64, value, b.integer(.I64, 4)), pass, stop)
+        b.begin(pass)
+        b.ret(value)
+        b.begin(stop)
+        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Bounds)})
+        Swag.require(verifyModule(ref module).isValid())
+        markConstants(ref module)
+        optimizeModule(ref module, .Full)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countOf(ref module, 0, .Trap) == (kind == .Small ? 0 : 1), Format.toString("%", kind).toString())
+    }
+}
+
+// Negating a value clamped to [-15, 0] gives an index below sixteen. Extending either end
+// can fail, and the smallest signed input stays negative when negated.
+#test
+{
+    enum Range
+    {
+        Fits
+        TooLow
+        TooHigh
+        Minimum
+    }
+
+    for kind in Range
+    {
+        var module: IrModule
+        var b       = IrWriter.start(ref module, "negative", .I64, [.I64])
+        let pass    = b.addBlock()
+        let stop    = b.addBlock()
+        let lower   = b.integer(.I64, kind == .TooLow ? -16 : -15)
+        let upper   = b.integer(.I64, kind == .TooHigh ? 1 : 0)
+        let hi      = b.op(.Select, .I64, upper, 0, imm: b.op(.LtS, .I64, upper, 0))
+        let clamped = kind == .Minimum ? hi : b.op(.Select, .I64, lower, hi, imm: b.op(.LtS, .I64, 0, lower))
+        let index   = b.op(.Neg, .I64, clamped)
+        let fits    = kind == .Minimum ? b.op(.LeS, .I64, upper, index) : b.op(.LtU, .I64, index, b.integer(.I64, 16))
+        b.branch(fits, pass, stop)
+        b.begin(pass)
+        b.ret(index)
+        b.begin(stop)
+        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Bounds)})
+        Swag.require(verifyModule(ref module).isValid())
+        optimizeModule(ref module, .Full)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countOf(ref module, 0, .Trap) == (kind == .Fits ? 0 : 1), Format.toString("%", kind).toString())
+    }
+}
+
+// A weighted sum of bytes divided by the total remains a byte. Use the same input
+// for the two weights, without a subtraction that wraps or division by a smaller value.
+#test
+{
+    enum Mix
+    {
+        Divide
+        Shift
+        Alpha
+        DifferentWeight
+        Underflow
+        TooSmall
+        TooMuch
+    }
+
+    for kind in Mix
+    {
+        var module: IrModule
+        var b       = IrWriter.start(ref module, "mix", .I64, [.I8, .I8, .I8, .I8])
+        let pass    = b.addBlock()
+        let stop    = b.addBlock()
+        let weight  = b.op(.ExtendU, .I64, 0)
+        let other   = kind == .DifferentWeight ? b.op(.ExtendU, .I64, 3) : weight
+        let total   = b.integer(.I64, kind == .Underflow ? 254 : 255)
+        let rest    = b.op(.Sub, .I64, total, other)
+        let first   = b.op(.Mul, .I64, weight, b.op(.ExtendU, .I64, 1))
+        let last    = b.op(.Mul, .I64, b.op(.ExtendU, .I64, 2), rest)
+        let divisor = b.integer(.I64, kind == .TooSmall ? 254 : 255)
+        var value:  u32
+        if kind == .Alpha or kind == .TooSmall
+        {
+            value = b.op(.Add, .I64, b.op(.DivU, .I64, last, divisor), weight)
+        }
+        else
+        {
+            let bias = b.integer(.I64, kind == .TooMuch ? 511 : 127)
+            let sum  = b.op(.Add, .I64, b.op(.Add, .I64, first, last), bias)
+            value = kind == .Shift or kind == .TooMuch ? b.op(.ShrU, .I64, sum, b.integer(.I64, 8)) : b.op(.DivU, .I64, sum, divisor)
+        }
+
+        b.branch(b.op(.LtU, .I64, value, b.integer(.I64, 256)), pass, stop)
+        b.begin(pass)
+        b.ret(value)
+        b.begin(stop)
+        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow)})
+        Swag.require(verifyModule(ref module).isValid())
+        optimizeModule(ref module, .Full)
+        Swag.require(verifyModule(ref module).isValid())
+        let fits = kind == .Divide or kind == .Shift or kind == .Alpha
+        Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("%", kind).toString())
+    }
+}

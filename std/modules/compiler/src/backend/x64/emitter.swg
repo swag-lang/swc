@@ -249,6 +249,11 @@ impl Emitter
         }
 
         abi.reserved |= .body.held
+        abi.isSplit  = .split != null or .outer != null
+        if abi.kind == .SystemV and not abi.isSplit and keepsLeafRegister(ref .module.functions[index])
+        {
+            abi.reserved |= LeafFloatMask
+        }
 
         .findLastCalls()
         .allocator.run(.module, index, ref .body, ref abi, ref entry)

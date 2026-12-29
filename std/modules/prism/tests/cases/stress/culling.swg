@@ -64,8 +64,8 @@ func gridScene()->Scene
     var cameraDraws, full:    Array!{DrawItem}
     var profiler:             FrameProfiler
     let all:                  CullPlanes
-    let cameraJob = cameraCull.schedule(ref jobs, ref world, ref planes, ref cameraDraws, ref profiler, 2)
-    let fullJob   = fullCull.schedule(ref jobs, ref world, ref all, ref full, ref profiler, 2)
+    let cameraJob = cameraCull.schedule(FrameJobs{graph: ref jobs}, ref world, ref planes, ref cameraDraws, ref profiler, 2)
+    let fullJob   = fullCull.schedule(FrameJobs{graph: ref jobs}, ref world, ref all, ref full, ref profiler, 2)
     let consume   = jobs.addCaller(func|ref cameraDraws, ref full, ref sequential, ref world|(_)
     {
         Swag.require(cameraDraws.count == sequential.count and full.count == world.instanceCount())
@@ -262,7 +262,7 @@ func classifyClipCorners(box: WorldBox, viewProjection: Matrix4x4)->Containment
                 }
             }
 
-            discard culling[view].schedule(ref jobs, ref world, ref planes[view], ref draws[view], ref profiler, 2)
+            discard culling[view].schedule(FrameJobs{graph: ref jobs}, ref world, ref planes[view], ref draws[view], ref profiler, 2)
         }
 
         expect jobs.run()

@@ -84,6 +84,61 @@ impl Renderer
     // required by any GPU particles in their view.
     mtd renderViews(world: *const RenderWorld, views: [..] const RenderView, submissions: [..] ViewSubmission = []) fail
     {
+        if not views.count and not submissions.count
+        {
+            .finishFrames()
+            return
+        }
+
+        discard try .scheduleViews(ref .frameJobs, world, views, submissions)
+        defer .frameJobs.reset()
+        .finishFrames()
+        try .frameJobs.run()
+    }
+
+    // Adds a view batch to a host [[Core.Threading.TaskGraph]].
+    //
+    // The returned job completes after the views have issued their GPU submissions
+    // and released the renderer's CPU state. Use it as the predecessor of a host
+    // job that reads the submission reports. Wait for GPU readiness as with
+    // [[Prism.Renderer.renderViews]]. An empty batch still has a completion job.
+    //
+    // The graph borrows the renderer, `world`, `views` and `submissions`
+    // until the completion job. The inputs are read after the predecessors, so
+    // those jobs can update them. As with other renderer operations, serialize
+    // use of the renderer and finish any stand-alone frame before starting a
+    // host batch. Device jobs use `executor` when given, the renderer's executor
+    // when it has one, or the thread that starts and waits for the graph.
+    //
+    // A nonzero `workers` sizes culling and recording for the available workers.
+    // Pool jobs run at `priority`. Cancellation skips untouched views and
+    // releases CPU ownership. Issued tickets remain in the reports.
+    //
+    // For a prepared scene and view batch, schedule world extraction before
+    // rendering and inspection of the reports after it.
+    //
+    // ```swag
+    // var frame: Core.Threading.TaskGraph
+    // let extract = frame.add(func|ref world, ref scene|(_) { world.extract(ref scene) })
+    // let rendered = try renderer.scheduleViews(ref frame, ref world, views, reports, [extract])
+    // let inspect = frame.addCaller(func|ref reports|(_)
+    // {
+    //     Swag.assert(reports[0].status == .Submitted)
+    // })
+    // frame.precede(rendered, inspect)
+    // try frame.run()
+    // ```
+    mtd scheduleViews(graph: *Threading.TaskGraph, world: *const RenderWorld, views: [..] const RenderView,
+                      submissions: [..] ViewSubmission = [], predecessors: [..] const Threading.TaskNode = [],
+                      workers = 0_u32, priority: Swag.TaskPriority = .Normal, executor: maybe *Swag.Executor = null)->Threading.TaskNode fail
+        where result from graph
+        where graph keeps me
+        where graph keeps world
+        where graph keeps views
+        where graph keeps submissions
+        where graph keeps executor
+        where ends graph
+    {
         for ref submission in submissions
         {
             deref submission = {}
@@ -94,31 +149,51 @@ impl Renderer
             fail Errors.BadParameterError{"a view submission report needs one entry per requested view"}
         }
 
-        .finishFrames()
-
-        if not views.count
+        let renderer = me
+        let device = executor ? executor : .deviceThread
+        let jobs = FrameJobs{graph: graph, executor: device, workers: workers}
+        let frame = jobs.device(func|renderer, world, views, submissions, device, workers|(job) fail
         {
-            return
+            if views.count
+            {
+                try renderer.scheduleViewBatch(FrameJobs{graph: job.graph(), parent: job, executor: device, workers: workers},
+                                               world, views, submissions)
+            }
+        })
+        graph.setPriority(frame, priority)
+        for predecessor in predecessors
+        {
+            graph.precede(predecessor, frame)
+        }
+
+        let done = jobs.device(func|renderer, views, frame|(_)
+        {
+            renderer.finishViewBatch(views, frame)
+        })
+        graph.setPriority(done, priority)
+        graph.precede(frame, done)
+        graph.keepOnCancel(done)
+        return done
+    }
+}
+
+private impl Renderer
+{
+    mtd scheduleViewBatch(jobs: FrameJobs, world: *const RenderWorld, views: [..] const RenderView, submissions: [..] ViewSubmission) fail
+        where ends any Threading.TaskGraph
+        where ends any Threading.TaskGraphNode
+    {
+        let batch = ref .viewBatch
+        if batch.owner.isValid() or .hasFrameInFlight()
+        {
+            fail Errors.BadParameterError{"finish the previous Prism frame before entering a host view batch"}
         }
 
         let features = .device.features()
         try .validateViews(views, features)
-        let settings = .settings
-        defer
-        {
-            .settings        = settings
-            .sharedViewFrame = false
-            for _, descriptor in .viewDescriptors
-            {
-                .device.destroyDescriptor(descriptor)
-            }
-
-            .viewDescriptors.clear()
-        }
-
+        deref batch = {owner: jobs.parent.current(), settings: .settings, features: features}
         try .prepareViewDescriptors(views)
-        let renderer    = me
-        let jobs        = ref .frameJobs
+        let renderer = me
         let profiler    = ref (unwrap .stateOf(views[0].view)).frameProfiler
         var cullPending = false
         for ref view in views where .awaitsInstanceCulling(ref view.settings)
@@ -129,10 +204,12 @@ impl Renderer
 
         if .hasStreamingDemand() or .streamingNeedsService() or cullPending
         {
-            discard try .advanceStreaming(profiler, true)
+            // The batch already runs on the device thread.
+            .cookCache?.maintainLocalPressure()
+            discard try .stepStreaming(profiler, true, false)
         }
 
-        let prepare = .addDeviceJob(jobs, func|renderer, world, views, profiler|(_) fail
+        let prepare = jobs.device(func|renderer, world, views, profiler|(_) fail
         {
             renderer.requestVisibleAssets(world, views, renderer.cameraFrames.toSlice(), profiler)
             renderer.graph.advancePool()
@@ -166,7 +243,7 @@ impl Renderer
 
             // Use the cameras' culled draws and the primitive keys that also select the draw pipelines.
             // Every view waits for this check so an incompatible consumer leaves its producers untouched.
-            particlesReady = .addDeviceJob(jobs, func|renderer, views, sampledDepth = features.sampledDepth|(_) fail
+            particlesReady = jobs.device(func|renderer, views, sampledDepth = features.sampledDepth|(_) fail
             {
                 for particleView, viewIndex in views where particleView.gpuParticles and particleView.gpuParticles.initialized
                 {
@@ -177,19 +254,17 @@ impl Renderer
                     }
                 }
             })
-            .frameJobs.precede(prepare, particlesReady)
+            jobs.precede(prepare, particlesReady)
             break
         }
 
         var previous = .scheduleDrawTable(jobs, world, profiler, .drawTableSlot, culling)
-        .frameJobs.precede(prepare, previous)
+        jobs.precede(prepare, previous)
         if particlesReady.isValid()
         {
-            .frameJobs.precede(particlesReady, previous)
+            jobs.precede(particlesReady, previous)
         }
 
-        var submitted    = 0_u64
-        var bounds:         Bounds
         var lightingBounds: Threading.TaskNode
         let hasLights    = world.lightCount() != 0
         let hasInstances = world.instanceCount() != 0
@@ -202,10 +277,10 @@ impl Renderer
             {
                 if not lightingBounds.isValid()
                 {
-                    lightingBounds = .scheduleLightingBounds(jobs, world, ref input.settings, ref bounds, ref state.frameProfiler)
+                    lightingBounds = .scheduleLightingBounds(jobs, world, ref input.settings, ref batch.bounds, ref state.frameProfiler)
                 }
 
-                region = ref bounds
+                region = ref batch.bounds
             }
 
             let frame = ref .cameraFrames[index]
@@ -216,22 +291,21 @@ impl Renderer
             }
 
             let filter = .cullFilter(ref input.settings, false, worldSlots, seeding)
-            let cull   = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, filter, cameraPrepared, device: .device)
+            let cull   = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref batch.features, .lighting, views.count, filter, cameraPrepared, device: .device)
             if needsDemand
             {
-                .frameJobs.precede(cull, prepare)
+                jobs.precede(cull, prepare)
             }
 
             if particlesReady.isValid() and request.gpuParticles and request.gpuParticles.initialized
             {
-                .frameJobs.precede(cull, particlesReady)
+                jobs.precede(cull, particlesReady)
             }
 
             // The view takes the renderer's state, prepares its draws, records and submits its
             // passes as jobs of the frame, then gives the state back.
             let submission = submissions.count ? ref submissions[index] : null
-            let viewJobs   = FrameJobs{graph: jobs, executor: .deviceThread}
-            let enter      = .addDeviceJob(jobs, func|renderer, world, input, state, frame, region, submission|(_) fail
+            let enter      = jobs.device(func|renderer, world, input, state, frame, region, submission|(_) fail
             {
                 renderer.acceptedViewSerial += 1
                 if submission
@@ -245,58 +319,84 @@ impl Renderer
                 renderer.beginPreparation(world, frame, region)
                 try renderer.beginView(world, frame)
             })
-            let prepared = .scheduleViewPreparation(viewJobs, world, input, frame, false, filter.active)
-            let uploads  = .scheduleViewUploads(viewJobs, world, frame, prepared, false, sharedPoses: index != 0)
-            let draw     = .addDeviceJob(jobs, func|renderer, world, input, frame, submission|(job) fail
+            let prepared = .scheduleViewPreparation(jobs, world, input, frame, false, filter.active)
+            let uploads  = .scheduleViewUploads(jobs, world, frame, prepared, false, sharedPoses: index != 0)
+            let draw     = jobs.device(func|renderer, world, input, frame, submission, workers = jobs.workers, executor = jobs.executor|(job) fail
             {
-                try renderer.drawView(job, world, input, frame, {}, submission)
+                try renderer.drawView(job, world, input, frame, {}, submission, workers, executor)
             })
-            let leave = .addDeviceJob(jobs, func|renderer, ref submitted|(_)
+            let leave = jobs.device(func|renderer, batch|(_)
             {
                 renderer.leaveView(false)
-                submitted += 1
+                batch.submitted += 1
             })
 
-            .frameJobs.precede(cull, enter)
+            jobs.precede(cull, enter)
             if region
             {
-                .frameJobs.precede(lightingBounds, enter)
+                jobs.precede(lightingBounds, enter)
             }
 
             for node in prepared.first where node.isValid()
             {
-                .frameJobs.precede(enter, node)
+                jobs.precede(enter, node)
             }
 
-            .frameJobs.precede(enter, uploads.uploads)
-            .frameJobs.precede(enter, uploads.places)
-            .frameJobs.precede(prepared.sort, draw)
-            .frameJobs.precede(uploads.trace, draw)
-            .frameJobs.precede(draw, leave)
+            jobs.precede(enter, uploads.uploads)
+            jobs.precede(enter, uploads.places)
+            jobs.precede(prepared.sort, draw)
+            jobs.precede(uploads.trace, draw)
+            jobs.precede(draw, leave)
 
             // Views share the renderer's state and GPU tables, and may sample the targets of
             // earlier draws: each one starts once the one before has submitted its passes.
-            .frameJobs.precede(previous, enter)
+            jobs.precede(previous, enter)
             previous = leave
         }
 
-        defer .frameJobs.reset()
-        defer #fail
-        {
-            // A view whose jobs failed gives its state back here.
-            .leaveView(true)
+        batch.scheduled = true
+    }
 
+    mtd finishViewBatch(views: [..] const RenderView, owner: Threading.TaskNode)
+    {
+        let batch = ref .viewBatch
+        if batch.owner != owner
+        {
+            return
+        }
+
+        if .graph.profiler and .enteredView.state
+        {
+            // Cancellation can skip the submission child after recording started.
+            .graph.profiler = null
+            .graph.release(.device)
+        }
+
+        .leaveView(true)
+        if batch.scheduled
+        {
             // A cancelled view can already have culling marks from this batch.
-            for index in submitted until views.count
+            for index in batch.submitted until views.count
             {
                 let state = unwrap .stateOf(views[index].view)
                 state.frameProfiler.abandonFrame()
             }
         }
 
-        try .frameJobs.run()
-    }
+        .settings        = batch.settings
+        .sharedViewFrame = false
+        for _, descriptor in .viewDescriptors
+        {
+            .device.destroyDescriptor(descriptor)
+        }
 
+        .viewDescriptors.clear()
+        deref batch = {}
+    }
+}
+
+impl Renderer
+{
     // Clears a display target and draws sampled view outputs into its rectangles in order.
     //
     // Rectangles use top-left pixel coordinates. Later draws cover earlier ones where they
@@ -607,6 +707,7 @@ private impl Renderer
 
         if failed
         {
+            .shadows.virtual.discardPending()
             .graph.resetHistories()
             .viewState.restart()
         }

@@ -241,7 +241,7 @@ private func waitForViewPick(thread: *const Threading.Thread)
     Swag.require(second.result.available and second.result.inBounds and second.result.frameRequest == 2)
     Swag.require(view.cancelPick(serials[0]) and not view.cancelPick(serials[1]))
     Swag.require(expect earlier.waitFor(5_s))
-    Swag.require(not first.result.available and first.result.frameRequest == view.frameSerial)
+    Swag.require(not first.result.available and first.result.frameRequest == first.frame)
 }
 
 // Device loss retires blocking and asynchronous picks against the frames they selected.
@@ -375,13 +375,13 @@ private func waitForViewPick(thread: *const Threading.Thread)
     record.picking        = {width: 4, height: 4}
     publisher.publish(ref view, record)
     Swag.require(view.pick(4, 4, 2).available)
-    let cached = view.requestPick(4, 4, 2)
+    let cached = view.requestPick(4, 4)
 
     var next: Scene
     view.setScene(#move next)
+    let unavailable = view.requestPick(2, 2, 1)
     var stale: ViewPick
-    Swag.check(view.takePick(cached, ref stale) and not stale.available, "a ready cached pick survived scene replacement")
-    Swag.check(not view.takePick(cached, ref stale), "taking the expired pick did not consume it")
+    Swag.check(view.takePick(unavailable, ref stale) and not stale.available and stale.frameRequest == 1)
     Swag.check(not view.pick(4, 4, 2).available, "the old cached snapshot survived scene replacement")
     Swag.check(view.takePickingFrame(2).size().width == 0, "the old picking buffer could still be taken")
 
@@ -389,11 +389,15 @@ private func waitForViewPick(thread: *const Threading.Thread)
     record.picking        = {width: 4, height: 4}
     publisher.publish(ref view, record)
     Swag.check(not view.pick(4, 4, 3).available, "an old frame published its picking snapshot after scene replacement")
+    Swag.check(view.takePick(cached, ref stale) and not stale.available and stale.frameRequest == 2,
+               "a cached pick must expire with the frame it selected")
+    Swag.check(not view.takePick(cached, ref stale), "taking the expired pick did not consume it")
 
     view.publishPick(pending, {frameRequest: 1, width: 4, height: 4, available: true, inBounds: true})
     var result: ViewPick
     let completed = view.takePick(pending, ref result)
-    Swag.check(completed and not result.available, "a late pick returned a result from the replaced scene")
+    Swag.check(completed and not result.available and result.frameRequest == 1,
+               "a late pick must expire with the frame it selected")
     Swag.check(not publisher.findPickFrame({frame: 1, sceneRevision: view.sceneRevision}))
     Swag.check(not publisher.findPickFrame({frame: 3, sceneRevision: view.sceneRevision}))
 

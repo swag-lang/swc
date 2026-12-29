@@ -685,3 +685,7 @@ millions of instructions: `core` 4,001.0 to 4,001.2, `pixel` 19,715 to 19,756, `
 only moves the views that the object has, as a callee that gives it a view of its own fields is refused. It accepts the sorts' contract on elements
 that have a view and a number. `sema`, release, millions of instructions: `core` 3,979.8 to 3,979.8, `compiler` 12,310.7 to 12,310.9,
 `gui` 18,750.9 to 18,753.1, `swagvault` 10,682.0 to 10,683.5.
+
+**An offset before a value is not inside it.** The test added 8 to an offset that had wrapped, which stopped a `devmode` compiler on `sema` of
+`prism`. `sema`, release, millions of instructions: `core` 3,980.0 to 3,980.0, `compiler` 12,335.2 to 12,335.1, `gui` 18,783.2 to 18,783.3,
+`swagvault` 10,706.5 to 10,706.3.

@@ -3182,6 +3182,17 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   the initial pair had different load counts (12 and 9 frames) and measured moving-to-settled
   luminance errors of 3.02 and 3.22 levels. The warm repeat loaded in 9 frames on each build
   and produced identical captures throughout the path.
+- Progress: An automatic single cascade in a compact scene now refines to a spacing that
+  retains scene coverage. The finer placement is used for scenes without mesh emitters.
+  On Lavapipe at 256 × 144, Thin Divider's lit room reaches 0.956, 1.008 and 1.019
+  of Mitsuba's indirect energy at 16, 64 and 120 frames. The 64-frame FLIP falls from
+  0.109 to 0.033, SSIM rises from 0.945 to 0.947 and the isolated room stays dark.
+  Sky Aperture's overcast radiance error falls from 0.303 to 0.143. Its signed
+  energy bias moves from −11.5% to +14.2%. Color Bleed's response error falls from
+  0.292 to 0.226. In Hall Pin's 35-capture turn, the existing focused placement
+  keeps moving error near 3.55 levels at the High budget. At an explicit 16,384 rays
+  per frame, the moving error is 3.76 levels on both versions. Both pairs pass the
+  motion thresholds on Lavapipe.
 - Next: measure the white box with a longer path depth and a finer surface cache separately, to
   tell a lost bounce from coarse cached light.
 - Next: Sweep proxy error and probe spacing separately at fixed exposure. Record irradiance

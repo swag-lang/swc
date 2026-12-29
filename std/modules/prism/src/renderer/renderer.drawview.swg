@@ -2522,8 +2522,15 @@ internal impl Renderer
         let pieces   = try .beginViewExecution(recorders.toSlice(), profiler, workers)
         let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: executor ? executor : .deviceThread}
         let renderer = me
-        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, proxyPublication, submission|(_) fail
+        let executorPinned = jobs.executor != null
+        let submit = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, executorPinned, poseUpload, proxyPublication, submission|(job) fail
         {
+            if let ready = job.readyAt() where ready
+            {
+                let name = executorPinned ? "submit executor dispatch" : "submit caller dispatch"
+                renderer.frameProfiler.noteScheduledStart(name, ready)
+            }
+
             try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission,
                                           passes.virtualTextureReadback.slot, passes.frameRequest)
             renderer.finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication, passes.simulationTick, passes.frameRequest)

@@ -176,9 +176,11 @@ The report groups scoped CPU jobs by their original names and by work or wait. E
 reports the median, p95 and p99 duration in microseconds across individual job spans.
 For jobs with a recorded runnable time, it also reports the delay from becoming runnable to
 beginning work. Enable `TaskGraph.setRunnableTiming` on a host graph to capture these samples
-for scheduled command-list pieces. Groups without readiness samples report a null dispatch
-distribution. A ready time after the job starts is counted in `ready_after_start` when it falls
-outside the trace's rounding tolerance.
+for scheduled command-list pieces and for the submission job. The `submit executor dispatch`
+and `submit caller dispatch` groups report the queue delay as a zero-duration mark before any
+in-place recording. Read `submit` for the CPU time spent flushing and submitting commands.
+Groups without readiness samples report a null dispatch distribution. A ready time after the
+job starts is counted in `ready_after_start` when it falls outside the trace's rounding tolerance.
 
 ## Summarize host presentation latency
 

@@ -323,6 +323,18 @@ internal impl FrameProfiler
     mtd beginScheduledJob(name: string, parent: ProfileJob, readyTicks: u64)->ProfileJob
         where .records keeps name => .begin(name, parent, false, readyTicks)
 
+    // Marks dispatch at the start of a job whose work has separate timing scopes.
+    mtd noteScheduledStart(name: string, readyTicks: u64)
+        where .records keeps name
+    {
+        let job = .beginScheduledJob(name, {}, readyTicks)
+        if job.index
+        {
+            let record = ref .records[(job.index - 1) % RecordCapacity]
+            record.end = record.start
+        }
+    }
+
     // Starts the GPU timing of the open frame in slot `slot` of the frame ring.
     //
     // The frame ring waited for the frame that last used the slot, so its results are read

@@ -68,7 +68,6 @@ private struct PendingViewPick
 
 private struct CompletedViewPick
 {
-    frame:         u64
     sceneRevision: u64
     result:        ViewPick
 }
@@ -291,7 +290,7 @@ impl View
             while slot
             {
                 let pick = ref view.picks[slot - 1]
-                pick.completion?.publish({frameRequest: view.frameSerial})
+                pick.completion?.publish({frameRequest: pick.request.frame})
                 slot = pick.next
             }
         }
@@ -680,8 +679,8 @@ impl View
     // including the one retained by [[Prism.View.setPresentedFrame]]. For a frame drawn from a
     // hand-off, a deferred pick returns unavailable once a newer frame reuses its world slot.
     // Geometry and textures use their current residency. A pick does not present a frame or
-    // replace a view request. When the device is lost, outstanding picks and new requests
-    // complete as unavailable with the serial of their requested frame.
+    // replace a view request. The result identifies the requested frame even if it is
+    // unavailable, including after a scene replacement or device loss.
     // Collect each request with [[Prism.View.takePick]] or release it with [[Prism.View.cancelPick]].
     mtd requestPick(x, y: u32, expectedFrame: u64 = 0)->u64
         where ends .picks
@@ -701,29 +700,25 @@ impl View
         .pickSerial += 1
         let frame      = expectedFrame ? expectedFrame : .frameSerial
         let request    = PickRequest{.pickSerial, frame, x, y, .sceneRevision}
-        let deviceLost = .deviceFailed.isRaised()
-        var result: ViewPick
-        if deviceLost or not .frameSerial or .scene or .startupFailed
+        if .deviceFailed.isRaised() or not .frameSerial or .scene or .startupFailed
         {
-            result = {frameRequest: deviceLost ? frame : .frameSerial}
+            .finishPick({request, completion}, {})
         }
         else if .frameSerial == frame and .failure.isEmpty() and .picking.size().width
         {
-            result = .picking.sample(x, y, frame, frame)
+            .finishPick({request, completion}, .picking.sample(x, y, frame, frame))
         }
         else if completion and .borrowed and .borrowed.owner == Env.Process.currentThreadId()
         {
             // The thread that would service this pick is the one asking to wait.
-            result = {frameRequest: .frameSerial}
+            .finishPick({request, completion}, {})
         }
         else
         {
             .appendPick(request, completion)
             .wake.signal()
-            return request.serial
         }
 
-        .finishPick({request, completion}, result)
         return request.serial
     }
 
@@ -790,13 +785,15 @@ impl View
     private mtd finishPick(pick: PendingViewPick, result: ViewPick)
         where ends .pickResults
     {
+        var resolved          = result
+        resolved.frameRequest = pick.request.frame
         if let completion = pick.completion
         {
-            completion.publish(result)
+            completion.publish(resolved)
         }
         else
         {
-            discard .pickResults.add(pick.request.serial, {pick.request.frame, pick.request.sceneRevision, result})
+            discard .pickResults.add(pick.request.serial, {pick.request.sceneRevision, resolved})
         }
     }
 
@@ -849,7 +846,7 @@ impl View
         if let entry = .pickSlots.tryFind(serial)
         {
             let pick     = .removePick(entry.value)
-            let resolved = pick.request.sceneRevision == .sceneRevision ? result : ViewPick{frameRequest: .frameSerial}
+            let resolved = pick.request.sceneRevision == .sceneRevision ? result : ViewPick{}
             .finishPick(pick, resolved)
         }
     }
@@ -876,7 +873,7 @@ impl View
         }
         else
         {
-            deref result = {frameRequest: .deviceFailed.isRaised() ? pick.frame : .frameSerial}
+            deref result = {frameRequest: pick.result.frameRequest}
         }
 
         .pickResults.remove(serial)
@@ -894,7 +891,7 @@ impl View
         if let entry = .pickSlots.tryFind(serial)
         {
             let pick = .removePick(entry.value)
-            pick.completion?.publish({frameRequest: .frameSerial})
+            pick.completion?.publish({frameRequest: pick.request.frame})
             return true
         }
 
@@ -1252,7 +1249,7 @@ internal impl View
         while slot
         {
             let pick = ref .picks[slot - 1]
-            .finishPick(deref pick, {frameRequest: pick.request.frame})
+            .finishPick(deref pick, {})
             slot = pick.previous
         }
 
@@ -1686,7 +1683,7 @@ internal impl View
                 let pick = pickRequests[pickIndex]
                 pickIndex += 1
                 let published = ref output.published
-                var result    = ViewPick{frameRequest: published.recent[published.latest].request.serial}
+                var result: ViewPick
                 var canRead = true
                 catch published.notifier.check("start a pick copy")
                 {

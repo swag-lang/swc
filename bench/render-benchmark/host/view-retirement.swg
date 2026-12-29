@@ -85,6 +85,7 @@ impl RetirementReplay
             .retire(event.request, .ReplacedRequest)
             let replaced = ref .frames[event.request]
             let newer    = ref .frames[event.replacement]
+            Swag.require(event.requested == Gpu.monotonicTicksToNanoseconds(replaced.requestedAt))
             Swag.require(event.time == Gpu.monotonicTicksToNanoseconds(newer.requestedAt))
             Swag.require(newer.fate == .Pending and not newer.chainStart)
             newer.chainStart = replaced.chainStart ? replaced.chainStart : event.request

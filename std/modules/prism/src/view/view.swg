@@ -368,13 +368,13 @@ impl View
     #[Swag.Discardable]
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool, waterTime: f64 = 0)->u64
     {
-        var replaced, replacement, replacementTicks: u64
+        var replaced, replacement, replacedRequestedAt, replacementTicks: u64
         // Write the trace after releasing the request lock.
         defer
         {
             if replaced
             {
-                .snapshot.recordReplacement(replaced, replacement, replacementTicks)
+                .snapshot.recordReplacement(replaced, replacement, replacementTicks, replacedRequestedAt)
             }
         }
 
@@ -396,9 +396,10 @@ impl View
             .lastReplacedFrame = .wanted.serial
             if .snapshot.isRecording()
             {
-                replaced         = .wanted.serial
-                replacement      = .serial
-                replacementTicks = requestedAt
+                replaced            = .wanted.serial
+                replacement         = .serial
+                replacedRequestedAt = .wanted.requestedAt
+                replacementTicks    = requestedAt
             }
         }
 

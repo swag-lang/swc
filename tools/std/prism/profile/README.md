@@ -36,9 +36,10 @@ tab for capture counts and paths.
 - **Host requests** marks the original request time of each draw completed while the capture was
   recording. The request timestamp must also fall within the recording window. A
   `request_replaced` event marks when a host request replaced a pending draw. It carries the
-  pending serial as `frame_request` and the new serial as `replacement_request`. One frame can
-  replace another and then be replaced in turn. `capture.json` reports `replaced_request_events`
-  and `skipped_replaced_request_events` for the separate 12,000-event limit.
+  pending serial as `frame_request` and the new serial as `replacement_request`. If the pending
+  request began within the capture, `requested_us` gives its original timestamp on the trace
+  clock. One frame can replace another and then be replaced in turn. `capture.json` reports
+  `replaced_request_events` and `skipped_replaced_request_events` for the separate 12,000-event limit.
 - **Prism CPU** has one track per thread with recorded jobs. Perfetto sorts the tracks by their
   operating system names, such as **Prism Device** or **Swag Job**. Threads with the same name
   sort by ID. Threads with no name appear last and display their ID. Parallel jobs appear on
@@ -182,14 +183,15 @@ outside the trace's rounding tolerance.
 ## Summarize host presentation latency
 
 Use a per-view capture to report median, p95 and p99 in microseconds from the host's request
-and from CPU submission to the call to `View.setPresentedFrame`.
+and from CPU submission to the call to `View.setPresentedFrame`. The report also measures
+from the first request in a captured replacement chain to its eventual presentation notification.
 
 ```sh
 python3 tools/std/prism/profile/profile.py presentation-summary <timeline-path>
 ```
 
-The report matches each starting timestamp to a notification by `frame_request`. The two latency
-distributions each use their own matching pairs. Counts describe missing events at either end
+The report matches each starting timestamp to a notification by `frame_request`. Each latency
+distribution uses its own matching pairs. Counts describe missing events at either end
 and negative intervals outside trace rounding. Notifications can precede scanout. Captures without
 a starting or ending event for an interval return a null distribution for that interval.
 
@@ -198,6 +200,11 @@ rendering. The two `replacement_chains` counts describe whether the last observe
 in each chain has a recorded draw. A completed draw can still lack a presentation notification.
 These counts reflect the observed trace events. Use `skipped_replaced_request_events` in
 `capture.json` to see whether the replacement event budget was reached.
+
+`replacement_chain_to_host_notification` uses the timestamp of the first observed request in
+each chain whose final replacement was presented. `replacement_chain_presentations_without_start`
+counts presentations whose chain start time is missing. This includes chains starting before
+the capture and captures made before `requested_us` was recorded.
 
 ## Replay a delayed screen pass
 

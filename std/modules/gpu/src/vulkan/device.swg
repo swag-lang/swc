@@ -1991,15 +1991,21 @@ impl VulkanDevice
     // [[Gpu.VulkanDeviceOptions.adapterId]] to select it in [[Gpu.VulkanDevice.open]]. The
     // `headlessRequirement` includes the queue and core requirements supplied by the host.
     func adapters(requiredQueues: VulkanQueueRequirements = .None, requiredCoreFeatures: VulkanCoreRequirements = .None)->Array!{VulkanAdapter} fail
-        => try inspectAdapters(requiredQueues, requiredCoreFeatures, null)
+        => try adapters(options: {requiredQueues: requiredQueues, requiredCoreFeatures: requiredCoreFeatures})
 
-    internal func inspectAdapters(requiredQueues: VulkanQueueRequirements, requiredCoreFeatures: VulkanCoreRequirements,
-                                   presentation: maybe *const void)->Array!{VulkanAdapter} fail
+    // Checks every adapter against the hardware, queue and core requirements in `options`.
+    //
+    // Pass the same options to [[Gpu.VulkanDevice.open]] when choosing an adapter from the list.
+    // An empty `headlessRequirement` means the adapter meets those requirements.
+    func adapters(options: VulkanDeviceOptions)->Array!{VulkanAdapter} fail
+        => try inspectAdapters(options, null)
+
+    internal func inspectAdapters(options: VulkanDeviceOptions, presentation: maybe *const void)->Array!{VulkanAdapter} fail
     {
         let probe = allocate()
         defer VulkanDevice.close(probe)
-        probe.options.requiredQueues       = requiredQueues
-        probe.options.requiredCoreFeatures = requiredCoreFeatures
+        probe.options.requiredQueues       = options.requiredQueues
+        probe.options.requiredCoreFeatures = options.requiredCoreFeatures
         let windowRequirement = try probe.createInstance(null, null, presentation: presentation != null)
         let devices = try probe.physicalDevices()
         var result: #returntype
@@ -2014,13 +2020,15 @@ impl VulkanDevice
             var extensions        = try probe.deviceExtensions(physical)
             let extensionFeatures = properties.apiVersion >= VK_API_VERSION_1_1 ?
                                     probe.queryExtensionFeatures(physical, ref extensions) : VulkanExtensionFeatures{}
-            let tooOld = properties.apiVersion < VK_API_VERSION_1_3
-            let headlessRequirement = tooOld ? "Vulkan 1.3" :
+            let missingHardware = options.requireHardwareCompute and not isHardwareComputeAdapter(properties.deviceType)
+            let admission = missingHardware ? "an integrated or discrete GPU" :
+                            (properties.apiVersion < VK_API_VERSION_1_3 ? "Vulkan 1.3" : "")
+            let headlessRequirement = admission.count ? admission :
                                       try probe.missingDeviceRequirement(physical, families.toSlice(), null, ref features, ref extensions)
             var presentationRequirement = ""
             if presentation
             {
-                presentationRequirement = tooOld ? "Vulkan 1.3" : windowRequirement
+                presentationRequirement = admission.count ? admission : windowRequirement
                 if not presentationRequirement.count
                 {
                     presentationRequirement = try probe.missingDeviceRequirement(physical, families.toSlice(), presentation,

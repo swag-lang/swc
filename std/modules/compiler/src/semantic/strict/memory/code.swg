@@ -37,6 +37,7 @@ impl MemoryChecker
             .indexed.clear()
             .moveAts.clear()
             .circles.clear()
+            .stayTakes.clear()
             .drops.clear()
             .findings!.resize(.firstFinding)
             .silentFindings.resize(.firstSilent)
@@ -817,6 +818,7 @@ impl MemoryChecker
         if .isAddress(into)
         {
             .circles.add({mark.at - 1, .placeAt(into, mark.targetOffset, mark.size), .events.back().place.type})
+            .readStay(mark, from, into)
         }
     }
 
@@ -1001,6 +1003,7 @@ impl MemoryChecker
                 named = .nextOf[named]
                 let region = .slotRegion[slotOf[place.value]]
                 var event  = MemoryEvent{at: scoped.last, kind: .Leaves, place: {region: region, type: .graph.regions[.graph.find(region)].type}, isStorage: true, isEntry: true, isGiven: true, name: place.name}
+                event.isStay = .holdsForBlock(slotOf[place.value])
                 if firstBlock == Swag.U64.Max
                 {
                     firstBlock = blockAt(ref code.blocks, scoped.first)

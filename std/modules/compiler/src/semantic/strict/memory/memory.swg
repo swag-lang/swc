@@ -60,6 +60,8 @@ struct MemoryEvent
     capture:     u64    = AnyOffset     // The capture that it ends a part of, as an offset in what the closure captured
     captureSize: u64
     isCase:      bool                        // An assignment gives a union another case
+    isStay:      bool                        // A move after which the object still owns the value: see `readStay`
+    stayIn:      u32 = NoValue               // Variable that has it until then, or `NoValue` from an element to another one
     isUnknown:   bool                        // The code that runs is not known, only what it captured
     drops:       TypeId = Native.Invalid     // Only what the values of this type own ends, and not where they are
     hasItems:    bool                        // The objects of a list that owns them end too
@@ -488,6 +490,8 @@ struct MemoryChecker
 
     // Used by one function at a time, for the time of a walk.
     slotOf:  Array!{u32}     // By value: the variable that it is the address of, or `NoValue`
+    stayBlocks: Array!{u32}     // By variable: the block whose elements it holds for, see `readStay`
+    stayTakes:  Array!{StayTake}
     sames:   Array!{u32}
     firstOf: Array!{u32}     // First variable of each scope, `nextOf` having the next ones
     nextOf:  Array!{u32}     // By region: where its next link goes
@@ -566,6 +570,7 @@ impl MemoryChecker
         .readMarks()
         .copyMarks()
         .readAll()
+        .keepStays()
         .runClosures()
         .readScopes()
         .readCases()
@@ -733,6 +738,8 @@ impl MemoryChecker
         reset(ref .nameOf, count, 0_u32)
         reset(ref .slotRegion, code.slots.count, NoValue)
         reset(ref .slotName, code.slots.count, 0_u32)
+        reset(ref .stayBlocks, code.slots.count, NoValue)
+        .stayTakes.clear()
         reset(ref .isEnd, code.code.count + 1, false)
         reset(ref .isTrusted, code.code.count + 1, false)
         for at in .marks!.ends

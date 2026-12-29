@@ -366,7 +366,7 @@ struct RenderSettings
         #[Gui.Properties.Category("Camera")]
         exposure:   Exposure           // Camera exposure applied to scene radiance.
         toneMapper: ToneMapper = .PbrNeutral     // Curve from exposed radiance to display range.
-        samples:    u32        = 4     // Samples per pixel of the scene color, for anti-aliasing.
+        samples:    u32        = 4     // Requested samples per pixel for anti-aliasing, limited by the scene attachments.
         depthOfField: DepthOfFieldSettings     // Optional optical defocus using the camera's opaque depth.
         motionBlur:   MotionBlurSettings       // Optional shutter blur of camera and surface motion.
         vignetteStops: f32                      // Optical falloff at the sensor corners in stops, from 0 to 4. Zero disables it.

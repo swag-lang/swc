@@ -216,7 +216,7 @@ impl Renderer
             }
 
             let filter = .cullFilter(ref input.settings, false, worldSlots, seeding)
-            let cull   = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, filter, cameraPrepared)
+            let cull   = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, filter, cameraPrepared, device: .device)
             if needsDemand
             {
                 .frameJobs.precede(cull, prepare)
@@ -501,11 +501,11 @@ private impl Renderer
             if request.explicitCamera or (system and system.initialized)
             {
                 frame.follow(state)
-                try frame.prepare(request.camera, ref request.settings, features, .lighting, request.explicitCamera)
+                try frame.prepare(request.camera, ref request.settings, features, .lighting, request.explicitCamera, .device, water: request.waterBodies.count != 0)
             }
 
             if system and system.initialized and
-               not .supportsOrderedAlpha(ref request.settings, features, frame.width, frame.height) and
+               not .supportsOrderedAlpha(ref request.settings, features, frame.width, frame.height, frame.samples) and
                not gpuParticleRegion(system, frame).isEmpty()
             {
                 fail Errors.BadParameterError{"GPU particles require ordered alpha capture at the view's internal resolution"}

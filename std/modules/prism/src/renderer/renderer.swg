@@ -186,7 +186,7 @@ struct Renderer
     visibilityGroups:                    Array!{u32}                 // Pipelines of the resolve permutations of the frame.
     visibilityRaster:                    VisibilityRaster            // Software rasterization of the small triangles of the visibility buffer.
     visibilityTiles:                     VisibilityTiles             // Classification of the pixels of the visibility buffer by resolve permutation.
-    multisample:                         bool                        // Whether the resolved pipelines of `primitives` assume several samples.
+    drawSamples:                         u32 = 1                     // Effective samples of the pipelines resolved for this view.
     deformation:                         DeformationResources        // Skinning and morphing data of the primitives and of the frame.
     frames:                              FrameRing                   // Frames the GPU may still run, whose slot the overlays index.
     overlayRecorders:                    Array!{OverlayRecorder}     // Recorders of the passes the overlays declared.

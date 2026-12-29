@@ -366,7 +366,7 @@ impl Renderer
         .emissiveLighting.restart()
         .refreshCullEligibility()
 
-        .multisample = .settings.samples > 1
+        .drawSamples = Math.max(.settings.samples, 1)
         if let device = .deferredPipelines where .settings.emissiveLights and .rayScene.uploaded
         {
             for pass in cast(u32, EmissiveLighting.PassCount)
@@ -397,16 +397,16 @@ impl Renderer
     // Prime the shared variants used by both the ordinary and visibility-buffer passes.
     mtd queueStreamedBaseMaterials(scene: *const Scene) fail
     {
-        let savedMultisample = .multisample
+        let savedSamples = .drawSamples
         let savedVisibility  = .visibilityInGBuffer
         defer
         {
-            .multisample         = savedMultisample
+            .drawSamples         = savedSamples
             .visibilityInGBuffer = savedVisibility
         }
 
         let screen = .settings.screenSpace.enabled and ScreenSpaceLighting.supports(.device.features())
-        .multisample = .settings.samples > 1
+        .drawSamples = Math.max(.settings.samples, 1)
         let visibility = .supportsVisibilityBuffer()
         .visibilityInGBuffer = screen and visibility and .device.features().maxColorImages >= 4
         var queued: HashSet!{u64}

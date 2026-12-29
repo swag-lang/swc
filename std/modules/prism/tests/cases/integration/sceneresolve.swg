@@ -209,3 +209,46 @@ func requireTexel(actual: [4] f32, expected: Vector4)
         Swag.require(holes == 0, Format.toString("% interior pixels lost coverage", holes))
     }
 }
+
+// A color format with fewer samples than the device supports in general selects
+// the same graph and material coverage as a view that requests the supported count.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice({validation: true})
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let scene = screenCube()
+    var world: RenderWorld
+    world.extract(ref scene)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.neutralLighting = true
+    expect renderer.upload(ref scene)
+    let camera = OrbitCamera{distance: 3, sceneRadius: 2}
+
+    for width in [64_u32, 65]
+    {
+        let target = expect gpu.createTarget({width: width, height: 48})
+        defer gpu.destroyTarget(target)
+        for requested in [1_u32, 2, 4, 8]
+        {
+            let actual = (expect device.chosenTarget({width: width, height: 48, samples: requested, format: .Rgba16Float, sampled: true})).samples
+            renderer.settings.samples = requested
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+            let passes = unwrap renderer.viewPasses
+            Swag.require(passes.overlayContext.sceneAttachments.samples == actual,
+                         Format.toString("Prism declared % samples for a scene target limited to %", passes.overlayContext.sceneAttachments.samples, actual))
+            Swag.require(renderer.settings.samples == requested and renderer.drawSamples == actual)
+            if actual != requested
+            {
+                let reduced = expect Prism.readTarget(gpu, target)
+                renderer.settings.samples = actual
+                expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+                let reference = expect Prism.readTarget(gpu, target)
+                Swag.require(reduced.pixels.toSlice() == reference.pixels.toSlice())
+            }
+        }
+    }
+
+    Swag.require(device.stats().validationMessages == 0)
+}

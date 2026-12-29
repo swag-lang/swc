@@ -1390,10 +1390,10 @@ impl Renderer
     // [[Prism.RenderSettings.gpuOcclusion]], on a device that builds the depth pyramid, when the
     // pyramid can reduce the depth the shading is drawn against: the single-sampled G-buffer, or a
     // scene depth whose sample count shaders may read.
-    mtd const occludesFor(screenSpace: bool)->bool
+    mtd const occludesFor(screenSpace: bool, sceneSamples: u32)->bool
     {
         let features = .device.features()
-        let samples  = Math.max(.settings.samples, 1)
+        let samples = sceneSamples ? sceneSamples : Math.max(.settings.samples, 1)
         if not .settings.gpuOcclusion or
            not features.storageTextures or
            not features.sampledDepth or
@@ -1545,7 +1545,7 @@ impl Renderer
         // past the entries of every first list, those of the cut's clusters included.
         // Cluster and instance buckets share the second draw pass. If the cut
         // had room for the first phase alone, keep all the camera draws in it.
-        let occludes    = not buckets.isEmpty() and .occludesFor(screenSpace) and (not culling.clusters or culling.occludes)
+        let occludes    = not buckets.isEmpty() and .occludesFor(screenSpace, frame.samples) and (not culling.clusters or culling.occludes)
         let count       = cast(u64, buckets.count)
         let blocks      = occludes ? count * 2 : count
         let lists       = blocks * GpuCulling.ArgumentWords
@@ -1940,8 +1940,8 @@ impl Renderer
     // against a depth pyramid of its own ([[declareMeshOcclusion]]): when the frame draws such
     // clusters, does not build the pyramid of a second phase, and could build one
     // ([[occludesFor]]).
-    mtd const meshOcclusionFor(screenSpace: bool)->bool
-        => .meshFrame and .meshRuns and not .gpuCulling.occludes and .occludesFor(screenSpace)
+    mtd const meshOcclusionFor(screenSpace: bool, samples: u32)->bool
+        => .meshFrame and .meshRuns and not .gpuCulling.occludes and .occludesFor(screenSpace, samples)
 
     // Declares in `graph` the depth pyramid the task stage of the opaque pass tests the clusters
     // of the CPU cut against, once the depth of `depth`, a target of `width` by `height` pixels of

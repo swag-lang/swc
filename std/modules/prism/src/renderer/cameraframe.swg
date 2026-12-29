@@ -37,6 +37,7 @@ struct CameraFrame
     outputHeight:      u32
     width:             u32
     height:            u32
+    samples:           u32     // Effective sample count of the scene color and depth.
     view:              Matrix4x4
     projection:        Matrix4x4
     outputProjection:  Matrix4x4
@@ -95,7 +96,7 @@ impl CameraFrame
     // Prepares the projections and the culling planes of the frame, which [[CameraFrame.follow]]
     // or [[CameraFrame.followFrame]] started.
     mtd prepare(camera: OrbitCamera, settings: *const RenderSettings, features: DeviceFeatures, lighting: bool,
-                explicitCamera: maybe *const RenderCamera = null) fail
+                explicitCamera: maybe *const RenderCamera = null, device: maybe IDevice = null, water = false) fail
     {
         .explicitCamera = explicitCamera != null
         if explicitCamera
@@ -153,6 +154,28 @@ impl CameraFrame
         .motionBlur  = not settings.neutralLighting and .probeDebug == .None and
                        (not .screenSpace or settings.screenSpace.debugView == .None) and
                        MotionBlur.requested(settings.motionBlur, features)
+
+        .samples = Math.max(settings.samples, 1)
+        if let gpu = device
+        {
+            if gpu is VulkanDevice as vulkan
+            {
+                var desc = TargetDesc{width: .width, height: .height, samples: .samples, format: .Rgba16Float, sampled: true}
+                desc = try vulkan.chosenTarget(desc)
+                .samples = desc.samples
+
+                // Optional depth readers already switch off when they cannot read this
+                // sample count. Where they can, verify the sampled depth at the scene size.
+                let occludes = settings.gpuOcclusion and (settings.gpuCulling or settings.meshShaders)
+                let readsDepth = water or (settings.shadows.enabled and settings.shadows.virtual.enabled) or
+                                 (not .usesGBuffer() and (occludes or settings.depthOfField.enabled))
+                if readsDepth and (features.sampledDepthSamples & .samples)
+                {
+                    desc.sampledDepth = true
+                    .samples = (try vulkan.chosenTarget(desc)).samples
+                }
+            }
+        }
 
         // A dynamic view with temporal AA keeps the same reconstruction at full scale so
         // that reaching it does not switch to a different history.

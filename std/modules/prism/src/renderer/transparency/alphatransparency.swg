@@ -85,10 +85,10 @@ impl IRenderPass for AlphaResolvePass
 
 impl Renderer
 {
-    mtd const supportsOrderedAlpha(settings: *const RenderSettings, features: DeviceFeatures, width, height: u32)->bool
+    mtd const supportsOrderedAlpha(settings: *const RenderSettings, features: DeviceFeatures, width, height, samples: u32)->bool
     {
         return not settings.neutralLighting and
-               settings.samples == 1 and
+               samples == 1 and
                .alphaClearPipeline.isValid() and
                AlphaResources.supports(features, width, height)
     }

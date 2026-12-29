@@ -2817,7 +2817,7 @@ impl Renderer
         // capacities.
         let first = buckets.count
         var occlusion: ClusterOcclusion
-        if .occludesFor(screenSpace)
+        if .occludesFor(screenSpace, frame.samples)
         {
             for index in first
             {

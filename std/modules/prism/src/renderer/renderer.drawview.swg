@@ -205,7 +205,7 @@ internal impl Renderer
         if .settings.depthOfField.enabled and not d.neutral and
            not d.cameraFrame.isOrthographic() and d.probeDebug == .None
         {
-            let samples = d.cameraFrame.usesGBuffer() ? 1 : Math.max(.settings.samples, 1)
+            let samples = d.cameraFrame.usesGBuffer() ? 1 : d.cameraFrame.samples
             if DepthOfField.supports(.device.features(), samples)
             {
                 d.defocus = DepthOfField.optics(.settings.depthOfField, d.cameraFrame.projection, d.outputHeight)
@@ -343,7 +343,7 @@ internal impl Renderer
 
         // Every reader of the scene color reads its samples resolved with tone-mapped weights,
         // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.swg).
-        let samples    = Math.max(.settings.samples, 1)
+        let samples    = d.cameraFrame.samples
         let features   = .device.features()
         let waterDepth = d.request.waterBodies.count and
                          features.sampledDepth and
@@ -355,11 +355,16 @@ internal impl Renderer
                                       sampled: true,
                                       sampledDepth: ((d.depthSlot != null or
                                                       .gpuCulling.occludes or
-                                                      .meshOcclusionFor(d.cameraFrame.usesGBuffer())) and
+                                                      .meshOcclusionFor(d.cameraFrame.usesGBuffer(), d.cameraFrame.samples)) and
                                                      not d.cameraFrame.usesGBuffer()) or
                                                     d.virtualSlot != VirtualShadowMaps.NoSlot or waterDepth or
                                                     (d.defocus.x > 0 and not d.cameraFrame.usesGBuffer()),
                                       resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
+        if .device is VulkanDevice as vulkan
+        {
+            d.sceneColorDesc = try vulkan.chosenTarget(d.sceneColorDesc)
+        }
+
         overlayContext.sceneAttachments = {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples}
 
         // One recorder per declared pass, in order: the shadow views first, as the shading passes
@@ -1297,7 +1302,7 @@ internal impl Renderer
 
             // The depth pyramid the task stage of the opaque pass tests the clusters of the CPU cut
             // against, from the first depth that holds every opaque draw.
-            if me.meshOcclusionFor(d.cameraFrame.usesGBuffer())
+            if me.meshOcclusionFor(d.cameraFrame.usesGBuffer(), d.cameraFrame.samples)
             {
                 if d.gbuffer.isValid()
                 {
@@ -1437,7 +1442,7 @@ internal impl Renderer
                 // Only consume a chain reduced from the complete opaque depth.
                 var pyramid = forwardPass.screenLighting.depthPyramid
                 var layout  = HzbLayout.of(d.width, d.height)
-                if not pyramid.isValid() and me.meshOcclusionFor(d.cameraFrame.usesGBuffer())
+                if not pyramid.isValid() and me.meshOcclusionFor(d.cameraFrame.usesGBuffer(), d.cameraFrame.samples)
                 {
                     pyramid = me.gpuCulling.depthPyramid
                     layout  = HzbLayout.forCulling(d.width, d.height)
@@ -1764,7 +1769,7 @@ internal impl Renderer
             behindGlass.filteredGlass = {}
             transparentPass.keys      = transparent[d.transmission.backgroundDraws until transparent.count]
 
-            let orderedAlpha = me.supportsOrderedAlpha(ref me.settings, me.device.features(), d.width, d.height)
+            let orderedAlpha = me.supportsOrderedAlpha(ref me.settings, me.device.features(), d.width, d.height, d.sceneColorDesc.samples)
 
             if hasGpuParticles and not orderedAlpha
             {
@@ -1778,7 +1783,7 @@ internal impl Renderer
             }
 
             let partitioned = d.transmits and
-                              me.settings.samples == 1 and
+                              d.sceneColorDesc.samples == 1 and
                               me.device.features().sampledDepth and
                               me.partitionTransmission(transparentPass.keys, paneKeys, blendKeys)
             let paneKeySlice = paneKeys.toSlice()

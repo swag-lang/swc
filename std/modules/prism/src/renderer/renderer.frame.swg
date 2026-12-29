@@ -273,12 +273,12 @@ impl Renderer
 
 internal impl Renderer
 {
-    func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, items: *Array!{DrawItem}, features: *const DeviceFeatures, lighting: bool, viewCount: u64, filter: CullFilter, cameraPrepared = false, sceneReady: Threading.TaskNode = {})->Threading.TaskNode
+    func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, items: *Array!{DrawItem}, features: *const DeviceFeatures, lighting: bool, viewCount: u64, filter: CullFilter, cameraPrepared = false, sceneReady: Threading.TaskNode = {}, device: maybe IDevice = null)->Threading.TaskNode
         where result from graph
         where frame.clusterSeeds keeps filter
         where ends graph
     {
-        let body = func|request, state, frame, features, lighting, followScene = sceneReady.isValid()|(_: Threading.TaskJob) fail
+        let body = func|request, state, frame, features, lighting, device, followScene = sceneReady.isValid()|(_: Threading.TaskJob) fail
         {
             if followScene
             {
@@ -286,7 +286,7 @@ internal impl Renderer
                 frame.follow(state)
             }
 
-            try frame.prepare(request.camera, ref request.settings, deref features, lighting, request.explicitCamera)
+            try frame.prepare(request.camera, ref request.settings, deref features, lighting, request.explicitCamera, device, water: request.waterBodies.count != 0)
         }
 
         frame.gpuCulling   = filter.active
@@ -774,7 +774,7 @@ private impl Renderer
         }
 
         let filter = .cullFilter(ref input.settings, picking, world.slotCount(), seeding)
-        let cull   = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, filter, sceneReady: sceneReady)
+        let cull   = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, filter, sceneReady: sceneReady, device: .device)
         var lightingBounds: Threading.TaskNode
         if .needsLightingBounds(ref input.settings, true)
         {

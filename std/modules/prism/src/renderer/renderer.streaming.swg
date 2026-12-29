@@ -155,7 +155,7 @@ internal impl Renderer
         if not .hasStreamingDemand() or
            not (.device is VulkanDevice) or
            not .device.features().sampledDepth or
-           (.settings.samples > 1 and not frame.screenSpace)
+           ((frame.samples ? frame.samples : .settings.samples) > 1 and not frame.screenSpace)
         {
             return null
         }
@@ -255,7 +255,7 @@ internal impl Renderer
                         defer profiler.endJob(mark)
                         try renderer.refreshShadowBias()
                         try renderer.shadows.prepare(renderer.device, renderer.settings.shadows)
-                        var virtual = try renderer.prepareVirtualShadows(world, frame.fogGrid.tile)
+                        var virtual = try renderer.prepareVirtualShadows(world, frame.fogGrid.tile, frame.samples)
                         virtual.outputHeight  = renderer.settings.resolution.dynamic ? frame.outputHeight : 0
                         prepared.tracesShadow = tracedShadows and
                                                 not world.hasWind() and

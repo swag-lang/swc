@@ -131,11 +131,11 @@ internal impl Renderer
     // the pages too, unless the device cannot write from fragment shaders, where the light keeps
     // its cascades for the transparent surfaces. The filter pools exist while the scene holds
     // casters that filter light.
-    mtd prepareVirtualShadows(world: *const RenderWorld, fogTile: u32)->VirtualShadowFrame fail
+    mtd prepareVirtualShadows(world: *const RenderWorld, fogTile: u32, samples = 0_u32)->VirtualShadowFrame fail
         where result from me or world
         where ends .shadows
     {
-        if not VirtualShadowMaps.supports(.settings.shadows, .settings.samples, .device.features())
+        if not VirtualShadowMaps.supports(.settings.shadows, samples ? samples : .settings.samples, .device.features())
         {
             return {}
         }

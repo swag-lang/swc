@@ -155,7 +155,8 @@ internal impl Renderer
             bits |= ShaderKey.DoubleSidedBit
         }
 
-        var key = ShaderKey.forPass(bits, pass, mirrored, .multisample)
+        let samples = .deferredPipelines?.supportedSamples(.drawSamples) orelse .drawSamples
+        var key = ShaderKey.forPass(bits, pass, mirrored, samples > 1)
         key.drawPages = .viewPreparation.drawPages
         if integratedCapture
         {
@@ -222,10 +223,13 @@ internal impl Renderer
             }
         }
 
-        if let device = .deferredPipelines where pass != .Picking
+        if .deferredPipelines and pass != .Picking
         {
-            let samples = pass == .Shadow or pass == .ShadowFilter or pass == .GBuffer or pass == .Visibility ? 1 : device.supportedSamples(.settings.samples)
-            key.bits |= ShaderKey.samplesBits(samples)
+            let singleSample = pass == .Shadow or pass == .ShadowFilter or
+                               pass == .GBuffer or pass == .Visibility or
+                               pass == .TransmissionDepth or pass == .AlphaCapture
+            let passSamples = singleSample ? 1 : samples
+            key.bits |= ShaderKey.samplesBits(passSamples)
         }
 
         // Keep persistent views' caster variants separate for backends that bake the bias.

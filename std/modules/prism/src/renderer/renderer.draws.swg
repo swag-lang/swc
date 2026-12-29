@@ -211,7 +211,8 @@ internal impl Renderer
     // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
     mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, viewProjection: Matrix4x4, width, height: u32, picking: bool, screenSpace: bool, advanceLevels = true, frame: maybe *const CameraFrame = null, lightView: maybe *const LightView = null, pickOnly = false) fail
     {
-        .multisample = .settings.samples > 1
+        let samples = frame?.samples orelse 0
+        .drawSamples = samples ? samples : Math.max(.settings.samples, 1)
         if not pickOnly
         {
             // Coverage and the set of light integrals select the forward pipelines.

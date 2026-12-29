@@ -2,6 +2,7 @@
 //! Supported: Several sets, their repetition, and their redefinition, that of a sequence included.
 //! Role: This file gathers the decoder configuration of a stream that carries it between pictures.
 //
+#global #[Swag.StrictSafety]
 #global namespace MpegTs
 #global internal
 
@@ -50,6 +51,11 @@ impl ParameterSets
 
     // Records a definition and reports whether the decoder has yet to read it.
     mtd define(kind: ParameterSetKind, id, sequence: u32, unit: *const CodedUnit, sample: u32)->bool fail
+        where ends .history
+        where ends .sets
+        where ends me
+        where .history apart from unit
+        where .sets apart from unit
     {
         // Sequence and picture sets each have at most this many identifiers.
         const KeySpan = 256_u32
@@ -65,7 +71,7 @@ impl ParameterSets
         {
             // The unit header can differ in fields that say nothing about the set.
             let isSame = known.bytes.count == bytes.count and
-                         Memory.compare(known.bytes.storage() + .headerSize, bytes.buffer + .headerSize, bytes.count - .headerSize) == 0
+                         Slice.equals(known.bytes.toSlice()[.headerSize until known.bytes.count], bytes[.headerSize until bytes.count])
             if isSame
             {
                 let isStale = known.isStale
@@ -82,8 +88,10 @@ impl ParameterSets
         let entry = known
         entry.sequence = sequence
         entry.isStale  = false
-        entry.bytes.clear()
-        entry.bytes.add(bytes)
+        // The unit can be seen as showing the entry, so the copy is made apart from it.
+        var stored: Array!{u8}
+        stored.add(bytes)
+        entry.bytes = #move stored
         if kind == .Video
         {
             return true
@@ -113,6 +121,7 @@ impl ParameterSets
 
     // Records that a picture of `sequence` enters the index.
     mtd accept(sequence: u32)
+        where ends .opening
     {
         if not .isInUse
         {

@@ -21,6 +21,10 @@ using Core, Gpu.Vulkan
     discard catch cache.load({text: Text, stage: .Compute, fileName: "test"}) into error
     Swag.require(error.value() and Errors.message(error.value()) == "the shader 'test' needs a compiler or a cooked stage")
     Swag.require(cache.stats().missing == 2 and cache.stats().compiled == 0)
+
+    requireError(try Renderer.bakeFallbackStages(ref cache, {}), Gpu.ShaderCompilationError,
+                 message: "cannot bake the vertex stage of 'material.Depth' (the shader 'material.Depth' needs a compiler or a cooked stage)")
+    Swag.require(cache.stats().missing == 3 and cache.stats().compiled == 0)
     Swag.require(not File.exists(Path.combine(directory, ShaderToolchainFileName)))
 }
 

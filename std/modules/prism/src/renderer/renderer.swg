@@ -658,8 +658,8 @@ impl Renderer
     //
     // A fallback permutation preserves the base color and alpha coverage from the material map
     // and vertex colors. The rest of the material uses the scalar metallic-roughness model.
-    // A tool bakes the fallbacks and fixed passes into the shader set a program ships
-    // (`tools/std/prism/shaders/bake-shaders.swgs`): with it, a material whose own
+    // The shipping tool cooks the fallback stages through [[Prism.Renderer.bakeFallbackStages]]
+    // (`tools/std/prism/shaders/bake-shaders.swgs`): with that set, a material whose own
     // permutation is cooked nowhere draws at once, and a program without a compiler draws every
     // material.
     mtd bakeFallbacks() fail
@@ -670,6 +670,40 @@ impl Renderer
             if .pipelines.find(key) == PipelineCache.Missing
             {
                 discard .pipelines.add(key, try .compile(key))
+            }
+        }
+    }
+
+    // Cooks the stock indexed fallback stages for the declared device capabilities.
+    //
+    // The shader store supplies the compiler and tiers. A headless worker can use a
+    // [[Prism.ShaderCache]]. The stages match [[Prism.Renderer.bakeFallbacks]], which also
+    // creates their native pipelines. Fails when a required stage cannot be obtained.
+    func bakeFallbackStages(store: Gpu.IShaderStore, features: DeviceFeatures) fail
+    {
+        // fallbackKeys supplies stock indexed recipes with the same draw-record layout.
+        var seen: HashTable!{u64, bool}
+        for key in fallbackKeys(ScreenSpaceLighting.supports(features))
+        {
+            if seen.contains(key.bits)
+            {
+                continue
+            }
+
+            discard seen.add(key.bits, true)
+            let stages = stockForwardStages(key, features, features.storageBuffers)
+            let name   = MaterialPipelineNames[cast(u64, key.pass())]
+            let sources: [2] Gpu.ShaderTextSource = [
+                {text: stages.vertex, stage: .Vertex, fileName: name},
+                {text: stages.fragment, stage: .Fragment, fileName: name}]
+            for source in sources
+            {
+                let cooked = store.cookStage(source)
+                if cooked.origin == .Missing
+                {
+                    fail Gpu.ShaderCompilationError{Errors.mkString(Format.toString("cannot bake the % stage of '%' (%)",
+                                                                                    source.stage.name(), name, cooked.error))}
+                }
             }
         }
     }

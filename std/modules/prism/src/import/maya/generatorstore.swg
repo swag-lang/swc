@@ -178,6 +178,8 @@ impl Generator
         shape.positions.clear()
         shape.edges.clear()
         shape.uv.clear()
+        shape.moreUv.clear()
+        shape.normals.clear()
         shape.faces.clear()
 
         const DefaultLengthMeters = 0.01_f32

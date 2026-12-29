@@ -571,14 +571,7 @@ internal impl Renderer
     // when `mesh` is set. The neutral task still needs the two-sided raster state for cone culling.
     mtd forwardShaders(key: ShaderKey, mesh = false, doubleSidedTask = false)->ShaderTexts
     {
-        // The shading passes read the light grid from a storage buffer of the bindless table.
-        let pass   = key.pass()
-        let lights = .lighting and
-                     (pass == .Opaque or
-                      pass == .Transparent or
-                      pass == .AlphaCapture or
-                      pass == .VisibilityResolve)
-        var stages = surfaceStages(key, .device.features().maxColorImages >= 3, lights, .device.features().fragmentStores, mesh, doubleSidedTask or key.has(ShaderKey.DoubleSidedBit))
+        var stages = stockForwardStages(key, .device.features(), .lighting, mesh, doubleSidedTask)
         if key.materialShader and not stages.fragment.isEmpty()
         {
             linkMaterialShader(ref stages.fragment, .materialShaderSources[key.materialShader - 1].toString())
@@ -586,6 +579,17 @@ internal impl Renderer
 
         return #move stages
     }
+}
+
+// Selects the stock stages of a surface from the device capabilities and the pass key.
+internal func stockForwardStages(key: ShaderKey, features: DeviceFeatures, lighting: bool,
+                                 mesh = false, doubleSidedTask = false)->ShaderTexts
+{
+    // The shading passes read the light grid from a storage buffer of the bindless table.
+    let pass   = key.pass()
+    let lights = lighting and (pass == .Opaque or pass == .Transparent or pass == .AlphaCapture or pass == .VisibilityResolve)
+    return surfaceStages(key, features.maxColorImages >= 3, lights, features.fragmentStores,
+                         mesh, doubleSidedTask or key.has(ShaderKey.DoubleSidedBit))
 }
 
 // Returns the streams of the vertices of a forward pass: the one that every primitive has, then the one of its other coordinates and of

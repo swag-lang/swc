@@ -30,12 +30,122 @@ struct LightSource
     bakedGuid:       Guid128
 }
 
+struct SkyAppearance
+{
+    present:   bool
+    luminance: Vector3 = Vector3.One
+}
+
+impl SkyAppearance
+{
+    mtd const apply(settings: *Prism.RenderSettings)
+    {
+        if .present
+        {
+            // The atmospheric sky is drawn independently of the SkyLight capture multiplier.
+            settings.environmentBackgroundIntensity = 1
+            settings.environmentBackgroundTint = .luminance
+        }
+    }
+}
+
 struct ColorGrade
 {
     lut:       Prism.ColorLut
     intensity: f32
     filmCurve: Vector3
+    look:      PostProcessLook
 }
+
+impl ColorGrade
+{
+    mtd const apply(settings: *Prism.RenderSettings)
+    {
+        if .filmCurve.x > 0
+        {
+            settings.autoExposure.filmCurve = .filmCurve
+        }
+        if .look.written & .Saturation
+        {
+            settings.autoExposure.saturation *= .look.saturation
+        }
+        if .look.written & .Gain
+        {
+            settings.autoExposure.colorGain *= .look.gain
+        }
+        if .look.written & .Gamma
+        {
+            settings.autoExposure.colorPower *= reciprocalGamma(.look.gamma)
+        }
+        if .look.written & (.ShadowGamma | .ShadowSaturation)
+        {
+            settings.autoExposure.shadowPower = settings.autoExposure.colorPower * reciprocalGamma(.look.shadowGamma)
+            settings.autoExposure.shadowGain = settings.autoExposure.colorGain
+            settings.autoExposure.shadowRange = .look.shadowsMax
+            settings.autoExposure.shadowSaturation *= .look.shadowSaturation
+        }
+        if .look.written & .Bloom
+        {
+            settings.bloom.intensity = .look.bloom
+        }
+        if .look.written & .Vignette
+        {
+            // Prism measures the corner falloff in stops. Convert the surviving exposure.
+            settings.vignetteStops = -Math.log2(Math.max(1 - .look.vignette, 0.0625))
+        }
+    }
+}
+
+#[Swag.EnumFlags]
+enum LookField: u8
+{
+    None        = 0
+    Saturation  = 1 << 0
+    Gain        = 1 << 1
+    Gamma       = 1 << 2
+    ShadowGamma = 1 << 3
+    ShadowsMax  = 1 << 4
+    Bloom       = 1 << 5
+    Vignette    = 1 << 6
+    ShadowSaturation = 1 << 7
+}
+
+struct PostProcessLook
+{
+    written:     LookField
+    saturation:  f32 = 1
+    gain:        Vector3 = Vector3.One
+    gamma:       Vector3 = Vector3.One
+    shadowGamma: Vector3 = Vector3.One
+    shadowSaturation: f32 = 1
+    shadowsMax:  f32 = 0.09
+    bloom:       f32 = 0.675
+    vignette:    f32 = 0.4
+    weight:      f32
+    priority:    f32
+    order:       u64
+}
+
+private impl PostProcessLook
+{
+    mtd blend(source: PostProcessLook)
+    {
+        let w = source.weight
+        let flags = source.written
+        .written |= flags
+        if flags & .Saturation  { .saturation  = Math.lerp(.saturation, source.saturation, w) }
+        if flags & .Gain        { .gain        += (source.gain - .gain) * w }
+        if flags & .Gamma       { .gamma       += (source.gamma - .gamma) * w }
+        if flags & .ShadowGamma { .shadowGamma += (source.shadowGamma - .shadowGamma) * w }
+        if flags & .ShadowSaturation { .shadowSaturation = Math.lerp(.shadowSaturation, source.shadowSaturation, w) }
+        if flags & .ShadowsMax  { .shadowsMax  = Math.lerp(.shadowsMax, source.shadowsMax, w) }
+        if flags & .Bloom       { .bloom       = Math.lerp(.bloom, source.bloom, w) }
+        if flags & .Vignette    { .vignette    = Math.lerp(.vignette, source.vignette, w) }
+    }
+}
+
+private func reciprocalGamma(gamma: Vector3)->Vector3 =>
+    {1 / Math.max(gamma.x, 0.01), 1 / Math.max(gamma.y, 0.01), 1 / Math.max(gamma.z, 0.01)}
 
 private const DefaultDirectionalIntensity = 10_f32
 private const DefaultFilmCurve = [0.88_f32, 0.55, 0.26]
@@ -57,6 +167,7 @@ private struct PostProcessVolume
     gradeReference:    s32
     overridesGrade:    bool
     film:              FilmCurveOverride
+    look:              PostProcessLook
 }
 
 struct LightingReader
@@ -71,8 +182,9 @@ struct LightingReader
     gradePackage:     String
     gradeAsset:       String
     filmOverrides:   Array!{FilmCurveOverride}
+    lookOverrides:   Array!{PostProcessLook}
     sky:              SkyGradient
-    hasSkyAtmosphere: bool
+    atmosphere:       SkyAppearance
     atmosphereSuns:   [2] u32 = [Prism.NoLight, Prism.NoLight]
     bakedLights:      HashTable!{Guid128, u32}
 }
@@ -160,16 +272,22 @@ impl LightingReader
         else if kind == "SkyAtmosphereComponent"
         {
             var visible = true
+            var luminance = Vector3.One
             var property = Property{}
             while try package.readProperty(ref reader, ref property)
             {
-                if package.name(property.nameIndex) == "bVisible"
+                switch package.name(property.nameIndex)
                 {
-                    visible = property.truth
+                case "bVisible": visible = property.truth
+                case "SkyLuminanceFactor": luminance = try fogColor(property.data)
+                default: break
                 }
             }
 
-            .hasSkyAtmosphere = .hasSkyAtmosphere or visible
+            if visible and not .atmosphere.present
+            {
+                .atmosphere = {present: true, luminance: luminance}
+            }
         }
         else if kind == "ExponentialHeightFogComponent"
         {
@@ -204,6 +322,12 @@ impl LightingReader
             {
                 volume.film.order = .filmOverrides.count
                 .filmOverrides.add(volume.film)
+            }
+
+            if volume.look.written != .None
+            {
+                volume.look.order = .lookOverrides.count
+                .lookOverrides.add(volume.look)
             }
 
             if volume.meter.enabled and volume.priority >= .exposurePriority
@@ -242,6 +366,12 @@ impl LightingReader
 
             // Prism's film response anchors 18% gray and has fixed black and white clips.
             result.filmCurve = {Math.max(values[0], 1e-4), Math.clamp(values[1], 0, 0.82), Math.clamp(values[2], 0.18, 1)}
+        }
+
+        .lookOverrides.sort(func(a, b) => a.priority != b.priority ? a.priority <=> b.priority : a.order <=> b.order)
+        for ref volume in .lookOverrides
+        {
+            result.look.blend(volume)
         }
 
         if not .gradeReference or not .gradeIntensity
@@ -348,7 +478,7 @@ impl LightingReader
             {
                 applySkyGradient(ref scene.environment, .sky)
             }
-            else if .hasSkyAtmosphere
+            else if .atmosphere.present
             {
                 // Atmospheric radiance follows the incident light. The procedural
                 // panorama uses the default directional light as its reference.
@@ -626,6 +756,7 @@ private func readPostProcessVolume(package: *const Package, reader: *Archive, ex
     var usePhysical, useShutter, useAperture, useIso: bool
     var gradeIntensity = 1_f32
     var useGradeIntensity: bool
+    let look = ref result.look
     while try package.readProperty(ref data, ref property)
     {
         switch package.name(property.nameIndex)
@@ -652,6 +783,26 @@ private func readPostProcessVolume(package: *const Package, reader: *Archive, ex
         case "bOverride_ColorGradingLUT":       result.overridesGrade = property.truth
         case "bOverride_ColorGradingIntensity": useGradeIntensity = property.truth
         case "ColorGradingIntensity":          gradeIntensity = Math.saturate(try lightFloat(property.data))
+        case "bOverride_ColorSaturation":   if property.truth { look.written |= .Saturation }
+        case "bOverride_ColorGain":         if property.truth { look.written |= .Gain }
+        case "bOverride_ColorGamma":        if property.truth { look.written |= .Gamma }
+        case "bOverride_ColorGammaShadows": if property.truth { look.written |= .ShadowGamma }
+        case "bOverride_ColorSaturationShadows": if property.truth { look.written |= .ShadowSaturation }
+        case "bOverride_ColorCorrectionShadowsMax": if property.truth { look.written |= .ShadowsMax }
+        case "bOverride_BloomIntensity":    if property.truth { look.written |= .Bloom }
+        case "bOverride_VignetteIntensity": if property.truth { look.written |= .Vignette }
+        case "ColorSaturation":
+            let color = try gradeVector(property.data)
+            look.saturation = color.dot({0.2126, 0.7152, 0.0722})
+        case "ColorSaturationShadows":
+            let color = try gradeVector(property.data)
+            look.shadowSaturation = color.dot({0.2126, 0.7152, 0.0722})
+        case "ColorGain":                   look.gain = try gradeVector(property.data)
+        case "ColorGamma":                  look.gamma = try gradeVector(property.data)
+        case "ColorGammaShadows":           look.shadowGamma = try gradeVector(property.data)
+        case "ColorCorrectionShadowsMax":   look.shadowsMax = Math.max(0, try lightFloat(property.data))
+        case "BloomIntensity":              look.bloom = Math.saturate(try lightFloat(property.data))
+        case "VignetteIntensity":           look.vignette = Math.saturate(try lightFloat(property.data))
         case "bOverride_FilmSlope":    result.film.written[0] = property.truth
         case "bOverride_FilmToe":      result.film.written[1] = property.truth
         case "bOverride_FilmShoulder": result.film.written[2] = property.truth
@@ -668,6 +819,8 @@ private func readPostProcessVolume(package: *const Package, reader: *Archive, ex
     result.gradeIntensity = weight * (useGradeIntensity ? gradeIntensity : 1)
     result.film.weight    = weight
     result.film.priority  = result.priority
+    look.weight           = weight
+    look.priority         = result.priority
     let meter = ref result.meter
     if useMethod and manual
     {
@@ -704,6 +857,23 @@ private func readPostProcessVolume(package: *const Package, reader: *Archive, ex
     meter.maxEv100     = Math.max(meter.maxEv100, meter.minEv100)
     meter.compensation = useBias ? bias * weight : 0
     meter.enabled      = useMinimum or useMaximum or useBias
+    return result
+}
+
+// FVector4 defaults to doubles in UE5. Color grading multiplies RGB by the fourth lane.
+private func gradeVector(bytes: [..] const u8)->Vector3 fail
+{
+    var value = Archive{bytes: bytes}
+    var lanes: [4] f32
+    for i in lanes.count
+    {
+        lanes[i] = bytes.count == 32 ? cast(f32, try value.float64()) : try value.float32()
+    }
+    let result = Vector3{lanes[0], lanes[1], lanes[2]} * lanes[3]
+    if not result.isFinite()
+    {
+        fail InvalidFormatError{"Non-finite Unreal color grading value."}
+    }
     return result
 }
 

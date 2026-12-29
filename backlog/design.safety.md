@@ -156,6 +156,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the three GPU files of `pixel` go from 52 errors to 39, the 12 on `.device` gone, and its 7 trusted blocks on the device are not needed.
   An interface that shows an element of an own list, or a local, is still refused. The half that proves is not written: without it
   `memory.interface_after_end.swg` with the mark loses one of its two errors. Next: check the types that implement a marked interface.
+  Written on 2026-12-29, on the owner's request (`memory.sealed_interface.swg`): the check is on the types, a strict struct that implements a
+  marked interface owns all that it has. No interface of the workspaces is marked yet, so `rendergpu` waits. `Gpu.IDevice` cannot be: with
+  its two devices made strict, the check refuses 32 of their fields, mostly for `string` values and callbacks in what they own, which the
+  types do not tell from a view of a caller. Next: judge what each such field receives, where it is stored, as a view of a field of its own
+  object is judged, or make these devices own their texts.
 - Open: writing the missing clauses of `gui` does not lower its count of errors. With every source strict it has 10,910 errors, 3,349 of them
   missing clauses. Inserting the clauses that the compiler proposes, in rounds until no new place is found, gives 15,499 errors after twelve
   rounds and 7,914 clauses: `drops` and `ends` clauses reach the lists of the whole application (`Application.timersToDelete`,

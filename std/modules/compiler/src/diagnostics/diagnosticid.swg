@@ -632,6 +632,7 @@ enum DiagnosticId: u16
     StrictErrSharedCapture
     StrictErrStoredCapture
     StrictErrUnmarkedPointer
+    StrictErrSealedView
     StrictErrUpOutsideChildren
     StrictErrFunctionTooLarge
     StrictErrPossibleCircle
@@ -1449,6 +1450,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "several tasks can run this closure at the same time, and it writes '{shared}'; [help] make it atomic, give each task its own part with a 'parallel for' over 'Swag.partsOf', or let the signature of the callee say 'lends <closure> to <group>' when one task runs it"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "{what} is not proven here; [help] use a type that knows its bounds, such as a slice, an 'Array' or an 'Own'"},
     {.StrictErrUnmarkedPointer,                    "strict_err_unmarked_pointer",                       .Error,   "pointer field '{sym}' needs a mark that says who owns what it shows; [help] add '#[Swag.View]', or use an owner such as 'Own'"},
+    {.StrictErrSealedView,                         "strict_err_sealed_view",                            .Error,   "'{sym}' can show data of a caller, in a type that implements '{type}', which is 'Swag.SelfContained'; [help] own what this field shows, or remove the mark"},
     {.StrictErrPossibleCircle,                     "strict_err_possible_circle",                        .Error,   "this value can have the '{type}' that receives it inside, and nobody would release them; [help] add a field '#[Swag.Up]' to '{type}', and hold it in 'Children'"},
     {.StrictErrFunctionTooLarge,                   "strict_err_function_too_large",                     .Error,   "'{sym}' handles more places than the memory checker can follow; [help] move a part of its body to another function"},
     {.StrictErrUpOutsideChildren,                  "strict_err_up_outside_children",                    .Error,   "'{type}' has a field 'Swag.Up' and can only be held by 'Children'; [help] hold it in a field of this type"},

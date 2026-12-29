@@ -93,6 +93,7 @@ struct Region
     isTold:     bool     // A callee gives or keeps the bytes of the numbers that it has
     isCarved:   bool     // Trusted code made it from what it is inside, which has no such type
     isChoice:   bool     // It is what a value shows that can show each of the places it is inside
+    isSealed:   bool     // It is behind an interface marked `Swag.SelfContained`: it is none of the things that its holder owns
 }
 
 // Holds one of the types of the objects that a region stands for, or `Invalid` for an object that no address with a type shows.
@@ -762,6 +763,11 @@ impl RegionGraph
         }
 
         let index = .addWord(start, offset, fact)
+        if types.isSealed(fact.type)
+        {
+            .regions[.words[index].target].isSealed = true
+        }
+
         if offset == AnyOffset and fact.target == Native.Invalid
         {
             .addTargets(.words[index].target, .regions[start].type, types)
@@ -823,7 +829,19 @@ impl RegionGraph
         }
 
         let known = .wordOf(start, offset)
-        return known != NoValue ? known : .addWord(start, offset, types.wordAt(.regions[start].type, offset))
+        if known != NoValue
+        {
+            return known
+        }
+
+        let fact  = types.wordAt(.regions[start].type, offset)
+        let index = .addWord(start, offset, fact)
+        if types.isSealed(fact.type)
+        {
+            .regions[.words[index].target].isSealed = true
+        }
+
+        return index
     }
 
     // Adds the word at an offset of a region that has none there.
@@ -1133,6 +1151,7 @@ impl RegionGraph
             kept.isChoice  = kept.isChoice or item.isChoice
             kept.isMade    = kept.isMade or item.isMade
             kept.isShowing = kept.isShowing and item.isShowing
+            kept.isSealed  = kept.isSealed and item.isSealed
             let isOwner = kept.isOwner != item.isOwner
             kept.isOwner = kept.isOwner or item.isOwner
             if item.flags != .Zero

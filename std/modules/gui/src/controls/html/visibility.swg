@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -44,6 +45,8 @@ impl HtmlStyleResolver
     // Keeps the normal computed visibility for geometry. Hover declarations that could beat
     // that value are resolved only when a visible area's paint or hit test needs them.
     mtd applyVisibility(style: *HtmlComputedStyle, element: u32, inlineBlock: maybe *const HtmlDeclarationBlock)
+        where ends any HtmlValuePool.hoverVisibility
+        where ends any HtmlValuePool.hoverVisibilityRules
     {
         var base   = HtmlVisibility.Inherit
         var weight = 0_u64

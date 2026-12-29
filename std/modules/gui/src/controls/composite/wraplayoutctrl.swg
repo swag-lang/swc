@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -34,6 +35,7 @@ impl WrapLayoutCtrl
 {
     // Creates an empty wrapping layout.
     func create(parent: *Wnd, position: Math.Rectangle = {})->*WrapLayoutCtrl
+        where result keeps parent
         where ends parent.children => Wnd.create!{WrapLayoutCtrl}(parent, position)
 
     // Recomputes the flow of all visible children.

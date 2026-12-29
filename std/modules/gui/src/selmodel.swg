@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -68,6 +69,7 @@ impl SelModel
 
     // Removes every selected range.
     mtd clear()
+        where ends .rangesStorage
     {
         .rangesStorage.clear()
     }

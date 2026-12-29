@@ -251,6 +251,13 @@ namespace Swag
     #[AttrUsage(AttributeUsage.StructVariable)]
     attr Up()
 
+    // Says of an interface that what implements it shows nothing that a caller has.
+    //
+    // In a source with [[Swag.StrictSafety]], a struct that implements it has no view field, closure or `any`, also in what it owns, except
+    // interfaces with this mark. A function that holds such an interface then changes its own lists and reads through it after. A field of
+    // this interface never receives a view of its own object.
+    attr SelfContained()
+
     // Names the lock that a variable is used with.
     //
     // `lock` is a field of the same struct, or a variable of the same namespace. In a source with [[Swag.StrictSafety]],

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Errors, Pixel
@@ -41,6 +42,7 @@ impl ImageView
     // thread, so copy [[Gui.ImageView.picture]] first. It stops early when the current task is
     // cancelled. Fails when there is no bitmap or its data cannot be decoded.
     mtd const histogram(options: ImageHistogramOptions = {})->ImageHistogram fail
+        where waits
     {
         if let bitmap = .picture()
         {

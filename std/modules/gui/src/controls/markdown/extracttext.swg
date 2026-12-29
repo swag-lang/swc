@@ -39,6 +39,7 @@ private func extractTableText(source, cellSeparator: string)->String
 // `cellSeparator` stands between the cells of a table row.
 func extractText(source: string, cellSeparator = " ")->String
     where waits
+    where ends any HtmlDocument.nodes
 {
     var result: String
     var inline: InlineView

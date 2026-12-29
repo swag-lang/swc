@@ -34,10 +34,10 @@ private struct GatherInputs
 
 impl GatherInputs
 {
-    private func create(device: *CpuDevice, layers: TracedLayers, materialFactors = false, studio = false, emitters = false)->GatherInputs
+    private func create(device: *CpuDevice, layers: TracedLayers, materialFactors = false, studio = false, emitters = false, sheets = false)->GatherInputs
     {
         const CellBytes = (Shading.GatherCells + 1 + 2 * Shading.GatherClaims) * 16_u64
-        var result = GatherInputs{gather: GatherScene.create(), probes: ProbeScene.create(false, isCentered: true), traced: TracedTrial.create(device, layers, materialFactors, studio: studio, emitters: emitters)}
+        var result = GatherInputs{gather: GatherScene.create(), probes: ProbeScene.create(false, isCentered: true), traced: TracedTrial.create(device, layers, materialFactors, studio: studio, emitters: emitters, sheets: sheets)}
         var random: Random.Generator
         for _ in result.gather.scene.depth.count
         {
@@ -203,21 +203,23 @@ private func countCells(bytes: [..] const u8)->CellCount
     }
 }
 
-// A factor-only scene keeps its samples and refreshed cells with either shader, including studio light and mesh emitters.
+// Constant surfaces keep the same samples and refreshed cells with either shader, including diffuse sheets and mesh emitters.
 #test
 {
-    for kind in 8_u32
+    for kind in 12_u32
     {
         let hasTop = (kind & 1) != 0
         let studio = (kind & 2) != 0
         let emitters = kind >= 4
+        let sheets = kind >= 8
         let device = TracedTrial.open(hasTop)
         defer CpuDevice.close(device)
         device.useThreadPool(false)
-        var inputs = GatherInputs.create(device, .Opaque, materialFactors: true, studio: studio, emitters: emitters)
+        var inputs = GatherInputs.create(device, .Opaque, materialFactors: true, studio: studio, emitters: emitters, sheets: sheets)
         let scene = ref inputs.traced.renderer.rayScene
         Swag.require(scene.frame.environment.x == (studio ? 1 : 0))
         Swag.require((scene.frame.counts.x != 0) == emitters)
+        Swag.require(scene.hasDiffuseSheets == sheets)
         Swag.require(emitters ? GlobalIllumination.emitterFactorTrace(scene) : GlobalIllumination.factorTrace(scene))
         inputs.placeReceivers()
         var referenceImage, referenceCells: Array!{u8}

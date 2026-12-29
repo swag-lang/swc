@@ -833,7 +833,13 @@ internal impl Graph
         }
 
         let limit = .cache.cookMemoryLimit()
-        let working = node.recipe.workingBytes ? node.recipe.workingBytes : limit
+        var working = node.recipe.workingBytes ? node.recipe.workingBytes : limit
+        // Device prerequisites can still run one at a time under a smaller budget.
+        if .cache.options.devicePrerequisite
+        {
+            working = Math.min(working, limit)
+        }
+
         if not limit or working > limit
         {
             .cache.noteLimitedCook()

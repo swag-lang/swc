@@ -188,13 +188,14 @@ struct CookRequest
 {
     cache: *ShaderCache
     name:  string
+    text:  string = NarrowStage
     words: Array!{u32}
 }
 
 func cookFromThread(thread: *const Threading.Thread)
 {
     let request = expect cast(*CookRequest, thread.userParam)
-    var stage   = request.cache.cook({text: NarrowStage, stage: .Compute, fileName: request.name})
+    var stage   = request.cache.cook({text: request.text, stage: .Compute, fileName: request.name})
     request.words = #move stage.words
 }
 
@@ -289,4 +290,44 @@ func checkConcurrentCook(separate: bool, distinctDirectory = false)
     Swag.require(cache.cook(source).origin == .Cooked)
     Swag.require(cache.cook(source).origin == .Found)
     Swag.require(calls.load() == 2)
+}
+
+// The workspace estimate admits two distinct stages within one cache budget,
+// and a budget smaller than one estimate still admits one device prerequisite.
+#test
+{
+    const Budget = 192 * 1024 * 1024_u64
+    const SmallBudget = 1024 * 1024_u64
+    let directory = emptyTestDirectory("shader-cook-admission")
+    let small     = emptyTestDirectory("shader-cook-small-budget")
+    defer discard catch Directory.delete(directory, recurse: true)
+    defer discard catch Directory.delete(small, recurse: true)
+    let tiers: [1] Cook.Tier = [{path: directory}]
+    let smallTiers: [1] Cook.Tier = [{path: small}]
+    var calls: Swag.AtomicValue!{u32}
+    var resume: Sync.Event
+    resume.init(manual: true)
+    var compiler = ConcurrentStageCompiler{calls: ref calls, resume: ref resume}
+    var cache, smallCache: ShaderCache
+    cache.open({cook: {tiers: tiers, cookMemoryBudget: Budget}}, ref compiler)
+    var first  = CookRequest{cache: ref cache, name: "compute"}
+    var second = CookRequest{cache: ref cache, name: "compute", text: WideStage}
+    var workerA, workerB: Threading.Thread
+    expect workerA.init(ref cookFromThread, ref first)
+    expect workerB.init(ref cookFromThread, ref second)
+    defer resume.signal()
+    expect workerA.start()
+    expect workerB.start()
+    Threading.waitUntil("both distinct shaders are admitted", func|ref calls|()->bool => calls.load() == 2)
+    let admitted = cache.stats().cook.cookMemoryReserved
+    Swag.require(admitted > 0 and admitted < Budget)
+    resume.signal()
+    workerA.wait()
+    workerB.wait()
+    Swag.require(first.words.count > 5 and second.words.count > 5)
+    Swag.require(cache.stats().cook.cookMemoryReserved == 0)
+
+    smallCache.open({cook: {tiers: smallTiers, cookMemoryBudget: SmallBudget}}, ref compiler)
+    Swag.require(smallCache.cook({text: NarrowStage, stage: .Compute}).origin == .Cooked)
+    Swag.require(smallCache.stats().cook.cookMemoryPeak == SmallBudget)
 }

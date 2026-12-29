@@ -109,6 +109,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: An invalid read identifies the declaring pass and its input, even when a later
   pass writes that input. Excess record writes identify the pass, reservation and list before
   any record flush or GPU submission.
+  An overlay that declares an access after adding another pass now fails before recording.
+  The named error applies across scene, output and screen stages. The next valid frame can draw.
 - Done when: Reject undeclared writes, reads before production and dependency cycles with
   pass and resource names. Preserve external side effects through pruning, isolate bindings
   and produce the same composed pixels as explicit sequential passes. Document which graph
@@ -370,6 +372,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   of two newer requests. The replaced serial is unavailable, and a pick on the new frame
   uses the new placement. Taking a ready result after a scene change consumes an unavailable
   result, as does a pick completed after its scene was replaced.
+  A retained pick restores the renderer settings after recording, even when it submits
+  no work or when the submission fails. The readback remains asynchronous.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding
@@ -411,21 +415,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Next: Verify resident texture demand and traced hits with the same relays on native Vulkan.
   Measure sparse versus per-record transfer overhead.
 - Related: std.prism.frame.002
-
-### std.prism.frame.023 — Limit deformation discovery to affected rigs
-
-- Tags: #optim #memory #3d
-- Progress: A reverse joint index selects affected rigs. Dense edits retain the scan that
-  stops at the first changed joint. A 10,000-rig fixture with one million joint dependencies
-  leaves every rig untouched on an unrelated refresh and matches the expected shared pose
-  after sparse and dense joint edits. Hidden rigs and independent morph edits remain covered.
-- Progress: The reverse index stores a shared skin once per joint and expands its placed nodes
-  at most once per refresh. With 10,000 rigs sharing 100 joints, the index shrank from
-  4,040,408 to 80,824 bytes. Single-use skins keep direct node entries. The fixed-step replay
-  checks sparse and dense poses, bounds and journal counts against the previous layout.
-- Next: Force each discovery strategy across the measured joint densities to check the crossover.
-  Compare explicit morph dirtiness on scenes with many animated weights.
-- Related: std.prism.frame.027
 
 ### std.prism.frame.026 — Retain valid shadow maps across unrelated world changes
 
@@ -495,6 +484,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   when only the revision changes. A delayed `ViewPick` and an exported `PickingBuffer` sample
   report the origin of the rendered frame. Vulkan checks a held frame against its earlier
   origin while a newer origin is already rendering. A missing snapshot returns zero.
+- Progress: A view submission reports the origin revision of its accepted world, after
+  host predecessors run. An accepted failure retains the revision; a skipped draw has none.
+  Hosts can retain this metadata with the output tickets across later world publications.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

@@ -116,7 +116,7 @@ func renderFeedbackViews(gpu: IDevice, renderer: *Renderer, world: *const Render
     }
 }
 
-func exerciseFeedbackViews(gpu: IDevice)
+func exerciseFeedbackViews(gpu: IDevice, automatic = false)
 {
     if not gpu.features().fragmentStores
     {
@@ -167,7 +167,30 @@ func exerciseFeedbackViews(gpu: IDevice)
                       target: expect gpu.createTarget({width: 48, height: 48}), settings: renderer.settings}
     }
 
+    views[0].settings.virtualTextureStreaming = automatic
     renderFeedbackViews(gpu, ref renderer, ref world, views)
+    if automatic
+    {
+        let left = (unwrap renderer.virtualTextureMounts.tryFind(0)).value
+        let right = (unwrap renderer.virtualTextureMounts.tryFind(1)).value
+        // The first view cuts to the other square before its old feedback can start a read.
+        views[0].camera = views[1].camera
+        let deadline = Time.monotonicMilliseconds() + 3000
+        while Time.monotonicMilliseconds() < deadline and not right.atlas.isResident({0, 1, 0})
+        {
+            renderFeedbackViews(gpu, ref renderer, ref world, views)
+            if not right.atlas.isResident({0, 1, 0})
+            {
+                Threading.Thread.sleep(1_ms)
+            }
+        }
+
+        Swag.require(right.atlas.isResident({0, 1, 0}) and not left.atlas.isResident({0, 0, 0}))
+        let manual = expect renderer.takeVirtualBaseColorFeedback(views[1].view)
+        Swag.require(manual.requests.count == 1 and manual.requests[0].material == 1)
+        return
+    }
+
     for view, i in views
     {
         let feedback = expect renderer.takeVirtualBaseColorFeedback(view.view)
@@ -202,6 +225,22 @@ func exerciseFeedbackViews(gpu: IDevice)
     let device = openTestDevice()
     defer closeTestDevice(device)
     exerciseFeedbackViews(device)
+}
+
+// Batched admission applies a view's cut before it takes feedback and respects manual views.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    exerciseFeedbackViews(device, automatic: true)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    exerciseFeedbackViews(device, automatic: true)
 }
 
 func exerciseMaskedShadowFeedback(gpu: IDevice, virtual = false)

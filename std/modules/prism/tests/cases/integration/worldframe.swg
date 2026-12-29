@@ -53,7 +53,9 @@ using Core, Core.Math
 
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and frame.simulationTick() == 100)
     Swag.require(frame.originRevision() == 8)
-    expect renderer.renderViews(ref mirror, frame.views())
+    var first: [1] ViewSubmission
+    expect renderer.renderViews(ref mirror, frame.views(), first)
+    Swag.require(first[0].status == .Submitted and first[0].originRevision == 8)
     let received = expect readTarget(gpu, target)
     Swag.require(received.pixels.toSlice() == expected.pixels.toSlice())
     let oldPick = expect renderer.pickPixel(ref mirror, frame.views()[0].camera, Width, Height, Width / 2, Height / 2)
@@ -62,7 +64,10 @@ using Core, Core.Math
     Swag.require(handoff.publishFrame(ref source, [request], 101, originRevision: 9))
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and frame.simulationTick() == 101)
     Swag.require(frame.originRevision() == 9)
-    expect renderer.renderViews(ref mirror, frame.views())
+    var second: [1] ViewSubmission
+    expect renderer.renderViews(ref mirror, frame.views(), second)
+    Swag.require(second[0].status == .Submitted and second[0].originRevision == 9)
+    Swag.require(first[0].originRevision == 8 and first[0].serial < second[0].serial)
     let newPick = expect renderer.pickPixel(ref mirror, frame.views()[0].camera, Width, Height, Width / 2, Height / 2)
     Swag.require(newPick.instance == reused and Math.abs(newPick.position.z - 1) < 0.001)
     Swag.require(not mirror.contains(oldPick.instance))

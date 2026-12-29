@@ -170,6 +170,7 @@ impl Explorer
         .closeButton.show((.window.workspace?.isTiled() orelse false) or (.window.workspace?.documentCount() orelse 0) > 1)
 
         .paneForm.refresh()
+        .paneForm.home.show()
         .paneForm.button.show()
         let modeIcon = .theme().icon(.Options, themeRowIconSize(metrics))
         .modeMenu.setIcon(modeIcon)
@@ -233,14 +234,22 @@ impl Explorer
             room  = right - .paneForm.width()
         }
 
-        let leftEdge = .paneForm.width()
+        // The narrowest cell cannot hold Home, a usable filter and a crumb of the path. Home gives
+        // way for as long as the filter is open.
+        var leftEdge = .paneForm.width()
+        if open and right - leftEdge - metrics.control_DialogHeight < 60
+        {
+            .paneForm.home.hide()
+            leftEdge = 0
+        }
+
         .paneForm.setPosition({0, top, leftEdge, ControlSize})
         var fieldWidth = 0.0
         var fieldGap   = HeaderGap
         if open
         {
-            // The root menu must remain reachable even alongside a narrow filter.
-            let free = right - leftEdge
+            // The path keeps one crumb of its own, however narrow the filter has to be.
+            let free = right - leftEdge - metrics.control_DialogHeight
             fieldGap = Math.clamp(free - 60, 0, HeaderGap)
             fieldWidth = room - CrumbMinimum >= 120 ? Math.min(room - CrumbMinimum, 300) : Math.max(free - fieldGap, 0)
         }

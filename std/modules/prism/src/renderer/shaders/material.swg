@@ -657,10 +657,17 @@ private struct Decal
     material:    F32x4     // Record, placeholder of the base color map, weight of the angle.
 }
 
-// Returns a texel of the map of a decal, whose coordinates jump between decals: their steps come from the ones of the place.
-private func sampleDecal(map: U32x2, uv, dx, dy: F32x2)->F32x4
+// A decal uses the projector's chart and the map's own transform. Derive the gradients from the place,
+// since the chart can jump between decals.
+private func sampleDecal(material: *const MaterialConstants, slot: SurfaceMap, map: U32x2, uv, dx, dy: F32x2)->F32x4
 {
-    return Swag.Shader.sampleGradient(textureAt(map.x), samplerAt(map.y), uv, dx, dy)
+    let index     = cast(u32, slot) * 2
+    let u         = material.mappings[index]
+    let v         = material.mappings[index + 1]
+    let at: F32x2 = [Swag.vecDot(u.xy, uv) + u.z, Swag.vecDot(v.xy, uv) + v.z]
+    let sx: F32x2 = [Swag.vecDot(u.xy, dx), Swag.vecDot(v.xy, dx)]
+    let sy: F32x2 = [Swag.vecDot(u.xy, dy), Swag.vecDot(v.xy, dy)]
+    return Swag.Shader.sampleGradient(textureAt(map.x), samplerAt(map.y), at, sx, sy)
 }
 
 func decalCandidates(rows: [*] const F32x4, place: F32x3)->U32x2
@@ -719,7 +726,7 @@ impl SurfaceCore
 
             if colorMap.x != 0
             {
-                color *= sampleDecal(colorMap, uv, du, dv)
+                color *= sampleDecal(material, .BaseColor, colorMap, uv, du, dv)
             }
 
             let weight    = color.w * Swag.min(coverage, 1)
@@ -730,14 +737,14 @@ impl SurfaceCore
             .baseColor = mix(.baseColor, color.xyz, weight)
             if lobeMap.x != 0
             {
-                factors *= sampleDecal(lobeMap, uv, du, dv).zy
+                factors *= sampleDecal(material, .MetallicRoughness, lobeMap, uv, du, dv).zy
             }
 
             .metallic  = mix(.metallic, factors.x, weight)
             .roughness = mix(.roughness, factors.y, weight)
             if normalMap.x != 0
             {
-                let slope = sampleDecal(normalMap, uv, du, dv).xy * 2 - 1
+                let slope = sampleDecal(material, .Normal, normalMap, uv, du, dv).xy * 2 - 1
                 let tilt  = normalize(u.xyz) * slope.x + normalize(v.xyz) * slope.y
                 .normal = normalize(.normal + (tilt - .normal * Swag.vecDot(tilt, .normal)) * (weight * surface.z))
             }

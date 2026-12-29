@@ -568,7 +568,7 @@ private impl ClipBuilder
     {
         switch property
         {
-        case "Color", "OrthoZoom", "Visibility", "BumpFactor",
+        case "CastLight", "Color", "OrthoZoom", "Visibility", "BumpFactor",
              "DiffuseFactor", "EmissiveFactor", "SpecularFactor":
             return 1
 

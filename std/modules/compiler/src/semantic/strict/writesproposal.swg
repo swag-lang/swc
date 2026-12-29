@@ -16,6 +16,7 @@ struct WritesProposal
     private
     {
         signatures: StrictSignatures
+        threads:    ThreadEffects     // Tells which closures only run during a call
         reader:     EffectReader
         quiet:      Array!{bool}     // Functions of the module that write nothing once the clauses are there
         lacking:    HashTable!{u64, bool}     // Declarations that can receive the clause, and whether they keep it
@@ -34,12 +35,19 @@ impl WritesProposal
     mtd run()
     {
         .signatures.read(.program)
+        var ours: Array!{u32}
+        for i in cast(u32, .program.functions.count) where .isOurs(i)
+        {
+            ours.add(i)
+        }
+
+        .threads.read(.program, ref .signatures, ref ours)
         .quiet.resize(.program.module.functions.count)
         .isVisited.resize(.program.module.functions.count)
         .findCandidates()
         .findQuiet()
         .setPromises(false)
-        .reader.restart(.program, ref .signatures, false)
+        .reader.restart(.program, ref .signatures, false, ref .threads)
         for i in cast(u32, .program.functions.count) where .isOurs(i) and .program.functions[i].kind != .Test
         {
             .readCaller(.program.functions[i].target)
@@ -138,7 +146,7 @@ private impl WritesProposal
         {
             isDone = true
             .setPromises(true)
-            .reader.restart(.program, ref .signatures, true)
+            .reader.restart(.program, ref .signatures, true, ref .threads)
             for i in cast(u32, .program.functions.count) where .isOurs(i)
             {
                 let info = ref .program.functions[i]

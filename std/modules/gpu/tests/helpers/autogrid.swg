@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 func autoGridFixture(width, height: u32, mask: u32)

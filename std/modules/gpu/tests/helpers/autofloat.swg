@@ -1,5 +1,6 @@
 #global private
 #global #[Swag.StrictFloat]
+#global #[Swag.StrictSafety]
 
 using Core
 

@@ -1,5 +1,6 @@
 #global public
 #global namespace Canvas
+#global #[Swag.StrictSafety]
 
 using Core.Math.Simd
 

@@ -1,5 +1,6 @@
 #global private
 #global namespace Vulkan
+#global #[Swag.StrictSafety]
 
 // Strict compute selects only adapters identified by their driver as physical GPUs.
 #test

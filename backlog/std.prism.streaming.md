@@ -1455,12 +1455,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.174 — Decide when to merge reads or bypass the file cache
 
 - Tags: #optim #validate #linux #windows #archive #3d #streaming
-- Next: Replay the same pack offsets with threaded FileSource, available io_uring modes
-  and Windows batched reads. Compare adjacent-range merging at 4 KiB, 64 KiB, 256 KiB
-  and 1 MiB with aligned and unaligned requests. Separate cold storage, warm OS cache
-  and warm packs after GPU eviction. Cancel a subset while the merged read is pending.
-- Evidence: FileSource can fall back to blocking workers. A warm direct read can reissue
-  device I/O for a range already cached by the OS.
+- Next: Replay identical pack offsets on local SSD and slower storage with threaded
+  FileSource, available io_uring modes and Windows batched reads. Use aligned and
+  unaligned 4 KiB, 64 KiB, 256 KiB and 1 MiB ranges. Separate cold storage, warm OS
+  cache and warm packs after GPU eviction. Check priority and cancellation on each backend.
+- Evidence: Threaded Linux combines adjacent cached ranges within the existing publication
+  limit. A warm tmpfs replay reduced read and seek calls from 110,800 to 4,400 with the
+  same bytes delivered. Page-cache bypass still needs a physical storage comparison.
 - Done when: Record actual backend, physical and useful bytes, CPU per MiB, faults,
   queue depth, p99 latency and first drawable time. Choose defaults from measured
   crossovers on local SSD and slower storage. Preserve byte identity, priority and

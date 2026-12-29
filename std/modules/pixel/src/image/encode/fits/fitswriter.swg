@@ -671,10 +671,7 @@ func encodeFitsBatch!{Writer, Raster}(packets: [..] Array!{u8}, raster: *const R
         let first = start + lanes.firstRow(lane)
         tasks.spawn(func|part, raster, first|() fail
         {
-            #[Swag.Trusted("'part' is a lane of 'packets', which a clause says is apart from 'raster'")]
-            {
-                try encodeFitsLane!{Writer, Raster}(part, raster, first)
-            }
+            try encodeFitsLane!{Writer, Raster}(part, raster, first)
         })
     }
 

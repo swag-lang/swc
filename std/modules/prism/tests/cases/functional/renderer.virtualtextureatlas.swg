@@ -431,3 +431,97 @@ func exerciseVirtualMaterial(gpu: IDevice, delivery = VirtualTextureDelivery.Man
     Swag.require(after[0] < 0.75 and after[5] > 0.95)
     Swag.require(device.stats().stateMismatches == 0)
 }
+
+func exerciseSharedVirtualTexture(gpu: IDevice)
+{
+    const Bindings = 32_u32
+    var scene = texturedSquares(Bindings, {})
+    for ref texture in scene.textures
+    {
+        texture.image = NoImage
+    }
+
+    var image = Pixel.Image.create(1024, 512, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(255, 96, 20))
+    var files = documentFiles()
+    let path = files.write("shared-virtual-atlas.swagpack", [])
+    expect Cook.VirtualTexture.cook(path.toString(), ref image, {usage: .Color})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    expect renderer.upload(ref scene)
+    var allocations: HashSet!{u32}
+    var single, total: u64
+    for material in Bindings
+    {
+        expect renderer.bindVirtualBaseColor(material, path.toString(), capacity: 12, budget: 4 * 1024 * 1024)
+        let mount = (unwrap renderer.virtualTextureMounts.tryFind(material)).value
+        single = mount.atlas.allocatedBytes()
+        let descriptor = mount.atlas.binding().sources.z
+        if not allocations.contains(descriptor)
+        {
+            discard allocations.add(descriptor)
+            total += single
+        }
+    }
+
+    Console.printf("% virtual texture bindings: % atlas bytes, % with independent storage\n", Bindings, total, single * Bindings)
+    Swag.require(allocations.count == 1 and total == single)
+    let table = renderer.materialTable[0].virtualBaseColor
+    requireError(try renderer.bindVirtualBaseColor(1, path.toString(), capacity: 12, budget: single - 1))
+    Swag.require(renderer.materialTable[1].virtualBaseColor == table)
+    Swag.require(renderer.materialTable[0].virtualFeedbackBase != renderer.materialTable[1].virtualFeedbackBase)
+    let previous = renderer.materialTable[1].imagePublication.x
+    Swag.require(expect renderer.requestVirtualBaseColorPage(0, {0, 0, 0}))
+    Swag.require(renderer.materialTable[1].imagePublication.x > previous)
+    renderer.unbindVirtualBaseColor(0)
+    let resident = (unwrap renderer.virtualTextureMounts.tryFind(1)).value
+    Swag.require(resident.atlas.isResident({0, 0, 0}) and renderer.materialTable[1].virtualBaseColor == table)
+    Swag.require(expect renderer.requestVirtualBaseColorPage(1, {0, 1, 0}))
+
+    image.fill(Pixel.Color.fromRgb(20, 96, 255))
+    expect Cook.VirtualTexture.cook(path.toString(), ref image, {usage: .Color})
+    expect renderer.bindVirtualBaseColor(1, path.toString(), capacity: 12, budget: 4 * 1024 * 1024)
+    Swag.require(renderer.materialTable[1].virtualBaseColor != table and renderer.materialTable[2].virtualBaseColor == table)
+    Swag.require(renderer.virtualTextureAssets.count == 2)
+    Swag.require(expect renderer.requestVirtualBaseColorPage(1, {0, 0, 0}))
+    for range, index in renderer.virtualTextureRanges where index
+    {
+        Swag.require(renderer.virtualTextureRanges[index - 1].first < range.first)
+    }
+
+    // Both bindings of a smaller shared atlas compete for its one fine layer.
+    for material in [3_u32, 4]
+    {
+        expect renderer.bindVirtualBaseColor(material, path.toString(), capacity: 9, budget: 4 * 1024 * 1024)
+    }
+
+    let loader = Memory.new!{Streaming.Loader}()
+    deref loader = Streaming.Loader.create({manual: true})
+    renderer.virtualTextureLoader = loader
+    var demands: [2] VirtualBaseColorDemand = [{3, {0, 0, 0}, 100, false}, {4, {0, 1, 0}, 1, false}]
+    var delivery: VirtualBaseColorStreaming
+    let epoch = renderer.viewState.virtualTextureFeedback.epoch
+    expect renderer.requestVirtualTextureLoads(loader, {}, epoch, demands, ref delivery)
+    for load in renderer.virtualTextureLoads
+    {
+        loader.waitFor(load.request)
+    }
+
+    expect renderer.publishVirtualTextureLoads(loader, ref delivery)
+    let small = (unwrap renderer.virtualTextureMounts.tryFind(3)).value
+    Swag.require(delivery.published == 1 and small.atlas.isResident({0, 0, 0}) and not small.atlas.isResident({0, 1, 0}))
+}
+
+// Materials with the same cooked map use one allocation and survive each other's unbinds.
+#test
+{
+    var device: RecordingDevice
+    exerciseSharedVirtualTexture(ref device)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    exerciseSharedVirtualTexture(device)
+}

@@ -645,6 +645,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   presenter wakes deliver an image. The maximum simulated request delay grows from one to
   three half-ticks. At 60 and 120 Hz the burst runs present 550 distinct images, with no
   unread image replacements. The recording device drives the copy timeline without waits.
+- Evidence: The stalled view replay checks another 1,950 requests at 30, 60 and 120 Hz.
+  It matches 600 captured replacement events to the originating requests, including two
+  replacements in one status interval. All 150 chains end in a matching presentation
+  notification. The newest request takes one simulated half-tick to present and the first
+  request in its chain takes seven. At 30 Hz, 50 wakes keep the previous image.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from

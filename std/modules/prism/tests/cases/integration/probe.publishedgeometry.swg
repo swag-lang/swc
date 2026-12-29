@@ -340,4 +340,13 @@ private impl RayScene
     {
         Swag.require(triangle.a == first.count + triangle.original * 3 and triangle.c == triangle.a + 2)
     }
+
+    let gpu: IDevice = device
+    let vertices  = readFloats(gpu, rays.vertexArray.data.buffer, 0, rays.vertices.count * #sizeof(TracedVertex) / #sizeof(f32))
+    let hierarchy = readFloats(gpu, rays.blasNodeArray.buffer, 0, rays.blasNodes.count * #sizeof(Gpu.BvhNode) / #sizeof(f32))
+    let triangles = readFloats(gpu, rays.triangleArray.buffer, 0, rays.triangles.count * #sizeof(TracedTriangle) / #sizeof(f32))
+    Swag.require(not Memory.compare(vertices.storage(), rays.vertices.storage(), vertices.count * #sizeof(f32)))
+    Swag.require(not Memory.compare(hierarchy.storage(), rays.blasNodes.storage(), hierarchy.count * #sizeof(f32)))
+    Swag.require(not Memory.compare(triangles.storage(), rays.triangles.storage(), triangles.count * #sizeof(f32)))
+    Swag.require(not device.stats().validationMessages and not device.stats().stateMismatches)
 }

@@ -23,13 +23,13 @@ struct RenderCamera
 internal impl RenderCamera
 {
     // Validates the matrix form used by the depth, lighting and reconstruction paths.
-    mtd const configure(frame: *CameraFrame) fail
+    mtd const configure(frame: *CameraFrame, viewNumber = 0_u64) fail
     {
         let view = .view
         let projection = .projection
         if not isFiniteMatrix(view) or not isFiniteMatrix(projection)
         {
-            fail Errors.BadParameterError{"a host camera needs finite view and projection matrices"}
+            fail hostCameraError("finite view and projection matrices", viewNumber)
         }
 
         let right = Vector3{view.m[0, 0], view.m[1, 0], view.m[2, 0]}
@@ -40,7 +40,7 @@ internal impl RenderCamera
            Math.abs(right.lengthSquared() - 1) > BasisTolerance or Math.abs(up.lengthSquared() - 1) > BasisTolerance or
            Math.abs(right.dot(up)) > BasisTolerance or not right.cross(up).isEqualEpsilon(back, BasisTolerance)
         {
-            fail Errors.BadParameterError{"a host camera needs a rigid right-handed view matrix"}
+            fail hostCameraError("a rigid right-handed view matrix", viewNumber)
         }
 
         let orthographic = projection.m[2, 3] == 0
@@ -54,14 +54,14 @@ internal impl RenderCamera
                                         projection.m[2, 3] == -1 and projection.m[3, 3] == 0 and depth <= -1 and projection.m[3, 0] == 0 and projection.m[3, 1] == 0
         if not common or not validDepth
         {
-            fail Errors.BadParameterError{"a host camera needs a right-handed perspective or orthographic projection"}
+            fail hostCameraError("a right-handed perspective or orthographic projection", viewNumber)
         }
 
         let nearPlane = orthographic ? (offset + 1) / depth : offset / (depth - 1)
         let farPlane  = orthographic ? (offset - 1) / depth : infinite ? .effectsDistance : offset / (depth + 1)
         if nearPlane <= 0 or farPlane <= nearPlane or not Math.isFinite(farPlane / nearPlane)
         {
-            fail Errors.BadParameterError{"a host camera needs a positive near distance and a larger finite far or effects distance"}
+            fail hostCameraError("a positive near distance and a larger finite far or effects distance", viewNumber)
         }
 
         let output = view.multiplied(projection)
@@ -73,7 +73,7 @@ internal impl RenderCamera
         if not eye.isFinite() or not Math.isFinite(pixels) or not isFiniteMatrix(output) or
            not Math.isFinite(det) or det == 0 or not isFiniteMatrix(output.inverted())
         {
-            fail Errors.BadParameterError{"a host camera needs a finite invertible view projection"}
+            fail hostCameraError("a finite invertible view projection", viewNumber)
         }
 
         frame.view       = view
@@ -86,6 +86,13 @@ internal impl RenderCamera
         frame.lens       = orthographic ? {nearPlane, farPlane - nearPlane} : {}
         frame.lodPixels  = pixels
     }
+}
+
+private func hostCameraError(requirement: string, viewNumber: u64)->Errors.BadParameterError
+{
+    let message = viewNumber ? Format.toString("the host camera for view % needs %", viewNumber, requirement) :
+                               Format.toString("a host camera needs %", requirement)
+    return {Errors.mkString(message)}
 }
 
 private func isFiniteMatrix(matrix: Matrix4x4)->bool

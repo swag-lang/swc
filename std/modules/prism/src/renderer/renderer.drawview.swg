@@ -205,7 +205,7 @@ internal impl Renderer
             let hardware = .rayScene.frame.hasTop() or .awaitsTopLevel()
             try .screenSpace.prepareEffects(.device, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy,
                                             hardware, .rayScene.traceMaterials, .pipelineAdoption,
-                                            gatherFactors: GlobalIllumination.factorTrace(ref .rayScene))
+                                            gatherFactors: GlobalIllumination.factorTrace(ref .rayScene), gatherUnlit: .rayScene.onlyUnlitSurfaces())
         }
 
         // Sharpening and output overlays run at the resolved size.
@@ -2505,7 +2505,7 @@ internal impl Renderer
         let proxyPublication = d.reflects ? .rayScene.revision : 0
         if not job.current().isValid()
         {
-            try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks, virtualFeedback)
+            try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks, virtualFeedback, passes.frameRequest)
             .finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication, passes.simulationTick, passes.frameRequest)
             return
         }
@@ -2517,7 +2517,8 @@ internal impl Renderer
         let renderer = me
         let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, proxyPublication, submission|(_) fail
         {
-            try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission, passes.virtualTextureReadback.slot)
+            try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission,
+                                          passes.virtualTextureReadback.slot, passes.frameRequest)
             renderer.finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication, passes.simulationTick, passes.frameRequest)
         })
         let renderGraph = ref .graph

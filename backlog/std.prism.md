@@ -924,7 +924,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   omitted names. It counts every submitted command even after reaching the name budget, and
   clears the truncation marker when a ring slot is reused. The loss report includes the
   process, ticket issuer, adapter UUID and host monotonic time so diagnostics from multiple
-  devices can be correlated with the view's terminal observation.
+  devices can be correlated with the view's terminal observation. Render graph submissions
+  and borrowed view handoffs carry the host request serial or accepted render serial when
+  available. The Vulkan log keeps these values with the queue ticket and pass names.
 - Next: retest the Sponza camera now that rejected visibility fragments exit before shading.
   Use `VK_AMD_buffer_marker` or `VK_NV_device_diagnostic_checkpoints` where available to report
   the last completed pass on `VK_ERROR_DEVICE_LOST`. Recreate the device and re-upload the scene

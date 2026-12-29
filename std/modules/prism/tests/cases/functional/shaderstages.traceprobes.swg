@@ -408,3 +408,64 @@ private func compareProbeFactors(hasTop: bool, deferred = false, studio = false)
                      Format.toString("panel case % returned % % %", mode, result.x, result.y, result.z))
     }
 }
+
+// Unlit probes retain color maps, masked coverage and visibility with either traversal.
+#test
+{
+    for hardware in [false, true]
+    {
+        let device = TracedTrial.open(hardware)
+        defer CpuDevice.close(device)
+        device.useThreadPool(false)
+        var traced = TracedTrial.create(device, .Cutouts, unlit: true)
+        let rays   = ref traced.renderer.rayScene
+        Swag.require(rays.traceMaterials == .Cutout and rays.onlyUnlitSurfaces())
+
+        var reference: Array!{u8}
+        for specialized in [false, true]
+        {
+            var random: Random.Generator
+            random.seedU32(17)
+            var probes = ProbeScene.create(false, isCentered: true, seed: 17)
+            var trial = StageTrial{device: device}
+            probes.addTo(ref trial)
+            trial.addEmpty(16)
+            trial.addEmpty(16)
+            probes.addAtlases(ref trial, ref random)
+            for table, index in [6_u32, 7, 8]
+            {
+                trial.links.add({0, cast(u32, ProbeScene.Atlases + index), table})
+            }
+
+            let shaders = GlobalIllumination.traceShaders(hardware, false, unlit: specialized)
+            traceProbes(ref trial, shaders, {scene: rays.tables(), hits: hardware ? 1 : 0}, [ProbeScene.Rays / 32, ProbeScene.Listed, 1])
+            let bytes = trial.results[1].toSlice()
+            if specialized
+            {
+                Swag.require(reference.toSlice() == bytes)
+            }
+            else
+            {
+                reference.add(bytes)
+                let texels = cast([*] const Shading.F32x4, bytes.buffer)
+                var coloredHits: u32
+                for index in ProbeScene.Rays * ProbeScene.Listed
+                {
+                    let ray = texels[index * 2]
+                    coloredHits += ray.w > 0 and ray.w < 1e20 and ray.x > 0.01 ? 1 : 0
+                }
+
+                Swag.require(coloredHits > 20)
+            }
+
+            let hits = cast([*] const Shading.U32x4, trial.results[5].toSlice().buffer)
+            Swag.require(hits[0].w == 0)
+        }
+
+        // A newly lit material must select the general shader on the next frame.
+        var material = rays.materials[0]
+        material.flags &= ~RayScene.UnlitFlag
+        rays.replaceTracedMaterial(0, material)
+        Swag.require(not rays.onlyUnlitSurfaces())
+    }
+}

@@ -306,6 +306,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Submitting the prefix first put the median GPU start at 0.13 ms versus 20.54 ms after a join,
   with the final GPU timestamp at 20.68 versus 21.04 ms. The graphics split uses an extra batch.
   A rejected-tail control waits for the accepted prefix and submits a fresh pair on the device.
+  The native cancellation control keeps the prefix ticket and skips recording the dependent
+  tail. It verifies the prior output bytes after the prefix retires and copies different bytes
+  on a fresh pair of submissions on the same device. Four llvmpipe rounds validated 1,920
+  timed frames and four cancellation/retry pairs without Vulkan synchronization messages.
+  The new pairs added zero state mismatches on the shared queue family.
 - Evidence: A borrowed Vulkan view alternating an immediate screen pass and a 20 ms recorder
   delay is reproducible with `integration.renderer.vulkan.earlyprefix`. In five paired
   warm Lavapipe runs, the delayed case prepared its first list 25 µs after compiling and
@@ -790,6 +795,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: CPU frustum extraction normalizes in wider precision when a finite camera
   matrix would overflow or underflow the intermediate single-precision plane. The
   accepted host projection stays unchanged and the narrow lens rejects off-axis boxes.
+- Progress: An invalid host camera identifies its one-based view position in batch preflight.
+  The fixture rejects a malformed pose, lens or clip range before submitting any work and
+  retries both views after correcting the camera.
 - Next: Measure motion vectors during output resize with shifted lenses, and exercise
   cluster LOD and world overlays under a rolled host camera.
 - Done when: Compare projected corners and interior points against the authored matrices

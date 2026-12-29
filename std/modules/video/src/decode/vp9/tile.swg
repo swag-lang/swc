@@ -9,10 +9,13 @@ using Core, Core.Errors, Core.Math
 // Reads one tile at a time. Tiles of different columns share no state but the frame, and may run together.
 struct Tile
 {
+    #[Swag.View]
     state:          *FrameState
     reader:         RangeReader
     search:         MotionSearch
+    #[Swag.View]
     above:          maybe *BlockInfo     // The neighbors that supply contexts to the current block.
+    #[Swag.View]
     left:           maybe *BlockInfo
     leftPartitions: [8] u8
     leftResiduals:  [3, 16] u8
@@ -65,7 +68,7 @@ impl Tile
         .search.endColumn   = min(endColumn * 8, .state.columns)
         for row in firstRow until endRow
         {
-            Memory.set(ref .leftPartitions[0], 6, 8)
+            Slice.fill(.leftPartitions, 6)
             Memory.clear(ref .leftResiduals[0, 0], #sizeof(.leftResiduals))
             for column in firstColumn until endColumn
             {
@@ -87,8 +90,8 @@ impl Tile
         let half      = cells / 2
         let hasRight  = column + half < state.columns
         let hasBottom = row + half < state.rows
-        let above     = state.abovePartitions.storage() + column
-        let left      = .leftPartitions.buffer + (row & 7)
+        let above     = state.abovePartitions.toSlice()[column to]
+        let left      = .leftPartitions[row & 7 to]
         let context   = cast(u32, above[0] < level + 3) + 2 * cast(u32, left[0] < level + 3) + level * 4
         let partition = try readPartition(ref .reader,
                                           state.intraOnly ? IntraPartitionProbabilities[context] : state.context.partition[context],
@@ -120,8 +123,8 @@ impl Tile
         }
 
         let split = level + 2
-        Memory.set(above, cast(u8, partition == .Vertical or partition == .Split ? split : split + 1), cells)
-        Memory.set(left, cast(u8, partition == .Horizontal or partition == .Split ? split : split + 1), cells)
+        Slice.fill(above[0 until cells], cast(u8, partition == .Vertical or partition == .Split ? split : split + 1))
+        Slice.fill(left[0 until cells], cast(u8, partition == .Horizontal or partition == .Split ? split : split + 1))
     }
 
     private mtd decodeBlock(column, row: u32, size: u8) fail
@@ -191,7 +194,8 @@ impl Tile
         let state = .state
         for line in rows
         {
-            Memory.set(state.segments + (.search.row + line) * state.columns + .search.column, segment, columns)
+            let offset = (.search.row + line) * state.columns + .search.column
+            Slice.fill(state.segments[offset until offset + columns], segment)
         }
     }
 

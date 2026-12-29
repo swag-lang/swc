@@ -2075,7 +2075,8 @@ internal impl VulkanDevice
             }
         }
 
-        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), acquire, present, desc.lists, presentTimeline: presentTimeline)
+        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), acquire, present, desc.lists,
+                                        presentTimeline: presentTimeline, trace: desc.trace)
         addCounts(ref .counters, encoded)
         .counters.stateMismatches += .submissionState.mismatches
         if inParallel

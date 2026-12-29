@@ -409,7 +409,12 @@ barriers. The last recorder alternates an immediate copy and a 20 ms pause. The 
 controls use normal graph submission. The early controls submit the same complete lists
 once each from caller jobs. Each frame checks the copied value and the queue tickets,
 then reads calibrated GPU timestamps. A separate rejected-tail check waits for the
-accepted prefix and submits a new pair on the same device.
+accepted prefix and submits a new pair on the same device. The cancellation control stops
+the graph after the first native submission. It verifies that the dependent copy never
+records, the prior output keeps its bytes, and a retry copies the new input on the same device.
+It uses separate queue families when available and two graphics batches on a shared family.
+The readback buffer stays in the copy-destination state between runs. The cancellation and
+retry must add zero state mismatches to the count from the timing replay.
 
 ```sh
 taskset -c 0-3 python3 bench/render-benchmark/host/run.py \

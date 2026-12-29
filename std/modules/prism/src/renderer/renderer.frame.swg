@@ -622,13 +622,13 @@ internal impl Renderer
     }
 
     mtd executeViewGraph(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot,
-                         virtualFeedback: maybe *Streaming.VirtualTextureFeedbackSlot = null) fail
+                         virtualFeedback: maybe *Streaming.VirtualTextureFeedbackSlot = null, frameRequest = 0_u64) fail
         where .graph keeps profiler
         where ends .graph
     {
         let pieces = try .beginViewExecution(recorders, profiler)
         .graph.recordPieces(pieces, recorders)
-        try .endViewExecution(recorders, feedback, marks, virtualFeedback: virtualFeedback)
+        try .endViewExecution(recorders, feedback, marks, virtualFeedback: virtualFeedback, frameRequest: frameRequest)
     }
 
     // Compiles the declared graph of a view and returns the pieces of its passes to record
@@ -650,7 +650,7 @@ internal impl Renderer
     // Submits the recorded passes of a view, and tracks the tickets of its submissions. `marks` is
     // the frame slot of the virtual shadow maps of the view, `VirtualShadowMaps.NoSlot` for none.
     mtd endViewExecution(recorders: [..] const IRenderPass, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot, submission: maybe *ViewSubmission = null,
-                         virtualFeedback: maybe *Streaming.VirtualTextureFeedbackSlot = null) fail
+                         virtualFeedback: maybe *Streaming.VirtualTextureFeedbackSlot = null, frameRequest = 0_u64) fail
         where ends .graph
     {
         var published = false
@@ -688,7 +688,9 @@ internal impl Renderer
         }
 
         defer #fail .graph.release(.device)
-        try .graph.endExecution(.device, recorders)
+        let trace = Gpu.SubmitTraceContext{requestSerial: frameRequest,
+                                           renderSerial: .activeView.isValid() ? .acceptedViewSerial : 0}
+        try .graph.endExecution(.device, recorders, trace)
         published = true
         if submission
         {

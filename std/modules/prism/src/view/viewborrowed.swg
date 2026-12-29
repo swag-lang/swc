@@ -357,7 +357,7 @@ internal impl BorrowedView
             }
             else if slot.shaderRead
             {
-                discard try transition(gpu, slot.target, .ShaderRead, .ColorTarget)
+                discard try transition(gpu, slot.target, .ShaderRead, .ColorTarget, request.serial)
                 slot.shaderRead = false
             }
 
@@ -370,7 +370,7 @@ internal impl BorrowedView
 
             frame.worldHandoffs = .worlds.received
             let originRevision = frame.request.originRevision
-            let ready = try transition(gpu, slot.target, .ColorTarget, .ShaderRead)
+            let ready = try transition(gpu, slot.target, .ColorTarget, .ShaderRead, request.serial)
             slot.shaderRead = true
             .lastWrite      = ready.value
             published       = .exchange.publish(lease, slot.target, ready, request.serial, originRevision)
@@ -387,11 +387,11 @@ internal impl BorrowedView
         return published
     }
 
-    private func transition(gpu: Gpu.IDevice, target: Gpu.TargetHandle, before, after: Gpu.ResourceState)->Gpu.SubmitTicket fail
+    private func transition(gpu: Gpu.IDevice, target: Gpu.TargetHandle, before, after: Gpu.ResourceState, requestSerial: u64)->Gpu.SubmitTicket fail
     {
         var commands: Gpu.CommandList
         commands.barrier(Gpu.Barrier.ofTarget(target, .Color, before, after))
-        return try gpu.submit({lists: [ref commands]})
+        return try gpu.submit({lists: [ref commands], trace: {requestSerial: requestSerial}})
     }
 
     private mtd finishPick(view: *View, gpu: IDevice, completed: u64)

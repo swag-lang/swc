@@ -95,9 +95,10 @@ using Core, Core.Math, Core.Threading
 
 struct QueueTraceDevice
 {
-    using base: DeviceProxy
-    owner:      u64
-    tickets:    Array!{SubmitTicket}
+    using base:    DeviceProxy
+    owner:         u64
+    tickets:       Array!{SubmitTicket}
+    renderSerials: Array!{u64}
 }
 
 impl IDevice for QueueTraceDevice
@@ -113,6 +114,7 @@ impl IDevice for QueueTraceDevice
         if .owner
         {
             .tickets.add(ticket)
+            .renderSerials.add(desc.trace.renderSerial)
         }
 
         return ticket
@@ -159,6 +161,7 @@ impl IDevice for QueueTraceDevice
     {
         graph.reset()
         traced.tickets.clear()
+        traced.renderSerials.clear()
         let previousTransfer = transfer.value
         let previousCompute  = compute.value
         let previousGraphics = device.graphicsTicket().value
@@ -213,6 +216,10 @@ impl IDevice for QueueTraceDevice
         {
             let ticket = report.tickets[graphics]
             Swag.require(Slice.contains(traced.tickets.toSlice(), ticket))
+            for observed, index in traced.tickets where observed == ticket
+            {
+                Swag.require(traced.renderSerials[index] == report.serial)
+            }
         }
 
         Swag.require(reports[0].tickets[graphics].value > previousGraphics and handoff.value > reports[1].tickets[graphics].value)

@@ -1,5 +1,6 @@
 #global namespace RealVideo
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -29,25 +30,25 @@ struct Plane
 impl Plane
 {
     mtd resize(width, height: s32)
+        where ends .pixels
     {
         .width  = width
         .height = height
         .stride = cast(s32, spreadStride(cast(u64, (((width + 15) & ~15) + 64))))
         .pixels.resize(cast(u64, .stride) * cast(u64, (((height + 15) & ~15) + 64)))
-        Memory.set(.pixels.storage(), 128, .pixels.count)
+        Slice.fill(.pixels.toSlice(), 128_u8)
     }
-
-    mtd at(x, y: s32)->[*] u8 => .pixels.storage() + cast(s64, ((y + 32) * .stride + x + 32))
 
     // Where the sample at `x`, `y` stands in `pixels`.
     #[Swag.Inline]
     mtd const offset(x, y: s32)->u64 => cast(u64, (y + 32) * .stride + x + 32)
 
     #[Swag.Inline]
-    mtd const referenceRow(y: s32)->[*] const u8
+    mtd const referenceRow(y: s32)->[..] const u8
+        where result from .pixels
     {
         let row = Math.clamp(y, 0, .height - 1)
-        return .pixels.storage() + cast(s64, ((row + 32) * .stride + 32))
+        return .pixels.toSlice()[cast(u64, (row + 32) * .stride + 32) to]
     }
 }
 
@@ -65,6 +66,7 @@ impl Frame
 {
     mtd resize(width, height: s32)
         where ends .blocks
+        where ends .planes
     {
         .valid = false
         .planes[0].resize(width, height)
@@ -77,6 +79,7 @@ impl Frame
     }
 
     mtd write(target: *PlanarFrame)
+        where ends target
     {
         target.resize(.planes[0].width, .planes[0].height)
         target.studioRange = true
@@ -85,10 +88,13 @@ impl Frame
         for channel in 3_u32
         {
             let plane  = ref .planes[channel]
-            let output = channel == 0 ? target.luma.storage() : (channel == 1 ? target.chromaB.storage() : target.chromaR.storage())
+            let output = channel == 0 ? target.luma.toSlice() : (channel == 1 ? target.chromaB.toSlice() : target.chromaR.toSlice())
+            let width  = cast(u64, plane.width)
             for row in plane.height
             {
-                Memory.copy(output + cast(s64, (row * plane.width)), plane.at(0, cast(s32, row)), cast(u64, plane.width))
+                let start = cast(u64, row) * width
+                let from  = plane.offset(0, cast(s32, row))
+                Slice.copy(output[start until start + width], plane.pixels.toSlice()[from until from + width])
             }
         }
     }

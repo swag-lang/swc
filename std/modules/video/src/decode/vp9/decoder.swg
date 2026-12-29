@@ -11,6 +11,7 @@ using Core, Core.Errors, Core.Math, Pixel
 struct DecodedPicture
 {
     info:    ReferencePicture
+    #[Swag.View]
     surface: maybe *const Surface
 }
 
@@ -135,7 +136,7 @@ impl Decoder
             planes: framePlanes(frame),
             bitDepth: format.bitDepth,
             grid: grid,
-            segments: segments.storage(),
+            segments: segments.toSlice(),
             context: defaults ? ProbabilityContext{} : .contexts[slot],
             columns: columns,
             rows: rows,
@@ -194,7 +195,7 @@ impl Decoder
         let cells   = cast(u64, state.columns) * state.rows
         let map     = ref .segmentMaps[.currentMap]
         let keepMap = not independent and map.count == cells and previous.columns == state.columns
-        state.previousSegments = keepMap ? map.storage() : null
+        state.previousSegments = keepMap ? map.toSlice() : null
         if header.kind == .Inter
         {
             for slot, index in [header.lastReference, header.goldenReference, header.altReference]

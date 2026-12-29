@@ -1,7 +1,7 @@
 #global internal
 #global namespace Shading
 
-// Returns what a probe ray of this frame saw.
+// Returns the local radiance at a ray hit, and applies the path transmission to the result used by the probe.
 private func observedLight(push: *const ProbePush)->CacheObservation
 {
     // The probes of the schedule that trace every ray come first, then those that trace their fixed rays only.
@@ -24,6 +24,25 @@ private func observedLight(push: *const ProbePush)->CacheObservation
         return {}
     }
 
+    let result = passes.raysOf(slot).light(ray)
+    if push.target != 0
+    {
+        let flat    = passes.rayBase(slot) + ray
+        let results = writableAt!{F32x4}(push.rays)
+        let tint    = results[push.target + flat].xyz
+        if Swag.vecAny(tint != 1)
+        {
+            let light = result.xyz * tint
+            results[flat * 2] = [light.x, light.y, light.z, result.w]
+            if ray >= rays.y
+            {
+                let surface = results[flat * 2 + 1]
+                let direct  = surface.yzw * tint
+                results[flat * 2 + 1] = [surface.x, direct.x, direct.y, direct.z]
+            }
+        }
+    }
+
     let probe = passes.probeOf(slot)
     let grid  = field.gridOf(probe)
     if ray >= rays.y and field.isCurrent(probe, grid) and field.state(probe) == ProbeInactive
@@ -38,7 +57,6 @@ private func observedLight(push: *const ProbePush)->CacheObservation
         return {}
     }
 
-    let result = passes.raysOf(slot).light(ray)
     if result.w <= 0 or result.w >= ProbeMissDistance
     {
         return {}

@@ -191,6 +191,12 @@ The portable contract is described in `../../help/01-device-contract.md`.
 
 ## Commands and synchronization
 
+- A host and Prism can use one device executor for submission and presentation while workers
+  record lists. The Vulkan device orders native queue calls from the owner, the transfer and
+  acceleration workers, and Linux presentation through `submitLock`. Transfer and compute
+  roles can share the graphics timeline. A host task dependency orders submission on the
+  device thread. Pass issued tickets in `SubmitDesc.waits` for dependencies across physical
+  queues.
 - `submit`: each list of one submission is recorded into its own primary command buffer; they are
   submitted together with `vkQueueSubmit2`, timeline waits for `desc.waits` and a signal of the
   next value. The record of states first follows the barriers of the lists in list order

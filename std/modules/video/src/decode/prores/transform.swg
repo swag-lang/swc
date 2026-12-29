@@ -6,6 +6,7 @@
 // The format bounds the error of the inverse transform and leaves its arithmetic open. This one is
 // that of FFmpeg, so that its output serves as a reference bit for bit.
 //
+#global #[Swag.StrictSafety]
 #global namespace ProRes
 #global internal
 
@@ -112,13 +113,13 @@ func transformColumns!{IsDeep: bool}(rows: *[8] Simd.S16x8, bias: s32, shift: u3
     (deref rows)[7] = Simd.packSigned((even0 - odd0) >> shift)
 }
 
-// Writes the samples of `block`, whose rows and columns are exchanged. `stride` counts samples.
-func writeBlock!{IsDeep: bool}(block: [*] const s16, target: [*] u16, stride: u64)
+// Writes the samples of `block`, whose rows and columns are exchanged, `stride` counts samples.
+func writeBlock!{IsDeep: bool}(block: [..] const s16, target: [..] u16, stride: u64)
 {
     var rows: [8] Simd.S16x8
     for index in 8_u64
     {
-        rows[index] = Simd.load(block + index * 8)
+        rows[index] = Slice.loadAt!{Simd.S16x8}(block, index * 8)
     }
 
     // The exchange makes this the pass over the rows of the block.
@@ -141,7 +142,10 @@ func writeBlock!{IsDeep: bool}(block: [*] const s16, target: [*] u16, stride: u6
         transformColumns!{false}(ref rows, 1_s32 << (ShallowRowShift - 1), ShallowRowShift)
     }
 
-    Simd.transpose8x8(cast(*[8] Simd.U16x8, cast(*void, ref rows)))
+    #[Swag.Trusted("Eight vectors of signed and of unsigned lanes have the same bytes, and any bytes make both")]
+    {
+        Simd.transpose8x8(cast(*[8] Simd.U16x8, cast(*void, ref rows)))
+    }
 
     // The rounding term is a whole number of the central factor.
     #static if IsDeep
@@ -162,6 +166,6 @@ func writeBlock!{IsDeep: bool}(block: [*] const s16, target: [*] u16, stride: u6
     for index in 8_u64
     {
         let samples = Math.min(Math.max(rows[index], lowest), highest)
-        Simd.store(target + index * stride, cast #bit(Simd.U16x8, samples))
+        Slice.storeAt(target, index * stride, cast #bit(Simd.U16x8, samples))
     }
 }

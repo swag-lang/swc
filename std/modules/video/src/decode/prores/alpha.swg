@@ -2,6 +2,7 @@
 //! Supported: Lossless alpha of eight or sixteen bits, as coded or reduced to eight.
 //! Role: This file owns the alpha of one slice.
 //
+#global #[Swag.StrictSafety]
 #global namespace ProRes
 #global internal
 
@@ -14,7 +15,7 @@ private const AlphaRows = 16_u64
 // Samples run from left to right and row by row. Each is coded as its difference to the previous
 // one, and a count of repetitions follows every sequence of differences. A target of bytes receives
 // samples reduced to eight bits.
-func readAlpha!{T}(bytes: [..] const u8, kind: AlphaKind, target: [*] T, stride, width: u64) fail
+func readAlpha!{T}(bytes: [..] const u8, kind: AlphaKind, target: [..] T, stride, width: u64) fail
 {
     let isWide    = kind == .Bits16
     let fullBits  = isWide ? 16_u32 : 8_u32
@@ -72,18 +73,8 @@ func readAlpha!{T}(bytes: [..] const u8, kind: AlphaKind, target: [*] T, stride,
         {
             let column = at % width
             let length = Math.min(repeats, width - column)
-            let output = target + (at / width) * stride + column
-            #static if T == u8
-            {
-                Memory.set(output, sample, length)
-            }
-            else
-            {
-                for index in length
-                {
-                    output[index] = sample
-                }
-            }
+            let from   = (at / width) * stride + column
+            Slice.fill(target[from until from + length], sample)
 
             at      += length
             repeats -= length

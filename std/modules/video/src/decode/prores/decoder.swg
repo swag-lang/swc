@@ -24,6 +24,7 @@ struct Decoder
 // What the lanes that decode the slices of one picture share.
 private struct PictureContext
 {
+    #[Swag.View]
     decoder:  *Decoder
     bytes:    [..] const u8
     firstRow: u64     // Row of the frame the picture begins on.
@@ -106,7 +107,7 @@ private impl PictureContext
 
         let scan  = ref .decoder.scan
         let frame = ref .decoder.frame
-        try .decodePlane!{Is444, LumaBlocks, true}(slice, 0, bytes[headerSize until lumaEnd], scan.lumaWeights.buffer, scale)
+        try .decodePlane!{Is444, LumaBlocks, true}(slice, 0, bytes[headerSize until lumaEnd], scan.lumaWeights, scale)
         if lumaEnd == colourEnd
         {
             // Monochrome material may leave both chroma components out.
@@ -115,8 +116,8 @@ private impl PictureContext
         }
         else
         {
-            try .decodePlane!{Is444, ChromaBlocks, false}(slice, 1, bytes[lumaEnd until chromaEnd], scan.chromaWeights.buffer, scale)
-            try .decodePlane!{Is444, ChromaBlocks, false}(slice, 2, bytes[chromaEnd until colourEnd], scan.chromaWeights.buffer, scale)
+            try .decodePlane!{Is444, ChromaBlocks, false}(slice, 1, bytes[lumaEnd until chromaEnd], scan.chromaWeights, scale)
+            try .decodePlane!{Is444, ChromaBlocks, false}(slice, 2, bytes[chromaEnd until colourEnd], scan.chromaWeights, scale)
         }
 
         let stride = frame.strides[0]
@@ -124,29 +125,30 @@ private impl PictureContext
         let coded  = bytes[colourEnd until bytes.count]
         if not frame.alpha.isEmpty()
         {
-            try readAlpha(coded, .decoder.header.alpha, frame.alpha.storage() + start, stride * .rowStep, cast(u64, slice.mbCount) * 16)
+            try readAlpha(coded, .decoder.header.alpha, frame.alpha.toSlice()[start until frame.alpha.count], stride * .rowStep, cast(u64, slice.mbCount) * 16)
         }
         else if not frame.deepAlpha.isEmpty()
         {
-            try readAlpha(coded, .decoder.header.alpha, frame.deepAlpha.storage() + start, stride * .rowStep, cast(u64, slice.mbCount) * 16)
+            try readAlpha(coded, .decoder.header.alpha, frame.deepAlpha.toSlice()[start until frame.deepAlpha.count], stride * .rowStep, cast(u64, slice.mbCount) * 16)
         }
     }
 
     // Returns the first sample of a slice whose macroblocks are `mbWidth` samples wide.
-    mtd const planeAt(slice: SliceRange, plane: u64, mbWidth: u32)->[*] u16
+    mtd const planeAt(slice: SliceRange, plane: u64, mbWidth: u32)->[..] u16
     {
         let frame = ref .decoder.frame
         let row   = .firstRow + cast(u64, slice.mbY) * 16 * .rowStep
-        return frame.planes[plane].storage() + row * frame.strides[plane] + cast(u64, slice.mbX) * mbWidth
+        let start = row * frame.strides[plane] + cast(u64, slice.mbX) * mbWidth
+        return frame.planes[plane].toSlice()[start until frame.planes[plane].count]
     }
 
     // Decodes one colour component. `IsLuma` tells the order of the four blocks of a macroblock:
     // luma goes along the rows, chroma down the columns.
-    mtd const decodePlane!{IsDeep: bool, BlocksPerMb: u32, IsLuma: bool}(slice: SliceRange, plane: u64, bytes: [..] const u8, weights: [*] const u32, scale: u32) fail
+    mtd const decodePlane!{IsDeep: bool, BlocksPerMb: u32, IsLuma: bool}(slice: SliceRange, plane: u64, bytes: [..] const u8, weights: [..] const u32, scale: u32) fail
     {
         var blocks: [MaxSliceBlocks * 64] s16
         let blockCount = slice.mbCount * BlocksPerMb
-        try readBlocks(bytes, blocks.buffer, blockCount, .decoder.scan.targets.buffer, weights, scale)
+        try readBlocks(bytes, blocks, blockCount, .decoder.scan.targets, weights, scale)
 
         let stride = .decoder.frame.strides[plane] * .rowStep
         let origin = .planeAt(slice, plane, BlocksPerMb * 4)
@@ -163,7 +165,8 @@ private impl PictureContext
                 let row    = index & 1
             }
 
-            writeBlock!{IsDeep}(blocks.buffer + index * 64, origin + row * 8 * stride + column * 8, stride)
+            let at = row * 8 * stride + column * 8
+            writeBlock!{IsDeep}(blocks[index * 64 until index * 64 + 64], origin[at until origin.count], stride)
         }
     }
 
@@ -176,7 +179,7 @@ private impl PictureContext
         {
             for column in cast(u64, slice.mbCount * mbWidth / 8)
             {
-                Simd.store(origin + row * stride + column * 8, level)
+                Slice.storeAt(origin, row * stride + column * 8, level)
             }
         }
     }

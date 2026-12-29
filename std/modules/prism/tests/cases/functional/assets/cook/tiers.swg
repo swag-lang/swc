@@ -569,6 +569,67 @@ func uncompressedCookPack(key: Cook.Key, payload: [..] const u8)->Array!{u8}
         let installed = expect File.readAllBytes(repaired.path)
         Swag.require(installed.toSlice() == retry.toSlice() and countCookFiles(local, ".tmp") == 0)
     }
+
+    // A renderer discarding its last lookup must free the decode slot without
+    // declaring the whole shared tier offline for unrelated readers.
+    #test
+    {
+        if Swag.jit() or not Swag.workerCount()
+        {
+            reportSkippedCase()
+            return
+        }
+
+        let directory = CookDirectory.create("cookshared-cancel")
+        let local = directory.file("local")
+        let share = directory.file("nas")
+        expect Directory.create(share)
+        var cache: Cook.Cache
+        cache.open({tiers: [{path: local}, {path: share, access: .Read, shared: true}],
+                    sharedTimeout: 1200, sharedRetry: 60000})
+
+        let recipe = Cook.Recipe.create(Baker)
+        let key = expect cache.keyOf(recipe)
+        let name = Cook.Cache.fileName(Baker, key)
+        let path = Path.combine(share, name)
+        Swag.require(mkfifo(path.storage(), 0x180) == 0)
+
+        let localKey = bakerKey(183)
+        let localPack = cookPack(Baker, localKey, "unrelated visible asset")
+        Swag.require(cache.putLocal(Cook.Cache.fileName(Baker, localKey), localPack.toSlice()) == .Committed)
+        var source: Streaming.MemorySource
+        var loader = Streaming.Loader.create()
+        let request = cache.requestLookup(ref loader, ref source, recipe, 1)
+        let tier = cache.tiers[1]
+        Threading.waitUntil("the cancellable shared lookup is in flight", func|tier|()->bool
+        {
+            Sync.scopedLock(ref tier.mutex)
+            return tier.readerRunning and tier.readerJobs.isEmpty()
+        })
+
+        Swag.require(cache.lookup(Baker, localKey).tier == 0 and not loader.isIdle())
+        var watch: Time.Stopwatch
+        watch.start()
+        loader.release(request)
+        Threading.waitUntil("the cancelled lookup releases its decode slot", func|loader = ref loader|()->bool => loader.isIdle())
+        tier.readerWork.wait()
+        let stats = cache.stats()
+        Console.printf("cancelled shared lookup: % ms, % inactivity timeouts\n", watch.elapsedMilliseconds(), stats.sharedTimeouts)
+        Swag.require(stats.sharedTimeouts == 0, "cancellation must end the wait before the inactivity timeout")
+        Swag.require(not tier.isOffline() and stats.cookMemoryReserved == 0)
+        Swag.require(not File.exists(Path.combine(local, name)))
+
+        expect File.delete(path)
+        let recovered = cookPack(Baker, key, "shared after cancellation")
+        discard expect File.writeAllBytes(path, recovered.toSlice())
+        let retry = cache.requestLookup(ref loader, ref source, recipe, 1)
+        loader.waitFor(retry)
+        Swag.require(loader.state(retry) == .Ready)
+        let installed = expect Cook.Lookup.decode(loader.data(retry))
+        Swag.require(installed.tier == 1 and (expect File.readAllBytes(installed.path)).toSlice() == recovered.toSlice())
+        loader.release(retry)
+    }
+
 }
 
 // Closing the shared tier completes outstanding submissions with a failed read

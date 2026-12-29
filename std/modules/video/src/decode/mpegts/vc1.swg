@@ -28,7 +28,7 @@ impl Vc1Parser
         let size = storage.count
         storage.resize(size + Mpeg2.PayloadPadding)
         Memory.clear(storage.storage() + size, Mpeg2.PayloadPadding)
-        return Mpeg2.BitReader.create(storage.storage(), 0, size)
+        return Mpeg2.BitReader.create(storage.toSlice(), 0, size)
     }
 
     // Keeps a header for the decoder, with the zeros the splitter took off.

@@ -118,13 +118,13 @@ private const PredictedTypes:     [64] s16 = #run buildTypes(PredictedTypeCodes)
 private const BidirectionalTypes: [64] s16 = #run buildTypes(BidirectionalTypeCodes)
 
 #[Swag.Inline]
-func macroblockTypes(kind: u32)->[*] const s16
+func macroblockTypes(kind: u32)->[..] const s16
 {
     switch kind
     {
-    case PictureIntra:     return IntraTypes.buffer
-    case PicturePredicted: return PredictedTypes.buffer
-    default: return BidirectionalTypes.buffer
+    case PictureIntra:     return IntraTypes
+    case PicturePredicted: return PredictedTypes
+    default: return BidirectionalTypes
     }
 }
 

@@ -59,7 +59,7 @@ func paintPipeline(gpu: IDevice)->PipelineHandle
 
 // Paints the scene color, runs the post-processing `settings` asks for and the output
 // pass with the clamp curve into `display`, as a frame of the renderer does.
-func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display: TargetHandle, paint: PaintPass, settings: RenderSettings, size: u32 = 64, deferred: maybe *VulkanDevice = null, height = 0_u32)
+func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display: TargetHandle, paint: PaintPass, settings: RenderSettings, size: u32 = 64, deferred: maybe Gpu.IPipelineAdoption = null, height = 0_u32)
 {
     let rows = height == 0 ? size : height
     expect renderer.post.prepareFrame(gpu, size, rows, settings, deferred)

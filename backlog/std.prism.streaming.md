@@ -1233,14 +1233,15 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 - Tags: #feature #optim #memory #gpu #rendering #image #3d #streaming
 - Progress: Opaque forward shading and visibility resolve report missing virtual base-color
-  pages through a per-view, three-slot GPU feedback ring. The main and offscreen partitions
-  each hold at most 1,024 IDs. CPU readback coalesces repeats and discards captures from
+  pages through a per-view, three-slot GPU feedback ring. Masked casters in cascades and
+  virtual shadow maps use the offscreen partition. The two partitions each hold at most 1,024 IDs. CPU readback coalesces repeats and discards captures from
   previous camera or pack generations. The renderer exposes the completed requests before
   it schedules automatic page loads.
 - Evidence: The GPU stress fixture submits 2,048 offscreen writes and preserves all 64
   main-camera writes independently. A real two-view draw delivers only each view's
-  material pages and discards the readback after a camera reset or pack replacement.
-- Next: Add masked shadows, mirrors and indirect hits to the offscreen partition. Schedule
+  material pages and discards the readback after a camera reset or pack replacement. The
+  Vulkan fixture captures camera and masked-shadow requests in both cascade and virtual modes.
+- Next: Add mirrors and indirect hits to the offscreen partition. Schedule
   page loads by projected demand, prefetch adjacent pages and retain a usable parent while
   fine data is absent. Publish
   mappings only after all planes arrive and protect slots in flight.
@@ -1446,6 +1447,10 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   failed both routes with one timeout, no local entry and no remaining memory reservation.
   A Linux FIFO control serves an unrelated local hit during the stall and installs the
   recovered pack after retry. The cache suite covers truncated packs and disk limits.
+- Progress: Releasing the last loader request cancels its pending cache lookup and releases
+  the decode slot. FIFO replays released the slot and blocked read worker in 36 to 41 ms
+  against a 1,200 ms inactivity timeout, preserved an unrelated local hit, and retried the
+  same shared entry without an offline interval or a leftover reservation.
 - Next: Attribute bytes and time to verification, recooking and publication on a physical
   share. Replace the authoring source during verification and repeat with adaptiveLocal,
   an explicit disk limit and a free-space reserve varied independently.

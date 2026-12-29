@@ -2085,6 +2085,12 @@ impl IPipelinePreparation for VulkanDevice
     mtd impl prepareCompute(desc: ComputePipelineDesc) => .prepareComputePipeline(desc)
 }
 
+impl IPipelineAdoption for VulkanDevice
+{
+    mtd impl adoptGraphicsPipeline(desc: PipelineDesc)->PipelineHandle        => .adoptGraphics(desc)
+    mtd impl adoptComputePipeline(desc: ComputePipelineDesc)->PipelineHandle => .adoptCompute(desc)
+}
+
 impl ISubmissionTicketValidation for VulkanDevice
 {
     mtd impl ownsSubmissionTicket(ticket: SubmitTicket)->bool => .ownsTicket(ticket)

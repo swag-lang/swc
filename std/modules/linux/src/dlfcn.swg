@@ -5,6 +5,7 @@
 const RTLD_LOCAL    = 0_s32
 const RTLD_LAZY     = 1_s32
 const RTLD_NOW      = 2_s32
+const RTLD_GLOBAL   = 0x100_s32
 const RTLD_NODELETE = 0x1000_s32
 
 #[Swag.Foreign(module: "libc.so.6", link: "dl", callconv: .C)]

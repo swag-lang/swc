@@ -22,8 +22,8 @@ impl SliceDecoder
     // Reads the direct current of an intra block, clause 7.2.1, scaled for the transform.
     private mtd readDc(component: u64)->s32 fail
     {
-        let sizes = component ? ChromaDcSizes.buffer : LumaDcSizes.buffer
-        var size: s32
+        let sizes: [..] const s16 = component ? ChromaDcSizes : LumaDcSizes
+        var size:  s32
         if not .reader.code(sizes, DcSizeBits, ref size)
         {
             fail InvalidFormatError{"MPEG-2 intra block states an unknown direct current"}
@@ -79,7 +79,7 @@ impl SliceDecoder
         let data = .reader.data
         for
         {
-            let window = Swag.byteSwap(cast([*] const u64, data + (bitPos >> 3))[0]) << cast(u32, bitPos & 7)
+            let window = Swag.byteSwap(Slice.loadAt!{u64}(data, bitPos >> 3)) << cast(u32, bitPos & 7)
             var entry  = table.entries[coefficientIndex(cast(u32, window >> 48))]
             #static if not Intra
             {

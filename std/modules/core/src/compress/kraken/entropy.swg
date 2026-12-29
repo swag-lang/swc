@@ -76,26 +76,26 @@ private func decodeRuns(output: [..] u8, data: [..] const u8, depth: u32) fail
         return
     }
 
-    var storage: Array!{u8}
-    var source: [..] const u8
-    if data[0]
+    if not data[0]
     {
-        let end = data.count
-        var reader = Reader{bytes: data}
-        storage = try reader.entropy(262144, depth + 1)
-        while reader.at < end
-        {
-            let command = try reader.big(1)
-            storage.add(cast(u8, command))
-        }
-
-        source = storage.toSlice()
-    }
-    else
-    {
-        source = data[1 to]
+        try expandRuns(output, data[1 to])
+        return
     }
 
+    let end = data.count
+    var reader = Reader{bytes: data}
+    var storage = try reader.entropy(262144, depth + 1)
+    while reader.at < end
+    {
+        let command = try reader.big(1)
+        storage.add(cast(u8, command))
+    }
+
+    try expandRuns(output, storage.toSlice())
+}
+
+private func expandRuns(output: [..] u8, source: [..] const u8) fail
+{
     var first, at: u64
     var last = source.count
     var value = 0_u8

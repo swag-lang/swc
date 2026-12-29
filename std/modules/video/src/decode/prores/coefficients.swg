@@ -3,6 +3,7 @@
 //! Not supported: Coefficients beyond sixteen bits, which saturate as no encoder produces them.
 //! Role: This file owns bit reading, the code books and the scans.
 //
+#global #[Swag.StrictSafety]
 #global namespace ProRes
 #global internal
 
@@ -11,21 +12,23 @@ using Core, Core.Errors, Core.Math
 // Reads bits most significant first. Every bit past the end reads as zero.
 struct BitReader
 {
-    data:   [*] const u8
-    size:   u64
+    #[Swag.View]
+    data:   [..] const u8
     bitPos: u64
 }
 
 impl BitReader
 {
-    func create(bytes: [..] const u8)->BitReader => BitReader{bytes.buffer, bytes.count, 0}
+    func create(bytes: [..] const u8)->BitReader
+        where result from bytes
+            => BitReader{bytes, 0}
 
     // The next 57 bits or more, left aligned.
     #[Swag.Inline]
     mtd const window()->u64
     {
         let at   = .bitPos >> 3
-        let word = at + 8 <= .size ? Swag.byteSwap(cast([*] const u64, .data + at)[0]) : .lastBytes(at)
+        let word = at + 8 <= .data.count ? Swag.byteSwap(Slice.loadAt!{u64}(.data, at)) : .lastBytes(at)
         return word << cast(u32, .bitPos & 7)
     }
 
@@ -33,7 +36,7 @@ impl BitReader
     {
         var word  = 0_u64
         var shift = 64_u32
-        for index in at until Math.max(at, .size)
+        for index in at until Math.max(at, .data.count)
         {
             shift -= 8
             word  |= cast(u64, .data[index]) << shift
@@ -51,8 +54,8 @@ impl BitReader
         return result
     }
 
-    mtd const overran()->bool => .bitPos > .size * 8
-    mtd const isAtEnd()->bool => .bitPos >= .size * 8
+    mtd const overran()->bool => .bitPos > .data.count * 8
+    mtd const isAtEnd()->bool => .bitPos >= .data.count * 8
 }
 
 // One combination code: Golomb-Rice while the prefix has at most `limit` zeros, exponential
@@ -129,7 +132,7 @@ impl ScanOrder
 {
     mtd prepare(header: *const FrameHeader)
     {
-        let scan = header.isInterlaced() ? InterlacedScan.buffer : ProgressiveScan.buffer
+        let scan: [..] const u8 = header.isInterlaced() ? InterlacedScan : ProgressiveScan
         for index in 64_u64
         {
             let raster = cast(u64, scan[index])
@@ -142,7 +145,7 @@ impl ScanOrder
 
 // Decodes the coefficients of the `blockCount` blocks `bytes` codes into `blocks`, which are
 // zero, and scales them. `blockCount` is a power of two.
-func readBlocks(bytes: [..] const u8, blocks: [*] s16, blockCount: u32, targets: [*] const u8, weights: [*] const u32, scale: u32) fail
+func readBlocks(bytes: [..] const u8, blocks: [..] s16, blockCount: u32, targets: [..] const u8, weights: [..] const u32, scale: u32) fail
 {
     var reader = BitReader.create(bytes)
     try readFirstCoefficients(ref reader, blocks, blockCount, weights[0] * scale)
@@ -160,7 +163,7 @@ func readBlocks(bytes: [..] const u8, blocks: [*] s16, blockCount: u32, targets:
         if not window
         {
             // Zero bits pad the component to a whole byte.
-            if reader.bitPos + 57 >= reader.size * 8
+            if reader.bitPos + 57 >= reader.data.count * 8
             {
                 break
             }
@@ -200,7 +203,7 @@ func readBlocks(bytes: [..] const u8, blocks: [*] s16, blockCount: u32, targets:
 }
 
 // Reads the first coefficient of every block, each coded as its difference to the previous one.
-private func readFirstCoefficients(reader: *BitReader, blocks: [*] s16, blockCount, scale: u32) fail
+private func readFirstCoefficients(reader: *BitReader, blocks: [..] s16, blockCount, scale: u32) fail
 {
     // A difference is coded by its size and by whether it changes direction.
     let first   = readCode(reader.window(), FirstDcCode)

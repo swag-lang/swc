@@ -20,6 +20,8 @@ The portable contract is described in `../../help/01-device-contract.md`.
 ## Instance and device
 
 - Every device resolves its tables through the one loader of the process, `Vulkan.Loader.process`.
+- On Linux, a device using Lavapipe keeps `libm` in the process symbol table until teardown.
+  The driver's LLVM JIT uses that table to resolve math functions emitted by shaders.
 - Vulkan 1.3 with dynamic rendering, synchronization2, timeline semaphores, descriptor indexing
   (runtime arrays, partially bound, update after bind, update unused while pending, variable
   count, non-uniform indexing), `VK_EXT_depth_clip_control` and host query reset. Buffer device

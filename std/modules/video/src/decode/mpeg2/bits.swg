@@ -3,6 +3,7 @@
 //! Not supported: Payloads split over several buffers.
 //! Role: This file owns bit reading and start code search.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mpeg2
 #global internal
 
@@ -31,20 +32,23 @@ const PayloadPadding = 64_u64
 // Peeks do not test the end. A caller tests `overran` after each bounded group of elements.
 struct BitReader
 {
-    data:   [*] const u8
+    #[Swag.View]
+    data:   [..] const u8
     bitPos: u64
     bitEnd: u64
 }
 
 impl BitReader
 {
-    func create(payload: [*] const u8, start, end: u64)->BitReader => BitReader{payload, start * 8, end * 8}
+    func create(payload: [..] const u8, start, end: u64)->BitReader
+        where result from payload
+            => BitReader{payload, start * 8, end * 8}
 
     // The next 57 bits or more, left aligned.
     #[Swag.Inline]
     mtd const window()->u64
     {
-        return Swag.byteSwap(cast([*] const u64, .data + (.bitPos >> 3))[0]) << cast(u32, .bitPos & 7)
+        return Swag.byteSwap(Slice.loadAt!{u64}(.data, .bitPos >> 3)) << cast(u32, .bitPos & 7)
     }
 
     #[Swag.Inline]
@@ -64,7 +68,7 @@ impl BitReader
 
     // Reads one code of a table indexed by `tableBits` bits. The result is false for no code.
     #[Swag.Inline]
-    mtd code(table: [*] const s16, tableBits: u32, value: *s32)->bool
+    mtd code(table: [..] const s16, tableBits: u32, value: *s32)->bool
     {
         let entry = cast(s32, table[.peek(tableBits)])
         .bitPos     += cast(u64, entry & 31)

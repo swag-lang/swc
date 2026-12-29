@@ -13,6 +13,21 @@ import motion
 
 
 class MotionTest(unittest.TestCase):
+    def test_capture_isolates_the_view_cache_for_each_driver(self):
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(motion.subprocess, "run") as run, \
+             patch.object(motion, "measure"):
+            root = Path(folder)
+            view = motion.View("scene", root / "scene.glb")
+            for label in ("candidate", "reference"):
+                cache = root / "cache" / label
+                motion.capture(root / label, root / label / "capture", cache, view, "Turn", timeout=45)
+                variable = "LOCALAPPDATA" if motion.os.name == "nt" else "TMPDIR"
+                self.assertEqual(run.call_args.kwargs["env"][variable], str(cache.resolve()))
+                self.assertEqual(run.call_args.kwargs["timeout"], 45)
+                self.assertTrue(cache.is_dir())
+                self.assertNotEqual(motion.os.environ.get(variable), str(cache.resolve()))
+
     def test_replay_keeps_pose_and_detects_opposite_errors(self):
         def image(path):
             frame = int(path.stem.split(".")[-1])

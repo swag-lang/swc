@@ -63,7 +63,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   from 65 to 73 ns and run p95 stayed at 86 ns. The one-predecessor build stayed near 42 ns.
   At 512 distinct predecessors, run p50 was 3.81 to 3.83 µs and run p95 was 9.47 to 11.36 µs.
   An empty batch uses one completion job, which preserves predecessor ordering and lets
-  dependent cleanup jobs run after cancellation without touching renderer state.
+  dependent cleanup jobs run after cancellation without touching renderer state. It runs
+  on the host pool even when the supplied device executor is stopped.
   A nonempty batch cancelled by the host while waiting for a predecessor clears its reports
   before the host's cleanup job runs. It issues no GPU work or view serial, and a retry on
   the same executor submits the next serial.
@@ -345,6 +346,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   both cases with adjustable passes and checks exact list sizes and draw order.
   The multiview test uses enough distinct draw items to train both tuners and verifies
   that one view can advance without changing the other view or the stand-alone renderer.
+- Progress: A recording layout changes its pass's retained part count only after the graph
+  submits successfully. A fixture plans four lists in a cancelled graph and a rejected
+  submission. Its retry still uses the previous nine-list preference near the hysteresis
+  threshold. An accepted hard item cap can require six lists while retaining the adaptive
+  preference for four. Accepted draws keep their original order.
 - Evidence: Cost-based cuts under a hard 512-item bound preserved order but raised recording
   p99 for the 256-item control with three available workers and competing jobs from 155 to
   322 µs. The 7,600-item p99 under the same load stayed near 1.88 ms. Keep equal spans for

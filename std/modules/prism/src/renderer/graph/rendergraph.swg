@@ -184,6 +184,7 @@ struct GraphPassEntry
     statistics:   u32      // One more than the first pipeline statistics query, zero when disabled.
     signal:       bool     // End the submission here to release work on another queue.
     split:        bool     // Whether the pass may be recorded in parts, by ranges of its items.
+    adaptiveParts: u8     // New preferred list count to retain on success, zero when unchanged.
     items:        u32      // Items of the pass.
     firstList:    u32      // First command list of the pass, in `lists`.
     listCount:    u32      // Command lists of the pass: its parts.
@@ -1793,9 +1794,10 @@ private impl RenderGraph
         .bounds.clear()
         for ref passEntry, index in .passes
         {
-            passEntry.firstList  = result
-            passEntry.listCount  = 0
-            passEntry.firstBound = cast(u32, .bounds.count)
+            passEntry.firstList     = result
+            passEntry.listCount     = 0
+            passEntry.firstBound    = cast(u32, .bounds.count)
+            passEntry.adaptiveParts = 0
             if not passEntry.live
             {
                 passEntry.cost = 0
@@ -1807,7 +1809,9 @@ private impl RenderGraph
             passEntry.listCount = 1
             if balanced
             {
-                passEntry.listCount = GraphBalance.parts(ref .balance.costs[passEntry.cost - 1], passEntry.items, target)
+                let parts = GraphBalance.parts(ref cost, passEntry.items, target)
+                passEntry.listCount     = parts.count
+                passEntry.adaptiveParts = cast(u8, parts.update)
             }
             else if passEntry.split and .itemsPerList
             {
@@ -1878,6 +1882,11 @@ private impl RenderGraph
             var samples: [GraphBalance.Buckets] GraphCostSample
             var spent = 0_u64
             let cost  = ref .balance.costs[passEntry.cost - 1]
+            if passEntry.adaptiveParts
+            {
+                cost.parts = passEntry.adaptiveParts
+            }
+
             for part in passEntry.listCount
             {
                 let list = passEntry.firstList + part

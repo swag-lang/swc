@@ -627,6 +627,12 @@ impl View
     mtd takeFrame(serial: maybe *u64 = null, originRevision: maybe *u64 = null,
                   simulationTick: maybe *SimulationTick = null)->Pixel.Image
     {
+        var takenRequest, takenAt: u64
+        defer if takenAt
+        {
+            .snapshot.recordTake(takenRequest, takenAt)
+        }
+
         Sync.scopedLock(ref .mutex)
         if serial
         {
@@ -649,6 +655,12 @@ impl View
         }
 
         .framePending = false
+        if .snapshot.isRecording()
+        {
+            takenRequest = .frameSerial
+            takenAt      = Time.monotonicTicks()
+        }
+
         return #move .frame
     }
 

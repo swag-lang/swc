@@ -62,6 +62,7 @@ func checkAnimation(scene: Scene, index: u32) fail
         case .Material: targets = scene.materials.count
         case .Light:    targets = scene.lights.count
         case .Camera:   targets = scene.cameras.count
+        case .Environment: targets = 1
         }
 
         if channel.target >= targets or channel.sampler >= clip.samplers.count

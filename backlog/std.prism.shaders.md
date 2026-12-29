@@ -420,6 +420,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   creation call fell from 2,011 ms to under 1 ms. The native fixture then loads the exact
   pack from the share. A separate device with an empty local tier still draws the exact
   shared pair on its first draw.
+- Progress: A caller can request a background retry of a failed preparation after new packs
+  arrive. A compilerless Vulkan device recovers both compute and graphics pipelines after
+  three packs are delivered to its share, and the recovered graphics pipeline draws the
+  reference pixel. The paused caller takes no shared hits. Duplicate requests reuse the
+  pending or ready job, and the replay sees zero compiles, waits or validation messages.
 - Next: Count normalization, key construction, pack reads, bytes and compiler invocations per
   distinct stage. Compare a bounded memory cache with direct pack reads and exercise cancellation
   while waiting for an active cook.
@@ -579,6 +584,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   In six paired single-lane Lavapipe launches with four older and 128 later preparations,
   the exact material starts sixth instead of 135th. Median time to its start falls from
   8.48 to 1.23 ms. The base material starts first in every launch.
+- Progress: Extra Vulkan lanes on Linux use the smaller of host memory headroom and the
+  visible cgroup v2 limits at the standard mount. The Cloud probe measured about 8.08 GiB
+  of host availability and 4.35 GiB of cgroup headroom. The fixture checks nested and
+  unlimited groups, exhausted limits and unavailable counters. A four-lane Vulkan replay
+  adopts 12 prepared pipelines with zero validation messages.
 - Next: Share admission limits with simulation and streaming through the host scheduler. Compare
   current essential, prepared and exact priorities with per-view deadlines and aging. Exercise
   pause, resume, zone replacement, camera cuts and shutdown during a driver call.

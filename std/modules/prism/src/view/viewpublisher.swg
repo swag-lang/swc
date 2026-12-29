@@ -279,9 +279,18 @@ internal impl ViewPublisher
     mtd publish(view: *View, record: *ViewFrameRecord, deviceLost = false, measured: maybe *const FrameStats = null)
     {
         var retired: ProfileRequestRetirement
-        defer if retired.request
+        var publishedRequest, publishedAt: u64
+        defer
         {
-            view.snapshot.recordRequestRetirement(.DeviceLoss, retired)
+            if retired.request
+            {
+                view.snapshot.recordRequestRetirement(.DeviceLoss, retired)
+            }
+
+            if publishedAt
+            {
+                view.snapshot.recordPublication(publishedRequest, publishedAt)
+            }
         }
 
         Sync.scopedLock(ref view.mutex)
@@ -344,6 +353,12 @@ internal impl ViewPublisher
         view.drawnMeshRegions = record.drawnMeshRegions
         view.resolution       = record.resolution
         view.worldHandoffs    = record.worldHandoffs
+        if view.framePending and view.failure.isEmpty() and view.snapshot.isRecording()
+        {
+            publishedRequest = view.frameSerial
+            publishedAt      = view.completedTiming.publishedAt
+        }
+
         if let stats = measured where stats.frameRequest <= view.frameSerial
         {
             view.updateFrameStats(stats)

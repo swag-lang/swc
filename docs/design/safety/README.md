@@ -66,7 +66,7 @@ What it does not say:
 | `*T`, `[..] T`, `string`, `any` as a parameter or a local | A view, which ends with the call or the block |
 | A view in a field, with `#[Swag.View]` | Makes the whole struct a view: it cannot outlive what the field shows |
 | `#[Swag.Up] parent: maybe *T` | Shows the owner of this object. Written by the compiler only |
-| A view of an interface marked `#[Swag.SelfContained]` | Shows nothing that its holder owns, so that the holder changes its lists and calls it after. A strict struct that implements it owns all that it has: no view field, closure or `any` |
+| A view of an interface marked `#[Swag.SelfContained]` | Shows nothing that its holder owns, so that the holder changes its lists and calls it after. A strict function never keeps data of a caller in an object that implements it |
 | `#[Swag.Owns] root: *T`, as today | Owned, and released by the `opDrop` of the struct. For the inside of a collection: the rest uses `Own` |
 | `#[Swag.Owns] items: Array!{*T}`, or another list of pointers | The list owns the objects too. They end with `drops T`, and not when the list grows |
 | `#[Swag.Owns] codec: maybe ICodec` | Owns the object of an interface. A method of the interface says `ends me` and `drops ICodec`, and releases it |

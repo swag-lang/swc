@@ -411,6 +411,8 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
     view.setRenderSettings(cpuRenderSettings())
     view.setScene(#move scene)
     view.attachWorld(ref handoff)
+    discard expect view.snapshot.start(ref view.hud, 0)
+    Threading.waitUntil("publication capture armed", func|view|()->bool => view.profileStatus().phase == .Recording)
     let shown = view.request(camera, 32, 24, {0, 0, 0, 1})
     Threading.waitUntil("the owned view publishes its frame", func|view, shown|()->bool
     {
@@ -461,4 +463,21 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
     Swag.require(view.takeFrame(ref taken, ref origin, ref tick).width == 32 and taken == next and origin == 42)
     Swag.require(not tick.known)
     Swag.require(view.takeFrame(ref taken, ref origin).pixels.isEmpty() and not taken and not origin)
+    view.setPresentedFrame(next)
+    Threading.waitUntil("both owned publications were recorded", func|view|()->bool
+    {
+        Sync.scopedLock(ref view.snapshot.mutex)
+        return view.snapshot.publications.count == 2
+    })
+    discard view.snapshot.stop()
+    view.snapshot.wait()
+    let capture  = view.profileStatus()
+    Swag.require(capture.phase == .Complete, capture.error)
+    let metadata = expect File.readAllText(Path.combine(capture.directory, "capture.json"))
+    let timeline = expect File.readAllText(capture.timeline)
+    Swag.require(Utf8.contains(metadata, "\"publication_events\":2,\"skipped_publication_events\":0"))
+    Swag.require(Utf8.contains(metadata, "\"presentation_events\":1"))
+    Swag.require(Utf8.contains(metadata, "\"take_events\":1,\"skipped_take_events\":0"))
+    Swag.require(Utf8.contains(timeline, "\"cat\":\"publication\",\"ph\":\"I\""))
+    Swag.require(Utf8.contains(timeline, "\"cat\":\"take\",\"ph\":\"I\""))
 }

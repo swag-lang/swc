@@ -292,6 +292,8 @@ impl Parser
                 return UnknownPointer
             }
 
+        case .Environment: return UnknownPointer
+
         case .Camera:
             if property.index >= scene.cameras.count or
                (scene.cameras[property.index].kind == .Orthographic) != Utf8.contains(pointer, "/orthographic/")

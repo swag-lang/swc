@@ -1,5 +1,7 @@
 #global private
 
+using Core
+
 func graphicsTickets(gpu: Gpu.IDevice, tickets: [..] Gpu.SubmitTicket)
 {
     var list: Gpu.CommandList
@@ -24,8 +26,12 @@ func graphicsTickets(gpu: Gpu.IDevice, tickets: [..] Gpu.SubmitTicket)
     Swag.require(first.isValid() and second.isValid() and third.isValid())
     Swag.require(not exchange.reserve(0).isValid())
 
-    Swag.require(not exchange.publish(first, {1}, {.Compute, 3}, 1))
-    Swag.require(exchange.publish(first, {1}, tickets[2], 1))
+    var offeredAt = Time.monotonicTicks()
+    Swag.require(not exchange.publishOffer(first, {1}, {.Compute, 3}, 1, 0, {}, ref offeredAt))
+    Swag.require(not offeredAt)
+    let before = Time.monotonicTicks()
+    Swag.require(exchange.publishOffer(first, {1}, tickets[2], 1, 0, {}, ref offeredAt))
+    Swag.require(offeredAt >= before and offeredAt <= Time.monotonicTicks())
     Swag.require(exchange.publish(second, {2}, tickets[4], 2, originRevision: 42))
     Swag.require(not exchange.take(2).lease.isValid())
     let earlier = exchange.take(4)
@@ -75,8 +81,9 @@ func graphicsTickets(gpu: Gpu.IDevice, tickets: [..] Gpu.SubmitTicket)
     let retired = exchange.queueStatus()
     Swag.require(retired.skipped == 1 and retired.lastSkippedSerial == 1)
     Swag.require(not retired.offered and retired.held == 1)
-    Swag.require(exchange.publish(third, {3}, tickets[2], 2))
-    Swag.require(not exchange.take(3).lease.isValid())
+    var overtakenAt = Time.monotonicTicks()
+    Swag.require(exchange.publishOffer(third, {3}, tickets[2], 2, 0, {}, ref overtakenAt))
+    Swag.require(not overtakenAt and not exchange.take(3).lease.isValid())
     let afterLateOffer = exchange.queueStatus()
     Swag.require(afterLateOffer.skipped == 2 and afterLateOffer.lastSkippedSerial == 2)
     Swag.require(not afterLateOffer.offered and afterLateOffer.held == 1)

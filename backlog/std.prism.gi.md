@@ -2722,23 +2722,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   lighting without importing light from the background plane.
 - Related: std.prism.gi.100, std.prism.gi.101
 
-### std.prism.gi.105 — Size ReSTIR for the memory of both history banks and scratch
-
-- Tags: #bug #robustness #memory #gpu #3d
-- Evidence: the reduced grid uses the available descriptor
-  range of one plane. At a 128 MiB range it permits 8,388,608
-  texels, which can require 928 MiB across two history banks
-  and scratch for one view. Growing a bank can require new
-  buffers alongside the old ones, and an allocation refusal
-  currently fails the view.
-- Next: hold the free device budget below the combined
-  allocation size and resize a view with an existing valid
-  bank. Bound the total reservation and retry with a smaller
-  grid on a recoverable budget refusal.
-- Done when: lighting remains usable while the grid shrinks
-  to what fits, including with another view's banks resident.
-- Related: std.prism.gi.023, std.prism.gi.045
-
 ### std.prism.gi.107 — Validate transmitted targets in glossy-glass history
 
 - Tags: #bug #rendering #3d

@@ -628,7 +628,7 @@ internal impl Renderer
 
     // Prepares the emissive lighting of a frame seen through `frame` with the sub-pixel offset `jitter`,
     // whose headlight shines toward -`toLight`. Returns whether the frame runs it: when the settings ask for it and the
-    // traced scene holds emissive triangles.
+    // traced scene holds emissive triangles and there is room for the lighting grid.
     mtd prepareEmissiveLighting(world: *const RenderWorld, frame: Shading.FrameConstants, jitter: Vector2, toLight: Vector3, width, height: u32)->bool fail
     {
         if not .tracesEmissive()
@@ -673,7 +673,12 @@ internal impl Renderer
             }
         }
 
-        try .emissiveLighting.prepare(.device, width, height)
+        if not try .emissiveLighting.prepare(.device, width, height)
+        {
+            .emissiveLighting.restart()
+            return false
+        }
+
         .emissiveLighting.advance(ref .rayScene, matrixOf(frame.viewProjection), jitter)
         return true
     }

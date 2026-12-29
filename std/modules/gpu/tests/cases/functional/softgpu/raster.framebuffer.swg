@@ -1,4 +1,5 @@
 #global namespace SoftGpu
+#global #[Swag.StrictSafety]
 
 using Swag, Core
 
@@ -129,8 +130,7 @@ func multiplyAdd(a, b, c: f32)->f32 => Math.mulAdd(a, b, c)
         Raster.resolveColor(cast(IAttachment, color), cast(IAttachment, resolved))
         var crc: Hash.Crc32
         crc.reset()
-        let bytes = resolved.colors.count * #sizeof(Math.Vector4)
-        crc.update(Swag.makeSlice(cast([*] const u8, unwrap resolved.colors.buffer), bytes))
+        crc.update(Slice.asBytes(resolved.colors.toSlice()))
 
         return crc
     }

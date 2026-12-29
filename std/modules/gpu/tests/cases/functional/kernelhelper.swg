@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 // The two overloads intentionally differ. Host overload selection must be
 // preserved even when the u32 call is inlined in a device kernel.

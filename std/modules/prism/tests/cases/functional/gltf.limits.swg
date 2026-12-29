@@ -172,3 +172,66 @@ func compressedDocument(count: u64, bytes: u64)->String
     discard catch Scene.load(path, {deferMeshBuffers: true}) into error
     Swag.require(Utf8.startsWith(Errors.message(error.value()), "glTF decoded data exceeds the limit of "))
 }
+
+// Returns the header of a sequential Draco mesh that claims `faces` triangles over `points`
+// points, followed by the bytes those faces need at least.
+func claimingDracoStream(faces, points: u32)->Array!{u8}
+{
+    var result: #returntype
+    result.add([68_u8, 82, 65, 67, 79, 2, 2, 1, 0, 0, 0])
+    for value in [faces, points]
+    {
+        var rest = value
+        while rest >= 128
+        {
+            result.add(cast(u8, rest & 127) | 128)
+            rest >>= 7
+        }
+
+        result.add(cast(u8, rest))
+    }
+
+    for _ in cast(u64, faces) * 3 + 1
+    {
+        result.add(1)
+    }
+
+    return result
+}
+
+// Returns a document of one Draco primitive of 3 vertices and 1 triangle over `stream`.
+func claimingDracoDocument(stream: Array!{u8})->String
+{
+    var result: String = #raw """
+        {"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_draco_mesh_compression"], "extensionsRequired": ["KHR_draco_mesh_compression"],
+        "buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": SIZE}],
+        "bufferViews": [{"buffer": 0, "byteLength": SIZE}],
+        "accessors": [{"componentType": 5126, "count": 3, "type": "VEC3"}, {"componentType": 5123, "count": 3, "type": "SCALAR"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1,
+        "extensions": {"KHR_draco_mesh_compression": {"bufferView": 0, "attributes": {"POSITION": 0}}}}]}],
+        "nodes": [{"mesh": 0}]}
+        """
+    result.replace("BUFFER", Base64.encode(stream.toSlice()))
+    result.replace("SIZE", Format.toString("%", stream.count))
+    return result
+}
+
+// A Draco stream is compared with the limits of the import and with its accessors before the
+// decode allocates.
+#[Swag.TestTag("gltf.draco-limits")]
+#test
+{
+    const Failure = "glTF mesh 0 primitive 0 cannot be decompressed: Draco mesh is larger than its limits allow"
+
+    // More points than the accessors justify, or than the host allows.
+    Swag.require(Utf8.startsWith(exceedsLimit(claimingDracoDocument(claimingDracoStream(1, 16_000_000))), Failure))
+    Swag.require(Utf8.startsWith(exceedsLimit(claimingDracoDocument(claimingDracoStream(1, 70_000)), {maxVertices: 100}), Failure))
+
+    // More triangles.
+    Swag.require(Utf8.startsWith(exceedsLimit(claimingDracoDocument(claimingDracoStream(70_000, 3))), Failure))
+    Swag.require(Utf8.startsWith(exceedsLimit(claimingDracoDocument(claimingDracoStream(70_000, 3)), {maxIndices: 30}), Failure))
+
+    // More bytes: the triangles alone need more than the input limit leaves.
+    let large = claimingDracoDocument(claimingDracoStream(1000, 3))
+    Swag.require(Utf8.contains(exceedsLimit(large, {maxInputBytes: large.count + 4000}), "Draco mesh needs more memory than its limits allow"))
+}

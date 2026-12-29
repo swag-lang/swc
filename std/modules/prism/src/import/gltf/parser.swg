@@ -62,6 +62,9 @@ private enum ImageDecoding
 const DecodedBytesFloor        = 256 * 1024 * 1024_u64
 const DecodedBytesPerInputByte = 1024_u64
 
+// Points and triangles a Draco stream may claim whatever the limits of the import.
+const DracoClaimFloor = 65536_u64
+
 // A roughness image made from the glossiness in the alpha of a document image, for the materials
 // that scale it by `factor`. Its scene image follows those of the document, in order.
 private struct GlossinessImage
@@ -1738,11 +1741,37 @@ impl Parser
             accessors.add(semantic.accessor)
         }
 
-        let source  = try .view(compressed.bufferView)
-        var decoded = catch decoder.decodePrimitive(source, requests.toSlice()) as e
+        let source = try .view(compressed.bufferView)
+
+        // The built-in Draco decoder checks what the stream claims against the limits of the
+        // import before it allocates. A registered decoder gets the requests alone.
+        func run(decoder: IPrimitiveDecoder, limits: maybe *const Draco.Limits, source: [..] const u8, requests: [..] const AttributeRequest)->DecodedPrimitive fail
         {
-            fail invalidError("glTF % cannot be decompressed: % (decoder %, compatibility %)",
-                              user, Errors.message(e), selected.implementation(), selected.version)
+            if limits
+            {
+                return try Draco.decodeRequests(source, requests, deref limits)
+            }
+
+            return try decoder.decodePrimitive(source, requests)
+        }
+
+        var limits: Draco.Limits
+        let isBuiltin = selected.type == #typeof(Draco.GltfDecoder)
+        if isBuiltin
+        {
+            limits = .dracoLimits(primitive)
+        }
+
+        var decoded = catch run(decoder, isBuiltin ? ref limits : null, source, requests.toSlice()) as e
+        {
+            let message = Format.toString("glTF % cannot be decompressed: % (decoder %, compatibility %)",
+                                          user, Errors.message(e), selected.implementation(), selected.version)
+            if e is Errors.OverflowError
+            {
+                fail limitError("%", message)
+            }
+
+            fail invalidError("%", message)
         }
 
         if decoded.attributes.count != requests.count
@@ -1792,6 +1821,33 @@ impl Parser
         }
 
         return true
+    }
+
+    // Returns what a Draco stream of `primitive` may claim: what the options of the import and the
+    // bytes left to it allow, and what its accessors declare. A mesh of at most `DracoClaimFloor`
+    // points and triangles costs little to decode, and is left to the checks that compare it with
+    // its accessors and count it, which say more. The caller checked that the POSITION accessor
+    // exists.
+    private mtd const dracoLimits(primitive: PrimitiveEntry)->Draco.Limits
+    {
+        var result: #returntype
+        let vertices = Math.min(.document.accessors[primitive.attributes.position].count, .options.maxVertices)
+        result.maxPoints = cast(u32, Math.min(Math.max(vertices, DracoClaimFloor), cast(u64, result.maxPoints)))
+
+        var faces = (.options.maxIndices - Math.min(.indexCount, .options.maxIndices)) / 3
+        if primitive.indices < .document.accessors.count
+        {
+            // A strip of `n` vertices holds at most `n - 2` triangles.
+            let count    = .document.accessors[primitive.indices].count
+            let declared = primitive.mode == TriangleStripMode ? count : count / 3
+            faces = Math.min(faces, declared)
+        }
+
+        result.maxFaces = cast(u32, Math.min(Math.max(faces, DracoClaimFloor), cast(u64, result.maxFaces)))
+
+        let bytes = .decodedByteLimit(.loadedBytes)
+        result.maxBytes = Math.min(bytes - Math.min(.decodedBytes, bytes), result.maxBytes)
+        return result
     }
 
     mtd importPrimitive(primitive: PrimitiveEntry, user: string)->Primitive fail

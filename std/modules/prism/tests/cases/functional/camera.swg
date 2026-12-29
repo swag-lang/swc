@@ -117,6 +117,79 @@ func project(camera: OrbitCamera, aspect: f32, point: Vector3)->Vector3
     }
 }
 
+// Models a normalized depth sample using the CPU projection and one f32 storage rounding.
+func sampleCameraDepth(camera: OrbitCamera, distance: f32)->struct {stored: f32, distance: f64, clipped: bool}
+{
+    let point = camera.position() - Vector3{0, 0, distance}
+    let depth = project(camera, 16_f32 / 9, point).z
+    if depth < -1 or depth > 1
+    {
+        return {0, 0, true}
+    }
+
+    let stored = cast(f32, (cast(f64, depth) + 1) * 0.5)
+    let planes = camera.depthRange()
+    let near   = cast(f64, planes.nearPlane)
+    let far    = cast(f64, planes.farPlane)
+    let range  = cast(f64, stored)
+    if camera.isOrthographic()
+    {
+        return {stored, near + range * (far - near), false}
+    }
+
+    return {stored, near * far / (far * (1 - range) + near * range), false}
+}
+
+// Report how the same ground-level camera samples near and far planes as catalog extent changes.
+#test
+{
+    var maxNearError, maxFarError: [2] f64
+    var collapsedFarPairs:         [2] u32
+    for halfHeight, kind in [0_f32, 3]
+    {
+        for distance in [2_f32, 4, 8]
+        {
+            for radius in [4_f32, 50, 500, 5_000, 50_000]
+            {
+                var camera    = OrbitCamera{target: {0, 1.6, 0}, distance: distance, sceneRadius: radius, halfHeight: halfHeight}
+                let automatic = sampleCameraDepth(camera, 0.25)
+                if radius == 4 or radius == 50_000
+                {
+                    Swag.require(automatic.clipped == (radius == 50_000))
+                }
+
+                camera.nearClip = 0.125
+                let cockpit = sampleCameraDepth(camera, 0.25)
+                let nearby  = sampleCameraDepth(camera, 0.26)
+                Swag.require(not cockpit.clipped and not nearby.clipped and nearby.stored > cockpit.stored)
+                maxNearError[kind] = Math.max(maxNearError[kind], Math.abs(cockpit.distance - 0.25))
+                if radius == 50_000
+                {
+                    let far     = sampleCameraDepth(camera, 10_000)
+                    let farther = sampleCameraDepth(camera, 10_000.01)
+                    Swag.require(not far.clipped and not farther.clipped and farther.stored >= far.stored)
+                    maxFarError[kind] = Math.max(maxFarError[kind], Math.abs(far.distance - 10_000))
+                    if far.stored == farther.stored
+                    {
+                        collapsedFarPairs[kind] += 1
+                    }
+                }
+            }
+        }
+    }
+
+    Swag.require(maxNearError[0] < 0.00001 and maxNearError[1] < 0.004)
+    Swag.require(not collapsedFarPairs[1])
+    Console.printf("Prism CPU depth reconstruction error in meters, perspective near % far %, orthographic near % far %\n",
+                   maxNearError[0],
+                   maxFarError[0],
+                   maxNearError[1],
+                   maxFarError[1])
+    Console.printf("Prism coincident 10 km depth samples, perspective % orthographic %\n",
+                   collapsedFarPairs[0],
+                   collapsedFarPairs[1])
+}
+
 // Tight framing fits all eight corners, including the near face, in portrait and landscape.
 #test
 {

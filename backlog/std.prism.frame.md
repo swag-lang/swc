@@ -771,6 +771,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Next: Compare floating-point depth precision as distant cells arrive with the camera held
   at ground level. Include cockpit geometry, orthographic maps and camera cuts. Compare the
   automatic planes with a fixed `nearClip` chosen by the host.
+- Evidence: A CPU projection and f32 depth-storage model varies the catalog radius from
+  4 m to 50 km over three ground-level camera distances. At the largest extent, the
+  automatic plane clips a point 0.25 m away in both perspective and orthographic cameras.
+  A 0.125 m near override preserves that point and separates a second point 1 cm behind it.
+  At 10 km, the same pair shares a stored perspective depth in all three views and
+  remains distinct in the orthographic views. The largest modeled reconstruction error
+  at 10 km was 35.68 m in perspective and 1.03 mm in orthographic projection.
 - Done when: Measure relevant near-object visibility and distant depth flicker during zoom
   and streaming transitions against fixed reference planes.
 - Related: std.prism.frame.031, std.prism.frame.033

@@ -124,6 +124,27 @@ func close(value, expected, tolerance: f32)
     }
 }
 
+// An Emission shader draws its color both as the unlit base color and as the emission.
+#test
+{
+    for name in ["datablocks-4.2.blend", "datablocks-5.3.blend"]
+    {
+        var scene = expect Prism.Scene.load(testFixturePath(name))
+        let neon  = indexOfMaterial(ref scene, "Neon")
+        let rig   = Prism.AnimationRig.create(ref scene)
+        var pose  = Prism.AnimationInstance.create(ref rig)
+        for clip in scene.animations.count
+        {
+            pose.players.add(Prism.AnimationPlayer{clip: cast(u32, clip), looping: false, time: 1})
+        }
+
+        pose.evaluateNodes()
+        let material = unwrap pose.material(neon)
+        Swag.require(material.baseColor.isEqualEpsilon({0, 0, 1, 1}, 3e-3))
+        Swag.require(material.emissive.isEqualEpsilon({0, 0, 1}, 3e-3))
+    }
+}
+
 // A keyed viewport visibility becomes a stepped channel. It hides the object but not its
 // children, and an object hidden in the saved frame is imported hidden.
 #test

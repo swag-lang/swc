@@ -201,7 +201,7 @@ impl MaterialStore
 
             case "Color":
                 // Both the unlit base color and the emission follow this color.
-                return component < 3 ? materialRoute(rgb[component], [.BaseColor]) : {}
+                return component < 3 ? materialRoute(rgb[component], [AnimationPath.BaseColor, .Emissive]) : {}
 
             default: return {}
             }

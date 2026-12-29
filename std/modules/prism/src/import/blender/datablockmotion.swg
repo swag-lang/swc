@@ -199,11 +199,31 @@ impl DatablockMotion
 // Follows the same clamps and scales as the static conversion of the Principled socket.
 private func assignMaterial(material: *Material, param: MaterialParam, value: f32)
 {
+    // An Emission shader imports as an unlit material whose emission is its color.
+    let unlit = material.unlit
     switch param
     {
-    case .BaseRed:            material.baseColor.x = value
-    case .BaseGreen:          material.baseColor.y = value
-    case .BaseBlue:           material.baseColor.z = value
+    case .BaseRed:
+        material.baseColor.x = value
+        if unlit
+        {
+            material.emissive.x = value
+        }
+
+    case .BaseGreen:
+        material.baseColor.y = value
+        if unlit
+        {
+            material.emissive.y = value
+        }
+
+    case .BaseBlue:
+        material.baseColor.z = value
+        if unlit
+        {
+            material.emissive.z = value
+        }
+
     case .Alpha:              material.baseColor.w = Math.clamp(value, 0, 1)
     case .Metallic:           material.metallic = Math.clamp(value, 0, 1)
     case .Roughness:          material.roughness = Math.clamp(value, 0, 1)

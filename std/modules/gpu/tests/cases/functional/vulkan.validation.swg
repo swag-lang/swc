@@ -105,3 +105,37 @@ using Core, Gpu.Vulkan
     Swag.require(bounded.objects[0].handle == 7 and bounded.objects[1].handle == 8)
     Swag.check(bounded.id.count == 255 and bounded.objects[0].name.count == 256 and bounded.objects[1].name.count == 253)
 }
+
+// The callback owns bounded copies of the queue and command-buffer labels, in order.
+#test
+{
+    var log: VulkanValidationLog
+    var queueName = String.from("transient queue label")
+    var nested = String.from("transient command label")
+    var queues: [VulkanValidationLog.MaxLabels + 1] VkDebugUtilsLabelEXT
+    for ref label, index in queues
+    {
+        label.pLabelName = queueName.buffer
+        label.color = [cast(f32, index) / 32, 0, 0, 1]
+    }
+
+    let commands = [VkDebugUtilsLabelEXT{pLabelName: "outer command".buffer, color: [0, 1, 0, 1]},
+                    VkDebugUtilsLabelEXT{pLabelName: nested.buffer, color: [0, 0, 1, 1]}]
+    let data = VkDebugUtilsMessengerCallbackDataEXT{pMessage: "labeled validation diagnostic".buffer,
+                                                   queueLabelCount: cast(u32, queues.count), pQueueLabels: ref queues[0],
+                                                   cmdBufLabelCount: cast(u32, commands.count), pCmdBufLabels: ref commands[0]}
+    discard onValidationMessage(.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT, .VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT, ref data, ref log)
+    queueName.clear()
+    nested.clear()
+    let report = log.report()
+    let message = ref report.messages[0]
+    Swag.require(message.truncated and message.queueLabels.count == VulkanValidationLog.MaxLabels)
+    for ref label, index in message.queueLabels
+    {
+        Swag.require(label.name == "transient queue label" and Slice.equals(label.color, queues[index].color))
+    }
+
+    Swag.require(message.commandBufferLabels.count == 2)
+    Swag.require(message.commandBufferLabels[0].name == "outer command" and Slice.equals(message.commandBufferLabels[0].color, commands[0].color))
+    Swag.require(message.commandBufferLabels[1].name == "transient command label" and Slice.equals(message.commandBufferLabels[1].color, commands[1].color))
+}

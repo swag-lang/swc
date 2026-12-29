@@ -3638,7 +3638,9 @@ internal impl Renderer
             if buffers.vertices.isValid()
             {
                 let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(slot.request) : null
+                let profile = streaming.loader.readyProfile(slot.request, "Publish streamed mesh level")
                 .publishMeshLevel(streamed, delivery.level, geometry.view, geometry.head, buffers, bounds, ref streaming.loader, slot.request)
+                profile.finish()
                 streaming.forget(slot.request)
                 slot.request = {}
                 slot.ready   = false
@@ -3664,7 +3666,9 @@ internal impl Renderer
             }
 
             let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(delivery.request) : null
+            let profile = streaming.loader.readyProfile(delivery.request, "Publish streamed mesh")
             .publishGeometry(streamed.primitive, geometry.view, buffers, bounds)
+            profile.finish()
             if streamed.scatterAnchorQuads
             {
                 let side = cast(u64, streamed.scatterAnchorQuads) + 1
@@ -3714,7 +3718,9 @@ internal impl Renderer
                 streamed.resident       = cast(u32, streamed.levels.count)
                 streamed.cookedDelivery = delivery.request
                 let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(delivery.request) : null
+                let profile = streaming.loader.readyProfile(delivery.request, "Publish streamed mesh level")
                 .publishMeshLevel(streamed, base, geometry.view, geometry.head, buffers, bounds, ref streaming.loader, delivery.request)
+                profile.finish()
             }
 
             streamed.awaitingClusters = cooked.pagedPack and not streamed.packless
@@ -3758,7 +3764,9 @@ internal impl Renderer
                 }
 
                 let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(delivery.request, part) : null
+                let profile = streaming.loader.readyProfile(delivery.request, "Publish streamed mesh level")
                 .publishMeshLevel(streamed, cast(u32, level), geometry.view, geometry.head, buffers, bounds, ref streaming.loader, delivery.request)
+                profile.finish()
             }
         }
 

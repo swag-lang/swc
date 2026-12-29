@@ -1464,10 +1464,11 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.173 — Measure the cost of the last mile from demand to visible pixels
 
 - Tags: #test #validate #gpu #rendering #image #3d #streaming
-- Next: Correlate request generations with the first drawable base, pipeline readiness,
-  first submission, depth contribution and first shading at requested detail. Distinguish
-  culled, genuinely occluded, placeholder, failed, coarse and correctly shaded samples.
-  Compare a fixed resident reference with repeated resident and streamed Bistro frames.
+- Next: Join the physical load IDs on successful texture, mesh and page publication to
+  demand generations and stable draw identities. Trace pipeline readiness, first submission,
+  depth contribution and shading at requested detail. Distinguish culled, genuinely occluded,
+  placeholder, failed, coarse and correctly shaded samples. Compare a fixed resident
+  reference with repeated resident and streamed Bistro frames.
 - Evidence: imageSettled includes failures. The [Bistro samples](../bench/render-benchmark/reports/bistro-convergence.csv)
   at frame 895 show MAE 1.5908 for stream and 0.1641 for repeat against resident. Aggregate
   color error alone cannot identify the missing stage.

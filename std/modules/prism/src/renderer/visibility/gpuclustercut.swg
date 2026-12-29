@@ -462,10 +462,11 @@ impl ClusterCutTables
         return changed
     }
 
-    // Marks a mesh whose page placement has changed. A new topology refreshes every placement.
+    // An appended header initializes its own residency. Existing meshes still need their
+    // changes queued across a revision change, since the append leaves their ranges in place.
     mtd markPageResidency(streaming: *const MeshStreaming, mesh: u32)
     {
-        if .revision != streaming.clusterRevision or .meshes.count != streaming.meshes.count
+        if .meshes.count != streaming.meshes.count or not .meshes[mesh].groupCount
         {
             return
         }

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Animated Portable Network Graphics (APNG) encoder component.
 //! Supported: Lossless RGBA8 and RGBA16 frames, changed rectangles, rational delays, looping, and Adam7 output.
 //! Role: This file owns the public APNG writer and its animation chunks.
@@ -201,7 +202,7 @@ private impl AnimationWriter
         try writeFramedChunk(ref .sink, TypeIHdr, header)
 
         var control: [8] u8
-        Math.writeBigEndian!{u32}(ref control[4], .options.loopCount)
+        Math.writeBigEndian!{u32}(control, 4, .options.loopCount)
         .controlOffset = .sink.position() + 8
         try writeFramedChunk(ref .sink, TypeAcTl, control)
     }

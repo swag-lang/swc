@@ -90,20 +90,21 @@ func replayFrame(view: *View, camera: OrbitCamera, present = true)
     Swag.require(stats.frameRequest > 0 and stats.frameRequest <= lastWarmRequest)
     Swag.require(stats.simulationTick.known and stats.simulationTick.value == 81)
 
+    let beforeCapture = view.request(camera, 64, 48, {0, 0, 0, 1})
     discard expect view.snapshot.start(ref view.hud, 0)
     Threading.waitUntil("profile armed", func|view|()->bool => view.profileStatus().phase == .Recording)
     const Captured = 30
     const Drain    = 2
-    var capturedRequests:      [Captured] u64
-    var pending, intermediate: u64
+    var capturedRequests: [Captured] u64
+    var pending, intermediate: [2] u64
     for i in Captured
     {
         Swag.require(handoff.publishFrame(ref world, [], i))
         tail.delayed = i % 2 == 1
-        if i == 1
+        if i == 1 or i == 3
         {
-            pending      = view.request(camera, 64, 48, {0, 0, 0, 1})
-            intermediate = view.request(camera, 64, 48, {0, 0, 0, 1})
+            pending[i / 2]      = view.request(camera, 64, 48, {0, 0, 0, 1})
+            intermediate[i / 2] = view.request(camera, 64, 48, {0, 0, 0, 1})
         }
 
         replayFrame(view, camera, present: i != 1)
@@ -131,14 +132,18 @@ func replayFrame(view: *View, camera: OrbitCamera, present = true)
     let metadata = String.from(expect File.readAllText(Path.combine(status.directory, "capture.json")))
     let expected = Format.toString("\"presentation_events\":%,\"skipped_presentation_events\":0", Captured + Drain - 1)
     Swag.require(metadata.contains(expected.toString()))
-    Swag.require(metadata.contains("\"replaced_request_events\":2,\"skipped_replaced_request_events\":0"))
+    Swag.require(metadata.contains("\"replaced_request_events\":5,\"skipped_replaced_request_events\":0"))
     let timeline = String.from(expect File.readAllText(status.timeline))
     Swag.require(timeline.contains("\"name\":\"Host requested frame\",\"cat\":\"request\",\"ph\":\"I\""))
     Swag.require(timeline.contains("\"name\":\"Host replaced pending frame\",\"cat\":\"request_replaced\",\"ph\":\"I\""))
-    let firstReplacement  = Format.toString("\"frame_request\":%,\"replacement_request\":%", pending, intermediate)
-    let secondReplacement = Format.toString("\"frame_request\":%,\"replacement_request\":%", intermediate, capturedRequests[1])
-    Swag.require(timeline.contains(firstReplacement.toString()))
-    Swag.require(timeline.contains(secondReplacement.toString()))
+    let outside = Format.toString("\"frame_request\":%,\"replacement_request\":%}", beforeCapture, capturedRequests[0])
+    Swag.require(timeline.contains(outside.toString()))
+    for chain in 2
+    {
+        let first = Format.toString("\"frame_request\":%,\"replacement_request\":%,\"requested_us\":", pending[chain], intermediate[chain])
+        let last = Format.toString("\"frame_request\":%,\"replacement_request\":%,\"requested_us\":", intermediate[chain], capturedRequests[chain * 2 + 1])
+        Swag.require(timeline.contains(first.toString()) and timeline.contains(last.toString()))
+    }
     for tick in [0_u64, 1, Captured - 1]
     {
         let identity = Format.toString("\"frame_request\":%,\"simulation_tick\":%", capturedRequests[tick], tick)

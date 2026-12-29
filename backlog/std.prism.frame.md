@@ -654,6 +654,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   replacements in one status interval. All 150 chains end in a matching presentation
   notification. The newest request takes one simulated half-tick to present and the first
   request in its chain takes seven. At 30 Hz, 50 wakes keep the previous image.
+- Progress: Each captured replacement carries the time of the replaced request when the
+  request began within the capture. The presentation summary follows the chain to the final
+  notification and reports the interval from the first request. A start outside the capture
+  remains unavailable in the report.
+  A native borrowed-view capture checks five replacement events. The complete presented
+  chain measured 26.56 ms from its first request, one presented chain started before capture,
+  and one rendered chain had no presentation. The report agrees for JSON and gzip.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from

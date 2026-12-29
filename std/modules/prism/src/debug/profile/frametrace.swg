@@ -144,9 +144,15 @@ impl FrameTrace
         .event("Host requested frame", "request", 3, 2, .microseconds(nanoseconds), 0, args, instant: true)
     }
 
-    internal mtd addReplacement(request, replacement, nanoseconds: u64)
+    internal mtd addReplacement(request, replacement, nanoseconds, requested: u64)
     {
-        let args = Format.toString("{\"frame_request\":%,\"replacement_request\":%}", request, replacement)
+        var args = Format.toString("{\"frame_request\":%,\"replacement_request\":%", request, replacement)
+        if requested
+        {
+            args += Format.toString(",\"requested_us\":%", .microseconds(requested))
+        }
+
+        args += "}"
         .event("Host replaced pending frame", "request_replaced", 3, 2, .microseconds(nanoseconds), 0, args, instant: true)
     }
 

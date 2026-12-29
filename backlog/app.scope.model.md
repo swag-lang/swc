@@ -446,9 +446,11 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   The extended material shader also evaluates supported roughness, metallic, occlusion,
   emissive and normal outputs. The cel-shaded materials use the mapped pixel normal and
   its gradients. Procedural paving reads its authored local UV adjustments. Material
-  parameter collections supply saved defaults to the daytime view. This leaves 37 reported
-  approximations, 34 of which record the use of saved collection values. OrchardWash
-  still requires unsigned operations and a conditional return in a Custom node.
+  parameter collections supply saved defaults to the daytime view. OrchardWash now evaluates
+  its original integer palette, paired leaf strokes and conditional return in a native shader.
+  The editor map creates 38 shader assets. Of its 37 remaining material approximation
+  reports, 35 record the use of saved collection values. The level sequence still needs
+  to drive these values over time.
   Constant texture blends cover a subset of shared UV mappings. Independent roughness and metallic
   transforms cannot both survive the packing path. Vertex-painted layers, material-layer stacks,
   world-aligned or animated sampling, World Position Offset and custom shading need broader

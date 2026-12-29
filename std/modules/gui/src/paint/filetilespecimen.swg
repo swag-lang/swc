@@ -84,15 +84,21 @@ private const SketchHeight = 135.0
 // What every part of a specimen is drawn with: the area, the plane mapped onto it, the inks and the faces.
 private struct Sketch
 {
+    #[Swag.View]
     host:    *Wnd
+    #[Swag.View]
     painter: *Painter
+    #[Swag.View]
     colors:  *const ThemeColors
     area:    Math.Rectangle
     left:    f32
     top:     f32
     scale:   f32
+    #[Swag.View]
     title:   *Font
+    #[Swag.View]
     body:    *Font
+    #[Swag.View]
     mono:    *Font
     alpha:   f32
 }

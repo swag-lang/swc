@@ -329,6 +329,7 @@ struct HtmlImageCache
     parsing:        Array!{*HtmlImageParse}
     loadingPhase:   f32
     fitPackagedSvg: bool
+    #[Swag.View]
     remote:         maybe *HtmlResourceStore     // Set for a document that came from a URL; `basePath` is then that URL.
 }
 

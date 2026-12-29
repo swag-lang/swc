@@ -37,11 +37,14 @@ struct InfoBar
             flags: InfoBarFlags     // Current placement and lifetime options.
             autoDismissDelay: Time.Duration = 4_s     // Delay used by [[Gui.InfoBarFlags.AutoDismiss]].
 
+            #[Swag.View]
             late label:       *Label          // Message label owned by this bar.
+            #[Swag.View]
             late closeButton: *IconButton     // Dismiss button owned by this bar.
         }
     }
 
+    #[Swag.View]
     timer:      maybe *Timer     // Active auto-dismiss timer.
     ground:     Color            // Tinted ground of the current kind, painted on the control corner.
     dismissing: bool             // Whether the bar is leaving: its words fade, then its height closes.

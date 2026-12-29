@@ -42,6 +42,7 @@ struct MiniBarItem
 {
     public
     {
+        #[Swag.View]
         wnd: maybe *Wnd     // Control the bar holds, or `null` for a separator.
     }
 }

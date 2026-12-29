@@ -19,7 +19,9 @@ private struct ImageObject
 private struct ImageSource
 {
     number:  u32
+    #[Swag.View]
     image:   *const Image
+    #[Swag.View]
     encoded: *const EncodedImageStream
 }
 
@@ -28,7 +30,9 @@ private struct ImageSources
     byChecksum:    HashTable!{u32, ImageSource}
     byImage:       HashTable!{u64, u32}
     byLength:      HashTable!{u64, ImageSource}
+    #[Swag.View]
     pendingImage:  maybe *const Image
+    #[Swag.View]
     pendingStream: maybe *const EncodedImageStream
     pendingNumber: u32
     encodedBytes:  u64
@@ -68,6 +72,7 @@ private struct PendingStream
 
 internal struct CidFontUse
 {
+    #[Swag.View]
     resource: *const FontResource
     object:   u32
 }
@@ -75,6 +80,7 @@ internal struct CidFontUse
 private struct WrittenFontProgram
 {
     object:   u32
+    #[Swag.View]
     resource: *const FontResource
 }
 

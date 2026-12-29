@@ -10,6 +10,7 @@ struct FileDropHighlight
 {
     public using wnd: Wnd     // Embedded window behavior and presentation.
 
+    #[Swag.View]
     public late prompt: *Label     // Invitation shown when the underlying content has no drop hint.
 
     targetBounds: Math.Rectangle

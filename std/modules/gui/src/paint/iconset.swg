@@ -187,6 +187,7 @@ struct IconSet
     public
     {
         // The rasterized document; borrowed, never owned. It must outlive the set.
+        #[Swag.View]
         atlas: maybe *IconAtlas
     }
 

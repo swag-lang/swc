@@ -4,6 +4,7 @@
 #[Swag.Opaque]
 struct NativeCursor
 {
+    #[Swag.View]
     public cursor: maybe *const CursorShape
 }
 

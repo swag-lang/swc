@@ -59,6 +59,7 @@ struct PopupListCtrl
         {
             items: ArrayPtr!{PopupListCtrlItem}     // Entries in display order.
             selectedIndex = Swag.U32.Max            // Initially highlighted item, or U32.Max.
+            #[Swag.View]
             late scrollWnd: *ScrollWnd              // Scrollable viewport owned by the popup.
         }
     }
@@ -136,6 +137,7 @@ public impl PopupListCtrl
 internal struct PopupListView
 {
     using wnd: Wnd                    // Embedded window behavior and presentation.
+    #[Swag.View]
     late list: *PopupListCtrl         // Popup list whose entries this view paints.
     hotIdx:    u32 = Swag.U32.Max     // Highlighted entry, or U32.Max.
     closing:   bool                   // Whether the popup is already closing.

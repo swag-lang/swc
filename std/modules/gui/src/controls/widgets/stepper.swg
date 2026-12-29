@@ -35,7 +35,9 @@ struct Stepper
 
             late
             {
+                #[Swag.View]
                 decreaseBtn: *IconButton     // Quiet `−` at the leading end.
+                #[Swag.View]
                 increaseBtn: *IconButton     // Quiet `+` at the trailing end.
             }
         }

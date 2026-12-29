@@ -80,6 +80,7 @@ public struct ScrollWnd
     // Scrollbar geometry, hover and drag state, and the color animations that follow them.
     // The layout pass and the mouse events maintain all of it; scroll with `setScrollPos`
     // and connect to the signals to react.
+    #[Swag.View]
     oldMouseCapture: maybe *Wnd     // Window that held the pointer capture before a drag took it.
 
     scrollRequestPos: Math.Point     // Destination of the running glide, or the current position.
@@ -124,6 +125,7 @@ public struct ScrollWnd
 
     // Hover follows each gutter independently. An explicit reveal can also raise both bars.
     barPresence:   f32     // Presence requested by revealScrollBars.
+    #[Swag.View]
     restTimer:     maybe *Timer     // Pending fade after an explicit reveal.
     barExpansionV: f32     // Animated extra thickness of the vertical bar.
     barExpansionH: f32     // Animated extra thickness of the horizontal bar.

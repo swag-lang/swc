@@ -90,11 +90,13 @@ struct FilePlacesBar
         using wnd: Wnd     // Embedded window behavior and presentation.
     }
 
+    #[Swag.View]
     late browser:         *FileBrowserCtrl            // Browser the places lead.
     stops:                Array!{FileBrowserStop}     // Places in display order.
     private primaryCount: u64                         // Preferred locations kept on the row before built-in folders.
     hotIdx = Swag.U64.Max                             // Place under the pointer.
     visibleCount:         u64                         // Places that fit before the overflow button.
+    #[Swag.View]
     moreButton:           maybe *IconButton           // Opens built-in folders, drives and preferred places that do not fit.
 }
 
@@ -109,18 +111,28 @@ struct FileBrowserCtrl
         {
             options:       FileDlgOptions           // Effective browsing and selection options.
             currentFolder: String                   // Normalized folder currently displayed.
+            #[Swag.View]
             placesBar:     maybe *FilePlacesBar     // Places, unless [[Gui.FileDlgOptions.showLocationsPane]] is off.
 
             late
             {
+                #[Swag.View]
                 listCtrl:        *ListCtrl       // Sortable file and folder list.
+                #[Swag.View]
                 pathBar:         *PathBar        // Shared editable breadcrumbs for the current folder.
+                #[Swag.View]
                 pathField:       *EditBox        // The current folder as a path, then a filter or a path typed after it.
+                #[Swag.View]
                 editFile:        *EditBox        // Name of the file a save creates; in the other modes, the chosen names.
+                #[Swag.View]
                 comboType:       *ComboBox       // Active file-type filter selector.
+                #[Swag.View]
                 choiceLabel:     *Label          // What the box will answer with, in faint mono beside the type filter.
+                #[Swag.View]
                 upButton:        *IconButton     // Navigates to the parent folder.
+                #[Swag.View]
                 historyButton:   *IconButton     // Opens the recent-folders drop-down menu.
+                #[Swag.View]
                 newFolderButton: *IconButton     // Creates a folder in the current location.
             }
         }
@@ -131,10 +143,12 @@ struct FileBrowserCtrl
         sigChoiceChanged:      SigArray!{func||(*Wnd)}     // Emitted after what the browser would answer with changes.
     }
 
+    #[Swag.View]
     late typeRow:   *Wnd                  // Row holding the type filter when the browser keeps it.
     currentEntries: Array!{FileInfo}      // Filesystem entries backing visible rows.
     history:        NavigationHistory     // Folder-navigation history.
     dateScale:      f32                   // Device scale used to fit the date column.
+    #[Swag.View]
     dateFont:       maybe *Pixel.Font     // Font used for its last measurement.
 }
 

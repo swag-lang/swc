@@ -4,10 +4,12 @@ using Core
 
 struct HtmlStyleSource
 {
+    #[Swag.View]
     files:     maybe *HtmlStyleFiles
     directory: string = ""
     root:      string = ""
     linked:    bool     // The rules come from a file of their own, whose folder their references start from.
+    #[Swag.View]
     remote:    maybe *HtmlResourceStore     // Set for a document that came from a URL; `directory` is then a URL.
 }
 

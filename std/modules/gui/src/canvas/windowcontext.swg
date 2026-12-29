@@ -17,15 +17,18 @@ struct WindowContext
     liveMessage: String
 
     device:             maybe IDevice
+    #[Swag.View]
     applicationDevice:  maybe *VulkanDevice
     sampled:            Pixel.Texture
     targetInShaderRead: bool
+    #[Swag.View]
     cpu:                maybe *CpuDevice
     target:             TargetHandle
     softwareTexture:    Pixel.Texture
     renderer:           maybe Pixel.IRenderer
     width:              u32
     height:             u32
+    #[Swag.View]
     live:               maybe *LiveShaders
     edited:             Array!{*LiveShader}
 }

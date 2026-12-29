@@ -10,11 +10,16 @@ using Core, Pixel
 // time one screen costs.
 struct HtmlPainter
 {
+    #[Swag.View]
     late layout:  *HtmlLayout
+    #[Swag.View]
     late painter: *Painter
+    #[Swag.View]
     images:       maybe *HtmlImageCache
     renderer:     maybe IRenderer
+    #[Swag.View]
     loadingWnd:   maybe *Wnd
+    #[Swag.View]
     hoverStyle:   maybe *const HtmlStyleResolver
 
     visible:                Math.Rectangle

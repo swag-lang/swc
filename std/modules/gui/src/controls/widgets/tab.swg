@@ -52,6 +52,7 @@ struct TabItem
     public
     {
         using item:       Item            // Embedded label, icon, identifier, and user data.
+        #[Swag.View]
         readonly view:    maybe *Wnd      // Page view owned by the tab control, if any.
         readonly visible: bool = true     // Whether this item appears in the bar and can be selected.
 
@@ -99,7 +100,9 @@ struct Tab
     }
 
     // Bar layout and overflow state, recomputed by the layout pass.
+    #[Swag.View]
     buttonPopup:       maybe *IconButton        // Button that opens the overflow list.
+    #[Swag.View]
     popup:             maybe *PopupListCtrl     // Overflow list while it is open.
     firstVisibleIndex: u32                      // First tab the bar can show.
     hotIndex:          u32 = Swag.U32.Max       // Tab under the mouse.
@@ -112,7 +115,9 @@ struct Tab
 // What a tab is drawn with in its current state.
 private struct TabItemLook
 {
+    #[Swag.View]
     ground:      maybe *const ThemeImageRect     // Shape behind the tab, or null for none.
+    #[Swag.View]
     border:      maybe *const ThemeImageRect     // Outline of the tab, or null for none.
     groundColor: Color
     borderColor: Color

@@ -52,6 +52,7 @@ public struct PopupMenuItem
         // Set it before the menu is shown. Only popup menus draw it.
         detail: String
 
+        #[Swag.View]
         late popup: *MenuCtrl     // Child menu this item opens, for a submenu item.
         pos:        f32           // Leading edge along the menu axis, set by the layout pass.
         size:       f32           // Extent along the menu axis, set by the layout pass.
@@ -68,6 +69,7 @@ public struct PopupMenuItem
     arguments:        Array!{String}
     commandId:        String         // Owns a dynamically supplied identifier for as long as this item exists.
     note:             bool           // Readable information in a popup, never chosen.
+    #[Swag.View]
     widget:           maybe *Wnd     // Interactive child placed in this popup row.
     dismissOnClick:   bool           // Whether a click in the child dismisses the popup.
     widgetFullWidth:  bool           // Whether the child spans the popup content instead of the text column.
@@ -123,19 +125,25 @@ public struct MenuCtrl
     endModal:                bool                          // Whether the active modal loop should end.
     endModalArguments:       Array!{String}
     endModalResult:          maybe WndId                   // Selected command, or `null` when dismissed.
+    #[Swag.View]
     ownerMenu:               maybe *MenuCtrl               // Parent menu for a submenu.
+    #[Swag.View]
     subVisible:              maybe *MenuCtrl               // Currently visible submenu.
+    #[Swag.View]
     timer:                   maybe *Timer                  // Delayed submenu-opening timer.
     dirtyLayout:             bool                          // Whether item bounds need recomputing.
     paintByFrame:            bool                          // Whether the frame paints an anchored popup.
     popupBarItemIdx:         u32        = Swag.U32.Max     // Owning menu-bar item for an anchored popup.
     popupBarItemSurfaceRect: Math.Rectangle                // Owning menu-bar item bounds in surface coordinates.
+    #[Swag.View]
     popupAnchorButton:       maybe *IconButton             // Icon button identified while its popup is open.
     popupButtonOpensUp:      bool                          // Whether an anchored menu opens above its button.
+    #[Swag.View]
     accessKeyRestoreFocus:   maybe *Wnd = null             // Focus to restore when an access-key-opened bar menu closes.
     ignoreNextRelease:       bool                          // Whether to ignore the release that opened the popup.
     popupHasGlyphs:          bool                          // Whether visible popup entries need the shared glyph column.
     columnCount:             u32        = 1                // Columns the layout pass found.
+    #[Swag.View]
     widgetHoverTarget:       maybe *Wnd                    // Deepest hosted child currently under the pointer.
     widgetPointerPos:        Math.Point                    // Last pointer position delivered to the hosted child.
 }

@@ -76,6 +76,7 @@ struct HeadlessHost
 
     initialized:        bool
     modalWaited:        u32     // Frames the dialog on top has waited with nobody to answer it.
+    #[Swag.View]
     modalWaitedOn:      maybe *Surface     // Surface `modalWaited` counts for.
     autoSawModal:       bool
     autoSawButton:      bool

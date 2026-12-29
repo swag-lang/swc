@@ -9,6 +9,7 @@ struct Icon
 {
     public
     {
+        #[Swag.View]
         imageList: maybe *ImageList     // Atlas the frame is drawn from, or `null` for an invalid icon.
         index:     s32                  // Frame index inside the atlas.
         sizeX:     f32 = 24             // Logical draw width.

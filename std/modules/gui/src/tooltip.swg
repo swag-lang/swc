@@ -9,6 +9,7 @@ using Core
 #[Swag.Opaque]
 struct Request
 {
+    #[Swag.View]
     late owner: *Wnd           // Window that requested the tooltip.
     surfacePos: Math.Point     // Anchor in surface coordinates.
     str:        String         // Text to display.
@@ -29,9 +30,10 @@ public struct State
 {
     public sigLinkActivated: SigArray!{func||(*Wnd, string)}     // Emitted when the reader activates a link inside the visible tip.
 
-    #[Swag.Owns]
     pending:       maybe *Request      // Request still counting down.
+    #[Swag.View]
     current:       maybe *FrameWnd     // Tip on screen.
+    #[Swag.View]
     currentOwner:  maybe *Wnd          // Window the visible tip annotates.
     pointerInside: bool                // Whether the pointer is over the visible tip.
 }

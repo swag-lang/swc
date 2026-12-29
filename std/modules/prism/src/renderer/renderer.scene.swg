@@ -35,7 +35,7 @@ impl Renderer
     //
     // Missing normals are computed from the faces, and missing tangents from the faces and the
     // first texture coordinates. Only the images that materials use are copied, each with its
-    // full mip chain, or with the levels of its [[Prism.Scene.compressedImages]] blocks when the
+    // full mip chain, using the authored levels in [[Prism.Scene.compressedImages]] when the
     // device samples their format. The scene is not retained: draw it with a [[Prism.RenderWorld]] extracted
     // from the same scene.
     //
@@ -1115,7 +1115,7 @@ private impl Renderer
         result.dataEntries.resize(scene.images.count)
         for image, index in scene.images where (uses[index].color or uses[index].data) and image.width > 0
         {
-            // Blocks the importer kept go up as they are where the device samples them. A color
+            // Authored levels go up as they are where the device samples them. A color
             // read needs the sRGB variant the decoded image goes up as, which BC4, BC5 and BC6H
             // lack. BC4 reads as red alone, where its decoded image is gray: only red reads take
             // its blocks.
@@ -1129,21 +1129,22 @@ private impl Renderer
                    (compressed.format != .Bc4 or not uses[index].nonRed)
                 {
                     let blocks = compressed.blocks.toSlice()
-                    var desc   = TextureDesc{width: compressed.width, height: compressed.height, format: compressed.format, levels: compressed.levels}
+                    var desc   = TextureDesc{width: compressed.width, height: compressed.height, format: compressed.format,
+                                             levels: compressed.levels, mipmaps: compressed.format.isCompressed()}
                     if uses[index].color
                     {
-                        desc.format = compressed.format.srgbVariant()
-                        result.colorTextures[index] = try me.createMaterialTexture(desc, blocks)
-                        result.textureBytes += textureBytes(desc)
+                        desc.format                 = compressed.format.srgbVariant()
+                        result.colorTextures[index] = try me.createAuthoredTexture(desc, image, blocks)
+                        result.textureBytes         += textureBytes(desc)
                         result.colorEntries[index]  = try .device.createTextureDescriptor(result.colorTextures[index])
                     }
 
                     if uses[index].data
                     {
-                        desc.format           = compressed.format
-                        result.dataTextures[index]  = try me.createMaterialTexture(desc, blocks)
-                        result.textureBytes += textureBytes(desc)
-                        result.dataEntries[index]   = try .device.createTextureDescriptor(result.dataTextures[index])
+                        desc.format                = compressed.format
+                        result.dataTextures[index] = try me.createAuthoredTexture(desc, image, blocks)
+                        result.textureBytes        += textureBytes(desc)
+                        result.dataEntries[index]  = try .device.createTextureDescriptor(result.dataTextures[index])
                     }
 
                     continue
@@ -1179,6 +1180,35 @@ private impl Renderer
         }
 
         return result
+    }
+
+    // The device accepts a complete block chain in one upload. For authored texels, level zero
+    // is in the decoded image and the remaining levels are written explicitly.
+    mtd createAuthoredTexture(desc: TextureDesc, image: *const Pixel.Image, levels: [..] const u8)->TextureHandle fail
+    {
+        if desc.format.isCompressed()
+        {
+            return try .createMaterialTexture(desc, levels)
+        }
+
+        var base = image.convertedSamplesTo(.RGBA8)
+        base.flip()
+        let texture = try .createMaterialTexture(desc, base.pixels.toSlice())
+        defer #fail .device.destroyTexture(texture)
+        var offset = 0_u64
+        for level in 1 until desc.levels
+        {
+            let size = desc.format.byteCount(Math.max(desc.width >> level, 1), Math.max(desc.height >> level, 1))
+            if size > levels.count - offset
+            {
+                fail Errors.BadParameterError{"the authored texture mip chain is truncated"}
+            }
+
+            try .device.writeTexture({texture, level}, levels[offset until offset + size])
+            offset += size
+        }
+
+        return texture
     }
 
     // Uploads generated mask levels without regenerating them by a device blit.

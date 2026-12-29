@@ -21,6 +21,7 @@ are decoded to floats.
 With [[Prism.ImportOptions.textureCompression]] set, each KTX2 or DDS image also keeps its block
 chain in [[Prism.Scene.compressedImages]]: transcoded to that format for a universal texture, as
 stored for BC, ASTC and ETC2 blocks.
+RGBA8 KTX2 images also keep their authored reduced levels for eager uploads.
 
 The importer reads these extensions itself: `KHR_materials_emissive_strength`, `_ior`,
 `_specular`, `_clearcoat`, `_sheen`, `_transmission`, `_volume`, `_iridescence`, `_anisotropy`,

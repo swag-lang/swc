@@ -16,7 +16,7 @@ using Core
 struct ImageDecodes
 {
     images:      Array!{Pixel.Image}         // Decoded image of each document image; empty when skipped.
-    compressed:  Array!{CompressedImage}     // GPU blocks of each image the importer keeps them for; empty otherwise.
+    compressed:  Array!{CompressedImage}     // Authored GPU blocks or decoded mip tails, when retained.
     failures:    Array!{String}              // Why each image could not be read or decoded; empty when it was.
     files:       Array!{String}              // File holding each encoded image; empty when its bytes are in memory.
     sources:     Array!{ImageSource}         // Images to decode, in the order their jobs start.
@@ -125,8 +125,9 @@ impl ImageDecodes
             }
             else
             {
-                .images[source.index]     = try decodeTexels("", bytes, .options)
-                .compressed[source.index] = blockImage(bytes, .compression, .options)
+                .images[source.index] = try decodeTexels("", bytes, .options)
+                let mips = texelMipTail(bytes, .options)
+                .compressed[source.index] = mips.levels ? #move mips : blockImage(bytes, .compression, .options)
             }
         } into failure
         if not failure.isEmpty()

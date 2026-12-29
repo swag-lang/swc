@@ -74,19 +74,19 @@ struct ImageFile
     }
 }
 
-// The block-compressed copy of a scene image, as [[Prism.Scene.compressedImages]] holds it.
+// Authored levels of a scene image, as [[Prism.Scene.compressedImages]] holds them.
 //
-// `blocks` holds every level, largest first, each a row of blocks per four rows of texels, first
-// row at the top. The format is the linear one; a renderer reads it through its sRGB variant
-// where a material reads the image as a color. `levels` is zero when the image has no copy.
+// In a compressed format, `blocks` holds every level, largest first. In RGBA8 it holds only
+// the reduced levels, following level zero in [[Prism.Scene.images]]. All levels start at the
+// top row. A renderer uses the sRGB variant for color reads. `levels` includes level zero.
 struct CompressedImage
 {
     public
     {
-        format: TextureFormat = .Bc7     // Block-compressed format of `blocks`, linear.
+        format: TextureFormat = .Bc7     // Linear format of the level bytes.
         width:  u32            // Width of the first level, in texels.
         height: u32            // Height of the first level, in texels.
-        levels: u32            // Mip levels in `blocks`, or zero.
-        blocks: Array!{u8}     // The blocks of every level.
+        levels: u32            // Authored levels, or zero when absent.
+        blocks: Array!{u8}     // Level bytes, largest first.
     }
 }

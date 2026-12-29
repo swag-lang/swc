@@ -8,7 +8,7 @@ func previewNearClip(distance: f32)->f32 => Math.min(0.1_f32, distance * 0.5)
 
 func isMapCamera(kind: string)->bool => kind == "CameraComponent" or kind == "CineCameraComponent"
 
-func readMapCamera(package: *const Package, object: ObjectExport)->Prism.Camera fail
+func readMapCamera(package: *const Package, object: ObjectExport, extendedExposure = true)->Prism.Camera fail
 {
     var camera      = Prism.Camera{name: String.from(package.name(object.nameIndex))}
     let cinematic   = package.className(object) == "CineCameraComponent"
@@ -33,6 +33,8 @@ func readMapCamera(package: *const Package, object: ObjectExport)->Prism.Camera 
     var orthoWidth    = 512_f32
     var orthoNear     = 0_f32
     var orthoFar      = 2097152_f32
+    var exposureWeight = 1_f32
+    var postProcess: [..] const u8 = []
     var reader        = try package.objectData(object)
     try package.beginObjectProperties(ref reader)
     var property: Property
@@ -77,6 +79,16 @@ func readMapCamera(package: *const Package, object: ObjectExport)->Prism.Camera 
 
         case "OrthoFarClipPlane":
             orthoFar = try value.float32()
+
+        case "PostProcessSettings":
+            postProcess = property.data
+
+        case "PostProcessBlendWeight":
+            let weight = try value.float32()
+            if Math.isFinite(weight)
+            {
+                exposureWeight = Math.saturate(weight)
+            }
 
         case "ProjectionMode":
             if property.data.count == 1
@@ -151,6 +163,7 @@ func readMapCamera(package: *const Package, object: ObjectExport)->Prism.Camera 
         camera.aspect      = constrained ? aspect : 0
     }
 
+    camera.metering = try readCameraMetering(package, postProcess, extendedExposure, exposureWeight)
     return #move camera
 }
 

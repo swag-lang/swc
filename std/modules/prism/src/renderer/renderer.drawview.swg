@@ -162,7 +162,7 @@ internal impl Renderer
 
             if d.contactDirectionalSlot != Swag.U32.Max and not d.tracesShadow
             {
-                try .contactShadows.prepare(.device, .settings.contactShadows.refineIntersections)
+                try .contactShadows.prepare(.device, .settings.contactShadows.refineIntersections, .pipelineAdoption)
             }
         }
 

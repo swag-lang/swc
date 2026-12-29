@@ -110,6 +110,8 @@ struct MaterialParameters
     colors:     Array!{Parameter}
     switches:   Array!{Parameter}
     blendColor: bool
+    skyDirectional: bool
+    skyDirection:   Vector3
 }
 
 #[Swag.EnumFlags]
@@ -130,6 +132,7 @@ private struct SurfaceSettings
     cutoff:      f32 = 0.33333
     doubleSided: bool
     unlit:       bool
+    isSky:       bool
     tangentNormal: bool = true
 }
 
@@ -187,7 +190,71 @@ func readSkyGradient(package: *const Package, object: ObjectExport)->SkyGradient
     return result
 }
 
-// Converts the authored PBR inputs and inherited material-instance parameters.
+// A sky dome can be replaced by its radiance panorama when its emissive graph
+// evaluates with a sky direction alone. This preserves the scene's SkyLight input.
+func readSkyPanorama(mounts: *ProjectMounts, package: *const Package, reference: s32)->Pixel.Image fail
+{
+    var source: Package
+    var owner = package
+    var index = cast(s64, reference) - 1
+    if reference < 0
+    {
+        source = try loadMountedAsset(mounts, package.importPath(reference))
+        owner = ref source
+        for object, i in source.exports where isSurfaceClass(source.className(object))
+        {
+            index = cast(s64, i)
+            break
+        }
+    }
+
+    var image: Pixel.Image
+    if index >= 0 and cast(u64, index) < owner.exports.count
+    {
+        var parameters: MaterialParameters
+        var settings: SurfaceSettings
+        discard try readSurfaceObject(mounts, owner, owner.exports[cast(u64, index)], ref parameters, ref settings,
+                                      0, panorama: ref image)
+    }
+
+    return #move image
+}
+
+func bakeSkyPanorama(package: *const Package, input: [..] const u8, parameters: *MaterialParameters)->Pixel.Image fail
+{
+    const Width  = 128
+    const Height = Width / 2
+    var image = Pixel.Image.create(Width, Height, .RGBF32)
+    let pixels = cast([*] Vector3, image.pixels.storage())
+    parameters.skyDirectional = true
+    defer parameters.skyDirectional = false
+    for row in Height
+    {
+        try checkCancellation()
+        // The panorama's bottom row is stored first. Convert the Prism Y-up
+        // direction to the XYZ component order of Unreal's expression inputs.
+        let latitude = ((cast(f32, row) + 0.5) / Height - 0.5) * ConstF32.Pi
+        let up = Math.sin(latitude)
+        let horizontal = Math.cos(latitude)
+        for column in Width
+        {
+            let longitude = ((cast(f32, column) + 0.5) / Width - 0.5) * ConstF32.TwoPi
+            parameters.skyDirection = {horizontal * Math.cos(longitude), horizontal * Math.sin(longitude), up}
+            var steps: u32
+            let value = try readSignal(package, input, parameters, 0, ref steps)
+            if not value.present or value.approximate or not value.texture.isEmpty() or value.vertexColor or
+               not value.operations.isEmpty() or not value.blend.isEmpty() or not value.factor.isFinite()
+            {
+                return {}
+            }
+
+            pixels[row * Width + column] = Vector3.max({value.factor.x, value.factor.y, value.factor.z}, Vector3.Zero)
+        }
+    }
+
+    return #move image
+}
+
 func readSurface(mounts: *ProjectMounts, package: *const Package, object: ObjectExport)->SurfaceSource fail
 {
     var parameters: MaterialParameters
@@ -200,7 +267,9 @@ func readSurface(mounts: *ProjectMounts, package: *const Package, object: Object
     return #move result
 }
 
-private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, object: ObjectExport, parameters: *MaterialParameters, settings: *SurfaceSettings, depth: u32, landscape: maybe *HashTable!{String, SurfaceSource} = null)->SurfaceSource fail
+private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, object: ObjectExport, parameters: *MaterialParameters, settings: *SurfaceSettings, depth: u32,
+                               landscape: maybe *HashTable!{String, SurfaceSource} = null,
+                               panorama: maybe *Pixel.Image = null)->SurfaceSource fail
 {
     if depth >= 16
     {
@@ -241,7 +310,7 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
 
         if parent > 0 and cast(u64, parent) <= package.exports.count
         {
-            return try readSurfaceObject(mounts, package, package.exports[cast(u64, parent - 1)], parameters, settings, depth + 1, landscape)
+            return try readSurfaceObject(mounts, package, package.exports[cast(u64, parent - 1)], parameters, settings, depth + 1, landscape, panorama)
         }
 
         let parentPath = package.importPath(parent)
@@ -262,7 +331,7 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
             }
             for item in loaded.exports where isSurfaceClass(loaded.className(item))
             {
-                return try readSurfaceObject(mounts, ref loaded, item, parameters, settings, depth + 1, landscape)
+                return try readSurfaceObject(mounts, ref loaded, item, parameters, settings, depth + 1, landscape, panorama)
             }
         }
 
@@ -299,6 +368,15 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
         try package.beginObjectProperties(ref properties)
         try readMaterialInputs(package, ref properties, parameters, settings, ref result, ref attributes, ref inputs)
         break
+    }
+
+    if panorama
+    {
+        if settings.isSky and settings.unlit and settings.alphaMode == .Opaque and not settings.useMaterialAttributes
+        {
+            deref panorama = try bakeSkyPanorama(package, inputs.pin[cast(u32, SurfaceInput.Emissive)], parameters)
+        }
+        return {}
     }
 
     if settings.useMaterialAttributes
@@ -988,6 +1066,7 @@ private func readMaterialInputs(package: *const Package, reader: *Archive, param
                 settings.cutoff = Math.saturate(try finiteFloat(ref value))
             }
 
+        case "bIsSky": settings.isSky = property.truth
         case "ShadingModel":
             if not settings.known.has(.Shading)
             {
@@ -1194,6 +1273,29 @@ private func readMaterialInput(package: *const Package, bytes: [..] const u8, pa
     return {}
 }
 
+// A centered sky dome uses normalize(WorldPosition - ObjectPositionWS).
+// The panorama evaluates that expression at infinity, without the dome mesh.
+private func isSkyDirection(package: *const Package, item: ObjectExport)->bool fail
+{
+    let difference = landscapeExpression(package, try landscapeExpressionProperty(package, item, "VectorInput"))
+    if not difference
+    {
+        return false
+    }
+
+    let subtract = package.exports[difference - 1]
+    if package.className(subtract) != "MaterialExpressionSubtract"
+    {
+        return false
+    }
+
+    let left  = landscapeExpression(package, try landscapeExpressionProperty(package, subtract, "A"))
+    let right = landscapeExpression(package, try landscapeExpressionProperty(package, subtract, "B"))
+    return left != 0 and right != 0 and
+           package.className(package.exports[left - 1]) == "MaterialExpressionWorldPosition" and
+           package.className(package.exports[right - 1]) == "MaterialExpressionObjectPositionWS"
+}
+
 func readSignal(package: *const Package, bytes: [..] const u8, parameters: *MaterialParameters, depth: u32, steps: *u32)->SurfaceValue fail
 {
     if bytes.count < 4 or depth >= 32 or deref steps >= 1024
@@ -1210,6 +1312,12 @@ func readSignal(package: *const Package, bytes: [..] const u8, parameters: *Mate
 
     let item = package.exports[cast(u64, reference - 1)]
     let kind = package.className(item)
+    if parameters.skyDirectional and kind == "MaterialExpressionNormalize" and try isSkyDirection(package, item)
+    {
+        let direction = parameters.skyDirection
+        return {factor: {direction.x, direction.y, direction.z, 1}, present: true}
+    }
+
     if kind == "MaterialExpressionVertexColor"
     {
         let output = bytes.count >= 8 ? Math.readLittleEndian!{u32}(bytes, 4) : 0_u32
@@ -2236,10 +2344,30 @@ func rotateTextureCoordinates(transform: *Prism.TextureTransform, center: Vector
     transform.rotation = transform.rotation + rotation
 }
 
-// These stock Interchange templates implement the glTF metallic-roughness material.
-// Recover their bindings when the engine plugin is absent from an installed project.
+// Recover the saved inputs to stock Interchange templates when the engine plugin is absent.
 private func interchangeSurface(path: string, parameters: *const MaterialParameters, settings: *SurfaceSettings, result: *SurfaceSource)->bool
 {
+    if path == "/InterchangeAssets/Materials/PhongSurfaceMaterial"
+    {
+        if let diffuse = findParameter(parameters.colors.toSlice(), "diffusecolor")
+        {
+            result.values[cast(u32, SurfaceInput.BaseColor)] = diffuse.value
+            result.approximate = true
+            if let specular = findParameter(parameters.colors.toSlice(), "specularcolor")
+            {
+                if let shininess = findParameter(parameters.scalars.toSlice(), "shininess")
+                {
+                    let color = specular.value.factor
+                    result.phong = {{color.x, color.y, color.z}, Math.max(shininess.value.factor.x, 0), true}
+                }
+            }
+
+            return true
+        }
+
+        return false
+    }
+
     const Prefix = "/Interchange/gltf/MaterialInstances/"
     if not Utf8.startsWith(path, Prefix)
     {

@@ -121,6 +121,10 @@ impl Renderer
     // Start the selected executor before starting the graph and keep it running
     // through the completion job.
     //
+    // Order producers before consumers as in [[Prism.Renderer.renderViews]]. For feedback,
+    // use a completed previous output separate from the current batch's destinations.
+    // A view dependency rejected at preflight leaves every report skipped.
+    //
     // To share a submission owner with the host, pin the host's jobs that submit to the same
     // device to that executor. Task graph predecessors order CPU work. Pass GPU producer tickets
     // to the consuming submissions to order work across queues. Use the resulting tickets to

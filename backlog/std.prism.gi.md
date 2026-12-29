@@ -2945,22 +2945,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   history keeps accumulating.
 - Related: std.prism.gi.109
 
-### std.prism.gi.131 — Measure probe focus from the geometry snapshot used for tracing
-
-- Tags: #bug #concurrency #rendering #3d #streaming
-- Evidence: an asynchronous proxy publication updates the
-  CPU primitive and BLAS arrays before it can replace the
-  matching GPU tables and CPU placements. A camera change can
-  force a focus measurement during that interval. Its rays
-  traverse the old CPU top level using the new primitive data.
-- Next: hold the transfer that withdraws a nearby proxy wall
-  with a more distant surface behind it. Rotate the camera
-  slightly before the transfer completes and compare the
-  focus hit with the geometry published for that frame.
-- Done when: focus and tracing agree during the transfer and
-  the new geometry affects focus once it is published.
-- Related: std.prism.gi.050
-
 ### std.prism.gi.132 — Preserve transparent metal visibility when emissive geometry is present
 
 - Tags: #bug #rendering #3d

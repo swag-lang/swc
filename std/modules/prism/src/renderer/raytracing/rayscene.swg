@@ -392,6 +392,26 @@ func elementsOf!{T}(values: [..] const T)->[..] const Vector4
 // triangles as the live ones. Each instance carries the error of its proxy in world units:
 // probes push their hits back by it, and a ray leaving a drawn surface skips the stand-in of that
 // surface within it (`shaders/tracescene.swg`).
+// Read-only geometry for CPU focus rays. During a proxy transfer the top
+// level still uses the primitive records and addresses of the published batch.
+struct RayFocusGeometry
+{
+    nodes:      [..] const Gpu.BvhNode
+    vertices:   [..] const TracedVertex
+    triangles:  [..] const TracedTriangle
+    primitives: [..] const TracedPrimitive
+    previous:   maybe *const HashTable!{u32, TracedPrimitive}
+}
+
+impl RayFocusGeometry
+{
+    mtd const primitive(index: u32)->TracedPrimitive
+    {
+        let record = .primitives[index]
+        return .previous ? .previous.getOrDefault(index, record) : record
+    }
+}
+
 struct RayScene
 {
     // Built at upload, then extended by the proxies of streamed primitives.
@@ -434,6 +454,10 @@ struct RayScene
     keptNodes:          u64
     keptVertices:       u64
     keptTriangles:      u64
+    focusPrimitives:    HashTable!{u32, TracedPrimitive}     // Before records were edited by the unpublished batch.
+    focusNodes:         Array!{Gpu.BvhNode}                 // The old layout retained only across a compaction.
+    focusVertices:      Array!{TracedVertex}
+    focusTriangles:     Array!{TracedTriangle}
 
     // Placement and emissive tables are reusable across views of the same world.
     preparedPlacement:  u64     // Placement revision the instance and light tables hold; zero to build them again.
@@ -678,6 +702,7 @@ impl RayScene
         .garbage         = 0
         .counters        = {}
         .pendingUpload   = false
+        .releaseFocusGeometry()
         .uploaded        = false
         .animated.clear()
         .animatesMaterials = false
@@ -1927,6 +1952,7 @@ internal impl RayScene
     // Changes the material before a new region streams geometry into a cleared proxy row.
     mtd rebindStreamedMaterial(primitive, material: u32)
     {
+        .keepFocusPrimitive(primitive)
         .primitives[primitive].material = material
         .primitivesChanged = true
         .noteProbeSurface(material)
@@ -2099,6 +2125,7 @@ internal impl RayScene
         }
 
         .pendingUpload        = false
+        .releaseFocusGeometry()
         .primitivesChanged    = .primitivesChanged or .hasVariant
         .counters.compactions += cast(u32, .compacted)
         .revision             += 1
@@ -2202,6 +2229,44 @@ internal impl RayScene
         return false
     }
 
+    // Keep the first published value if this row changes more than once.
+    mtd keepFocusPrimitive(primitive: u32)
+    {
+        if not .tlasNodes.isEmpty()
+        {
+            discard .focusPrimitives.add(primitive, .primitives[primitive], updateValue: false)
+        }
+    }
+
+    private mtd releaseFocusGeometry()
+    {
+        .focusPrimitives.clear()
+        .focusNodes.free()
+        .focusVertices.free()
+        .focusTriangles.free()
+    }
+
+    mtd const focusGeometry()->RayFocusGeometry
+    {
+        var result: RayFocusGeometry
+        result.primitives = .primitives.toSlice()
+        result.previous   = .pendingUpload ? ref .focusPrimitives : null
+        if .pendingUpload and .compacted
+        {
+            result.nodes     = .focusNodes.toSlice()
+            result.vertices  = .focusVertices.toSlice()
+            result.triangles = .focusTriangles.toSlice()
+        }
+        else
+        {
+            result.nodes     = .blasNodes.toSlice()
+            result.vertices  = .vertices.toSlice()
+            result.triangles = .triangles.toSlice()
+        }
+
+        return result
+    }
+
     // Returns the counters of the traced scene.
     mtd const stats()->TracedSceneStats
     {
@@ -2240,10 +2305,12 @@ private impl RayScene
             try .writeMaterials(device)
         }
 
-        if .primitivesChanged
+        // A material edit cannot upload the staged geometry around a held transfer.
+        if .primitivesChanged and not .pendingUpload
         {
             try .primitiveArray.write(device, elementsOf(.primitives.toSlice()))
             .primitivesChanged = false
+            .focusPrimitives.clear()
         }
 
         try .writePlacements(device)
@@ -2443,6 +2510,8 @@ private impl RayScene
     // the next compaction.
     mtd remove(primitive: u32)
     {
+        // An empty row can still have a published instance when a proxy enters.
+        .keepFocusPrimitive(primitive)
         if not .spans[primitive].streamed
         {
             return
@@ -2473,6 +2542,7 @@ private impl RayScene
         triangles.add(sourceTriangles[0 until .baseTriangles])
         for ref span, primitive in .spans where span.streamed
         {
+            .keepFocusPrimitive(cast(u32, primitive))
             let record        = ref .primitives[primitive]
             let firstVertex   = cast(u32, vertices.count)
             let firstNode     = cast(u32, nodes.count)
@@ -2499,10 +2569,13 @@ private impl RayScene
             span.firstNode       = firstNode
         }
 
-        .blasNodes = #move nodes
-        .vertices  = #move vertices
-        .triangles = #move triangles
-        .garbage   = 0
+        .focusNodes     = #move .blasNodes
+        .focusVertices  = #move .vertices
+        .focusTriangles = #move .triangles
+        .blasNodes      = #move nodes
+        .vertices       = #move vertices
+        .triangles      = #move triangles
+        .garbage        = 0
     }
 
     // Reports whether the surfaces of `material` belong in the light list. One without any opacity shows no light: it would take

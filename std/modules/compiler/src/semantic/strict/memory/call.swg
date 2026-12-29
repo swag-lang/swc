@@ -266,7 +266,20 @@ impl MemoryChecker
                                      subject.count != 0 and
                                      place.count == 0 and
                                      program.types.storageKind(target.type) == .Pointer
-                    .keep(at, target, [source], callee, subject.count != 0 ? KeptAt.Both : KeptAt.Any)
+                    // `value keeps value` puts no view of the object in itself: it moves the ones that the object has.
+                    var own: Array!{MemoryPlace}
+                    if isSelf and subject.count == 0 and .listOwnViews(target, ref own)
+                    {
+                        if not own.isEmpty()
+                        {
+                            .keep(at, target, own.toSlice(), callee, KeptAt.Any)
+                        }
+                    }
+                    else
+                    {
+                        .keep(at, target, [source], callee, subject.count != 0 ? KeptAt.Both : KeptAt.Any)
+                    }
+
                     .keepsGlobal = false
                     .isNarrow    = false
                     .isAtField   = false
@@ -1135,6 +1148,35 @@ impl MemoryChecker
             .madeOf = NoValue
             .keepMade(at, target, target.region, target.first, target.type, sources.toSlice(), callee, 0)
         }
+    }
+
+    // Lists what the views of an object show, when it has nothing else than views and plain data. Returns false for an object that owns a block,
+    // which can have a view of that block: the object is then what it can keep. One without such a block cannot show itself, since the
+    // function that would give it a view of its own fields is refused.
+    private mtd listOwnViews(target: MemoryPlace, places: *Array!{MemoryPlace})->bool
+    {
+        if target.type == Native.Invalid
+        {
+            return false
+        }
+
+        var words: Array!{AddressWord}
+        .listWords(target.type, 0, ref words)
+        for word in words
+        {
+            if word.use != .View or word.offset == AnyOffset or word.type == Native.Invalid or word.target == Native.Invalid
+            {
+                return false
+            }
+        }
+
+        for word in words
+        {
+            let shown = .graph.words[.graph.wordAt(target.region, shifted(target.first, word.offset), ref .types)]
+            places.add({region: shown.target, first: shown.shift, type: word.target})
+        }
+
+        return true
     }
 
     // Leaves in a place of the caller the views that the callee keeps.

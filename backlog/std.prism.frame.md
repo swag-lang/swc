@@ -568,6 +568,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   divided by requests processed.
   At eight requests, steady cancel-and-replace p95 stayed near 0.07 microseconds while the
   combined collect, publish and take p95 rose from 0.048 to 0.063 microseconds in the scattered case.
+- Progress: The pick indexes reclaim deleted hash slots at their existing capacity when
+  deleted slots account for at least half the occupied slots. In a Release replay of
+  65,536 turnovers with eight pending picks and four completed replies, both indexes
+  stayed at 32 slots instead of growing to 131,072. The tests verify retained reply
+  identity, request order and borrowed inputs surviving the compaction.
+  Across four paired Release rounds, steady cancel-and-replace p95 per request went from
+  0.060 to 0.085 microseconds at eight pending requests and from 0.089 to 0.104 at 8,192.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

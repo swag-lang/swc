@@ -1,4 +1,4 @@
-#global if #os == Swag.TargetOs.Windows
+﻿#global if #os == Swag.TargetOs.Windows
 
 using Core, Core.Errors, Pixel, Win32, Win32.Gdi32
 
@@ -45,6 +45,15 @@ private struct ChangedBounds
     bounds:       RECT
     rectCount:    u32
     copiedPixels: u64
+}
+
+// One more reference of each part of a graphics device, which a new source receives and releases.
+// The pointers travel as numbers, so that the new source does not show the one that gave them.
+struct DeviceReferences
+{
+    device:  u64
+    context: u64
+    adapter: u64
 }
 
 // One DXGI duplication and a staging texture for an area on a single output.
@@ -202,21 +211,15 @@ impl NativeSource
         }
     }
 
-    func open(options: SourceOptions, shared: maybe *NativeSource = null)->NativeSource fail
+    func open(options: SourceOptions, shared: DeviceReferences = {})->NativeSource fail
     {
         var result: #returntype
         result.options = options
-        if let existing = shared
+        if shared.device
         {
-            result.device  = existing.device
-            result.context = existing.context
-            result.adapter = existing.adapter
-            let deviceRef  = cast(*IUnknown, cast(*void, unwrap result.device))
-            let contextRef = cast(*IUnknown, cast(*void, unwrap result.context))
-            let adapterRef = cast(*IUnknown, cast(*void, unwrap result.adapter))
-            discard deviceRef.lpVtbl.AddRef(deviceRef)
-            discard contextRef.lpVtbl.AddRef(contextRef)
-            discard adapterRef.lpVtbl.AddRef(adapterRef)
+            result.device  = cast(maybe *ID3D11Device, shared.device)
+            result.context = cast(maybe *ID3D11DeviceContext, shared.context)
+            result.adapter = cast(maybe *IDXGIAdapter, shared.adapter)
         }
         else
         {
@@ -330,6 +333,18 @@ impl NativeSource
         }
 
         return result
+    }
+
+    // Takes the references of the device that another source receives.
+    mtd retainDevice()->DeviceReferences
+    {
+        for raw in [cast(*void, unwrap .device), cast(*void, unwrap .context), cast(*void, unwrap .adapter)]
+        {
+            let unknown = cast(*IUnknown, raw)
+            discard unknown.lpVtbl.AddRef(unknown)
+        }
+
+        return {cast(u64, .device), cast(u64, .context), cast(u64, .adapter)}
     }
 
     // Starts GPU readback without waiting for the mapped pixels.
@@ -596,7 +611,7 @@ impl NativeSource
         .metrics.copiedPixels += cast(u64, rect.right - rect.left) * cast(u64, rect.bottom - rect.top)
     }
 
-    mtd reopen(shared: maybe *NativeSource = null) fail
+    mtd reopen(shared: DeviceReferences = {}) fail
     {
         let options = .options
 
@@ -865,7 +880,7 @@ impl Source
         if not mirroring
         {
             let composeStart = Time.monotonicMicroseconds()
-            if not .output.update(target, .composed.pixels.storage(), width, height, fresh or copyUnchanged)
+            if not .output.update(target, .composed.pixels.toSlice(), width, height, fresh or copyUnchanged)
             {
                 return false
             }
@@ -893,7 +908,7 @@ impl Source
         let fresh         = desktopChanged or cursorChanged
         let outputStart   = Time.monotonicMicroseconds()
         if .cursorOutput.update(target,
-                                cast([*] const u8, unwrap .cursorPixels),
+                                Swag.makeSlice(cast([*] const u8, unwrap .cursorPixels), .composed.byteCount),
                                 .options.width,
                                 .options.height,
                                 fresh or copyUnchanged)
@@ -917,7 +932,7 @@ impl Source
         {
             for beginIndex in .sources.count
             {
-                let native = .sources[beginIndex]
+                let native = ref .sources[beginIndex]
                 if native.pending
                 {
                     continue
@@ -930,7 +945,7 @@ impl Source
             {
                 for flushIndex in .sources.count
                 {
-                    let native = .sources[flushIndex]
+                    let native = ref .sources[flushIndex]
                     if not native.pending or native.pendingFlushed
                     {
                         continue
@@ -939,7 +954,7 @@ impl Source
                     native.flushReadback()
                     for markIndex in flushIndex + 1 until .sources.count
                     {
-                        let later = .sources[markIndex]
+                        let later = ref .sources[markIndex]
                         if later.pending and later.context == native.context
                         {
                             later.pendingFlushed = true
@@ -950,7 +965,7 @@ impl Source
 
             for finishIndex in .sources.count
             {
-                let native = .sources[finishIndex]
+                let native = ref .sources[finishIndex]
                 if not native.pending
                 {
                     continue

@@ -105,7 +105,8 @@ through `VulkanDevice.enabledDeviceExtensions()`.
 - The pipeline lanes (`pipelinelanes.swg`) are background threads of the device, a third of the
   processors and at most eight. The shared pool admits one background job at a time when memory runs
   short, and decodes share it: pipelines on that pool ended up compiling one after the other. A lane
-  takes the neutral materials of a scene first, then the prepared passes, then the exact materials.
+  takes the neutral materials of a scene first. Prepared passes and exact materials follow in
+  enqueue order.
 - The compiler does not inline the functions of a device shader: the driver does. Inlining every call
   before it makes the traced shaders take tens of seconds more in the driver. For the same reason a traced
   shader calls each function that traces rays from as few places as it can, through a loop when needed,

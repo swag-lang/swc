@@ -8,9 +8,8 @@ compilation can last tens of seconds, and the pool admits a single background bo
 once memory runs low: a large scene would then build its pipelines one after another, behind
 the longest of them and behind every texture and mesh decode.
 
-The lanes share one list of waiting work. A lane that ends a pipeline takes the most urgent one
-left: a base material, without which nothing is drawn, then a prepared pass, then an exact
-material, whose base already draws.
+A lane takes a waiting base material first so the scene can draw. Prepared passes and exact
+materials then share admission in enqueue order.
 */
 
 // One thread that builds pipelines, started with the first one it is given.
@@ -99,11 +98,16 @@ impl VulkanDevice
             }
 
             let lane: *VulkanPipelineLane = idle
-            lane.cook     = .nextCook(essential: true)
-            lane.prepared = lane.cook ? null : .nextPrepared()
-            if not lane.isBusy()
+            lane.cook = .nextCook(essential: true)
+            if not lane.cook
             {
-                lane.cook = .nextCook(essential: false)
+                // All remaining material cooks are exact, in enqueue order.
+                let exactOrder = .waitingCooks.isEmpty() ? Swag.U64.Max : .waitingCooks[0].queueOrder
+                lane.prepared = .nextPrepared(before: exactOrder)
+                if not lane.prepared
+                {
+                    lane.cook = .nextCook(essential: false)
+                }
             }
 
             if not lane.isBusy()
@@ -249,7 +253,20 @@ impl VulkanDevice
         }
 
         let memory = Swag.availablePhysicalMemory()
-        return memory.valid and memory.bytes < VulkanPipelineLane.HeadroomBytes ? null : idle
+        if memory.valid and memory.bytes < VulkanPipelineLane.HeadroomBytes
+        {
+            return null
+        }
+
+        #static if #os == Swag.TargetOs.Linux
+        {
+            if pipelineCgroupHeadroom() < VulkanPipelineLane.HeadroomBytes
+            {
+                return null
+            }
+        }
+
+        return idle
     }
 
     // Takes the oldest waiting material cook of one kind, called under the lock.
@@ -265,11 +282,16 @@ impl VulkanDevice
         return null
     }
 
-    // Takes the oldest prepared pipeline not started, called under the lock.
-    private mtd nextPrepared()->maybe *VulkanPreparedPipeline
+    // Takes the oldest pending preparation before the given queue position, under the lock.
+    private mtd nextPrepared(before: u64)->maybe *VulkanPreparedPipeline
     {
         for job in .preparedJobs where not job.started
         {
+            if job.queueOrder >= before
+            {
+                return null
+            }
+
             job.started = true
             return job
         }

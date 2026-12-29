@@ -114,9 +114,10 @@ struct ViewSubmission
 {
     public
     {
-        status:  ViewSubmissionStatus     // Whether the view submitted a complete output.
-        tickets: [3] SubmitTicket         // Latest ticket per [[Prism.QueueKind]], indexed by queue. Zero means no work on that queue.
-        serial:  u64                     // Acceptance order within this renderer's view batches. Zero for a skipped draw.
+        status:         ViewSubmissionStatus     // Whether the view submitted a complete output.
+        tickets:        [3] SubmitTicket         // Latest ticket per [[Prism.QueueKind]], indexed by queue. Zero means no work on that queue.
+        serial:         u64                     // Acceptance order within this renderer's view batches. Zero for a skipped draw.
+        originRevision: u64                     // Coordinate-origin revision of the accepted world. Zero when unspecified or skipped.
     }
 }
 

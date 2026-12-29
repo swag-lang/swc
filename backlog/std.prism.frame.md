@@ -484,6 +484,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   when only the revision changes. A delayed `ViewPick` and an exported `PickingBuffer` sample
   report the origin of the rendered frame. Vulkan checks a held frame against its earlier
   origin while a newer origin is already rendering. A missing snapshot returns zero.
+- Progress: A view submission reports the origin revision of its accepted world, after
+  host predecessors run. An accepted failure retains the revision; a skipped draw has none.
+  Hosts can retain this metadata with the output tickets across later world publications.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

@@ -355,8 +355,9 @@ private impl Renderer
                 renderer.acceptedViewSerial += 1
                 if submission
                 {
-                    submission.status = .Failed
-                    submission.serial = renderer.acceptedViewSerial
+                    submission.status         = .Failed
+                    submission.serial         = renderer.acceptedViewSerial
+                    submission.originRevision = world.originRevision
                 }
 
                 renderer.enterView(input, state)

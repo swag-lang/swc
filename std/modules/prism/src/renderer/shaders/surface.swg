@@ -333,7 +333,7 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
     let frame   = frameAt(push.frame)
     let draw    = deref drawRecordAt(push.drawTable, given.instance)
     let wind    = frame.wind
-    let bend    = windBend(wind, draw.wind, draw.model, input.position)
+    var bend    = windBend(wind, draw.wind, draw.model, input.position)
     var world, clip: F32x4
     #[Swag.StrictFloat]
     {
@@ -350,6 +350,15 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
     result.position = clip
     #static if not SurfaceOptions{Options}.isBare({Key})
     {
+        #static if not SurfaceOptions{Options}.isShadow()
+        {
+            if draw.wind.w > 0 and draw.normals[0].w != 0
+            {
+                let wave = draw.normal(LeafWindWave)
+                bend.leafSlope *= flutterSlopeWeight(wave, frame.inverseViewProjection[1].xyz, clip.w, frame.viewport.y)
+            }
+        }
+
         // A reflection flips the side of the transformed tangent frame.
         let side = draw.normals[1].w < 0 ? -input.tangent.w : input.tangent.w
         result.place  = world.xyz

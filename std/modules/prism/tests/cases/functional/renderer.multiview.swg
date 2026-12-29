@@ -8,6 +8,8 @@ using Core, Core.Math
     var device: RecordingDevice
     let gpu: IDevice = ref device
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    // Give this small recording-device fixture a tunable split independent of CPU speed.
+    renderer.graph.balance.minPartTicks = 1
     var scene = screenCube()
     let primitive = scene.meshes[0].primitives[0]
     // Distinct primitives give both views enough recording items to train the tuner.
@@ -101,6 +103,12 @@ using Core, Core.Math
     }
 
     Swag.require(imported == 1)
+
+    let duplicated: [2] ViewTexture = [firstInputs[0], secondInputs[0]]
+    views[1].textures = duplicated
+    let submitted = device.submissions.count
+    requireError(try renderer.renderViews(ref world, views), Errors.BadParameterError, message: "a view binds each material slot at most once")
+    Swag.require(device.submissions.count == submitted)
 
     views[0].textures = secondInputs
     views[1].textures = secondInputs

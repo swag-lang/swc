@@ -68,8 +68,8 @@ func traceViewStages(renderer: *const Renderer, mode: ReplayMode, tick: u32, vie
 
 struct RecordingCompletion
 {
-    listEnd, scopeEnd: u64
-    measuredViews:     u64
+    listEnd, scopeEnd, submitEnd: u64
+    measuredViews:               u64
 }
 
 func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, views: [..] const RenderView, reports: [..] const ViewSubmission, pinned: bool)->RecordingCompletion
@@ -138,6 +138,7 @@ func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, view
         if not stats.droppedJobs
         {
             Swag.require(submit.name == "submit")
+            completion.submitEnd = max(completion.submitEnd, stats.startNs + cast(u64, submit.endMs * 1000000 + 0.5))
             if mode != .Standalone
             {
                 let expected = pinned ? "submit executor dispatch" : "submit caller dispatch"
@@ -465,10 +466,15 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32, native: maybe *VulkanDev
                     let commitNs = Gpu.monotonicTicksToNanoseconds(simulated)
                     let renderedNs = Gpu.monotonicTicksToNanoseconds(rendered)
                     Swag.require(recorded.measuredViews == tickViews.count)
-                    Swag.require(commitNs <= recorded.listEnd and recorded.listEnd <= recorded.scopeEnd and recorded.scopeEnd <= renderedNs)
+                    Swag.require(commitNs <= recorded.listEnd and recorded.listEnd <= recorded.scopeEnd and
+                                 recorded.scopeEnd <= recorded.submitEnd and recorded.submitEnd <= renderedNs)
+                    let submitNs  = recorded.submitEnd - commitNs
+                    let joinedNs  = Gpu.monotonicTicksToNanoseconds(finished - simulated)
                     let ticketsNs = Gpu.monotonicTicksToNanoseconds(observed - simulated)
+                    Swag.require(submitNs <= joinedNs and joinedNs <= ticketsNs)
                     Console.printf("host native % % % %\n", cast(u32, mode), tick, recorded.scopeEnd - commitNs, ticketsNs)
                     Console.printf("host list end % % %\n", cast(u32, mode), tick, recorded.listEnd - commitNs)
+                    Console.printf("host submit boundary % % % %\n", cast(u32, mode), tick, submitNs, joinedNs)
                 }
 
                 if tickViews.count > 1

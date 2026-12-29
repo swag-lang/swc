@@ -28,6 +28,22 @@ private struct DataKey
     owner, address: u64
 }
 
+// One file of the document. The main one comes first, then every linked library, whose bytes and
+// data-blocks follow those of the files loaded before it.
+struct Segment
+{
+    start:      u64        // Offset of its bytes.
+    firstBlock: u64
+    version:    u64
+    path:       String     // Relative to the directory of the main file, empty for it.
+    directory:  String     // The one of `path`, against which its relative paths are read.
+}
+
+// A library block is named by its index instead of the address its file stored: addresses of two
+// files can be equal.
+private const HandleBit     = 1_u64 << 63
+private const DanglingBit   = 1_u64 << 62
+
 struct Document
 {
     reader:               ByteReader
@@ -36,6 +52,10 @@ struct Document
     version:              u64     // Blender version that wrote the file, 405 for 4.5.
     private byAddress:    HashTable!{u64, u64}
     private byOwner:      HashTable!{DataKey, u64}
+    segments:             Array!{Segment}     // Empty until a library is linked.
+    private byLibraryAddress: HashTable!{DataKey, u64}     // Keyed by segment and stored address.
+    private redirects:    HashTable!{u64, u64}     // Each resolved placeholder block to the data-block it stands for.
+    private storage:      Array!{u8}     // Every file of the document, once a library is linked.
     private pointerBytes: u64
     private largeBlocks:  bool
 }
@@ -196,9 +216,159 @@ impl Document
         try .schema.read(ref data, .pointerBytes)
     }
 
+    // The segment that holds the byte at `offset`, 0 for the main file.
+    mtd const segmentOf(offset: u64)->u64
+    {
+        var index = .segments.count
+        while index > 1 and offset < .segments[index - 1].start
+        {
+            index -= 1
+        }
+
+        return index ? index - 1 : 0
+    }
+
+    // The version of Blender that wrote the file holding `record`.
+    mtd const versionOf(record: Record)->u64
+        => .segments.isEmpty() ? .version : .segments[.segmentOf(record.offset)].version
+
+    // The directory of the file holding `record`, relative to that of the main file.
+    mtd const directoryOf(record: Record)->string
+    {
+        if .segments.isEmpty()
+        {
+            return ""
+        }
+
+        return .segments[.segmentOf(record.offset)].directory.toString()
+    }
+
+    mtd const isMainBlock(block: Block)->bool => .segments.count < 2 or block.offset < .segments[1].start
+
+    // Adds the data-blocks of `library`, a file read on its own, after those of the document.
+    mtd append(library: *Document, path: string) fail
+    {
+        if library.pointerBytes != .pointerBytes or library.reader.bigEndian != .reader.bigEndian
+        {
+            fail UnsupportedFormatError{"Blender linked library has another memory layout"}
+        }
+
+        if .segments.isEmpty()
+        {
+            .storage.add(.reader.bytes)
+            .segments.add({version: .version})
+        }
+
+        let segment       = .segments.count
+        let base          = .storage.count
+        let firstBlock    = .blocks.count
+        let structureBase = .schema.structures.count
+        let typeBase      = .schema.byType.count
+        let directory = Path.directoryName(path) orelse ""
+        .segments.add({base, firstBlock, library.version, String.from(path), String.from(directory)})
+        .storage.add(library.reader.bytes)
+        .reader.bytes = .storage.toSlice()
+
+        for ref structure in library.schema.structures
+        {
+            for ref field in structure.fields
+            {
+                field.typeIndex += typeBase
+            }
+
+            .schema.structures.add(#move structure)
+        }
+
+        for structure in library.schema.byType
+        {
+            .schema.byType.add(structure == Swag.U64.Max ? structure : structure + structureBase)
+        }
+
+        for source, index in library.blocks
+        {
+            var block: Block = source
+            let target = firstBlock + index
+            block.offset    += base
+            block.structure = block.structure < library.schema.structures.count ? block.structure + structureBase : Swag.U64.Max
+            block.owner     = block.owner ? block.owner + firstBlock : 0
+            if block.address
+            {
+                discard .byLibraryAddress.add({segment, block.address}, target, updateValue: false)
+                if block.code == #run blockCode("DATA")
+                {
+                    discard .byOwner.add({block.owner, block.address}, target, updateValue: false)
+                }
+
+                block.address = HandleBit | target
+            }
+
+            .blocks.add(block)
+        }
+    }
+
+    // Makes every pointer to the placeholder block `placeholder` name the data-block `target`.
+    mtd redirect(placeholder, target: u64)
+    {
+        discard .redirects.add(placeholder, HandleBit | target)
+    }
+
+    // Turns an address stored at `offset` into the one that names its block in the document.
+    private mtd const translate(offset, owner, address: u64)->u64
+    {
+        if not address or .segments.isEmpty()
+        {
+            return address
+        }
+
+        let segment = .segmentOf(offset)
+        if not segment
+        {
+            if not .byOwner.contains({owner, address})
+            {
+                if let entry = .byAddress.tryFind(address)
+                {
+                    if let target = .redirects.tryFind(entry.value)
+                    {
+                        return target.value
+                    }
+                }
+            }
+
+            return address
+        }
+
+        if let entry = .byOwner.tryFind({owner, address})
+        {
+            return HandleBit | entry.value
+        }
+
+        if let entry = .byLibraryAddress.tryFind({segment, address})
+        {
+            if let target = .redirects.tryFind(entry.value)
+            {
+                return target.value
+            }
+
+            return HandleBit | entry.value
+        }
+
+        return address | DanglingBit
+    }
+
     mtd const blockAt(address: u64, owner = 0_u64)->maybe *const Block
         where result from .blocks
     {
+        if address & HandleBit and not .segments.isEmpty()
+        {
+            let index = address & ~HandleBit
+            if index < .blocks.count
+            {
+                return ref .blocks[index]
+            }
+
+            return null
+        }
+
         if owner
         {
             if let entry = .byOwner.tryFind({owner, address})
@@ -251,7 +421,8 @@ impl Document
             return deref field
         }
 
-        fail invalidError("Blender SDNA structure is missing a required field")
+        let structure = .schema.structures[record.structure].name.toString()
+        fail invalidError(Format.toString("Blender SDNA structure % is missing the field %", structure, name).toString())
     }
 
     mtd const fieldAny(record: Record, name, oldName: string)->Field fail
@@ -268,7 +439,7 @@ impl Document
     {
         if field.size != size
         {
-            fail invalidError("Blender SDNA field has an unexpected size")
+            fail invalidError(Format.toString("Blender SDNA field % has % bytes instead of %", field.name, field.size, size).toString())
         }
 
         return record.offset + field.offset
@@ -293,7 +464,27 @@ impl Document
             fail invalidError("Blender SDNA field does not store a pointer")
         }
 
-        return .reader.number(try .fieldOffset(record, field, .pointerBytes), .pointerBytes)
+        let address = .reader.number(try .fieldOffset(record, field, .pointerBytes), .pointerBytes)
+        return .translate(record.offset, record.owner, address)
+    }
+
+    // The pointers of an inline array of them.
+    mtd const pointersOf(record: Record, field: Field)->Array!{u64} fail
+    {
+        if not field.isPointer
+        {
+            fail invalidError("Blender SDNA field does not store pointers")
+        }
+
+        let start = try .fieldOffset(record, field, field.size)
+        var result: #returntype
+        for index in field.size / .pointerBytes
+        {
+            let address = .reader.number(start + index * .pointerBytes, .pointerBytes)
+            result.add(.translate(record.offset, record.owner, address))
+        }
+
+        return result
     }
 
     mtd const pointerIf(record: Record, name: string)->u64 fail
@@ -349,7 +540,8 @@ impl Document
             fail invalidError("Blender pointer array is truncated")
         }
 
-        return .reader.number(block.offset + index * .pointerBytes, .pointerBytes)
+        let address = .reader.number(block.offset + index * .pointerBytes, .pointerBytes)
+        return .translate(block.offset, block.owner, address)
     }
 
     mtd const embedded(record: Record, field: Field)->Record fail

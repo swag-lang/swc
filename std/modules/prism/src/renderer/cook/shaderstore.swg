@@ -3,7 +3,7 @@
 using Core
 
 // Gives a device its own store with the local, baked and shared tiers in precedence order.
-func openShaderStore(directory, bakedDirectory, sharedDirectory: string, compile: bool)->*ShaderCache
+func openShaderStore(directory, bakedDirectory, sharedDirectory: string, compile: bool, compatible: [..] const string)->*ShaderCache
 {
     catch Directory.create(directory, true)
     var baked = String.from(bakedDirectory)
@@ -34,6 +34,6 @@ func openShaderStore(directory, bakedDirectory, sharedDirectory: string, compile
     }
 
     let result = Memory.new!{ShaderCache}()
-    result.open({cook: {tiers: tiers.toSlice()}, compile})
+    result.open({cook: {tiers: tiers.toSlice()}, compile, compatibleToolchains: compatible})
     return result
 }

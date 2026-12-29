@@ -1,6 +1,8 @@
 #global internal
 #global namespace Shading
 
+const LeafWindWave: F32x3 = [8.4, 5.1, 7.3]
+
 struct WindBend
 {
     offset:      F32x3
@@ -24,6 +26,23 @@ impl WindBend
         let local = Swag.vecCross(y, z) * rest.x + Swag.vecCross(z, x) * rest.y + Swag.vecCross(x, y) * rest.z
         return Swag.vecDot(local, local) > 1e-12 ? local : rest
     }
+}
+
+// Average flutter slopes when the wave can no longer be reconstructed at the render scale.
+func flutterSlopeWeight(worldWave, verticalRay: F32x3, clipW, height: f32)->f32
+{
+    let span  = verticalRay * clipW
+    let phase = Swag.vecDot(span, span) * Swag.vecDot(worldWave, worldWave)
+    if clipW <= 0 or phase <= 0 or height <= 0
+    {
+        return 1
+    }
+
+    // The inverse projection's vertical direction gives world units for a unit of clip Y,
+    // independent of lens shift and jitter. A wavelength of two to four pixels fades in.
+    let scale         = height * 3.14159265_f32
+    let pixelsSquared = (scale * scale) / phase
+    return smoothstep(4, 16, pixelsSquared)
 }
 
 // Bend builds up from the root. A shorter wave moves nearby leaf surfaces independently.
@@ -51,7 +70,7 @@ func windBend(wind: WindSample, response: F32x4, model: Columns4x4, position: F3
     let height      = clamp((position.y - response.x) * response.y, 0.0_f32, 1.0_f32)
     let slope       = height > 0 and height < 1 ? response.y : 0
     let canopy      = height * height
-    let wave: F32x3 = [8.4, 5.1, 7.3]
+    let wave        = LeafWindWave
     let root        = model[3]
     let rootPhase   = root.x * LeafWindSpatialX + root.z * LeafWindSpatialZ - wind.direction.w
     let phase       = Swag.vecDot(position, wave) + rootPhase

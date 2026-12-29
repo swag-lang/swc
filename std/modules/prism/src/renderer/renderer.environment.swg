@@ -106,6 +106,11 @@ impl Renderer
         }
 
         let solar   = .settings.solarSky.enabled
+        .frameAtmosphere = {}
+        if world.drawAtmosphere and .settings.useSceneAtmosphere and not solar and not .settings.neutralLighting
+        {
+            .frameAtmosphere = buildFrameAtmosphere(world.lights.records.toSlice())
+        }
         var azimuth = .settings.environmentRotation.radians
         if solar
         {
@@ -279,4 +284,42 @@ private impl Renderer
 
     const SolarOptions = EnvironmentOptions{cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 32,
                                             irradianceSize: 16, sheenSize: 16, sheenSamples: 16}
+}
+
+
+// The same terrestrial Perez model as the cooked daylight panorama. Only the visible sky
+// responds here, so moving a light never uploads or recooks image-based lighting.
+private func buildFrameAtmosphere(lights: [..] const RenderLight)->Shading.AtmosphereConstants
+{
+    var result: #returntype
+    for ref light in lights where light.live and light.atmosphereSlot >= 1 and light.atmosphereSlot <= 2
+    {
+        let slot = light.atmosphereSlot - 1
+        if result.toward[slot][3] != 0
+        {
+            continue
+        }
+
+        let toLight = -light.direction
+        let up = Math.max(toLight.y, 0)
+        let toward = Vector3{toLight.x, up, toLight.z}.normalized()
+        let sky = SolarSky.createToward(toward, .Terrestrial, Vector3.One)
+        let twilight = Math.smoothstep(-0.15, 0, toLight.y)
+        let radiance = light.radiance.isFinite() ? light.radiance * (twilight * 0.1) : Vector3.Zero
+        result.toward[slot] = [toward.x, toward.y, toward.z, 1]
+        result.radiance[slot] = [radiance.x, radiance.y, radiance.z, 0]
+        result.zenith[slot] = [sky.zenith.x, sky.zenith.y, sky.zenith.z, 0]
+    }
+
+    let turbidity = SolarSky.turbidity(.Terrestrial)
+    let x = SolarSky.xCoefficients(turbidity)
+    let y = SolarSky.yCoefficients(turbidity)
+    let luminance = SolarSky.luminanceCoefficients(turbidity)
+    for index in 5
+    {
+        result.distribution[index] = [x[index], y[index], luminance[index], 0]
+    }
+    result.enabled = 1
+
+    return result
 }

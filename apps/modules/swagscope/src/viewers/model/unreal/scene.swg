@@ -524,6 +524,23 @@ private impl SceneReader
                     .result.report.add(package.name(object.nameIndex), .Component, .Unavailable, Errors.message(error))
                 }
             }
+            else if kind == "HDRIBackdrop_C" and package.importPath(object.classIndex) == "/HDRIBackdrop/Blueprints/HDRIBackdrop"
+            {
+                catch .lighting.readHdriBackdrop(ref .mounts, package, object) as error
+                {
+                    try checkCancellation()
+                    .result.report.add(package.name(object.nameIndex), .Lighting, .Unavailable, Errors.message(error))
+                }
+            }
+            else if kind == "UsdStageActor"
+            {
+                catch .placeUsdStage(package, object, ref nodeIndices, rootNode) as error
+                {
+                    try checkCancellation()
+                    .lastAssetError = String.from(Errors.message(error))
+                    .result.report.add(package.name(object.nameIndex), .Sublevel, .Unavailable, .lastAssetError)
+                }
+            }
             else if kind == "SkyLightComponent" or
                     kind == "SkyAtmosphereComponent" or
                     kind == "ExponentialHeightFogComponent" or
@@ -578,6 +595,46 @@ private impl SceneReader
         }
 
         try .collectMapLevels(package, ref nodeIndices, rootNode, levels)
+    }
+
+    mtd placeUsdStage(package: *const Package, actor: ObjectExport, nodeIndices: *Array!{s32}, rootNode: s32) fail
+    {
+        let path = try readUsdStagePath(ref .mounts, package, actor)
+        var stage = try Prism.Scene.load(path, {deferImageFiles: true, deferMeshBuffers: true})
+        try checkCancellation()
+        var instances = 0_u64
+        for ref node in stage.nodes
+        {
+            instances += node.instances.count
+        }
+        if instances > MaximumSceneInstances - .instances
+        {
+            fail OverflowError{"The embedded USD stage exceeds the Unreal scene instance limit."}
+        }
+
+        let component = try package.objectReference(actor, "RootComponent")
+        var parent = rootNode
+        if component > 0 and cast(u64, component) <= package.exports.count
+        {
+            parent = try .addComponent(package, nodeIndices, cast(u64, component - 1), rootNode, 0)
+        }
+
+        if stage.nodes.count > MaximumSceneNodes - .result.scene.nodes.count
+        {
+            fail OverflowError{"The embedded USD stage exceeds the Unreal scene node limit."}
+        }
+
+        let first = .result.scene.meshes.count
+        for ref mesh in stage.meshes
+        {
+            try .admitMeshGeometry(mesh)
+        }
+
+        appendUsdStage(ref .result.scene, ref stage, parent)
+        .instances += cast(u32, instances)
+        .meshSlots.resize(.result.scene.meshes.count)
+        .lightmapUvSets.resize(.result.scene.meshes.count)
+        Slice.fill(.lightmapUvSets.toSlice()[first to], -1)
     }
 
     mtd placeMapComponent(package: *const Package, object: ObjectExport, kind: string, node: u32, landscape: *LandscapeReader) fail
@@ -761,6 +818,12 @@ private impl SceneReader
 
     mtd placedMesh(package: *const Package, object: ObjectExport, className: string, component: *Component)->u32 fail
     {
+        if className == "StaticMeshComponent" and .lighting.hdriBackdrop and
+           blueprintPath(package, object) == "/HDRIBackdrop/Blueprints/HDRIBackdrop"
+        {
+            return Prism.NoMesh
+        }
+
         if className != "StaticMeshComponent" or component.written & .Mesh
         {
             if className == "StaticMeshComponent" and try .captureSkyDome(package, component)
@@ -1043,7 +1106,7 @@ private impl SceneReader
         return mesh
     }
 
-    mtd recordMesh(mesh: #move Prism.Mesh, slots: [..] const u32, lightmapUv: s32 = -1)->u32 fail
+    mtd admitMeshGeometry(mesh: *Prism.Mesh) fail
     {
         // Keep small meshes available for inspection. Large meshes and those
         // beyond the inline budget share file ranges across material overrides.
@@ -1062,6 +1125,11 @@ private impl SceneReader
         }
 
         .vertices += count
+    }
+
+    mtd recordMesh(mesh: #move Prism.Mesh, slots: [..] const u32, lightmapUv: s32 = -1)->u32 fail
+    {
+        try .admitMeshGeometry(ref mesh)
         let meshIndex = cast(u32, .result.scene.meshes.count)
         .result.scene.meshes.add(#move mesh)
         .lightmapUvSets.add(lightmapUv)

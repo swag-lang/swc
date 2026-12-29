@@ -706,24 +706,43 @@ private impl Renderer
             }
         }
 
+        // Keep small sets local so a previous high-fan-in view cannot make them scan a large table.
+        var smallSlots: [8] u64
         for request, index in views where request.textures.count
         {
-            .viewSlots.clear()
-            .viewSlots.reserve(request.textures.count)
-            for input in request.textures
+            let inputs = request.textures
+            let many   = inputs.count > smallSlots.count
+            if many
+            {
+                .viewSlots.clear()
+                .viewSlots.reserve(inputs.count)
+            }
+
+            for input, binding in inputs
             {
                 if input.material + 1_u64 >= .materials.count or (input.slot != .BaseColor and input.slot != .Emissive)
                 {
                     fail Errors.BadParameterError{"a view texture needs a scene material and its base color or emissive slot"}
                 }
 
-                let slot = (cast(u64, input.material) << 32) | cast(u32, input.slot)
-                if .viewSlots.contains(slot)
+                let slot      = (cast(u64, input.material) << 32) | cast(u32, input.slot)
+                var duplicate = false
+                if many
+                {
+                    discard .viewSlots.add(slot)
+                    duplicate = .viewSlots.count != binding + 1
+                }
+                else
+                {
+                    duplicate = Slice.contains(smallSlots[until binding], slot)
+                    smallSlots[binding] = slot
+                }
+
+                if duplicate
                 {
                     fail Errors.BadParameterError{"a view binds each material slot at most once"}
                 }
 
-                discard .viewSlots.add(slot)
                 if let source = .viewOutputs.tryFind(input.target.id)
                 {
                     if source.value >= index

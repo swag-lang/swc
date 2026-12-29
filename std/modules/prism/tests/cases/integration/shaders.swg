@@ -109,6 +109,13 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     Swag.require(compilerless.stats().shaderCompiles == 0)
     closeTestDevice(compilerless)
 
+    let unauthorized: [1] string = ["other-compiler"]
+    let rejected = expect Prism.openVulkanDevice({validation: true, cacheDirectory: shipped, bakedShaders: baked,
+                                                 compileShaders: false, compatibleShaderToolchains: unauthorized})
+    requireError(try coverColor(rejected), Gpu.ShaderCompilationError)
+    Swag.require(rejected.stats().shadersFound == 0 and rejected.stats().shaderCompiles == 0)
+    closeTestDevice(rejected)
+
     let bare = expect Prism.openVulkanDevice({validation: true, cacheDirectory: shipped, bakedShaders: empty, compileShaders: false})
     requireError(try coverColor(bare))
     closeTestDevice(bare)
@@ -203,6 +210,135 @@ func virtualPackColor(options: VulkanDeviceOptions, scene: *const Scene, pack: s
     let completeInstall    = Path.combine(folder, "complete-install")
     offline.cacheDirectory = completeInstall
     Swag.require(expect virtualPackColor(offline, ref scene, pack) == virtual)
+}
+
+// Renders the switch from one view at 1x to two composed views at mixed sample counts.
+// A fresh install uses the baked tier alone. The reference renderer keeps frame history off.
+func bakedViewFrames(options: VulkanDeviceOptions, scene: *const Scene, compositionPack: maybe *String = null,
+                     missingComposition = false)->[4] Hash.Sha256.Digest fail
+{
+    let device = try Prism.openVulkanDevice(options)
+    defer closeTestDevice(device)
+    let shaders = shadersOf(device)
+    if compositionPack
+    {
+        let pack: *String = compositionPack
+        shaders.setPackObserver(func|pack|(source: Gpu.ShaderTextSource, path: string)
+        {
+            if source.stage == .Fragment and Utf8.startsWith(source.text, "//@swag composeView\n")
+            {
+                deref pack = String.from(path)
+            }
+        })
+    }
+    defer shaders.setPackObserver(null)
+
+    let gpu: IDevice = device
+    var renderer = try Renderer.create(gpu, {quality: .Reference, preparePipelines: false, cook: {enabled: false}})
+    try renderer.upload(scene)
+    var world: RenderWorld
+    world.extract(scene)
+    let left = try gpu.createTarget({width: 64, height: 64, sampled: true})
+    defer gpu.destroyTarget(left)
+    let right = try gpu.createTarget({width: 64, height: 64, sampled: true})
+    defer gpu.destroyTarget(right)
+    let display = try gpu.createTarget({width: 130, height: 64})
+    defer gpu.destroyTarget(display)
+
+    let center = frontCamera()
+    var away = center
+    away.target.x += 1000
+    var single = cpuRenderSettings()
+    single.shadows.enabled = false
+    var multiple = single
+    multiple.samples = 4
+    var views: [2] RenderView = [
+        {view: renderer.createView(), camera: center, target: left, settings: single, background: {0, 0, 0, 1}},
+        {view: renderer.createView(), camera: away, target: right, settings: single, background: {0, 0, 0, 1}}]
+    let layout: [2] ViewComposition = [
+        {source: left, region: {0, 0, 64, 64}},
+        {source: right, region: {66, 0, 64, 64}}]
+    try renderer.renderViews(ref world, views[0 until 1])
+    let first = try Prism.readTarget(gpu, left)
+    Swag.require(first.pixelColor(32, 32).g > 120)
+
+    views[0].settings = multiple
+    try renderer.renderViews(ref world, views)
+    let antialiased = try Prism.readTarget(gpu, left)
+    var result: #returntype
+    result[0] = Hash.Sha256.compute(first.pixels.toSlice())
+    result[1] = Hash.Sha256.compute(antialiased.pixels.toSlice())
+    Swag.require(result[0] != result[1], "the diagonal edge must change at four samples")
+    if missingComposition
+    {
+        requireError(try renderer.composeViews(display, layout, {0, 0, 1, 1}), Gpu.ShaderCompilationError,
+                     message: "shader 'compose.frag' (fragment): the shader 'fragment' needs a compiler or a cooked stage")
+    }
+    else
+    {
+        try renderer.composeViews(display, layout, {0, 0, 1, 1})
+        let composite = try Prism.readTarget(gpu, display)
+        Swag.require(composite.pixelColor(32, 32).g > 120 and composite.pixelColor(98, 32).g < 15 and
+                     composite.pixelColor(65, 32).b == 255)
+        result[2] = Hash.Sha256.compute(composite.pixels.toSlice())
+        views[0].camera = away
+        views[0].settings = single
+        views[1].camera = center
+        views[1].settings = multiple
+        try renderer.renderViews(ref world, views)
+        try renderer.composeViews(display, layout, {0, 0, 1, 1})
+        let changed = try Prism.readTarget(gpu, display)
+        Swag.require(changed.pixelColor(32, 32).g < 15 and changed.pixelColor(98, 32).g > 120 and
+                     changed.pixelColor(65, 32).b == 255)
+        result[3] = Hash.Sha256.compute(changed.pixels.toSlice())
+    }
+
+    if not options.compileShaders
+    {
+        let stats = device.stats()
+        Swag.require(not shaders.canCompile() and stats.shaderCompiles == 0 and stats.shadersFound != 0 and
+                     stats.fallbackPipelines == 0 and shaders.stats().cook.published == 0)
+    }
+
+    return result
+}
+
+// A fresh Vulkan install can change MSAA and compose two cameras using baked shaders.
+// Removing the composition fragment still lets both views draw and names the missing stage.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let folder = freshDirectory("view-install")
+    defer catch Directory.delete(folder, recurse: true)
+    let cooking = Path.combine(folder, "bake")
+    let empty   = Path.combine(folder, "empty")
+    expect Directory.create(empty)
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {0, 1, 0, 1}, unlit: true})
+    var triangle = primitiveOf(0)
+    triangle.positions.add([{-1, -1, 0}, {1, -1, 0}, {0, 1, 0}])
+    triangle.indices.add([0_u32, 1, 2])
+    var primitives: Array!{Primitive}
+    primitives.add(#move triangle)
+    placeMesh(ref scene, #move primitives)
+
+    let bake = VulkanDeviceOptions{validation: true, cacheDirectory: cooking, bakedShaders: empty,
+                                   shaderFallbacks: false, rayQueries: false}
+    var compositionPack: String
+    let reference = expect bakedViewFrames(bake, ref scene, ref compositionPack)
+    Swag.require(not compositionPack.isEmpty())
+
+    let installed = Path.combine(folder, "installed")
+    let baked = shaderTier(cooking)
+    var offline = VulkanDeviceOptions{validation: true, cacheDirectory: installed, bakedShaders: baked,
+                                      compileShaders: false, shaderFallbacks: false, rayQueries: false}
+    Swag.require(expect bakedViewFrames(offline, ref scene) == reference)
+    expect File.delete(compositionPack)
+    let incomplete = Path.combine(folder, "incomplete")
+    offline.cacheDirectory = incomplete
+    let surviving = expect bakedViewFrames(offline, ref scene, missingComposition: true)
+    Swag.require(surviving[0] == reference[0] and surviving[1] == reference[1])
 }
 
 // A pipeline whose shaders no tier holds draws with its fallback at once, and its own shaders

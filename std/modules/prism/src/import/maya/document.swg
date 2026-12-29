@@ -29,6 +29,7 @@ struct Document
     animationStore: AnimationStore
     skinStore:      SkinStore
     dag:            DagInstances
+    references:     References
     meters:         f32 = 0.01
     degrees:        f32 = 1
 
@@ -72,8 +73,18 @@ impl Document
             }
 
             let command = try .reader.take()
+            if command == "createNode" or
+               command == "select" or
+               command == "setAttr" or
+               command == "connectAttr" or
+               command == "parent"
+            {
+                try .loadReferences()
+            }
+
             switch command
             {
+            case "file":        try .readFileCommand()
             case "createNode":  try .readNode()
             case "setAttr":     try .readAttribute()
             case "select":      try .readSelection()
@@ -86,6 +97,49 @@ impl Document
 
             try .reader.finishCommand()
         }
+
+        try .loadReferences()
+    }
+
+    // Reads the units and up axis of a file without its content, and reports whether it holds
+    // animation curves.
+    mtd readSettings()->bool fail
+    {
+        var animated = false
+        try .reader.advance()
+        while .reader.token.kind != .End
+        {
+            if .reader.token.kind == .Semicolon
+            {
+                try .reader.advance()
+                continue
+            }
+
+            let command = try .reader.take()
+            switch command
+            {
+            case "currentUnit":
+                try .readUnits()
+
+            case "upAxis":
+                try .readUpAxis()
+
+            case "createNode":
+                if .reader.token.isArgument() and animationKind(.reader.token.text) != .None
+                {
+                    animated = true
+                }
+
+                try .reader.skipArguments()
+
+            default:
+                try .reader.skipArguments()
+            }
+
+            try .reader.finishCommand()
+        }
+
+        return animated
     }
 
     private mtd readNode() fail
@@ -106,6 +160,22 @@ impl Document
         .selectedGenerator = Missing
         .selectedCurve     = Missing
         .selectedSkin      = Missing
+        .references.selected = ""
+        if kind == "reference"
+        {
+            while .reader.token.isArgument()
+            {
+                let argument = try .reader.take()
+                if argument == "-n" or argument == "-name"
+                {
+                    .references.selected = .references.qualify(try .reader.take())
+                    .references.addNode(.references.selected)
+                }
+            }
+
+            return
+        }
+
         if kind == "ikHandle"
         {
             .evaluated = "Maya IK handles need baking"
@@ -138,8 +208,8 @@ impl Document
             let argument = try .reader.take()
             switch argument
             {
-            case "-n", "-name":        name = try .reader.take()
-            case "-p", "-parent":      parentName = try .reader.take()
+            case "-n", "-name":        name = .references.qualify(try .reader.take())
+            case "-p", "-parent":      parentName = .references.qualify(try .reader.take())
             case "-ss", "-skipSelect": skipSelect = true
             default: break
             }
@@ -206,15 +276,22 @@ impl Document
         if parentName.count != 0
         {
             node.parent = .findNode(parentName)
-            if node.parent == Missing
+            if node.parent == Missing and .references.isUnread(parentName)
+            {
+                .references.note(Format.toString("Maya node % parented under an unread reference", name))
+            }
+            else if node.parent == Missing
             {
                 fail UnsupportedFormatError{Errors.mkString(Format.toString("Maya cannot resolve parent '%' of node '%'", parentName, name))}
             }
 
-            node.depth = .nodes[node.parent].depth + 1
-            if node.depth > MaxHierarchyDepth
+            if node.parent != Missing
             {
-                fail limitError("Maya hierarchy exceeds the depth limit of %", MaxHierarchyDepth)
+                node.depth = .nodes[node.parent].depth + 1
+                if node.depth > MaxHierarchyDepth
+                {
+                    fail limitError("Maya hierarchy exceeds the depth limit of %", MaxHierarchyDepth)
+                }
             }
         }
 
@@ -421,6 +498,16 @@ impl Document
         return index
     }
 
+    // Commands of a file never write to a node that a referenced file selected.
+    mtd deselect()
+    {
+        .selected          = Missing
+        .selectedShader    = Missing
+        .selectedGenerator = Missing
+        .selectedCurve     = Missing
+        .selectedSkin      = Missing
+    }
+
     private mtd readSelection() fail
     {
         .selected          = Missing
@@ -428,12 +515,14 @@ impl Document
         .selectedGenerator = Missing
         .selectedCurve     = Missing
         .selectedSkin      = Missing
+        .references.selected = ""
         while .reader.token.isArgument()
         {
             let isFlag = .reader.token.isFlag()
-            let name   = try .reader.take()
+            var name   = try .reader.take()
             if not isFlag
             {
+                name = .references.qualify(name)
                 .selected          = .findNode(name)
                 .selectedShader    = .materialGraph.find(name)
                 .selectedGenerator = .generators.find(name)
@@ -459,11 +548,11 @@ impl Document
             }
             else if source.count == 0
             {
-                source = text
+                source = .references.resolve(.references.qualify(text))
             }
             else if destination.count == 0
             {
-                destination = text
+                destination = .references.resolve(.references.qualify(text))
             }
         }
 
@@ -502,6 +591,12 @@ impl Document
             return
         }
 
+        if .references.selected.count != 0 and (name == ".ed" or name == ".edits")
+        {
+            try .readReferenceEdits()
+            return
+        }
+
         var index     = .selected
         var shader    = .selectedShader
         var generator = .selectedGenerator
@@ -510,7 +605,7 @@ impl Document
         let dot       = Utf8.indexOf(name, '.')
         if dot != Swag.U64.Max and dot > 0
         {
-            let owner = name[until dot]
+            let owner = .references.qualify(name[until dot])
             index     = .findNode(owner)
             shader    = .materialGraph.find(owner)
             generator = .generators.find(owner)
@@ -568,7 +663,7 @@ impl Document
         }
     }
 
-    private mtd readUnits() fail
+    mtd readUnits() fail
     {
         while .reader.token.isArgument()
         {
@@ -608,7 +703,7 @@ impl Document
         }
     }
 
-    private mtd readUpAxis() fail
+    mtd readUpAxis() fail
     {
         while .reader.token.isArgument()
         {
@@ -829,11 +924,6 @@ impl Document
             {
                 let source = .sourceNode(cast(u32, index))
                 let skin   = .skinStore.binding(source)
-                if skin and node.prototype != Missing
-                {
-                    scene.noteIgnored("Maya skin deformation on additional DAG paths")
-                }
-
                 let useSource = not bindings.isEmpty() and
                                 node.inheritMaterial and
                                 not bindings[index].hasAssignment()
@@ -890,6 +980,15 @@ impl Document
         .generators.publish(ref scene)
         try .skinStore.publish(ref scene, output.toSlice())
         try .animationStore.publish(me, ref scene, output.toSlice(), .zUp, options.maxNodes)
+
+        // The joint copies of the additional DAG paths also copy their baked motion.
+        try .skinStore.publishInstances(me, ref scene, output.toSlice(), options, .zUp)
+        for ref note in .references.notes
+        {
+            scene.noteIgnored(note.toString())
+        }
+
+        .dag.publishUnplaced(me, ref scene)
         return scene
     }
 

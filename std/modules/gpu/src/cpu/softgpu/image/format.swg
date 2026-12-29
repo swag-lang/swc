@@ -158,7 +158,7 @@ impl Format
             srgbToLinear(cast(u32, texel[2])),
             unorm8ToFloat(cast(u32, texel[3]))}
 
-        case .Rgba16Float: return halvesToFloats(texel)
+        case .Rgba16Float: return halvesToFloats(Math.readLittleEndian!{u64}(texel))
 
         case .Rgba32Float: return {
             readF32(texel),

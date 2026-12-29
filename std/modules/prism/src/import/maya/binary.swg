@@ -25,7 +25,15 @@ func readBinary(bytes: [..] const u8, document: *Document) fail
         try checkImportCancellation("Maya Binary")
         let child = try children.chunk(wide)
         let kind  = child.form
-        if kind == "CONS"
+        // The records of binary file references are not decoded.
+        if child.tag == "FREF" or
+           child.tag == "FRDI" or
+           kind == "RFRN" or
+           (kind == "HEAD" and hasReferenceRecord(child.content, wide))
+        {
+            document.references.note(String.from("Maya Binary file references"))
+        }
+        else if kind == "CONS"
         {
             try readConnections(child.content, wide, ref document.materialGraph)
         }
@@ -42,6 +50,22 @@ func readBinary(bytes: [..] const u8, document: *Document) fail
             try readNode(child, wide, document)
         }
     }
+}
+
+// The header records are otherwise not read, so a damaged one ends the search without an error.
+private func hasReferenceRecord(bytes: [..] const u8, wide: bool)->bool
+{
+    var list = BinaryCursor{bytes: bytes}
+    while list.remaining() != 0
+    {
+        let item = catch list.chunk(wide) { return false }
+        if item.tag == "FREF" or item.tag == "FRDI"
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 private func readConnections(bytes: [..] const u8, wide: bool, graph: *MaterialGraph) fail

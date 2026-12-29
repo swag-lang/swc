@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Image
 #global export
 
@@ -27,11 +28,25 @@ public func halfToFloat(half: u32)->f32
     return (half & 0x8000) != 0 ? -magnitude : magnitude
 }
 
-// Converts four consecutive 16-bit half floats, as [[Gpu.SoftGpu.Image.halfToFloat]] does.
-internal func halvesToFloats(source: [*] const u8)->Math.Vector4
+// Returns the four lanes of `value`, read at once.
+#[Swag.Trusted("the four fields of a 'Vector4' are one after the other")]
+internal func vectorLanes(value: Math.Vector4)->Math.Simd.F32x4 => Math.Simd.load(ref value.x)
+
+// Returns the vector made of the four lanes.
+#[Swag.Trusted("the four fields of a 'Vector4' are one after the other")]
+internal func lanesVector(lanes: Math.Simd.F32x4)->Math.Vector4
+{
+    var result: Math.Vector4
+    Math.Simd.store(ref result.x, lanes)
+    return result
+}
+
+// Converts four 16-bit half floats, the first one in the low bits of `source`, as
+// [[Gpu.SoftGpu.Image.halfToFloat]] does.
+internal func halvesToFloats(source: u64)->Math.Vector4
 {
     // Normal half floats and zeros only need their exponents rebased and their fields moved.
-    let packed    = Math.Simd.splat(Math.readLittleEndian!{u64}(source))
+    let packed    = Math.Simd.splat(source)
     let halves    = Swag.vecWidenLo(cast #bit(Math.Simd.U16x8, packed))
     let magnitude = halves & 0x7FFF_u32
     let zero      = magnitude == Math.Simd.splat(0_u32)
@@ -39,16 +54,14 @@ internal func halvesToFloats(source: [*] const u8)->Math.Vector4
     if Swag.vecAll(zero | normal)
     {
         let bits = ((halves & 0x8000_u32) << 16) | (((magnitude + 0x1C000_u32) << 13) & ~zero)
-        var result: Math.Vector4
-        Math.Simd.store(ref result.x, cast #bit(Math.Simd.F32x4, bits))
-        return result
+        return lanesVector(cast #bit(Math.Simd.F32x4, bits))
     }
 
     return {
-        halfToFloat(readU16(source)),
-        halfToFloat(readU16(source + 2)),
-        halfToFloat(readU16(source + 4)),
-        halfToFloat(readU16(source + 6))}
+        halfToFloat(cast(u32, source & 0xFFFF)),
+        halfToFloat(cast(u32, (source >> 16) & 0xFFFF)),
+        halfToFloat(cast(u32, (source >> 32) & 0xFFFF)),
+        halfToFloat(cast(u32, source >> 48))}
 }
 
 // Packs two floats as half floats: `value.x` in the low 16 bits (GLSL.std.450 `PackHalf2x16`).

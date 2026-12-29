@@ -23,7 +23,8 @@ internal func rendererDeviceServices(options: Gpu.VulkanDeviceOptions, profile: 
 {
     var directory = options.cacheDirectory.count ? String.from(options.cacheDirectory) : defaultCacheDirectory()
     let started   = profile ? Gpu.deviceProfileNow() : 0
-    let shaders   = openShaderStore(directory, options.bakedShaders, options.sharedShaders, options.compileShaders)
+    let shaders   = openShaderStore(directory, options.bakedShaders, options.sharedShaders, options.compileShaders,
+                                 options.compatibleShaderToolchains)
     shaders.profileCapture = profile
     shaders.setCompileObserver(onCompile)
     discard (profile?.startup("Open cooked shader cache", started) orelse 0)

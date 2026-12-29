@@ -1,8 +1,6 @@
 # Clauses that public functions do not say, although the check finds them in their bodies: see tools/repo/clauses.py.
 # module | function | clause | reason
 
-# Moves inside one parameter that the check cannot tell from true ones: design.safety.004.
-core | Core.Slice.sort | values keeps values.value | 'values keeps values' says it
 pixel | Pixel.MathExpression.measure | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Painter.drawMath | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Painter.drawMathCenter | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache

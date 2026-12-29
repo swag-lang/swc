@@ -286,6 +286,55 @@ func checkReloadedInterface(next, host: *const Vulkan.Shader.Reflection, hostByt
     }
 }
 
+// Vulkan maintenance4 permits consuming the first components of a wider output vector.
+func matchesVaryingType(output, input: [..] const u32, maintenance4: bool)->bool
+{
+    if output == input
+    {
+        return true
+    }
+
+    if not maintenance4 or output.count < 3 or not input.count or output[0] != Vulkan.Shader.Spv.OpTypeVector
+    {
+        return false
+    }
+
+    if input[0] == Vulkan.Shader.Spv.OpTypeVector
+    {
+        return input.count >= 3 and output[1] > input[1] and output[2 until] == input[2 until]
+    }
+
+    return output[2 until] == input
+}
+
+// Links separately compiled classic stages before passing their words to Vulkan.
+func checkReloadedVaryings(outputs, inputs: [..] const Vulkan.Shader.InterfaceVariable, maintenance4: bool) fail
+{
+    for ref input in inputs
+    {
+        var match, hasOutput = false
+        for ref output in outputs where output.location == input.location
+        {
+            hasOutput = true
+            if matchesVaryingType(output.typeLayout.toSlice(), input.typeLayout.toSlice(), maintenance4)
+            {
+                match = true
+                break
+            }
+        }
+
+        if not hasOutput
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("the fragment stage reads varying location % without a vertex output", input.location))}
+        }
+
+        if not match
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("the vertex output and fragment input have incompatible types at varying location %", input.location))}
+        }
+    }
+}
+
 impl VulkanShaderReload
 {
     // Milliseconds without a change after which a save is complete: an editor can write a file in several steps, or several files.
@@ -951,10 +1000,20 @@ impl VulkanDevice
             hostBytes = Math.max(hostBytes, range.offset + range.size)
         }
 
+        var outputs, inputs: Array!{Vulkan.Shader.InterfaceVariable}
         for stage, index in job.reloaded
         {
-            let next = try Vulkan.Shader.Reflection.parseForReload(words[cast(u32, stage.stage)].toSlice())
+            var next = try Vulkan.Shader.Reflection.parseForReload(words[cast(u32, stage.stage)].toSlice())
             try checkReloadedInterface(ref next, ref hosts[index], hostBytes)
+            if stage.stage == .Vertex
+            {
+                outputs = #move next.outputs
+            }
+            else if stage.stage == .Fragment
+            {
+                inputs = #move next.inputs
+            }
+
             for binding in next.bindings where (binding.kind == .StorageImage and not .storageImages) or
                                                (binding.kind == .AccelerationStructure and not .rayQuery)
             {
@@ -973,6 +1032,11 @@ impl VulkanDevice
         if not mesh.isEmpty()
         {
             return try .buildMeshPipeline(ref job.state, ref words[cast(u32, Vulkan.Shader.Stage.Task)], mesh, fragment)
+        }
+
+        if not fragment.isEmpty()
+        {
+            try checkReloadedVaryings(outputs.toSlice(), inputs.toSlice(), .maintenance4)
         }
 
         return try .buildPipeline(ref job.state, ref words[cast(u32, Vulkan.Shader.Stage.Vertex)], fragment)

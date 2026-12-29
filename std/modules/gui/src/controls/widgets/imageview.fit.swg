@@ -30,7 +30,9 @@ impl ImageView
 
         if fit.texture.isValid()
         {
-            .app().renderer.removeTexture(ref fit.texture)
+            var texture = fit.texture
+            fit.texture = {}
+            .app().renderer.removeTexture(ref texture)
         }
 
         fit.width, fit.height = 0
@@ -88,7 +90,9 @@ impl ImageView
                 {
                     if fit.texture.isValid()
                     {
-                        renderer.removeTexture(ref fit.texture)
+                        var texture = fit.texture
+                        fit.texture = {}
+                        renderer.removeTexture(ref texture)
                     }
 
                     fit.texture = texture

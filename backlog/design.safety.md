@@ -853,9 +853,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   that gives it adds its effects (`values/callbacks.swg`, `values.callback.swg`). The closure has to be written in the call or in a variable
   with this value only, or be a parameter that is passed on. Refused under `never` until it is worth the work: a closure that captures
   the closure of a parameter, a parameter `func||` that receives closures itself, and `null` for a `maybe func||`.
-- Evidence: `swc fix --clauses` proposes `never writes` without knowing which closures only run during a call: it proposes
-  nothing for a function that calls its parameter.
-- Next: give `swc fix --clauses` what `runsDuringCall` knows, then try the proposals of `core` that have a closure as parameter, such as `sort`.
+- Evidence: `swc fix --clauses` knows which closures only run during a call, and proposes `never writes` for a function that calls its
+  parameter. On `core`, `compiler`, `gui` and `gpu` it proposes the same clauses as before: no caller there needs one more.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, std.compiler.050
 
@@ -1016,38 +1015,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: the program above is refused.
 - Related: design.safety.007
 
-### design.safety.014 — A task group that is moved leaves its loans behind
+### design.safety.018 — A closed enum can hold a number that none of its values has
 
-- Tags: #safety #threads #soundness
-- Problem: What a task group or a `Swag.Task` has on loan is judged by the variable that holds it. Moving the group away, by `return #move group` or into a list, leaves the loans with the old variable: the tasks outlive what they use.
-- Evidence: `var total = 0_u32; var group: Swag.TaskGroup; group.spawn(func|ref total|() { total += 1 }); return #move group` is accepted.
-- Next: Treat the move of a group or of a task that has a loan as needing trust, or follow the loan to where the group goes.
-- Done when: the program above and `list.add(#move group)` are refused.
-- Related: design.safety.007
-
-### design.safety.015 — The order in which the fields of a struct are dropped is ignored for loans
-
-- Tags: #safety #threads #soundness
-- Problem: A group that is a field waits for its tasks when the struct drops it. Fields drop in reverse order, so a field declared after the group ends before the tasks do.
-- Evidence: `struct S { group: Swag.TaskGroup, data: D }`, a task spawned on `s.group` with `ref v = s.data`: confirmed at run time, `data` drops while the task still uses it.
-- Next: Compare the places of the group and of what is lent inside one variable: what is lent must be declared before the group.
-- Done when: the program above is refused, and the same struct with `data` first is accepted.
-- Related: design.safety.007
-
-### design.safety.016 — A call through a value drops what the callee lends
-
-- Tags: #safety #threads #soundness
-- Problem: A function or a method that says `where lends x to group` can be taken as a function value or implement an interface method that says nothing. A call through the value then makes no loan.
-- Evidence: `let cb = ref start` with `start` saying `where lends total to group`, then `cb(ref group, ref total); total += 1` is accepted. The same through an interface.
-- Next: Refuse taking such a function as a value, and an implementation that lends where its interface method does not say it, as the other clauses are refused.
-- Done when: both programs are refused.
-- Related: design.safety.007
-
-### design.safety.017 — A lend does not say which group of an object holds the loan
-
-- Tags: #safety #threads #soundness
-- Problem: `where lends total to g` names a parameter. When `g` holds two groups, waiting for one of them ends the loan that the other one has.
-- Evidence: `start` spawns on `g.b`; the caller calls `g.a.join()` and then writes `total`: accepted while the task runs.
-- Next: Carry the path of the group in the lend, or let a wait on a group that is a field of the named object end nothing.
-- Done when: the program above is refused, and a wait on the object that was named still ends the loan.
-- Related: design.safety.007
+- Tags: #safety #values #language
+- Problem: An enum without a value 0 can still be 0: a variable, a field or an item of an `Array` that receives no value is zero. A strict source needs
+  trust to forge a value with `cast #bit`, and none to obtain this one.
+- Evidence: with `enum C { R = 1, G = 2 }`, `var c: C`, a field `c: C` of a default struct and `Array!{C}.resize` all give 0, in a strict source. No
+  memory error follows from it: the bounds tests stay, and an exhaustive `switch` keeps its test for the value that no case has.
+- Next: the owner chooses. Either a strict source refuses the default value of such a type, or the default of an enum is its first value, or a closed
+  enum does not promise that it holds one of its values, and then `cast #bit` needs no trust either.
+- Done when: the reference says what a closed enum can hold, and the checker agrees.
+- Related: design.safety.005

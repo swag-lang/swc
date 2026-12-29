@@ -130,7 +130,7 @@ impl Renderer
     // submitted views keep their frame histories. Supply no reports or one per view.
     // A report count mismatch raises [[Core.Errors.BadParameterError]] before the graph
     // borrows the slice, so the host can still use any earlier tickets stored there.
-    // An empty or foreign predecessor also raises that error before adding any jobs.
+    // An empty, expired or foreign predecessor also raises that error before adding any jobs.
     //
     // For a prepared scene and view batch, schedule world extraction before
     // rendering and inspection of the reports after it.
@@ -355,8 +355,9 @@ private impl Renderer
                 renderer.acceptedViewSerial += 1
                 if submission
                 {
-                    submission.status = .Failed
-                    submission.serial = renderer.acceptedViewSerial
+                    submission.status         = .Failed
+                    submission.serial         = renderer.acceptedViewSerial
+                    submission.originRevision = world.originRevision
                 }
 
                 renderer.enterView(input, state)

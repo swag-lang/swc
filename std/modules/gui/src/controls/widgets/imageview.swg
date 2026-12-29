@@ -274,7 +274,9 @@ private impl ImageView
         {
             if not renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
             {
-                renderer.removeTexture(ref .uploadedTexture)
+                var texture = .uploadedTexture
+                .uploadedTexture = {}
+                renderer.removeTexture(ref texture)
             }
 
             return
@@ -282,8 +284,9 @@ private impl ImageView
 
         // The texture of a linear image holds encoded colors in another format, so it is made anew.
         let uploaded = renderer.addImage(.image)
-        renderer.removeTexture(ref .uploadedTexture)
+        var texture = .uploadedTexture
         .uploadedTexture = uploaded
+        renderer.removeTexture(ref texture)
     }
 
     mtd updateUploadedFrame()
@@ -308,7 +311,9 @@ private impl ImageView
 
             if .uploadedTexture.isValid()
             {
-                .app().renderer.removeTexture(ref .uploadedTexture)
+                var texture = .uploadedTexture
+                .uploadedTexture = {}
+                .app().renderer.removeTexture(ref texture)
             }
 
             .uploadedTexture = uploaded
@@ -317,7 +322,9 @@ private impl ImageView
         {
             if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(frame.pixels.buffer))
             {
-                .app().renderer.removeTexture(ref .uploadedTexture)
+                var texture = .uploadedTexture
+                .uploadedTexture = {}
+                .app().renderer.removeTexture(ref texture)
             }
         }
     }
@@ -729,7 +736,9 @@ impl ImageView
             {
                 if view.previousTexture.isValid()
                 {
-                    view.app().renderer.removeTexture(ref view.previousTexture)
+                    var texture = view.previousTexture
+                    view.previousTexture = {}
+                    view.app().renderer.removeTexture(ref texture)
                 }
             })
     }
@@ -751,7 +760,9 @@ impl ImageView
         .resetFittedPreview()
         if .uploadedTexture.isValid()
         {
-            .app().renderer.removeTexture(ref .uploadedTexture)
+            var texture = .uploadedTexture
+            .uploadedTexture = {}
+            .app().renderer.removeTexture(ref texture)
         }
 
         .movie.clear()
@@ -1068,7 +1079,7 @@ impl ImageView
         }
 
         .clear()
-        .image           = #move deref image
+        swap(ref .image, ref deref image)
         .uploadedTexture = uploaded
         .tiledImage      = tiled
         .zoomToFit()
@@ -1196,7 +1207,9 @@ impl ImageView
         .planarHasAlpha = view.alpha != null
         if not .app().renderer.updateTexture(.uploadedTexture, view)
         {
-            .app().renderer.removeTexture(ref .uploadedTexture)
+            var texture = .uploadedTexture
+            .uploadedTexture = {}
+            .app().renderer.removeTexture(ref texture)
         }
 
         .invalidate()
@@ -1247,7 +1260,9 @@ impl ImageView
 
         if not .app().renderer.updateTexture(.uploadedTexture, view)
         {
-            .app().renderer.removeTexture(ref .uploadedTexture)
+            var texture = .uploadedTexture
+            .uploadedTexture = {}
+            .app().renderer.removeTexture(ref texture)
         }
 
         .invalidate()
@@ -1307,7 +1322,9 @@ impl ImageView
 
             .clearDrawing()
             .resetFittedPreview()
-            .app().renderer.removeTexture(ref .uploadedTexture)
+            var texture = .uploadedTexture
+            .uploadedTexture = {}
+            .app().renderer.removeTexture(ref texture)
             .uploadedTexture = uploaded
             swap(ref .image, image)
             .invalidate()
@@ -1386,7 +1403,7 @@ impl ImageView
         }
 
         .clearForReplacement(scaleRatio)
-        .image           = #move deref image
+        swap(ref .image, ref deref image)
         .uploadedTexture = uploaded
         .tiledImage      = tiled
         .sigZoomChanged.call(me)
@@ -1469,7 +1486,9 @@ impl ImageView
 
         if .uploadedTexture.isValid()
         {
-            .app().renderer.removeTexture(ref .uploadedTexture)
+            var texture = .uploadedTexture
+            .uploadedTexture = {}
+            .app().renderer.removeTexture(ref texture)
         }
 
         .clearDrawing()

@@ -134,6 +134,7 @@ impl InfoBar
     // units, and `autoDismissDelay` applies with [[Gui.InfoBarFlags.AutoDismiss]].
     #[Swag.Discardable]
     func create(parent: *Wnd, message: maybe string, kind: InfoBarKind, flags = InfoBarFlags.None, height: f32 = 40, autoDismissDelay: Time.Duration = 4_s)->*InfoBar
+        where result from parent
     {
         Swag.assert(parent != null)
         Swag.assert(height > 0, "information bar height must be positive")

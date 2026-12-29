@@ -116,9 +116,7 @@ internal impl Renderer
         d.frame                = prepared.frame
         if not .virtualTextureMounts.isEmpty() and .device.features().fragmentStores
         {
-            let frame = d.cameraFrame
-            .viewState.virtualTextureFeedback.observe({d.request.camera, frame.outputProjection, frame.width,
-                                                       frame.height, frame.explicitCamera, d.request.view.generation})
+            .viewState.virtualTextureFeedback.observe(virtualTextureDemandView(d.request, d.cameraFrame))
             d.virtualTextureSlot = try .viewState.virtualTextureFeedback.capture(.device, .virtualTextureEpoch)
             if let capture = d.virtualTextureSlot
             {
@@ -1794,11 +1792,12 @@ internal impl Renderer
             }
 
             // Overlays declare their passes over the opaque scene, before anything is recorded.
-            var overlayGraph = OverlayGraph{graph: graph, color: d.sceneColor,
-                                            recorders: ref me.overlayRecorders, output: ref me.overlayOutput, screen: ref me.overlayScreen}
             for overlay in d.overlays
             {
+                var overlayGraph = OverlayGraph{graph: graph, color: d.sceneColor,
+                                                recorders: ref me.overlayRecorders, output: ref me.overlayOutput, screen: ref me.overlayScreen}
                 try overlay.declare(me.device, overlayContext, ref overlayGraph)
+                try overlayGraph.validate()
             }
 
             for ref recorder in me.overlayRecorders

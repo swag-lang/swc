@@ -12,6 +12,7 @@ private const MaxEarTests = 4_u64 * 1024 * 1024
 struct PolygonCutter
 {
     triangles: Array!{u32}     // Three corner indices per triangle, in the winding of the polygon.
+    fallback:  PolygonFallback // Why the last cut used a fan after ear clipping.
 
     private
     {
@@ -26,7 +27,8 @@ impl PolygonCutter
     // Replaces `triangles` with those of the polygon `corners`.
     //
     // A polygon with fewer than three corners, or without area, gives none. One that crosses itself
-    // is cut as far as it can be and finished as a fan. Every corner must be finite.
+    // may be cut only partway and finished as a fan. `fallback` records this, including when
+    // the work limit is reached with corners left. Every corner must be finite.
     mtd cut(corners: [..] const Vector3)
         where ends .active
         where ends .offsets
@@ -34,6 +36,7 @@ impl PolygonCutter
         where ends .triangles
     {
         .triangles.clear()
+        .fallback = .None
         if corners.count < 3
         {
             return
@@ -197,6 +200,13 @@ impl PolygonCutter
                 else if area > 0
                 {
                     tests += count
+                    if tests > MaxEarTests
+                    {
+                        .fallback = .EarTestLimit
+                        .addFan()
+                        return
+                    }
+
                     if not .holdsCorner(previous, current, next)
                     {
                         ear = candidate
@@ -205,8 +215,9 @@ impl PolygonCutter
                 }
             }
 
-            if tests > MaxEarTests or (ear == Swag.U64.Max and flat == Swag.U64.Max)
+            if ear == Swag.U64.Max and flat == Swag.U64.Max
             {
+                .fallback = .NoEar
                 .addFan()
                 return
             }

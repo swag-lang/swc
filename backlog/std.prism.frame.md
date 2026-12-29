@@ -109,6 +109,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: An invalid read identifies the declaring pass and its input, even when a later
   pass writes that input. Excess record writes identify the pass, reservation and list before
   any record flush or GPU submission.
+  An overlay that declares an access after adding another pass now fails before recording.
+  The named error applies across scene, output and screen stages. The next valid frame can draw.
 - Done when: Reject undeclared writes, reads before production and dependency cycles with
   pass and resource names. Preserve external side effects through pruning, isolate bindings
   and produce the same composed pixels as explicit sequential passes. Document which graph
@@ -225,6 +227,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   to 3.17 ms. These are medians of the eight 200-sample runs per mode.
 - Progress: Frames whose measured passes are too small to vary their recording part count
   keep learning pass costs without advancing the host allowance's tuning epoch.
+  The multiview test uses enough distinct draw items to train both tuners and verifies
+  that one view can advance without changing the other view or the stand-alone renderer.
 - Evidence: Cost-based cuts under a hard 512-item bound preserved order but raised recording
   p99 for the 256-item control with three available workers and competing jobs from 155 to
   322 µs. The 7,600-item p99 under the same load stayed near 1.88 ms. Keep equal spans for
@@ -482,6 +486,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   when only the revision changes. A delayed `ViewPick` and an exported `PickingBuffer` sample
   report the origin of the rendered frame. Vulkan checks a held frame against its earlier
   origin while a newer origin is already rendering. A missing snapshot returns zero.
+- Progress: A view submission reports the origin revision of its accepted world, after
+  host predecessors run. An accepted failure retains the revision; a skipped draw has none.
+  Hosts can retain this metadata with the output tickets across later world publications.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

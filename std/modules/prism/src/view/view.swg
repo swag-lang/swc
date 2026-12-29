@@ -350,6 +350,16 @@ impl View
     #[Swag.Discardable]
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool, waterTime: f64 = 0)->u64
     {
+        var replaced, replacement, replacementTicks: u64
+        // Write the trace after releasing the request lock.
+        defer
+        {
+            if replaced
+            {
+                .snapshot.recordReplacement(replaced, replacement, replacementTicks)
+            }
+        }
+
         Sync.scopedLock(ref .mutex)
         .serial += 1
         if .deviceFailed.isRaised()
@@ -361,14 +371,21 @@ impl View
             return .serial
         }
 
+        let requestedAt = Time.monotonicTicks()
         if .requested
         {
             .replacedRequests += 1
             .lastReplacedFrame = .wanted.serial
+            if .snapshot.isRecording()
+            {
+                replaced         = .wanted.serial
+                replacement      = .serial
+                replacementTicks = requestedAt
+            }
         }
 
         .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime,
-                   requestedAt: Time.monotonicTicks()}
+                   requestedAt: requestedAt}
         let metering = .settings.autoExposure.enabled
         if .sceneMetering.enabled or not .sceneVolumes.isEmpty() or
            (metering and (camera.metering.overrideRange or camera.metering.compensation != 0))

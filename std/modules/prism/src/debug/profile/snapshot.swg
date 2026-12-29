@@ -75,6 +75,13 @@ private struct SnapshotPresentation
     time:    u64
 }
 
+private struct SnapshotReplacement
+{
+    request:     u64
+    replacement: u64
+    time:        u64
+}
+
 enum ProfileAssetType: string
 {
     Unspecified = ""
@@ -210,6 +217,7 @@ struct ProfileSnapshot
     const MaxFrameBytes      = 8 * 1024 * 1024
     const MaxStreamingFrames = 12_000_u32
     const MaxPresentations   = 12_000_u32
+    const MaxReplacements    = 12_000_u32
     const MaxStreamingSpans  = 96_000_u32
     const MaxPipelineSpans   = 8_000_u32
     const HudIntervalNs      = 250_000_000_u64
@@ -229,6 +237,7 @@ struct ProfileSnapshot
     stopNs:           u64
     frameRows:        Array!{SnapshotFrame}
     presentations:    Array!{SnapshotPresentation}
+    replacements:     Array!{SnapshotReplacement}
     timings:          Array!{FrameStats}
     shadowFrames:     HashTable!{u64, VirtualShadowStats}
     streaming:        Array!{StreamingSpan}
@@ -246,6 +255,7 @@ struct ProfileSnapshot
     skippedStats:     u32
 
     skippedPresentations: u64
+    skippedReplacements:  u64
 }
 
 impl ProfileSnapshot
@@ -480,6 +490,34 @@ impl ProfileSnapshot
         }
     }
 
+    // Records when a new host request replaces one that has not started rendering.
+    mtd recordReplacement(request, replacement, ticks: u64)
+    {
+        let session = .collecting.load()
+        if not session
+        {
+            return
+        }
+
+        let time = Gpu.monotonicTicksToNanoseconds(ticks)
+        Sync.scopedLock(ref .mutex)
+        if .collecting.load() != session or
+           time < session or
+           time >= session + cast(u64, .durationMs) * 1_000_000
+        {
+            return
+        }
+
+        if .replacements.count < MaxReplacements
+        {
+            .replacements.add({request, replacement, time})
+        }
+        else
+        {
+            .skippedReplacements += 1
+        }
+    }
+
     // Called after the renderer completes a view request, before the device publishes it.
     mtd addFrame(request, requestedAt: u64, stats: maybe *const FrameStats, images, meshes: Streaming.LoaderStats)
         where ends .frameRows
@@ -555,7 +593,9 @@ impl ProfileSnapshot
         .frameRows            = {}
         .shadowFrames         = {}
         .presentations        = {}
+        .replacements         = {}
         .skippedPresentations = 0
+        .skippedReplacements  = 0
         .hud?.remove(.BottomRight, HudKey)
         if error.count
         {
@@ -658,6 +698,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     var shadowFrames:     HashTable!{u64, VirtualShadowStats}
     var frames:           Array!{SnapshotFrame}
     var presentations:    Array!{SnapshotPresentation}
+    var replacements:     Array!{SnapshotReplacement}
     var streaming:        Array!{StreamingSpan}
     var waits:            Array!{StreamingSpan}
     var opening:          [OpeningMarkCount] u64
@@ -704,7 +745,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
             origin = Math.min(origin, time)
         }
 
-        metadata = Format.toString("{\"pid\":%,\"logical_cpus\":%,\"clock_frequency_hz\":%,\"start_ns\":%,\"end_ns\":%,\"frames\":%,\"frame_origin_ns\":%,\"timed_frames\":%,\"skipped_frame_stats\":%,\"streaming_frames\":%,\"streaming_spans\":%,\"skipped_streaming_spans\":%,\"presentation_events\":%,\"skipped_presentation_events\":%}",
+        metadata = Format.toString("{\"pid\":%,\"logical_cpus\":%,\"clock_frequency_hz\":%,\"start_ns\":%,\"end_ns\":%,\"frames\":%,\"frame_origin_ns\":%,\"timed_frames\":%,\"skipped_frame_stats\":%,\"streaming_frames\":%,\"streaming_spans\":%,\"skipped_streaming_spans\":%,\"presentation_events\":%,\"skipped_presentation_events\":%,\"replaced_request_events\":%,\"skipped_replaced_request_events\":%}",
                                    Env.Process.currentProcessId(),
                                    Hardware.processorCount(),
                                    Time.monotonicFrequency(),
@@ -718,11 +759,14 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
                                    streaming.count,
                                    skippedStreaming,
                                    snapshot.presentations.count,
-                                   snapshot.skippedPresentations)
+                                   snapshot.skippedPresentations,
+                                   snapshot.replacements.count,
+                                   snapshot.skippedReplacements)
         timings       = #move snapshot.timings
         frames        = #move snapshot.frameRows
         shadowFrames  = #move snapshot.shadowFrames
         presentations = #move snapshot.presentations
+        replacements  = #move snapshot.replacements
     }
 
     scope
@@ -782,6 +826,11 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     for presentation in presentations
     {
         trace.addPresentation(presentation.request, presentation.time)
+    }
+
+    for replacement in replacements
+    {
+        trace.addReplacement(replacement.request, replacement.replacement, replacement.time)
     }
 
     for ref span in streaming

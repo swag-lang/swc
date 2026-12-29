@@ -1235,7 +1235,16 @@ internal impl VulkanDevice
     // Reports whether a buffer released by [[destroyTrackedBuffer]] still holds native memory.
     public mtd const bufferAwaitingRetirement(buffer: BufferHandle)->bool => .trackedRetirements.contains(buffer.id)
 
-    private mtd retireBuffer(buffer: BufferHandle, tracked: bool)
+    // Releases a private readback whose only GPU uses were copies through
+    // [[Gpu.IDevice.copyTargetToBuffer]]. `lastCopy` must be its last copy ticket.
+    // Buffers with no known copy or that may serve other declared uses retire conservatively.
+    public mtd destroyTargetReadbackAfter(buffer: BufferHandle, lastCopy: SubmitTicket)
+    {
+        let graphics = lastCopy.isValid() and lastCopy.queue == .Graphics and .ownsTicket(lastCopy) ? lastCopy.value : 0
+        .retireBuffer(buffer, tracked: false, lastGraphics: graphics)
+    }
+
+    private mtd retireBuffer(buffer: BufferHandle, tracked: bool, lastGraphics = 0_u64)
     {
         let owned   = catch .buffer(buffer)
         {
@@ -1248,8 +1257,10 @@ internal impl VulkanDevice
             discard .trackedRetirements.add(buffer.id)
         }
 
+        let exclusive = lastGraphics != 0 and owned.kind == .Readback and owned.usage == .None and
+                        not owned.address and not owned.lastStream and not owned.allocation.placed
         garbage.allocations.add(owned.allocation)
-        .discardLater(#move garbage)
+        .discardLater(#move garbage, lastGraphics: exclusive ? lastGraphics : 0)
         deref owned = {}
         .freeBuffers.add(resourceSlot(buffer.id))
     }
@@ -1320,15 +1331,16 @@ internal impl VulkanDevice
         return handle
     }
 
-    // Allocates a device buffer for an upload that writes its entire contents before any read.
-    public mtd createStreamDestination(desc: BufferDesc)->BufferHandle fail
+    // Allocates an uninitialized device buffer for later uploads. Upload each range before
+    // reading it. Set `concurrentRead` when graphics and compute share the buffer.
+    public mtd createStreamDestination(desc: BufferDesc, concurrentRead: bool = false)->BufferHandle fail
     {
         if not desc.size or desc.memory != .Device
         {
             fail Errors.BadParameterError{"a stream destination needs a nonempty buffer of device memory"}
         }
 
-        return try .allocateBuffer(desc, concurrentRead: false)
+        return try .allocateBuffer(desc, concurrentRead)
     }
 
     private mtd allocateBuffer(desc: BufferDesc, concurrentRead: bool)->BufferHandle fail

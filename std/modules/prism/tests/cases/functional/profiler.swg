@@ -243,6 +243,46 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     Swag.require(crowded.jobs.count == FrameProfiler.MaxJobs and crowded.droppedJobs == 3)
 }
 
+struct CalibratedDevice
+{
+    using base: DeviceProxy
+    sample:     CalibratedTimestamp
+}
+
+impl IDevice for CalibratedDevice
+{
+}
+
+impl ITimestampCalibration for CalibratedDevice
+{
+    mtd impl calibrateTimestamp(_: u64)->CalibratedTimestamp => .sample
+}
+
+// A wide calibration window can overlap the frame even when its endpoints exceed u64.
+#test
+{
+    var recording: RecordingDevice
+    var device = CalibratedDevice{base: {device: ref recording}}
+    let gpu: IDevice = ref device
+    let display = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(display)
+    var profiler = FrameProfiler.create()
+    defer profiler.release(gpu)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+
+    device.sample = {monotonicNs: 1, maxDeviationNs: Swag.U64.Max}
+    runFrame(gpu, ref graph, ref profiler, display, 0)
+    let wide = profiler.frameStats()
+    Swag.require(wide.gpuTimed and wide.gpuStart.isValid(), "the wide sample overlaps the frame")
+    Swag.require(wide.gpuStart.monotonicNs == 1 and wide.gpuStart.maxDeviationNs == Swag.U64.Max)
+
+    device.sample = {monotonicNs: Swag.U64.Max, maxDeviationNs: 1}
+    runFrame(gpu, ref graph, ref profiler, display, 0)
+    let future = profiler.frameStats()
+    Swag.require(future.gpuTimed and not future.gpuStart.isValid(), "the future sample lies outside the frame")
+}
+
 // The render graph times every live pass between two timestamps around its barriers, and the
 // frame reports each pass and their sum within the GPU time.
 #test

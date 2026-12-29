@@ -14,6 +14,24 @@ struct TargetReadbackSlot
     pending: bool     // Whether a copy waits to be read.
 }
 
+impl TargetReadbackSlot
+{
+    // This private buffer is only passed to copyTargetToBuffer and read by the CPU.
+    mtd release(device: IDevice)
+    {
+        if device is VulkanDevice as vulkan
+        {
+            vulkan.destroyTargetReadbackAfter(.buffer, .ticket)
+        }
+        else
+        {
+            device.destroyBuffer(.buffer)
+        }
+
+        deref me = {}
+    }
+}
+
 // Reads the frames drawn into a target back without waiting for the GPU.
 //
 // [[Prism.TargetReadback.begin]] copies the target into a readback buffer of the next frame slot
@@ -51,9 +69,7 @@ impl TargetReadback
         let bytes = cast(u64, desc.width) * desc.height * 4
         if slot.size < bytes
         {
-            device.destroyBuffer(slot.buffer)
-            slot.buffer = {}
-            slot.size   = 0
+            slot.release(device)
             slot.buffer = try device.createBuffer(BufferDesc{size: bytes, memory: .Readback}, [])
             slot.size   = bytes
         }
@@ -109,8 +125,7 @@ impl TargetReadback
     {
         for ref slot in .slots
         {
-            device.destroyBuffer(slot.buffer)
-            deref slot = {}
+            slot.release(device)
         }
 
         .next = 0

@@ -909,8 +909,9 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and projection in their local frustum planes. At X = ±2^20 the classic raster path
   covers 224 pixels and both cluster paths retain the triangle. The Vulkan replay uses
   a sheared placement and a reflected placement, with an excluded control at the origin.
-- Next: Compare paged raster coverage and classic GPU occlusion at the same offsets.
-  Add a classic GPU occlusion case whose rounded center and extent miss a vertex.
+- Next: Compare packed page raster coverage with the classic raster path at the
+  frustum edge. Classic two-phase occlusion has a perspective regression at the
+  same offsets, recovering visible pixels after an occluder moves.
 - Done when: both cluster and GPU occlusion bounds enclose the
   positions the raster draws, with equivalent results near the origin.
   Repeat across a camera-origin shift with mirrored and sheared transforms.

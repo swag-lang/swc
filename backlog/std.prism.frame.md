@@ -41,6 +41,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Scheduling rejects missing, expired or foreign predecessor jobs before adding nodes.
   Reset invalidates old handles even after the host graph reuses their storage. A running or
   completed graph rejects new batches before changing its jobs or the preceding GPU reports.
+  A host batch rejected at entry because a standalone frame owns the renderer also keeps the
+  previous reports and their tickets intact for the caller to retire.
   Guarded Core operations check job ownership and build before adding edges, changing
   job policies or waiting on a job.
 - Evidence: animation and physics supply real predecessors. A test completes with one
@@ -121,6 +123,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   An overlay that declares an access after adding another pass now fails before recording.
   The named error applies across scene, output and screen stages. A pass that uses an undeclared
   buffer or texture also fails before recording. The same renderer can draw the next valid frame.
+  A pass handle from another declaration fails before recording even when the new pass reuses
+  its index. The regression retries the frame with a pass from the current declaration.
 - Done when: Reject undeclared writes, reads before production and dependency cycles with
   pass and resource names. Preserve external side effects through pruning, isolate bindings
   and produce the same composed pixels as explicit sequential passes. Document which graph

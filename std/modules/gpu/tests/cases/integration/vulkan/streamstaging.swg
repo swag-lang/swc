@@ -235,6 +235,105 @@ func streamStagingTotals(device: *const VulkanDevice)->struct {queued, submitted
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 
+// A private target readback can be discarded in flight. Its memory is held
+// until the copies finish, independent of work on another queue.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Width  = 2048_u32
+    const Height = 1024_u32
+    const Bytes  = cast(u64, Width) * Height * 4
+    let device = expect VulkanDevice.open({validation: true, shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    let target = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(target)
+    let owned = expect gpu.createBuffer({size: Bytes, memory: .Readback}, [])
+    let generic = expect gpu.createBuffer({size: Bytes, memory: .Readback}, [])
+    defer gpu.destroyBuffer(owned)
+    defer gpu.destroyBuffer(generic)
+    let ownedBytes = (expect device.buffer(owned)).allocation.size
+    let genericBytes = (expect device.buffer(generic)).allocation.size
+    var commands: CommandList
+    commands.beginPass(target, {1, 0, 0, 1})
+    commands.endPass()
+    expect gpu.wait(expect gpu.submit({lists: [ref commands]}))
+
+    let timeline = VkSemaphoreTypeCreateInfo{semaphoreType: .VK_SEMAPHORE_TYPE_TIMELINE}
+    let create = VkSemaphoreCreateInfo{pNext: ref timeline}
+    var graphicsGate: VkSemaphore
+    expect check(device.vkd.vkCreateSemaphore(device.device, ref create, null, ref graphicsGate))
+    defer device.vkd.vkDestroySemaphore(device.device, graphicsGate, null)
+    var extraTimeline: VkSemaphore
+    let singleQueue = device.queues.count == 1
+    if singleQueue
+    {
+        expect check(device.vkd.vkCreateSemaphore(device.device, ref create, null, ref extraTimeline))
+        device.queues.add({timeline: extraTimeline})
+    }
+    defer
+    {
+        if singleQueue
+        {
+            device.queues.resize(1)
+            device.vkd.vkDestroySemaphore(device.device, extraTimeline, null)
+        }
+    }
+
+    let before = device.stats().retiringBytes
+    scope
+    {
+        let unrelated = ref device.queues[1]
+        unrelated.submitted += 1
+
+        var wait = VkSemaphoreSubmitInfo{semaphore: graphicsGate, value: 1, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}
+        let gate = VkSubmitInfo2{waitSemaphoreInfoCount: 1, pWaitSemaphoreInfos: ref wait}
+        let queue = device.queues[0].queue
+        let first = VkSemaphoreSignalInfo{semaphore: graphicsGate, value: 1}
+        let second = VkSemaphoreSignalInfo{semaphore: graphicsGate, value: 2}
+        var opened = false
+        defer
+        {
+            if not opened
+            {
+                discard device.vkd.vkSignalSemaphore(device.device, ref second)
+                discard device.vkd.vkQueueWaitIdle(queue)
+            }
+        }
+
+        expect check(device.vkd.vkQueueSubmit2(queue, 1, ref gate, cast(VkFence, 0)))
+        let finalCopy = expect gpu.copyTargetToBuffer(target, owned, 0)
+        wait.value = 2
+        expect check(device.vkd.vkQueueSubmit2(queue, 1, ref gate, cast(VkFence, 0)))
+        let comparison = expect gpu.copyTargetToBuffer(target, generic, 0)
+        device.destroyTargetReadbackAfter(owned, finalCopy)
+        device.collect(false)
+        Swag.require(not gpu.isComplete(finalCopy) and device.stats().retiringBytes == before + ownedBytes)
+
+        expect check(device.vkd.vkSignalSemaphore(device.device, ref first))
+        expect gpu.wait(finalCopy)
+        Swag.require(not gpu.isComplete(comparison) and device.stats().retiringBytes == before)
+
+        expect check(device.vkd.vkSignalSemaphore(device.device, ref second))
+        opened = true
+        expect gpu.wait(comparison)
+        expect gpu.invalidateBuffer(generic, 0, Bytes)
+        let pixels = expect gpu.mapBuffer(generic)
+        Swag.require(pixels[0 until 4] == [255_u8, 0, 0, 255] and pixels[Bytes - 4 until Bytes] == [255_u8, 0, 0, 255])
+        gpu.destroyBuffer(generic)
+        device.collect(false)
+        Swag.require(device.queues[1].completed < device.queues[1].submitted)
+        Swag.require(device.stats().retiringBytes == before + genericBytes)
+        Console.printf("target copy retirement: % bytes released, % bytes held by the unrelated queue\n", ownedBytes, genericBytes)
+        let complete = VkSemaphoreSignalInfo{semaphore: unrelated.timeline, value: unrelated.submitted}
+        expect check(device.vkd.vkSignalSemaphore(device.device, ref complete))
+    }
+
+    device.collectCompletedResources()
+    Swag.require(device.stats().retiringBytes == before)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 var g_BlockedStreamTimeline: VkSemaphore
 var g_SampleStreamCounter: maybe PFN_vkGetSemaphoreCounterValue
 

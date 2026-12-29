@@ -71,6 +71,7 @@ impl RayVertexStorage
             copyDevice = vulkan
         }
 
+        let streamDestination = copyDevice?.capturesTransfers() orelse false
         var bytes: [..] const u8 = []
         if not copyDevice
         {
@@ -79,7 +80,7 @@ impl RayVertexStorage
 
         if elements.count <= limit
         {
-            try replacement.data.replace(device, Math.min(capacity, limit), bytes, minimumCapacity: minimum)
+            try replacement.data.replace(device, Math.min(capacity, limit), bytes, minimumCapacity: minimum, streamDestination: streamDestination)
         }
         else if not hasPages(descriptorBytes)
         {
@@ -97,7 +98,7 @@ impl RayVertexStorage
             // Vulkan's storage descriptor offsets have a power-of-two alignment at most
             // 256 bytes. Align the ranges while keeping each inside the advertised limit.
             Swag.assert(pageSize * #sizeof(Vector4) >= 256)
-            let {buffer: buffer, capacity: reserved} = try ElementArray.allocate(device, capacity, bytes, minimum, concurrentRead: true)
+            let {buffer: buffer, capacity: reserved} = try ElementArray.allocate(device, capacity, bytes, minimum, concurrentRead: true, streamDestination: streamDestination)
             replacement.data.buffer = buffer
             replacement.data.count  = reserved
 

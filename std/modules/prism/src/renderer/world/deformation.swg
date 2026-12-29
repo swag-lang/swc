@@ -94,7 +94,8 @@ impl ElementArray
         }
 
         let capacity = elements.count + (appendOnly ? SnapshotHeadroom : 0)
-        try .replace(device, capacity, [], minimumCapacity: elements.count)
+        // The prefix copy and the appended elements initialize every range this snapshot reads.
+        try .replace(device, capacity, [], minimumCapacity: elements.count, streamDestination: device.capturesTransfers())
         try .writeAfterCopy(device, published.buffer, elements, kept)
     }
 
@@ -110,12 +111,14 @@ impl ElementArray
     }
 
     // Creates the storage. Extra room for future appends may be dropped under memory pressure.
-    func allocate(device: IDevice, capacity: u64, bytes: [..] const u8, minimumCapacity: u64, concurrentRead: bool = false)->struct {buffer: BufferHandle, capacity: u64} fail
+    // A Vulkan stream destination must receive its used ranges before publication.
+    func allocate(device: IDevice, capacity: u64, bytes: [..] const u8, minimumCapacity: u64,
+                  concurrentRead = false, streamDestination = false)->struct {buffer: BufferHandle, capacity: u64} fail
     {
         var desc = BufferDesc{size: capacity * #sizeof(Vector4), usage: .Storage}
         catch
         {
-            return {try createStorage(device, desc, bytes, concurrentRead), capacity}
+            return {try createStorage(device, desc, bytes, concurrentRead, streamDestination), capacity}
         } as error
         {
             if not minimumCapacity or minimumCapacity >= capacity or not (error is GpuMemoryBudgetError)
@@ -125,21 +128,30 @@ impl ElementArray
         }
 
         desc.size = minimumCapacity * #sizeof(Vector4)
-        return {try createStorage(device, desc, bytes, concurrentRead), minimumCapacity}
+        return {try createStorage(device, desc, bytes, concurrentRead, streamDestination), minimumCapacity}
     }
 
-    private func createStorage(device: IDevice, desc: BufferDesc, bytes: [..] const u8, concurrentRead: bool)->BufferHandle fail
+    private func createStorage(device: IDevice, desc: BufferDesc, bytes: [..] const u8, concurrentRead, streamDestination: bool)->BufferHandle fail
     {
-        if device is VulkanDevice as vk where concurrentRead
+        if device is VulkanDevice as vk
         {
-            return try vk.createDeviceBuffer(desc, bytes, concurrentRead: true)
+            if streamDestination
+            {
+                Swag.assert(not bytes.count)
+                return try vk.createStreamDestination(desc, concurrentRead)
+            }
+
+            if concurrentRead
+            {
+                return try vk.createDeviceBuffer(desc, bytes, concurrentRead: true)
+            }
         }
 
         return try device.createBuffer(desc, bytes)
     }
 
     // Keeps the current storage valid until the replacement and its descriptor are ready.
-    mtd replace(device: IDevice, capacity: u64, bytes: [..] const u8, minimumCapacity: u64 = 0) fail
+    mtd replace(device: IDevice, capacity: u64, bytes: [..] const u8, minimumCapacity: u64 = 0, streamDestination = false) fail
     {
         let range    = device.features().maxStorageBufferBytes
         let limit    = (range ? range : Swag.U64.Max) / #sizeof(Vector4)
@@ -149,7 +161,7 @@ impl ElementArray
             fail Errors.OverflowError{Errors.mkString(Format.toString("the storage array requires % elements, exceeding the binding limit of %", required, limit))}
         }
 
-        let {buffer: buffer, capacity: reserved} = try ElementArray.allocate(device, Math.min(capacity, limit), bytes, minimumCapacity, .concurrentRead)
+        let {buffer: buffer, capacity: reserved} = try ElementArray.allocate(device, Math.min(capacity, limit), bytes, minimumCapacity, .concurrentRead, streamDestination)
         defer #fail device.destroyBuffer(buffer)
         let descriptor = try device.createBufferDescriptor(buffer, 0, 0)
         .release(device)

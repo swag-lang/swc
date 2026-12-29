@@ -638,9 +638,16 @@ internal impl FrameProfiler
         if device is ITimestampCalibration as calibrated
         {
             let start = calibrated.calibrateTimestamp(first)
-            if start.isValid() and
-               start.monotonicNs + start.maxDeviationNs >= stats.startNs and
-               start.monotonicNs <= .now() + start.maxDeviationNs
+            if not start.isValid()
+            {
+                return
+            }
+
+            // Clamp the uncertainty window to representable CPU times.
+            let now      = .now()
+            let earliest = stats.startNs - Math.min(stats.startNs, start.maxDeviationNs)
+            let latest   = now + Math.min(Swag.U64.Max - now, start.maxDeviationNs)
+            if start.monotonicNs >= earliest and start.monotonicNs <= latest
             {
                 stats.gpuStart = start
             }

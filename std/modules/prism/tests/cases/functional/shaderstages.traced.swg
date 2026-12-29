@@ -1,6 +1,6 @@
 #global internal
 
-using Core
+using Core, Core.Math
 
 private const SceneWidth  = ScreenScene.Width
 private const SceneHeight = ScreenScene.Height
@@ -161,7 +161,20 @@ private const SceneHeight = ScreenScene.Height
             Swag.require(materials == (factors ? TraceMaterials.Plain : TraceMaterials.Cutout))
             trial.run!{Shading.ReflectionTracePush}(stage.sources(), push, place, [(count + 63) / 64, 1, 1])
             Swag.require(trial.results[6].toSlice() == trial.results[made + 6].toSlice())
-            Swag.require(trial.results[7].toSlice() == trial.results[made + 7].toSlice())
+            // Separate shaders can round the same radiance to adjacent half floats.
+            let general     = cast([*] const Shading.F32x4, trial.results[7].toSlice().buffer)
+            let specialized = cast([*] const Shading.F32x4, trial.results[made + 7].toSlice().buffer)
+            for pixel in SceneWidth * SceneHeight
+            {
+                Swag.require(general[pixel].w == specialized[pixel].w)
+                for channel in 3 where general[pixel][channel] != specialized[pixel][channel]
+                {
+                    let a = cast(s32, Gpu.CpuTexel.floatToHalf(general[pixel][channel]))
+                    let b = cast(s32, Gpu.CpuTexel.floatToHalf(specialized[pixel][channel]))
+                    Swag.require(Math.abs(a - b) <= 1,
+                                 Format.toString("case %, pixel %, channel %: half-float values % and %", kind, pixel, channel, a, b))
+                }
+            }
         }
 
         var hits, misses, skips, lit, learned: u32

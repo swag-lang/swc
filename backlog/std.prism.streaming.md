@@ -1172,11 +1172,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.154 — Stream cooked mesh cluster pages into device memory
 
 - Tags: #feature #optim #gpu #linux #windows #archive #3d #streaming
-- Next: split page placement into reservation and publication. Reserve and charge a range
-  in `ClusterPagePool` before submitting device-targeted I/O. Publish residency after the
-  storage write is complete and visible to shader reads. Keep in-flight ranges alive through
-  cancel or failure, then reclaim them. Keep host reads available for classic LOD merges
-  that consume page bytes on the CPU.
+- Next: Submit a device-targeted read into a reserved pool range. Order the storage write
+  after prior readers and make it visible to shader reads before publishing residency.
+  Retire cancelled or failed ranges after the writer can no longer access them. Keep host
+  reads available for classic LOD merges that consume page bytes on the CPU.
+- Evidence: `ClusterPagePool.reserve` charges a range before its producer writes it.
+  The host upload path uses the same reservation and returns its run if the write fails.
 - Validate a single page from a cooked pack on each target before scaling up to scene streaming.
   - Windows PC: use DirectStorage buffer requests and GDeflate GPU decompression. Verify Vulkan
     can read the shared destination after the storage write, with correct fence and resource states.

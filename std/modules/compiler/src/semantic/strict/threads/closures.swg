@@ -9,9 +9,17 @@ using Core
 // call, on the thread of the caller. It has the executor of the caller, and the locks that the caller holds there.
 //
 // Only a parameter `func||` counts: a plain function owns nothing and shows nothing, so that no clause says who keeps it.
+//
+// A closure can also go to a field of a variable of the stack, whose address goes to functions. Such an object holds the
+// closure: each use of an address of the object is followed, in each function that receives one, and every use that is not
+// known to leave the closure and the address where they are refuses.
 
 private const ClosureSize  = 72_u64
 private const CaptureStart = #sizeof(u64)
+
+// Functions and objects that the search of one closure follows at most. A function that gives a part of what it receives to
+// itself would give a new step each time.
+private const MaxSteps = 256_u64
 
 // Holds a closure that only its function can run, itself or by the calls that it makes.
 struct ClosureUse
@@ -32,7 +40,9 @@ struct ClosureEscape
 private struct ClosureStep
 {
     function: u32
-    place:    ThreadPlace
+    place:    ThreadPlace     // Of the closure
+    isHeld:   bool            // The closure is in an object, any address of which can reach it: `place` is then in this object
+    from:     u32             // Instruction of the first function that leads here
 }
 
 struct ClosureUses
@@ -49,6 +59,7 @@ struct ClosureUses
         ranges:  HashTable!{u32, struct {a, b: u32}}     // By function: the closures that it makes
         steps:   Array!{ClosureStep}
         aliases: Array!{ThreadPlace}
+        from:    u32     // [[ClosureStep.from]] of the steps that the current instruction adds
     }
 }
 
@@ -101,7 +112,7 @@ impl ClosureUses
                 var result   = saysNothing(program, signatures, effects, function, param)
                 if result and hasCode(program, info)
                 {
-                    let escape = .follow(program, signatures, effects, {function, place})
+                    let escape = .follow(program, signatures, effects, {function: function, place: place})
                     let isSaid = program.units[info.unit].isStrict and not signatures.of(function).isInferred
                     result = escape == NoValue
                     .keepSteps(program, result)
@@ -155,7 +166,7 @@ impl ClosureUses
 
                 if known == 0 and
                    .isMadeOnce(program, code, program.functions[body].target, place) and
-                   .follow(program, signatures, effects, {function, place}) == NoValue
+                   .follow(program, signatures, effects, {function: function, place: place}) == NoValue
                 {
                     .uses.add({body, function, at, param})
                     .bodies[body] = cast(u32, .uses.count)
@@ -178,7 +189,7 @@ private impl ClosureUses
     // Notes the parameters that a closure went through when it only runs during the call: it is the same for each of them.
     mtd keepSteps(program: *const Program, isDuring: bool)
     {
-        for ref step in .steps where isDuring and step.place.root == .Value and step.place.offset == 0
+        for ref step in .steps where isDuring and not step.isHeld and step.place.root == .Value and step.place.offset == 0
         {
             let param = paramAt(program, ref program.functions[step.function], step.place.index)
             if param < 64
@@ -228,44 +239,22 @@ private impl ClosureUses
     {
         .steps.clear()
         .steps.add(first)
-        var done:  u64
-        var start: u32
+        var done: u64
         while done < .steps.count
         {
             let step  = .steps[done]
-            let count = .steps.count
-            let found = .followIn(program, signatures, effects, step)
-            if found != NoValue
+            let found = step.isHeld
+                        ? .followHeld(program, signatures, effects, step, first.function)
+                        : .followIn(program, signatures, effects, step, first.function)
+            if found != NoValue or .steps.count > MaxSteps
             {
-                return done == 0 ? found : start
+                return step.function == first.function and found != NoValue ? found : step.from
             }
 
-            // What the first function does with it is told there.
-            start = done == 0 and .steps.count > count ? .firstCall(program, step) : start
-            done  += 1
+            done += 1
         }
 
         return NoValue
-    }
-
-    // Returns the first instruction of a function that gives the closure of a step to another one.
-    mtd const firstCall(program: *const Program, step: ClosureStep)->u32
-    {
-        let code = ref program.module.functions[program.functions[step.function].target]
-        for ref inst, i in code.code where inst.op == .Call or inst.op == .Store
-        {
-            if inst.op == .Store and .isAlias(.places.placeOf(inst.b))
-            {
-                return cast(u32, i)
-            }
-
-            for k in cast(u32, inst.op == .Call ? inst.imm : 0) where .isAlias(.places.placeOf(code.arguments[inst.b + k]))
-            {
-                return cast(u32, i)
-            }
-        }
-
-        return 0
     }
 
     mtd const isAlias(place: ThreadPlace)->bool
@@ -291,7 +280,7 @@ private impl ClosureUses
         return false
     }
 
-    mtd followIn(program: *const Program, signatures: *const StrictSignatures, effects: *const ThreadEffects, step: ClosureStep)->u32
+    mtd followIn(program: *const Program, signatures: *const StrictSignatures, effects: *const ThreadEffects, step: ClosureStep, first: u32)->u32
     {
         let info = ref program.functions[step.function]
         let code = ref program.module.functions[info.target]
@@ -306,7 +295,8 @@ private impl ClosureUses
             known = .aliases.count
             for ref inst, i in code.code
             {
-                if not .isKept(program, signatures, effects, code, inst)
+                .from = step.function == first ? cast(u32, i) : step.from
+                if not .isKept(program, signatures, effects, step.function, code, inst)
                 {
                     return cast(u32, i)
                 }
@@ -317,7 +307,7 @@ private impl ClosureUses
     }
 
     // Returns whether an instruction lets nothing else than this call run the closure. Adds where it goes.
-    mtd isKept(program: *const Program, signatures: *const StrictSignatures, effects: *const ThreadEffects, code: *const IrFunction, inst: *const IrInst)->bool
+    mtd isKept(program: *const Program, signatures: *const StrictSignatures, effects: *const ThreadEffects, function: u32, code: *const IrFunction, inst: *const IrInst)->bool
     {
         switch inst.op
         {
@@ -359,7 +349,7 @@ private impl ClosureUses
                 }
                 else if hasCode(program, info)
                 {
-                    .add({callee, {.Value, i, 0}})
+                    .add({function: callee, place: {.Value, i, 0}, from: .from})
                 }
             }
 
@@ -387,7 +377,19 @@ private impl ClosureUses
             }
 
             let target = .places.placeOf(inst.a)
-            if target.root != .Slot or target.offset != 0 or inst.imm != ClosureSize
+            if target.root != .Slot or inst.imm != ClosureSize
+            {
+                return false
+            }
+
+            // A field of a variable that holds more than the closure.
+            if code.slots[target.index].size > ClosureSize
+            {
+                .add({function: function, place: target, isHeld: true, from: .from})
+                return true
+            }
+
+            if target.offset != 0
             {
                 return false
             }
@@ -434,15 +436,277 @@ private impl ClosureUses
         for i in info.captureCount
         {
             let capture = ref program.closureCaptures[info.firstCapture + i]
-            if capture.isAddress and capture.offset == target.offset - CaptureStart
+            // A reference of the variable, or an address of it that the closure keeps as it is.
+            if (capture.isAddress or capture.isFixed and TypeTable.isAddress(program.types.kindOf(capture.type))) and
+               capture.offset == target.offset - CaptureStart
             {
                 .addAlias({.Slot, target.index, 0})
-                .add({index, {.Capture, cast(u32, capture.offset), 0}})
+                .add({function: index, place: {.Capture, cast(u32, capture.offset), 0}, from: .from})
                 return true
             }
         }
 
         return false
+    }
+
+    // Follows an object that holds a closure in one function. Returns the instruction that can let the closure, or an address
+    // of the object, go elsewhere, or `NoValue`.
+    mtd followHeld(program: *const Program, signatures: *const StrictSignatures, effects: *const ThreadEffects, step: ClosureStep, first: u32)->u32
+    {
+        let info = ref program.functions[step.function]
+        let code = ref program.module.functions[info.target]
+        .show(program, effects, info)
+
+        // A parameter that the function writes shows nothing that can be followed.
+        if step.place.root == .Value and .places.placeOf(step.place.index).root != .Value
+        {
+            return 0
+        }
+
+        for ref inst, i in code.code
+        {
+            .from = step.function == first ? cast(u32, i) : step.from
+            if not .isHeldIn(program, signatures, effects, step, code, inst)
+            {
+                return cast(u32, i)
+            }
+        }
+
+        return NoValue
+    }
+
+    // Returns whether a value is an address in the object of a step.
+    mtd const isInside(step: ClosureStep, value: IrValue)->bool
+    {
+        if value == NoValue
+        {
+            return false
+        }
+
+        let place = .places.placeOf(value)
+        return place.root == step.place.root and place.index == step.place.index
+    }
+
+    // Returns whether one of the arguments of a call is an address in the object of a step.
+    mtd const isAnyInside(step: ClosureStep, code: *const IrFunction, inst: *const IrInst)->bool
+    {
+        for i in cast(u32, inst.imm) where .isInside(step, code.arguments[inst.b + i])
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns whether an instruction leaves the closure of an object, and the addresses of the object, where they can be
+    // followed. Adds where they go. An instruction that is not listed here cannot use such an address.
+    mtd isHeldIn(program: *const Program, signatures: *const StrictSignatures, effects: *const ThreadEffects, step: ClosureStep, code: *const IrFunction, inst: *const IrInst)->bool
+    {
+        switch inst.op
+        {
+        case .Nop, .Const, .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress, .Jump, .Branch, .Trap,
+             .Breakpoint, .Prefetch, .MemZero, .MemEqual, .Eq, .Ne, .LtS, .LeS, .LtU, .LeU:
+            return true
+
+        case .Load:
+            if not .isInside(step, inst.a)
+            {
+                return true
+            }
+
+            // What is read from the closure can only run it.
+            let start = .places.placeOf(inst.a).at(inst.imm)
+            return not isOverlapping(step, start.offset, widthOf(inst.type)) or isOnlyCalled(code, inst.dst)
+
+        case .Store:
+            return not .isInside(step, inst.b) or .isKeptAddress(step, code, inst)
+
+        case .MemCopy:
+            if not .isInside(step, inst.b)
+            {
+                return true
+            }
+
+            let source = .places.placeOf(inst.b)
+            if not isOverlapping(step, source.offset, inst.imm)
+            {
+                return true
+            }
+
+            // The whole closure, which goes to another variable of the stack.
+            let before = step.place.offset - #wrap source.offset
+            let target = .places.placeOf(inst.a)
+            if before > inst.imm or
+               inst.imm - before < ClosureSize or
+               target.root != .Slot or
+               .isInside(step, inst.a)
+            {
+                return false
+            }
+
+            .add({function: step.function, place: target.at(before), isHeld: true, from: .from})
+            return true
+
+        case .Copy:
+            if not .isInside(step, inst.a)
+            {
+                return true
+            }
+
+            return .places.placeOf(inst.dst).isSame(.places.placeOf(inst.a))
+
+        case .Add:
+
+            // Only a constant distance from the start of the object stays known.
+            if .isInside(step, inst.b)
+            {
+                return false
+            }
+
+            return not .isInside(step, inst.a) or .isInside(step, inst.dst)
+
+        case .Call:
+            if Slice.contains(effects.testCalls(), inst.a)
+            {
+                return true
+            }
+
+            for i in cast(u32, inst.imm) where .isInside(step, code.arguments[inst.b + i])
+            {
+                if not .isHeldArgument(program, signatures, effects, step, program.owners[inst.a], code.arguments[inst.b + i], i)
+                {
+                    return false
+                }
+            }
+
+            return true
+
+        case .CallHost:
+            return not .isAnyInside(step, code, inst)
+
+        case .CallIndirect:
+            if .isInside(step, inst.a)
+            {
+                return false
+            }
+
+            // A closure of the object receives what it captured, as its last argument: the closure that is followed, or one that
+            // is beside it.
+            let called = .places.loadedFrom(inst.a)
+            for i in cast(u32, inst.imm) where .isInside(step, code.arguments[inst.b + i])
+            {
+                if inst.detail != ClosureCall or
+                   i + 1 != cast(u32, inst.imm) or
+                   not .places.placeOf(code.arguments[inst.b + i]).isSame(called.at(CaptureStart)) or
+                   not called.isSame(step.place) and isOverlapping(step, called.offset, ClosureSize)
+                {
+                    return false
+                }
+            }
+
+            return true
+
+        case .Return:
+            return not .isInside(step, inst.a)
+
+        case .Compute, .Device:
+            return not .isAnyInside(step, code, inst)
+
+        case .Select, .Vector, .Packed, .Each, .AtomicCompare:
+            return not .isInside(step, inst.a) and
+                   not .isInside(step, inst.b) and
+                   not .isInside(step, cast(u32, inst.imm & 0xFFFF_FFFF))
+
+        default:
+            return not .isInside(step, inst.a) and not .isInside(step, inst.b)
+        }
+    }
+
+    // Returns whether a stored address of the object stays in a variable of the stack that only holds it, and is only read
+    // back whole.
+    mtd const isKeptAddress(step: ClosureStep, code: *const IrFunction, inst: *const IrInst)->bool
+    {
+        let target = .places.placeOf(inst.a).at(inst.imm)
+        if inst.type != .I64 or
+           target.root != .Slot or
+           target.offset != 0 or
+           code.slots[target.index].size != #sizeof(u64) or
+           .isInside(step, inst.a) or
+           not .places.isRead(target)
+        {
+            return false
+        }
+
+        for ref other in code.code
+        {
+            switch other.op
+            {
+            case .Load where .places.placeOf(other.a).root == .Slot and .places.placeOf(other.a).index == target.index:
+                if other.type != .I64 or
+                   not .places.placeOf(other.a).at(other.imm).isSame(target) or
+                   not .isInside(step, other.dst)
+                {
+                    return false
+                }
+
+            case .MemCopy where .places.placeOf(other.b).root == .Slot and .places.placeOf(other.b).index == target.index:
+                return false
+
+            default:
+                break
+            }
+        }
+
+        return true
+    }
+
+    // Returns whether a function can receive an address of the object. Adds what it receives, which is then followed in it.
+    mtd isHeldArgument(program: *const Program, signatures: *const StrictSignatures, effects: *const ThreadEffects, step: ClosureStep, callee: u32, value: IrValue, index: u32)->bool
+    {
+        let info  = ref program.functions[callee]
+        let place = .places.placeOf(value)
+
+        // The closure itself, whose body is known.
+        if info.isLambda and place.isSame(step.place.at(CaptureStart))
+        {
+            return true
+        }
+
+        let param = paramAt(program, info, index)
+        // A function that the compiler makes, such as the one that ends the fields of an object, has no declared parameter.
+        if param == NoValue and info.kind != .Hook or
+           effects.callOf(callee) != .None or
+           program.rareOf(ref info.attributes).foreign != 0 or
+           not hasCode(program, info)
+        {
+            return false
+        }
+
+        for ref lend in effects.lendsOf(callee) where lend.param == param
+        {
+            return false
+        }
+
+        // The closure alone, as a value of its type.
+        if param != NoValue and isClosure(program, info, param) and place.isSame(step.place)
+        {
+            if not saysNothing(program, signatures, effects, callee, param)
+            {
+                return false
+            }
+
+            if .isJudged(callee, param)
+            {
+                return .params[callee] >> param & 1 != 0
+            }
+
+            .add({function: callee, place: {.Value, index, 0}, from: .from})
+            return true
+        }
+
+        // The code of the callee tells what it does with the object, whatever its signature says.
+        .add({function: callee, place: {.Value, index, step.place.offset - #wrap place.offset}, isHeld: true, from: .from})
+        return true
     }
 
     mtd addAlias(place: ThreadPlace)
@@ -459,7 +723,7 @@ private impl ClosureUses
     mtd add(step: ClosureStep)
         where ends .steps
     {
-        for ref item in .steps where item.function == step.function and item.place.isSame(step.place)
+        for ref item in .steps where item.function == step.function and item.isHeld == step.isHeld and item.place.isSame(step.place)
         {
             return
         }
@@ -481,6 +745,53 @@ private func hasCode(program: *const Program, info: *const FunctionInfo)->bool
            info.bodyState == .Done and
            info.kind != .Host and
            info.kind != .Foreign
+}
+
+// Returns whether some of the bytes from `start` of the object of a step are those of its closure.
+private func isOverlapping(step: ClosureStep, start, size: u64)->bool
+    where never writes
+{
+    // The closure can start before the address that the function received.
+    let distance = cast #bit (s64, start - #wrap step.place.offset)
+    return distance < cast(s64, ClosureSize) and distance + #wrap cast(s64, size) > 0
+}
+
+// Returns whether a value only runs, or is compared.
+private func isOnlyCalled(code: *const IrFunction, value: IrValue)->bool
+    where never writes
+{
+    for ref inst in code.code
+    {
+        var isUsed: bool
+        switch inst.op
+        {
+        case .Nop, .Const, .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress, .Jump, .Branch, .Trap,
+             .Breakpoint, .Eq, .Ne:
+            break
+
+        case .Call, .CallHost, .CallIndirect:
+            for i in cast(u32, inst.imm) where code.arguments[inst.b + i] == value
+            {
+                isUsed = true
+            }
+
+        case .Select, .Vector, .Packed, .Each, .AtomicCompare:
+            isUsed = inst.a == value or inst.b == value or cast(u32, inst.imm & 0xFFFF_FFFF) == value
+
+        case .Compute, .Device:
+            isUsed = true
+
+        default:
+            isUsed = inst.a == value or inst.b == value
+        }
+
+        if isUsed
+        {
+            return false
+        }
+    }
+
+    return true
 }
 
 // Returns whether nothing says that a parameter can run after the call or in a task.

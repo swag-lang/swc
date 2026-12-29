@@ -580,6 +580,7 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
     where ends commands.commands
 {
     let pipelines = renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
+    let meshPipelines = renderer.usesViewShadowMeshPipelines() ? ref renderer.viewState.shadowMeshPipelines : ref renderer.meshPipelines
     var pipeline  = Swag.U32.Max
     var constants = renderer.recordedDraws.constants
     constants.frame        = frameRecord
@@ -600,7 +601,7 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
         // draws, and the mesh stage the distance of each caster after its slot.
         if bucket.meshPipeline != PipelineCache.Missing
         {
-            renderer.meshPipelines.bind(commands, bucket.meshPipeline)
+            meshPipelines.bind(commands, bucket.meshPipeline)
             pipeline = Swag.U32.Max
             var push = Shading.MeshletPush{forward: constants}
             push.forward.material  = gpu.material

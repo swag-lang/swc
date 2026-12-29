@@ -7,6 +7,7 @@ private const MaxSegmentPieces        = 4096_u32
 private const MaxTransformStepDegrees = 45_f64
 private const SplinePieces            = 8_u32
 private const MaxConversionDepth      = 16
+private const ComposedPieces          = 16_u32     // Samples of each span of a composed curve.
 
 private struct CurveSource
 {
@@ -52,6 +53,9 @@ struct AnimationBaker
         curves:          Array!{PreparedCurve}
         nodes:           HashTable!{u32, NodeCurves}
         converted:       HashTable!{u32, Plug}
+        nodeInputs:      HashTable!{u32, Array!{Connection}}     // Connections into each animation node.
+        driving:         HashTable!{u64, Plug}                   // Source of each animated attribute of a node.
+        read:            Array!{bool}                            // Curves prepared, composed ones included.
         weightCurves:    HashTable!{string, CurveSource}     // By the plug driving a blend shape weight.
         parents:         Array!{u32}     // Parent of each scene node, built by the first wrap.
         clip:            Animation
@@ -100,30 +104,58 @@ impl AnimationBaker
         }
     }
 
+    // Indexes the connections that the evaluation of a curve follows.
+    private mtd indexConnections()
+    {
+        let store = .store
+        for ref connection in .document.materialGraph.connections
+        {
+            let destination = store.find(connection.destination.node)
+            if destination != Missing
+            {
+                let input = connection.destination.attribute
+                if store.items[destination].kind == .Conversion and (input == "i" or input == "input")
+                {
+                    discard .converted.add(destination, connection.source)
+                }
+
+                .nodeInputs.findOrAdd(destination).value.add(deref connection)
+                continue
+            }
+
+            let slot = slotOf(connection.destination.attribute)
+            if slot != .Count
+            {
+                let node = .document.findNode(connection.destination.node)
+                if node != Missing
+                {
+                    discard .driving.add(drivingKey(node, slot), connection.source)
+                }
+            }
+        }
+    }
+
+    private mtd const noteDriven(node: u32, slot: MotionSlot, source: Plug)
+    {
+        let note = Format.toString("Maya % of % driven by %.% needs baking",
+                                   slotName(slot), .document.nodes[node].name, source.node, source.attribute)
+        .scene.noteIgnored(note.toString())
+    }
+
     private mtd gather(output: [..] const u32) fail
     {
         let document    = .document
         let store       = .store
         let connections = ref document.materialGraph.connections
         .curves.resize(store.items.count)
-        var read: Array!{bool}
-        read.resize(store.items.count)
+        .read.resize(store.items.count)
+        .indexConnections()
         for ref connection in connections
         {
-            let destination = store.find(connection.destination.node)
-            let input       = connection.destination.attribute
-            if destination != Missing and
-               store.items[destination].kind == .Conversion and
-               (input == "i" or input == "input")
-            {
-                discard .converted.add(destination, connection.source)
-            }
-        }
-
-        for ref connection in connections
-        {
-            let slot = slotOf(connection.destination.attribute)
-            if slot == .Count
+            let input    = connection.destination.attribute
+            let compound = input == "t" or input == "r" or input == "s"
+            let first    = compound ? compoundSlot(input, 0) : slotOf(input)
+            if first == .Count
             {
                 continue
             }
@@ -134,24 +166,39 @@ impl AnimationBaker
                 continue
             }
 
-            let source = .sourceOf(connection.source)
-            if source.curve == Missing
+            // A vector blend connects all three components with one plug.
+            let feeder = store.find(connection.source.node)
+            if compound and (feeder == Missing or store.items[feeder].kind != .BlendVector)
             {
+                .noteDriven(node, first, connection.source)
                 continue
             }
 
-            if not read[source.curve]
+            for axis in compound ? 3_u32 : 1_u32
             {
-                let original = ref store.items[source.curve]
-                let scale    = original.kind == .Distance ? 0.01 / document.meters :
-                               original.kind == .Angle ? Math.toDegrees(1_f64) / document.degrees : 1
-                .curves[source.curve] = try original.prepare(store.secondsPerUnit, scale)
-                read[source.curve]    = true
-            }
+                let slot = compound ? compoundSlot(input, axis) : first
+                var plug = connection.source
+                if compound
+                {
+                    plug.attribute = axis == 0 ? "ox" : axis == 1 ? "oy" : "oz"
+                }
 
-            if not .curves[source.curve].keys.isEmpty()
-            {
-                .nodes.findOrAdd(node).value.sources[cast(u32, slot)] = source
+                let source = try .resolve(plug, 0)
+                if source.curve == Missing
+                {
+                    // An unanimated blend keeps the rest value of the node.
+                    if feeder == Missing or store.items[feeder].kind != .Blend
+                    {
+                        .noteDriven(node, slot, plug)
+                    }
+
+                    continue
+                }
+
+                if not .curves[source.curve].keys.isEmpty()
+                {
+                    .nodes.findOrAdd(node).value.sources[cast(u32, slot)] = source
+                }
             }
         }
 
@@ -181,16 +228,10 @@ impl AnimationBaker
 
             for ref channel in morph.channels where channel.driver.node.count
             {
-                let feed = .sourceOf(channel.driver)
+                let feed = try .resolve(channel.driver, 0)
                 if feed.curve == Missing
                 {
                     continue
-                }
-
-                if not read[feed.curve]
-                {
-                    .curves[feed.curve] = try store.items[feed.curve].prepare(store.secondsPerUnit, 1)
-                    read[feed.curve]    = true
                 }
 
                 if not .curves[feed.curve].keys.isEmpty()
@@ -302,39 +343,387 @@ impl AnimationBaker
         try .addChannel(target, .Weights, #move sampler)
     }
 
-    private mtd const sourceOf(plug: Plug)->CurveSource
+    // Returns the curve that gives the value of `plug`, composing driven keys and blends.
+    private mtd resolve(plug: Plug, depth: u32)->CurveSource fail
     {
         var current = plug
         var factor  = 1_f64
         for _ in MaxConversionDepth
         {
-            if current.attribute != "o" and current.attribute != "output"
-            {
-                return {}
-            }
-
             let node = .store.find(current.node)
-            if node == Missing
+            if node == Missing or depth > MaxConversionDepth
             {
                 return {}
             }
 
             let item = ref .store.items[node]
-            if item.kind != .Conversion
+            let out  = current.attribute
+            let axis = out == "ox" or out == "outputX" ? "x" :
+                       out == "oy" or out == "outputY" ? "y" :
+                       out == "oz" or out == "outputZ" ? "z" : ""
+            if item.kind == .BlendVector
             {
-                return {node, factor}
+                if axis == ""
+                {
+                    return {}
+                }
+
+                let note = Format.toString("Maya layered rotation or scale of %, base layer only", current.node)
+                .scene.noteIgnored(note.toString())
+                current = .inputOf(node, axis == "x" ? "iax" : axis == "y" ? "iay" : "iaz",
+                                   axis == "x" ? "inputAX" : axis == "y" ? "inputAY" : "inputAZ")
+                continue
             }
 
-            factor *= item.factor
-            if not Math.isFinite(factor)
+            if out != "o" and out != "output"
             {
                 return {}
             }
 
-            current = .converted.getOrDefault(node, {})
+            switch item.kind
+            {
+            case .Conversion:
+                factor *= item.factor
+                if not Math.isFinite(factor)
+                {
+                    return {}
+                }
+
+                current = .converted.getOrDefault(node, {})
+
+            case .Angle, .Distance, .Number:
+                try .prepare(node, .store.secondsPerUnit)
+                if .inputOf(node, "i", "input").node.count != 0
+                {
+                    .scene.noteIgnored("Maya time warps, curves keep their own time")
+                }
+
+                return {node, factor}
+
+            case .DrivenAngle, .DrivenDistance, .DrivenNumber:
+                return {try .composeDriven(node, depth), factor}
+
+            case .Blend:
+                return {try .composeBlend(node, depth), factor}
+
+            default:
+                return {}
+            }
         }
 
         return {}
+    }
+
+    private mtd prepare(node: u32, secondsPerUnit: f64) fail
+    {
+        if .read[node]
+        {
+            return
+        }
+
+        let original = ref .store.items[node]
+        let distance = original.kind == .Distance or original.kind == .DrivenDistance
+        let angle    = original.kind == .Angle or original.kind == .DrivenAngle
+        let scale    = distance ? 0.01 / .document.meters : angle ? Math.toDegrees(1_f64) / .document.degrees : 1
+        .curves[node] = try original.prepare(secondsPerUnit, scale)
+        .read[node]   = true
+    }
+
+    private mtd const inputOf(node: u32, shortName, longName: string)->Plug
+    {
+        if let inputs = .nodeInputs.tryFind(node)
+        {
+            for ref connection in inputs.value
+            {
+                let attribute = connection.destination.attribute
+                if attribute == shortName or attribute == longName
+                {
+                    return connection.source
+                }
+            }
+        }
+
+        return {}
+    }
+
+    // A driven key plays its curve at the value its driver reaches at each time.
+    private mtd composeDriven(node: u32, depth: u32)->u32 fail
+    {
+        var driver = .inputOf(node, "i", "input")
+        var factor = 1_f64
+        for _ in MaxConversionDepth
+        {
+            let conversion = .store.find(driver.node)
+            if conversion == Missing or .store.items[conversion].kind != .Conversion
+            {
+                break
+            }
+
+            factor *= .store.items[conversion].factor
+            driver = .converted.getOrDefault(conversion, {})
+        }
+
+        // A driver is a curve, or an animated attribute of a node in Maya's internal units.
+        var feed = CurveSource{}
+        if .store.find(driver.node) != Missing
+        {
+            feed = try .resolve(driver, depth + 1)
+        }
+        else
+        {
+            let target = .document.findNode(driver.node)
+            let slot   = slotOf(driver.attribute)
+            if target != Missing and slot != .Count
+            {
+                if let source = .driving.tryFind(drivingKey(target, slot))
+                {
+                    feed = try .resolve(source.value, depth + 1)
+                    if slot <= .TranslateZ
+                    {
+                        factor *= .document.meters / 0.01
+                    }
+                    else if slot <= .RotateZ
+                    {
+                        factor *= .document.degrees * (Math.ConstF64.Pi / 180)
+                    }
+                }
+            }
+        }
+
+        if feed.curve == Missing or .curves[feed.curve].keys.isEmpty()
+        {
+            let note = Format.toString("Maya driven keys of % without an animated driver", driver.node)
+            .scene.noteIgnored(note.toString())
+            return Missing
+        }
+
+        try .prepare(node, 1)
+        if .curves[node].keys.isEmpty()
+        {
+            return Missing
+        }
+
+        factor *= feed.factor
+        var times: Array!{f64}
+        let input = ref .curves[feed.curve]
+        try .events(ref times, feed.curve, input.keys.front().time, input.keys.back().time)
+
+        // Also sample where the driver passes a key of the curve, just before and at it.
+        for at in 1 until times.count
+        {
+            let from = times[at - 1]
+            let span = times[at] - from
+            let a    = .curves[feed.curve].sample(from) * factor
+            let b    = .curves[feed.curve].sample(from + span) * factor
+            for ref key in .curves[node].keys where (key.time - a) * (key.time - b) < 0
+            {
+                let cross = from + span * (key.time - a) / (b - a)
+                times.add(cross - Math.min(span / 1000, 1e-5))
+                times.add(cross)
+                try .checkComposed(times.count)
+            }
+        }
+
+        times.sort()
+        var values: Array!{f64}
+        values.reserve(times.count)
+        for time in times
+        {
+            values.add(.curves[node].sample(.curves[feed.curve].sample(time) * factor))
+        }
+
+        return try .addComposed(ref times, ref values)
+    }
+
+    // A blend node outputs `inputA * weightA + inputB * weightB`.
+    private mtd composeBlend(node: u32, depth: u32)->u32 fail
+    {
+        var feeds: [2] CurveSource
+        var weights = .store.items[node].weights
+        for side in 2
+        {
+            let input = .inputOf(node, side == 0 ? "ia" : "ib", side == 0 ? "inputA" : "inputB")
+            if input.node.count != 0
+            {
+                feeds[side] = try .resolve(input, depth + 1)
+                if feeds[side].curve == Missing
+                {
+                    .scene.noteIgnored("Maya animation layer inputs that need baking")
+                }
+            }
+
+            // Layer weights come from the layer node, whose attributes are not decoded.
+            if .inputOf(node, side == 0 ? "wa" : "wb", side == 0 ? "weightA" : "weightB").node.count != 0
+            {
+                weights[side] = 1
+                .scene.noteIgnored("Maya animation layer weights and override mode, layers added at full weight")
+            }
+        }
+
+        var times: Array!{f64}
+        var lo = Swag.F64.Max
+        var hi = -Swag.F64.Max
+        for feed in feeds where feed.curve != Missing and not .curves[feed.curve].keys.isEmpty()
+        {
+            lo = Math.min(lo, .curves[feed.curve].keys.front().time)
+            hi = Math.max(hi, .curves[feed.curve].keys.back().time)
+        }
+
+        for feed in feeds where feed.curve != Missing and not .curves[feed.curve].keys.isEmpty()
+        {
+            try .events(ref times, feed.curve, lo, hi)
+        }
+
+        if times.isEmpty()
+        {
+            return Missing
+        }
+
+        times.sort()
+        var values: Array!{f64}
+        values.reserve(times.count)
+        for time in times
+        {
+            var sum = 0_f64
+            for side in 2
+            {
+                let feed = feeds[side]
+                let value = feed.curve != Missing and not .curves[feed.curve].keys.isEmpty()
+                            ? .curves[feed.curve].sample(time) * feed.factor
+                            : .store.items[node].inputs[side]
+                sum += value * weights[side]
+            }
+
+            values.add(sum)
+        }
+
+        return try .addComposed(ref times, ref values)
+    }
+
+    // Stores sorted samples as a linear curve and returns its index.
+    private mtd addComposed(times: *const Array!{f64}, values: *const Array!{f64})->u32 fail
+    {
+        var curve = PreparedCurve{tangent: TangentLinear, tangentScale: 1}
+        for time, index in times
+        {
+            if not Math.isFinite(time) or not Math.isFinite(values[index])
+            {
+                fail InvalidFormatError{"Maya animation composition exceeds the finite range"}
+            }
+
+            if curve.keys.isEmpty() or curve.keys.back().time < time
+            {
+                curve.keys.add({time: time, value: values[index], present: true})
+            }
+        }
+
+        let result = cast(u32, .curves.count)
+        .curves.add(#move curve)
+        .read.add(true)
+        return result
+    }
+
+    private mtd const checkComposed(count: u64) fail
+    {
+        if count > .remainingValues / 4
+        {
+            fail limitError("Maya animation exceeds the limit of % baked values", MaxAnimationValues)
+        }
+    }
+
+    // Adds the keys of a curve, samples of its spans, and their repeats between `lo` and `hi`.
+    private mtd const events(times: *Array!{f64}, curve: u32, lo, hi: f64) fail
+    {
+        let source = ref .curves[curve]
+        let keys   = ref source.keys
+        let mark   = times.count
+        for key, index in keys
+        {
+            times.add(key.time)
+            if index + 1 == keys.count
+            {
+                continue
+            }
+
+            let next = keys[index + 1]
+            let span = next.time - key.time
+            let mode = source.outType(index)
+            if mode == TangentStep or mode == TangentStepNext
+            {
+                let epsilon = Math.min(span / 1000, 1e-5)
+                times.add(mode == TangentStep ? next.time - epsilon : key.time + epsilon)
+                continue
+            }
+
+            for part in 1 until ComposedPieces
+            {
+                times.add(key.time + span * cast(f64, part) / ComposedPieces)
+            }
+
+            try .checkComposed(times.count)
+        }
+
+        try .repeatCycles(times, mark, curve, lo, hi)
+    }
+
+    // A cycling or oscillating infinity repeats the events of a curve beyond its keys.
+    private mtd const repeatCycles(times: *Array!{f64}, mark: u64, curve: u32, lo, hi: f64) fail
+    {
+        let source = ref .curves[curve]
+        let first  = source.keys.front().time
+        let last   = source.keys.back().time
+        let span   = last - first
+        if span <= 0 or (not isCyclic(source.before) and not isCyclic(source.after))
+        {
+            return
+        }
+
+        let end = times.count
+        for side in 2
+        {
+            let mode = side == 0 ? source.before : source.after
+            if not isCyclic(mode)
+            {
+                continue
+            }
+
+            let room = side == 0 ? first - lo : hi - last
+            if room <= 0
+            {
+                continue
+            }
+
+            let cycles = Math.ceil(room / span)
+            if cycles * cast(f64, end - mark + 1) > cast(f64, .remainingValues / 4)
+            {
+                fail limitError("Maya animation exceeds the limit of % baked values", MaxAnimationValues)
+            }
+
+            for cycle in 1 to cast(u64, cycles)
+            {
+                let turn   = side == 0 ? -cast(f64, cycle) : cast(f64, cycle)
+                let mirror = mode == 5 and cycle % 2 == 1
+                for at in mark until end
+                {
+                    let time  = times[at]
+                    let moved = (mirror ? first + last - time : time) + turn * span
+                    if moved >= lo and moved <= hi
+                    {
+                        times.add(moved)
+                    }
+                }
+
+                // A plain cycle jumps back where it starts over.
+                if mode == 3
+                {
+                    let seam = first + (side == 0 ? turn + 1 : turn) * span
+                    if seam > lo and seam <= hi
+                    {
+                        times.add(seam - Math.min(span / 1000, 1e-5))
+                    }
+                }
+            }
+        }
     }
 
     private mtd bakeNode(index, target: u32, motion: *const NodeCurves) fail
@@ -612,6 +1001,7 @@ impl AnimationBaker
         {
             let curve = ref .curves[source.curve]
             let keys  = ref curve.keys
+            let mark  = times.count
             for key, index in keys
             {
                 if index % 4096 == 0
@@ -660,6 +1050,8 @@ impl AnimationBaker
                     }
                 }
             }
+
+            try .repeatCycles(ref times, mark, source.curve, .start, .stop)
         }
 
         times.sort()
@@ -694,6 +1086,43 @@ impl AnimationBaker
         .remainingValues -= sampler.values.count
         .clip.channels.add({target, path, cast(u32, .clip.samplers.count)})
         .clip.samplers.add(#move sampler)
+    }
+}
+
+// The slot of one component of the `t`, `r` or `s` attribute.
+private func compoundSlot(input: string, axis: u32)->MotionSlot
+{
+    switch input
+    {
+    case "t": return axis == 0 ? .TranslateX : axis == 1 ? .TranslateY : .TranslateZ
+    case "r": return axis == 0 ? .RotateX : axis == 1 ? .RotateY : .RotateZ
+    default:  return axis == 0 ? .ScaleX : axis == 1 ? .ScaleY : .ScaleZ
+    }
+}
+
+private func isCyclic(infinity: u32)->bool => infinity == 3 or infinity == 4 or infinity == 5
+
+private func drivingKey(node: u32, slot: MotionSlot)->u64 => cast(u64, node) * cast(u64, MotionSlot.Count) + cast(u64, slot)
+
+private func slotName(slot: MotionSlot)->string
+{
+    switch slot
+    {
+    case .TranslateX:     return "translateX"
+    case .TranslateY:     return "translateY"
+    case .TranslateZ:     return "translateZ"
+    case .RotateX:        return "rotateX"
+    case .RotateY:        return "rotateY"
+    case .RotateZ:        return "rotateZ"
+    case .ScaleX:         return "scaleX"
+    case .ScaleY:         return "scaleY"
+    case .ScaleZ:         return "scaleZ"
+    case .Visibility:     return "visibility"
+    case .FocalLength:    return "focalLength"
+    case .NearPlane:      return "nearClipPlane"
+    case .FarPlane:       return "farClipPlane"
+    case .LightIntensity: return "intensity"
+    default:              return "attribute"
     }
 }
 

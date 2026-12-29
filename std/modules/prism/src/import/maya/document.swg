@@ -47,6 +47,7 @@ struct Document
         drivenOffset:      bool
         rationalNurbs:     bool
         trimmedNurbs:      bool
+        evaluated:         string = ""     // Evaluation the import does not run.
     }
 }
 
@@ -105,6 +106,15 @@ impl Document
         .selectedGenerator = Missing
         .selectedCurve     = Missing
         .selectedSkin      = Missing
+        if kind == "ikHandle"
+        {
+            .evaluated = "Maya IK handles need baking"
+        }
+        else if kind == "timeEditorClip" or kind == "animClip" or kind == "timeWarp"
+        {
+            .evaluated = "Maya animation editor clips and time warps need baking"
+        }
+
         let nurbs = kind == "nurbsCurve" ? NurbsKind.Curve :
                     kind == "nurbsSurface" ? NurbsKind.Surface : NurbsKind.None
         if kind != "transform" and
@@ -696,6 +706,11 @@ impl Document
     // Names the construction history that would have to be baked, and the NURBS data left out.
     private mtd publishHistory(scene: *Scene)
     {
+        if .evaluated.count != 0
+        {
+            scene.noteIgnored(.evaluated)
+        }
+
         if .rationalNurbs
         {
             scene.noteIgnored("Maya rational NURBS weights")

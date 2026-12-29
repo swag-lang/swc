@@ -133,10 +133,25 @@ else
     internal struct VulkanCompositionOpening {}
 }
 
-// Reports a Vulkan allocation that would exceed [[Gpu.VulkanDeviceOptions.memoryBudget]].
+// Reports a GPU allocation that would exceed the device's configured memory budget.
 struct GpuMemoryBudgetError
 {
     public using base: Swag.BaseError     // Embedded base state.
+}
+
+// Reports whether a GPU operation failed because its allocation exceeded a configured budget
+// or the driver ran out of memory. Use it when a smaller GPU allocation can be retried.
+func isMemoryExhaustion(error: any)->bool
+    => error is GpuMemoryBudgetError or isVulkanOutOfMemory(error)
+
+internal func isVulkanOutOfMemory(error: any)->bool
+{
+    if error is ResultError as native
+    {
+        return native.result == .VK_ERROR_OUT_OF_HOST_MEMORY or native.result == .VK_ERROR_OUT_OF_DEVICE_MEMORY
+    }
+
+    return false
 }
 
 // The Vulkan 1.3 implementation of [[Gpu.IDevice]], the one backend of Gpu.

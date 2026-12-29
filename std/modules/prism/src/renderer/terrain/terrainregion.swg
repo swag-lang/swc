@@ -15,7 +15,7 @@ struct TerrainSample
 
 // Supplies one deterministic surface sample for absolute X and Z in meters.
 //
-// A cook uses the same sampler across region borders and also samples outside the region for normals.
+// A cook uses the same sampler across region borders and samples outside the region for normals and coarse paint.
 alias TerrainSampler = func||(x: f64, z: f64)->TerrainSample fail
 
 impl Primitive
@@ -153,20 +153,122 @@ private impl TerrainCook
             fail Errors.BadParameterError{"terrain samples must be finite"}
         }
 
-        if .layered and
-           (not Math.isFinite(point.weights.x) or
-            not Math.isFinite(point.weights.y) or
-            not Math.isFinite(point.weights.z) or
-            not Math.isFinite(point.weights.w) or
-            point.weights.x < 0 or
-            point.weights.y < 0 or
-            point.weights.z < 0 or
-            point.weights.w < 0)
+        if .layered
         {
-            fail Errors.BadParameterError{"terrain layer weights must be finite and nonnegative"}
+            try validatePaint(point.weights)
         }
 
         return point
+    }
+
+    func validatePaint(weights: Vector4) fail
+    {
+        if not Math.isFinite(weights.x) or
+           not Math.isFinite(weights.y) or
+           not Math.isFinite(weights.z) or
+           not Math.isFinite(weights.w) or
+           weights.x < 0 or
+           weights.y < 0 or
+           weights.z < 0 or
+           weights.w < 0
+        {
+            fail Errors.BadParameterError{"terrain layer weights must be finite and nonnegative"}
+        }
+    }
+
+    mtd const readPaint(x, z: f64)->Vector4 fail
+    {
+        let weights = (try .sample(x, z)).weights
+        try validatePaint(weights)
+        return weights
+    }
+
+    func paintChange(left, right: Vector4)->f32
+    {
+        let delta = left - right
+        return Math.max(Math.max(Math.abs(delta.x), Math.abs(delta.y)),
+                        Math.max(Math.abs(delta.z), Math.abs(delta.w)))
+    }
+
+    // Preserve a broad transition already resolved by the coarse lattice. A narrow mark
+    // at a vertex can differ strongly from its area average without a step across it.
+    mtd const coarsePaint(x, z, spacing: f64, original, filtered: Vector4)->Vector4 fail
+    {
+        let change = paintChange(original, filtered)
+        if change == 0 or change >= 0.5
+        {
+            return filtered
+        }
+
+        let left  = try .readPaint(x - spacing, z)
+        let right = try .readPaint(x + spacing, z)
+        if paintChange(left, right) >= 0.5
+        {
+            return original
+        }
+
+        let near = try .readPaint(x, z - spacing)
+        let far  = try .readPaint(x, z + spacing)
+        return paintChange(near, far) >= 0.5 ? original : filtered
+    }
+
+    // Integrate the fine paint lattice with separable tent weights centered on the coarse
+    // vertices. Each fine sample divides its weight between its neighbors, preserving the
+    // integrated coverage of an isolated mark. Samples outside the tile make the kernel
+    // identical at shared vertices. Reuse each horizontal sum for the two adjacent rows.
+    mtd const paintGrid(firstX, firstZ: s64, level: u8, meters: f64)->Array!{Simd.F64x4} fail
+    {
+        let quads = cast(s64, .options.quads)
+        let side  = quads + 1
+        let step  = 1_s64 << level
+        let end   = quads * step + step
+        var result: #returntype
+        result.resize(side * side)
+        for z in 1 - step until end
+        {
+            let worldZ = cast(f64, firstZ + z) * meters
+            var sums: [TerrainMaxQuads + 1] Simd.F64x4
+            for x in 1 - step until end
+            {
+                let weights = try .readPaint(cast(f64, firstX + x) * meters, worldZ)
+                let value   = cast(Simd.F64x4, [cast(f64, weights.x), weights.y, weights.z, weights.w])
+                let column  = x >> level
+                let offset  = x - column * step
+                if column >= 0
+                {
+                    sums[column] += value * cast(f64, step - offset)
+                }
+
+                if column < quads and offset
+                {
+                    sums[column + 1] += value * cast(f64, offset)
+                }
+            }
+
+            let row    = z >> level
+            let offset = z - row * step
+            for column in side
+            {
+                if row >= 0
+                {
+                    result[row * side + column] += sums[column] * cast(f64, step - offset)
+                }
+
+                if row < quads and offset
+                {
+                    result[(row + 1) * side + column] += sums[column] * cast(f64, offset)
+                }
+            }
+        }
+
+        let area  = cast(f64, step) * cast(f64, step)
+        let scale = 1 / (area * area)
+        for ref weight in result
+        {
+            deref weight *= scale
+        }
+
+        return result
     }
 
     mtd const readFinestRow(row: [..] TerrainSample, firstX, z: s64, spacing: f64) fail
@@ -207,6 +309,12 @@ private impl TerrainCook
         part.indices.reserve(6 * (quads * quads + 4 * quads))
         coords.reserve(vertices)
 
+        var paint: Array!{Simd.F64x4}
+        if .layered and level
+        {
+            paint = try .paintGrid(firstX, firstZ, level, normalStep)
+        }
+
         // At finest spacing the normal stencil shares the surface lattice. Roll three
         // rows so the two outside rows need only their vertical-stencil samples.
         var rows: [3] [TerrainMaxQuads + 3] TerrainSample
@@ -240,6 +348,7 @@ private impl TerrainCook
             {
                 let x = cast(f64, column) * spacing
                 var sample: TerrainSample
+                var worldX: f64
                 var left, right, near, far: f32
                 if not level
                 {
@@ -252,7 +361,7 @@ private impl TerrainCook
                 else
                 {
                     let sampleX = firstX + cast(s64, column) * step
-                    let worldX  = cast(f64, sampleX) * normalStep
+                    worldX = cast(f64, sampleX) * normalStep
                     sample = try .readSample(worldX, worldZ, spacing)
                     left   = (try .readSample(cast(f64, sampleX - 1) * normalStep, worldZ, spacing)).height
                     right  = (try .readSample(cast(f64, sampleX + 1) * normalStep, worldZ, spacing)).height
@@ -268,7 +377,15 @@ private impl TerrainCook
                 part.positions.add({cast(f32, x), sample.height, cast(f32, z)})
                 part.normals.add({cast(f32, -riseX / norm), cast(f32, scale / norm), cast(f32, -riseZ / norm)})
                 part.tangents.add({cast(f32, scale / length), cast(f32, riseX / length), 0, -1})
-                part.colors.add(.layered ? sample.weights : Vector4{sample.tint.x, sample.tint.y, sample.tint.z, 1})
+                var color = .layered ? sample.weights : Vector4{sample.tint.x, sample.tint.y, sample.tint.z, 1}
+                if not paint.isEmpty()
+                {
+                    let weight   = paint[row * side + column]
+                    let filtered = Vector4{cast(f32, weight[0]), cast(f32, weight[1]), cast(f32, weight[2]), cast(f32, weight[3])}
+                    color = try .coarsePaint(worldX, worldZ, spacing, color, filtered)
+                }
+
+                part.colors.add(color)
                 coords.add({cast(f32, (cast(f64, uvX) + x) / cast(f64, period)), cast(f32, (cast(f64, uvZ) + z) / cast(f64, period))})
             }
         }
@@ -477,9 +594,10 @@ impl Scene
     //
     // `origin` is the minimum X and Z in finest cells. The side is `2^level` cells and
     // both coordinates must be aligned to that side. Level zero is one finest tile.
-    // Every level samples the original surface on an aligned lattice. The cook holds a tile,
-    // its ancestor position grids, the regional index and a bounded staging buffer. It publishes
-    // only a completed file.
+    // Every level samples the original surface on an aligned lattice. Coarse layer weights
+    // integrate the fine lattice across region borders and keep resolved paint transitions.
+    // The cook holds a tile, its ancestor position grids, the regional index and a bounded
+    // staging buffer. It publishes only a completed file.
     // Use the same sampling settings, source and material catalog across adjacent regions.
     // The overlap below each edge accounts for the finer samples and coarser interpolants that
     // can meet it. The optional displacement uses the sampling distance of each cascade.

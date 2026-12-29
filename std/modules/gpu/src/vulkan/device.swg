@@ -174,6 +174,17 @@ internal func isVulkanOutOfMemory(error: any)->bool
     return false
 }
 
+// Reports whether a GPU operation failed because the device was lost.
+func isDeviceLoss(error: any)->bool
+{
+    if error is ResultError as native
+    {
+        return native.result == .VK_ERROR_DEVICE_LOST
+    }
+
+    return false
+}
+
 // The Vulkan 1.3 implementation of [[Gpu.IDevice]], the one backend of Gpu.
 //
 // [[Gpu.VulkanDevice.open]] prefers a suitable discrete Vulkan 1.3 device with dynamic rendering,

@@ -1,5 +1,6 @@
 #global private
 #global namespace Vulkan
+#global #[Swag.StrictSafety]
 
 // Packed version numbers follow the layout of `VK_MAKE_API_VERSION`.
 #test

@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 // Reads share their resting state. Writes are ordered even when two passes use the same state.
 #test

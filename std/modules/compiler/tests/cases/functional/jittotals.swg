@@ -29,6 +29,8 @@ private enum Shape
     SignedDistance     // A distance can exceed the greatest signed word
     UnsignedDistance   // The same words read without signs
     MixedDistance      // The inputs need different extensions
+    SignedByteGap      // Signed bytes span the entire unsigned range
+    UnsignedByteGap    // Unsigned bytes need no bias
     MixedProduct       // The two factors need different extensions
     FloatSum           // Rounds in the order of the elements
     RunningSum         // Each iteration stores the total
@@ -42,11 +44,12 @@ private func buildShape(module: *IrModule, shape: Shape)
     var type = IrType.I32
     switch shape
     {
-    case .WideSum, .NarrowSquares: type = .I8
+    case .WideSum, .NarrowSquares, .SignedByteGap, .UnsignedByteGap:
+        type = .I8
     case .WideSquares, .SignedDistance, .UnsignedDistance, .MixedDistance:
         type = .I16
-    case .FloatSum:                type = .F32
-    default:                       break
+    case .FloatSum: type = .F32
+    default:        break
     }
 
     let sum   = shape == .FloatSum ? IrType.F32 : .I64
@@ -95,11 +98,11 @@ private func buildShape(module: *IrModule, shape: Shape)
         let delta = b.op(.Sub, .I64, b.op(.ExtendU, .I64, value), b.op(.ExtendU, .I64, other))
         b.copy(total, b.op(.Add, .I64, total, b.op(.Mul, .I64, delta, delta)))
 
-    case .SignedDistance, .UnsignedDistance, .MixedDistance:
+    case .SignedDistance, .UnsignedDistance, .MixedDistance, .SignedByteGap, .UnsignedByteGap:
         let next     = b.op(.Add, .I64, offset, b.integer(.I64, size))
         let other    = b.op(.Load, type, b.op(.Add, .I64, 0, next))
-        let a        = b.op(shape == .UnsignedDistance ? .ExtendU : .ExtendS, .I32, value)
-        let c        = b.op(shape == .SignedDistance ? .ExtendS : .ExtendU, .I32, other)
+        let a        = b.op(shape == .UnsignedDistance or shape == .UnsignedByteGap ? .ExtendU : .ExtendS, .I32, value)
+        let c        = b.op(shape == .SignedDistance or shape == .SignedByteGap ? .ExtendS : .ExtendU, .I32, other)
         let zero     = b.integer(.I32, 0)
         let apart    = b.op(.Sub, .I32, a, c)
         let distance = b.op(.Select, .I32, b.op(.Sub, .I32, zero, apart), apart, b.op(.LtS, .I32, apart, zero))
@@ -142,15 +145,16 @@ private func buildShape(module: *IrModule, shape: Shape)
         let isKept = shape >= .MixedProduct
         Swag.require((body.vectorLoops.count == 0) == isKept, Format.toString("shape %", shape).toString())
 
-        if shape >= .NarrowSquares and shape <= .MixedDistance
+        if shape >= .NarrowSquares and shape <= .UnsignedByteGap
         {
+            let opcode = shape == .SignedByteGap or shape == .UnsignedByteGap ? X64.PairSumBytes : X64.PairSumWords
             var paired: bool
             for ref op in body.vectorOps
             {
-                paired = paired or (op.shape == .Binary and op.code.opcode == X64.PairSumWords)
+                paired = paired or (op.shape == .Binary and op.code.opcode == opcode)
             }
 
-            Swag.require(paired == (shape == .NarrowSquares or shape == .SignedDistance or shape == .UnsignedDistance))
+            Swag.require(paired == (shape != .WideSquares and shape != .MixedDistance))
         }
 
         var values: [Count] s32
@@ -164,6 +168,9 @@ private func buildShape(module: *IrModule, shape: Shape)
             words[i]  = cast(u16, (65535 + i * 521) & 65535)
         }
 
+        bytes[0] = 0x80
+        bytes[1] = 0x7F
+        bytes[2] = 0x80
         words[0] = 0x8000
         words[1] = 0x7FFF
         words[2] = 0x8000
@@ -211,6 +218,12 @@ private func buildShape(module: *IrModule, shape: Shape)
                     let c = shape == .SignedDistance ? cast(s32, cast #bit(s16, words[i + 1])) : cast(s32, words[i + 1])
                     wanted += Math.abs(a - c)
 
+                case .SignedByteGap:
+                    wanted += Math.abs(cast(s32, cast #bit(s8, bytes[i])) - cast #bit(s8, bytes[i + 1]))
+
+                case .UnsignedByteGap:
+                    wanted += Math.abs(cast(s32, bytes[i]) - bytes[i + 1])
+
                 case .FloatSum:
                     number += cast(f32, value)
 
@@ -236,11 +249,12 @@ private func buildShape(module: *IrModule, shape: Shape)
             var from = cast(*const void, ref values)
             switch shape
             {
-            case .WideSum, .NarrowSquares: from = cast(*const void, ref bytes)
+            case .WideSum, .NarrowSquares, .SignedByteGap, .UnsignedByteGap:
+                from = cast(*const void, ref bytes)
             case .WideSquares, .SignedDistance, .UnsignedDistance, .MixedDistance:
                 from = cast(*const void, ref words)
-            case .FloatSum:                from = cast(*const void, ref floats)
-            default:                       break
+            case .FloatSum: from = cast(*const void, ref floats)
+            default:        break
             }
 
             let result = cast(Loop, program.address(0))(from, ref into, count)

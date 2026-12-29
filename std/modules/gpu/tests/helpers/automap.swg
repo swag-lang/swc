@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 func autoMapFixture(count: u64, mask: u32, cpu = false)

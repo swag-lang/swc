@@ -355,29 +355,33 @@ private impl Vectorizer
                 return NoValue
             }
 
-            if from == .I8 and not signedA
+            // Byte distances use unsigned lanes and word pairs use signed ones. Flipping both
+            // sign bits when the inputs have the other sign shifts them by the same amount.
+            let words = from == .I16 and less.type == .I32 and op.type == .I32 and not .hasOneSize()
+            if from != .I8 and not words
+            {
+                return NoValue
+            }
+
+            if signedA != words
+            {
+                let sign = .constantOp(from, greatestSigned(from) + 1)
+                a = .binaryOp(.Xor, from, a, sign)
+                b = .binaryOp(.Xor, from, b, sign)
+            }
+
+            if not words
             {
                 return .pairOp(PairSumBytes, .I64, a, b)
             }
 
-            if from == .I16 and less.type == .I32 and op.type == .I32 and not .hasOneSize()
-            {
-                // Bias unsigned words into the signed range without changing the distances.
-                if not signedA
-                {
-                    let sign = .constantOp(.I16, 0x8000)
-                    a = .binaryOp(.Xor, .I16, a, sign)
-                    b = .binaryOp(.Xor, .I16, b, sign)
-                }
-
-                // A distance can reach 65535. Sum each pair of maxima and minima in 32 bits before subtracting.
-                let high = .addOp(VectorOp{shape: .Binary, type: .I16, code: extremumCodeOf(.I16, true, true), a: a, b: b})
-                let low  = .addOp(VectorOp{shape: .Binary, type: .I16, code: extremumCodeOf(.I16, true, false), a: a, b: b})
-                let ones = .constantOp(.I16, 1)
-                let top  = .pairOp(PairSumWords, .I32, high, ones)
-                let bot  = .pairOp(PairSumWords, .I32, low, ones)
-                return .widen(.binaryOp(.Sub, .I32, top, bot), type, false)
-            }
+            // A distance can reach 65535. Sum each pair of maxima and minima in 32 bits before subtracting.
+            let high = .addOp(VectorOp{shape: .Binary, type: .I16, code: extremumCodeOf(.I16, true, true), a: a, b: b})
+            let low  = .addOp(VectorOp{shape: .Binary, type: .I16, code: extremumCodeOf(.I16, true, false), a: a, b: b})
+            let ones = .constantOp(.I16, 1)
+            let top  = .pairOp(PairSumWords, .I32, high, ones)
+            let bot  = .pairOp(PairSumWords, .I32, low, ones)
+            return .widen(.binaryOp(.Sub, .I32, top, bot), type, false)
         }
 
         return NoValue

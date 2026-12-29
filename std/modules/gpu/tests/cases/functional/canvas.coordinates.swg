@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 // The coordinates of a canvas put zero at the center and keep circles round.
 #test

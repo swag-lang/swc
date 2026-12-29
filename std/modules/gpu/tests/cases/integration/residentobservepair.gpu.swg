@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
 #global private
+#global #[Swag.StrictSafety]
 
 private func verifyVulkanObservePair(hardware: bool) fail
 {

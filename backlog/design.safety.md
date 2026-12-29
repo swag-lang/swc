@@ -1070,8 +1070,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Read again on 2026-12-29, with each file made strict alone. `pixel`: `sccimage.swg` (the reader is said to show what `TagBin.decodeTyped` ends), `text/typeface.swg`
   (`const` methods end the cache `.work`), `metafile/decoder.swg` (the method of `IImageDecoder` has no `ends` clause), `metafile/wmf.swg` (a tile read from the record
   cannot be proven apart from the canvas), `svg/{filter,mask}` (the painter is said to lose what `addImage` ends), `exr/batches.swg` (turns write one image, which needs
-  a splitter). `net`: `fetchqueue.swg` takes its lock by hand and keeps raw pointers to jobs and threads, and `client.linux.swg` gives functions to curl: both need
-  a new design. `audio`: the driver is a global that every task can write, on top of the open decision on `Voice` and `Bus`.
+  a splitter). `net`: design.safety.027. `audio`: the driver is a global that every task can write, on top of the open decision on `Voice` and `Bus`.
 - Speed against the sources before the change: most decoders keep their time or gain (JPEG 0.5 to 1.0, camera RAW 1.0). Slower: Cineon and XWD decoding (1.5 to 2),
   JPEG XR (1.1 to 1.4, to measure again), FITS (1.3), EXR RLE and PIZ (1.2 to 1.3), TIFF with short words (1.1 to 1.36), and several encoders (1.1 to 1.3).
 - `video/src/decode/reorderedstream.swg` lost its strict mark: its generic methods were never judged (C51). Judged, they give 22 errors, and their clauses
@@ -1196,7 +1195,27 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: `priorityqueue.swg` is strict and the tests of `core` pass.
 - Related: design.safety.004, design.safety.008
 
-### design.safety.027 — A fill at an unknown index closes the hole that a relocation left in another element
+### design.safety.027 — What keeps the last files of `net` out of strict
+
+- Tags: #safety #migration
+- Problem: three sources and five test files of `std/modules/net` are not strict (2026-12-29).
+- Evidence, `src/http/client.linux.swg`: libcurl receives `receiveBody` and `receiveHeader`, which add to the response that they reach through the
+  `user` address, so that they `end` something. A function with a clause cannot be given by its address, also in a trusted block. `Http.BodyHandler` and
+  `Http.BodyReader` say no clause. `acquire` and `release` of the session need `ends session`, which rises to `Client.request`. `swap` of
+  `TransferHandle` or `NativeLibrary` under a lock is refused, since its `drops T` counts the end of the type, although a swap ends no value.
+- Evidence, `src/release.selfupdate.swg`: `selfPrepare` ends any `Http.Cancellation` through `downloadAsset`, and the type of `prepare` in
+  `Env.UpdateSteps` of `core` says none. `DownloadOptions.progress` also needs `#[Swag.View]` there.
+- Evidence, `src/http/fetchqueue.swg`: the lock is taken by hand, and jobs and threads are behind raw pointers.
+- Evidence, tests: `functional/http.swg` and `helpers/helpers.swg` (`receiveHttpBody`): a function that a thread or a request calls, and that writes a
+  `String` behind the address that it receives, ends it, and the types `func||(*const Thread)` and `Http.BodyHandler` say no clause. A trusted function
+  still owes the clause `ends` (it does not owe `waits`). `functional/client.swg`, `release.swg` and `fetchqueue.swg`: design.safety.024, since a local
+  `Threading.Thread`, or a `Release` with its `allocator`, shows an object with no type, which each call `ends any` is said to end.
+- Next: decide, with the owner of the language, what a type of function says about the data behind an address that it receives (a thread entry, a
+  callback of a library), then design.safety.024.
+- Done when: every file of `net` is strict.
+- Related: design.safety.008, design.safety.024
+
+### design.safety.028 — A fill at an unknown index closes the hole that a relocation left in another element
 
 - Tags: #safety #memory #soundness
 - Problem: the checker takes the elements of a block as one place for what fills them.

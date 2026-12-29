@@ -598,7 +598,8 @@ private func saysMemory(clauses: [..] const Clause)->bool
 // Returns whether only the source of a function can call it.
 private func isOnlyInSource(program: *const Program, info: *const FunctionInfo)->bool
 {
-    if info.isLambda
+    // Nothing names a `#test`: only the runner calls it, so that what it does is for nobody else to read.
+    if info.isLambda or info.kind == .Test
     {
         return true
     }

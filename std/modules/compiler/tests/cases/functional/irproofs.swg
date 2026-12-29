@@ -197,6 +197,14 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(wrapped, .Bounds, 2, 15)
 }
 
+// The smallest possible divisor bounds the quotient before conversion to a byte.
+#test
+{
+    requireStops("func run(n: u32)->u8 { if n < 8 { return 0 }\n    return cast(u8, 2047 / n) }", 0)
+    let smaller = "func run(n: u32)->u8 { if n < 7 { return 0 }\n    return cast(u8, 2047 / n) }\n#main { Swag.print(run(7)) }"
+    expectTrap(smaller, .Overflow, 2, 12)
+}
+
 // Two equal counts share their proof, and one that is at least as large does too.
 #test
 {
@@ -213,8 +221,13 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
 #test
 {
     requireStops("var g: [4096] u32\nfunc run()->u32 { var t = 0_u32\n    for i in 64 { for j in 64 { t ^= g[i * 64 + j] } }\n    return t }", 0)
-    requireStops("func run(n: u8)->u32 { var t = 0_u32\n    for i in n { t += cast(u32, i) * 300 }\n    return t }", 1)
+    requireStops("func run(n: u8)->u32 { var t = 0_u32\n    for i in n { t += cast(u32, i) * 300 }\n    return t }", 0)
     requireStops("func run(a: [..] u32)->u32 { var t = 0_u32\n    for i in a.count { let k = cast(s32, i & 0xFF)\n    t ^= a[i] ^ cast(u32, k * 3 + 1) }\n    return t }", 0)
+
+    // Each product fits, but the sum can overflow before all 255 turns finish.
+    let accumulated = "func run(n: u8)->u32\n{ var t = 0_u32\n for i in n { t += cast(u32, i) * 200000 }\n return t }\n#main { Swag.print(run(255)) }"
+    requireStops(accumulated, 1)
+    expectTrap(accumulated, .Overflow, 3, 17)
 
     // One more line goes out of the array, then one more bit out of the type.
     let line = "var g: [4096] u32\nfunc run()->u32\n{ var t = 0_u32\n for i in 65 { for j in 64 { t ^= g[i * 64 + j] } }\n return t }\n#main { Swag.print(run()) }"

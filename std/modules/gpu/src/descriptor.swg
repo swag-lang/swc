@@ -65,11 +65,13 @@ interface IDescriptorAdmission
 {
     // Checks the requested count and can reclaim entries whose GPU readers have completed.
     mtd requireFreeDescriptors(kind: DescriptorKind, count: u64) fail
+        where waits
 }
 
 // Call immediately before allocating a batch on the device owner. Implementations with
 // admission support check the batch as a whole. Other devices check individual allocations.
 func requireFreeDescriptors(device: IDevice, kind: DescriptorKind, count: u64) fail
+    where waits
 {
     if device is IDescriptorAdmission as admission
     {

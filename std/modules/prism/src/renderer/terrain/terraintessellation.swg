@@ -561,7 +561,7 @@ internal impl TerrainRefinement
         return 0
     }
 
-    private mtd const settled(maxPatches: u8)->bool
+    private mtd const settled(maxPatches: u64)->bool
     {
         // A retiring patch owns its slot until the last GPU reader completes.
         if .wanted.count != .patches.count and .patches.count + .retired.count < maxPatches
@@ -575,6 +575,42 @@ internal impl TerrainRefinement
         }
 
         return true
+    }
+
+    // A dense new patch can fall back to factor two. Both the preflight and allocation
+    // use the same test, including whether the topology is already paid for.
+    private mtd const fittingFactor(request: *const TerrainPatchRequest, limit, budget, used: u64)->u32
+    {
+        var factor = request.factor
+        for
+        {
+            let layout = TerrainPatchLayout.of(request.quads, factor)
+            let topology = .topologyAt(request.quads, factor)
+            if layout.fits(limit, budget, used, topology == Swag.U64.Max)
+            {
+                return factor
+            }
+
+            if factor != 4
+            {
+                return 0
+            }
+
+            factor = 2
+        }
+    }
+
+    private mtd const hasRoomForPatch(limit, budget, used: u64)->bool
+    {
+        for ref request in .wanted where not .patchAt(request.tile)
+        {
+            if .fittingFactor(request, limit, budget, used)
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     mtd update(cells: *WorldStreaming, options: TerrainTessellationOptions, elapsed: f32) fail
@@ -597,16 +633,28 @@ internal impl TerrainRefinement
         .wanted.sort(ref closer)
         .wanted.resize(Math.min(.wanted.count, options.maxPatches))
         let renderer = unwrap cells.renderer
-        if .settled(options.maxPatches) and renderer.terrainHeightChanges.load() == .heightChanges
+        let device = renderer.device
+        let limit = device.features().maxStorageBufferBytes
+        let heightsCurrent = .patches.isEmpty() or renderer.terrainHeightChanges.load() == .heightChanges
+        if heightsCurrent and .settled(options.maxPatches)
         {
             return
         }
 
+        // If only new patches need work, reject the batch when none can fit.
+        // Use fresh counters after joining if the sample admits a request.
+        if heightsCurrent and .settled(.patches.count + .retired.count)
+        {
+            let memory = renderer.pendingMeshMemory()
+            if memory.resident != Swag.U64.Max and not .hasRoomForPatch(limit, memory.budget, memory.resident)
+            {
+                return
+            }
+        }
+
         renderer.finishFrames()
         let heightChanges = renderer.terrainHeightChanges.load()
-        let device = renderer.device
         let materialTable = renderer.materialBuffers[renderer.drawTableSlot].descriptor.index
-        let limit  = device.features().maxStorageBufferBytes
         let budget = renderer.meshMemoryBudget
         var used   = renderer.meshResidentBytes()
         for ref request in .wanted
@@ -619,11 +667,10 @@ internal impl TerrainRefinement
 
             let primitive = ref renderer.primitives[request.primitive]
             let materialHeight = renderer.materialTable[primitive.material].terrainLayers[0] != 0
-            var layout = TerrainPatchLayout.of(request.quads, request.factor)
-            var topology = .topologyAt(request.quads, request.factor)
-            var buildTopology = topology == Swag.U64.Max
             if active
             {
+                let layout = TerrainPatchLayout.of(request.quads, request.factor)
+                let buildTopology = .topologyAt(request.quads, request.factor) == Swag.U64.Max
                 // Reserve the additional bytes in priority order. The replacement can
                 // allocate only after the previous buffers have retired.
                 let previous = ref .topologies[active.topology]
@@ -645,24 +692,20 @@ internal impl TerrainRefinement
                 continue
             }
 
-            if request.factor == 4 and not layout.fits(limit, budget, used, buildTopology)
-            {
-                request.factor = 2
-                layout = TerrainPatchLayout.of(request.quads, request.factor)
-                topology = .topologyAt(request.quads, request.factor)
-                buildTopology = topology == Swag.U64.Max
-            }
-
-            if not layout.fits(limit, budget, used, buildTopology)
+            let factor = .fittingFactor(request, limit, budget, used)
+            if not factor
             {
                 continue
             }
 
+            request.factor = factor
+            let layout = TerrainPatchLayout.of(request.quads, factor)
+            let topology = .topologyAt(request.quads, factor)
             try .prepare(device)
-            let index = try .acquireTopology(renderer, topology, request.quads, request.factor, layout.indices)
+            let index = try .acquireTopology(renderer, topology, request.quads, factor, layout.indices)
             defer #fail .releaseTopology(renderer, index)
             var patch = try TerrainPatch.create(device, primitive, deref request, layout, index, materialHeight)
-            used += layout.bytes(buildTopology)
+            used += layout.bytes(topology == Swag.U64.Max)
             renderer.meshStreaming!.wholeBytes += patch.bytes
             .patches.add(#move patch)
         }

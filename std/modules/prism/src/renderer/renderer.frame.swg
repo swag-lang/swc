@@ -273,6 +273,25 @@ impl Renderer
 
 internal impl Renderer
 {
+    // Geometry usage captured before the current frame started recording. Admission
+    // uses this sample to reject work without observing live streaming counters.
+    mtd const pendingMeshMemory()->struct {budget, resident: u64}
+    {
+        let slot = ref .frameSlots[.frameSlot]
+        if not slot.pending
+        {
+            return {0, Swag.U64.Max}
+        }
+
+        let resident = slot.residentMeshSample.loadAcquire()
+        if resident == Swag.U64.Max
+        {
+            return {0, Swag.U64.Max}
+        }
+
+        return {.meshBudgetSet ? .meshMemoryBudget : slot.meshBudgetSample, resident}
+    }
+
     func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, items: *Array!{DrawItem}, features: *const DeviceFeatures, lighting: bool, viewCount: u64, filter: CullFilter, cameraPrepared = false, sceneReady: Threading.TaskNode = {}, device: maybe IDevice = null)->Threading.TaskNode
         where result from graph
         where frame.clusterSeeds keeps filter
@@ -716,6 +735,7 @@ private impl Renderer
         slot.bounds           = {}
         slot.completed        = completed
         slot.dropShadows      = .dropRetainedShadows
+        slot.residentMeshSample.store(Swag.U64.Max)
         // While a frame owns the streamer, use only its observation at a safe boundary.
         // A scene job may change the catalog before that frame makes a new observation.
         slot.streamingIdle.reset()
@@ -847,6 +867,8 @@ private impl Renderer
                 renderer.shadows.virtual.invalidateDrawn()
             }
 
+            slot.meshBudgetSample = renderer.meshMemoryBudget
+            slot.residentMeshSample.storeRelease(renderer.meshResidentBytes())
             let pickingTarget = picking ? renderer.pickingTarget : TargetHandle{}
             try renderer.drawView(job, world, input, frame, pickingTarget)
             renderer.holdDraws(slot)

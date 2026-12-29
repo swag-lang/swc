@@ -406,6 +406,8 @@ internal struct FrameSlot
     completed:   maybe func||(string)     // Told once the frame is submitted, with why it failed.
     pending:     bool                     // Whether the graph started and was not joined since.
     streamingIdle: Swag.AtomicFlag        // Raised at a frame boundary where no streaming work owns the bindings.
+    meshBudgetSample: u64                // Budget when the frame began drawing.
+    residentMeshSample: Swag.AtomicValue!{u64} // Publishes the budget and residency together; max means unavailable.
     early:       bool                     // Whether the preparation runs beside the passes of the frame before.
     table:       u32                      // The renderer's draw table the frame writes: another than the frame before's when early.
     dropShadows: bool                     // Whether the frame draws the shadows it would retain again.

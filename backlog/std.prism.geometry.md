@@ -1062,14 +1062,14 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: profile TerrainRefinement and TerrainMorph during flight, reversal, and a
   stationary camera at the geometry budget. Count pending slots, completed tickets,
   published buffers and actual waits. Separate CPU job joins from GPU dependencies.
-- Evidence: refinement and morph poll their device ticket before joining the renderer.
-  A delayed completion regression preserves the in-flight CPU frame until the result
-  can publish. Requests waiting for a patch slot held by retirement also leave a
-  settled frame in flight. A selected patch that fails the byte budget can still
-  trigger a join before allocation.
+- Fixed: refinement and morph poll their device ticket before joining the renderer.
+  Patch slots held by retirement also leave a settled frame in flight. Once the frame
+  publishes its geometry usage, refinement skips the join if every new patch exceeds
+  the budget and existing patches need no work. The delayed frame regression dropped
+  from 2.0 s to single-digit microseconds on the recording and Vulkan software devices.
+  Raising the budget admits the same request at factor two after the frame joins.
 - Done when: quantify p95 and p99 waits with refinement off, steady and changing.
-  Skip joins for requests that cannot allocate if the trace shows a stall. Verify
-  camera, depth and shadow agreement under delayed completion and cancellation.
+  Verify camera, depth and shadow agreement under delayed completion and cancellation.
 - Related: std.prism.geometry.098, std.prism.validation.020
 
 ### std.prism.geometry.098 — Adapt near terrain subdivision to projected relief

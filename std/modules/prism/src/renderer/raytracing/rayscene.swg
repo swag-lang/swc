@@ -657,6 +657,7 @@ struct RayScene
     hasBlendedMaterials:   bool
     hasClosedGlass:        bool
     hasUnlitSurfaces:      bool     // A traced primitive can use an unlit material.
+    hasLitSurfaces:        bool     // A traced primitive can use a lit material.
     metallicBlendMaterials: u32     // Lit blended materials whose base metalness permits a reflected visibility ray.
     complexProbeMaterials: u32      // Materials that need more than the opaque probe factors.
     factorGlassMaterials:  u32      // Of those, clear glass whose transmission uses only its constants.
@@ -851,6 +852,7 @@ impl RayScene
         .hasBlendedMaterials   = false
         .hasClosedGlass        = false
         .hasUnlitSurfaces      = false
+        .hasLitSurfaces        = false
         .metallicBlendMaterials = 0
         .complexProbeMaterials = 0
         .factorGlassMaterials  = 0
@@ -2005,6 +2007,7 @@ internal impl RayScene
         .factorGlassMaterials -= cast(u32, hasGlassFactors(current))
         .factorGlassMaterials += cast(u32, hasGlassFactors(ref material))
         .hasUnlitSurfaces = .hasUnlitSurfaces or (material.flags & ~current.flags & UnlitFlag) != 0
+        .hasLitSurfaces   = .hasLitSurfaces or ((current.flags & UnlitFlag) != 0 and (material.flags & UnlitFlag) == 0)
         deref current = material
         .placementMaterialsKnown = false
         .placementHashKnown = false
@@ -3078,11 +3081,16 @@ private impl RayScene
         .primitives.add(primitive)
     }
 
+    // Reports whether every traced primitive uses an unlit material.
+    internal mtd const onlyUnlitSurfaces()->bool => .hasUnlitSurfaces and not .hasLitSurfaces and not .animatesMaterials
+
     // Chooses the shaders that can trace and shade material `index`.
     mtd noteProbeSurface(index: u32)
     {
         let material = ref .materials[index]
-        .hasUnlitSurfaces = .hasUnlitSurfaces or (material.flags & UnlitFlag) != 0
+        let unlit = (material.flags & UnlitFlag) != 0
+        .hasUnlitSurfaces = .hasUnlitSurfaces or unlit
+        .hasLitSurfaces   = .hasLitSurfaces or not unlit
         if .animated[index] or (material.flags & (ThinGlassFlag | ProbeGlassFlag)) != 0
         {
             .traceMaterials = .Panes

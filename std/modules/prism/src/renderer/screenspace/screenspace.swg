@@ -141,10 +141,12 @@ struct ScreenSpacePipelines
     gatherPipeline:          PipelineHandle     // Final gather of the last prepared frame.
     gathers:                 TraceVariants
     factorGathers:           TraceVariants
+    unlitGathers:            TraceVariants
     gatherPlacementPipeline: PipelineHandle
     gatherRefreshPipeline:   PipelineHandle     // Cell refresh of the last prepared frame.
     gatherRefreshes:         TraceVariants
     factorGatherRefreshes:   TraceVariants
+    unlitGatherRefreshes:    TraceVariants
     gatherFilterPipeline:    PipelineHandle
     worldGatherPipeline:     PipelineHandle
     verifyPipeline:          PipelineHandle
@@ -341,10 +343,17 @@ impl ScreenSpaceLighting
     }
 
     // Returns the final gather, or the refresh of its cells, for the materials of a scene.
-    func gatherStage(refresh, hardware: bool, materials: TraceMaterials, factors = false)->TraceStage
+    func gatherStage(refresh, hardware: bool, materials: TraceMaterials, factors = false, unlit = false)->TraceStage
     {
-        let mode = (hardware ? Shading.TraceMode.TopOnly : .None) | (factors ? .CoverageFactors : .None)
-        return TraceStage.of(gatherShaders(false, refresh, hardware), mode, .Panes | .Shells, materials)
+        let shading = unlit ? Shading.TraceMode.UnlitScene : (factors ? .CoverageFactors : .None)
+        let mode    = (hardware ? Shading.TraceMode.TopOnly : .None) | shading
+        var stage   = TraceStage.of(gatherShaders(false, refresh, hardware), mode, .Panes | .Shells, materials)
+        if unlit
+        {
+            stage.name = refresh ? "gatherrefresh.unlit.comp" : "finalgather.unlit.comp"
+        }
+
+        return stage
     }
 
     // Returns the traced shadow for the materials of a scene.
@@ -554,20 +563,20 @@ impl ScreenSpaceLighting
         return variants.find(materials, hardware)
     }
 
-    // A prepared general trace can serve an eligible scene while the factor-only trace builds.
-    private func prepareGatherTrace(device: IDevice, adoption: maybe Gpu.IPipelineAdoption, variants, factorVariants: *TraceVariants,
-                                    refresh, hardware: bool, materials: TraceMaterials, factors: bool)->PipelineHandle fail
+    // A prepared general trace can serve an eligible scene while the material-specific trace builds.
+    private func prepareGatherTrace(device: IDevice, adoption: maybe Gpu.IPipelineAdoption, variants, factorVariants, unlitVariants: *TraceVariants,
+                                    refresh, hardware: bool, materials: TraceMaterials, factors, unlit: bool)->PipelineHandle fail
     {
-        let selected = factors ? factorVariants : variants
+        let selected = unlit ? unlitVariants : (factors ? factorVariants : variants)
         let pipeline = try tracePipeline(device, adoption, selected,
-                                         func|refresh, hardware, materials, factors|() => gatherStage(refresh, hardware, materials, factors),
+                                         func|refresh, hardware, materials, factors, unlit|() => gatherStage(refresh, hardware, materials, factors, unlit),
                                          materials, hardware)
-        return factors and not pipeline.isValid() ? variants.find(materials, hardware) : pipeline
+        return (factors or unlit) and not pipeline.isValid() ? variants.find(materials, hardware) : pipeline
     }
 
     // Starts building the traces of the final gather that `materials` need. The software traversal of a device with ray queries
     // compiles on demand.
-    internal func prepareGather(device: *VulkanDevice, materials: TraceMaterials, factors = false)
+    internal func prepareGather(device: *VulkanDevice, materials: TraceMaterials, factors = false, unlit = false)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
@@ -578,7 +587,7 @@ impl ScreenSpaceLighting
 
         for refresh in [true, false]
         {
-            let stage = gatherStage(refresh, device.features().rayQuery, materials, factors)
+            let stage = gatherStage(refresh, device.features().rayQuery, materials, factors, unlit)
             device.prepareComputePipeline({shaders: stage.sources(), pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
     }
@@ -617,7 +626,7 @@ impl ScreenSpaceLighting
     // temporal resolve even when screen-space rays are disabled. `hardware` selects the final gather
     // that traces the top level of the frame, and `materials` the one that its scene needs.
     // Use the factor-only gather when the scene can be shaded from material constants.
-    mtd prepareEffects(device: IDevice, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy, hardware: bool, materials: TraceMaterials, adoption: maybe Gpu.IPipelineAdoption = null, gatherFactors = false) fail
+    mtd prepareEffects(device: IDevice, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy, hardware: bool, materials: TraceMaterials, adoption: maybe Gpu.IPipelineAdoption = null, gatherFactors = false, gatherUnlit = false) fail
     {
         func ensure(device: IDevice, pipeline: *PipelineHandle, shaders: ShaderSources) fail
         {
@@ -686,8 +695,8 @@ impl ScreenSpaceLighting
                     .worldGatherDescriptor = try device.createBufferDescriptor(.worldGatherCache, 0, 0)
                 }
 
-                .gatherRefreshPipeline = try prepareGatherTrace(device, adoption, ref .gatherRefreshes, ref .factorGatherRefreshes,
-                                                               true, hardware, materials, gatherFactors)
+                .gatherRefreshPipeline = try prepareGatherTrace(device, adoption, ref .gatherRefreshes, ref .factorGatherRefreshes, ref .unlitGatherRefreshes,
+                                                               true, hardware, materials, gatherFactors, gatherUnlit)
 
                 // The table holds 131072 uvec4 entries, all free at first, then the counts of the
                 // claims and two entries for each of 32768 claims, as `gathersurface.swg` counts them.
@@ -713,8 +722,8 @@ impl ScreenSpaceLighting
 
             if not diagnostics
             {
-                .gatherPipeline = try prepareGatherTrace(device, adoption, ref .gathers, ref .factorGathers,
-                                                         false, hardware, materials, gatherFactors)
+                .gatherPipeline = try prepareGatherTrace(device, adoption, ref .gathers, ref .factorGathers, ref .unlitGathers,
+                                                         false, hardware, materials, gatherFactors, gatherUnlit)
             }
             else if not .verifyPipeline.id
             {
@@ -801,6 +810,8 @@ impl ScreenSpaceLighting
         .gatherRefreshes.release(device)
         .factorGathers.release(device)
         .factorGatherRefreshes.release(device)
+        .unlitGathers.release(device)
+        .unlitGatherRefreshes.release(device)
         .tracedShadows.release(device)
         .gatherPipeline        = {}
         .gatherRefreshPipeline = {}

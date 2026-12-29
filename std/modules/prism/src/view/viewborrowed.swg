@@ -369,10 +369,11 @@ internal impl BorrowedView
             }
 
             frame.worldHandoffs = .worlds.received
+            let originRevision = .worlds.slots[.worlds.slot].world.originRevision
             let ready = try transition(gpu, slot.target, .ColorTarget, .ShaderRead)
             slot.shaderRead = true
             .lastWrite      = ready.value
-            published       = .exchange.publish(lease, slot.target, ready, request.serial)
+            published       = .exchange.publish(lease, slot.target, ready, request.serial, originRevision)
         } as error
         {
             failure = Format.toString("cannot render the borrowed view: %", Errors.message(error))

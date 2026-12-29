@@ -24,10 +24,11 @@ struct BorrowedViewFrame
 {
     public readonly
     {
-        lease:  ViewTargetLease
-        target: Gpu.TargetHandle
-        ready:  Gpu.SubmitTicket     // The graphics submission that left its color in `.ShaderRead`.
-        serial: u64     // The request and picking pose that produced this image.
+        lease:          ViewTargetLease
+        target:         Gpu.TargetHandle
+        ready:          Gpu.SubmitTicket     // The graphics submission that left its color in `.ShaderRead`.
+        serial:         u64     // The request and picking pose that produced this image.
+        originRevision: u64     // Coordinate origin revision of the rendered world. Zero when unspecified.
     }
 }
 
@@ -84,7 +85,8 @@ impl ViewTargetExchange
 
     // Makes a rendered slot eligible for presentation when the graphics queue reaches `ready`.
     // A publish overtaken by a newer request can retire once its recording finishes.
-    mtd publish(lease: ViewTargetLease, target: Gpu.TargetHandle, ready: Gpu.SubmitTicket, serial: u64)->bool
+    // `originRevision` identifies the world coordinates used by this `serial`.
+    mtd publish(lease: ViewTargetLease, target: Gpu.TargetHandle, ready: Gpu.SubmitTicket, serial: u64, originRevision = 0_u64)->bool
     {
         if not target.isValid() or ready.queue != .Graphics or not ready.isValid() or not serial
         {
@@ -98,7 +100,7 @@ impl ViewTargetExchange
             return false
         }
 
-        slot.frame      = {lease, target, ready, serial}
+        slot.frame      = {lease, target, ready, serial, originRevision}
         slot.retirement = ready
         slot.state      = serial > .taken ? .Ready : .Retired
         return true

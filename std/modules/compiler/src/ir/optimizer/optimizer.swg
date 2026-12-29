@@ -1033,7 +1033,7 @@ internal impl Optimizer
             .graph.findLoops()
         }
 
-        if not .safeLoops.run(function, ref .graph)
+        if not .safeLoops.run(function, ref .graph, .plan.places.toSlice())
         {
             return
         }

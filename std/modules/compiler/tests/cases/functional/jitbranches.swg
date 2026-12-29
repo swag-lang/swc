@@ -332,3 +332,117 @@ private alias CheckedChain = func(s64, s64)->s64
         Swag.require(run(0, 1) == Steps and program.trap().reason == .None)
     }
 }
+
+#[Swag.CallingConvention(.C)]
+private alias UpdateRow = func(u64, u64, s64)
+
+// Check the vector precondition itself, including overlap and the first failing lane.
+#test
+{
+    const Count = 67_u64
+    const Base  = 64_u64
+    const Bytes = Count * 4
+    var b: IrBuilder
+    b.module.data.resize(Base + Bytes * 2)
+    b.module.variables.add(IrVariable{Base, Bytes * 2, 4, false})
+    discard b.begin("row", .Void, [.I64, .I64, .I64])
+    let loop     = b.newBlock()
+    let compare  = b.newBlock()
+    let store    = b.newBlock()
+    let latch    = b.newBlock()
+    let done     = b.newBlock()
+    let overflow = b.newBlock()
+    let base     = b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, Base)
+    let source   = b.binary(.Add, .I64, base, 0)
+    let dest     = b.binary(.Add, .I64, base, 1)
+    let bias     = b.unary(.Truncate, .I32, 2)
+    let zero     = b.constant(.I32, 0)
+    let one      = b.constant(.I64, 1)
+    let shift    = b.constant(.I64, 2)
+    let end      = b.constant(.I64, Count)
+    let i        = b.value(.I64)
+    b.copy(i, b.constant(.I64, 0))
+    b.jump(loop)
+    b.enter(loop)
+    let offset = b.binary(.Shl, .I64, i, shift)
+    let value  = b.load(.I32, b.binary(.Add, .I64, source, offset))
+    let sum    = b.binary(.Add, .I32, bias, value)
+    let left   = b.binary(.Xor, .I32, bias, sum)
+    let right  = b.binary(.Xor, .I32, value, sum)
+    b.branch(b.compare(.LtS, .I32, b.binary(.And, .I32, left, right), zero), overflow, compare)
+    b.enter(compare)
+    let at = b.binary(.Add, .I64, dest, offset)
+    b.branch(b.compare(.LtS, .I32, sum, b.load(.I32, at)), store, latch)
+    b.enter(store)
+    b.store(.I32, at, sum)
+    b.jump(latch)
+    b.enter(latch)
+    let next = b.binary(.Add, .I64, i, one)
+    b.copy(i, next)
+    b.branch(b.compare(.LtS, .I64, next, end), loop, done)
+    b.enter(done)
+    b.retVoid()
+    b.enter(overflow)
+    b.trap(.Overflow)
+
+    var graph: FlowGraph
+    let function = ref b.module.functions[0]
+    graph.build(function)
+    graph.findLoops()
+    var mover: LoopGuardMover
+    Swag.require(mover.run(function, ref graph, [KeptPlace{Base, Bytes * 2}]))
+    var packed = false
+    for inst in function.code where inst.op == .Packed
+    {
+        packed = true
+    }
+
+    Swag.require(packed)
+    Swag.require(verifyModule(ref b.module).isValid())
+    let program = expect JitProgram.compile(ref b.module)
+    let run     = cast(UpdateRow, program.address(0))
+    let data    = Swag.makeSlice(cast(*s32, program.dataAddress(Base)), Count * 2)
+    for delta in [1_s32, -1]
+    {
+        for stop in 0_u64 to Count
+        {
+            for k in Count
+            {
+                data[k]         = k == stop ? (delta > 0 ? Swag.S32.Max : Swag.S32.Min) : 0
+                data[k + Count] = 100
+            }
+
+            run(0, Bytes, delta)
+            Swag.require((program.trap().reason != .None) == (stop < Count))
+            for k in Count
+            {
+                Swag.require(data[k + Count] == (k < stop ? delta : 100))
+            }
+        }
+    }
+
+    // A write to the next input can make an initially safe row overflow.
+    for k in Count + 1
+    {
+        data[k] = 0
+    }
+
+    data[0] = Swag.S32.Min + 1
+    run(0, 4, -1)
+    Swag.require(program.trap().code == .Overflow)
+    Swag.require(data[1] == Swag.S32.Min and data[2] == 0)
+
+    // The source ends at the last byte of the object. Its first and last lanes
+    // both admit the most negative bias, and the destination is exactly in place.
+    for k in Count
+    {
+        data[k + Count] = k & 1 ? Swag.S32.Max : 0
+    }
+
+    run(Bytes, Bytes, Swag.S32.Min)
+    Swag.require(program.trap().reason == .None)
+    for k in Count
+    {
+        Swag.require(data[k + Count] == (k & 1 ? -1 : Swag.S32.Min))
+    }
+}

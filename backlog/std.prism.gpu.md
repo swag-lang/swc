@@ -50,7 +50,8 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   A supplied UUID selects exactly that adapter regardless of the driver enumeration order.
   `Prism.openDevice`, `View.open` and `View.start` forward the exact selection through startup.
   An unknown UUID reaches the synchronous error or asynchronous view failure without selecting
-  the default device.
+  the default device. Hosts can require dedicated compute or transfer families. Headless
+  discovery and startup identify the same missing queue requirement for an exact adapter.
 - Next: Report presentation compatibility before opening. Compare available and enabled features,
   and let the host supply required and optional profiles.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic

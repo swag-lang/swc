@@ -37,7 +37,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   tickets. A view returns its state in the successful submission job, so late cancellation
   preserves its history and skips the next view. Batch completion restores incomplete views.
   Scheduling rejects missing, expired or foreign predecessor jobs before adding nodes.
-  Reset invalidates old handles even after the host graph reuses their storage.
+  Reset invalidates old handles even after the host graph reuses their storage. A running or
+  completed graph rejects new batches before changing its jobs or the preceding GPU reports.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
@@ -114,7 +115,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   pass writes that input. Excess record writes identify the pass, reservation and list before
   any record flush or GPU submission.
   An overlay that declares an access after adding another pass now fails before recording.
-  The named error applies across scene, output and screen stages. The next valid frame can draw.
+  The named error applies across scene, output and screen stages. A pass that uses an undeclared
+  buffer or texture also fails before recording. The same renderer can draw the next valid frame.
 - Done when: Reject undeclared writes, reads before production and dependency cycles with
   pass and resource names. Preserve external side effects through pruning, isolate bindings
   and produce the same composed pixels as explicit sequential passes. Document which graph
@@ -148,7 +150,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Partial and load-preserving writes keep their earlier producers. Transient lifetimes follow the
   live accesses even when an older version is dead. The liveness fixture covers a diagnostic
   after a replacement and a read belonging to a discarded pass. A later diagnostic keeps the
-  replacement as its producer. An earlier live reader keeps the earlier producer.
+  replacement as its producer. An earlier live reader keeps the earlier producer. When one
+  pass replaces two outputs and reads only one previous version, only that producer chain
+  remains live. The recording-device check covers both declaration orders and confirms that
+  the other chain's transient input stays unbound.
 - Evidence: A 1920 × 1080 motion-vector debug frame with bloom kept its output but dropped three
   passes and 14.5 MiB of summed transient allocations with exposure off. With exposure on, it
   dropped three passes and 10.7 MiB while retaining global meter updates. Earlier passes still

@@ -629,10 +629,21 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.036 — Measure useful texture residency under sustained camera motion
 
 - Tags: #optim #test #validate #memory #gpu #rendering #image #3d #streaming
+- Progress: The [texture motion replay](../bench/render-benchmark/residency/README.md)
+  compares actual whole-mip and virtual-page delivery under 2 MiB. It pans, reverses and
+  teleports across a 2K RGBA8 facade with 1/64 of the map visible. An unbounded KTX2 replay
+  matches the eager reference at both ends of the route.
+- Replay on llvmpipe over 300 frames per A/B/B/A leg: whole mips used 1,399,040 physical
+  texture bytes at mip two and pages used 2,049,828 bytes. Mean visible mip deficit fell
+  from 2.00 to 0.77 and mean display RGB error from 21.64 to 4.34. Fine coverage averaged
+  80.8%. Each page leg reached two RGB levels of error or less in 160 of 300 frames,
+  and in two frames after each teleport. Whole mips stayed above that threshold. The
+  median draw with blocking readback was 12.53–12.98 ms for whole mips and 13.62–15.33 ms
+  for pages. The replay logs separate CPU submit and page service times. A 320-frame Vulkan
+  synchronization validation run and a software check produced the same quality trend.
 - Next: Compare 100 and 1,000 unique 4K sets against shared maps. Use BC7 base and ORM and BC5
-  plus BC4 normals. Replay a facade, terrain and rocks with 1/64 of an 8K atlas visible, then
-  the whole atlas and many small maps. Compare whole mips with pages under identical byte caps.
-  Separate cold cook, warm pack, return and teleport.
+  plus BC4 normals. Extend the route to terrain and rocks with 1/64 of an 8K atlas visible, then
+  the whole atlas and many small maps. Separate cold cooking, warm packs and staged retirement.
 - Evidence: A full 4K set is about 74.67 MiB and its 2K-to-4K promotion adds 56 MiB. The 8K top
   level alone is 224 MiB. An aligned 1,024² patch needs about 3.95 MiB for 64 fine pages with
   four-texel gutters before parents and metadata. These are storage models.

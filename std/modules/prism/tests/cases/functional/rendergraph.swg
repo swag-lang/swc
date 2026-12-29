@@ -187,6 +187,87 @@ impl IRenderPass for ReplacementPass
     }
 }
 
+private struct ReplaceTwoOutputs
+{
+    outputs: [2] GraphResource
+}
+
+impl IRenderPass for ReplaceTwoOutputs
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        commands.resumePass(graph.target(.outputs[0]))
+        commands.endPass()
+        for output in .outputs
+        {
+            commands.beginPass(graph.target(output), {0, 1, 0, 1})
+            commands.endPass()
+        }
+    }
+}
+
+// A read in a pass that replaces two outputs keeps only the producer of the output it reads.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let firstTarget = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(firstTarget)
+    let secondTarget = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(secondTarget)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+
+    for readFirst in [true, false]
+    {
+        graph.begin()
+        let outputs = [graph.importTarget("retained input", firstTarget),
+                       graph.importTarget("overwritten input", secondTarget)]
+        let previous = [graph.createTarget("first producer input", transient()),
+                        graph.createTarget("second producer input", transient())]
+        let keptInput = graph.addPass("prepare first output")
+        graph.write(keptInput, previous[0])
+        let removedInput = graph.addPass("prepare second output")
+        graph.write(removedInput, previous[1])
+        let kept = graph.addPass("write first output")
+        graph.read(kept, previous[0])
+        graph.write(kept, outputs[0])
+        let removed = graph.addPass("write second output")
+        graph.read(removed, previous[1])
+        graph.write(removed, outputs[1])
+
+        let replace = graph.addPass("replace both outputs")
+        if readFirst
+        {
+            graph.read(replace, outputs[0])
+        }
+
+        for output in outputs
+        {
+            graph.use(replace, output, .ColorTarget, replaces: true)
+        }
+
+        if not readFirst
+        {
+            graph.read(replace, outputs[0])
+        }
+
+        var keptSource = LoggedPass{previous[0]}
+        var removedSource = LoggedPass{previous[1]}
+        var keptDraw = LoggedPass{outputs[0]}
+        var removedDraw = LoggedPass{outputs[1]}
+        var replacement = ReplaceTwoOutputs{outputs}
+        let recorders: [5] IRenderPass = [ref keptSource, ref removedSource, ref keptDraw, ref removedDraw, ref replacement]
+        let before = device.submissions.count
+        expect graph.execute(gpu, recorders)
+        Swag.require(graph.isLive(keptInput) and graph.isLive(kept) and graph.isLive(replace))
+        Swag.require(not graph.isLive(removedInput) and not graph.isLive(removed))
+        Swag.require(keptSource.recorded and keptDraw.recorded and not removedSource.recorded and not removedDraw.recorded)
+        Swag.require(graph.target(previous[0]).isValid() and not graph.target(previous[1]).isValid())
+        Swag.require(device.submissions.count == before + 3)
+    }
+}
+
 // Writes independent records from each list of a split pass.
 struct RecordWriterPass
 {

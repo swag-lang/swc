@@ -46,7 +46,7 @@ struct VulkanValidationMessage
     }
 }
 
-// A snapshot of every warning and error count, with up to 64 recent messages in arrival order.
+// A snapshot of the warning and error counts, with up to 64 recent messages in log insertion order.
 struct VulkanValidationReport
 {
     public

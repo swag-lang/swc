@@ -1187,28 +1187,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.
 - Related: std.prism.streaming.084, std.prism.geometry.084, std.prism.validation.019
 
-### std.prism.streaming.161 — Bound terrain catalogue growth during long journeys
-
-- Tags: #optim #memory #3d #streaming
-- Next: exercise catalogue slot reuse on a native GPU with material changes and delayed
-  proxy publication. Measure reserved and retiring geometry, images and traced proxies
-  independently.
-- Evidence: 32 contiguous 512 m regions with 1 m sampling retained at least 10.36 MiB of
-  CPU catalogue records after `clear`. Interleaving mounts in pairs added 43,648 B for mesh
-  mappings. Both routes drew one root at 105,792 geometry bytes and revisited the start.
-  A sealed catalogue reuses two inactive slot ranges across two laps of the same
-  route. It retains 682 primitive and stream rows while the active cut draws one root.
-  Three laps over 128 and 1,000 smaller regions retain two sealed slots, ten file
-  descriptors and 10,520 counted bytes. The append-only control reaches 5,260,000 bytes
-  at 1,000 regions. Each lap ends with zero outstanding decode owners. The old file
-  stays readable while the slot publishes the new material and vertex data.
-  [Catalogue measurements](../bench/render-benchmark/reports/cooking.md#mounted-terrain-catalogues)
-- Done when: report permanent bytes per region and enforce a declared working-set bound.
-  If growth exceeds it, retire distant catalogues after the last reader and remount on
-  demand. Verify shared material lifetime, cancellation, old handles and repeat visits
-  with no missing roots, stale proxies or unbounded growth across repeated loops.
-- Related: std.prism.geometry.002, std.prism.streaming.001, std.prism.validation.020
-
 ### std.prism.streaming.162 — Cook independently readable virtual texture pages
 
 - Tags: #feature #memory #image #3d #streaming

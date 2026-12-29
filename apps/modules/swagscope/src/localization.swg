@@ -73,6 +73,7 @@ struct AppStrings
     scene_ViewTrace:            string = "Timeline of events"
     scene_PaneAdd:              string = "Add Pane"
     scene_PaneMenu:             string = "Pane Menu"
+    scene_DocumentThemeShort:   string = "Document"
     scene_WindowMenu:           string = "Window Menu"
     scene_PaneFollow:           string = "Follow Pane"
     scene_PaneOpen:             string = "Open in Pane"

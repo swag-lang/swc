@@ -427,7 +427,7 @@ using Core, Gui, Pixel
     discard host.renderSettled(ref host.surfaceWnd)
 
     let document = unwrap scene.views[1].document
-    var point    = document.paneBar.localToSurface(Math.Point{document.paneBar.form.position.right() + 4, Explorer.HeaderHeight * 0.5})
+    var point    = document.paneBar.localToSurface(Math.Point{document.paneBar.address.position.right() + 4, Explorer.HeaderHeight * 0.5})
     host.surface.surfaceToScreen(ref point)
     host.clickPopupMenuItemWhenShown(ViewerCommands.CopyPath)
     host.click(point, .Right)

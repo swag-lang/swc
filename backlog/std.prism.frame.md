@@ -88,6 +88,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   resource back through graphics, whose ViewSubmission ticket covers the release. Vulkan
   verifies two host writes and readbacks through the same buffer, and a texture overwrite that
   changes one mip while the following view still reads the other.
+  A device that forwards fallible ticket polling can validate a pending producer without the
+  separate ownership service. The graph submits a GPU wait, rejects unissued tickets, and
+  propagates other polling errors before submitting any work.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global
@@ -148,39 +151,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   against an unpruned graph. Retain all required external effects and diagnostic reads.
 - Related: std.prism.frame.006, std.prism.frame.011
 
-### std.prism.frame.010 — Index repeated pass names and learned recording costs
-
-- Tags: #optim #test #3d
-- Progress: GraphBalance advances one next key per exact pass name and indexes retained costs
-  by key. Dead declarations still count toward the ordinal. Expiration compacts the costs in one
-  sweep and keeps the remaining samples. A 1,024-pass fixture covers keys and expiry together.
-- Evidence: A Release fixture alternating two layouts, with repeated names and dead passes,
-  measured a median of 1,510 to 31 µs and a p95 of 1,893 to 90 µs at 1,024 passes. At 512
-  passes the median fell from 363 to 14 µs. At 16 passes both medians were 0.47 µs. These
-  are the medians of three runs of GraphBalance.begin and costOf, with matching cost indices.
-- Evidence: Retained costs are now scanned only when the earliest possible expiry arrives.
-  In a pinned Release replay alternating 96-pass and 24-pass graphs on a recording device,
-  median per-frame compilation fell from 7.23 to 6.59 µs with 512 retained costs and from
-  9.35 to 6.81 µs with 2,048. At 64 retained costs with 32-pass and 16-pass graphs it fell
-  from 2.85 to 2.75 µs. Results cover 32 warmed batches of 300 frames per variant in interleaved
-  runs. The same pass keys select the same costs and command-list counts.
-- Progress: An interval below the clock resolution no longer initializes a pass cost to zero
-  or pulls a learned estimate toward zero. The first two measured intervals still seed the
-  cost from the faster one.
-- Progress: Each logical view keeps its own learned command density, timing and part counts.
-  A view starts with its own samples and expires them on its own graph executions. The main
-  view and minimap still use the same graph compilation workspace.
-- Evidence: Eight paired Release recording-device replays alternated groups of main and minimap
-  frames over 8,192 placements. Median error for the minimap forward pass fell from 582% to
-  zero for command counts and from 611% to 21% for recorded CPU time. The 280 sampled compiles
-  requested 6.9 KiB across five growth requests in each run, before and after the change.
-- Next: Measure absolute compile cost and retained cost storage on a live editor view family
-  that alternates its main view and minimap.
-- Done when: Publish elapsed compilation cost, allocations and lookup work. Preserve key
-  identity and expiration through removal and reinsertion. Check prediction error when
-  alternating a minimap and a main view. Keep the simpler path where indexing costs more.
-- Related: std.prism.014, std.prism.frame.012
-
 ### std.prism.frame.011 — Evaluate reuse of compiled graph topology and transient placement
 
 - Tags: #optim #design #test #memory #gpu #rendering #3d
@@ -215,7 +185,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   stable camera, dynamic scale, camera cut, shader reload, reordered views and changed graph
   outputs. Compare against fresh compilation for hazards, live producers and pixels. Bound
   retained plans and reject reuse if validation or lookup erases the measured benefit.
-- Related: std.prism.frame.005, std.prism.frame.009, std.prism.frame.010, std.prism.streaming.178
+- Related: std.prism.frame.005, std.prism.frame.009, std.prism.streaming.178
 
 ### std.prism.frame.012 — Balance recording against the workers actually available to the game
 
@@ -343,6 +313,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   finished culling before the first submitted on 23 or 24 of 24 two-view ticks in each mode.
   Median cull-to-entry time for the second view ranged from 0.58 to 0.80 ms. The interval
   includes the serialized handoff to the second view's shared renderer work.
+- Evidence: The [view-family replay](../bench/render-benchmark/host/README.md#view-families)
+  covers one, two, four and eight views at fixed total and fixed per-view pixel counts.
+  Four Release rounds with three workers kept identical indexed work across independent
+  views, a producer chain and a shared overlay. At eight views and fixed total pixels,
+  99.6% or more of secondary culls ended before the preceding submission. The median of
+  each batch's maximum cull-to-entry interval was 4.09 to 4.25 ms across the three modes,
+  with 0.16 to 0.18 ms from the preceding submission to the next entry. The 1 MiB peak
+  transient heap held across the sweep.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe
@@ -597,6 +575,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   journal in placement order. With three workers in 63 warm replays per variant, a million
   placements drop from 129.51 to 42.31 ms median and from 177.54 to 53.67 ms p95. A journal-wrap
   test preserves the exact transforms and bounds and skips unchanged and recycled slots.
+- Progress: A rebase submits one range of disjoint CPU placement writes across visible grid
+  cells once their combined work reaches 32,768 slots. It appends the journal in cell and
+  placement order. Small grids and single cells use the existing per-cell paths.
+- Evidence: In eight paired Release runs with three workers, movement and journal publication
+  for 100 visible cells fell from 12.52 to 4.99 ms at 100k placements and from 130.66 to
+  50.23 ms at one million placements. The million-placement p95 fell from 217.63 to 101.51 ms.
+  The 10k median was 1.27 to 1.30 ms and the single-cell 100k median was 4.93 to 4.85 ms.
+  An idle frame join and history restart were timed separately from the placement work.
 - Done when: Compare against an identical camera path without rebasing. Report p50/p95/p99 and
   worst shift, bytes, shader indirections and preparation work. Preserve handles, in-flight
   readers and resident pages. Confirm a static caster remains static after shifting.

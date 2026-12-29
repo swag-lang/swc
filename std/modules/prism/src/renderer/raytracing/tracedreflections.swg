@@ -138,14 +138,14 @@ impl TracedReflections
     }
 
     // Starts building the reflection passes that every scene uses. The trace waits for the materials of a scene.
-    internal func preparePipelines(device: *VulkanDevice)
+    internal func preparePipelines(device: Gpu.IPipelinePreparation)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        device.prepareComputePipeline(screenDesc(ClearShaders))
-        device.prepareComputePipeline(screenDesc(ScreenShaders))
-        device.prepareComputePipeline(screenDesc(ResolveShaders))
-        device.prepareComputePipeline(screenDesc(ComposeShaders))
+        device.prepareCompute(screenDesc(ClearShaders))
+        device.prepareCompute(screenDesc(ScreenShaders))
+        device.prepareCompute(screenDesc(ResolveShaders))
+        device.prepareCompute(screenDesc(ComposeShaders))
     }
 
     // Starts building the trace that `materials` need.

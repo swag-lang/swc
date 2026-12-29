@@ -173,3 +173,67 @@ using Core, Core.Math, Core.Errors
         requireError(try pack.loadCell(Cell), InvalidFormatError)
     }
 }
+
+// Packaging must reject a catalog whose geometry or material still names an
+// authoring file, before it can replace an installed pack.
+#test
+{
+    const Cell = WorldCell{2, -3}
+    var files  = documentFiles()
+    let placements: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
+    let cells: [1] WorldPack.Cell = [{Cell, placements}]
+    let installed = writeWorldPack(ref files, "installed.swagpack", 4, 90, cells: cells)
+    let before    = expect File.readAllBytes(installed)
+    let newFolder = Path.combine(files.directory, "not-installed")
+    let newPack   = Path.combine(newFolder, "world.swagpack")
+
+    let points: [9] f32 = [0, 0, 0, 1, 0, 0, 0, 1, 0]
+    let positions = files.write("positions.bin", bytesOf(points))
+    let pixels = Pixel.Image.create(4, 4, .RGBA8)
+    let encoded = expect pixels.encode("albedo.png")
+    let image = files.write("albedo.png", unwrap encoded.toSlice())
+    for externalBuffer in [true, false]
+    {
+        let buffer = externalBuffer ? #raw """{"byteLength":36,"uri":"positions.bin"}""" : #raw """{"byteLength":36}"""
+        let imageTable = externalBuffer ? #raw """"materials":[{}],""" : #raw """
+            "images":[{"uri":"albedo.png"}],"textures":[{"source":0}],
+            "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
+            """
+        let json = Format.toString(#raw """
+            {"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+            "nodes":[{"mesh":0}],"buffers":[%],
+            "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],
+            %
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0}]}]}
+            """, buffer, imageTable)
+        let glb = binaryGlb(json, bytesOf(points))
+        let authoring = files.write(externalBuffer ? "buffer-source.glb" : "image-source.glb", glb.toSlice())
+        let authored = expect Scene.load(authoring)
+        Swag.require(authored.meshes.count == 1)
+        if not externalBuffer
+        {
+            Swag.require(authored.images.count == 1 and authored.images[0].width == 4)
+        }
+
+        let message = externalBuffer ?
+                      "world pack catalog buffer 0 refers to the external file \"positions.bin\"" :
+                      "world pack catalog image 0 refers to the external file \"albedo.png\""
+        requireError(try WorldPack.write(installed, glb.toSlice()), UnsupportedFormatError, message: message)
+        requireError(try WorldPack.write(installed, glb.toSlice(), cells), UnsupportedFormatError, message: message)
+        requireError(try WorldPackWriter.create(installed, glb.toSlice()), UnsupportedFormatError, message: message)
+        requireError(try WorldPackWriter.create(newPack, glb.toSlice()), UnsupportedFormatError, message: message)
+        Swag.require(not Directory.exists(newFolder))
+        let current = expect File.readAllBytes(installed)
+        Swag.require(current.toSlice() == before.toSlice())
+        expect File.delete(authoring)
+    }
+
+    expect File.delete(positions)
+    expect File.delete(image)
+    let pack = expect WorldPack.open(installed)
+    let placed = expect pack.loadCell(Cell, 7)
+    Swag.require(placed.count == 1 and placed[0].mesh == 7)
+    Swag.require(not pack.scene.meshes[0].primitives[0].deferred.isEmpty())
+    Swag.require(pack.scene.imageFiles.count == 1 and pack.scene.imageFiles[0].path == installed)
+}

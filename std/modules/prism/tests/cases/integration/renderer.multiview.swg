@@ -176,7 +176,7 @@ using Core.Math, Core
         {view: renderer.createView(), camera: camera, target: first,  settings: settings},
         {view: renderer.createView(), camera: camera, target: second, settings: settings}]
 
-    Renderer.prepareVisibilityPipelines(device)
+    Renderer.prepareVisibilityPipelines(device, device.features())
     for _ in 3
     {
         expect renderer.renderViews(ref world, views)

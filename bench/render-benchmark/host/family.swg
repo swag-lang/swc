@@ -1,0 +1,181 @@
+// Measure camera preparation and serialized submission without a GPU or a presentation loop.
+#global private
+
+using Core, Core.Math
+
+const FamilyBodies = 8192_u32
+const FamilyWarmup = 12_u32
+const FamilySamples = 100_u32
+
+struct FamilyOverlay {}
+
+impl IRenderOverlay for FamilyOverlay
+{
+    mtd impl declare(_: IDevice, _: *const OverlayContext, graph: *OverlayGraph) fail
+    {
+        discard graph.addScreenDraw("shared host overlay", me)
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+impl IOverlayRecorder for FamilyOverlay
+{
+    mtd impl record(_: *CommandList) {}
+}
+
+struct FamilyStages
+{
+    culled, entered, submitted: f64
+}
+
+func frameStages(renderer: *const Renderer, view: RenderViewHandle, serial: u64)->FamilyStages
+{
+    let stats = unwrap renderer.frameStats(view)
+    Swag.require(stats.submissionSerial == serial and not stats.droppedJobs)
+    let origin = cast(f64, stats.startNs) / 1_000_000
+    var result: FamilyStages
+    for job in stats.jobs where not job.parent
+    {
+        switch job.name
+        {
+        case "cull":       result.culled = origin + job.endMs
+        case "enter view": result.entered = origin + job.startMs
+        case "submit":     result.submitted = origin + job.endMs
+        }
+    }
+
+    Swag.require(result.culled > 0 and result.culled <= result.entered and result.entered <= result.submitted)
+    return result
+}
+
+func drawFamily(renderer: *Renderer, device: *RecordingDevice, world: *const RenderWorld, views: [..] const RenderView,
+                mode, sizeMode: u32) fail
+{
+    let gpu: IDevice = device
+    var indexedWork: u64
+    var reports: [8] ViewSubmission
+    let results = reports[until views.count]
+    for tick in FamilyWarmup + FamilySamples
+    {
+        device.batches.clear()
+        device.submissions.clear()
+        let start = Time.monotonicTicks()
+        try renderer.renderViews(world, views, results)
+        let elapsed = Time.monotonicTicks() - start
+        var overlapped: u32
+        var waitMs, enterGapMs: f64
+        var previous: FamilyStages
+        for view, index in views
+        {
+            let report = ref results[index]
+            Swag.require(report.status == .Submitted and try report.pollReady(gpu))
+            let stages = frameStages(renderer, view.view, report.serial)
+            if index
+            {
+                Swag.require(previous.submitted <= stages.entered)
+                overlapped += stages.culled <= previous.submitted ? 1 : 0
+                waitMs = Math.max(waitMs, stages.entered - stages.culled)
+                enterGapMs = Math.max(enterGapMs, stages.entered - previous.submitted)
+            }
+            previous = stages
+        }
+
+        var indexed: u64
+        for ref submission in device.submissions
+        {
+            for command in submission.commands where command.kind == .DrawIndexed
+            {
+                indexed += Math.max(command.instances, 1)
+            }
+        }
+        if tick == FamilyWarmup
+        {
+            indexedWork = indexed
+        }
+        if tick >= FamilyWarmup
+        {
+            Swag.require(indexed == indexedWork and indexed >= FamilyBodies * views.count)
+            let memory = renderer.transientMemoryStats()
+            Console.printf("family % % % % % % % % % % %\n", views.count, sizeMode, mode, tick - FamilyWarmup, elapsed,
+                           overlapped, waitMs * 1000, enterGapMs * 1000, device.submissions.count, memory.heapBytes, indexed)
+        }
+    }
+}
+
+func replayFamily(count, sizeMode, mode: u32) fail
+{
+    var device: RecordingDevice
+    device.featureSet.indirect = false
+    let gpu: IDevice = ref device
+    var scene: Scene
+    scene.materials.add(Material{})
+    var mesh: Mesh
+    var triangle = Primitive{material: 0}
+    triangle.positions.add([Vector3{0, 0, 0}, {0, 0.1, 0}, {0.1, 0, 0}])
+    triangle.indices.add([0_u32, 1, 2])
+    mesh.primitives.add(#move triangle)
+    scene.meshes.add(#move mesh)
+    var renderer = try Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    try renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    for index in FamilyBodies
+    {
+        let x = cast(f32, index % 128) * 0.1 - 6.4
+        let y = cast(f32, index / 128) * 0.1 - 3.2
+        discard world.add(0, Matrix4x4.createTranslation({x, y, 0}))
+    }
+
+    let settings = RenderSettings{neutralLighting: true, samples: 1, drawsPerList: 256}
+    var overlay: FamilyOverlay
+    let overlays: [1] IRenderOverlay = [ref overlay]
+    var inputs: [8] ViewTexture
+    var views: [8] RenderView
+    defer for view in views where view.target.isValid()
+    {
+        renderer.destroyView(view.view)
+        gpu.destroyTarget(view.target)
+    }
+
+    for index in count
+    {
+        let height = sizeMode == 0 ? 128_u32 / count : 128_u32
+        let target = try gpu.createTarget({width: 128, height, sampled: true})
+        var camera = OrbitCamera{distance: 32, halfHeight: 8, sceneRadius: 16}
+        camera.orbit(Angle.fromDegrees(cast(f32, index) * 9), Angle.fromDegrees(cast(f32, index) * 2))
+        views[index] = {view: renderer.createView(), camera, target, settings}
+        if mode == 1 and index
+        {
+            inputs[index] = {material: 0, target: views[index - 1].target}
+            views[index].textures = inputs[index until index + 1]
+        }
+        if mode == 2
+        {
+            views[index].overlays = overlays
+        }
+    }
+
+    try drawFamily(ref renderer, ref device, ref world, views[until count], mode, sizeMode)
+}
+
+#test
+{
+    Console.printf("family clock % workers %\n", Time.monotonicFrequency(), Swag.workerCount())
+    let reverse = Env.variable("PRISM_HOST_REPLAY_REVERSE") == "1"
+    let counts: [4] u32 = [1, 2, 4, 8]
+    for sizeIndex in 2_u32
+    {
+        let sizeMode = reverse ? 1 - sizeIndex : sizeIndex
+        for countIndex in counts.count
+        {
+            let count = counts[reverse ? counts.count - 1 - countIndex : countIndex]
+            let modes = count == 1 ? 1_u32 : 3_u32
+            for index in modes
+            {
+                let mode = reverse ? modes - 1 - index : index
+                expect replayFamily(count, sizeMode, mode)
+            }
+        }
+    }
+}

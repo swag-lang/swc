@@ -69,6 +69,24 @@ internal struct WorldBox
     extent: Vector3     // Half the edge lengths; negative for an empty box.
 }
 
+// The placements owned by a visible grid cell, at its new render-space offset.
+internal struct StreamPlacementMove
+{
+    placements: [..] const StreamCellPlacement
+    handles:    [..] const InstanceHandle
+    offset:     Vector3
+}
+
+private struct StreamPlacementBlock
+{
+    cell:       u64
+    first:      u64
+    changeBase: u64
+    changed:    u32
+}
+
+internal const StreamGridParallelMin = 32_768_u64
+
 // The transform and culling data of a static placement, computed before assigning a live slot.
 internal struct PreparedStreamPlacement
 {
@@ -970,7 +988,7 @@ internal impl RenderWorld
     // The caller publishes the placement revision after moving all affected cells.
     mtd moveStreamPlacements(placements: [..] const StreamCellPlacement, handles: [..] const InstanceHandle, offset: Vector3)->bool
     {
-        if handles.count >= 32768
+        if handles.count >= StreamGridParallelMin
         {
             return .moveLargeStreamCell(placements, handles, offset)
         }
@@ -1041,6 +1059,106 @@ internal impl RenderWorld
             serial += count
         }
 
+        return true
+    }
+
+    // Moves several visible cells in one worker range once their combined work is large enough.
+    mtd moveStreamGrid(cells: [..] const StreamPlacementMove)->bool
+    {
+        var count = 0_u64
+        for cell in cells
+        {
+            count += cell.handles.count
+        }
+
+        if cells.count > 1 and count >= StreamGridParallelMin
+        {
+            return .moveLargeStreamGrid(cells, count)
+        }
+
+        var changed = false
+        for cell in cells
+        {
+            changed = .moveStreamPlacements(cell.placements, cell.handles, cell.offset) or changed
+        }
+
+        return changed
+    }
+
+    // Cells own disjoint slots. Use one worker range across the grid, then append each block's
+    // changed slots to the journal in cell and placement order.
+    private mtd moveLargeStreamGrid(cells: [..] const StreamPlacementMove, count: u64)->bool
+    {
+        const Block = 512_u64
+        var blocks: Array!{StreamPlacementBlock}
+        var base = 0_u64
+        for cell, index in cells
+        {
+            for block in (cell.handles.count + Block - 1) / Block
+            {
+                let first = block * Block
+                blocks.add({cell: index, first, changeBase: base + first})
+            }
+
+            base += cell.handles.count
+        }
+
+        var changed: Array!{u32}
+        changed.resize(count)
+        let slots = changed.toSlice()
+        let rows  = {world: me, cells, slots, blocks: blocks.toSlice()}
+        let input = ref rows
+        parallel for |input| index in blocks.count
+        {
+            let block = ref input.blocks[index]
+            let cell  = ref input.cells[block.cell]
+            let end   = Math.min(block.first + Block, cell.handles.count)
+            var moved = 0_u32
+            for row in block.first until end
+            {
+                let instance = cell.handles[row]
+                if input.world.contains(instance) and input.world.moveIfChanged(instance.slot, cell.placements[row].translated(cell.offset), journal: false)
+                {
+                    input.slots[block.changeBase + moved] = instance.slot
+                    moved += 1
+                }
+            }
+
+            block.changed = moved
+        }
+
+        if .changeRing.isEmpty()
+        {
+            for block in blocks where block.changed
+            {
+                return true
+            }
+
+            return false
+        }
+
+        let mask  = .changeRing.count - 1
+        let first = .changeEnd
+        var serial = first
+        for block in blocks where block.changed
+        {
+            let start = serial & mask
+            let tail = Math.min(block.changed, .changeRing.count - start)
+            Memory.copy(ref .changeRing[start], ref slots[block.changeBase], tail * #sizeof(u32))
+            if tail < block.changed
+            {
+                Memory.copy(ref .changeRing[0], ref slots[block.changeBase + tail], (block.changed - tail) * #sizeof(u32))
+            }
+
+            serial += block.changed
+        }
+
+        if serial == first
+        {
+            return false
+        }
+
+        Swag.atomicStore(ref .changeEnd, serial)
         return true
     }
 

@@ -7,46 +7,45 @@ impl Renderer
     // Starts building common fixed pipelines on the device's background pipeline lanes.
     // Material permutations, scene-dependent passes and the optional bloom and exposure
     // pipelines are requested by the scenes and views that use them.
-    internal func preparePipelines(device: *VulkanDevice)
+    internal func preparePipelines(device: Gpu.IPipelinePreparation, features: DeviceFeatures)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let features = device.features()
-        device.preparePipeline(toneMapDesc())
-        device.preparePipeline(resolveDesc())
-        device.preparePipeline(copyDesc())
-        device.preparePipeline(backgroundDesc())
-        device.preparePipeline(compositionDesc())
+        device.prepareGraphics(toneMapDesc())
+        device.prepareGraphics(resolveDesc())
+        device.prepareGraphics(copyDesc())
+        device.prepareGraphics(backgroundDesc())
+        device.prepareGraphics(compositionDesc())
         EnvironmentBaker.preparePipelines(device)
-        if shadersOf(device).canCompile() and AlphaResources.supports(features, 1, 1)
+        if device.canCookStage() and AlphaResources.supports(features, 1, 1)
         {
-            device.prepareComputePipeline({shaders: AlphaClearShaders})
-            device.preparePipeline(alphaResolveDesc())
+            device.prepareCompute({shaders: AlphaClearShaders})
+            device.prepareGraphics(alphaResolveDesc())
         }
 
         if features.compute and features.storageTextures and TextureFormat.Rgba16Float.supportsStorage()
         {
-            device.prepareComputePipeline({shaders: DownsampleShaders})
-            device.prepareComputePipeline({shaders: TransmissionRefreshShaders})
+            device.prepareCompute({shaders: DownsampleShaders})
+            device.prepareCompute({shaders: TransmissionRefreshShaders})
         }
 
         if features.sampledDepth
         {
-            device.prepareComputePipeline({shaders: StreamingOcclusion.DepthShaders})
+            device.prepareCompute({shaders: StreamingOcclusion.DepthShaders})
         }
 
-        prepareVisibilityPipelines(device)
-        VisibilityTiles.queuePipelines(device)
-        VisibilityRaster.queuePipelines(device)
+        prepareVisibilityPipelines(device, features)
+        VisibilityTiles.queuePipelines(device, features)
+        VisibilityRaster.queuePipelines(device, features)
 
         if features.compute and features.storageBuffers
         {
-            device.prepareComputePipeline({shaders: DeformationResources.PaletteShaders})
+            device.prepareCompute({shaders: DeformationResources.PaletteShaders})
         }
 
         if ScreenSpaceLighting.supports(features)
         {
-            ScreenSpaceLighting.preparePipelines(device)
+            ScreenSpaceLighting.preparePipelines(device, features)
             GlassReflectionPass.preparePipelines(device)
         }
 
@@ -65,7 +64,7 @@ impl Renderer
             TracedReflections.preparePipelines(device)
         }
 
-        VirtualShadowMaps.queuePipelines(device)
+        VirtualShadowMaps.queuePipelines(device, features)
     }
 }
 

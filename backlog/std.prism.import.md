@@ -374,14 +374,16 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.029 — Align cluster admission and verify dense scene reloads
 
 - Tags: #conformance #streaming #geometry #stress #3d
-- Evidence: decoded mesh admission excludes masked materials and material variants. The
-  file-range path does not use those exclusions. Scope reloads during a large parsed scene's
-  lookup, cook, publication and level upload still need an end-to-end pass.
-- Next: compare identical decoded and deferred masked meshes and material variants. Verify
-  texture alpha, shading and shadows before using a common admission rule. Cancel and reopen
+- Progress: decoded and file-backed static cutouts now both enter the cluster path at 1,536
+  triangles. The fixture checks the threshold on both sides for opaque, masked and blended
+  materials. A lavapipe replay with shadow casters compares settled cutout draws and picks
+  through the texture holes.
+- Evidence: decoded mesh admission still excludes material variants. The file-range path can
+  cook them with the default material before a switch. Scope reloads during lookup, cook,
+  publication and level upload still need an end-to-end pass.
+- Next: compare picking IDs, page choice, coverage per sample and shadows after a variant
+  switch on equivalent decoded, deferred and recooked primitives. Cancel and reopen
   large native scenes during the successive stages in Scope.
-  Exercise 1,535, 1,536 and 1,537 triangles through immediate, deferred and recooked paths.
-  Compare picking IDs, page choice, coverage per sample and shadows after a variant switch.
 - Done when: eligible inputs preserve matching surfaces and use cluster packs whether decoded
   or deferred. Reloads reclaim the abandoned cook workspace and fall back or restore the
   correct cached levels under a bounded GPU and CPU budget.
@@ -476,6 +478,9 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.041 — Install and play a zone without authoring inputs
 
 - Tags: #feature #test #build #3d #streaming
+- Progress: Both world pack writers reject GLB catalogs that reference external buffer or image
+  files before publication. The regression checks that the installed pack stays byte-identical
+  and that its placements, geometry and texture ranges open after removing the authoring files.
 - Next: Build a per-target zone manifest of mandatory assets, approved fallbacks, ranges and
   versions. Install only that output, disconnect the share, remove access to sources and
   writable caches and disable on-demand cooking.

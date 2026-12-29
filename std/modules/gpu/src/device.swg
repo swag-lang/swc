@@ -1234,6 +1234,27 @@ interface ITargetSelection
     mtd selectTarget(desc: TargetDesc)->TargetDesc fail
 }
 
+// Optional device service that prepares pipelines in the background for later creation.
+interface IPipelinePreparation
+{
+    // Reports whether this device can compile text stages that are missing from its shader stores.
+    mtd canCookStage()->bool
+
+    // Starts preparing the graphics pipeline described by `desc`.
+    //
+    // The same device's [[Gpu.IDevice.createPipeline]] uses the prepared result when it is available.
+    // Preparation can skip unsupported or already queued descriptions. Creation reports errors.
+    mtd prepareGraphics(desc: PipelineDesc)
+        where ends me
+
+    // Starts preparing the compute pipeline described by `desc`.
+    //
+    // [[Gpu.IDevice.createComputePipeline]] uses the result with the same guarantees as
+    // [[Gpu.IPipelinePreparation.prepareGraphics]].
+    mtd prepareCompute(desc: ComputePipelineDesc)
+        where ends me
+}
+
 // Places a GPU timestamp on the CPU's monotonic clock. The zero value has no sample.
 struct CalibratedTimestamp
 {

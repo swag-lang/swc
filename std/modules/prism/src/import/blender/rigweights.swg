@@ -2,9 +2,17 @@
 
 using Core, Core.Math, Core.Errors
 
+// A stored weight holds a 32-bit group and a 32-bit value.
+private const MinDeformWeightBytes = 8_u64
+
+// Points, groups and weights read over one import. Objects that share a mesh read its weights
+// once each, so this bounds what a small file can ask for.
+const MaxDeformElements = 256_u64 * 1024 * 1024
+
 impl Document
 {
-    mtd const rigWeights(mesh, object: Record, points: u64, rig: *const ArmatureRig)->JointInfluences fail
+    // `elements` adds up what the calls of one import read, and stays within `MaxDeformElements`.
+    mtd const rigWeights(mesh, object: Record, points: u64, rig: *const ArmatureRig, elements: *u64)->JointInfluences fail
     {
         if not points or rig.groups.count == 0
         {
@@ -48,6 +56,14 @@ impl Document
             link = try .pointerIf(group, "next")
         }
 
+        let total = try .countDeformWeights(vertices, points)
+        let cost  = points + groups.count + total
+        if cost > MaxDeformElements - deref elements
+        {
+            fail limitError("Blender scene exceeds the deform weight limit")
+        }
+
+        deref elements += cost
         var weights: Array!{JointInfluence}
         for point in points
         {
@@ -86,6 +102,31 @@ impl Document
         }
 
         return JointInfluences.create(ref weights, points)
+    }
+
+    // A file stores the weights of each vertex apart, so their sum fits in the file. Vertices that
+    // share one block would multiply them.
+    private mtd const countDeformWeights(vertices: Block, points: u64)->u64 fail
+    {
+        let limit = .reader.bytes.count / MinDeformWeightBytes
+        var total = 0_u64
+        for point in points
+        {
+            let vertex = try .record(vertices, "MDeformVert", point)
+            let count  = try .count(vertex, "totweight", "totweight")
+            if count > limit - total
+            {
+                fail limitError("Blender mesh has more deform weights than its file can store")
+            }
+
+            total += count
+            if point % 4096 == 0
+            {
+                try checkImportCancellation("Blender")
+            }
+        }
+
+        return total
     }
 
     private mtd const deformVertices(mesh: Record)->Block fail

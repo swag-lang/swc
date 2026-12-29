@@ -4,16 +4,29 @@ using Core, Core.Math, Core.Errors
 
 private const JointLimit = Swag.U16.Max
 
-// One skin resolved to the source vertices of a visible shape and to DAG joint nodes.
+// Every skinned mesh gives the scene a skin listing its joints, so meshes times joints is bounded.
+private const MaxSkinJoints = 1024_u64 * 1024
+
+// Each cluster indexes the points of its source, so clusters that share one source multiply them.
+private const MaxSkinPoints = 16_u64 * 1024 * 1024
+
+// One skin cluster resolved to the source vertices of its undeformed shape and to DAG joint
+// nodes. Every visible mesh that draws the source through the cluster shares it.
 struct SkinBinding
 {
     name:        string = ""
-    mesh:        u32
+    source:      u32
     joints:      Array!{u32}
     inverseBind: Array!{Matrix4x4}
     pointIds:    HashTable!{u32, u32}
     weights:     JointInfluences
-    ownJoint:    u32
+    ownJoint:    u32     // Slot after `joints`, which stands for the mesh itself when `needsOwn`.
+    needsOwn:    bool
+}
+
+private struct SkinnedMesh
+{
+    node, binding: u32
 }
 
 struct SkinStore
@@ -24,6 +37,7 @@ struct SkinStore
     {
         names:         HashTable!{string, u32}
         meshBindings:  HashTable!{u32, u32}
+        meshes:        Array!{SkinnedMesh}
         bindings:      Array!{SkinBinding}
         missingInput:  bool
         missingJoint:  bool
@@ -81,6 +95,11 @@ impl SkinStore
                 included[joint] = true
             }
         }
+
+        for skinned in .meshes where .bindings[skinned.binding].needsOwn
+        {
+            included[skinned.node] = true
+        }
     }
 
     mtd const publish(scene: *Scene, output: [..] const u32) fail
@@ -105,16 +124,17 @@ impl SkinStore
             scene.noteIgnored("Maya skin history tweaks")
         }
 
-        for ref binding in .bindings
+        for skinned in .meshes
         {
             try checkImportCancellation("Maya")
-            let mesh = output[binding.mesh]
+            let mesh = output[skinned.node]
             if mesh == Missing or scene.nodes[mesh].mesh == NoMesh
             {
                 continue
             }
 
-            var skin = Skin{name: binding.name, inverseBindMatrices: binding.inverseBind}
+            let binding = ref .bindings[skinned.binding]
+            var skin    = Skin{name: binding.name, inverseBindMatrices: binding.inverseBind}
             for joint in binding.joints
             {
                 let index = output[joint]
@@ -124,6 +144,12 @@ impl SkinStore
                 }
 
                 skin.joints.add(index)
+            }
+
+            if binding.needsOwn
+            {
+                skin.joints.add(mesh)
+                skin.inverseBindMatrices.add(Matrix4x4.createIdentity())
             }
 
             scene.nodes[mesh].skin = cast(u32, scene.skins.count)
@@ -154,6 +180,8 @@ impl Document
         }
 
         let graph = try SkinGraph.read(me)
+        var clusters: HashTable!{u32, u32}     // Skin cluster, its binding or `Missing`.
+        var skinJoints, skinPoints: u64
         for ref node, index in .nodes where node.shape != Missing
         {
             if index % 4096 == 0
@@ -180,8 +208,13 @@ impl Document
                 continue
             }
 
-            let originalIndex = .nodes[path.source].shape
-            let original      = ref .shapes[originalIndex]
+            var originalIndex = .nodes[path.source].shape
+            if .shapes[originalIndex].source != Missing
+            {
+                originalIndex = .shapes[originalIndex].source
+            }
+
+            let original = ref .shapes[originalIndex]
             if not original.faceCount and original.binaryMesh.count
             {
                 try readBinaryMesh(original.binaryMesh, original)
@@ -208,7 +241,7 @@ impl Document
             }
 
             .skinStore.skippedTweaks = .skinStore.skippedTweaks or path.hasTweaks or not target.offsets.isEmpty()
-            target.restoreSkinGeometry(original)
+            target.source = originalIndex
 
             let matrixInputs = graph.joints.tryFind(path.cluster)
             if not matrixInputs
@@ -217,18 +250,56 @@ impl Document
                 continue
             }
 
-            let source       = ref .skinStore.items[path.cluster]
-            var missingJoint = false
-            var binding      = try bindSkin(source, ref matrixInputs.value, original, mesh, .meters, ref missingJoint)
-            .skinStore.missingJoint = .skinStore.missingJoint or missingJoint
-            if binding.joints.isEmpty()
+            var bindingIndex: u32
+            if let known = clusters.tryFind(path.cluster)
+            {
+                bindingIndex = known.value
+            }
+            else
+            {
+                skinPoints += original.positions.count
+                if skinPoints > MaxSkinPoints
+                {
+                    fail limitError("Maya skin clusters exceed the limit of % source points", MaxSkinPoints)
+                }
+
+                let source       = ref .skinStore.items[path.cluster]
+                var missingJoint = false
+                var binding      = try bindSkin(source, ref matrixInputs.value, original, .meters, ref missingJoint)
+                .skinStore.missingJoint = .skinStore.missingJoint or missingJoint
+                bindingIndex = Missing
+                if not binding.joints.isEmpty()
+                {
+                    .skinStore.linearized = .skinStore.linearized or source.method != 0
+                    binding.source        = originalIndex
+                    bindingIndex          = cast(u32, .skinStore.bindings.count)
+                    .skinStore.bindings.add(#move binding)
+                }
+
+                discard clusters.add(path.cluster, bindingIndex)
+            }
+
+            if bindingIndex == Missing
             {
                 continue
             }
 
-            .skinStore.linearized = .skinStore.linearized or source.method != 0
-            discard .skinStore.meshBindings.add(mesh, cast(u32, .skinStore.bindings.count))
-            .skinStore.bindings.add(#move binding)
+            // A cluster holds one list of weights by vertex, so it deforms one source geometry.
+            let binding = ref .skinStore.bindings[bindingIndex]
+            if binding.source != originalIndex
+            {
+                .skinStore.missingInput = true
+                continue
+            }
+
+            skinJoints += binding.joints.count + (binding.needsOwn ? 1 : 0)
+            if skinJoints > MaxSkinJoints
+            {
+                fail limitError("Maya skins exceed the limit of % joints over all meshes", MaxSkinJoints)
+            }
+
+            discard .skinStore.meshBindings.add(mesh, bindingIndex)
+            .skinStore.meshes.add({mesh, bindingIndex})
         }
     }
 }
@@ -238,9 +309,9 @@ private struct LogicalJoint
     slot, node: u32
 }
 
-private func bindSkin(source: *const SkinSource, inputs: *const HashTable!{u32, u32}, shape: *const Shape, mesh: u32, meters: f32, missingJoint: *bool)->SkinBinding fail
+private func bindSkin(source: *const SkinSource, inputs: *const HashTable!{u32, u32}, shape: *const Shape, meters: f32, missingJoint: *bool)->SkinBinding fail
 {
-    var result = SkinBinding{name: source.name, mesh: mesh}
+    var result = SkinBinding{name: source.name}
     var joints: Array!{LogicalJoint}
     for slot, node in deref inputs
     {
@@ -326,12 +397,7 @@ private func bindSkin(source: *const SkinSource, inputs: *const HashTable!{u32, 
         }
     }
 
-    if needsOwn
-    {
-        result.joints.add(mesh)
-        result.inverseBind.add(Matrix4x4.createIdentity())
-    }
-
+    result.needsOwn = needsOwn
     result.ownJoint = ownJoint
     result.weights  = JointInfluences.create(ref weights, pointCount)
     return result

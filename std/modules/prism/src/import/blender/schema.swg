@@ -2,6 +2,11 @@
 
 using Core
 
+// Blender's own names stay under a hundred bytes and its largest structure has a few hundred
+// fields. Each field copies its name, and each lookup walks the fields of a structure.
+private const MaxSdnaNameBytes = 256_u64
+private const MaxSdnaFields    = 4096_u64
+
 struct Field
 {
     name:      String
@@ -40,7 +45,13 @@ impl Schema
             result.reserve(count)
             for index in count
             {
-                result.add(try reader.text())
+                var name = try reader.text()
+                if name.length > MaxSdnaNameBytes
+                {
+                    fail limitError("Blender SDNA name is too long")
+                }
+
+                result.add(#move name)
                 if index % 4096 == 0
                 {
                     try checkImportCancellation("Blender")
@@ -84,6 +95,11 @@ impl Schema
                fieldCount > (reader.bytes.count - reader.offset) / 4
             {
                 fail invalidError("Blender SDNA structure has an invalid type or field count")
+            }
+
+            if fieldCount > MaxSdnaFields
+            {
+                fail limitError("Blender SDNA structure has too many fields")
             }
 
             .byType[typeIndex] = structureIndex

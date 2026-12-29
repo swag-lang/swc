@@ -50,7 +50,7 @@ The portable contract is described in `../../help/01-device-contract.md`.
 - Prism shaders are written in Swag. The text of a stage names its function and the bits of its generic
   arguments, then has its files (`device/swagshader.swg`). The renderer passes the device an
   implementation of `IStageCompiler` that compiles those texts with `swc`. Canvas supplies
-  precompiled stages directly. [The design](../../../../../../docs/design/shaders/README.md)
+  precompiled stages directly. [The design](../../../../../docs/design/shaders/README.md)
   describes the shader functions of the language.
 - The tables are reached with the functions of `Swag.Shader`, through `textureAt`, `samplerAt`, `bufferAt!{T}`,
   `writableAt!{T}` and `imageAt!{format}` of `device/shaders/common.swg`. A ray query takes the address of

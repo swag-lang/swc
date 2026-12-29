@@ -442,6 +442,13 @@ impl GuardProver
 #[Swag.Inline]
 func isStop(function: *IrFunction, block: u32)->bool => function.terminatorOf(block).op == .Trap
 
+// Tells whether an index error is all that happens on this path.
+func isIndexStop(function: *IrFunction, block: u32)->bool
+{
+    let last = function.terminatorOf(block)
+    return function.blocks[block].count == 1 and last.op == .Trap and last.imm == cast(u8, IrTrap.Bounds)
+}
+
 // Tells whether `inst` depends on the sign of its first operand, which a division by a power of two looks for too.
 private func readsSign(inst: *const IrInst)->bool => inst.op == .DivS or inst.op == .RemS or inst.op == .ShrS
 

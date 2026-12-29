@@ -136,12 +136,6 @@ impl LoopUnroller
     }
 }
 
-private func isIndexStop(function: *IrFunction, block: u32)->bool
-{
-    let last = function.terminatorOf(block)
-    return function.blocks[block].count == 1 and last.op == .Trap and last.imm == cast(u8, IrTrap.Bounds)
-}
-
 // Turns.
 private impl LoopUnroller
 {

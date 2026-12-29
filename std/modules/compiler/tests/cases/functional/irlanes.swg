@@ -573,3 +573,73 @@ private func buildBoxes()->IrModule
     optimizeModule(ref module, .Full)
     Swag.require(checkModule(ref module, ref source))
 }
+
+// The first product belongs with its other lanes after the bounds test.
+// A store between the first read and that test must keep the original order.
+#test
+{
+    for writes in [false, true]
+    {
+        var source: IrModule
+        var b     = IrWriter.start(ref source, "checked", .I64, [.I64, .I64, .I64, .I64])
+        let data  = b.op(.SlotAddress, .I64, b.slot(16, 16))
+        let scale = b.float32(0.5)
+        for i in Lanes
+        {
+            b.store(.F32, data, b.float32(cast(f32, i + 1)), i * 4)
+        }
+
+        let first = b.addBlock()
+        let rest  = b.addBlock()
+        let stop  = b.addBlock()
+        b.jump(first)
+        b.begin(first)
+        var products: [Lanes] u32
+        for i in Lanes
+        {
+            var value = b.op(.Load, .F32, data, imm: i * 4)
+            const ops: [5] IrOp = [.MulF, .AddF, .MulF, .AddF, .SubF]
+            for op in ops
+            {
+                value = b.op(op, .F32, value, scale)
+            }
+
+            products[i] = value
+            if i == 0
+            {
+                if writes
+                {
+                    b.store(.F32, data, scale)
+                }
+
+                b.branch(b.op(.LtU, .I64, 0, b.integer(.I64, 4)), rest, stop)
+                b.begin(rest)
+            }
+        }
+
+        var total = products[0]
+        for i in 1 until Lanes
+        {
+            total = b.op(.AddF, .F32, total, products[i])
+        }
+
+        b.ret(b.op(.ExtendU, .I64, b.op(.BitCast, .I32, total)))
+        b.begin(stop)
+        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Bounds)})
+        Swag.require(verifyModule(ref source).isValid())
+        var module = source
+        discard packLanes(ref module)
+        Swag.require(verifyModule(ref module).isValid())
+        let function = ref module.functions[0]
+        let block    = function.blocks[first]
+        var hasProduct: bool
+        for at in block.first until block.first + block.count
+        {
+            hasProduct = hasProduct or function.code[at].op == .MulF
+        }
+
+        Swag.require(hasProduct == writes)
+        Swag.require(writes or countOf(ref module, 0, .Packed) != 0)
+        Swag.require(checkModule(ref module, ref source))
+    }
+}

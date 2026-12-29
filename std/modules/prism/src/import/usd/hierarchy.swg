@@ -707,7 +707,7 @@ impl SceneReader
     {
         let builder     = .builder
         let element     = ref builder.stage.prims[prim]
-        let doubleSided = element.numberAt("doubleSided", builder.timeStart, element.typeName == "Plane" ? 1 : 0) != 0
+        let doubleSided = element.numberAt("doubleSided", builder.timeStart, isDoubleSidedByDefault(element.typeName) ? 1 : 0) != 0
         var isBlended: bool
         for color in primitive.colors where color.w < 1
         {

@@ -63,7 +63,8 @@ impl MaterialBinding
         return .builder.stage.prims[prim].properties.toSlice()
     }
 
-    // Reads `doubleSided` on the gprim: the prim itself, or the parent of a subset.
+    // Reads `doubleSided` on the gprim: the prim itself, or the parent of a subset. The schema of
+    // the gprim gives the value of one that authors none.
     mtd const isDoubleSided()->bool
     {
         for ancestor in .ancestors.toSlice()[0 until Math.min(.ancestors.count, 2_u64)]
@@ -74,7 +75,13 @@ impl MaterialBinding
             }
         }
 
-        return false
+        var gprim = .ancestors[0]
+        if .ancestors.count > 1 and .builder.stage.prims[gprim].typeName == "GeomSubset"
+        {
+            gprim = .ancestors[1]
+        }
+
+        return isDoubleSidedByDefault(.builder.stage.prims[gprim].typeName)
     }
 
     // Returns the prim of the bound material, or `NoPrim`.
@@ -234,6 +241,9 @@ func ancestorsOf(builder: *const SceneBuilder, prim: u32)->Array!{u32}
 
     return result
 }
+
+// Returns the `doubleSided` of a gprim of the schema `typeName` that authors none.
+func isDoubleSidedByDefault(typeName: string)->bool => typeName == "Plane"
 
 // Reports whether a property of the prim binds a material by a collection.
 func bindsCollection(properties: [..] const Property)->bool

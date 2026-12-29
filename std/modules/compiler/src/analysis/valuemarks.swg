@@ -236,6 +236,7 @@ enum RawKind: u8
     Danger      // The call of a function with `Swag.NeedsTrust`, or its address; the value is this function
     Overwrite   // An assignment over a lock or an atomic
     Forged      // A number read as an enum, which holds only the values that its type gives it
+    CopyLock    // The copy of a lock, which stays held when a task holds it
 }
 
 // Tells where a strict source has such an operation.

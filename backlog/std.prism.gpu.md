@@ -85,8 +85,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   final gather, and optional traced occlusion and shadows. A native fog replay checks that
   a forwarding device draws while its pipelines are pending, enables both the compute
   and graphics passes after adoption, and matches synchronous fog pass selection.
+- Progress: A scene of resident primitives can recover specialized visibility passes through
+  the same adoption service. The ordinary forward shading continues while classification is
+  pending, and supported compute rasterization waits for its own compute and graphics stages.
 - Next: Extend the forwarding replay to deferred material work, streaming,
-  visibility, particles and traced scenes. Move the remaining portable choices behind focused
+  cluster traversal, particles and traced scenes. Move the remaining portable choices behind focused
   capabilities and verify the fallbacks when each is absent.
 - Evidence: Prism branches on VulkanDevice even when callers supply an IDevice. Wrapping a
   supported device can change path selection.

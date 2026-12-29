@@ -235,3 +235,85 @@ impl Gpu.IPipelineAdoption for AdoptingDeviceProxy
         Swag.require(livePasses(ref renderer, "output") == 1)
     }
 }
+
+// A renderer can admit its visibility resolve and small-triangle passes as the pipelines arrive
+// through a forwarding device. While they are pending, the resident scene still draws.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let backend: IDevice = device
+    let features = backend.features()
+    if not features.primitiveIds or not features.storageBuffers or not features.compute
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var proxy = AdoptingDeviceProxy{base: {device: backend}, adoption: expect cast(Gpu.IPipelineAdoption, backend)}
+    let gpu: IDevice = ref proxy
+    let scene = screenCube()
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 48, height: 48})
+    defer gpu.destroyTarget(target)
+    let background = Vector4{0, 0, 0, 1}
+    let software = features.indirect and features.fragmentInt64Atomics and
+                   features.maxPushConstantBytes >= #sizeof(Shading.VisibilityResolvePush)
+
+    for deferred in [false, true]
+    {
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                    deferMaterialPipelines: deferred, preparePipelines: false})
+        renderer.settings.samples          = 1
+        renderer.settings.visibilityBuffer = true
+        renderer.settings.softwareRaster   = software
+        renderer.settings.gpuCulling       = false
+        renderer.settings.solarSky.enabled = false
+        renderer.settings.shadows.enabled  = false
+        renderer.visibilityRaster.smallPixels = 1 << 20
+        expect renderer.upload(ref scene)
+
+        if deferred
+        {
+            device.waitForShaderCooks()
+            let lanes = device.pipelineConcurrency()
+            scope
+            {
+                device.setPipelineConcurrency(0)
+                defer device.setPipelineConcurrency(lanes)
+                expect renderer.render(ref world, camera, target, background)
+                Swag.require(proxy.compute > 0, "wrapped visibility never requested the classification pipelines")
+                Swag.require(livePasses(ref renderer, "visibility classify") == 0)
+                Swag.require(livePasses(ref renderer, "visibility raster") == 0)
+                Swag.require(livePasses(ref renderer, "forward") == 1 and renderer.drawnTriangles > 0)
+                Swag.require(livePasses(ref renderer, "output") == 1)
+            }
+
+            // Each missing stage is queued on demand in order.
+            for _ in 3 + (software ? 7 : 0)
+            {
+                device.waitForShaderCooks()
+                expect renderer.render(ref world, camera, target, background)
+                if renderer.visibilityTiles.ready() and (not software or renderer.visibilityRaster.ready())
+                {
+                    break
+                }
+            }
+
+            Swag.require(not software or proxy.graphics > 0)
+        }
+        else
+        {
+            expect renderer.render(ref world, camera, target, background)
+            Swag.require(not proxy.graphics and not proxy.compute)
+        }
+
+        Swag.require(livePasses(ref renderer, "visibility classify") == 1)
+        Swag.require(livePasses(ref renderer, "visibility raster") == (software ? 1 : 0))
+        Swag.require(livePasses(ref renderer, "output") == 1)
+    }
+}

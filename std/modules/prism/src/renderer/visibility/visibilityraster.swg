@@ -440,11 +440,11 @@ impl VisibilityRaster
     }
 
     // Hardware rasterization remains available while these variants cook.
-    mtd adoptPipelines(device: *VulkanDevice)
+    mtd adoptPipelines(adoption: Gpu.IPipelineAdoption)
     {
         for index in 4 where not .pipelines[index].isValid()
         {
-            .pipelines[index] = device.adoptCompute(computeDesc(cast(u32, index)))
+            .pipelines[index] = adoption.adoptComputePipeline(computeDesc(cast(u32, index)))
             if not .pipelines[index].isValid()
             {
                 return
@@ -453,14 +453,14 @@ impl VisibilityRaster
 
         for index in 2 where not .tails[index].isValid()
         {
-            .tails[index] = device.adoptGraphics(tailDesc(cast(u32, index)))
+            .tails[index] = adoption.adoptGraphicsPipeline(tailDesc(cast(u32, index)))
             if not .tails[index].isValid()
             {
                 return
             }
         }
 
-        .depth = device.adoptGraphics(depthDesc())
+        .depth = adoption.adoptGraphicsPipeline(depthDesc())
     }
 
     mtd const ready()->bool => .depth.isValid()
@@ -829,7 +829,7 @@ impl Renderer
         let features = .device.features()
         return settings.softwareRaster and
                .visibilityBufferFor(settings) and
-               (not .deferredPipelines or .visibilityRaster.ready()) and
+               (not .pipelineAdoption or .visibilityRaster.ready()) and
                features.compute and
                features.indirect and
                features.fragmentInt64Atomics and

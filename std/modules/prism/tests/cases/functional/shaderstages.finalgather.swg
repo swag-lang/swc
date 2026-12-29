@@ -34,10 +34,10 @@ private struct GatherInputs
 
 impl GatherInputs
 {
-    private func create(device: *CpuDevice, layers: TracedLayers, materialFactors = false)->GatherInputs
+    private func create(device: *CpuDevice, layers: TracedLayers, materialFactors = false, studio = false)->GatherInputs
     {
         const CellBytes = (Shading.GatherCells + 1 + 2 * Shading.GatherClaims) * 16_u64
-        var result = GatherInputs{gather: GatherScene.create(), probes: ProbeScene.create(false, isCentered: true), traced: TracedTrial.create(device, layers, materialFactors)}
+        var result = GatherInputs{gather: GatherScene.create(), probes: ProbeScene.create(false, isCentered: true), traced: TracedTrial.create(device, layers, materialFactors, studio: studio)}
         var random: Random.Generator
         for _ in result.gather.scene.depth.count
         {
@@ -203,17 +203,19 @@ private func countCells(bytes: [..] const u8)->CellCount
     }
 }
 
-// A factor-only scene keeps the same samples and refreshed cells with either shader.
+// A factor-only scene keeps the same samples and refreshed cells with either shader, including in studio light.
 #test
 {
-    for hasTop in [false, true]
+    for kind in 4_u32
     {
+        let hasTop = (kind & 1) != 0
+        let studio = kind >= 2
         let device = TracedTrial.open(hasTop)
         defer CpuDevice.close(device)
         device.useThreadPool(false)
-        var inputs = GatherInputs.create(device, .Opaque, materialFactors: true)
+        var inputs = GatherInputs.create(device, .Opaque, materialFactors: true, studio: studio)
         let scene = ref inputs.traced.renderer.rayScene
-        Swag.require(GlobalIllumination.factorTrace(scene))
+        Swag.require(scene.frame.environment.x == (studio ? 1 : 0) and GlobalIllumination.factorTrace(scene))
         inputs.placeReceivers()
         var referenceImage, referenceCells: Array!{u8}
         for factors in [false, true]

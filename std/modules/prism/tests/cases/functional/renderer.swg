@@ -1822,6 +1822,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     published.publishReady(ref view, gpu, ref profiler)
     let pending = view.status()
     Swag.require(pending.completedFrame == 0 and pending.completedTiming.publishedAt == 0)
+    Swag.require(not pending.skippedReadbacks and not pending.lastSkippedReadbackFrame)
     Swag.require(not published.hasReadbackRoom() and device.waited == 0)
 
     device.queueDone[0] = device.targetCopies[0].ticket.value
@@ -1848,7 +1849,9 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     let newest = view.takeFrame(ref serial)
     Swag.require(serial == 3 and newest.pixels[0] == cast(u8, device.targetCopies[2].ticket.value))
     Swag.require(published.recent[published.latest].request.serial == 3)
-    let newestTiming = view.status().completedTiming
+    let coalesced = view.status()
+    let newestTiming = coalesced.completedTiming
+    Swag.require(coalesced.replacedRequests == 0 and coalesced.skippedReadbacks == 1 and coalesced.lastSkippedReadbackFrame == 2)
     Swag.require(newestTiming.requestedAt == requested[2] and newestTiming.publishedAt >= firstTiming.publishedAt)
     Swag.require(published.reserved == 0 and device.waited == 0)
     var keptPose = false
@@ -1859,16 +1862,51 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
 
     Swag.require(keptPose)
 
-    published.reserveReadback()
-    published.current.request.serial = 4
-    published.startReadback(ref view, gpu, target)
+    for request in [4_u64, 5]
+    {
+        published.reserveReadback()
+        published.current.request.serial = request
+        published.startReadback(ref view, gpu, target)
+    }
+
     published.forgetReadbacks()
-    device.queueDone[0] = device.targetCopies[3].ticket.value
+    device.queueDone[0] = device.targetCopies[4].ticket.value
     published.publishReady(ref view, gpu, ref profiler)
     let afterDiscard = view.status()
     Swag.require(afterDiscard.completedFrame == 3 and view.takeFrame().width == 0 and published.reserved == 0)
+    Swag.require(afterDiscard.skippedReadbacks == 1 and afterDiscard.lastSkippedReadbackFrame == 2)
     Swag.require(afterDiscard.completedTiming.requestedAt == newestTiming.requestedAt and
                  afterDiscard.completedTiming.publishedAt == newestTiming.publishedAt)
+}
+
+// The host can count pending replacements separately from started requests and terminal failures.
+#test
+{
+    var view: View
+    view.ready.init()
+    view.wake.init()
+    let first = view.request({}, 20, 12, {})
+    let initial = view.status()
+    Swag.require(initial.requestedFrame == first and not initial.replacedRequests and not initial.lastReplacedFrame)
+
+    let second = view.request({}, 24, 16, {})
+    let third  = view.request({}, 32, 24, {}, picking: true)
+    let coalesced = view.status()
+    Swag.require(coalesced.requestedFrame == third and coalesced.replacedRequests == 2 and coalesced.lastReplacedFrame == second)
+
+    // The rendering worker takes the newest pending request before the host submits another one.
+    view.requested = false
+    let fourth = view.request({}, 48, 36, {})
+    let queued = view.status()
+    Swag.require(queued.requestedFrame == fourth and queued.replacedRequests == 2 and queued.lastReplacedFrame == second)
+    let fifth = view.request({}, 64, 48, {})
+    let latest = view.status()
+    Swag.require(latest.requestedFrame == fifth and latest.replacedRequests == 3 and latest.lastReplacedFrame == fourth)
+
+    view.failDevice(String.from("device lost"))
+    let later = view.request({}, 64, 48, {})
+    let retired = view.status()
+    Swag.require(retired.completedFrame == later and retired.deviceLost and retired.replacedRequests == 3 and retired.lastReplacedFrame == fourth)
 }
 
 // A lost device retires the newest owned view request and stops accepting work for that device.

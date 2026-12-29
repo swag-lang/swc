@@ -121,6 +121,80 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
     Swag.require(not changed and traced.retired.isEmpty())
 }
 
+// A delivered proxy borrows the ready geometry through its conversion and
+// releases it even when the renderer changes scenes during the build.
+#test
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 1, 0)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var source: Streaming.MemorySource
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    renderer.settings.globalIllumination.enabled = true
+    expect renderer.upload(ref scene)
+
+    var wide = sphereStreams(0)
+    wide.streams.vertices.resize(65_536)
+    wide.streams.extras.resize(wide.streams.vertices.count * 2)
+    wide.streams.extras[0] = 0.125
+    wide.streams.extras[1] = 0.25
+    wide.streams.extraSets = 1
+    let view = wide.streams.view(wide.indices.toSlice())
+    var level: Array!{u8}
+    encodeGeometry(ref level, {extraSets: 1}, view)
+    source.add("wide level", level.toSlice())
+    renderer.setMeshUploadBudget(view.byteCount())
+
+    let streaming = unwrap renderer.meshStreaming
+    let mesh      = ref streaming.meshes[0]
+    let traced    = ref renderer.rayScene
+    mesh.stage    = .Levels
+    mesh.proxy    = 0
+    mesh.resident = 1
+    mesh.levels.add({bytes: view.byteCount(), indexCount: cast(u32, view.indices.count)})
+    for iteration in 2
+    {
+        let request = streaming.loader.request({source: ref source, resource: "wide level", size: level.count})
+        mesh.levels[0].request = request
+        streaming.owners.add(request.id(), 0)
+        streaming.loader.waitFor(request)
+
+        var spent = 0_u64
+        expect renderer.writeDelivery(streaming, {0, 0, request}, ref spent, baseOnly: true)
+        Swag.require(not mesh.levels[0].request.isValid() and traced.staged.count == 1)
+        let proxy = traced.staged[0]
+        Swag.require(proxy.sourceClaim.isValid() and proxy.sourceBytes == level.count)
+        Swag.require(streaming.loader.state(request) == .Released)
+
+        if iteration == 0
+        {
+            traced.awaitStaged()
+            Swag.require(proxy.sourceReleased.isRaised() and streaming.loader.stats().stagingBytes == 0)
+            Swag.require(proxy.extraOffset == view.vertices.count and proxy.triangles.count == view.indices.count / 3)
+            let uv = proxy.vertices[proxy.extraOffset].position
+            Swag.require(uv.x == 0.125 and uv.y == 0.25)
+            Swag.require(expect traced.update(ref device))
+        }
+    }
+
+    renderer.release()
+    Swag.require(traced.staged.isEmpty() and not streaming.loader.stats().stagingBytes)
+    expect renderer.upload(ref scene)
+    Swag.require(traced.stats().proxies == 0)
+
+    // The full ready delivery exceeds an eighth of this loader's staging budget.
+    var limited = Streaming.Loader.create({stagingBudget: level.count * 4})
+    let request = limited.request({source: ref source, resource: "wide level", size: level.count})
+    limited.waitFor(request)
+    let geometry = expect geometryOf(limited.data(request))
+    traced.stage(0, geometry.view, 0, loader: ref limited, request: request)
+    Swag.require(not traced.staged[0].sourceClaim.isValid())
+    limited.release(request)
+    traced.awaitStaged()
+    Swag.require(traced.staged[0].triangles.count == view.indices.count / 3)
+}
+
 // A pending hierarchy does not prevent an independent proxy from becoming a traced blocker.
 // When the worker finishes, its staged proxy can still enter the same scene.
 #test

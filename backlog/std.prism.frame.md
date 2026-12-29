@@ -338,6 +338,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with the compact layout. Keep entity handles stable throughout the experiment.
 - Evidence: A 144-byte draw record padded to 192 bytes would grow by one third. Adjacent
   values written by different workers warrant a coherence measurement before adding space.
+- Evidence: A Release recording-device replay compared 8-byte recording times with
+  64-byte aligned entries for 32, 128 and 512 lists. Twelve paired runs used two pool
+  workers and the caller on three EPYC 7763 virtual CPUs. The recorded draw order matched.
+  At 512 lists padding added 28 KiB. Median paired changes in whole-graph process CPU
+  time were -7.2% with four uniform items per list and +15.4% with 16 uneven items
+  per list. The 32- and 128-list changes stayed within 2%. Keep recording times compact.
+  The host exposed no hardware CPU cycle event for a coherence comparison.
 - Done when: Report cycles per visible item, bandwidth, working set, available L1/L2/LLC,
   TLB and coherence counters, migrations and end-to-end frame cost. Separate cold and warm
   runs. Preserve draw identities and accept changes only with a measured benefit at a

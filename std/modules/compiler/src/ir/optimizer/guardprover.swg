@@ -3032,10 +3032,19 @@ private impl GuardProver
             return isDifference ? first.minus(second) : first.plus(second)
 
         case .Mul:
-            let product = .rangeOfProduct(def, isSigned, moment, depth)
-            let fits    = product.isKnown and
-                          limitOf(def.type, isSigned, true).isAtMost(product.least) and
-                          product.most.isAtMost(limitOf(def.type, isSigned, false))
+            var product = .rangeOfProduct(def, isSigned, moment, depth)
+            if not isSigned and
+               def.a == def.b and
+               (not product.isKnown or not product.most.isAtMost(limitOf(def.type, false, false)))
+            {
+                // Both interpretations give the same low bits. The signed
+                // square can fit the unsigned result even for a negative input.
+                product = .rangeOfProduct(def, true, moment, depth)
+            }
+
+            let fits = product.isKnown and
+                       limitOf(def.type, isSigned, true).isAtMost(product.least) and
+                       product.most.isAtMost(limitOf(def.type, isSigned, false))
             return fits ? (isLeast ? product.least : product.most) : limit
 
         case .Shl:
@@ -3326,6 +3335,13 @@ private impl GuardProver
                 result.most    = not result.isKnown or result.most.isBelow(product) ? product : result.most
                 result.isKnown = true
             }
+        }
+
+        // The opposite endpoints cannot occur together in a square.
+        // Its mathematical lower bound is zero, even across a sign change.
+        if def.a == def.b and result.least.isNegative()
+        {
+            result.least = {}
         }
 
         return result

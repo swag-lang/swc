@@ -207,6 +207,43 @@ func buildBounds(b: *IrBuilder, seed: u64)
     }
 }
 
+// A squared byte difference is in [0, 65025]. The two factors must be
+// identical, and a square too wide for its result can still turn negative.
+#test
+{
+    enum Square
+    {
+        Fits
+        Short
+        Different
+        Wraps
+    }
+
+    for kind in Square
+    {
+        var module: IrModule
+        var b      = IrWriter.start(ref module, "square", .I32, [.I8, .I8, .I16])
+        let pass   = b.addBlock()
+        let stop   = b.addBlock()
+        let first  = b.op(.ExtendU, .I32, kind == .Wraps ? 2 : 0)
+        let second = b.op(.ExtendU, .I32, 1)
+        let d      = b.op(.Sub, .I32, first, second)
+        let other  = kind == .Different ? b.op(.Sub, .I32, d, b.integer(.I32, 2)) : d
+        let value  = b.op(.Mul, .I32, d, other)
+        let limit  = b.integer(.I32, kind == .Short ? 65025 : 65026)
+        let fits   = kind == .Wraps ? b.op(.LeS, .I32, b.integer(.I32, 0), value) : b.op(.LtU, .I32, value, limit)
+        b.branch(fits, pass, stop)
+        b.begin(pass)
+        b.ret(value)
+        b.begin(stop)
+        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Bounds)})
+        Swag.require(verifyModule(ref module).isValid())
+        optimizeModule(ref module, .Full)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countOf(ref module, 0, .Trap) == (kind == .Fits ? 0 : 1), Format.toString("%", kind).toString())
+    }
+}
+
 // A weighted sum of bytes divided by the total remains a byte. Use the same input
 // for the two weights, without a subtraction that wraps or division by a smaller value.
 #test

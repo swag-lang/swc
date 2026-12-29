@@ -946,6 +946,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   devices can be correlated with the view's terminal observation. Render graph submissions
   and borrowed view handoffs carry the host request serial or accepted render serial when
   available. The Vulkan log keeps these values with the queue ticket and pass names.
+  Each lost device keeps a report named for its process, issuer and observation time.
+  The compatibility path is replaced atomically. Two devices sharing a cache retain both
+  reports, and later errors on the first device keep its original report.
 - Next: retest the Sponza camera now that rejected visibility fragments exit before shading.
   Use `VK_AMD_buffer_marker` or `VK_NV_device_diagnostic_checkpoints` where available to report
   the last completed pass on `VK_ERROR_DEVICE_LOST`. Recreate the device and re-upload the scene

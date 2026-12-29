@@ -64,8 +64,9 @@ impl Gatherer
     {
         let scene    = push.traceScene()
         let field    = push.field()
-        let isLit    = not UnlitOnly and not FactorOnly and scene.hasLitEmitters()
-        let isSparse = not UnlitOnly and not FactorOnly and (scene.frame().counts.w & FrameSparseEmitters) != 0 and not isLit
+        const SamplesMesh = not UnlitOnly and (not FactorOnly or (Mode & .FactorMeshEmitters) != .None)
+        let isLit    = SamplesMesh and scene.hasLitEmitters()
+        let isSparse = SamplesMesh and (scene.frame().counts.w & FrameSparseEmitters) != 0 and not isLit
         return {tracer: {scene: scene}, push: push, field: field, intensity: field.constants().params.z, hasEmitters: isLit or isSparse, isSparse: isSparse}
     }
 

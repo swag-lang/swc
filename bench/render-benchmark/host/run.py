@@ -76,14 +76,15 @@ def build(compiler, output, scenario):
 
 def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_cadence=False,
                worker_occupancy=None, cadence_gaps=False, cadence_contention=False, changing_allowance=False,
-               cadence_budget_pause=False):
+               cadence_budget_pause=False, native_scheduling=False):
     env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)),
                PRISM_HOST_TRACE_VIEWS=str(int(trace_views)), PRISM_HOST_NATIVE_CADENCE=str(int(native_cadence)),
                PRISM_HOST_WORKER_OCCUPANCY='' if worker_occupancy is None else str(worker_occupancy),
                PRISM_HOST_CADENCE_GAPS=str(int(cadence_gaps)),
                PRISM_HOST_CADENCE_CONTENTION=str(int(cadence_contention)),
                PRISM_HOST_CADENCE_BUDGET_PAUSE=str(int(cadence_budget_pause)),
-               PRISM_HOST_CHANGING_ALLOWANCE=str(int(changing_allowance)))
+               PRISM_HOST_CHANGING_ALLOWANCE=str(int(changing_allowance)),
+               PRISM_HOST_NATIVE_SCHEDULING=str(int(native_scheduling)))
     with log.open('w', encoding='utf-8') as stream:
         subprocess.run([str(artifact), 'swag.test'], cwd=log.parent, env=env, stdout=stream,
                        stderr=subprocess.STDOUT, timeout=120, check=True)
@@ -204,6 +205,23 @@ def recording_samples(log, replay):
         if rows.keys() != expected:
             raise ValueError(f'{log}: incomplete command recording trace for mode {mode}, view {view}')
     return recordings
+
+
+def native_scheduling_samples(log, replay):
+    _, modes = replay
+    by_mode = {mode: {} for mode in modes}
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if not line.startswith('host native '):
+            continue
+
+        mode, tick, recorded, observed = map(int, line.split()[2:])
+        if mode not in by_mode or tick in by_mode[mode] or not 0 < recorded <= observed:
+            raise ValueError(f'{log}: invalid native scheduling timing for {(mode, tick)}')
+        by_mode[mode][tick] = recorded, observed
+
+    if any(by_mode[mode].keys() != ticks.keys() for mode, ticks in modes.items()):
+        raise ValueError(f'{log}: incomplete native scheduling trace')
+    return 1_000_000_000, by_mode
 
 
 def handoff_samples(log):
@@ -688,6 +706,8 @@ def main():
                                               'view-retirement'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
     parser.add_argument('--trace-views', action='store_true', help='measure view stages and host partition scheduling')
+    parser.add_argument('--native-scheduling', action='store_true',
+                        help='trace render recording and ticket completion on headless Vulkan')
     parser.add_argument('--native-cadence', action='store_true', help='pace cadence at 60 Hz and poll native Vulkan tickets')
     parser.add_argument('--cadence-gaps', action='store_true', help='skip two groups of host wakes during the cadence replay')
     parser.add_argument('--cadence-contention', action='store_true',
@@ -708,6 +728,8 @@ def main():
         parser.error('--worker-occupancy requires scheduling or native-encoding')
     if args.changing_allowance and args.scenario != 'scheduling':
         parser.error('--changing-allowance requires scheduling')
+    if args.native_scheduling and args.scenario != 'scheduling':
+        parser.error('--native-scheduling requires the scheduling scenario')
     if args.native_cadence and args.scenario != 'cadence':
         parser.error('--native-cadence requires the cadence scenario')
     if args.cadence_gaps and args.scenario != 'cadence':
@@ -732,11 +754,14 @@ def main():
     replays = []
     traces = []
     recordings = []
+    native_timings = []
     counts = set()
+    trace_views = args.trace_views or args.native_scheduling
     for round_index in range(args.rounds):
         log = output / f'replay-{round_index + 1:02}.log'
-        run_replay(artifact, log, args.workers, reverse=round_index % 2, trace_views=args.trace_views,
-                   worker_occupancy=args.worker_occupancy, changing_allowance=args.changing_allowance)
+        run_replay(artifact, log, args.workers, reverse=round_index % 2, trace_views=trace_views,
+                   worker_occupancy=args.worker_occupancy, changing_allowance=args.changing_allowance,
+                   native_scheduling=args.native_scheduling)
         if args.scenario == 'handoff':
             replays.append(handoff_samples(log))
         elif args.scenario == 'sparse-world':
@@ -759,9 +784,11 @@ def main():
             replay, workers = samples(log, args.worker_occupancy, args.changing_allowance)
             replays.append(replay)
             counts.add(workers)
-            if args.trace_views:
+            if trace_views:
                 traces.append(partition_samples(log, replay))
                 recordings.append(recording_samples(log, replay))
+            if args.native_scheduling:
+                native_timings.append(native_scheduling_samples(log, replay))
 
     if args.scenario == 'handoff':
         print(f'{len(replays)} rounds. Median of run p50 / p99 in microseconds.')
@@ -812,6 +839,9 @@ def main():
     if traces:
         report_partitions(traces, modes)
         report_recording_trace(recordings, modes)
+    if native_timings:
+        print('\nNative scheduling, from simulation commit. Median of run p50 / p95 / p99 in microseconds.')
+        report(native_timings, modes, ('recording complete', 'tickets observed'), percentiles=(0.5, 0.95, 0.99))
 
 
 if __name__ == '__main__':

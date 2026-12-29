@@ -80,8 +80,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   workers kept the same indexed instance and simulation totals. An allowance of two
   reduced whole-tick p99 from 7.63 to 4.60 ms and simulation p99 from 4.70 to
   2.10 ms compared with synchronous rendering on the shared runtime.
-- Next: measure simulation p99, runnable delay and render tail in a captured game replay
-  with those same comparisons.
+- Evidence: The same replay captures partition readiness, submission, command recording and
+  ticket observation on headless Vulkan. Two Release rounds on Lavapipe with validation
+  enabled matched 1,440 ticks. The standalone and shared automatic p99s were 2.58 and
+  4.51 ms for simulation, 1.06 and 1.28 ms for animation dispatch, and 23.68 and 26.40 ms
+  for the CPU render tail. These are medians of run p99s on four logical CPUs.
+- Next: repeat the captured game replay on a physical GPU with fixed and changing worker
+  allowances under occupied host workers.
 - Done when: one worker, a saturated pool and cancellation during nested recording
   complete without a circular wait, with device affinity and failures preserved. The
   game replay reports its scheduling and frame costs with the shared runtime.

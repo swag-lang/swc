@@ -203,9 +203,12 @@ private func requireSheets(trial: *StageTrial)
     compareProbeFactors(false, studio: true)
     compareProbeFactors(true, studio: true)
     compareProbeFactors(true, deferred: true, studio: true)
+    compareProbeFactors(false, studio: true, emitters: true)
+    compareProbeFactors(true, studio: true, emitters: true)
+    compareProbeFactors(true, deferred: true, studio: true, emitters: true)
 }
 
-private func compareProbeFactors(hasTop: bool, deferred = false, studio = false)
+private func compareProbeFactors(hasTop: bool, deferred = false, studio = false, emitters = false)
 {
     let device = TracedTrial.open(hasTop)
     defer CpuDevice.close(device)
@@ -223,6 +226,11 @@ private func compareProbeFactors(hasTop: bool, deferred = false, studio = false)
         scene.materials[0].metallic  = 0.6
         scene.materials[0].roughness = 0.1
     }
+    if emitters
+    {
+        scene.materials[0].emissive = {0.6, 0.2, 0.1}
+    }
+
     scene.meshes[0].primitives[0].material = 0
     scene.nodes[0].scale = {2, 0.25, 2}
     expect renderer.upload(ref scene)
@@ -238,33 +246,36 @@ private func compareProbeFactors(hasTop: bool, deferred = false, studio = false)
     expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
     let rays = ref renderer.rayScene
     let tables = rays.tables()
+    let usesFactors = func|emitters|(scene: *const RayScene) => emitters ? GlobalIllumination.emitterFactorTrace(scene) : GlobalIllumination.factorTrace(scene)
+    Swag.require((rays.frame.counts.x > 0) == emitters)
     Swag.require(rays.frame.hasTop() == hasTop)
-    Swag.require(rays.instances.count == 1 and GlobalIllumination.factorTrace(rays))
+    Swag.require(rays.instances.count == 1 and usesFactors(rays))
 
     const Tex = cast(u32, TextureSlot.BaseColor)
     let material = rays.primitives[rays.instances[0].primitive].material
     rays.retexture(material, Tex, 13)
-    Swag.require(not GlobalIllumination.factorTrace(rays))
+    Swag.require(not usesFactors(rays))
     rays.retexture(material, Tex, 0)
-    Swag.require(GlobalIllumination.factorTrace(rays))
+    Swag.require(usesFactors(rays))
     let environment = rays.frame.environment.x
     let flags       = rays.frame.counts.w
     Swag.require(environment == (studio ? 1 : 0) and (flags & Shading.FramePanorama) == 0)
     rays.frame.environment.x = 13
-    Swag.require(GlobalIllumination.factorTrace(rays))
+    Swag.require(usesFactors(rays))
     rays.frame.counts.w |= Shading.FramePanorama
-    Swag.require(not GlobalIllumination.factorTrace(rays))
+    Swag.require(not usesFactors(rays))
     rays.frame.environment.x = 0
-    Swag.require(GlobalIllumination.factorTrace(rays))
+    Swag.require(usesFactors(rays))
     rays.frame.environment.x = environment
     rays.frame.counts.w      = flags
-    rays.frame.counts.x = 1
-    Swag.require(not GlobalIllumination.factorTrace(rays))
-    rays.frame.counts.x = 0
+    let meshCount = rays.frame.counts.x
+    rays.frame.counts.x = emitters ? 0 : 1
+    Swag.require(not usesFactors(rays))
+    rays.frame.counts.x = meshCount
     rays.frame.irradiance.w = 1
-    Swag.require(not GlobalIllumination.factorTrace(rays))
+    Swag.require(not usesFactors(rays))
     rays.frame.irradiance.w = 0
-    Swag.require(GlobalIllumination.factorTrace(rays))
+    Swag.require(usesFactors(rays))
 
     var reference: Array!{u8}
     for factors in [false, true]
@@ -287,7 +298,7 @@ private func compareProbeFactors(hasTop: bool, deferred = false, studio = false)
         }
 
         trial.links.add({0, cast(u32, ProbeScene.Schedule), 3})
-        let shaders = GlobalIllumination.traceShaders(hasTop, false, factors: factors)
+        let shaders = GlobalIllumination.traceShaders(hasTop, false, factors: factors and not emitters, emitterFactors: factors and emitters)
         let groups  = [ProbeScene.Rays / 32, ProbeScene.Listed, 1_u32]
         traceProbes(ref trial, shaders, {scene: tables, hits: deferred ? 1 : 0}, groups)
         if deferred
@@ -300,7 +311,7 @@ private func compareProbeFactors(hasTop: bool, deferred = false, studio = false)
             }
 
             trial.results.clear()
-            let lights = GlobalIllumination.traceShaders(true, false, lights: true, factors: factors)
+            let lights = GlobalIllumination.traceShaders(true, false, lights: true, factors: factors and not emitters, emitterFactors: factors and emitters)
             traceProbes(ref trial, lights, {scene: tables, hits: 1}, [(hits + 31) / 32, 1, 1])
         }
 

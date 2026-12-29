@@ -111,8 +111,11 @@ impl TextureCook
         var result = Cook.Recipe.create(cooker())
         result.addInput(path, offset, size)
 
-        // Distinguish the BC7 and RGBA8 recipes.
-        result.addNumber("blocks", .format == .Bc7 ? 1 : 0)
+        // A normal-only cook always writes BC5 and BC4 planes. Keep the existing
+        // BC7-fallback key so devices that can sample the planes share the pack.
+        let normalPlanes = .candidate == .Bc5 and not .splitColor and .maskCutoffs.isEmpty()
+        let format = normalPlanes ? TextureFormat.Bc7 : .format
+        result.addNumber("blocks", format == .Bc7 ? 1 : 0)
         result.addNumber("linearLight", .linearLight ? 1 : 0)
         if .splitColor
         {
@@ -135,7 +138,7 @@ impl TextureCook
             result.addNumber("maskTieOrder", 2)
         }
 
-        if .format == .Bc4
+        if format == .Bc4
         {
             result.addNumber("bc4", 1)
         }

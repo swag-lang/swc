@@ -839,6 +839,9 @@ internal impl Optimizer
                 .numberValues(module, function)
                 discard .cfg.run(function)
             }
+
+            // With a constant index in each copy, table entries can bound the final sum.
+            .removeGuards(module, function)
         }
     }
 

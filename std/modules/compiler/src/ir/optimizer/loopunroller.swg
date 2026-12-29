@@ -274,6 +274,18 @@ private impl LoopUnroller
             latch = block
         }
 
+        // A two-block loop can prepare the next turn after the test. Only the header may enter that block.
+        if function.terminatorOf(latch).op == .Jump
+        {
+            let from = graph.predecessorsOf(latch)
+            if from.count != 1 or from[0] != header or latch == header or graph.loopOf[latch] != loop
+            {
+                return Counter{}
+            }
+
+            latch = header
+        }
+
         let last = function.terminatorOf(latch)
         if last.op != .Branch or
            graph.loopOf[latch] != loop or
@@ -335,7 +347,7 @@ private impl LoopUnroller
             let isSum = sum != at and inst.a == compared
             if isSum or inst.dst == compared and at < test and .definitions!.block[last.dst] == latch
             {
-                var result = Counter{value: inst.dst, sum: sum, test: test, latch: latch, stays: last.a == graph.loops[loop].header, isSwapped: isSwapped}
+                var result = Counter{value: inst.dst, sum: sum, test: test, latch: latch, stays: graph.isInLoop(last.a, loop), isSwapped: isSwapped}
                 return .findStart(function, graph, ref result, loop) ? result : Counter{}
             }
         }
@@ -863,8 +875,19 @@ private impl LoopUnroller
             // The number of turns tells where the last instruction goes.
             let header = graph.loops[loop].header
             let isLast = turn + 1 == .turns[loop]
-            let target = isLast ? .targetOf(last.a == header ? last.b : last.a, loop, turn) : .targetOf(header, loop, turn + 1)
+            let next   = isLast == .counters[loop].stays ? last.b : last.a
+            let target = .targetOf(next, loop, next == header ? turn + 1 : turn)
             deref last = IrInst{op: .Jump, dst: NoValue, a: target, position: last.position}
+            return
+        }
+
+        // The block after the test belongs to this turn, but jumps to the next. Its last copy is unreachable.
+        if loop != NoValue and
+           last.op == .Jump and
+           last.a == graph.loops[loop].header and
+           turn + 1 < .turns[loop]
+        {
+            last.a = .targetOf(last.a, loop, turn + 1)
             return
         }
 

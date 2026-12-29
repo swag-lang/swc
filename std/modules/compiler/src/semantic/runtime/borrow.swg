@@ -1119,7 +1119,7 @@ private impl BorrowReview
     }
 
     // A verified result writer can initialize the slot before the call. Once the unnecessary
-    // borrows are gone, also recognize slots that pass only to readers and never leave the frame.
+    // borrows are gone, also recognize slots that never leave the frame.
     mtd const keepsSlot(code: *IrFunction, origins: *const AddressRoots, slot: u32, left: *u64, at: u64 = Swag.U64.Max, next: u64 = Swag.U64.Max)->bool
     {
         let bytes = cast(u64, code.slots[slot].size)
@@ -1166,14 +1166,9 @@ private impl BorrowReview
                     }
                     else if not .keepsField(inst.a, k, 0, bytes, 0, bytes, left)
                     {
-                        // Only the review of a particular borrow knows this
-                        // other call is outside its lifetime. Check direct
-                        // writes against the slot with no protected bytes.
-                        if next == Swag.U64.Max
-                        {
-                            return false
-                        }
-
+                        // This call is outside the reviewed interval, or freeSlots
+                        // verifies that no borrow of the slot remains. Check
+                        // direct writes against the slot with no protected bytes.
                         let offset = .fieldOffset(code, code.arguments[inst.b + k], slot, left)
                         if not .keepsField(inst.a, k, offset, bytes, 0, 0, left)
                         {

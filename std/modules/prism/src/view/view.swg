@@ -355,8 +355,8 @@ impl View
     // Returns the request serial at once. A later request replaces a pending request before it
     // starts rendering. [[Prism.View.status]] counts these replacements and reports the last
     // replaced serial. A completed frame carries the serial of its request. `background` is a
-    // display color. After device loss, a new request immediately completes with the device
-    // failure and zero completion timestamps.
+    // display color. After a startup failure or device loss, a new request immediately
+    // completes with that failure and zero completion timestamps.
     #[Swag.Discardable]
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4)->u64
         => .request(camera, width, height, background, false)
@@ -380,7 +380,7 @@ impl View
 
         Sync.scopedLock(ref .mutex)
         .serial += 1
-        if .deviceFailed.isRaised()
+        if .startupFailed or .deviceFailed.isRaised()
         {
             .frameSerial             = .serial
             .completedTiming         = {}
@@ -1288,6 +1288,8 @@ internal impl View
         .failure        = #move message
         .startupFailure = #move details
         .startupFailed  = true
+        .frameSerial    = .serial
+        .requested      = false
         .ready.signal()
     }
 

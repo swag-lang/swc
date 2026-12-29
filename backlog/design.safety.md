@@ -962,6 +962,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view. `serialization/write/xml.swg`: it is lost by a value that
     is a choice. `serialization/tagbin/codec.swg` and `filesystem/tweakfile.swg`: it is lost by a value that goes through a local array.
   - `pixel/src/image/decode/jxr/low.swg`: several `Swag.Rects` in one value, each taken at the index of the turn, are not seen as apart.
+- Checking the tests: `sema` leaves the bodies of `#test` out, and `test` has no `--os`, so that no command judges the body of a test for the
+  other target. For the test files of `core`, the bodies of the Windows and integration tests were judged by writing them as functions in a copy
+  of the sources. Before that, a mark on such a file proves nothing.
 - Waiting files of `core`: a closure that is passed on (`system/commands`, `compress/zip/payload`, `compress/deflate/stream`), the tasks of a `parallel for` that
   write parts of one buffer at positions that a plan gives (`snappy/frame`, `lz4/frame`, `zstd/frame`: a trusted block does not lift the
   refusal, so that a function that splits a buffer in parts apart is what they miss), an entry given to the system that waits or takes a lock (`system/desktop.cursor.linux`, `system/environment.chooser.linux`), the swap of two owners (`priorityqueue`, `orderedmap`, `algorithms/generic`, `rng`, `slice/treat`), and a view field beside an owner field of the same object (`serialization/bytesource`, `serialization/read/json.index`).

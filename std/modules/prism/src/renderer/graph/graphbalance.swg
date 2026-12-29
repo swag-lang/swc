@@ -113,7 +113,7 @@ impl GraphPassCost
     }
 
     // Takes in one frame of the pass: the commands of each slice in `samples`, and the `ticks`
-    // its lists took.
+    // its lists took. Intervals below the clock resolution supply no timing sample.
     mtd fold(samples: [..] const GraphCostSample, ticks: u64)
     {
         var commands, items: f64
@@ -123,7 +123,7 @@ impl GraphPassCost
             items    += sample.items
         }
 
-        if items <= 0 or commands <= 0
+        if not ticks or items <= 0 or commands <= 0
         {
             return
         }

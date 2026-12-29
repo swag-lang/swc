@@ -119,6 +119,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`memory.never_writes_said.swg`).
 - Open: right code is refused in a loop over an array of 8 elements or less: an unknown element is any part of any of them, so that a view put in one
   field counts as what another field has (`tests/strict/open/memory.short_array.swg`). Expected: a place of its own for each field, as in a longer array.
+  Tried on 2026-12-29: telling apart no element of any array of two or more accepts the open case, but refuses 8 right places of `core` (`stagedfile`,
+  `sandbox`, `process.owner.linux`) and changes a refusal of `memory.closure_read_first.swg` and one of `memory.loop_turns.swg`. The threshold alone is not the
+  fix: an element with an unknown index of a short array needs a place for each field, without joining the elements that constant indexes name.
 - Open: right code is refused when a list has elements with a view of numbers and numbers of their own: the view of one element can show what another
   one owns, which the list ends when it grows, and no clause tells the callers otherwise (`tests/strict/open/memory.list_own_bytes.swg`). A way to
   say that a field never shows the storage of its own object is a decision of the language.
@@ -958,15 +961,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 
-### design.safety.010 — A synchronized object can be overwritten while another task uses it
+### design.safety.011 — A synchronized object can be moved out while another task uses it
 
 - Tags: #safety #threads #soundness
-- Problem: a value made of atomics or locks is one that every task can use at the same time, and a task that reaches it is not compared with the others. A plain
-  write of such a value, or of one of its atomics, is then accepted: it races with the operations of the other tasks. It is wrong code that strict safety accepts.
-- Evidence: `tests/strict/open/threads.shared_overwrite.swg`. The four functions are accepted today: by a call that assigns the whole object, in the closure of
-  a task, on one atomic field, and in a turn of `parallel for`.
-- Next: tell a plain write of a synchronization object from the writes that its operations do and from the writes of a field that a lock guards. Only the first
-  makes the access one that no other task can have at the same time. Do not mark a captured slice of such objects as shared before this is fixed (C49: two tasks
-  that capture a slice of objects made of a lock and atomics are refused today).
-- Done when: the four functions are refused, and a task that uses the operations of the object, or writes a guarded field under its lock, is accepted.
-- Related: design.safety.005, design.safety.007
+- Problem: `var other = #move one`, in the closure of a task, takes the whole of an object made of atomics while another task works on it, and is accepted.
+  A move reads the object with no synchronization, and can write what it leaves behind.
+- Evidence: a `Counter` holding a `Swag.AtomicValue!{u32}`, moved by `#move` in one task while the caller adds to it, gives no diagnostic. A plain copy is
+  refused by the language (`sema_err_cannot_copy_nocopy`).
+- Next: check what the move writes in the source, then treat the move of a value that holds a lock or an atomic as its assignment is treated: it needs trust.
+  A move through a pointer (`#move deref counter`) is the same case.
+- Done when: the move is refused in strict code while another task can use the object, and a test keeps the right neighbours accepted.
+- Related: design.safety.005

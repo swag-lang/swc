@@ -757,6 +757,7 @@ func lowerAssignment(body: *Body, node: NodeId)
         for child, i in children where targets[i].isValue()
         {
             let target = targets[i]
+            markOverwrite(body, target, child)
             if isPlain
             {
                 write(body, target, value, child, right)
@@ -826,6 +827,7 @@ func lowerAssignment(body: *Body, node: NodeId)
         return
     }
 
+    markOverwrite(body, target, node)
     if isPlain
     {
         let made = isDropped ? setLiteral(body, target, right) : Operand.nothing()
@@ -1026,6 +1028,7 @@ private func assign(body: *Body, node: NodeId, value: Operand, valueNode: NodeId
     let target = openSlot(body, targetOf(body, node), node)
     if not target.isError()
     {
+        markOverwrite(body, target, node)
         write(body, target, value, node, valueNode)
         proveTarget(body, node, target, value, valueNode)
     }

@@ -36,7 +36,20 @@ func containsCharacter(characters: [..] const rune, expected: rune)->bool
     Swag.require(Utf8.contains(view.faceNames[0], "Regular") and Utf8.contains(view.faceNames[1], "Bold"))
     let regular = unwrap view.document.face
     Swag.require(not view.document.typeFace.isBold() and view.document.hasCharacter('ع'))
-    expect view.selectFace(1)
+    var choseFace: bool
+    host.app.sigFrame += func|host = ref host, view, ref choseFace|(_)
+    {
+        if let sheet = host.capturedOptionSheet() where not choseFace
+        {
+            choseFace = true
+            Swag.require(sheet.page.rows.count == 2 and sheet.page.rows[0].checked and not sheet.page.rows[1].checked)
+            Swag.require(sheet.activateRow(view.faceNames[1]))
+        }
+    }
+
+    host.clickWnd(view.faceButton)
+    host.app.sigFrame.clear()
+    Swag.require(choseFace)
     let bold = view.document.face
     Swag.require(bold != regular and view.document.typeFace.isBold())
     Swag.require(bold.styleName == "Bold" and view.document.hasCharacter('ع'))

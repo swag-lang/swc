@@ -41,7 +41,7 @@ struct CellOptions
 
 // A pivot uses its one-based sheet and pivot numbers in workbook order. An omitted sheet
 // addresses the current one. Value indices refer to the saved pivot data.
-private struct PivotOptions
+internal struct PivotOptions
 {
     sheet, pivot: u64
     value:        String
@@ -390,12 +390,4 @@ func addChoiceArguments(arguments: *Array!{String}, choices: [..] const u32)
             arguments.add(Format.toString("%", choice))
         }
     }
-}
-
-func addPivotMenuChoice(menu: *MenuCtrl, label: string, id: WndId, pivot: u64, value: string, checked: bool)
-    where ends menu.items
-{
-    let options   = pivotArguments(pivot, value)
-    let arguments = CommandLine.argumentViews(options.toSlice())
-    menu.addRadioItem(label, id, checked: checked).setArguments(arguments.toSlice())
 }

@@ -1140,11 +1140,10 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.153 — Read cooked mesh cluster pages into mapped upload buffers
 
 - Tags: #feature #optim #memory #gpu #image #archive #3d #streaming
-- Next: cook quantized cluster pages into raw pack chunks and prototype the
-  texture upload path for them. Lend mapped upload ranges to
-  `Streaming.Loader.requestInto`, validate the pages in place, and record
-  Vulkan buffer copies into `ClusterPagePool`. Keep each upload range alive
-  through transfer completion and account for it in the staging budget.
+- Next: Lend mapped upload ranges to `Streaming.Loader.requestInto` for the
+  upload-ready cluster resources. Validate the pages in place and record Vulkan
+  buffer copies into `ClusterPagePool`. Keep each range alive through transfer
+  completion and account for it in the staging budget.
   Compare raw mapped reads with CPU Zstd and ordinary staged copies at equal
   page coverage. Count storage amplification, CPU bytes copied, mapped padding and
   p99 submission delay. Delay a transfer while reusing its source pack and test
@@ -1153,9 +1152,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   draw results, with no CPU decompression or intermediate CPU copy into
   upload memory. Compare time to the first drawable cut, CPU streaming time
   and bytes read against the Zstd path with cold and warm file caches.
-- Evidence: the pool already consumes the cooked page layout. Vulkan
-  currently copies loader output into mapped upload memory, while cooked
-  textures can read directly into that memory.
+- Evidence: `CookOptions.rawMeshPages` stores the pool's final 16-bit-index
+  pages as independently verified raw chunks under a separate recipe key.
+  The mapped texture path already borrows upload memory for reads.
 - Related: std.prism.streaming.040, std.prism.streaming.083
 
 ### std.prism.streaming.154 — Stream cooked mesh cluster pages into device memory

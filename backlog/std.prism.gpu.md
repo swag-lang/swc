@@ -44,7 +44,9 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Tags: #feature #design #gpu #api
 - Progress: `VulkanDevice.adapters` inspects headless adapters before opening a device. Each
   entry reports its Vulkan UUID, API version, classification, first missing prerequisite,
-  available queue families in driver order and physical limits.
+  available queue families in driver order and physical limits. After opening,
+  `VulkanDevice.queueFamily` reports the active family for each submission kind,
+  including kinds sharing a native queue.
   A supplied UUID selects exactly that adapter regardless of the driver enumeration order.
   `Prism.openDevice`, `View.open` and `View.start` forward the exact selection through startup.
   An unknown UUID reaches the synchronous error or asynchronous view failure without selecting

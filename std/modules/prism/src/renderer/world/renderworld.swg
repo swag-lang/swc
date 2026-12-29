@@ -380,7 +380,9 @@ struct RenderWorld
     deformedNodes:    Array!{u32}      // Nodes whose instance is deformed.
     morphedNodes:     Array!{u32}      // Nodes whose authored weights can change independently of refresh.
     deformJointStarts: Array!{u32}     // Starts of the lists in deformJointUsers, then their total size.
-    deformJointUsers: Array!{u32}      // Nodes skinned by each joint.
+    deformJointUsers: Array!{u32}      // Node indices, then group indices offset by the node count.
+    deformSkinGroups: Array!{DeformSkinGroup}  // Ranges of nodes using each shared skin.
+    deformSkinNodes:  Array!{u32}
     deformQueuedAt:   HashTable!{u32, u64}  // Refresh in which each deformed node was last queued.
     deformJoints:     Array!{u32}      // Joint transforms visited by the current refresh.
     deformQueue:      Array!{u32}      // Nodes to update after their transforms and those of their joints.
@@ -917,6 +919,8 @@ impl RenderWorld
         .morphedNodes.clear()
         .deformJointStarts.clear()
         .deformJointUsers.clear()
+        .deformSkinGroups.clear()
+        .deformSkinNodes.clear()
         .deformQueuedAt.clear()
         .deformJoints.clear()
         .deformQueue.clear()

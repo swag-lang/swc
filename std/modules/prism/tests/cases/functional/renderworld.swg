@@ -802,13 +802,18 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     requireExtracted(ref world, ref scene)
 }
 
-// An unrelated refresh leaves a million joint dependencies alone. Sparse and dense joint
-// updates both use the same pose for every instance of the shared skin.
+// A million joint dependencies collapse to one entry per joint of the shared skin.
+// A second skin uses both a shared joint and its own joint.
 #[Swag.TestTag("stress")]
 #test
 {
     const Rigs   = 10000_u32
     const Joints = 100_u32
+    const SoloJoint = Joints
+    const FirstRig = Joints + 1
+    const LastRig = FirstRig + Rigs - 1
+    const SoloRig = LastRig + 1
+    const Unrelated = SoloRig + 1
     var scene: Scene
     var mesh = triangles([Vector3.Zero])
     var influences: SkinInfluences
@@ -819,7 +824,7 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     scene.meshes.add(#move mesh)
 
     var skin: Skin
-    scene.nodes.resize(Joints)
+    scene.nodes.resize(FirstRig)
     for joint in Joints
     {
         scene.roots.add(joint)
@@ -828,18 +833,25 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     }
 
     scene.skins.add(#move skin)
+    var solo: Skin
+    solo.joints.add([0_u32, SoloJoint])
+    solo.inverseBindMatrices.add([Matrix4x4.createIdentity(), Matrix4x4.createIdentity()])
+    scene.skins.add(#move solo)
+    scene.roots.add(SoloJoint)
     for index in Rigs
     {
         scene.nodes.add(Node{mesh: 0, skin: 0})
-        scene.roots.add(Joints + index)
+        scene.roots.add(FirstRig + index)
     }
 
-    const Unrelated = Joints + Rigs
+    scene.nodes.add(Node{mesh: 0, skin: 1})
+    scene.roots.add(SoloRig)
     scene.nodes.add({})
     scene.roots.add(Unrelated)
     var world: RenderWorld
     world.extract(ref scene)
-    Swag.require(world.deformJointUsers.count == Rigs * Joints and world.deformedNodes.count == Rigs)
+    Swag.require(world.deformJointUsers.count == Joints + 2 and world.deformedNodes.count == Rigs + 1)
+    Swag.require(world.deformSkinGroups.count == 1 and world.deformSkinNodes.count == Rigs)
     let before = world.changeCursor()
     let placed = world.placementRevision
     for step in 32
@@ -849,15 +861,25 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     }
 
     Swag.require(changedSince(ref world, before).isEmpty() and world.placementRevision == placed)
-    Swag.require(world.deformQueuedAt[Joints] == 0 and world.deformQueuedAt[Unrelated - 1] == 0)
+    Swag.require(world.deformQueuedAt[FirstRig] == 0 and world.deformQueuedAt[LastRig] == 0 and world.deformQueuedAt[SoloRig] == 0)
     scene.nodes[0].translation.x = 2
     world.refresh(ref scene, [0_u32])
-    for node in [Joints, Unrelated - 1]
+    for node in [FirstRig, LastRig, SoloRig]
     {
         let slot = world.instanceOf(node).slot
         let first = world.deformationOf(slot).joints
         Swag.require(world.deformation[first].w == 2 and world.deformQueuedAt[node] == world.refreshes)
     }
+
+    let soloSlot = world.instanceOf(SoloRig).slot
+    let soloPalette = world.deformationOf(soloSlot).joints
+    let sharedRefresh = world.refreshes
+    let cursor = world.changeCursor()
+    scene.nodes[SoloJoint].translation.z = 6
+    world.refresh(ref scene, [SoloJoint])
+    Swag.require(changedSince(ref world, cursor).toSlice() == [soloSlot])
+    Swag.require(world.deformQueuedAt[FirstRig] == sharedRefresh and world.deformQueuedAt[LastRig] == sharedRefresh)
+    Swag.require(world.deformation[soloPalette + 5].w == 6)
 
     let dirty = scene.roots.toSlice()[until Joints]
     for joint in dirty
@@ -866,13 +888,14 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     }
 
     world.refresh(ref scene, dirty)
-    for node in [Joints, Unrelated - 1]
+    for node in [FirstRig, LastRig]
     {
         let slot = world.instanceOf(node).slot
         let first = world.deformationOf(slot).joints
         Swag.require(world.deformation[first].w == 0 and world.deformation[first + 1].w == 3)
         Swag.require(world.deformation[first + (Joints - 1) * 3 + 1].w == 3)
     }
+    Swag.require(world.deformation[soloPalette + 1].w == 3 and world.deformation[soloPalette + 5].w == 6)
 }
 
 // Every placement of a deformed node takes the pose of its node with its own transform, whichever

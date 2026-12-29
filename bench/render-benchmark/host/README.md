@@ -223,6 +223,48 @@ individual writes, caller columns and worker columns all showed a whole-tick p50
 median whole-tick time and 1.38 ms at p99. The worker ceiling and density both affect the
 choice of where to assemble the column.
 
+## Discovering affected rigs
+
+The CPU replay drives 1,024 rigs with 32 joints each, either with one skin per rig or with
+32 rigs sharing each skin. Both layouts use the same joint transforms and limits. A host
+animation job updates the joints, the caller refreshes the render world, and two independent
+route jobs compete for the same workers. The load switches between an unrelated node, the
+last joint of one group, the last joint of every group, and the last 16, 24 or 32 joints of
+every group. The runner matches joint palettes, bounds, journal counts and route results
+between layouts for all 192 measured ticks per layout and round.
+
+```sh
+taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-host-deformation \
+  --scenario deformation --workers 3 --rounds 8
+```
+
+The report measures full extraction separately from refresh and whole-tick timing. It also
+measures extraction of 10,000 rigs sharing one 100-joint skin. Index bytes cover the allocated
+joint offsets and entries and the groups and node lists used by shared skins, excluding the
+palettes and the per-node refresh stamps common to both implementations.
+
+| Layout | Previous joint entries | Grouped joint entries | Previous index bytes | Grouped index bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 1,024 unique skins | 32,768 | 32,768 | 139,272 | 139,272 |
+| 32 shared skins | 32,768 | 1,024 | 139,272 | 16,904 |
+| One shared skin, 10,000 rigs | 1,000,000 | 100 | 4,040,408 | 80,824 |
+
+Eight paired Release rounds on an EPYC 7763 pinned to four logical CPUs with three runtime
+workers matched all 6,144 sampled ticks. Fresh extraction medians for the 1,024-rig shared
+layout were 4.77 and 3.25 ms. At 10,000 rigs they were 143.01 and 149.00 ms. The unique
+layout's extraction medians were 4.79 and 4.59 ms. Times below are milliseconds, using the
+median of round p50 and p99. Each round's p99 is its slowest tick for that load.
+
+| Skin layout | Load | Previous refresh | Grouped refresh | Previous tick | Grouped tick |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Unique | Sparse | 0.06 / 0.31 | 0.06 / 0.13 | 0.21 / 1.73 | 0.25 / 1.46 |
+| Unique | Last joint each | 1.95 / 4.60 | 2.04 / 3.93 | 2.11 / 4.78 | 2.21 / 4.19 |
+| Unique | All | 2.09 / 4.81 | 2.18 / 5.71 | 2.25 / 4.96 | 2.33 / 5.85 |
+| Shared | Sparse | 0.06 / 0.14 | 0.06 / 0.30 | 0.22 / 1.22 | 0.23 / 1.80 |
+| Shared | Last joint each | 1.99 / 3.91 | 1.98 / 5.71 | 2.17 / 4.08 | 2.15 / 6.47 |
+| Shared | All | 2.08 / 4.28 | 2.11 / 4.99 | 2.23 / 4.44 | 2.28 / 6.25 |
+
 ## Release replay on Linux
 
 The eight-round run used an AMD EPYC 7763 cloud worker pinned to four logical CPUs. The

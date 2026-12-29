@@ -696,7 +696,11 @@ impl Decoder
         var modes: [MaxBlockKinds] ContextMode
         for kind in literals.kinds
         {
-            modes[kind] = cast #bit(ContextMode, cast(u8, try input.read(2)))
+            let mode = cast(u8, try input.read(2))
+            #[Swag.Trusted("Two bits give one of the four modes")]
+            {
+                modes[kind] = cast #bit(ContextMode, mode)
+            }
         }
 
         var literalMap:  ContextMap

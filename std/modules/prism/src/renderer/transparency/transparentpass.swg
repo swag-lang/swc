@@ -13,6 +13,9 @@ impl TransmissionRegion
 {
     const PaneDepthPixels = 2_u64 * 1024 * 1024
 
+    // Mixed transparency splits the same storage budget between two depth images.
+    func paneDepthBudget(mixed: bool)->u64 => mixed ? PaneDepthPixels / 2 : PaneDepthPixels
+
     func full(width, height: u32)->TransmissionRegion => {right: width, bottom: height}
 
     mtd const pixelCount()->u64 => .isEmpty() ? 0 : cast(u64, .right - .left) * (.bottom - .top)
@@ -64,6 +67,10 @@ impl TransmissionRegion
         return {Math.min(.left, other.left), Math.min(.top, other.top),
                 Math.max(.right, other.right), Math.max(.bottom, other.bottom)}
     }
+
+    mtd const intersected(other: TransmissionRegion)->TransmissionRegion
+        => {Math.max(.left, other.left), Math.max(.top, other.top),
+            Math.min(.right, other.right), Math.min(.bottom, other.bottom)}
 
     mtd const isFull(width, height: u32)->bool => .left == 0 and .top == 0 and .right == width and .bottom == height
 
@@ -251,6 +258,7 @@ struct TransparentPass
     paneDepth:     GraphResource     // Nearest transmissive depth for clipping alpha or glass layers.
     rearDepth:     GraphResource     // Second pane depth when alpha is split around both panes.
     paneClip:      PaneClip
+    clipRegion:    TransmissionRegion     // Bounds for a cropped alpha interval between panes.
     capture:       AlphaResources
     unclipped:     [..] const u64 = []     // Draws wholly behind the panes fill the entire transmission source.
     fog:           GraphResource           // Integrated volumetric fog, which blended surfaces apply at their depth.
@@ -327,6 +335,11 @@ impl IRenderPass for TransparentPass
         else
         {
             commands.resumePass(target)
+        }
+
+        if not .clipRegion.isEmpty()
+        {
+            commands.setScissor({.clipRegion.left, .clipRegion.top, .clipRegion.right - .clipRegion.left, .clipRegion.bottom - .clipRegion.top})
         }
 
         if .transmission.isValid()

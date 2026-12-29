@@ -195,10 +195,10 @@ internal impl Renderer
         // Keep pane depth storage within 8 MiB. Mixed views have two depth images and a
         // geometry budget for both the rear pane and the alpha that needs another capture.
         let mixed      = blends.count != 0 or particles != 0
-        let maxPixels  = mixed ? TransmissionRegion.PaneDepthPixels / 2 : TransmissionRegion.PaneDepthPixels
+        let maxPixels  = TransmissionRegion.paneDepthBudget(mixed)
         let maxIndices = (mixed ? 64_u64 : 32_u64) * 1024 * 3
         let full       = cast(u64, width) * height <= maxPixels
-        if panes.count < 2 or (not full and (mixed or width > 65535 or height > 65535 or panes.count > 64))
+        if panes.count < 2 or (not full and (width > 65535 or height > 65535 or panes.count > 64))
         {
             return {}
         }

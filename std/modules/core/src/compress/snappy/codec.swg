@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Compress.Snappy
 
@@ -107,7 +108,6 @@ private func encode!{Finder}(buffer: [..] const u8)->Array!{u8} fail
 func compressParallel(buffer: [..] const u8)->Array!{u8} fail
 {
     const ChunkBytes = 1024_u64 * 1024
-    const BatchSize  = 16_u64
     if buffer.count < 4 * ChunkBytes or buffer.count > Swag.U32.Max or not canUseWorkers()
     {
         return try compress(buffer)
@@ -121,9 +121,19 @@ func compressParallel(buffer: [..] const u8)->Array!{u8} fail
         return result
     }
 
-    let allocator  = unwrap Swag.getContext().allocator
-    let chunkCount = (buffer.count - 1) / ChunkBytes + 1
-    var first      = 0_u64
+    compressRegions(ref result, buffer, unwrap Swag.getContext().allocator)
+    return result
+}
+
+// Encodes separate regions of `buffer` on the worker pool, a batch at a time, and appends them to `result`.
+//
+// The allocator is a parameter, so that it is known to be apart from the packets that the tasks fill.
+private func compressRegions(result: *Array!{u8}, buffer: [..] const u8, allocator: Swag.IAllocator)
+{
+    const ChunkBytes = 1024_u64 * 1024
+    const BatchSize  = 16_u64
+    let chunkCount   = (buffer.count - 1) / ChunkBytes + 1
+    var first        = 0_u64
     while first < chunkCount
     {
         var packed: [BatchSize] Array!{u8}
@@ -153,8 +163,6 @@ func compressParallel(buffer: [..] const u8)->Array!{u8} fail
 
         first += count
     }
-
-    return result
 }
 
 private func writeSize(result: *Array!{u8}, sizeInBytes: u64)

@@ -186,17 +186,25 @@ using Core, Core.Math
     var submissions: [2] ViewSubmission
     let before = device.batches.count
     host.view.m[0, 0] = 2
-    requireError(try renderer.renderViews(ref world, views, submissions), Errors.BadParameterError)
+    requireError(try renderer.renderViews(ref world, views, submissions), Errors.BadParameterError,
+                 message: "the host camera for view 2 needs a rigid right-handed view matrix")
     host.view = Matrix4x4.createIdentity()
     host.projection.m[1, 1] = 0
-    requireError(try renderer.renderViews(ref world, views, submissions), Errors.BadParameterError)
+    requireError(try renderer.renderViews(ref world, views, submissions), Errors.BadParameterError,
+                 message: "the host camera for view 2 needs a right-handed perspective or orthographic projection")
     host.projection = projection
     host.projection.m[2, 0] = cast #bit (f32, 0x7F80_0000_u32)
-    requireError(try renderer.renderViews(ref world, views, submissions), Errors.BadParameterError)
+    requireError(try renderer.renderViews(ref world, views, submissions), Errors.BadParameterError,
+                 message: "the host camera for view 2 needs finite view and projection matrices")
     host.projection = Camera{nearPlane: 0.25}.projectionMatrix(1)
     host.effectsDistance = 0.25
-    requireError(try renderer.renderViews(ref world, views, submissions), Errors.BadParameterError)
+    requireError(try renderer.renderViews(ref world, views, submissions), Errors.BadParameterError,
+                 message: "the host camera for view 2 needs a positive near distance and a larger finite far or effects distance")
     Swag.require(device.batches.count == before and submissions[0].status == .Skipped and submissions[1].status == .Skipped)
+
+    host.projection = projection
+    expect renderer.renderViews(ref world, views, submissions)
+    Swag.require(submissions[0].status == .Submitted and submissions[1].status == .Submitted)
 }
 
 // Falloff follows the principal point on both perspective and orthographic outputs.

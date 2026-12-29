@@ -78,7 +78,7 @@ using Core
     }
 
     let limits = Vp9.loopThresholds(24, sharpness: 0)
-    Vp9.filterHorizontal!{u8, 4}(frame.luma.storage() + 4 * cast(u64, frame.strideLuma), frame.strideLuma, ref limits)
+    Vp9.filterHorizontal!{u8, 4}(Vp9.PlaneRows!{u8}{frame.luma.toSlice(), frame.strideLuma}, 0, 4, ref limits)
     for row in 8_u64
     {
         for column in 8_u64
@@ -113,7 +113,7 @@ using Core
     }
 
     let limits = Vp9.loopThresholds(24, sharpness: 0)
-    Vp9.filterVertical!{u8, 4}(frame.chromaB.storage() + 8, frame.strideChroma, ref limits)
+    Vp9.filterVertical!{u8, 4}(Vp9.PlaneRows!{u8}{frame.chromaB.toSlice(), frame.strideChroma}, 8, 0, ref limits)
     for sample in frame.chromaB.count
     {
         let row    = sample / frame.strideChroma
@@ -183,7 +183,7 @@ using Core
     let limits = [Vp9.loopThresholds(24, sharpness: 0), Vp9.loopThresholds(8, sharpness: 0)]
     for ref limit, index in limits
     {
-        Vp9.filterVertical!{u8, 8}(frame.luma.storage() + 8 * index * frame.strideLuma + 8, frame.strideLuma, limit)
+        Vp9.filterVertical!{u8, 8}(Vp9.PlaneRows!{u8}{frame.luma.toSlice(), frame.strideLuma}, 8, cast(u64, 8 * index), limit)
     }
 
     for sample in frame.luma.count

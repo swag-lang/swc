@@ -98,7 +98,7 @@ func realVideoCompare(name: string)
     plane.resize(11, 9)
     for y in 9_s32
     {
-        let row = plane.at(0, y)
+        let row = plane.pixels.toSlice()[plane.offset(0, y) to]
         for x in 11_s32
         {
             row[x] = cast(u8, ((x * 37 + y * 61 + x * y * 7) & 255))
@@ -107,7 +107,7 @@ func realVideoCompare(name: string)
 
     var luma: [80] u8
     Memory.set(ref luma[0], 0xA5, luma.count)
-    RealVideo.predictMotion(ref luma[0], 10, ref plane, 0, 0, 8, {-3, -2}, false)
+    RealVideo.predictMotion(luma[0 to], 10, ref plane, 0, 0, 8, {-3, -2}, false)
     const FirstRow: [8] u8 = [0, 2, 41, 74, 101, 146, 237, 181]
     const LastRow:  [8] u8 = [148, 140, 62, 46, 130, 108, 164, 101]
     for column in 8_u64
@@ -116,7 +116,7 @@ func realVideoCompare(name: string)
         Swag.require(luma[70 + column] == LastRow[column])
     }
 
-    RealVideo.predictMotion(ref luma[0], 10, ref plane, 0, 0, 8, {-32768, 32767}, false)
+    RealVideo.predictMotion(luma[0 to], 10, ref plane, 0, 0, 8, {-32768, 32767}, false)
     for row in 8_u64
     {
         for column in 8_u64
@@ -129,7 +129,7 @@ func realVideoCompare(name: string)
 
     // The 3/4-by-3/4 chroma phase selects the half-by-half filter.
     var chroma: [16] u8
-    RealVideo.predictMotion(ref chroma[0], 4, ref plane, 8, 6, 4, {7, 7}, true)
+    RealVideo.predictMotion(chroma[0 to], 4, ref plane, 8, 6, 4, {7, 7}, true)
     const Chroma: [16] u8 = [138, 92, 69, 69, 130, 92, 72, 72, 126, 91, 138, 138, 126, 91, 138, 138]
     for sample, index in chroma
     {
@@ -173,8 +173,8 @@ func realVideoCompare(name: string)
         var direct    = prediction
         var block: [16] s32
         block[0] = dc
-        RealVideo.addResidual(reference.buffer, 7, ref block)
-        RealVideo.addDcResidual(direct.buffer, 7, dc)
+        RealVideo.addResidual(reference[0 to], 0, 7, ref block)
+        RealVideo.addDcResidual(direct[0 to], 0, 7, dc)
         Swag.require(Memory.compare(reference.buffer, direct.buffer, prediction.count) == 0)
     }
 }

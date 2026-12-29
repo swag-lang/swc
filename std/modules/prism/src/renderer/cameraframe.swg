@@ -111,12 +111,13 @@ impl CameraFrame
     // Prepares the projections and the culling planes of the frame, which [[CameraFrame.follow]]
     // or [[CameraFrame.followFrame]] started.
     mtd prepare(camera: OrbitCamera, settings: *const RenderSettings, features: DeviceFeatures, lighting: bool,
-                explicitCamera: maybe *const RenderCamera = null, device: maybe IDevice = null, water = false) fail
+                explicitCamera: maybe *const RenderCamera = null, device: maybe IDevice = null, water = false,
+                viewNumber = 0_u64) fail
     {
         .explicitCamera = explicitCamera != null
         if explicitCamera
         {
-            try explicitCamera.configure(me)
+            try explicitCamera.configure(me, viewNumber)
         }
         else
         {

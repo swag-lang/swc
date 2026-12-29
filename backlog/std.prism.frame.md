@@ -445,6 +445,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   reduced initial staging p95 from 44.93 to 0.06 microseconds and scratch space from
   256 KiB to 256 bytes. A native replay completes a retained pick after twelve unavailable
   requests without a new frame request.
+  Host polling and cancelling use the same serial search. With 8,192 requests, a paired
+  Release replay lowered the p95 of polling a pending serial from 18.1 to 0.08 µs and
+  cancelling the last serial from 13.4 to 0.08 µs. Ordered removal still keeps the queue
+  in request order. The fixture takes a later completion while an earlier request remains
+  pending and checks that a cancelled serial leaves the result untouched.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

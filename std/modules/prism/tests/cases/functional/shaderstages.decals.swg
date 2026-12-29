@@ -88,3 +88,62 @@ func countDecalCandidates(push: DecalCandidatesPush)
         }
     }
 }
+
+struct DecalSurfacePush
+{
+    decals, material, output: u32
+}
+
+#[Swag.Shader.Compute(1)]
+func readDecalSurface(push: DecalSurfacePush)
+{
+    using Shading
+    var surface = SurfaceCore{normal: [1, 0, 0]}
+    surface.projectDecals(push.decals, push.material, [0, -0.5, -0.5], [1, 0, 0], [0, 0, 0.01], [0, 0.01, 0])
+    let output = writableAt!{F32x4}(push.output)
+    output[0] = withAlpha(surface.baseColor, surface.roughness)
+    output[1] = withAlpha(surface.normal, surface.metallic)
+}
+
+// Three maps on one projector independently address three texels.
+#test
+{
+    var scene: Scene
+    var paint = Material{metallic: 1, roughness: 1}
+    paint.setTexture(.BaseColor, {texture: 0, transform: {offset: {1, 0}, scale: {-1, 1}}})
+    paint.setTexture(.MetallicRoughness, {texture: 0, transform: {offset: {0, 0.5}}})
+    paint.setTexture(.Normal, {texture: 0, transform: {offset: {0.5, 1}, rotation: Angle.fromDegrees(90)}})
+    scene.materials.add(paint)
+    scene.decals.add({boxToWorld: Matrix4x4.createIdentity(), material: 0})
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    expect renderer.uploadDecals(ref scene)
+    let materials = [Shading.MaterialConstants.from(paint)]
+    let texels: [4] Shading.F32x4 = [[0.5, 0.5, 0.15, 1], [0.8, 0.2, 0.35, 1],
+                                      [0.5, 0.85, 0.75, 1], [0.75, 0.5, 0.12, 1]]
+    var trial: StageTrial
+    trial.add(device.contents[renderer.decalGrid.buffer.id - 1].toSlice())
+    trial.add(materials)
+    trial.addEmpty(2 * #sizeof(Shading.F32x4))
+    trial.addTexture(2, 2, .Rgba32Float, texels)
+    const MapsWord = cast(u32, #offsetof(Shading.MaterialConstants.maps) / 4)
+    for slot in [TextureSlot.BaseColor, TextureSlot.MetallicRoughness, TextureSlot.Normal]
+    {
+        let map = MapsWord + 2 * cast(u32, slot)
+        trial.links.add({1, map, 3})
+        trial.links.add({1, map + 1, 4})
+    }
+
+    trial.run!{DecalSurfacePush}({compute: Swag.Shader.of!{DecalSurfacePush, .Compute}(readDecalSurface)}, {},
+                               func(push: *DecalSurfacePush, tables: [..] const u32)
+    {
+        push.decals   = tables[0]
+        push.material = tables[1]
+        push.output   = tables[2]
+    })
+
+    let result = cast([*] const Shading.F32x4, trial.results[2].storage())
+    Swag.check(Math.abs(result[0].x - 0.8) < 0.0001 and Math.abs(result[0].y - 0.2) < 0.0001, "base color ignored its mirrored coordinates")
+    Swag.check(Math.abs(result[0].w - 0.85) < 0.0001 and Math.abs(result[1].w - 0.75) < 0.0001, "roughness and metalness ignored their offset")
+    Swag.check(Math.abs(result[1].z - 0.4472136) < 0.0001, "the normal ignored its rotated coordinates")
+}

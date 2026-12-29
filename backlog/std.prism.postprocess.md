@@ -413,11 +413,20 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.024 — Reduce the storage cost of temporal reconstruction histories
 
 - Tags: #optim #memory #gpu #validate #rendering #3d
-- Next: Track precision actually used by weight, lock lifetime, packed feature information and
-  reactivity in upscale.swg. Compare narrower or split formats with both full RGBA16F history pairs.
-  Measure read bandwidth and conversion cost on HDR impulses, foliage and moving alpha.
-- Evidence: upscaler.swg creates output-size color and weight histories. Two banks each require
-  253.125 MiB combined per 4K view and 1,012.5 MiB at 8K.
+- Progress: Each metadata bank stores weight, lock lifetime and reactivity in RGBA8 and the
+  lifetime-weighted linear luminance in R16F. Two UNORM channels preserve 16-bit weight precision
+  across the bilinear filter. The shader skips the luminance read if the sampled lifetime is zero.
+  At 4K the two metadata banks shrink from 126.56 to 94.92 MiB of texels. Including color, the
+  histories shrink from 253.13 to 221.48 MiB at 4K and from 1,012.50 to 885.94 MiB at 8K.
+- Validation: A reproducible 36-image SDR/HDR sequence combines camera turns, a moving alpha
+  panel, thin features and exposure changes. Against matched 3x supersampled frames, mean RGB
+  error on a 255-level scale rises from 6.4374 to 6.4396 in SDR and from 14.2832 to 14.2874 in HDR.
+  99% of channel samples differ from the original history by at most one level in both sequences.
+  The single-RGBA8 trial lost more thin-feature contrast. On Lavapipe at 1080p, four alternating
+  runs of 40 frames put the median temporal pass at 144.02 to 126.62 ms and p95 at 203.73 to
+  185.48 ms. These timings describe the software driver. The texel sizes exclude allocator slack.
+- Next: Measure committed bytes, read bandwidth and the timing crossover on physical GPUs and
+  wider scene sequences including foliage.
 - Done when: Publish savings and the measured crossover per device. Preserve lock expiry, rejection
   and thin-line contrast within sequence tolerances. Verify history reset on format change, camera
   cut, resize and missed view.

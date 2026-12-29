@@ -108,7 +108,7 @@ impl VulkanDevice
                                 Swag.atomicLoad(ref queue.completed))
         }
 
-        report.appendFormat("stream submitted % last known complete %\n", .streamSubmitted, Swag.atomicLoad(ref .streamCompleted))
+        report.appendFormat("stream submitted % last known complete %\n", Swag.atomicLoad(ref .streamSubmitted), Swag.atomicLoad(ref .streamCompleted))
         report.append("Recent queue submissions in host order (the GPU may execute queues concurrently)\n")
         .flightLog.appendTo(ref report)
         let path = Path.combine(.cacheDirectory, "vulkan-device-lost.txt")

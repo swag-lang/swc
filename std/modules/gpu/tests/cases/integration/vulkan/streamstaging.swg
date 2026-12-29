@@ -213,3 +213,100 @@ func streamStagingSize(device: *const VulkanDevice)->u64
     Swag.require((expect gpu.mapBuffer(readback))[0] == 31)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
+
+var g_BlockedStreamTimeline: VkSemaphore
+var g_SampleStreamCounter: maybe PFN_vkGetSemaphoreCounterValue
+
+#[Swag.CallingConvention(.C)]
+func impossibleStreamCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->VkResult
+{
+    if semaphore == g_BlockedStreamTimeline
+    {
+        deref unwrap value = Swag.U64.Max
+        return .VK_SUCCESS
+    }
+
+    return (unwrap g_SampleStreamCounter)(device, semaphore, value)
+}
+
+impl DeviceTable
+{
+    mtd setStreamCounter(poll: PFN_vkGetSemaphoreCounterValue)
+    {
+        .vkGetSemaphoreCounterValue = poll
+    }
+}
+
+// A Vulkan driver can report an impossible success value before it reports device loss.
+// A pending upload must keep its recording, staging and publication ticket until real completion.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect VulkanDevice.open({validation: Env.variable("SWAG_GPU_VALIDATION") == "1", shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    let destination = expect device.createStreamDestination({size: 4, usage: .CopySource})
+    defer gpu.destroyBuffer(destination)
+    let payload: [4] u8 = [81, 19, 201, 7]
+
+    let timeline = VkSemaphoreTypeCreateInfo{semaphoreType: .VK_SEMAPHORE_TYPE_TIMELINE}
+    let create = VkSemaphoreCreateInfo{pNext: ref timeline}
+    var gate: VkSemaphore
+    expect check(device.vkd.vkCreateSemaphore(device.device, ref create, null, ref gate))
+    defer device.vkd.vkDestroySemaphore(device.device, gate, null)
+    let queue  = device.queues[0].queue
+    let wait   = VkSemaphoreSubmitInfo{semaphore: gate, value: 1, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}
+    let hold   = VkSubmitInfo2{waitSemaphoreInfoCount: 1, pWaitSemaphoreInfos: ref wait}
+    let signal = VkSemaphoreSignalInfo{semaphore: gate, value: 1}
+    expect check(device.vkd.vkQueueSubmit2(queue, 1, ref hold, cast(VkFence, 0)))
+    var opened = false
+    defer
+    {
+        if not opened
+        {
+            discard device.vkd.vkSignalSemaphore(device.device, ref signal)
+            discard device.vkd.vkQueueWaitIdle(queue)
+        }
+    }
+
+    device.setTransferCapture(true)
+    expect gpu.writeBuffer(destination, 0, payload)
+    let pending = unwrap device.streamDraft
+    device.setTransferCapture(false)
+    device.sealStreamBatch()
+    pending.work.wait()
+    let sequence = device.latestTransferSequence()
+    let recordings = device.streamRecordingsBusy
+    var actual: u64
+    expect check(device.vkd.vkGetSemaphoreCounterValue(device.device, device.streamTimeline, ref actual))
+    Swag.require(pending.submitted and actual < sequence and not device.streamDone(sequence))
+    scope
+    {
+        g_BlockedStreamTimeline = device.streamTimeline
+        g_SampleStreamCounter = device.vkd.vkGetSemaphoreCounterValue
+        device.vkd.setStreamCounter(ref impossibleStreamCounter)
+        defer device.vkd.setStreamCounter(unwrap g_SampleStreamCounter)
+        device.collectStreamTransfers()
+    }
+
+    Swag.require(not device.streamDone(sequence), "an impossible counter published an unfinished asset upload")
+    Swag.require(device.streamRetired < sequence and device.streamRecordingsBusy == recordings)
+    expect check(device.vkd.vkSignalSemaphore(device.device, ref signal))
+    opened = true
+    Threading.waitUntil("the real transfer signal retires the upload", func|device, sequence|()->bool
+    {
+        device.collectStreamTransfers()
+        return device.streamDone(sequence)
+    })
+    Swag.require(device.streamRetired == sequence and not device.streamRecordingsBusy)
+
+    let readback = expect gpu.createBuffer({size: 4, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(destination, .AnyRead, .CopySource))
+    commands.copyBuffer(destination, 0, readback, 0, 4)
+    expect gpu.wait(expect gpu.submit({lists: [ref commands]}))
+    expect gpu.invalidateBuffer(readback, 0, 4)
+    Swag.require((expect gpu.mapBuffer(readback))[until 4] == payload[0 to])
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}

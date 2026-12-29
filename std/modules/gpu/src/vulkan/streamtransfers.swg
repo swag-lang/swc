@@ -355,8 +355,8 @@ impl VulkanDevice
         }
 
         try check(status, "vkQueueSubmit2")
-        .streamSubmitted = batch.sequence
-        batch.submitted  = true
+        Swag.atomicStore(ref .streamSubmitted, batch.sequence)
+        batch.submitted = true
     }
 
     mtd failStream(error: any)
@@ -600,7 +600,7 @@ impl VulkanDevice
     public mtd const completedTransferRecordings()->u64 => .streamReleased.count
 
     // Reports a successfully completed transfer in the current scene's transfer sequence.
-    public mtd streamDone(sequence: u64)->bool => sequence <= .streamCompleted
+    public mtd streamDone(sequence: u64)->bool => sequence <= Swag.atomicLoad(ref .streamCompleted)
 
     // Reports the first asynchronous transfer failure and collects safely retired resources.
     //
@@ -628,14 +628,20 @@ impl VulkanDevice
     // Recycles recording slots after the fence and releases CPU leases on a worker.
     public mtd collectStreamTransfers()
     {
-        var complete: u64
-        if not .streamBatches.isEmpty()
+        var complete = Swag.atomicLoad(ref .streamCompleted)
+        if not .streamBatches.isEmpty() and not .flightLog.lost.isRaised()
         {
-            let status = .vkd.vkGetSemaphoreCounterValue(.device, .streamTimeline, ref complete)
+            var value: u64
+            let status    = .vkd.vkGetSemaphoreCounterValue(.device, .streamTimeline, ref value)
+            let submitted = Swag.atomicLoad(ref .streamSubmitted)
             if status != .VK_SUCCESS
             {
-                .observeStatus(status, "vkGetSemaphoreCounterValue (stream)")
-                complete = .streamCompleted
+                .observeStatus(status, "vkGetSemaphoreCounterValue (stream)", 0, submitted)
+            }
+            // Some drivers return an impossible counter just before reporting device loss.
+            else if value > complete and value <= submitted and not .flightLog.lost.isRaised()
+            {
+                complete = value
             }
         }
 
@@ -716,7 +722,7 @@ impl VulkanDevice
             return
         }
 
-        if .streamCompleted == .streamRetired
+        if Swag.atomicLoad(ref .streamCompleted) == .streamRetired
         {
             Swag.atomicStore(ref .streamCompleted, retired)
         }
@@ -733,10 +739,11 @@ impl VulkanDevice
             batch.work.wait()
         }
 
-        if .streamSubmitted
+        let submitted = Swag.atomicLoad(ref .streamSubmitted)
+        if submitted
         {
             let wait = VkSemaphoreWaitInfo{semaphoreCount: 1, pSemaphores: ref .streamTimeline,
-                                           pValues: ref .streamSubmitted}
+                                           pValues: ref submitted}
             var status = .vkd.vkWaitSemaphores(.device, ref wait, Swag.U64.Max)
             while status != .VK_SUCCESS and status != .VK_ERROR_DEVICE_LOST
             {
@@ -745,10 +752,10 @@ impl VulkanDevice
                 status = .vkd.vkWaitSemaphores(.device, ref wait, Swag.U64.Max)
             }
 
-            .observeStatus(status, "vkWaitSemaphores (stream)", 0, .streamSubmitted)
+            .observeStatus(status, "vkWaitSemaphores (stream)", 0, submitted)
             if status == .VK_SUCCESS
             {
-                .retireCompletedTransfers(.streamSubmitted, draining: true)
+                .retireCompletedTransfers(submitted, draining: true)
             }
         }
 

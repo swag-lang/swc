@@ -31,6 +31,20 @@
 //
 // The spatial pass is a separable Lanczos-2 filter of the sixteen texels around the center, held within the four nearest, on one frame.
 
+// Encodes one weight in two UNORM channels. Their linear combination also decodes
+// the bilinear interpolation of the weights across texels.
+func packUpscaleWeight(weight, maximum: f32)->F32x2
+{
+    let code = Swag.floor(clamp(weight / maximum, 0.0_f32, 1.0_f32) * 65535 + 0.5)
+    let high = Swag.floor(code / 256)
+    return cast(F32x2, [high, code - high * 256]) / 255
+}
+
+func unpackUpscaleWeight(packed: F32x2, maximum: f32)->f32
+{
+    return (packed.x * 256 + packed.y) * (maximum / 257)
+}
+
 struct UpscalePush
 {
     view:              ConstElements!{ScreenView}     // Record of the view, at the size of the render.
@@ -39,8 +53,10 @@ struct UpscalePush
     motion:            Sampled               // Motion of the G-buffer, previous depth and reactive mask.
     history:           Sampled               // Previous color of the output.
     weights:           Sampled               // Previous weights and locks.
+    lockLuminance:     Sampled               // Associated linear luminance of the locks.
     destination:       Texels!{.Rgba16F}     // Color that the pass writes,
-    weightDestination: Texels!{.Rgba16F}     // then its weights and locks.
+    weightDestination: Texels!{.Rgba8}       // then its weights and locks.
+    lockDestination:   Texels!{.R16F}        // Current luminance of the locks.
     hasHistory:        u32                   // Whether the previous images hold the last frame.
     width, height:     u32                   // Size of the output.
     clipGamma:         f32                   // Deviations of the neighborhood that the history can be from its mean.
@@ -408,7 +424,13 @@ func upscaleTemporal(push: UpscalePush)
         // away, or whose light has changed, frees its texels within half a sequence. Move the confidence with the color, so that the
         // length of the history does not jump at each half pixel. The neighbors weigh by their remaining lifetime.
         let lock       = push.weights.sample(view.linear(), m.previous)
-        let locked     = lock.z * 16 * view.exposure.z / Swag.max(lock.y, 1e-5)
+        var locked: f32
+        if lock.y > 0
+        {
+            let lockLuma = push.lockLuminance.sample(view.linear(), m.previous).x
+            locked = lockLuma * 16 * view.exposure.z / Swag.max(lock.y, 1e-5)
+        }
+
         var compressed = compressLuma(locked)
         let lowLuma    = compressLuma(lumas.low)
         let highLuma   = compressLuma(lumas.high)
@@ -540,7 +562,8 @@ func upscaleTemporal(push: UpscalePush)
         let decay    = m.isRotating ? 0.125_f32 : 2.5_f32
         let tracked  = m.isRotating ? keep : Swag.max(held, m.stationary * keep * support * fast)
         let capacity = Swag.max(push.maxWeight / (1 + pace * decay), m.isRotating ? 4.0_f32 : 0.5 + tracked)
-        accumulated = Swag.min(lock.x / (1 + Swag.max(worst - 1, 0)), capacity)
+        let historyWeight = unpackUpscaleWeight(lock.xz, push.maxWeight)
+        accumulated = Swag.min(historyWeight / (1 + Swag.max(worst - 1, 0)), capacity)
 
         // Once a pixel at rest has enough history, accumulate the jittered samples themselves: a filter of each would blur the detail that
         // they bring. In motion, keep the detail of the samples near the center, and reconstruct the others.
@@ -595,8 +618,12 @@ func upscaleTemporal(push: UpscalePush)
         result = mix(current, history, keep * historyWeight / Swag.max(currentWeight + historyWeight, 1e-30))
     }
 
-    // Leave four stops above, and keep the interpolation linear, by the lifetime.
-    let packed = lifetime > 0 ? Swag.min(lifetime * (lockedAt / 16), 65504) : 0.0_f32
+    let packedWeight = packUpscaleWeight(weight, push.maxWeight)
+
+    // Use the same quantized lifetime to store and reconstruct the associated luminance.
+    let storedLifetime = Swag.floor(lifetime * 255 + 0.5) / 255
+    let packed = storedLifetime > 0 ? Swag.min(storedLifetime * (lockedAt / 16), 65504) : 0.0_f32
     Swag.Shader.store(push.destination.image(), p, Swag.min(result, 65504))
-    Swag.Shader.store(push.weightDestination.image(), p, [weight, lifetime, packed, reactive])
+    Swag.Shader.store(push.weightDestination.image(), p, [packedWeight.x, storedLifetime, packedWeight.y, reactive])
+    Swag.Shader.store(push.lockDestination.image(), p, [packed, 0, 0, 0])
 }

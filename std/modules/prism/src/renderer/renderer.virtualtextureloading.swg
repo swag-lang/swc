@@ -38,23 +38,54 @@ impl Renderer
     // including two offscreen requests. A call publishes up to four pages, across all views,
     // only when the atlas can be overwritten safely. Busy GPU or loader work is deferred.
     //
-    // Call on the renderer's thread between draws in a native executable. Repeated
+    // Call on the renderer's thread between draws in a native executable. For automatic service at
+    // admission, enable [[Prism.RenderSettings.virtualTextureStreaming]] in the view. Repeated
     // calls advance already issued reads even when there is no new feedback. A view reset,
     // camera discontinuity or pack change retires obsolete requests. Unreadable pages keep
     // their coarse fallback until the pack is mounted again.
     mtd streamVirtualBaseColorPages(view: RenderViewHandle = {})->VirtualBaseColorStreaming fail
     {
-        if .virtualTextureMounts.isEmpty() or not .device.features().fragmentStores or Swag.jit()
+        if not .canStreamVirtualBaseColor() or (view.isValid() and not .stateOf(view))
         {
             return {}
         }
 
-        let state = view.isValid() ? .stateOf(view) : ref .viewState
-        if not state
+        return try .serviceVirtualTextureViews([view])
+    }
+}
+
+internal impl Renderer
+{
+    mtd const canStreamVirtualBaseColor()->bool
+        => not .virtualTextureMounts.isEmpty() and .device.features().fragmentStores and not Swag.jit()
+
+    mtd admitVirtualBaseColorPages(views: [..] const RenderView, frames: [..] const CameraFrame) fail
+    {
+        if not .canStreamVirtualBaseColor()
         {
-            return {}
+            return
         }
 
+        var active: Array!{RenderViewHandle}
+        for ref view, index in views where view.settings.virtualTextureStreaming
+        {
+            let state = view.view.isValid() ? .stateOf(view.view) : ref .viewState
+            if state
+            {
+                state.virtualTextureFeedback.observe(virtualTextureDemandView(view, ref frames[index]))
+                active.add(view.view)
+            }
+        }
+
+        if not active.isEmpty()
+        {
+            discard try .serviceVirtualTextureViews(active.toSlice())
+        }
+    }
+
+    // Shares one publication allowance across every view in this admission.
+    private mtd serviceVirtualTextureViews(views: [..] const RenderViewHandle)->VirtualBaseColorStreaming fail
+    {
         if not .virtualTextureLoader
         {
             let loader = Memory.new!{Streaming.Loader}()
@@ -66,22 +97,27 @@ impl Renderer
         var result: VirtualBaseColorStreaming
         let loader: *Streaming.Loader = .virtualTextureLoader
         let renderer = me
-        let epoch = state.virtualTextureFeedback.epoch
-        discard try loader.tryBatch(func|renderer, loader, view, epoch, ref result|() fail
+        let viewLimit = Math.max(VirtualTextureReadLimit / views.count, 1)
+        discard try loader.tryBatch(func|renderer, loader, views, viewLimit, ref result|() fail
         {
             var delivered: Array!{Streaming.Request}
             loader.pump(ref delivered)
             try renderer.publishVirtualTextureLoads(loader, ref result)
-            var feedback = try renderer.takeVirtualBaseColorFeedback(view)
-            try renderer.requestVirtualTextureLoads(loader, view, epoch, feedback.requests.toSlice(), ref result)
+            for view in views
+            {
+                let state = view.isValid() ? renderer.stateOf(view) : ref renderer.viewState
+                if state
+                {
+                    var feedback = try renderer.takeVirtualBaseColorFeedback(view)
+                    try renderer.requestVirtualTextureLoads(loader, view, state.virtualTextureFeedback.epoch,
+                                                           feedback.requests.toSlice(), ref result, viewLimit)
+                }
+            }
         })
         result.outstanding = cast(u32, .virtualTextureLoads.count)
         return result
     }
-}
 
-internal impl Renderer
-{
     mtd stopVirtualTextureLoads()
     {
         if let loader = .virtualTextureLoader
@@ -145,18 +181,21 @@ internal impl Renderer
     }
 
     mtd requestVirtualTextureLoads(loader: *Streaming.Loader, view: RenderViewHandle, epoch: u64,
-                                  demands: [..] VirtualBaseColorDemand, result: *VirtualBaseColorStreaming) fail
+                                  demands: [..] VirtualBaseColorDemand, result: *VirtualBaseColorStreaming,
+                                  viewLimit = cast(u64, VirtualTextureReadLimit)) fail
     {
         Slice.sort(demands, ref compareVirtualTextureDemands)
         var offscreen = 0_u32
-        for load in .virtualTextureLoads where load.demand.offscreen
+        var viewLoads = 0_u64
+        for load in .virtualTextureLoads
         {
-            offscreen += 1
+            offscreen += load.demand.offscreen ? 1 : 0
+            viewLoads += sameVirtualTextureView(load.view, view) ? 1 : 0
         }
 
         for demand in demands
         {
-            if .virtualTextureLoads.count == VirtualTextureReadLimit
+            if .virtualTextureLoads.count == VirtualTextureReadLimit or viewLoads >= viewLimit
             {
                 break
             }
@@ -208,12 +247,13 @@ internal impl Renderer
             .virtualTextureLoads.add({request, demand, priority, view, epoch, id})
             offscreen += demand.offscreen ? 1 : 0
             result.requested += 1
+            viewLoads += 1
         }
     }
 
     private mtd const findVirtualTextureLoad(id: u32, view: RenderViewHandle)->u64
     {
-        for load, index in .virtualTextureLoads where load.id == id and load.view.slot == view.slot and load.view.generation == view.generation
+        for load, index in .virtualTextureLoads where load.id == id and sameVirtualTextureView(load.view, view)
         {
             return index
         }
@@ -245,6 +285,9 @@ internal impl Renderer
         mount.failed[id - mount.first] = true
     }
 }
+
+private func sameVirtualTextureView(left, right: RenderViewHandle)->bool
+    => left.slot == right.slot and left.generation == right.generation
 
 private func virtualTexturePriority(demand: VirtualBaseColorDemand)->f32
     => (demand.offscreen ? 0 : 64) + Math.log2(cast(f32, Math.max(demand.samples, 1)))

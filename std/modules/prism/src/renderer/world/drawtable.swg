@@ -19,6 +19,9 @@ using Core, Core.Math
 struct DrawTable
 {
     buffer:   ElementArray                      // Each instance's `Shading.DrawConstants`.
+    pages:    Array!{Descriptor}                // Subranges of `buffer` when one descriptor cannot cover it.
+    directory: ElementArray                     // Page shift followed by the indices of `pages`.
+    usesPages: bool                             // The current records need the page directory.
     records:  Array!{Shading.DrawConstants}     // Staging of `buffer`, as last uploaded, kept between frames.
     revision: u64                               // Transform revision mirrored by the table.
     cursor:   ChangeCursor                      // Change log of the world the table mirrors, read up to here.
@@ -96,7 +99,8 @@ impl DrawTable
             .abandonTreeBuild()
         }
 
-        if revision and revision == .revision and culling == .cullCurrent
+        let drawPages = requiresPages(count, device.features().maxStorageBufferBytes)
+        if revision and revision == .revision and culling == .cullCurrent and drawPages == .usesPages
         {
             if culling and .treeDeferred
             {
@@ -139,7 +143,7 @@ impl DrawTable
             let writing = profiler?.beginJob("write draw records", parent) orelse ProfileJob{}
             defer profiler?.endJob(writing)
             let records = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .records.storage())), count * DrawElements)
-            try writeRecords(device, ref .buffer, ref .dirty, records, DrawElements, DrawHeadroom)
+            try .writeDrawRecords(device, records)
         }
 
         if culling
@@ -172,20 +176,156 @@ impl DrawTable
         .cursor   = world.changeCursor()
     }
 
+    func requiresPages(slots, range: u64)->bool
+    {
+        return range != 0 and slots > range / #sizeof(Shading.DrawConstants)
+    }
+
+    mtd const binding()->u32
+    {
+        if .usesPages
+        {
+            return .directory.descriptor.index | Shading.PagedDrawRecords
+        }
+
+        return .buffer.descriptor.index
+    }
+
+    private mtd writeDrawRecords(device: IDevice, records: [..] const Vector4) fail
+    {
+        let range = device.features().maxStorageBufferBytes
+        let paged = requiresPages(records.count / DrawElements, range)
+        if not paged
+        {
+            if .directory.descriptor.isValid() and records.count <= .buffer.count and not .buffer.descriptor.isValid()
+            {
+                let bytes = .buffer.count * #sizeof(Vector4)
+                .buffer.descriptor = try device.createBufferDescriptor(.buffer.buffer, 0, range ? Math.min(range, bytes) : bytes)
+            }
+
+            let grew = records.count > .buffer.count
+            try writeRecords(device, ref .buffer, ref .dirty, records, DrawElements, DrawHeadroom)
+            if grew and .directory.descriptor.isValid()
+            {
+                .releaseDrawPages(device)
+            }
+
+            .usesPages = false
+            return
+        }
+
+        if .directory.descriptor.isValid() and records.count <= .buffer.count
+        {
+            try .dirty.write(device, ref .buffer, records, DrawElements)
+            .usesPages = true
+            return
+        }
+
+        // A power-of-two count of records keeps addressing cheap. Sixteen records align
+        // the start of every range to 256 bytes, the largest Vulkan storage offset alignment.
+        let slots = range / #sizeof(Shading.DrawConstants)
+        if slots < 16
+        {
+            fail Errors.OverflowError{"the storage buffer range is too short for aligned draw record pages"}
+        }
+
+        var pageSlots = 16_u64
+        var shift = 4_u32
+        while pageSlots <= slots / 2
+        {
+            pageSlots *= 2
+            shift     += 1
+        }
+
+        let capacity = records.count + Math.min(DrawHeadroom, records.count / 4)
+        var kept     = 0_u64
+        var copyDevice: maybe *VulkanDevice
+        if device is VulkanDevice as vulkan
+        {
+            kept = copyPrefix(ref .buffer, ref .dirty, DrawElements)
+            if kept >= CopyPrefixMin
+            {
+                copyDevice = vulkan
+            }
+        }
+
+        var bytes: [..] const u8 = []
+        if not copyDevice
+        {
+            bytes = Swag.makeSlice(cast([*] const u8, records.buffer), records.count * #sizeof(Vector4))
+        }
+
+        var replacement: ElementArray
+        var directory: ElementArray
+        var descriptors: Array!{Descriptor}
+        defer #fail
+        {
+            for descriptor in descriptors
+            {
+                device.destroyDescriptor(descriptor)
+            }
+
+            directory.release(device)
+            replacement.release(device)
+        }
+
+        let storage = try ElementArray.allocate(device, capacity, bytes, minimumCapacity: records.count)
+        replacement.buffer = storage.buffer
+        replacement.count  = storage.capacity
+        let pageElements = pageSlots * DrawElements
+        let pageCount    = (storage.capacity + pageElements - 1) / pageElements
+        var entries: Array!{Vector4}
+        entries.resize(1 + (pageCount + 3) / 4)
+        let words = cast([*] u32, unwrap entries.buffer)
+        words[0] = shift
+        for page in pageCount
+        {
+            let first = page * pageElements
+            let count = Math.min(storage.capacity - first, pageElements)
+            let descriptor = try device.createBufferDescriptor(replacement.buffer, first * #sizeof(Vector4), count * #sizeof(Vector4))
+            descriptors.add(descriptor)
+            words[4 + page] = descriptor.index
+        }
+
+        try directory.write(device, entries.toSlice())
+        if copyDevice
+        {
+            try replacement.writeAfterCopy(copyDevice, .buffer.buffer, records, kept)
+        }
+
+        .releaseDrawStorage(device)
+        .buffer    = replacement
+        .directory = directory
+        .pages     = #move descriptors
+        .usesPages = true
+        .dirty.whole = false
+        .dirty.indices.clear()
+    }
+
+    private func copyPrefix(buffer: *const ElementArray, dirty: *const DirtyRecords, stride: u64)->u64
+    {
+        if dirty.whole or buffer.count < CopyPrefixMin
+        {
+            return 0
+        }
+
+        // The first new record is marked too, so unwritten headroom never gets copied.
+        var kept = buffer.count / stride
+        for index in dirty.indices
+        {
+            kept = Math.min(kept, cast(u64, index))
+        }
+
+        return kept * stride
+    }
+
     // A replacement can take an unchanged prefix from the previous buffer. The upload queue
     // carries that copy and the staged suffix before the new descriptor is read.
     private func writeRecords(device: IDevice, buffer: *ElementArray, dirty: *DirtyRecords, records: [..] const Vector4, stride, headroom: u64) fail
     {
-        if device is VulkanDevice as vulkan where not dirty.whole and records.count > buffer.count and buffer.count >= CopyPrefixMin
+        if device is VulkanDevice as vulkan where records.count > buffer.count
         {
-            // The first new record is dirty too, so no reserved but unwritten storage is copied.
-            var kept = buffer.count / stride
-            for index in dirty.indices
-            {
-                kept = Math.min(kept, cast(u64, index))
-            }
-
-            kept *= stride
+            let kept = copyPrefix(buffer, dirty, stride)
             if kept >= CopyPrefixMin
             {
                 let capacity = records.count + Math.min(headroom, records.count / 4)
@@ -212,7 +352,7 @@ impl DrawTable
             .treeBuild = null
         }
 
-        .buffer.release(device)
+        .releaseDrawStorage(device)
         .releaseCulling(device)
         .records.clear()
         .cullRecords.clear()
@@ -220,6 +360,24 @@ impl DrawTable
         .revision = 0
         .cursor   = {}
         .dirty.markAll()
+    }
+
+    private mtd releaseDrawStorage(device: IDevice)
+    {
+        .releaseDrawPages(device)
+        .buffer.release(device)
+    }
+
+    private mtd releaseDrawPages(device: IDevice)
+    {
+        for descriptor in .pages
+        {
+            device.destroyDescriptor(descriptor)
+        }
+
+        .pages.clear()
+        .directory.release(device)
+        .usesPages = false
     }
 
     // Releases the GPU copy of what the instance culling pass reads, to be written whole again.

@@ -506,7 +506,7 @@ impl Renderer
             .firstFlat = hierarchy ? cast(u32, table.firstFlatSlot()) : 0
             .levels    = hierarchy ? table.tree.levels : 0
             .leaves    = hierarchy ? table.tree.leaves : 0
-            .constants = Shading.InstanceCullPush{drawTable: table.buffer.descriptor.index,
+            .constants = Shading.InstanceCullPush{drawTable: table.binding(),
                                                   cullTable: table.cullBuffer.descriptor.index,
                                                   boxes: table.primitiveBoxes.descriptor.index,
                                                   meshes: table.meshPrimitives.descriptor.index,

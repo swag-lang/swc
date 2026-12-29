@@ -2990,7 +2990,7 @@ impl Renderer
         }
 
         // The seeding of each primitive, with its buckets, and what its instances may take.
-        var seeds = ClusterSeeding{drawTable: table.buffer.descriptor.index}
+        var seeds = ClusterSeeding{drawTable: table.binding()}
         var shadowRecords: Array!{Shading.CutShadow}
         var gateWords:     Array!{u32}
         var feedback:      Array!{ClusterCasterFeedback}

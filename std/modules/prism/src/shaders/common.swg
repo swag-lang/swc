@@ -32,6 +32,30 @@ func splat4(x: f32)->F32x4 => [x, x, x, x]
 // Returns the buffer of a descriptor, to read it.
 func bufferAt!{T}(descriptor: u32)->[*] const T => Swag.Shader.readBuffer!{T}(TableSet, BufferTable, descriptor)
 
+const PagedDrawRecords = 0x80000000_u32
+const DrawRecordVectors = 9_u32
+
+// The binding normally names the records directly. Its high bit marks a directory
+// whose first vector gives the page shift and whose remaining words name the pages.
+#[Swag.Inline]
+func drawRecordPage(binding, slot: u32)->U32x2
+{
+    let directory = bufferAt!{u32}(binding & ~PagedDrawRecords)
+    let shift     = directory[0]
+    return [directory[4 + (slot >> shift)], slot & ((1_u32 << shift) - 1)]
+}
+
+#[Swag.Inline]
+func drawRecordLocation(binding, slot: u32)->U32x2
+{
+    if binding & PagedDrawRecords == 0
+    {
+        return [binding, slot]
+    }
+
+    return drawRecordPage(binding, slot)
+}
+
 // Returns the buffer of a descriptor, to write it.
 func writableAt!{T}(descriptor: u32)->[*] T => Swag.Shader.buffer!{T}(TableSet, BufferTable, descriptor)
 

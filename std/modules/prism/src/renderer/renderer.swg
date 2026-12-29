@@ -782,7 +782,7 @@ internal impl Renderer
     mtd const forwardConstants()->Shading.ForwardPush
     {
         var result: #returntype
-        result.drawTable     = .drawTables[.drawTableSlot].buffer.descriptor.index
+        result.drawTable     = .drawTables[.drawTableSlot].binding()
         result.materialTable = .materialBuffers[.drawTableSlot].descriptor.index
         if .lighting
         {

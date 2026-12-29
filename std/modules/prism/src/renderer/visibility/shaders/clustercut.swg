@@ -507,7 +507,8 @@ private impl ClusterCutPush
             return 0
         }
 
-        let response = bufferAt!{F32x4}(.drawTable)[slot * 9 + 8]
+        let location = drawRecordLocation(.drawTable, slot)
+        let response = bufferAt!{F32x4}(location.x)[location.y * DrawRecordVectors + 8]
         return windReachOf(response)
     }
 
@@ -810,10 +811,11 @@ private impl ClusterCutPush
         }
 
         // The rows of the instance, then those of the transform to clip.
-        let draws = bufferAt!{F32x4}(.drawTable)
+        let location = drawRecordLocation(.drawTable, seed.slot)
+        let draws    = bufferAt!{F32x4}(location.x)
         for i in 4_u32
         {
-            view.model[i] = draws[seed.slot * 9 + i]
+            view.model[i] = draws[location.y * DrawRecordVectors + i]
         }
 
         view.shadow = isSeen ? 0 : frame.shadows + (seed.view - 1) * cast(u32, #sizeof(CutShadow) / 4)

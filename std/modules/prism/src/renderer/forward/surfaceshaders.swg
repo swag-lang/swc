@@ -14,7 +14,16 @@ using Core
 #assert(Shading.TaskClusters == MeshClusterTable.TaskClusters)
 
 // The files of the forward passes.
-const SwagSurface = #run surfaceFiles()
+const SwagSurface       = #run surfaceFiles()
+private const SwagDirectSurface = #run directSurfaceFiles()
+
+private func directSurfaceFiles()->string
+{
+    var result = String.from(SwagSurface)
+    result.replace("const HasDrawRecordPages = true", "const HasDrawRecordPages = false")
+    Swag.assert(result != SwagSurface)
+    return kept(result)
+}
 
 private func surfaceFiles()->string
 {
@@ -92,6 +101,7 @@ func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, i
 {
     var result: #returntype
     let pass = key.pass()
+    let surface = key.drawPages ? SwagSurface : SwagDirectSurface
     var entry:  string
     switch pass
     {
@@ -179,7 +189,7 @@ func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, i
     if pass == .VisibilityResolve
     {
         result.vertex   = VisibilityTiles.PlaceTileSwag
-        result.fragment = swagStage(entry, [SwagSurface, SwagSurfaceLight, ClusterPagePool.SwagFile, SwagPagedVertex, SwagVisibilityDraws, VisibilityTiles.SwagFile, SwagResolve], [bits, options])
+        result.fragment = swagStage(entry, [surface, SwagSurfaceLight, ClusterPagePool.SwagFile, SwagPagedVertex, SwagVisibilityDraws, VisibilityTiles.SwagFile, SwagResolve], [bits, options])
         return result
     }
 
@@ -191,22 +201,22 @@ func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, i
         let sides       = isDoubleSided and (pass == .Opaque or not isTested) ? Shading.SurfaceOptions.DoubleSided : 0_u64
         let isNamed     = pass == .Visibility or (pass == .GBuffer and key.has(ShaderKey.VisibilityBit))
         let taskOptions = cast(u64, isTested ? pass : .Depth) | (pass == .Shadow ? paged : 0) | sides
-        result.task = swagStage("launchMeshlets", [SwagSurface, SwagMeshlets], [taskOptions])
-        result.mesh = swagStage(isNamed ? "identifyMeshlet" : "buildMeshlet", [SwagSurface, SwagMeshlets], [vertexBits, options & 15 | paged])
+        result.task = swagStage("launchMeshlets", [surface, SwagMeshlets], [taskOptions])
+        result.mesh = swagStage(isNamed ? "identifyMeshlet" : "buildMeshlet", [surface, SwagMeshlets], [vertexBits, options & 15 | paged])
     }
     else if key.has(ShaderKey.PagedBit)
     {
-        result.vertex = swagStage("placePagedSurface", [SwagSurface, ClusterPagePool.SwagFile, SwagPagedVertex], [vertexBits, options & 15])
+        result.vertex = swagStage("placePagedSurface", [surface, ClusterPagePool.SwagFile, SwagPagedVertex], [vertexBits, options & 15])
     }
     else if key.has(ShaderKey.DeformedBit)
     {
-        result.vertex = swagStage("placeDeformedSurface", [SwagSurface, SwagDeformedVertex], [vertexBits, options & 15 | Shading.SurfaceOptions.Deformed])
+        result.vertex = swagStage("placeDeformedSurface", [surface, SwagDeformedVertex], [vertexBits, options & 15 | Shading.SurfaceOptions.Deformed])
     }
     else
     {
-        result.vertex = swagStage("placeSurface", [SwagSurface], [vertexBits, options & 15])
+        result.vertex = swagStage("placeSurface", [surface], [vertexBits, options & 15])
     }
 
-    result.fragment = pass == .Opaque or pass == .Transparent or pass == .AlphaCapture ? swagStage(entry, [SwagSurface, SwagSurfaceLight], [bits, options]) : swagStage(entry, [SwagSurface], entry == "keepDepth" ? [] : [bits, options])
+    result.fragment = pass == .Opaque or pass == .Transparent or pass == .AlphaCapture ? swagStage(entry, [surface, SwagSurfaceLight], [bits, options]) : swagStage(entry, [surface], entry == "keepDepth" ? [] : [bits, options])
     return result
 }

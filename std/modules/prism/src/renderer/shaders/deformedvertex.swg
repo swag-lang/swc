@@ -109,7 +109,7 @@ impl DeformedPush
             return .range
         }
 
-        let range = cast #bit (S32x4, bufferAt!{DrawConstants}(.forward.drawTable)[instance].deformation)
+        let range = cast #bit (S32x4, drawRecordAt(.forward.drawTable, instance).deformation)
         return [range.x, range.y * .range.y, range.z, Swag.min(range.w, .range.w)]
     }
 

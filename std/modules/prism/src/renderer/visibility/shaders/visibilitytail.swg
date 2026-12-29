@@ -82,7 +82,7 @@ func placeTail!{IsMasked: bool}(given: VisibilityTailPush)->VisibilityTailVertex
         result.texCoord = corner.texCoord
     }
 
-    let record = push.drawTable[entry.instance]
+    let record = deref drawRecordAt(push.drawTable.descriptor, entry.instance)
     let frame  = ref push.frame[0]
     let wind   = frame.wind
     #[Swag.StrictFloat]

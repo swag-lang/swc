@@ -877,7 +877,7 @@ impl Renderer
             .counters    = raster.counting ? raster.counters : BufferHandle{}
             .maskedWork  = raster.maskedWork.descriptor.index
             .maskedCount = cast(u32, raster.maskedWords.count)
-            .constants   = {drawTable: me.drawTable().buffer.descriptor.index,
+            .constants   = {drawTable: me.drawTable().binding(),
                             draws: me.visibilityDraws.descriptor.index,
                             chunks: raster.chunks.descriptor.index,
                             work: raster.work.descriptor.index,

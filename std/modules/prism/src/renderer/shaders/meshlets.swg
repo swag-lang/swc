@@ -75,7 +75,7 @@ impl MeshletPush
 {
     mtd const isCut()->bool         => .cut.x != 0
     mtd const cutWord(at: u32)->u32 => bufferAt!{u32}(.clusters.x)[at]
-    mtd const drawOf(instance: u32)->*const DrawConstants => ref bufferAt!{DrawConstants}(.forward.drawTable)[instance]
+    mtd const drawOf(instance: u32)->*const DrawConstants => drawRecordAt(.forward.drawTable, instance)
 
     // Returns the clusters that the run draws.
     mtd const length()->u32 => .isCut() ? Swag.min(.cutWord(.clusters.w), .clusters.z) : .clusters.z

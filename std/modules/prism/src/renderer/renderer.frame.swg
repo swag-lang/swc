@@ -183,6 +183,7 @@ impl Renderer
         .lodDepth  = cameraLodDepth(projection)
         .lodPixels = viewPixels(camera, viewHeight)
         .applyWorldMaterials(world)
+        .viewPreparation.drawPages = DrawTable.requiresPages(world.slotCount(), .device.features().maxStorageBufferBytes)
         try .prepareDraws(world,
                           eye,
                           (camera.target - eye).normalized(),
@@ -390,6 +391,7 @@ internal impl Renderer
 
         let prepared = ref .viewPreparation
         deref prepared = {}
+        prepared.drawPages = DrawTable.requiresPages(world.slotCount(), .device.features().maxStorageBufferBytes)
         let frame = ref prepared.frame
         frame.viewProjection        = columnsOf(cameraFrame.viewProjection)
         frame.inverseViewProjection = columnsOf(cameraFrame.viewProjection.inverted())

@@ -23,7 +23,8 @@ impl IRenderPass for ClearingPass
 // Declares and runs one frame of a draw pass, an orphan pass and a present pass on `graph`,
 // measured by `profiler` in frame slot `slot`.
 func runFrame(gpu: IDevice, graph: *RenderGraph, profiler: *FrameProfiler, display: TargetHandle, slot: u32,
-              submissionSerial = 0_u64, frameRequest = 0_u64, originRevision = 0_u64)
+              submissionSerial = 0_u64, frameRequest = 0_u64, originRevision = 0_u64,
+              extraTickets: [..] const SubmitTicket = [])
 {
     profiler.beginFrame(gpu, slot)
     graph.profiler = profiler
@@ -42,7 +43,10 @@ func runFrame(gpu: IDevice, graph: *RenderGraph, profiler: *FrameProfiler, displ
 
     let recorders: [3] IRenderPass = [ref draw, ref orphan, ref present]
     expect graph.execute(gpu, recorders)
-    profiler.endFrame(gpu, graph.submissions(), submissionSerial, frameRequest: frameRequest, originRevision: originRevision)
+    var tickets: Array!{SubmitTicket}
+    tickets.add(graph.submissions())
+    tickets.add(extraTickets)
+    profiler.endFrame(gpu, tickets.toSlice(), submissionSerial, frameRequest: frameRequest, originRevision: originRevision)
 }
 
 // Returns a scene of one triangle facing the camera.
@@ -803,7 +807,28 @@ impl ITimestampCalibration for CalibratedDevice
     Swag.require(json.contains("\"submission_serial\":18,\"frame_request\":74,\"origin_revision\":42"))
 }
 
-// A view can publish the final GPU timing with its readback, without starting another frame.
+struct ProfilePollingDevice
+{
+    using base: DeviceProxy
+    lost:       SubmitTicket
+}
+
+impl IDevice for ProfilePollingDevice {}
+
+impl Gpu.ISubmissionTicketPolling for ProfilePollingDevice
+{
+    mtd impl pollSubmissionTicket(ticket: SubmitTicket)->bool fail
+    {
+        if ticket == .lost
+        {
+            fail Gpu.Vulkan.ResultError{"lost the device while polling a profile ticket", result: .VK_ERROR_DEVICE_LOST}
+        }
+
+        return .device.isComplete(ticket)
+    }
+}
+
+// A view can finish the last timing with its readback or a later poll on another queue.
 #test
 {
     var device: RecordingDevice
@@ -836,4 +861,35 @@ impl ITimestampCalibration for CalibratedDevice
     Swag.require(stats.gpuTimed and stats.frameIndex == 0 and stats.submissionSerial == 17 and stats.frameRequest == 91)
     Swag.require(stats.originRevision == 42 and stats.tickets[cast(u32, QueueKind.Graphics)] == graph.submissions()[0])
     Swag.require(stats.tickets[cast(u32, QueueKind.Graphics)] != device.targetCopies[0].ticket)
+
+    let compute = expect gpu.submit({queue: .Compute, lists: []})
+    runFrame(gpu, ref graph, ref profiler, target, 1, submissionSerial: 18, frameRequest: 92, originRevision: 43,
+             extraTickets: [compute])
+    published.reserveReadback()
+    published.current.request.serial = 92
+    published.startReadback(ref view, gpu, target)
+    device.queueDone[cast(u32, QueueKind.Graphics)] = device.targetCopies[1].ticket.value
+    published.publishReady(ref view, gpu, ref profiler)
+    Swag.require(view.status().completedFrame == 92 and view.frameStats().frameRequest == 91)
+    Swag.require(expect view.pollFrameStats(gpu, ref profiler))
+    Swag.require(not gpu.isComplete(compute) and view.frameStats().frameRequest == 91)
+
+    var failing = ProfilePollingDevice{base: {device: gpu}, lost: compute}
+    let checked: IDevice = ref failing
+    var lost = false
+    catch
+    {
+        discard try view.pollFrameStats(checked, ref profiler)
+    } as error
+    {
+        lost = Gpu.isDeviceLoss(error)
+    }
+    Swag.require(lost and view.frameStats().frameRequest == 91)
+
+    device.queueDone[cast(u32, QueueKind.Compute)] = compute.value
+    let pending = expect view.pollFrameStats(gpu, ref profiler)
+    let finalStats = view.frameStats()
+    Swag.require(not pending and finalStats.gpuTimed and finalStats.frameRequest == 92 and finalStats.originRevision == 43)
+    Swag.require(finalStats.submissionSerial == 18 and finalStats.tickets[cast(u32, QueueKind.Compute)] == compute)
+    Swag.require(device.targetCopies.count == 2 and device.waited == 0)
 }

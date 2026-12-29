@@ -529,6 +529,11 @@ window samples the scene texture directly. Headless callers can request CPU read
   A Vulkan capture on llvmpipe kept all four requests in both view modes; the owned capture
   previously kept the first three. The recording device distinguishes the render ticket from
   the copy ticket and verifies that profiling adds no queue wait.
+- Progress: An owned view continues polling when an independent GPU queue outlives the readback.
+  The recording device releases the graphics readback first and the compute ticket later. The
+  completed image is available while the timing still describes the preceding request. The final poll
+  publishes the original request and compute ticket, with no new submission or wait. The checked
+  poll also preserves a typed device loss.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.

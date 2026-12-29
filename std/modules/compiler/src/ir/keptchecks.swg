@@ -38,7 +38,7 @@ impl KeptChecks
             isBorrow.add(isBorrowCheck(function.name.toString()))
         }
 
-        for ref source in module.functions
+        for ref source, index in module.functions
         {
             // The last passes can leave blocks that nothing reaches.
             var copy     = deref source
@@ -56,7 +56,8 @@ impl KeptChecks
                         kind = stopOf(function, inst.a)
                         kind = kind == NoValue ? stopOf(function, inst.b) : kind
                     }
-                    else if inst.op == .Call and isBorrow[inst.a]
+                    // A guard that still has its own body already counts at the call site.
+                    else if inst.op == .Call and isBorrow[inst.a] and not isBorrow[index]
                     {
                         kind = Borrow
                     }
@@ -114,13 +115,13 @@ private func stopOf(function: *IrFunction, block: u32)->u32
     return last.imm == cast(u8, IrTrap.Unreachable) and it.count > 1 ? Library : cast(u32, last.imm)
 }
 
-// Returns whether a function of the runtime looks for a borrowed value.
+// Inlining a guard leaves a direct call to the registry in its caller.
 private func isBorrowCheck(name: string)->bool
 {
-    for part in ["__openBorrow", "__guardWrite", "__guardRange"] where Utf8.endsWith(name, part)
+    switch name
     {
-        return true
+    case "Swag.__openBorrow", "Swag.__guardWrite", "Swag.__guardRange": return true
+    case "Swag.__valueBorrowEnter", "Swag.__valueBorrowWrite": return true
+    default: return false
     }
-
-    return false
 }

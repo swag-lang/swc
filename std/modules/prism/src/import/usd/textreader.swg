@@ -51,6 +51,7 @@ func readText(bytes: [..] const u8, identifier: string, limits: ReadLimits = {})
 
     var reader = TextReader{scanner: scanner, layer: Layer.create(identifier), limits: limits}
     try reader.readDocument()
+    reader.layer.decodedBytes = limits.maxValueBytes - reader.scanner.remainingBytes
     return #move reader.layer
 }
 
@@ -613,7 +614,8 @@ private impl TextReader
 
             return true
 
-        case "relocates" where edit == .Explicit:
+        case "relocates":
+            try .requireExplicit(edit, name)
             try .setField(.Layer, 0, 0, "layerRelocates", try .readRelocates("/"))
             return true
         }
@@ -653,6 +655,7 @@ private impl TextReader
             setEdit(ref .layer.prims[prim].apiSchemas, edit, try .readStrings("an API schema"))
 
         case "variants":
+            try .requireExplicit(edit, name)
             let entries    = try readDictionary(ref .scanner)
             let selections = ref .layer.prims[prim].variantSelections
             selections.clear()
@@ -662,6 +665,7 @@ private impl TextReader
             }
 
         case "relocates":
+            try .requireExplicit(edit, name)
             let anchor = .anchorOf(prim)
             try .setField(.Prim, prim, 0, "relocates", try .readRelocates(anchor))
 
@@ -672,7 +676,16 @@ private impl TextReader
         return true
     }
 
-    // Stores a metadata field, replacing the one of the same name.
+    // Fails on a list edit of the field `name`, which is not a list.
+    mtd const requireExplicit(edit: ListEdit, name: string) fail
+    {
+        if edit != .Explicit
+        {
+            fail .scanner.error("the field \"%\" is not a list and does not accept a list edit", name)
+        }
+    }
+
+    // Stores a metadata field, replacing the one of the same name. Several edits of a list join.
     mtd setField(owner: Owner,
                  prim: u32,
                  property: u64,
@@ -680,6 +693,12 @@ private impl TextReader
                  value: #fwd Value,
                  edit = ListEdit.Explicit) fail
     {
+        // Only the values of lists hold their items in entries an edit can join.
+        if value.type != .StringListOp and value.type != .Int64ListOp and value.type != .UnregisteredListOp
+        {
+            try .requireExplicit(edit, name)
+        }
+
         let fields = owner == .Layer ? ref .layer.metadata :
                      owner == .Prim ? ref .layer.prims[prim].metadata :
                      ref .layer.prims[prim].properties[property].metadata

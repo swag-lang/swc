@@ -17,6 +17,35 @@ struct ViewCompletionTiming
     }
 }
 
+// The Vulkan profile captured when an owned or borrowed view opens.
+struct ViewDeviceProfile
+{
+    public readonly
+    {
+        opened:            bool                 // Whether the view completed startup and captured its device profile.
+        adapterId:         Guid128              // UUID of the selected physical adapter.
+        features:          Gpu.DeviceFeatures   // Capabilities enabled on the logical device.
+        queueFamilies:     [3] u32              // Family indices in [[Gpu.QueueKind]] order. Equal indices share a native queue.
+        enabledExtensions: Array!{String}       // Owned names of the extensions enabled at logical device creation.
+    }
+}
+
+internal impl ViewDeviceProfile
+{
+    func capture(device: *const Gpu.VulkanDevice)->ViewDeviceProfile
+    {
+        var result = ViewDeviceProfile{opened: true, adapterId: device.adapterId(), features: device.features(),
+                                       queueFamilies: [device.queueFamily(.Graphics), device.queueFamily(.Compute),
+                                                       device.queueFamily(.Transfer)]}
+        for name in device.enabledDeviceExtensions()
+        {
+            result.enabledExtensions.add(String.from(name))
+        }
+
+        return result
+    }
+}
+
 // Reports the render worker's progress and its latest error.
 //
 // `deviceLost` identifies a terminal graphics-device failure. Subsequent requests complete
@@ -29,6 +58,7 @@ struct ViewStatus
     public
     {
         requestedFrame:   u64                // Most recent request serial, or zero before the first request.
+        pendingFrame:     u64                // Request serial waiting to enter the renderer, or zero when none is queued.
         completedFrame:   u64                // Last request the worker finished, including failed requests.
         startupFailed:    bool               // Whether the renderer failed to open.
         failure:          String             // Startup, frame or device failure, or an empty string.
@@ -37,6 +67,7 @@ struct ViewStatus
         resolution:       ViewResolution     // Sizes of the completed frame, zero before a frame.
         completedTiming:  ViewCompletionTiming    // Host timestamps for the same completed request.
         completedOriginRevision: u64         // Coordinate origin of that request's world, or zero when unspecified.
+        completedSimulationTick: SimulationTick // Tick published with that request's world, when supplied.
         deviceLost:       bool               // Whether this view has observed terminal device loss.
         deviceLossFrame:  u64                // Request serial that reported the loss, or zero when no frame reported it.
         deviceLossObservedAt: u64            // Host monotonic ticks when the view recorded the first loss, or zero before loss.
@@ -46,6 +77,8 @@ struct ViewStatus
         lastSkippedReadbackFrame: u64        // Latest frame serial counted in `skippedReadbacks`, or zero before a skip.
         replacedUnreadFrames: u64            // Published CPU images replaced before [[Prism.View.takeFrame]].
         lastReplacedUnreadFrame: u64         // Latest serial counted in `replacedUnreadFrames`, or zero before a replacement.
+        borrowedFrameOffers: u32             // Published borrowed frames awaiting a take, including unfinished GPU submissions.
+        heldBorrowedFrames: u32              // Borrowed frames taken by the presenter and still held.
         skippedBorrowedFrames: u64           // Borrowed frame offers superseded by a frame taken by the presenter.
         lastSkippedBorrowedFrame: u64        // Highest serial counted in `skippedBorrowedFrames`, or zero before a skip.
         presentedFrame:   u64                // Current serial reported by [[Prism.View.setPresentedFrame]], or zero when released.

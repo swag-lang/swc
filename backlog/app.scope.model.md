@@ -356,6 +356,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   LevelStreaming and Level Instance references. It does not evaluate Data Layer loading and
   visibility, runtime cells, or HLOD selection. LSMDemo exercises a saved external Level Instance
   and its sublevel transform.
+  Tormented Shrine stores lantern lights in separate packages from their parent components.
+  The importer now resolves these attachments by scoped component identity after reading a level's
+  actor packages. Missing, ambiguous and cyclic targets keep level-relative placement with a
+  component diagnostic. Sockets and targets in a different level still need coverage.
   [LSMDemo editor project](https://github.com/Dexied/LSMDemo/tree/56e98fabc9217f08ba2576740df3f3b032a4394f)
 - Next: save two nested Data Layers with different enabled states, one external actor in each,
   a shared sublevel placed twice, and an HLOD proxy. Compare actor identities and world transforms
@@ -419,6 +423,14 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Tags: #feature #conformance #rendering #3d
 - Evidence: PBR inputs, inherited parameters, static switches and some functions translate.
   Unsupported signals can leave a representative input, with a generic approximation message.
+  When `bUseMaterialAttributes` is active, regular materials trace connected bundle outputs
+  through their attribute nodes, static switches and project material functions. Tormented Shrine
+  loads 37 images after this change, up from 19. The legacy individual pins still apply when the
+  bundle is disabled. Attribute projection still reports approximation.
+  FreePalestine's `MI_PrototypeGrid_Gray` now cooks its connected color graph into a Swag
+  shader. It resolves the imported `MF_ProcGrid` outputs by their saved IDs, applies the
+  instance's static switches and samples the original grid mask in object-aligned projections.
+  Scope reports the first unsupported expression when it falls back on an approximated color.
   Constant texture blends cover a subset of shared UV mappings. Independent roughness and metallic
   transforms cannot both survive the packing path. Vertex-painted layers, material-layer stacks,
   world-aligned or animated sampling, World Position Offset and custom shading need broader
@@ -470,6 +482,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   the densest one, and exposure selects a supported unbound volume by priority. Authored sky
   cubemap input, IES light profiles, volumetric effects and bounded post-process blending need
   coverage beyond this path.
+  The generated preview for a visible SkyAtmosphere follows the selected directional light's
+  color and intensity relative to the default 10 lux. Tormented Shrine uses 0.36 lux.
+  Authored atmosphere scattering and cloud profiles still need translation.
   [Scene lighting reader](../apps/modules/swagscope/src/viewers/model/unreal/lighting.swg)
 - Next: create an IES spot, a specified cubemap skylight and two overlapping bounded and unbound
   exposure volumes. Sample light units, exposure and sky orientation across a reference camera
@@ -516,6 +531,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Tags: #feature #conformance #3d
 - Evidence: supported UE5 skeletal packages expose editor LOD0 triangles in the reference pose.
   The reader skips the reference bones and section weight data when constructing the scene mesh.
+  The FreePalestine UE5.3 `ClothPlane` package uses the same editor section layout. Its
+  882 triangles now import in the saved pose and add 8,820 placed triangles to the city.
+  The original cloth simulation still requires an evaluated result or deformation support.
   Action Roguelike UE5 `AnimPerfTests` has 24 SKM_Manny placements sharing a 92,178-triangle mesh
   and reports zero Prism skins and clips.
   [AnimPerfTests map](https://github.com/TomLooman/ActionRoguelike/blob/42a9f05f678373fddc86346b1470e3147d14ace9/Content/ActionRoguelike/Performance/Maps/AnimPerfTests.umap)
@@ -639,8 +657,11 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.040 — Resolve Unreal redirects and object identities across mounts
 
 - Tags: #feature #conformance #3d
-- Next: Follow a moved mesh through an ObjectRedirector, a CoreRedirect and a soft object subpath.
-  Repeat with a plugin of the same short name, a redirect loop and a missing target.
+- Evidence: Tormented Shrine uses standalone ObjectRedirector packages for a moved stone pillar,
+  floor material and water instance. The mounted reader follows these hard redirects, shares
+  resolved meshes and materials with direct references, and bounds cycles.
+- Next: Follow CoreRedirect rules and soft object subpaths. Repeat with a plugin of the same
+  short name and a missing target.
 - Done when: Package, export, outer chain and subobject resolve consistently on Linux and Windows.
   Cycles, stale asset registry entries and mount escapes give a bounded diagnostic with the
   requesting object.

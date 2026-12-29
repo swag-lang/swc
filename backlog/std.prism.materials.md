@@ -1110,8 +1110,16 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   Interchange materials share one shader asset with per-material Phong inputs. Following its
   diffuse pins increased the scene from 19 to 27 images. The conversion remains approximate while the Interchange function is
   unavailable and traced surfaces retain the fallback material.
-- Next: give shader assets independent texture and sampler bindings that participate in streaming,
-  with coordinate sets and sample transforms selected by the shader. Extend Unreal translation
+- Progress: lit raster material shaders can sample two color textures and one linear data
+  texture at shader-selected coordinates. Each material instance binds its own image and sampler
+  through the regular texture residency path. The shader receives world and UV gradients for
+  forward and visibility-resolved sampling. The cook test switches texels on a draw using one
+  shader asset and verifies ordinary cache reuse.
+  The real UE5.3 `MI_PrototypeGrid_Gray` instance uses its nested material function and original
+  checker mask on the cube and ramp supplied with FreePalestine. The shader input carries
+  the draw's origin, model axes and geometric normal so the grid follows the mesh. The native
+  cube comparison shows the authored grid and subdivisions on all visible faces.
+- Next: extend Unreal translation
   to nested material functions, texture objects, masks, and overrides. Validate shader bindings
   in a streamed catalog and keep shader code available in a packaged scene.
 - Next: extend the shader interface to normals, emission, opacity and deformation. Share
@@ -1366,6 +1374,18 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Evidence: at an alpha cutoff of 0.5, the masked crown's authored KTX2 has 72.5% covered texels
   at 128×128, 62.5% at 4×4 and 100% at 2×2. The mip sweep can expose the texture contribution
   before changing the geometry simplifier.
+  Eager glTF import now retains the reduced levels of authored RGBA8 KTX2 textures. The
+  renderer uploads those levels alongside the decoded base image. A Vulkan regression compares
+  the uploaded base and reduced levels byte for byte for color and data reads.
+  In a fixed-geometry 960 × 540 dolly past a fern hedge, the eager render matches the fully
+  streamed render pixel for pixel in all 12 poses. Before this change, the mip chain regenerated
+  by eager upload differed by more than four RGB codes at a median of 19,188 pixels for the
+  distant silhouettes authored with wider leaflets and 1,830 for the coverage-matched chain.
+  In six alternating lavapipe runs per version of the wider-leaflet scene (144 warmed frames
+  each), median and p95 GPU frame times went from 38.59 to 35.29 ms and 57.69 to 50.92 ms.
+  The paired results vary by run. Median eager import went from 1.07 to 1.50 ms and upload from
+  25.58 to 24.58 ms. Both builds use 349,524 resident texture bytes. The decoded reduced levels
+  retain 87,380 additional bytes in the import result while it is held by the caller.
 - Next: use `forest.py --masked-crown --no-proxies` for the alpha-tested crown alongside the
   opaque two-sided leaves. Film a slow dolly and a grazing sun with wind off, then on. Compare
   automatic levels, authored proxies and full geometry at equal projected crown area.
@@ -1583,6 +1603,21 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Check: Separate the pixel and geometry gates by keeping projected coverage and live sprite count
   fixed. Compare 720p, 1376 × 774 and 1080p with identical glass. Log the selected depth
   passes, reserved and visible counts and first rejected budget alongside std.prism.particles.003.
+- Progress: Above the full-frame budget, a bounded pure-glass overlap can use its projected
+  rectangle for pane depth if that rectangle fits the same 8 MiB limit. Alignment keeps
+  the dither phase, and the layer lookup allows four representable depth steps for the
+  difference in raster rounding between the crop and the full view.
+- Evidence: In twelve matched 2160 by 1080 frames of two crossing tinted panes, mean RGB
+  error against same-size full-depth layering falls from 3.965 to 0.00020 display codes.
+  The median number of pixels with an error above two codes is 234,464 to 15. The
+  under-budget 1920 by 960 control matches pixel for pixel.
+  The native crossing-pane test allocates 482,816 depth pixels (1.84 MiB) at 2048 by
+  1088 and exercises the interiors on both sides of the crossing.
+- Cost: Two paired 24-frame lavapipe runs with both layers rendered measure a depth-pass
+  median of 4.68 to 3.28 ms and a frame median of 619.87 to 606.78 ms from full depth
+  to cropped depth. Whole-frame medians vary between pairs. Against the previous
+  over-budget fallback, a separate pair measures 622.89 to 715.47 ms and recovers the
+  rear glass and its color refresh.
 - Done when: Bound depth memory while preserving pane order and rear refraction at the
   threshold. Compare occupied-tile and whole-view paths on Vitrine, record p95, pixels missing a
   layer and differences after reversing submission. Document overflow behavior.

@@ -573,3 +573,152 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   are bounded. Invalid inputs return a located error without a hang, crash, implicit download or
   execution of project code.
 - Related: app.scope.model.018, app.scope.model.038, std.prism.import.046.
+
+## Importer defects
+
+### std.prism.import.049 — Reject non-numeric COLLADA sources before indexing them
+
+- Tags: #bug #crash #conformance #security #robustness #3d
+- Next: Make `collada/source.swg` reject a `Name_array`, `IDREF_array` or `bool_array` used as a
+  numeric source.
+- Done when: Such a source raises a located format error for positions, normals, texture
+  coordinates, weights and animation samplers alike, with a regression case.
+- Evidence: A POSITION source holding a `Name_array` stops on `index out of range`.
+- Related: std.prism.import.004
+
+### std.prism.import.051 — Apply the import budgets to the glTF Draco decoder
+
+- Tags: #bug #security #robustness #memory #3d
+- Next: Derive `Draco.Limits` from `ImportOptions` and from the primitive's accessors, and pass them to
+  `decode` in the registered glTF decoder.
+- Done when: A stream that claims more faces, points or bytes than the host allows is rejected before the
+  decode allocates.
+- Evidence: `gltf/draco/draco.swg` calls `decode(source)` with the default limits (16M faces, 16M points,
+  2 GiB), so `maxVertices` and `maxInputBytes` do not apply. Read in the code.
+- Related: std.prism.import.003
+
+### std.prism.import.052 — Bound the total cost of repeated glTF references
+
+- Tags: #bug #security #memory #3d
+- Next: Charge images, morph targets and animation sampler outputs to one import total, decode an image
+  source once, and skip or defer images that no texture names.
+- Done when: Many `images[]` entries on one buffer view, one accessor listed by many morph targets and many
+  samplers reusing one output stay inside the import budget or fail with a limit error.
+- Evidence: `startImages` decodes every entry and `maxImageBytes` applies to each one alone. Every morph or
+  sampler reference copies the accessor again (`gltf/animation.swg`). Read in the code.
+- Related: std.prism.import.003, std.pixel.image.036
+
+### std.prism.import.056 — Bound COLLADA node instancing
+
+- Tags: #bug #crash #security #memory #3d
+- Next: Detect an `instance_node` cycle and count pending COLLADA nodes against `maxNodes`.
+- Done when: A self-instancing node fails quickly with bounded memory under default options.
+- Evidence: A 2.5 MB file whose node instances itself 100,000 times reaches 1.7 GB before the
+  depth error.
+- Related: std.prism.import.003
+
+### std.prism.import.057 — Remove unbounded quadratic work from Blender and Maya parsing
+
+- Tags: #bug #security #memory #3d
+- Next: Limit Blender SDNA name lengths, bound the total of deform weights before reading them, stop
+  storing full Maya node paths per node, share Maya skin source geometry, and recheck `maxVertices`
+  after Maya tangent generation.
+- Done when: Crafted small files for each case fail with a limit error in bounded time and memory, and a Maya
+  import never returns more vertices than the budget.
+- Evidence: Read in the code: `blender/schema.swg` copies a long name once per field, shared `MDeformWeight`
+  blocks multiply in `blender/rigweights.swg`, `maya/document.swg` stores every full path,
+  `maya/skinstore.swg` copies the source geometry per mesh, and `maya/importer.swg` does not
+  recheck the budget after tangents.
+- Related: std.prism.import.003
+
+### std.prism.import.060 — Skin USD curves, points, patches and solids
+
+- Tags: #feature #conformance #3d #animation
+- Next: Apply skeleton influences and the geometry bind transform to every point-based prim, which
+  the importer today reports and leaves in its rest pose.
+- Done when: A skinned groom and point cloud follow their character at two poses.
+- Related: std.prism.import.005, std.prism.194
+
+### std.prism.import.062 — Verify the layer offset of an internal USD reference
+
+- Tags: #validate #investigate #conformance #3d
+- Next: Compare with OpenUSD a sublayer at offset 10 that authors an internal reference or payload to an
+  animated prim.
+- Done when: Sample times match OpenUSD, with a regression case.
+- Evidence: `primindex.swg` applies the introducing layer's offset only when the arc names an asset. The
+  expected OpenUSD behaviour has not been checked.
+- Related: std.prism.194
+
+### std.prism.import.063 — Keep the bind-shape share of a COLLADA skin weight
+
+- Tags: #bug #conformance #3d
+- Next: Carry the weight of joint `-1` to a bind-pose joint instead of dropping it before normalization.
+- Done when: A vertex weighted 0.7 on `-1` and 0.3 on a joint moves by 30 % of that joint.
+- Evidence: The share is skipped in `collada/controllers.swg` and the rest is renormalized to 1.0.
+- Related: std.prism.import.005
+
+### std.prism.import.064 — Accept COLLADA hierarchies up to the stated node depth
+
+- Tags: #bug #conformance #robustness #3d
+- Next: Reconcile the XML nesting limit of `xmlreader.swg` (256) with the COLLADA node limit (1024).
+- Done when: A chain of 500 joints imports, and the depth diagnostic names one limit.
+- Evidence: About 254 nested nodes fail on the XML limit. Read in the code.
+- Related: std.prism.import.004
+
+### std.prism.import.066 — Aim FBX cameras and lights at their targets
+
+- Tags: #bug #validate #conformance #3d
+- Next: Save targeted cameras and lights from an authoring tool, establish how `LookAtProperty`
+  aims them, then follow the target or report it.
+- Done when: A targeted camera or light matches the source or is reported.
+- Evidence: `LookAtProperty` is never read. Geometric transforms of cameras and lights have not
+  been checked against a saved file.
+- Related: std.prism.193, std.prism.import.001
+
+### std.prism.import.069 — Import glTF points and lines that declare morph weights
+
+- Tags: #bug #conformance #3d
+- Next: Let morph weights of a mesh or node whose primitives are all marks be validated against the
+  source target count and then ignored with a notice.
+- Done when: The file imports with its marks at rest, with default weights, node weights and a weight clip.
+- Evidence: A point primitive with one target and `weights: [0]` rejects the whole file with `has 1 default
+  weights for 0 morph targets`.
+- Related: std.prism.import.001
+
+### std.prism.import.070 — Validate deferred glTF primitives as the eager path does
+
+- Tags: #bug #conformance #robustness #3d #streaming
+- Next: Check accessor shape, encoding and attribute counts in `deferPrimitive`, or leave the primitive
+  to the reading path when they disagree.
+- Done when: A file rejected by an eager load is rejected by `deferMeshBuffers` at load time too.
+- Evidence: A NORMAL accessor of 3 elements beside 1000 positions loads deferred and fails only on the
+  streaming worker. Read in the code.
+- Related: std.prism.import.029, std.prism.import.034
+
+### std.prism.import.071 — Decide how a glTF Draco primitive without indices is read
+
+- Tags: #investigate #conformance #3d
+- Next: Check `KHR_draco_mesh_compression` for an omitted `indices` accessor, then either keep the
+  decoded connectivity or reject the primitive.
+- Done when: Such a primitive never draws its points in storage order.
+- Evidence: `gltf/parser.swg` keeps decoded indices only when the primitive declares some. Read in the code.
+
+### std.prism.import.072 — Match Blender spot intensity and scene unit scale
+
+- Tags: #bug #validate #conformance #3d
+- Next: Render a spot beside a point light of equal power in Blender and Prism, then do the same with a
+  centimetre scene, and settle whether power follows `scale_length`.
+- Done when: Both comparisons agree within a documented tolerance and the functional case checks intensity.
+- Evidence: `setPower` spreads spot flux over the cone, about 26 times Blender's `P / 4π` at 45 degrees.
+  Positions are scaled and power is not, which a current test expects for an area light. Read in
+  the code.
+- Related: std.prism.import.013, std.prism.import.023
+
+### std.prism.import.073 — Accept a Blender armature parented to the mesh it deforms
+
+- Tags: #bug #conformance #3d
+- Next: Separate the mesh transform dependency from its armature modifier while adding objects.
+- Done when: Such a file imports, and a real parent cycle is still rejected.
+- Evidence: `blender/builder.swg` re-enters the pending mesh through the armature's parent and reports an
+  object hierarchy cycle. Read in the code.
+- Related: std.prism.import.021

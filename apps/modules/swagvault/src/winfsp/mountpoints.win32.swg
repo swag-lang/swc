@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if Core.WINDOWS
 
 using Core, Win32
@@ -9,11 +10,15 @@ namespace WinFsp
     private func rememberedNetworkDriveMask()->u32
     {
         var currentUser: HKEY = null
-        if RegOpenCurrentUser(KEY_READ, ref currentUser) != 0
+        #[Swag.Trusted("The system writes the handle of the key in the variable, and reads nothing else")]
         {
-            return Swag.U32.Max
+            if RegOpenCurrentUser(KEY_READ, ref currentUser) != 0
+            {
+                return Swag.U32.Max
+            }
         }
 
+        #[Swag.Trusted("This closes the key that was just opened, once")]
         defer discard RegCloseKey(currentUser)
 
         var result = 0_u32
@@ -21,11 +26,19 @@ namespace WinFsp
         {
             let subkey        = Utf16.toZeroTerminated(Format.toString("Network\\%", cast(rune, ('A' + index))))
             var mapping: HKEY = null
-            let status        = RegOpenKeyExW(currentUser, subkey.storage(), 0, KEY_READ, ref mapping)
+            var status: s32
+            #[Swag.Trusted("The name ends with a zero, and the key that is opened is closed at once")]
+            {
+                status = RegOpenKeyExW(currentUser, subkey.storage(), 0, KEY_READ, ref mapping)
+                if status == 0
+                {
+                    discard RegCloseKey(mapping)
+                }
+            }
+
             if status == 0
             {
                 result |= 1_u32 << index
-                discard RegCloseKey(mapping)
             }
             else if status != ERROR_FILE_NOT_FOUND
             {
@@ -43,7 +56,12 @@ namespace WinFsp
     func availableDriveLetters()->Array!{rune}
     {
         var result: #returntype
-        let logical = GetLogicalDrives()
+        var logical: u32
+        #[Swag.Trusted("'GetLogicalDrives' takes nothing and returns a number")]
+        {
+            logical = GetLogicalDrives()
+        }
+
         if not logical
         {
             return result

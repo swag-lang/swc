@@ -1880,14 +1880,20 @@ internal impl Renderer
             }
 
             let layersPanes = not d.overlap.isEmpty()
+            let crop = layersPanes and not splitsAlpha and cast(u64, d.width) * d.height > TransmissionRegion.PaneDepthPixels
+                       ? d.overlap.depthCrop(d.width, d.height) : TransmissionRegion{}
             var paneDepth: GraphResource
             if splitsAlpha or layersPanes
             {
                 if try me.preparePaneDepth(paneKeySlice, required: hasGpuParticles)
                 {
-                    paneDepth = .createTexture("pane depth", {d.width, d.height, format: .Depth32Float, renderable: true, mipmaps: false})
+                    let width  = crop.isEmpty() ? d.width : crop.right - crop.left
+                    let height = crop.isEmpty() ? d.height : crop.bottom - crop.top
+                    paneDepth = .createTexture("pane depth", {width, height, format: .Depth32Float, renderable: true, mipmaps: false})
                     paneDepthPass.keys  = paneKeySlice
                     paneDepthPass.depth = paneDepth
+                    paneDepthPass.crop  = crop
+                    transparentPass.frame.paneDepthOrigin = crop.depthOrigin()
                     let paneDepthDecl = .addPass("transmission depth", recordSlots: 1)
                     readViewTextures(graph, paneDepthDecl, d.inputs.toSlice())
                     .use(paneDepthDecl, paneDepth, .DepthTarget)
@@ -2032,7 +2038,7 @@ internal impl Renderer
                 if not region.isEmpty() and me.glassRefractionPipeline.isValid()
                 {
                     let opaqueDepth = gbufferPass.itemCount() ? d.gbuffer : GraphResource{}
-                    deref glassRefraction = {pipeline: me.glassRefractionPipeline, constants: {scene: me.rayScene.tables()}, regions: volume.regions,
+                    deref glassRefraction = {pipeline: me.glassRefractionPipeline, constants: {scene: me.rayScene.tables(), paneOrigin: crop.depthOrigin()}, regions: volume.regions,
                                              paneDepth: paneDepth, opaqueDepth: opaqueDepth, nearest: volume.nearest, sampler: me.screenSpace.nearest}
                     glassRefraction.declare(graph, d.top, d.width, d.height, d.inputs.toSlice())
                     let second = volume.regions[1]
@@ -2524,7 +2530,10 @@ internal impl Renderer
         let renderGraph = ref .graph
         for _ in pieces
         {
-            let piece = jobs.pool(func|renderGraph, passes|(_) { renderGraph.recordNextPiece(passes.recorders.toSlice()) })
+            let piece = jobs.pool(func|renderGraph, passes|(part)
+            {
+                renderGraph.recordNextPiece(passes.recorders.toSlice(), part.readyAt())
+            })
             jobs.precede(piece, submit)
         }
     }

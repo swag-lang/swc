@@ -29,6 +29,7 @@ struct BorrowedViewFrame
         ready:          Gpu.SubmitTicket     // The graphics submission that left its color in `.ShaderRead`.
         serial:         u64     // The request and picking pose that produced this image.
         originRevision: u64     // Coordinate origin revision of the rendered world. Zero when unspecified.
+        simulationTick: SimulationTick // Tick published with the rendered world, when supplied.
     }
 }
 
@@ -47,6 +48,14 @@ private struct ViewTargetSlot
     state:      ViewTargetState
     frame:      BorrowedViewFrame
     retirement: Gpu.SubmitTicket     // Last graphics submission that can reference this slot.
+}
+
+internal struct ViewTargetQueueStatus
+{
+    offered:           u32
+    held:              u32
+    skipped:           u64
+    lastSkippedSerial: u64
 }
 
 // Passes the newest completed same-device target between a view and its presenter.
@@ -87,8 +96,9 @@ impl ViewTargetExchange
 
     // Makes a rendered slot eligible for presentation when the graphics queue reaches `ready`.
     // A publish overtaken by a newer request can retire once its recording finishes.
-    // `originRevision` identifies the world coordinates used by this `serial`.
-    mtd publish(lease: ViewTargetLease, target: Gpu.TargetHandle, ready: Gpu.SubmitTicket, serial: u64, originRevision = 0_u64)->bool
+    // `originRevision` and `simulationTick` describe the world used by this `serial`.
+    mtd publish(lease: ViewTargetLease, target: Gpu.TargetHandle, ready: Gpu.SubmitTicket, serial: u64,
+                originRevision = 0_u64, simulationTick: SimulationTick = {})->bool
     {
         if not target.isValid() or ready.queue != .Graphics or not ready.isValid() or not serial
         {
@@ -102,7 +112,7 @@ impl ViewTargetExchange
             return false
         }
 
-        slot.frame      = {lease, target, ready, serial, originRevision}
+        slot.frame      = {lease, target, ready, serial, originRevision, simulationTick}
         slot.retirement = ready
         slot.state      = serial > .taken ? .Ready : .Retired
         if slot.state == .Retired
@@ -162,11 +172,24 @@ impl ViewTargetExchange
         return newest.frame
     }
 
-    // Counts offers superseded before the presenter took them.
-    internal mtd skippedFrames()->struct {count: u64, lastSerial: u64}
+    // Counts published offers and leases without polling the GPU.
+    internal mtd queueStatus()->ViewTargetQueueStatus
     {
         Sync.scopedLock(ref .lock)
-        return {.skipped, .lastSkippedSerial}
+        var result = ViewTargetQueueStatus{skipped: .skipped, lastSkippedSerial: .lastSkippedSerial}
+        for ref slot in .slots
+        {
+            if slot.state == .Ready
+            {
+                result.offered += 1
+            }
+            else if slot.state == .Held
+            {
+                result.held += 1
+            }
+        }
+
+        return result
     }
 
     private mtd recordSkipped(serial: u64)

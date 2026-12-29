@@ -109,7 +109,7 @@ impl Renderer
     // The returned job completes after the views have issued their GPU submissions
     // and released the renderer's CPU state. Use it as the predecessor of a host
     // job that reads the submission reports. Wait for GPU readiness as with
-    // [[Prism.Renderer.renderViews]]. An empty batch still has a completion job.
+    // [[Prism.Renderer.renderViews]]. An empty batch adds only its completion job.
     //
     // The graph borrows the renderer, `world`, `views` and `submissions`
     // until the completion job. The inputs are read after the predecessors, so
@@ -117,6 +117,8 @@ impl Renderer
     // use of the renderer and finish any stand-alone frame before starting a
     // host batch. Device jobs use `executor` when given, the renderer's executor
     // when it has one, or the thread that starts and waits for the graph.
+    // Start the selected executor before starting the graph and keep it running
+    // through the completion job.
     //
     // To share a submission owner with the host, pin the host's jobs that submit to the same
     // device to that executor. Task graph predecessors order CPU work. Pass GPU producer tickets
@@ -125,12 +127,16 @@ impl Renderer
     //
     // A nonzero `workers` sizes culling and recording for the available workers.
     // Pool jobs run at `priority`. After its predecessors complete, a batch clears its
-    // reports on entry or cancellation. If a previous frame still owns the renderer, an
-    // attempted batch raises [[Core.Errors.BadParameterError]] and keeps the reports.
+    // reports on entry or cancellation. If the selected executor is stopped or a previous
+    // frame still owns the renderer, entry raises [[Core.Errors.BadParameterError]] and
+    // keeps the reports.
     // Read the reports after the completion job and before the next batch that uses the
-    // same storage. Cancellation skips untouched views and releases CPU ownership.
-    // Issued tickets remain in the reports, and
-    // submitted views keep their frame histories. Supply no reports or one per view.
+    // same storage. Mark a dependent cleanup job with [[Core.Threading.TaskGraph.keepOnCancel]]
+    // to read the reports even when the host graph is cancelled.
+    // Cancellation before batch entry leaves every report skipped, with no serial or tickets.
+    // Cancellation after entry skips untouched views and releases CPU ownership. Tickets issued
+    // by this batch remain in the reports, and submitted views keep their frame histories.
+    // Supply no reports or one per view.
     // A report count mismatch raises [[Core.Errors.BadParameterError]] before the graph
     // borrows the slice, so the host can still use any earlier tickets stored there.
     // A started graph must be reset before a new batch can be added. A started graph or an
@@ -181,20 +187,34 @@ impl Renderer
         let jobs = FrameJobs{graph: graph, executor: device, workers: workers}
         let frame = jobs.device(func|renderer, world, views, submissions, device, workers|(job) fail
         {
-            if job.isCancelled() or not views.count
+            if job.isCancelled()
             {
                 clearViewSubmissions(submissions)
                 return
             }
 
-            try renderer.scheduleViewBatch(FrameJobs{graph: job.graph(), parent: job, executor: device, workers: workers},
-                                           world, views, submissions)
+            // A stopped executor can run this job on the thread releasing its prerequisite.
+            if device and not Swag.jit() and not device.isStarted()
+            {
+                fail Errors.BadParameterError{"a host view batch needs a running device executor"}
+            }
+
+            if views.count
+            {
+                try renderer.scheduleViewBatch(FrameJobs{graph: job.graph(), parent: job, executor: device, workers: workers},
+                                               world, views, submissions)
+            }
         })
         graph.setPriority(frame, priority)
         graph.keepOnCancel(frame)
         for predecessor in predecessors
         {
             graph.precede(predecessor, frame)
+        }
+
+        if not views.count
+        {
+            return frame
         }
 
         let done = jobs.device(func|renderer, views, frame|(_)
@@ -606,12 +626,19 @@ private impl Renderer
         for request, index in views
         {
             let state = .stateOf(request.view)
-            if not state or .viewHandles.contains(request.view.slot)
+            if not state
             {
                 fail Errors.BadParameterError{"each draw needs a distinct live view"}
             }
 
-            if .viewOutputs.tryFind(request.target.id)
+            // Each accepted request contributes one view and owns its destination index.
+            discard .viewHandles.add(request.view.slot)
+            if .viewHandles.count != index + 1
+            {
+                fail Errors.BadParameterError{"each draw needs a distinct live view"}
+            }
+
+            if .viewOutputs.add(request.target.id, index, updateValue: false).value != index
             {
                 fail Errors.BadParameterError{"each view needs a distinct destination target"}
             }
@@ -638,8 +665,6 @@ private impl Renderer
                 }
             }
 
-            discard .viewHandles.add(request.view.slot)
-            discard .viewOutputs.add(request.target.id, index)
             let target = try .device.targetDesc(request.target)
             let frame  = ref .cameraFrames[index]
             frame.outputWidth  = target.width
@@ -653,7 +678,8 @@ private impl Renderer
             if request.explicitCamera or (system and system.initialized)
             {
                 frame.follow(state)
-                try frame.prepare(request.camera, ref request.settings, features, .lighting, request.explicitCamera, .device, water: request.waterBodies.count != 0)
+                try frame.prepare(request.camera, ref request.settings, features, .lighting, request.explicitCamera, .device,
+                                  water: request.waterBodies.count != 0, viewNumber: index + 1)
             }
 
             if system and system.initialized and

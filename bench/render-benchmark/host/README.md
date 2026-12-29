@@ -75,6 +75,40 @@ and render tail use p99. Whole tick gives p50, p95 and p99.
 | 3/4 | Standalone | 2.24 | 3.03 | 1.80 / 3.22 / 5.08 |
 | 3/4 | Shared default | 1.50 | 1.52 | 2.13 / 2.38 / 3.51 |
 
+## Changing worker allowance
+
+Use `--changing-allowance` to add a hosted mode that rotates through one, two and the
+automatic allowance every five ticks. A run uses the same workload and view cadence for
+the five fixed controls and the changing mode. It warms up for 120 ticks and measures 600
+ticks per mode. Each five-tick block is shorter than a 12-observation tuning epoch, so
+the changing mode accumulates observations for each allowance across several blocks.
+
+```sh
+taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-allowance \
+  --workers 3 --rounds 4 --changing-allowance --worker-occupancy 50
+```
+
+The runner checks the allowance sequence as well as equivalent indexed work and simulation
+totals on each tick. The log records the requested allowance and its effective count after
+capping it by the pool size plus the caller. A requested zero selects that full count.
+`--worker-occupancy` holds a share of the same pool throughout the replay. The report gives
+the median of run p50, p95 and p99 for each delay.
+
+Four Release rounds per occupancy on an AMD EPYC 7763 used four logical CPUs and three
+pool workers. All 28,800 measured ticks matched the simulation and indexed instance totals.
+Times below are in milliseconds. Simulation and render tail use p99. Whole tick gives
+p50, p95 and p99.
+
+| Held workers | Mode | Simulation p99 | Render tail p99 | Whole tick |
+| ---: | --- | ---: | ---: | ---: |
+| 0/3 | Shared two | 1.41 | 2.27 | 1.41 / 1.95 / 3.47 |
+| 0/3 | Shared automatic | 1.89 | 4.32 | 1.53 / 2.80 / 5.28 |
+| 0/3 | Shared changing | 2.35 | 4.41 | 1.57 / 2.88 / 5.76 |
+| 1/3 | Shared two | 1.08 | 1.37 | 1.62 / 1.96 / 2.33 |
+| 1/3 | Shared automatic | 1.68 | 2.59 | 1.55 / 2.63 / 4.04 |
+| 1/3 | Shared changing | 1.61 | 2.62 | 1.56 / 2.24 / 3.73 |
+
 ## View preparation trace
 
 Run a scheduling round with `--trace-views` to include phase times for each sampled tick
@@ -84,9 +118,67 @@ four values are monotonic milliseconds on a common clock, so they can be compare
 
 The same option emits a `host partition` row for each measured tick and simulation partition.
 It lists the mode, tick and partition, then the ready, start and end timestamps of animation
-and physics. The timestamps use the frequency in `host clock`. For each partition, start minus
-ready measures dispatch delay. End minus start measures worker time. The ordinary report uses
-the intervals from predecessor work and leaves the readiness clock disabled.
+and physics. The timestamps use the frequency in `host clock`. A `host workers` row lists the
+same mode, tick and partition, followed by the animation and physics thread IDs.
+
+The partition report takes the maximum ready-to-start delay in each tick and sums the
+start-to-end intervals across the eight partitions. It gives the median of run p50, p95 and
+p99 for animation and physics. The worker table counts partitions whose physics job ran on
+a different thread from their animation job. Trace rows cover the fixed modes and the
+optional `--changing-allowance` mode.
+
+Four Release rounds per occupancy on an AMD EPYC 7763 used four logical CPUs and three
+pool workers. The trace covered 230,400 partitions across all modes, with matched simulation
+and indexed instance totals. The changing allowance gave these p95 times in microseconds.
+
+| Held workers | Animation dispatch | Physics dispatch | Animation work | Physics work | Thread changes |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0/3 | 649.6 | 27.0 | 181.4 | 155.1 | 1,502 / 19,200 |
+| 1/3 | 771.9 | 26.3 | 191.3 | 147.8 | 732 / 19,200 |
+
+Each `host recording` row identifies the mode, host tick, view, submission serial, timed
+command-list pieces, dropped profiler jobs, the largest ready-to-record delay, and total
+recording CPU time for the timed pieces. Times are in microseconds. The delay spans a
+piece becoming runnable through the start of its recording measurement. The CPU total
+adds work across workers, so pieces recorded in parallel can add up to more than the
+elapsed recording span. Rows with zero timed pieces have no readiness sample. The
+standalone control uses a separate task graph, and single-list views record in place.
+
+## Sparse world replication
+
+This replay places 128 live instances at the high end of pre-sized worlds with 131,072 or a
+million slots. It publishes the same source to one, two or four independent CPU mirrors.
+It measures publication of all packets and receipt by all mirrors as separate stages, with
+every packet ready before receipt starts.
+
+```sh
+taskset -c 0 python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-sparse-world \
+  --scenario sparse-world --workers 1 --rounds 8
+```
+
+Each round measures one cold snapshot per case. Warm frames alternate a move at the highest
+slot with 128 moves in scattered order. The replay discards eight ticks of each edit size
+and measures 100 more. It verifies live handles, transforms and cursor agreement after
+receipt. The warm check also compares the ordered journal on every mirror against the source.
+
+Reserved bytes cover the slot columns and change ring of the source and all mirrors. Cold
+payload covers the copied entries of those columns and the ring. Delta payload counts the
+slot records and ordered entries carried by the packets. The cold table gives medians
+across rounds. The delta table gives the median of run p50, p95 and p99 for each stage.
+
+Eight Release rounds on one AMD EPYC 7763 logical CPU verified 48 cold snapshots and
+9,600 warm samples. At one million slots, the source and each mirror held 217.23 MiB
+in the measured columns and ring. Warm timings below use the 128-edit frames.
+
+| Mirrors | Cold payload MiB | Cold publish ms | Cold receive µs | Warm publish p95 µs | Warm receive p95 µs |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 217.23 | 82.58 | 1.99 | 3.9 | 2.8 |
+| 2 | 434.45 | 164.67 | 3.20 | 7.6 | 5.9 |
+| 4 | 868.90 | 483.53 | 4.31 | 17.4 | 14.4 |
+
+The one-edit frames carried 244 bytes per mirror. At 131,072 slots, a mirror held
+28.38 MiB in the same columns and ring. The four-mirror cold publish median was 40.60 ms.
 
 ## View families
 

@@ -235,3 +235,175 @@ impl IOverlayRecorder for OverlayDeclarationOrder
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
     Swag.require(device.batches.count > before and overlay.recordings == recorded + 1)
 }
+
+struct ShaderAccessOverlay
+{
+    buffer:      BufferHandle
+    descriptor:  Descriptor
+    usage:       OverlayBufferUsage
+    checkAccess: bool
+    metadata:    bool = true
+    recordings:  u32
+}
+
+impl IRenderOverlay for ShaderAccessOverlay
+{
+    mtd impl declare(_: IDevice, _: *const OverlayContext, graph: *OverlayGraph) fail
+    {
+        let buffer = graph.importBuffer("game storage", .buffer)
+        let compute = graph.addCompute("game compute", me)
+        graph.use(compute, buffer, .usage)
+        if .checkAccess
+        {
+            var code   = deref Swag.Shader.of(fillScaled!{3})
+            let push   = PlacesPush{target: .descriptor.index, width: 1, height: 1}
+            let binding = OverlayShaderBinding.forBuffer(buffer, .descriptor)
+            code.hasResourceInfo = code.hasResourceInfo and .metadata
+            try graph.validateShaderAccess(compute, ref code, ref push, [binding])
+        }
+
+        // Reading the compute result keeps the compute pass live when it declares its write.
+        let draw = graph.addScreenDraw("read game storage", me)
+        graph.use(draw, buffer, .StorageRead)
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+impl IOverlayRecorder for ShaderAccessOverlay
+{
+    mtd impl record(_: *CommandList) { .recordings += 1 }
+}
+
+// A specialized game shader's store must have a graph write before any view commands record.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    let buffer = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(buffer)
+    let descriptor = expect gpu.createBufferDescriptor(buffer, 0, 16)
+    defer gpu.destroyDescriptor(descriptor)
+
+    var overlay = ShaderAccessOverlay{buffer, descriptor, .StorageRead}
+    let overlays: [1] IRenderOverlay = [ref overlay]
+    // Manual declarations alone can silently prune this otherwise necessary compute pass.
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    Swag.require(overlay.recordings == 1)
+
+    overlay.checkAccess = true
+    let batches = device.batches.count
+    let code = Swag.Shader.of(fillScaled!{3})
+    Swag.require(code.hasResourceInfo and code.resources.count == 1 and (code.resources[0].access & Swag.Shader.Access.Write) != 0)
+    let error = Format.toString("render overlay pass 'game compute' shader '%' write of descriptor % in binding 2 at push offset 0 has no matching graph access",
+                                code.name, descriptor.index)
+    requireError(try renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays), Errors.BadParameterError, message: error)
+    Swag.require(device.batches.count == batches and overlay.recordings == 1)
+
+    overlay.usage = .StorageWrite
+    overlay.metadata = false
+    let missing = Format.toString("render overlay pass 'game compute' requires complete resource metadata and enough push bytes for shader '%'", code.name)
+    requireError(try renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays), Errors.BadParameterError, message: missing)
+    Swag.require(device.batches.count == batches and overlay.recordings == 1)
+
+    overlay.metadata = true
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    Swag.require(device.batches.count > batches and overlay.recordings == 3)
+}
+
+struct OverlayBatchInputs
+{
+    buffers:      [2] BufferHandle
+    textures:     [2] TextureHandle
+    savedBuffer:  OverlayBuffer
+    savedTexture: OverlayTexture
+    staleTexture: bool
+    declarations, recordings: u32
+}
+
+impl IRenderOverlay for OverlayBatchInputs
+{
+    mtd impl declare(_: IDevice, _: *const OverlayContext, graph: *OverlayGraph) fail
+    {
+        let index   = .declarations == 0 ? 0 : 1
+        let stale   = .declarations == 1
+        let buffer  = graph.importBuffer("view buffer", .buffers[index])
+        let texture = graph.importTextureAfter("view texture", .textures[index], {})
+        if .declarations == 0
+        {
+            .savedBuffer  = buffer
+            .savedTexture = texture
+        }
+        else if stale
+        {
+            Swag.require(buffer.id.id == .savedBuffer.id.id and texture.id.id == .savedTexture.id.id)
+        }
+
+        let pass = graph.addScreenDraw("read view inputs", me)
+        graph.use(pass, stale and not .staleTexture ? .savedBuffer : buffer, .StorageRead)
+        graph.sample(pass, stale and .staleTexture ? .savedTexture : texture)
+        .declarations += 1
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+impl IOverlayRecorder for OverlayBatchInputs
+{
+    mtd impl record(_: *CommandList) { .recordings += 1 }
+}
+
+// Reused graph indices must not turn one view's declarations into another view's inputs.
+#test
+{
+    for staleTexture in [false, true]
+    {
+        var device: RecordingDevice
+        let gpu: IDevice = ref device
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+        var overlay = OverlayBatchInputs{staleTexture: staleTexture}
+        let overlays: [1] IRenderOverlay = [ref overlay]
+        var views: [2] RenderView
+        defer for view, index in views
+        {
+            renderer.destroyView(view.view)
+            gpu.destroyTarget(view.target)
+            gpu.destroyTexture(overlay.textures[index])
+            gpu.destroyBuffer(overlay.buffers[index])
+        }
+
+        for ref view, index in views
+        {
+            overlay.buffers[index]  = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+            overlay.textures[index] = expect gpu.createTexture({width: 1, height: 1, mipmaps: false}, [])
+            deref view = {view: renderer.createView(), target: expect gpu.createTarget({width: 16, height: 16}),
+                          settings: {neutralLighting: true, samples: 1}, overlays: overlays}
+        }
+
+        var world: RenderWorld
+        var reports: [2] ViewSubmission
+        let message = staleTexture ? "render overlay pass 'read view inputs' uses a texture from another declaration" :
+                                     "render overlay pass 'read view inputs' uses a buffer from another declaration"
+        requireError(try renderer.renderViews(ref world, views, reports), Errors.BadParameterError, message: message)
+        Swag.require(reports[0].status == .Submitted and reports[0].serial == 1)
+        Swag.require(reports[1].status == .Failed and reports[1].serial == 2 and overlay.recordings == 1)
+        for ticket in reports[1].tickets
+        {
+            Swag.require(not ticket.isValid())
+        }
+
+        let first = reports[0]
+        expect renderer.renderViews(ref world, views[1 until], reports[1 until])
+        Swag.require(reports[1].status == .Submitted and reports[1].serial == 3 and overlay.recordings == 2)
+        Swag.require(reports[0].status == first.status and reports[0].serial == first.serial and reports[0].tickets == first.tickets)
+    }
+}

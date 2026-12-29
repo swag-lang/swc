@@ -11,9 +11,18 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 MODES = ('standalone', 'shared-1', 'shared-2', 'shared-auto', 'shared-background')
+CHANGING_ALLOWANCE_MODES = (*MODES, 'shared-changing')
+ALLOWANCE_ORDER = (1, 2, 0)
+ALLOWANCE_TICKS = 5
 TIMINGS = ('animation delay', 'physics delay', 'simulation', 'render tail', 'whole tick')
+PARTITIONS = 8
+PARTITION_TIMINGS = ('Animation dispatch', 'Physics dispatch', 'Animation work', 'Physics work')
 HANDOFF_MODES = ('Keep mirror', 'Replace mirror')
 HANDOFF_TIMINGS = ('Receipt', 'Render submission', 'Presentation')
+SPARSE_SLOTS = (131_072, 1_000_000)
+SPARSE_MIRRORS = (1, 2, 4)
+SPARSE_LIVE = 128
+SPARSE_EDITS = (1, SPARSE_LIVE)
 TRANSFORM_MODES = ('Individual', 'Caller column', 'Worker column')
 TRANSFORM_DENSITIES = (1, 13, 50, 100)
 RIG_LOADS = ('Unrelated', 'Sparse', 'Last joint each', 'Half', 'Dense', 'All')
@@ -41,7 +50,8 @@ RECORD_LAYOUT_CASES = {
 
 def build(compiler, output, scenario):
     module = REPO / 'std/modules/prism'
-    if scenario in ('handoff', 'family', 'transforms', 'deformation', 'morphs', 'queue-boundary', 'record-layout', 'native-encoding'):
+    if scenario in ('handoff', 'sparse-world', 'family', 'transforms', 'deformation', 'morphs',
+                    'queue-boundary', 'record-layout', 'native-encoding'):
         command = [str(compiler), 'build', '--artifact-kind', 'test']
     else:
         command = [str(compiler), 'test', '--engine', 'native', '--artifact-kind', 'executable']
@@ -50,7 +60,7 @@ def build(compiler, output, scenario):
     sources = sorted((module / 'src').rglob('*.swg'))
     if scenario == 'queue-boundary':
         sources.append(module / 'tests/helpers/deviceproxy.swg')
-    elif scenario not in ('handoff', 'deformation', 'morphs', 'native-encoding'):
+    elif scenario not in ('handoff', 'sparse-world', 'deformation', 'morphs', 'native-encoding'):
         sources.append(module / 'tests/helpers/recordingdevice.swg')
     sources.append(HERE / f'{scenario}.swg')
     for path in sources:
@@ -63,22 +73,25 @@ def build(compiler, output, scenario):
 
 
 def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_cadence=False,
-               worker_occupancy=None, cadence_gaps=False, cadence_contention=False):
+               worker_occupancy=None, cadence_gaps=False, cadence_contention=False, changing_allowance=False):
     env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)),
                PRISM_HOST_TRACE_VIEWS=str(int(trace_views)), PRISM_HOST_NATIVE_CADENCE=str(int(native_cadence)),
                PRISM_HOST_WORKER_OCCUPANCY='' if worker_occupancy is None else str(worker_occupancy),
                PRISM_HOST_CADENCE_GAPS=str(int(cadence_gaps)),
-               PRISM_HOST_CADENCE_CONTENTION=str(int(cadence_contention)))
+               PRISM_HOST_CADENCE_CONTENTION=str(int(cadence_contention)),
+               PRISM_HOST_CHANGING_ALLOWANCE=str(int(changing_allowance)))
     with log.open('w', encoding='utf-8') as stream:
         subprocess.run([str(artifact), 'swag.test'], cwd=log.parent, env=env, stdout=stream,
                        stderr=subprocess.STDOUT, timeout=120, check=True)
 
 
-def samples(log, worker_occupancy=None):
-    by_mode = {mode: {} for mode in range(len(MODES))}
+def samples(log, worker_occupancy=None, changing_allowance=False):
+    modes = CHANGING_ALLOWANCE_MODES if changing_allowance else MODES
+    by_mode = {mode: {} for mode in range(len(modes))}
     frequency = 0
     worker_counts = {}
     occupancy = None
+    allowances = {}
     for line in log.read_text(encoding='utf-8').splitlines():
         if line.startswith('host clock '):
             frequency = int(line.split()[2])
@@ -87,6 +100,11 @@ def samples(log, worker_occupancy=None):
             worker_counts[int(mode)] = int(workers)
         if line.startswith('host occupancy '):
             occupancy = tuple(map(int, line.split()[2:]))
+        if line.startswith('host allowance '):
+            tick, requested, effective = map(int, line.split()[2:])
+            if tick in allowances:
+                raise ValueError(f'{log}: repeated allowance at tick {tick}')
+            allowances[tick] = requested, effective
         if line.startswith('host sample '):
             mode, tick, *values = line.split()[2:]
             by_mode[int(mode)][int(tick)] = (tuple(map(int, values[:5])), tuple(values[5:]))
@@ -98,17 +116,63 @@ def samples(log, worker_occupancy=None):
     workers = worker_counts[0]
     if worker_occupancy is not None and occupancy != (workers, workers * worker_occupancy // 100):
         raise ValueError(f'{log}: the replay did not hold the requested share of the worker pool')
-    expected = set(range(32, 176) if worker_occupancy is None else range(120, 720))
+    extended = worker_occupancy is not None or changing_allowance
+    expected = set(range(120, 720) if extended else range(32, 176))
+    expected_allowances = {}
+    if changing_allowance:
+        for tick in expected:
+            requested = ALLOWANCE_ORDER[tick // ALLOWANCE_TICKS % len(ALLOWANCE_ORDER)]
+            expected_allowances[tick] = requested, min(requested or workers + 1, workers + 1)
+    if allowances != expected_allowances:
+        raise ValueError(f'{log}: the replay did not use the requested allowance sequence')
     reference = {tick: data[1] for tick, data in by_mode[0].items()}
     for mode, ticks in by_mode.items():
         if ticks.keys() != expected:
-            raise ValueError(f'{log}: incomplete tick coverage for {MODES[mode]}')
+            raise ValueError(f'{log}: incomplete tick coverage for {modes[mode]}')
         for tick, (_, work) in ticks.items():
             # The tuner may split command lists differently. The work within them must agree.
             if work[:1] + work[2:] != reference[tick][:1] + reference[tick][2:]:
-                raise ValueError(f'{log}: {MODES[mode]} changed replay work at tick {tick}')
+                raise ValueError(f'{log}: {modes[mode]} changed replay work at tick {tick}')
     timings = {mode: {tick: data[0] for tick, data in ticks.items()} for mode, ticks in by_mode.items()}
     return (frequency, timings), workers
+
+
+def partition_samples(log, replay):
+    frequency, modes = replay
+    partitions = {}
+    workers = {}
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if line.startswith('host partition '):
+            mode, tick, partition, *marks = map(int, line.split()[2:])
+            key = mode, tick, partition
+            if key in partitions or len(marks) != 6 or marks[0] <= 0 or marks != sorted(marks):
+                raise ValueError(f'{log}: invalid partition timing for {key}')
+            partitions[key] = marks
+        elif line.startswith('host workers '):
+            mode, tick, partition, animation, physics = map(int, line.split()[2:])
+            key = mode, tick, partition
+            if key in workers or min(animation, physics) <= 0:
+                raise ValueError(f'{log}: invalid partition workers for {key}')
+            workers[key] = animation, physics
+
+    expected = {(mode, tick, partition) for mode, ticks in modes.items()
+                for tick in ticks for partition in range(PARTITIONS)}
+    if partitions.keys() != expected or workers.keys() != expected:
+        raise ValueError(f'{log}: incomplete host partition trace')
+
+    timings = {mode: {tick: [0, 0, 0, 0] for tick in ticks} for mode, ticks in modes.items()}
+    changes = {mode: 0 for mode in modes}
+    for key, marks in partitions.items():
+        mode, tick, _ = key
+        animation_ready, animation_start, animation_end, physics_ready, physics_start, physics_end = marks
+        sample = timings[mode][tick]
+        sample[0] = max(sample[0], animation_start - animation_ready)
+        sample[1] = max(sample[1], physics_start - physics_ready)
+        sample[2] += animation_end - animation_start
+        sample[3] += physics_end - physics_start
+        animation, physics = workers[key]
+        changes[mode] += animation != physics
+    return (frequency, timings), changes
 
 
 def handoff_samples(log):
@@ -128,6 +192,44 @@ def handoff_samples(log):
     if frequency <= 0 or any(ticks.keys() != expected for ticks in by_mode.values()):
         raise ValueError(f'{log}: missing clock frequency or handoff samples')
     return frequency, by_mode
+
+
+def sparse_world_samples(log):
+    shapes = {(slots, mirrors) for slots in SPARSE_SLOTS for mirrors in SPARSE_MIRRORS}
+    cold = {}
+    deltas = {(*shape, edits): {} for shape in shapes for edits in SPARSE_EDITS}
+    frequency = 0
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if line.startswith('host clock '):
+            frequency = int(line.split()[2])
+        elif line.startswith('sparse cold '):
+            slots, live, mirrors, source, reserved, payload, publish, receive = map(int, line.split()[2:])
+            shape = slots, mirrors
+            if shape not in shapes or shape in cold or live != SPARSE_LIVE:
+                raise ValueError(f'{log}: invalid sparse world snapshot for {shape}')
+            cold[shape] = source, reserved, payload, publish, receive
+        elif line.startswith('sparse delta '):
+            slots, mirrors, edits, tick, payload, publish, receive = map(int, line.split()[2:])
+            shape = slots, mirrors, edits
+            if shape not in deltas or tick in deltas[shape]:
+                raise ValueError(f'{log}: invalid sparse world delta for {shape} at tick {tick}')
+            deltas[shape][tick] = payload, publish, receive
+
+    expected = set(range(100))
+    if frequency <= 0 or cold.keys() != shapes or any(samples.keys() != expected for samples in deltas.values()):
+        raise ValueError(f'{log}: missing clock frequency or sparse world samples')
+    for (slots, mirrors), (source, reserved, payload, publish, receive) in cold.items():
+        single_source, single_reserved, single_payload, _, _ = cold[(slots, 1)]
+        if min(source, reserved, payload) <= 0 or min(publish, receive) < 0:
+            raise ValueError(f'{log}: invalid sparse world snapshot sizes for {(slots, mirrors)}')
+        if (source, reserved, payload) != (single_source, single_reserved * mirrors, single_payload * mirrors):
+            raise ValueError(f'{log}: sparse world snapshot payload changed for {(slots, mirrors)}')
+    for (slots, mirrors, edits), samples in deltas.items():
+        single = deltas[(slots, 1, edits)]
+        for tick, (payload, publish, receive) in samples.items():
+            if payload <= 0 or min(publish, receive) < 0 or payload != single[tick][0] * mirrors:
+                raise ValueError(f'{log}: sparse world delta payload changed at tick {tick}')
+    return frequency, cold, deltas
 
 
 def family_samples(log):
@@ -447,6 +549,35 @@ def duration_summary(runs, percentiles):
     return ' / '.join(f'{value:.1f}' for value in values)
 
 
+def report_sparse_world(replays):
+    print(f'Each case ran {len(replays)}× with {SPARSE_LIVE} live placements per world.')
+    print('Cold snapshots. Median times across rounds.')
+    print('| Slots | Mirrors | Source MiB | Mirror MiB | Payload MiB | Publish ms | Receive µs |')
+    print('| ---: | ---: | ---: | ---: | ---: | ---: | ---: |')
+    for shape in sorted(replays[0][1]):
+        sizes = {cold[shape][:3] for _, cold, _ in replays}
+        if len(sizes) != 1:
+            raise ValueError(f'sparse world snapshot sizes changed across rounds for {shape}')
+        source, reserved, payload = (value / (1024 * 1024) for value in sizes.pop())
+        publish = median(cold[shape][3] * 1000 / frequency for frequency, cold, _ in replays)
+        receive = median(cold[shape][4] * 1_000_000 / frequency for frequency, cold, _ in replays)
+        slots, mirrors = shape
+        print(f'| {slots:,} | {mirrors} | {source:.2f} | {reserved:.2f} | {payload:.2f} | {publish:.2f} | {receive:.2f} |')
+
+    print('\nWarm deltas. Median of run p50 / p95 / p99 in microseconds.')
+    print('| Slots | Mirrors | Edited | Payload bytes | Publish | Receive |')
+    print('| ---: | ---: | ---: | ---: | ---: | ---: |')
+    for shape in sorted(replays[0][2]):
+        sizes = {row[0] for _, _, deltas in replays for row in deltas[shape].values()}
+        if len(sizes) != 1:
+            raise ValueError(f'sparse world delta payload changed across samples for {shape}')
+        timing = ' | '.join(duration_summary([[row[metric] * 1_000_000 / frequency for row in deltas[shape].values()]
+                                             for frequency, _, deltas in replays], (0.5, 0.95, 0.99))
+                            for metric in (1, 2))
+        slots, mirrors, edits = shape
+        print(f'| {slots:,} | {mirrors} | {edits} | {sizes.pop():,} | {timing} |')
+
+
 def report_family(replays):
     counts = {workers for _, _, workers in replays}
     if len(counts) != 1:
@@ -485,15 +616,28 @@ def report(replays, modes=MODES, metrics=TIMINGS, percentiles=(0.5, 0.99)):
         print(f'| {label} | ' + ' | '.join(columns) + ' |')
 
 
+def report_partitions(traces, modes):
+    replays = [replay for replay, _ in traces]
+    print('\nHost partition timings. Median of run p50 / p95 / p99 in microseconds.')
+    report(replays, modes, PARTITION_TIMINGS, (0.5, 0.95, 0.99))
+    print('\nWorker changes between animation and physics.')
+    print('| Mode | Changes | Partitions | Share |')
+    print('| --- | ---: | ---: | ---: |')
+    for mode, label in enumerate(modes):
+        changes = sum(workers[mode] for _, workers in traces)
+        count = sum(len(timings[mode]) * PARTITIONS for _, timings in replays)
+        print(f'| {label} | {changes:,} | {count:,} | {100 * changes / count:.1f}% |')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family', 'transforms', 'deformation',
+    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'sparse-world', 'family', 'transforms', 'deformation',
                                               'morphs', 'queue-boundary', 'record-layout', 'native-encoding',
                                               'view-retirement'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
-    parser.add_argument('--trace-views', action='store_true', help='record view stages in scheduling replay logs')
+    parser.add_argument('--trace-views', action='store_true', help='measure view stages and host partition scheduling')
     parser.add_argument('--native-cadence', action='store_true', help='pace cadence at 60 Hz and poll native Vulkan tickets')
     parser.add_argument('--cadence-gaps', action='store_true', help='skip two groups of host wakes during the cadence replay')
     parser.add_argument('--cadence-contention', action='store_true',
@@ -501,6 +645,8 @@ def main():
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')
     parser.add_argument('--worker-occupancy', type=int, choices=(0, 50, 90),
                         help='hold this percentage of pool workers in the scheduling or native encoding replay')
+    parser.add_argument('--changing-allowance', action='store_true',
+                        help='compare a changing host allowance with fixed scheduling controls')
     args = parser.parse_args()
     if args.rounds < 1 or args.workers < 1:
         parser.error('rounds and workers must be positive')
@@ -508,6 +654,8 @@ def main():
         parser.error('--trace-views requires the scheduling scenario')
     if args.worker_occupancy is not None and args.scenario not in ('scheduling', 'native-encoding'):
         parser.error('--worker-occupancy requires scheduling or native-encoding')
+    if args.changing_allowance and args.scenario != 'scheduling':
+        parser.error('--changing-allowance requires scheduling')
     if args.native_cadence and args.scenario != 'cadence':
         parser.error('--native-cadence requires the cadence scenario')
     if args.cadence_gaps and args.scenario != 'cadence':
@@ -528,13 +676,16 @@ def main():
         return
 
     replays = []
+    traces = []
     counts = set()
     for round_index in range(args.rounds):
         log = output / f'replay-{round_index + 1:02}.log'
         run_replay(artifact, log, args.workers, reverse=round_index % 2, trace_views=args.trace_views,
-                   worker_occupancy=args.worker_occupancy)
+                   worker_occupancy=args.worker_occupancy, changing_allowance=args.changing_allowance)
         if args.scenario == 'handoff':
             replays.append(handoff_samples(log))
+        elif args.scenario == 'sparse-world':
+            replays.append(sparse_world_samples(log))
         elif args.scenario == 'family':
             replays.append(family_samples(log))
         elif args.scenario == 'transforms':
@@ -550,13 +701,19 @@ def main():
         elif args.scenario == 'native-encoding':
             replays.append(encoding_samples(log, args.worker_occupancy))
         else:
-            replay, workers = samples(log, args.worker_occupancy)
+            replay, workers = samples(log, args.worker_occupancy, args.changing_allowance)
             replays.append(replay)
             counts.add(workers)
+            if args.trace_views:
+                traces.append(partition_samples(log, replay))
 
     if args.scenario == 'handoff':
         print(f'{len(replays)} rounds. Median of run p50 / p99 in microseconds.')
         report(replays, HANDOFF_MODES, HANDOFF_TIMINGS)
+        return
+
+    if args.scenario == 'sparse-world':
+        report_sparse_world(replays)
         return
 
     if args.scenario == 'family':
@@ -586,13 +743,18 @@ def main():
         raise ValueError('worker count changed across replay rounds')
     workers = counts.pop()
     prefix = f'{workers} runtime workers, {len(replays)} rounds.'
-    if args.worker_occupancy is None:
-        print(f'{prefix} Median of run p50 / p99 in microseconds.')
-        report(replays)
-    else:
+    if args.worker_occupancy is not None:
         held = workers * args.worker_occupancy // 100
-        print(f'{prefix} Occupied workers {held}/{workers}. Median of run p50 / p95 / p99 in microseconds.')
-        report(replays, percentiles=(0.5, 0.95, 0.99))
+        prefix += f' Occupied workers {held}/{workers}.'
+    modes = CHANGING_ALLOWANCE_MODES if args.changing_allowance else MODES
+    if args.worker_occupancy is not None or args.changing_allowance:
+        print(f'{prefix} Median of run p50 / p95 / p99 in microseconds.')
+        report(replays, modes, percentiles=(0.5, 0.95, 0.99))
+    else:
+        print(f'{prefix} Median of run p50 / p99 in microseconds.')
+        report(replays, modes)
+    if traces:
+        report_partitions(traces, modes)
 
 
 if __name__ == '__main__':

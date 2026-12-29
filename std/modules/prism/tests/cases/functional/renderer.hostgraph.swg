@@ -268,6 +268,37 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     expect reports[0].waitForUses(gpu)
     Swag.require(expect reports[0].pollReady(gpu))
 
+    graph.reset()
+    var prepared = false
+    var cleaned  = false
+    let prepare  = graph.addCaller(func|ref prepared|(_) { prepared = true })
+    let finished = expect renderer.scheduleViews(ref graph, ref world, views, reports, [prepare], executor: ref executor)
+    let cleanup  = graph.addCaller(func|ref reports, ref cleaned|(job)
+    {
+        Swag.require(job.isCancelled())
+        Swag.require(reports[0].status == .Skipped and reports[0].serial == 0)
+        for ticket in reports[0].tickets
+        {
+            Swag.require(not ticket.isValid())
+        }
+
+        cleaned = true
+    })
+    graph.precede(finished, cleanup)
+    graph.keepOnCancel(cleanup)
+    let submissions = device.submissions.count
+    graph.start()
+    graph.cancel()
+    expect graph.join()
+    Swag.require(cleaned and not prepared and device.submissions.count == submissions)
+    Swag.require(not renderer.viewBatch.owner.isValid())
+
+    graph.reset()
+    discard expect renderer.scheduleViews(ref graph, ref world, views, reports, executor: ref executor)
+    expect graph.run()
+    Swag.require(reports[0].status == .Submitted and reports[0].serial == previous.serial + 1)
+    expect reports[0].waitForUses(gpu)
+
     requireError(try renderer.renderViews(ref world, empty, reports), Errors.BadParameterError)
     Swag.require(reports[0].status == .Skipped and reports[0].serial == 0)
     for ticket in reports[0].tickets
@@ -324,6 +355,56 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     expect renderer.renderViews(ref world, views, reports)
     Swag.require(state.temporal.valid and state.temporal.frameIndex == frame + 1)
     Swag.require(reports[1].status == .Submitted)
+}
+
+// Device work waits for a running executor, even when the host builds its graph first.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var executor: Swag.Executor
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var graph: TaskGraph
+    var world: RenderWorld
+    var overlay = HostGraphOverlay{graph: ref graph}
+    let overlays: [1] IRenderOverlay = [ref overlay]
+    let views: [1] RenderView = [{view: renderer.createView(), target: target, overlays: overlays,
+                                 settings: {neutralLighting: true, samples: 1}}]
+    var reports: [1] ViewSubmission
+
+    device.holdQueues = true
+    expect renderer.renderViews(ref world, views, reports)
+    let previous = reports[0]
+    let before   = device.batches.count
+    Swag.require(previous.status == .Submitted and not (expect previous.pollReady(gpu)))
+
+    let update = graph.addCaller(func|ref world|(_) { world.originRevision = 17 })
+    discard expect renderer.scheduleViews(ref graph, ref world, views, reports, [update], executor: ref executor)
+    requireError(try graph.run(), Errors.BadParameterError, message: "a host view batch needs a running device executor")
+    Swag.require(world.originRevision == 17 and graph.isDone())
+    Swag.require(overlay.declares == 1 and overlay.recordings == 1 and device.batches.count == before)
+    Swag.require(reports[0].status == .Submitted and reports[0].serial == previous.serial and reports[0].tickets == previous.tickets)
+    expect reports[0].waitForUses(gpu)
+
+    graph.reset()
+    var deviceOwner: u64
+    let owner = graph.add(func|ref deviceOwner|(_) { deviceOwner = Env.Process.currentThreadId() })
+    graph.pin(owner, ref executor)
+    discard expect renderer.scheduleViews(ref graph, ref world, views, reports, [owner], executor: ref executor)
+    executor.start()
+    defer executor.close()
+    expect graph.run()
+    Swag.require(deviceOwner != Env.Process.currentThreadId() and overlay.device == deviceOwner)
+    Swag.require(overlay.declares == 2 and overlay.recordings == 2 and device.batches.count > before)
+    Swag.require(reports[0].status == .Submitted and reports[0].serial == previous.serial + 1 and reports[0].originRevision == 17)
+    expect reports[0].waitForUses(gpu)
 }
 
 // A busy renderer rejects a second host graph on the same executor and preserves its report.
@@ -426,7 +507,29 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
                  Errors.BadParameterError)
     Swag.require(graph.count() == 1 and not ran)
 
-    discard expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [rebuilt])
+    let completed = expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [rebuilt])
+    Swag.require(graph.count() == 2)
+    var inspected = false
+    let inspect = graph.addCaller(func|ref ran, ref inspected|(_)
+    {
+        Swag.require(ran)
+        inspected = true
+    })
+    graph.precede(completed, inspect)
     expect graph.run()
+    Swag.require(inspected)
+
+    graph.reset()
+    ran = false
+    let failed = graph.addCaller(func(_) fail { fail HostPhysicsFailure{3} })
+    let cancelled = expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [failed])
+    let cleanUp = graph.addCaller(func|ref ran|(job)
+    {
+        Swag.require(job.isCancelled())
+        ran = true
+    })
+    graph.keepOnCancel(cleanUp)
+    graph.precede(cancelled, cleanUp)
+    requireError(try graph.run(), HostPhysicsFailure)
     Swag.require(ran)
 }

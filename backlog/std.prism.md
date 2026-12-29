@@ -267,6 +267,17 @@ window samples the scene texture directly. Headless callers can request CPU read
   of about 25 profiled frames, worker count set by `SWAG_RUNTIME_THREADS` (capped at 3): the
   `record` job falls from 1.66 ms on one worker to 1.28 on two and 1.12 and 1.06 on three, while
   its pieces sum to about 1.5 ms throughout; `submit` stays 5.0 to 6.2 ms.
+- Evidence (recording jobs): A CPU control matched 172,800 samples with one, two or four lists
+  per host job, three workers, and zero or two workers held. Two lists per job cut recording
+  p95 from 746 to 313 µs for 512 one-command lists with the workers available. With two held,
+  p95 rose from 50 to 57 µs for 32 lists of 32 commands.
+  The renderer replay adds 128 empty screen passes to the 8,192-placement host scheduling
+  workload. It groups recording jobs in pairs only above 127 lists and matches 34,560 sampled
+  ticks across separate builds and a same-executable switch. With 131–134 lists and two workers
+  held, median recording fell from 106 to 91 µs and from 110 to 92 µs. Whole-tick p99 moved
+  from 6.52 to 7.74 ms in the separate builds and from 6.45 to 5.97 ms with the switch. In the
+  latter six pairs it improved twice. The small-list control also varied with grouping inactive.
+  Keep one job per list pending a repeatable improvement in whole-tick tails.
 - Next: run the same comparison on a GPU driver whose recording scales (Intel Arc, Windows),
   where the tuner should settle on more parts than one per pass; then cut the cost per translated
   command (about 1 us on lavapipe).
@@ -502,6 +513,12 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Progress: The [offline profile report](../tools/std/prism/profile/README.md#summarize-measured-gpu-passes)
   counts measured and unmeasured frames. Per-pass GPU medians and p95 use recorded samples,
   including measured zero, and sum repeated pass names within each frame.
+- Progress: The per-view profile timeline records changed presentation notifications on a host
+  track. A request serial joins each notification to its measured frame and submission ticket
+  when available. The capture counts presentation events and records when its storage limit is
+  reached. The timestamp is the host notification time.
+  A view's delayed sample keeps the tick of the applied world packet through frame handover.
+  The native trace matches request and tick for presented and discarded frames, including tick zero.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.
@@ -509,7 +526,6 @@ window samples the scene texture directly. Headless callers can request CPU read
   one bar per pass and frame job with its median and p95, frame, CPU, GPU and critical-path
   medians, and a switch over `View.setProfiling`. Run the per-pass benchmark on GPU machines.
   Time copy-queue passes and reset their queries from the host.
-  Trace the displayed serial and presentation time alongside the submission report.
   Distinguish runnable delay, worker time, device executor waits, slot reuse and actual
   presentation. Preserve missing transfer timestamps as unavailable. Check a trace with
   overlapping queues and a dropped frame against the host in std.prism.frame.018.
@@ -829,6 +845,11 @@ window samples the scene texture directly. Headless callers can request CPU read
   the scene: its row says it applies when the next scene is loaded while it differs from
   `Prism.View.uploadedSettings`. Swag Scope shows the defaults in its general options and, when
   a model is shown, that view's options first, opened from the viewer's options sheet.
+- Progress: The headless frame-timings command returns the identity of the measured request,
+  including the simulation tick, origin revision and hosted submission serial when available.
+  The command catalog and MCP tests query delayed measurements after a newer view completes.
+  The device-profile command exposes the negotiated Vulkan adapter and capabilities through
+  the same catalog, including whether startup has completed.
 - Next: describe what a view lets a host change beside `Prism.ViewCommands`: for each setting a
   canonical `prism.view.*` command name, a family (look, inspect, diagnostic, performance), a
   kind (switch, exclusive choice, step, action), its values, its availability on the current
@@ -927,6 +948,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   devices can be correlated with the view's terminal observation. Render graph submissions
   and borrowed view handoffs carry the host request serial or accepted render serial when
   available. The Vulkan log keeps these values with the queue ticket and pass names.
+  Each lost device keeps a report named for its process, issuer and observation time.
+  The compatibility path is replaced atomically. Two devices sharing a cache retain both
+  reports, and later errors on the first device keep its original report.
 - Next: retest the Sponza camera now that rejected visibility fragments exit before shading.
   Use `VK_AMD_buffer_marker` or `VK_NV_device_diagnostic_checkpoints` where available to report
   the last completed pass on `VK_ERROR_DEVICE_LOST`. Recreate the device and re-upload the scene
@@ -994,6 +1018,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   host's notification through `setPresentedFrame`. A failed newer request and a repeated
   notification leave that pair intact. The timestamp measures the notification made by the
   presenter, which can occur while painting before hardware display.
+- Progress: The [offline presentation report](../tools/std/prism/profile/README.md#summarize-host-presentation-latency)
+  joins per-view trace events by request. It reports median, p95 and p99 separately from the
+  request and CPU submission to the host notification. Each distribution counts missing events
+  independently. A completed draw can provide its request time even when its GPU timing is pending.
+- Progress: The view status identifies its pending render request and counts borrowed offers
+  awaiting the presenter and frames held by it. The snapshot reads exchange state without a
+  device query. The native fixture checks request replacement and consuming the newest offer.
 - Done when: a camera moving at constant speed shows even frame intervals under load, and the
   measured input latency is reported and lower than with the default queue depth. Submission
   can continue while an older image finishes whenever a compatible slot is available.

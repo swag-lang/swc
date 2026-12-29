@@ -9,7 +9,7 @@ struct TessellatedTestTile
     indices:  Array!{u32}
 }
 
-func tessellatedTestTile(amount: f32, materialHeight = false, factor = 4_u32, origin: WorldCell = {})->TessellatedTestTile
+func tessellatedTestTile(amount: f32, materialHeight = false, factor = 4_u32, origin: WorldCell = {}, heightRamp = false)->TessellatedTestTile
 {
     const Quads = 2_u32
     let dense = Quads * factor
@@ -34,7 +34,21 @@ func tessellatedTestTile(amount: f32, materialHeight = false, factor = 4_u32, or
         var layer = Material{metallic: 0}
         layer.setTexture(.MetallicRoughness, {texture: 0})
         scene.materials.add(layer)
-        scene.images.add(Pixel.Image.create(1, 1, .RGBA8, [128_u8, 255, 0, 255]))
+        if heightRamp
+        {
+            var ramp: Array!{u8}
+            for x in 16_u32
+            {
+                ramp.add([cast(u8, 64 + x * 8), 255_u8, 0, 255])
+            }
+
+            scene.images.add(Pixel.Image.create(16, 1, .RGBA8, ramp.toSlice()))
+        }
+        else
+        {
+            scene.images.add(Pixel.Image.create(1, 1, .RGBA8, [128_u8, 255, 0, 255]))
+        }
+
         scene.textures.add(Texture{image: 0})
         expect renderer.upload(ref scene)
         expect renderer.uploadMaterialTable()
@@ -59,7 +73,7 @@ func tessellatedTestTile(amount: f32, materialHeight = false, factor = 4_u32, or
             let worldZ = cast(f32, origin.z + cast(s32, z))
             let normal = Vector3{-worldZ * 0.25, 1, -worldX * 0.25}
             source.add({position: {worldX, worldX * worldZ, worldZ}, normal: normal,
-                        texCoord: {worldX, worldZ}, tangent: {1, 0, 0, -1}})
+                        texCoord: {heightRamp ? 0.125 + worldX * 0.35 : worldX, worldZ}, tangent: {1, 0, 0, -1}})
             colors.add({Math.clamp(worldX * 0.5, 0, 1), Math.clamp(worldZ * 0.5, 0, 1), 0, 1})
         }
     }
@@ -165,6 +179,22 @@ func tessellatedTestTile(amount: f32, materialHeight = false, factor = 4_u32, or
         Swag.require((raised.vertices[index].normal - vertex.normal).length() < 1e-5,
                      "the height fade introduces an artificial shading slope")
     }
+}
+
+// A material slope remains visible inside the pinned geometry band.
+#test
+{
+    let base = tessellatedTestTile(0)
+    let raised = tessellatedTestTile(0.2, materialHeight: true, heightRamp: true)
+    let edge = 4 * 9
+    let inner = edge + 1
+    let center = edge + 4
+    Swag.require(raised.vertices[edge].position == base.vertices[edge].position)
+    Swag.require(raised.vertices[inner].position == base.vertices[inner].position)
+    let nearSlope = raised.vertices[inner].normal.x - base.vertices[inner].normal.x
+    let fullSlope = raised.vertices[center].normal.x - base.vertices[center].normal.x
+    let edgeSlope = raised.vertices[edge].normal.x - base.vertices[edge].normal.x
+    Swag.require(fullSlope < -0.02 and Math.abs(nearSlope - fullSlope) < 1e-4 and Math.abs(edgeSlope - fullSlope) < 1e-4)
 }
 
 // The generated patch starts on the source triangles, including the saddle's

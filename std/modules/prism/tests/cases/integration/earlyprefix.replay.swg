@@ -31,16 +31,22 @@ impl IOverlayRecorder for PrefixTail
     }
 }
 
-func replayFrame(view: *View, camera: OrbitCamera)
+func replayFrame(view: *View, camera: OrbitCamera, present = true)
 {
     let serial = view.request(camera, 64, 48, {0, 0, 0, 1})
-    Threading.waitUntil("the borrowed profile frame completes", func|view, serial|()->bool
+    Threading.waitUntil("the borrowed profile frame completes", func|view, serial, present|()->bool
     {
         discard expect view.drawBorrowedRequest()
         let frame = view.takeBorrowedFrame()
         if frame.lease.isValid()
         {
             Swag.require(frame.serial == serial)
+            if present
+            {
+                view.setPresentedFrame(serial)
+                view.setPresentedFrame(serial)
+            }
+
             Swag.require(view.releaseBorrowedFrame(frame.lease))
             return true
         }
@@ -58,6 +64,7 @@ func replayFrame(view: *View, camera: OrbitCamera)
     defer closeTestDevice(device)
     var tail: PrefixTail
     let overlay: IRenderOverlay = ref tail
+    var handoff: WorldHandoff
     let view = expect View.openBorrowed(device)
     defer View.close(view)
     view.setOverlays([overlay])
@@ -68,23 +75,39 @@ func replayFrame(view: *View, camera: OrbitCamera)
     var scene = screenCube()
     var camera: OrbitCamera
     camera.fit(scene.bounds())
+    var world: RenderWorld
+    world.extract(ref scene)
     view.setScene(#move scene)
+    view.attachWorld(ref handoff)
+    Swag.require(handoff.publishFrame(ref world, [], 81))
     for _ in 5
     {
         replayFrame(view, camera)
     }
 
     let stats = view.frameStats()
-    Swag.require(stats.frameRequest > 0 and stats.frameRequest <= view.status().completedFrame)
+    let lastWarmRequest = view.status().completedFrame
+    Swag.require(stats.frameRequest > 0 and stats.frameRequest <= lastWarmRequest)
+    Swag.require(stats.simulationTick.known and stats.simulationTick.value == 81)
 
     discard expect view.snapshot.start(ref view.hud, 0)
     Threading.waitUntil("profile armed", func|view|()->bool => view.profileStatus().phase == .Recording)
     const Captured = 30
     const Drain    = 2
+    var capturedRequests:      [Captured] u64
+    var pending, intermediate: u64
     for i in Captured
     {
+        Swag.require(handoff.publishFrame(ref world, [], i))
         tail.delayed = i % 2 == 1
-        replayFrame(view, camera)
+        if i == 1
+        {
+            pending      = view.request(camera, 64, 48, {0, 0, 0, 1})
+            intermediate = view.request(camera, 64, 48, {0, 0, 0, 1})
+        }
+
+        replayFrame(view, camera, present: i != 1)
+        capturedRequests[i] = view.status().completedFrame
     }
 
     // Publish the delayed GPU timings of the final measured frames before stopping.
@@ -105,5 +128,22 @@ func replayFrame(view: *View, camera: OrbitCamera)
 
     let status = view.profileStatus()
     Swag.require(status.frames == Captured + Drain)
+    let metadata = String.from(expect File.readAllText(Path.combine(status.directory, "capture.json")))
+    let expected = Format.toString("\"presentation_events\":%,\"skipped_presentation_events\":0", Captured + Drain - 1)
+    Swag.require(metadata.contains(expected.toString()))
+    Swag.require(metadata.contains("\"replaced_request_events\":2,\"skipped_replaced_request_events\":0"))
+    let timeline = String.from(expect File.readAllText(status.timeline))
+    Swag.require(timeline.contains("\"name\":\"Host requested frame\",\"cat\":\"request\",\"ph\":\"I\""))
+    Swag.require(timeline.contains("\"name\":\"Host replaced pending frame\",\"cat\":\"request_replaced\",\"ph\":\"I\""))
+    let firstReplacement  = Format.toString("\"frame_request\":%,\"replacement_request\":%", pending, intermediate)
+    let secondReplacement = Format.toString("\"frame_request\":%,\"replacement_request\":%", intermediate, capturedRequests[1])
+    Swag.require(timeline.contains(firstReplacement.toString()))
+    Swag.require(timeline.contains(secondReplacement.toString()))
+    for tick in [0_u64, 1, Captured - 1]
+    {
+        let identity = Format.toString("\"frame_request\":%,\"simulation_tick\":%", capturedRequests[tick], tick)
+        Swag.require(timeline.contains(identity.toString()))
+    }
+
     Console.print(Format.toString("Prism timeline %\n", status.timeline))
 }

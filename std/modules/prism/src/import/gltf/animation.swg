@@ -73,15 +73,16 @@ impl Parser
     // the vertex count.
     mtd vertexAccessor(accessor: u32, name, expected: string, components: u32, allowed: Encoding, vertexCount: u64, user: string)->AccessorData fail
     {
+        let shape = try .accessorShape(accessor, user)
+        if shape.isShaped(components, allowed) and shape.count != vertexCount
+        {
+            fail invalidError("glTF % has % % values for % positions", user, shape.count, name, vertexCount)
+        }
+
         let data = try .accessor(accessor, user)
         if not data.isShaped(components, allowed)
         {
             fail invalidError("glTF accessor % holds % values that are not %", accessor, name, expected)
-        }
-
-        if data.count != vertexCount
-        {
-            fail invalidError("glTF % has % % values for % positions", user, data.count, name, vertexCount)
         }
 
         return data
@@ -438,17 +439,18 @@ impl Parser
             }
         }
 
+        let shape    = path == .Weights ? 1 : components
+        let perKey   = cast(u64, path == .Weights ? components : 1) * (result.interpolation == .CubicSpline ? 3 : 1)
+        let declared = try .accessorShape(entry.output, user)
+        if declared.isShaped(shape, allowed) and declared.count != input.count * perKey
+        {
+            fail invalidError("glTF % has % output values for % keyframes", user, declared.count, input.count)
+        }
+
         let output = try .accessor(entry.output, user)
-        let shape  = path == .Weights ? 1 : components
-        let perKey = cast(u64, path == .Weights ? components : 1) * (result.interpolation == .CubicSpline ? 3 : 1)
         if not output.isShaped(shape, allowed)
         {
             fail invalidError("glTF accessor % holds animated values of the wrong type", entry.output)
-        }
-
-        if output.count != input.count * perKey
-        {
-            fail invalidError("glTF % has % output values for % keyframes", user, output.count, input.count)
         }
 
         result.values.reserve(output.count * shape)

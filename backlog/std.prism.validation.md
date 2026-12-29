@@ -690,6 +690,36 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   distribution and color transforms with the same multiplier and grading on both sides.
   The engine LUT is required for the authored grading comparison.
   Compare the remaining normal, gloss and opacity differences with the saved Unreal reference.
+- Evidence: the [UE5.4 Tormented Shrine](https://github.com/2x-Helix/Tormented-Shrine/tree/775e1a1e08ab0580709b7204abba237058c27327)
+  supplies `Content/FirstPerson/Maps/FirstPersonMap.umap`, four editor bookmarks and author
+  screenshots. Scope imports 115 external actors, 464 instances, 1,545,882 triangles and 37
+  images after following redirects and active material attributes. The unresolved mesh,
+  material and normal texture belong to `/Engine`. The frontal author screenshot in
+  `FIT3097-A1_Custom-Shaders_MatthewSiegenthaler.pdf` aligns the gate, statues and lanterns with
+  the Prism replay using eye `15.65 2.97 9.45`, target `15.65 2.97 19.45`, vertical FOV
+  `56.66` and aspect `1.85484`. Low settles 23 visible streamed textures in 29 frames.
+  The native High replay at 1280 × 690 settles the same 23 textures and four streamed meshes
+  in 30 frames on Vulkan with Lavapipe. The gate and lantern pools align at the frontal view.
+  Scaling the sky with the 0.36-lux sun removes the daylight glare. Linking external actor
+  attachments restores the orange pools around the stone lanterns at the same camera. The
+  author reference has a darker, more cyan sky with clouds and a different bloom and material
+  response. Use the same angle for light and shadow comparisons. Qualify foliage animation,
+  wetness, moss layering and the independent water view once their source graphs cook.
+- Evidence: the [UE5.3 FreePalestine city](https://github.com/HakanAkkurt/FreePalestine/tree/f15f7064ccb5177912c1ef1a957540cf7744ea6e)
+  supplies `Content/ThirdPerson/Maps/ThirdPersonMap.umap` and eight Unreal screenshots. The
+  8,348 checked-in project files were verified against that revision. Scope reads 5,917
+  external actors and 7,205 nodes. Reading the UE5.3 cloth mesh adds 8,820 placed triangles
+  in its saved pose, for a total of 535,796. With 422 unresolved meshes and 66 unresolved
+  materials, use the fixture to exercise World Partition and unavailable packs until all scene
+  dependencies are available for a visual comparison.
+  Package-level Blueprint failures now leave 41 missing-package diagnostics where the
+  previous capped report held 600 component entries for those packages. The resulting 531
+  reports retain the material dependencies alongside the mesh and Blueprint diagnostics.
+  The saved perspective shows the missing city surroundings. A dedicated Low view at
+  eye `267 30 134`, target `331.61246 20 183.78866` and vertical FOV `49` isolates the
+  imported Dome of the Rock and settles its 16 visible streamed images. The project also
+  supplies an independent specialized-material replay at `LevelPrototyping/Meshes/SM_Cube.uasset`.
+  Render it with eye `2.25 1.65 2.75`, target `0.5 0.5 0.5` and vertical FOV `42`.
 - Next: use the import report and a 640-pixel Low capture to verify visible placements and
   texture assignments. Once the scene content matches, capture High at the same camera to
   compare light, shadows and material detail. Compare Sponza at fixed exposure. Inspect Castle's

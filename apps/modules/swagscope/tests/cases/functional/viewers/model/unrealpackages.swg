@@ -66,6 +66,44 @@ using Core, Core.Math, Gui, Viewers.Model.Unreal
     Swag.require(stockMesh("/Engine/EngineSky/SM_SkySphere").primitives.isEmpty())
 }
 
+#test
+{
+    var package: Package
+    package.path = "Content/Props/Old.uasset"
+    for name in ["None", "ObjectRedirector", "Old", "/Game/Meshes/New", "New"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    package.imports.add([{nameIndex: 1}, {nameIndex: 3}, {outer: -2, nameIndex: 4}])
+    for version in [0_u32, 1012]
+    {
+        package.version = version
+        package.data.clear()
+        if version
+        {
+            package.data.add(0)     // UObject property serialization flags.
+        }
+
+        package.data.addLittleEndian(0_u64)   // Property terminator.
+        package.data.addLittleEndian(0_u32)   // No UObject GUID.
+        package.data.addLittleEndian(-3_s32)
+        package.exports.clear()
+        package.exports.add({classIndex: -1, nameIndex: 2, size: package.data.count})
+        let destination = expect package.assetRedirect()
+        Swag.require(destination == "/Game/Meshes/New")
+
+        // A redirector for a different object in the same file cannot replace the package asset.
+        package.path = "Content/Props/Other.uasset"
+        let unrelated = expect package.assetRedirect()
+        Swag.require(unrelated.isEmpty())
+        package.path = "Content/Props/Old.uasset"
+
+        Math.writeLittleEndian(package.data.toSlice(), package.data.count - 4, 0_s32)
+        requireError(try package.assetRedirect())
+    }
+}
+
 func editorPackageWithMeshImport(version: u32, ue5Version = 0_u32)->Array!{u8}
 {
     const names = ["/Engine/BasicShapes/Cube", "Cube"]

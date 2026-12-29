@@ -297,16 +297,24 @@ impl GraphTuner
     }
 }
 
+// Keeps the tuning samples for one effective allowance.
+struct GraphWorkerTuner
+{
+    workers: u32
+    tuner:   GraphTuner
+}
+
 // Keeps the learned pass costs and worker-specific tuning samples of one logical view.
 struct GraphRecordingHistory
 {
-    costs:         Array!{GraphPassCost}
-    costIndices:   HashTable!{u64, u32}       // One past the retained cost index by key.
-    frame:         u64                       // Graph executions of this view.
-    nextExpiry:    u64 = Swag.U64.Max         // Earliest frame when a retained cost could expire.
-    tuner:         GraphTuner                // Parts per worker when the whole pool is available.
-    workerTuners:  Array!{GraphTuner}        // Separate cost comparisons for smaller host allowances.
-    tunedWorkers:  u32                       // Effective allowance, zero for the whole pool.
+    costs:            Array!{GraphPassCost}
+    costIndices:      HashTable!{u64, u32}      // One past the retained cost index by key.
+    frame:            u64                      // Graph executions of this view.
+    nextExpiry:       u64 = Swag.U64.Max        // Earliest frame when a retained cost could expire.
+    tuner:            GraphTuner               // Parts per worker for the first full pool size.
+    workerTuners:     Array!{GraphWorkerTuner}  // Tuning for other allowances used by this view.
+    tunerWorkers:     u32                      // Effective allowance of the inline tuner.
+    tunedWorkerIndex: u32                      // One past the active array index, zero for the inline tuner.
 }
 
 // Splits the passes of a [[RenderGraph]] into parts of balanced cost, from the costs measured in
@@ -422,14 +430,30 @@ impl GraphBalance
 
     // Returns the ticks a part aims at, for a frame whose live passes are predicted to take
     // `total` ticks. A probe and its reference both use the same worker allowance.
-    mtd partTicks(total: f64, workers = 0_u32)->f64
+    mtd partTicks(total: f64, workers = 0_u32)->f64 => .partTicks(total, workers, Swag.workerCount() + 1)
+
+    mtd partTicks(total: f64, workers, available: u32)->f64
     {
-        let available = Swag.workerCount() + 1
-        let runners   = workers ? Math.min(workers, available) : available
-        .tunedWorkers = runners == available ? 0 : runners
-        if .tunedWorkers > .workerTuners.count
+        let runners = workers ? Math.min(workers, available) : available
+        if not .tunerWorkers
         {
-            .workerTuners.resize(.tunedWorkers)
+            .tunerWorkers = available
+        }
+
+        .tunedWorkerIndex = 0
+        if runners != .tunerWorkers
+        {
+            for ref entry, index in .workerTuners where entry.workers == runners
+            {
+                .tunedWorkerIndex = cast(u32, index + 1)
+                break
+            }
+
+            if not .tunedWorkerIndex
+            {
+                .workerTuners.add({workers: runners})
+                .tunedWorkerIndex = cast(u32, .workerTuners.count)
+            }
         }
 
         let floor = .minPartTicks ? cast(f64, .minPartTicks) : cast(f64, Time.monotonicFrequency()) / 4000
@@ -443,7 +467,7 @@ impl GraphBalance
 
     mtd activeTuner()->*GraphTuner
         where result from me
-        => .tunedWorkers ? ref .workerTuners[.tunedWorkers - 1] : ref .tuner
+        => .tunedWorkerIndex ? ref .workerTuners[.tunedWorkerIndex - 1].tuner : ref .tuner
 
     // Lower bound required by a pass's hard item limit.
     func minimumParts(items, maxItems: u32)->u32 => items and maxItems ? 1 + (items - 1) / maxItems : 1

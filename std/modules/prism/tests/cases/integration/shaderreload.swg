@@ -28,6 +28,14 @@ const ReloadSource = """
         return color // As it comes.
     }
 
+    struct ReloadCorner
+    {
+        xy: F32x2
+    }
+
+    #[Swag.Shader.Vertex]
+    func placeReload(#[Swag.Shader.StageInput] corner: ReloadCorner)->ScreenVertex => {[corner.xy.x, corner.xy.y, 0, 1]}
+
     #[Swag.Shader.Fragment]
     func paintReload!{Scale: u32}(push: ReloadPush)->F32x4 => tint(push.color) * cast(f32, Scale)
 
@@ -54,6 +62,31 @@ const ReloadSource = """
     #[Swag.Shader.Fragment]
     func paintMeshReload(#[Swag.Shader.StageInput] point: ReloadVertex)->F32x4 => point.color
 
+    struct VaryingOut
+    {
+        #[Swag.Shader.Position]
+        position: F32x4
+        channels: F32x4
+    }
+
+    struct VaryingIn
+    {
+        channels: F32x4 // Read varying.
+    }
+
+    #[Swag.Shader.Vertex]
+    func coverVarying(push: ReloadPush)->VaryingOut
+    {
+        let place = squareCorner(Swag.Shader.vertexIndex()) * 4 - 1
+        return {[place.x, place.y, 0, 1], push.color}
+    }
+
+    #[Swag.Shader.Fragment]
+    func paintVarying(#[Swag.Shader.StageInput] point: VaryingIn)->F32x4
+    {
+        let green = point.channels.y == 1 ? 1.0_f32 : 0
+        return [1 - green, green, 0, 1]
+    }
     """
 
 // The constants that the test gives to these shaders.
@@ -69,6 +102,7 @@ const ReloadFile: string = #run swagFile("paint.swg", ReloadSource)
 
 func reloadStage(entry: string, arguments: [..] const u64 = [])->string => kept(swagStage(entry, [SwagCommon, SwagFullScreen, ReloadFile], arguments))
 
+const PlaceReload:     string = #run reloadStage("placeReload")
 const PaintReload:     string = #run reloadStage("paintReload", [1])
 const PaintReloadMore: string = #run reloadStage("paintReload", [2])
 const FillReload:      string = #run reloadStage("fillReload")
@@ -145,7 +179,7 @@ impl ReloadTrial
     }
 
     // Returns the color that a pipeline gives to the middle of a target.
-    mtd color(pipeline: PipelineHandle, isMesh = false)->u32
+    mtd color(pipeline: PipelineHandle, isMesh = false, vertices: BufferHandle = {})->u32
     {
         let gpu: IDevice = .device
         let target       = expect gpu.createTarget({width: 8, height: 8})
@@ -154,6 +188,11 @@ impl ReloadTrial
         commands.beginPass(target, {0, 0, 0, 1})
         commands.setPipeline(pipeline)
         commands.setPushConstants(ReloadConstants{})
+        if vertices.isValid()
+        {
+            commands.setVertexBuffer(0, vertices, #sizeof(Vector2))
+        }
+
         if isMesh
         {
             commands.drawMeshTasks(1)
@@ -257,12 +296,12 @@ impl ReloadTrial
     check(Pixel.Argb.Lime)
     Swag.require(trial.value(fill) == 201)
 
-    // The line and the column are those of the file, and the pipelines say it once. The one that does not need the wrong
-    // function goes on.
+    // All pipelines in the failed save keep their previous shaders. Shared diagnostics
+    // identify the original line and column once.
     trial.save("return color", "return missingColor")
     trial.settle()
     check(Pixel.Argb.Lime)
-    Swag.require(trial.value(fill) == 101)
+    Swag.require(trial.value(fill) == 201)
     let broken = trial.device.shaderReload()
     Swag.require(broken.failed == count - 1)
     Swag.require(Utf8.startsWith(broken.message, Format.toString("%:22:12: ", trial.path)), broken.message)
@@ -303,6 +342,56 @@ impl ReloadTrial
     Swag.require(trial.device.shaderReload().saves == 0)
 }
 
+// Every dependent pipeline publishes together. A compile error or a newer save keeps
+// the previous generation visible until a complete set is ready.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var trial = ReloadTrial.create()
+    defer trial.close()
+    let paint = trial.createPaint(PaintReload)
+    let more  = trial.createPaint(PaintReloadMore)
+    let gpu: IDevice = trial.device
+    defer gpu.destroyPipeline(paint)
+    defer gpu.destroyPipeline(more)
+    Swag.require(trial.color(paint) == Pixel.Argb.Lime and trial.color(more) == Pixel.Argb.Lime)
+
+    const Entry = "func paintReload!{Scale: u32}(push: ReloadPush)->F32x4 => tint(push.color) * cast(f32, Scale)"
+    const Broken = """
+        func paintReload!{Scale: u32}(push: ReloadPush)->F32x4
+        {
+            #static if Scale == 2
+            {
+                return missingColor
+            }
+
+            return [1, 0, 0, 1]
+        }
+        """
+    trial.save(Entry, Broken)
+    trial.settle()
+    let broken = trial.device.shaderReload()
+    let first = trial.color(paint)
+    let second = trial.color(more)
+    Swag.require(broken.failed == 1 and broken.reloaded == 0)
+    Swag.require(first == Pixel.Argb.Lime and second == Pixel.Argb.Lime)
+
+    let lanes = trial.device.pipelineConcurrency()
+    trial.device.setPipelineConcurrency(0)
+    defer trial.device.setPipelineConcurrency(lanes)
+    trial.save("return color // As it comes.", "return color.yxzw")
+    Swag.require(trial.color(paint) == Pixel.Argb.Lime)
+    Swag.require(trial.device.shaderReload().pending == 2)
+
+    trial.save("return color // As it comes.", "return color.xzyw")
+    trial.device.setPipelineConcurrency(lanes)
+    trial.device.waitForShaderCooks()
+    Swag.require(trial.color(paint) != Pixel.Argb.Red)
+    Swag.require(trial.color(more) != Pixel.Argb.Red)
+    trial.settle()
+    Swag.require(trial.color(paint) == Pixel.Argb.Blue and trial.color(more) == Pixel.Argb.Blue)
+}
+
 // What the program gives to a shader is what it was built with: another size of the push constants or of the groups is refused,
 // a constant that is no longer read is not, and a structure with other fields is pointed out.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -334,6 +423,99 @@ impl ReloadTrial
     let gpu: IDevice = trial.device
     gpu.destroyPipeline(paint)
     gpu.destroyPipeline(fill)
+}
+
+// Equal-size type and offset edits preserve the previous pipeline. Field names can change
+// while their storage layout stays compatible.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var trial = ReloadTrial.create()
+    defer trial.close()
+    let paint = trial.createPaint(PaintReload)
+    let gpu: IDevice = trial.device
+    defer gpu.destroyPipeline(paint)
+
+    trial.save("spare:  U32x2", "spare:  F32x2")
+    trial.settle()
+    let retyped = trial.device.shaderReload()
+    Swag.require(retyped.failed == 1 and retyped.reloaded == 0)
+    Swag.require(retyped.message.contains("push-constant layout"), retyped.message)
+    Swag.require(trial.color(paint) == Pixel.Argb.Lime)
+
+    trial.save("    values: u32\n    base:   u32\n    spare:  U32x2",
+               "    spare:  U32x2\n    values: u32\n    base:   u32")
+    trial.settle()
+    let moved = trial.device.shaderReload()
+    Swag.require(moved.failed == 2 and moved.reloaded == 0)
+    Swag.require(moved.message.contains("push-constant layout"), moved.message)
+    Swag.require(trial.color(paint) == Pixel.Argb.Lime)
+
+    trial.save("spare:  U32x2", "padding: U32x2")
+    trial.settle()
+    let renamed = trial.device.shaderReload()
+    Swag.require(renamed.failed == 2 and renamed.reloaded == 1)
+    Swag.require(trial.color(paint) == Pixel.Argb.Lime)
+}
+
+// A vertex input keeps its type as well as its location across a reload.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var trial = ReloadTrial.create()
+    defer trial.close()
+    let gpu: IDevice = trial.device
+    let corners: [6] f32 = [-1, -1, 3, -1, -1, 3]
+    let vertices = expect gpu.createBuffer({size: #sizeof(corners), usage: .Vertex},
+                                          Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
+    defer gpu.destroyBuffer(vertices)
+    let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]
+    let paint = expect gpu.createPipeline({shaders: {PlaceReload, PaintReload, name: "test.reload.attributes"},
+                                           attributes: attributes, cullMode: .None, depthTest: false, pushConstantBytes: #sizeof(ReloadConstants)})
+    defer gpu.destroyPipeline(paint)
+    Swag.require(trial.color(paint, vertices: vertices) == Pixel.Argb.Lime)
+
+    trial.save("xy: F32x2", "xy: F32x4")
+    trial.settle()
+    let changed = trial.device.shaderReload()
+    Swag.require(changed.failed == 1 and changed.reloaded == 0)
+    Swag.require(changed.message.contains("vertex attribute 0 changed"), changed.message)
+    Swag.require(trial.color(paint, vertices: vertices) == Pixel.Argb.Lime)
+
+    trial.save("return color // As it comes.", "return [1, 0, 0, color.w]")
+    trial.settle()
+    let mended = trial.device.shaderReload()
+    Swag.require(mended.failed == 1 and mended.reloaded == 1)
+    Swag.require(trial.color(paint, vertices: vertices) == Pixel.Argb.Red)
+}
+
+// A failed vertex-to-fragment link retains the original pipeline until both stages agree.
+const CoverVarying = #run reloadStage("coverVarying")
+const PaintVarying = #run reloadStage("paintVarying")
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var trial = ReloadTrial.create()
+    defer trial.close()
+    let gpu: IDevice = trial.device
+    let paint = expect gpu.createPipeline({shaders: {CoverVarying, PaintVarying, name: "test.reload.varying"},
+                                           cullMode: .None, depthTest: false, pushConstantBytes: #sizeof(ReloadConstants)})
+    defer gpu.destroyPipeline(paint)
+    Swag.require(trial.color(paint) == Pixel.Argb.Lime)
+
+    trial.save("channels: F32x4 // Read varying.", "channels: U32x4 // Read varying.")
+    trial.settle()
+    let changed = trial.device.shaderReload()
+    Swag.require(changed.failed == 1 and changed.reloaded == 0)
+    Swag.require(changed.message.contains("varying location 0") and trial.color(paint) == Pixel.Argb.Lime)
+
+    trial.save("return [1 - green, green, 0, 1]", "return [green, 1 - green, 0, 1]")
+    trial.settle()
+    let mended = trial.device.shaderReload()
+    Swag.require(mended.failed == 1 and mended.reloaded == 1)
+    Swag.require(trial.color(paint) == Pixel.Argb.Red)
+    Swag.require(trial.device.stats().validationMessages == 0)
 }
 
 // A view follows the shaders of Prism from a command, between two frames: every file that its pipelines hold is found from the text of the

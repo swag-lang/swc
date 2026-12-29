@@ -544,6 +544,11 @@ internal impl RenderWorld
 // The first hand-off and any hand-off that can no longer follow that log carry a whole copy.
 // A delta carries light and fog tables when their revision changes, along with animated material state.
 //
+// Each hand-off has one producer and one reader. To publish from the same world to readers
+// at different cadences, give each reader its own hand-off. The producer can publish to the
+// other readers while one queue is full. After that reader drains its queue, retry with the
+// current world and its matching view inputs and origin.
+//
 // Three packets circulate. The writer collects changes when a packet is free, while the reader
 // applies published packets in order. When the reader holds both available packets, a later
 // publish collects the changes still needed by the mirror. Edit and query node placements on
@@ -627,18 +632,37 @@ impl WorldHandoff
     private mtd captureSlotChanges(packet: *WorldChanges, source: *const RenderWorld)
     {
         let slots = source.slotCount()
-        let words = (slots + 63) / 64
         let since = .cursor.serial
-        if slots >= 32768 and
-           packet.log.count >= Math.max(4096, words) and
-           not Slice.isSorted(packet.log.toSlice())
+        let edits = packet.log.toSlice()
+        let words = (slots + 63) / 64
+        let dense = slots >= 32768 and edits.count >= Math.max(4096, words)
+        // Check order for short journals and for the dense path that already needs the decision.
+        if (edits.count <= 8 or dense) and slotEditsInOrder(edits)
+        {
+            // Repeated entries are adjacent. Removed tail slots still belong to the journal.
+            var previous = Swag.U32.Max
+            for slot in edits where slot != previous
+            {
+                if slot >= slots
+                {
+                    break
+                }
+
+                packet.addSlot(source, slot, since)
+                previous = slot
+            }
+
+            return
+        }
+
+        if dense
         {
             .captureSlotsInOrder(packet, source, slots, words, since)
             return
         }
 
         .captured.clear()
-        for slot in packet.log where slot < source.slotCount()
+        for slot in edits where slot < slots
         {
             let count = .captured.count
             discard .captured.add(slot)
@@ -647,6 +671,23 @@ impl WorldHandoff
                 packet.addSlot(source, slot, since)
             }
         }
+    }
+
+    #[Swag.Inline]
+    private func slotEditsInOrder(edits: [..] const u32)->bool
+    {
+        var previous = 0_u32
+        for slot in edits
+        {
+            if slot < previous
+            {
+                return false
+            }
+
+            previous = slot
+        }
+
+        return true
     }
 
     // Reads a dense, scattered delta in slot order, then assembles its palettes in first-edit order.
@@ -901,7 +942,14 @@ impl WorldHandoff
         return .receivePackets(target, frame)
     }
 
-    private mtd receivePackets(target: *RenderWorld, frame: maybe *WorldFrameSnapshot)->u64
+    // Takes the tick from the last applied packet without taking its view input lists.
+    internal mtd receiveWithTick(target: *RenderWorld, simulationTick: *SimulationTick)->u64
+    {
+        return .receivePackets(target, null, simulationTick)
+    }
+
+    private mtd receivePackets(target: *RenderWorld, frame: maybe *WorldFrameSnapshot,
+                               simulationTick: maybe *SimulationTick = null)->u64
     {
         let first = .consumed
         var result: u64
@@ -951,6 +999,11 @@ impl WorldHandoff
                 target.handoffOrigin = .origin
                 target.handoffNext   = .consumed
                 .waitingForSnapshot  = false
+                if simulationTick
+                {
+                    deref simulationTick = {value: packet.frame.simulationTick(), known: packet.frame.hasFrame()}
+                }
+
                 if frame
                 {
                     var previous = #move deref frame

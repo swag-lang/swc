@@ -16,6 +16,7 @@ struct ObjectExport
     classIndex: s32
     outer:      s32
     nameIndex:  u32
+    number:     u32
     flags:      u32
     size:       u64
     offset:     u64
@@ -302,7 +303,8 @@ impl Package
             let classIndex = try reader.number!{s32}()
             try reader.skip(8)     // Super and template indices.
             let outer = try reader.number!{s32}()
-            let name  = try result.readName(ref reader)
+            let name  = try result.readNameIndex(ref reader)
+            let number = try reader.number!{u32}()
             let flags = try reader.number!{u32}()
             let size  = try reader.number!{u64}()
             let start = try reader.number!{u64}()
@@ -329,7 +331,7 @@ impl Package
                 try reader.skip(16)     // Script serialization start and end.
             }
 
-            result.exports.add({classIndex: classIndex, outer: outer, nameIndex: name,
+            result.exports.add({classIndex: classIndex, outer: outer, nameIndex: name, number: number,
                                 flags: flags, size: size, offset: start})
         }
 
@@ -416,6 +418,46 @@ impl Package
             }
 
             index = -cast(s64, imported.outer) - 1
+        }
+
+        return ""
+    }
+
+    // A standalone editor redirector stores its destination after the UObject payload.
+    mtd const assetRedirect()->String fail
+    {
+        let assetName = Path.fileNameWithoutExtension(.path) orelse ""
+        for object in .exports where object.outer == 0 and
+                                     .className(object) == "ObjectRedirector" and
+                                     .name(object.nameIndex) == assetName
+        {
+            var reader = try .objectData(object)
+            try .beginObjectProperties(ref reader)
+            var property: Property
+            while try .readProperty(ref reader, ref property)
+            {
+            }
+
+            if try reader.number!{u32}()
+            {
+                try reader.skip(16)     // UObject GUID.
+            }
+
+            let reference = try reader.number!{s32}()
+            let target    = .importPath(reference)
+            if not isContentReference(target)
+            {
+                fail InvalidFormatError{"The Unreal asset redirector has no mounted package destination."}
+            }
+
+            let imported = .imports[cast(u64, -cast(s64, reference) - 1)]
+            let name = .name(imported.nameIndex)
+            if not isContentReference(name) and name != (Path.fileName(target) orelse "")
+            {
+                fail UnsupportedFormatError{"The Unreal asset redirector targets a subobject."}
+            }
+
+            return target
         }
 
         return ""

@@ -36,6 +36,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     let wanted   = view.request(camera, 32, 24, {0, 0, 0, 1})
     let pending  = view.status()
     Swag.require(wanted == replaced + 1 and pending.requestedFrame == wanted and pending.completedFrame == 0)
+    Swag.require(pending.pendingFrame == wanted and not pending.borrowedFrameOffers and not pending.heldBorrowedFrames)
     Swag.require(pending.replacedRequests == 1 and pending.lastReplacedFrame == replaced)
 
     let previous = device.graphicsTicket()
@@ -43,6 +44,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     let submitted = device.graphicsTicket()
     let completed = view.status()
     Swag.require(completed.completedFrame == wanted and completed.failure.isEmpty() and not completed.completedOriginRevision)
+    Swag.require(not completed.pendingFrame and completed.borrowedFrameOffers == 1 and not completed.heldBorrowedFrames)
     Swag.require(completed.completedTiming.requestedAt >= postedAt and
                  completed.completedTiming.publishedAt >= completed.completedTiming.requestedAt)
     Swag.require(completed.resolution.outputWidth == 32 and completed.resolution.outputHeight == 24)
@@ -116,12 +118,14 @@ impl IRenderOverlay for UnrenderableHostOverlay
     Swag.require(not (expect view.drawBorrowedRequest()))
     let pending = view.status()
     Swag.require(pending.completedFrame == serial and not pending.skippedBorrowedFrames)
+    Swag.require(pending.borrowedFrameOffers == ViewTargetExchange.Slots and not pending.heldBorrowedFrames)
     let shown = view.takeBorrowedFrame()
     Swag.require(shown.lease.isValid() and shown.serial == serial)
     defer Swag.require(view.releaseBorrowedFrame(shown.lease))
     let retired = view.status()
     Swag.require(retired.skippedBorrowedFrames == ViewTargetExchange.Slots - 1 and
                  retired.lastSkippedBorrowedFrame == shown.serial - 1)
+    Swag.require(not retired.borrowedFrameOffers and retired.heldBorrowedFrames == 1)
     Swag.require(not retired.replacedRequests and not retired.skippedReadbacks and not retired.replacedUnreadFrames)
     Swag.require(not view.takeBorrowedFrame().lease.isValid())
     Swag.require(view.status().skippedBorrowedFrames == retired.skippedBorrowedFrames)
@@ -149,7 +153,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     let instance = source.instanceOf(0)
     view.setScene(#move scene)
     view.attachWorld(ref handoff)
-    Swag.require(handoff.publishFrame(ref source, [], 1, originRevision: 41))
+    Swag.require(handoff.publishFrame(ref source, [], 0, originRevision: 41))
 
     let first = view.request(camera, 48, 36, {0, 0, 0, 1})
     Swag.require(expect view.drawBorrowedRequest(), view.frameFailure())
@@ -159,6 +163,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     Swag.require(not (expect view.drawBorrowedRequest()))
     let shown = view.takeBorrowedFrame()
     Swag.require(shown.lease.isValid() and shown.serial == first and shown.originRevision == 41)
+    Swag.require(shown.simulationTick.known and shown.simulationTick.value == 0)
     defer Swag.require(view.releaseBorrowedFrame(shown.lease))
     view.setPresentedFrame(shown.serial)
 
@@ -184,6 +189,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
 
     let next = view.takeBorrowedFrame()
     Swag.require(next.lease.isValid() and next.serial == latest and next.originRevision == 42)
+    Swag.require(next.simulationTick.known and next.simulationTick.value == 2)
     defer Swag.require(view.releaseBorrowedFrame(next.lease))
 
     let beforeCancel = device.graphicsTicket()
@@ -191,7 +197,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     Swag.require(not (expect view.drawBorrowedRequest()))
     let cancelledCopy = device.graphicsTicket()
     Swag.require(cancelledCopy.value > beforeCancel.value and not view.takePick(cancelled, ref result))
-    view.cancelPick(cancelled)
+    Swag.require(view.cancelPick(cancelled) and not view.cancelPick(cancelled))
     let retried = view.requestPick(24, 18, shown.serial)
     result = {frameRequest: discarded, width: 40}
     expect gpu.wait(cancelledCopy)
@@ -212,6 +218,10 @@ impl IRenderOverlay for UnrenderableHostOverlay
 
     let captured = view.request(camera, 32, 24, {0, 0, 0, 1}, picking: true)
     Swag.require(expect view.drawBorrowedRequest(), view.frameFailure())
+    let replayed = view.status()
+    Swag.require(replayed.completedFrame == captured and
+                 replayed.completedSimulationTick.known and
+                 replayed.completedSimulationTick.value == 2)
     let snapshot = view.takePickingFrame(captured)
     let sample = snapshot.sample(16, 12, captured, captured)
     Swag.require(sample.available and sample.originRevision == 42)
@@ -228,6 +238,69 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
     let frame = view.takeBorrowedFrame()
     Swag.require(frame.lease.isValid() and frame.serial == serial)
     return frame
+}
+
+// Fast and slow views consume independent queues from the same simulation world.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    var fastHandoff, slowHandoff: WorldHandoff
+    let fast = expect View.openBorrowed(device)
+    defer View.close(fast)
+    let slow = expect View.openBorrowed(device)
+    defer View.close(slow)
+
+    var scene = screenCube()
+    var source: RenderWorld
+    source.extract(ref scene)
+    let instance = source.instanceOf(0)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    for view in [fast, slow]
+    {
+        view.setProfiling(false)
+        view.setRenderSettings(cpuRenderSettings())
+    }
+
+    fast.setScene(#move scene)
+    slow.setScene(screenCube())
+    fast.attachWorld(ref fastHandoff)
+    slow.attachWorld(ref slowHandoff)
+
+    Swag.require(slowHandoff.publishFrame(ref source, [], 0, originRevision: 40))
+    let held = takeHostFrame(slow, device, slow.request(camera, 24, 16, {0, 0, 0, 1}))
+    defer Swag.require(slow.releaseBorrowedFrame(held.lease))
+    slow.setPresentedFrame(held.serial)
+
+    for tick in 1_u64 until 4
+    {
+        source.setTransform(instance, Core.Math.Matrix4x4.createTranslation({cast(f32, tick), 0, 0}))
+        Swag.require(fastHandoff.publishFrame(ref source, [], tick, originRevision: 40 + tick))
+        let accepted = slowHandoff.publishFrame(ref source, [], tick, originRevision: 40 + tick)
+        Swag.require(accepted == (tick < 3))
+        let frame = takeHostFrame(fast, device, fast.request(camera, 32, 24, {0, 0, 0, 1}))
+        Swag.require(frame.originRevision == 40 + tick and frame.simulationTick.known and frame.simulationTick.value == tick)
+        Swag.require(fast.releaseBorrowedFrame(frame.lease))
+    }
+
+    let lagged = takeHostFrame(slow, device, slow.request(camera, 24, 16, {0, 0, 0, 1}))
+    Swag.require(lagged.originRevision == 42 and lagged.simulationTick.known and lagged.simulationTick.value == 2)
+    Swag.require(slow.releaseBorrowedFrame(lagged.lease))
+    let laggedStatus = slow.status()
+    Swag.require(laggedStatus.completedFrame == lagged.serial and laggedStatus.completedOriginRevision == 42)
+    Swag.require(laggedStatus.completedSimulationTick.known and laggedStatus.completedSimulationTick.value == 2)
+    Swag.require(laggedStatus.presentedFrame == held.serial)
+    Swag.require(fast.status().completedOriginRevision == 43 and fast.status().worldHandoffs == 3)
+    Swag.require(laggedStatus.worldHandoffs == 3)
+
+    Swag.require(slowHandoff.publishFrame(ref source, [], 3, originRevision: 43))
+    let caughtUp = takeHostFrame(slow, device, slow.request(camera, 24, 16, {0, 0, 0, 1}))
+    Swag.require(caughtUp.originRevision == 43 and caughtUp.simulationTick.known and caughtUp.simulationTick.value == 3)
+    Swag.require(held.originRevision == 40 and held.simulationTick.known and held.simulationTick.value == 0)
+    Swag.require(slow.releaseBorrowedFrame(caughtUp.lease) and slow.status().worldHandoffs == 4)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 
 // A full presenter can stop the view past a scene change and resize until it returns a slot.
@@ -320,7 +393,7 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
     world.extract(ref scene)
     world.originRevision = 41
     var handoff: WorldHandoff
-    Swag.require(handoff.publish(ref world))
+    Swag.require(handoff.publishFrame(ref world, [], 0))
     let view = expect View.open(shaderFallbacks: false)
     defer View.close(view)
     view.setRenderSettings(cpuRenderSettings())
@@ -332,7 +405,9 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
         return view.status().completedFrame == shown
     })
 
-    Swag.require(view.frameFailure().isEmpty() and view.status().completedOriginRevision == 41)
+    let shownStatus = view.status()
+    Swag.require(shownStatus.failure.isEmpty() and shownStatus.completedOriginRevision == 41)
+    Swag.require(shownStatus.completedSimulationTick.known and shownStatus.completedSimulationTick.value == 0)
     var expired: [12] u64
     for ref serial in expired
     {
@@ -367,8 +442,11 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
                         => view.status().completedFrame == next)
     let status = view.status()
     Swag.require(status.failure.isEmpty() and status.replacedUnreadFrames == 1 and status.lastReplacedUnreadFrame == shown)
-    Swag.require(status.completedFrame == next and status.completedOriginRevision == 42)
+    Swag.require(status.completedFrame == next and status.completedOriginRevision == 42 and
+                 not status.completedSimulationTick.known)
     var taken, origin: u64
-    Swag.require(view.takeFrame(ref taken, ref origin).width == 32 and taken == next and origin == 42)
+    var tick = shownStatus.completedSimulationTick
+    Swag.require(view.takeFrame(ref taken, ref origin, ref tick).width == 32 and taken == next and origin == 42)
+    Swag.require(not tick.known)
     Swag.require(view.takeFrame(ref taken, ref origin).pixels.isEmpty() and not taken and not origin)
 }

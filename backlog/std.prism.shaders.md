@@ -415,6 +415,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   cook coordinates by content key and writable local tier, and waiting callers reuse the
   published pack. A test also holds two separate local tiers in their compilers at the same time
   and retries the same key after a compiler failure.
+- Progress: Vulkan graphics creation uses a resident fallback pair while the cook lane looks
+  for the exact stages in the shared tier. With a deliberately stalled shared pack, the
+  creation call fell from 2,011 ms to under 1 ms. The native fixture then loads the exact
+  pack from the share. A separate device with an empty local tier still draws the exact
+  shared pair on its first draw.
 - Next: Count normalization, key construction, pack reads, bytes and compiler invocations per
   distinct stage. Compare a bounded memory cache with direct pack reads and exercise cancellation
   while waiting for an active cook.
@@ -471,6 +476,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.097 — Prove offline gameplay coverage on a clean installation
 
 - Tags: #test #validate #robustness #gpu #rendering #build #3d
+- Progress: Scene preparation queues the software probe variant that unlit, diffuse and
+  factor-based scenes can use while the hardware top level is pending. The High warm-cache
+  replay now finds that variant before the first frame and reopens with zero stage compiles.
+  The replay previously cooked one software probe stage in the background on the second open.
 - Next: Install only the shipped packs. Disable stage compilation, empty writable caches and
   disconnect the shared tier. Replay camera cuts, weather, zone changes, multiple views, MSAA
   changes and optional paths on full and reduced feature profiles.
@@ -489,6 +498,9 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   across the local, baked and shared tiers. A cached fallback is reused when requested under a
   different diagnostic name. The Vulkan fixture holds the compile lanes at zero, draws the
   fallback, then publishes the exact pipeline without a blocking stage compile.
+- Progress: The Vulkan fixture also withholds the resolve once capture is ready. Both
+  standalone and G-buffer capture keep rendering through the forward pass with identical
+  pixels, no blocking shader compile and no pipeline wait, with CPU or GPU culling.
 - Next: Add a host request for a zone or view with explicit ready, safe fallback, pending,
   unsupported and failed outcomes. Allow explicit loading waits. Trace takePrepared, first
   native format creation and lockedVariant during an interactive replay.
@@ -504,6 +516,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.099 — Schedule pipeline builds against host deadlines and memory
 
 - Tags: #optim #concurrency #gpu #api #startup #streaming
+- Progress: A shader previously reserved the entire 4 GiB default cook budget, so two
+  independent stages compiled serially in the same store. Shader recipes now estimate
+  their own workspace. Device prerequisites can still use the full remaining budget
+  when it is below the estimate. Two probe stages took a median 562 ms before and 347 ms
+  after over six paired runs, with identical SPIR-V digests and 277 MiB peak reservations.
 - Next: Share admission limits with simulation and streaming through the host scheduler. Compare
   current essential, prepared and exact priorities with per-view deadlines and aging. Exercise
   pause, resume, zone replacement, camera cuts and shutdown during a driver call.
@@ -522,6 +539,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   Reload replaces editable source from disk and carries the generated fragments into each
   rebuilt stage. The Vulkan view fixture edits the shared surface source, rebuilds three
   dependent pipelines, then verifies a tone-map edit, a rejected save and the original source.
+- Progress: The Vulkan device publishes the pipeline results of one watched save together,
+  at a submission boundary. A failed stage keeps the previous pipelines for the entire batch.
+  Results from a superseded save are discarded and the affected pipelines are queued for
+  the latest save. Native tests cover a failed specialization and a save made while the
+  previous cooks are held on the queue.
 - Next: Edit a shared include used by depth, shadow and color. Fail one dependent pipeline, then
   save again while old work and two views are active. Track include dependencies and group
   publication by compatible generation at a frame boundary.
@@ -535,13 +557,23 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.101 — Check dynamic Prism shader interfaces across stages and reloads
 
 - Tags: #test #conformance #robustness #gpu #rendering #compiler
+- Progress: Live reload compares the SPIR-V push-constant layout as well as its byte
+  range. The check includes types, member offsets, array strides and matrix layout.
+  Vulkan coverage keeps the old pipeline after a field type change or a move between
+  offsets at the same total size, then accepts a compatible field rename.
 - Next: Consume the compiler interface description at the dynamic Prism boundary. Compare final
   reflection with host roles, offsets, strides, formats, binding types, push ranges,
   specialization and workgroup size. Check links between stages including interpolation and
   attachment types.
-- Evidence: checkReloadedInterface compares constant range end, group size and vertex input
-  locations. Textual structure comparison and per-stage table checks alone cannot prove
-  compatibility.
+- Progress: A reloaded vertex input keeps the type of the original input at its location.
+  The Vulkan fixture changes a two-component input to four components, verifies that the
+  previous pipeline keeps drawing, and recovers on the next compatible save.
+- Progress: A reloaded classic graphics pipeline checks each fragment varying against its
+  vertex output before creating the Vulkan pipeline. The Vulkan test rejects a float to
+  unsigned integer mismatch at the same location and keeps the previous color until a valid
+  save. The check allows narrower scalar or vector inputs when maintenance4 was enabled.
+- Evidence: Descriptor table checks cover individual stages. Mesh stage links, interpolation
+  and attachment types remain open.
 - Done when: Reject equal-size field swaps, changed vertex types at stable locations,
   incompatible varying interpolation and changed writes before replacement. Accept compatible
   renames and supported texture aliases. Exercise baked, runtime and reloaded stages with
@@ -551,9 +583,13 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.102 — Validate game-provided shader passes against graph declarations
 
 - Tags: #feature #test #gpu #rendering #api #compiler
-- Next: Attach a game compute pass and a raster material extension to the host frame graph.
-  Compare declared reads, writes, atomics and unknown accesses against the specialized entry's
-  compiler metadata. Specify layout, capability, fallback and invalidation requirements.
+- Progress: An overlay can check a specialized shader and its actual push arguments against
+  the pass's declared storage-buffer and sampled-texture accesses before recording. Buffer writes
+  and atomics require a graph write. A test reproduces an omitted compute pass under a read-only
+  declaration and checks rejection and retry. The Vulkan texture handoff exercises the same check
+  on a fragment stage with a caller-owned sampled texture.
+- Next: Add explicit conservative scopes for indirect descriptor accesses. Extend the check to
+  raster material extensions and specify layout, capability, fallback and invalidation requirements.
 - Evidence: Custom passes can introduce resource dependencies that the built-in shader set never
   exercises.
 - Done when: An undeclared write is diagnosed before recording. Unknown indirect access requires
@@ -642,6 +678,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   compares the same image on each. Previously the middle profile borrowed pipelines made for
   a five-binding descriptor set and used a four-binding set, reporting 26 layout violations
   on graphics draws and compute dispatches. A fixture with a restricted profile opens its own device.
+- Progress: Mesh shadow pipelines that bake depth bias now keep the cache of their view.
+  A bias change rebuilds the canonical indexed and mesh handles and preserves their mirrored
+  aliases. The fixture alternates two views and changes one bias, and also checks that a
+  dynamic-bias device shares its pipelines across the views.
 - Done when: Reverse request order and randomize insertion across mirrored, paged, deformed,
   mesh and indexed paths. Shared stage keys produce equivalent code and shared native entries
   preserve all required state. Report the smallest conflicting pair and compare rendered IDs and

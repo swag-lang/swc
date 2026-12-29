@@ -15,7 +15,8 @@ internal struct FrameRequest
     waterTime:     f64
     sceneRevision: u64     // Scene selected when the rendering thread takes the request.
     requestedAt:   u64     // Monotonic tick when the owner handed over this request.
-    originRevision: u64    // Origin of the world prepared for this request.
+    originRevision: u64     // Origin of the world prepared for this request.
+    simulationTick: SimulationTick
 }
 
 // Software Vulkan performs both the shader JIT and rendering on the host. For an
@@ -113,6 +114,7 @@ struct View
     mutex:             Swag.Mutex                     // Guards every field below.
 
     startupFailed:    bool                // Terminal failure before the view could process requests.
+    negotiatedDevice: ViewDeviceProfile
     scene:            maybe *Scene        // Scene waiting to be uploaded, owned.
     sceneRevision:    u64                 // Changes when the owner replaces the scene.
     variant:          u32 = NoVariant     // Material variant of the following frames.
@@ -150,6 +152,7 @@ struct View
     frameSerial:      u64
     completedTiming:  ViewCompletionTiming
     completedOriginRevision: u64
+    completedSimulationTick: SimulationTick
     skippedReadbacks: u64
     lastSkippedReadbackFrame: u64
     replacedUnreadFrames: u64
@@ -347,6 +350,16 @@ impl View
     #[Swag.Discardable]
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool, waterTime: f64 = 0)->u64
     {
+        var replaced, replacement, replacementTicks: u64
+        // Write the trace after releasing the request lock.
+        defer
+        {
+            if replaced
+            {
+                .snapshot.recordReplacement(replaced, replacement, replacementTicks)
+            }
+        }
+
         Sync.scopedLock(ref .mutex)
         .serial += 1
         if .deviceFailed.isRaised()
@@ -354,17 +367,25 @@ impl View
             .frameSerial             = .serial
             .completedTiming         = {}
             .completedOriginRevision = 0
+            .completedSimulationTick = {}
             return .serial
         }
 
+        let requestedAt = Time.monotonicTicks()
         if .requested
         {
             .replacedRequests += 1
             .lastReplacedFrame = .wanted.serial
+            if .snapshot.isRecording()
+            {
+                replaced         = .wanted.serial
+                replacement      = .serial
+                replacementTicks = requestedAt
+            }
         }
 
         .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime,
-                   requestedAt: Time.monotonicTicks()}
+                   requestedAt: requestedAt}
         let metering = .settings.autoExposure.enabled
         if .sceneMetering.enabled or not .sceneVolumes.isEmpty() or
            (metering and (camera.metering.overrideRange or camera.metering.compensation != 0))
@@ -553,10 +574,12 @@ impl View
 
     // Returns the newest frame rendered since the last call, or an empty image when there is none.
     //
-    // When supplied, `serial` and `originRevision` receive the request number and coordinate
-    // origin of that image. Both are zero for an empty image. An unspecified origin is also zero.
+    // The optional outputs receive that image's request serial, coordinate origin revision and
+    // published simulation tick. An empty image clears the outputs. An unspecified origin is zero,
+    // and an unspecified tick has `known` false. Tick zero can identify a simulation step.
     // [[Prism.View.status]] counts unread images replaced when a newer frame result arrives.
-    mtd takeFrame(serial: maybe *u64 = null, originRevision: maybe *u64 = null)->Pixel.Image
+    mtd takeFrame(serial: maybe *u64 = null, originRevision: maybe *u64 = null,
+                  simulationTick: maybe *SimulationTick = null)->Pixel.Image
     {
         Sync.scopedLock(ref .mutex)
         if serial
@@ -567,6 +590,11 @@ impl View
         if originRevision
         {
             deref originRevision = .framePending ? .completedOriginRevision : 0
+        }
+
+        if simulationTick
+        {
+            deref simulationTick = .framePending ? .completedSimulationTick : SimulationTick{}
         }
 
         if not .framePending
@@ -598,18 +626,29 @@ impl View
     // Pass the serial of a newly displayed frame, or zero to release the previous frame.
     // The serial must still be recent when first supplied. A new scene releases the old pose.
     // [[Prism.View.status]] records when the presenter first supplied the current serial.
+    // An active profiling capture records each changed nonzero serial and its host notification time.
     mtd setPresentedFrame(serial: u64)
     {
-        Sync.scopedLock(ref .mutex)
-        if serial != .presentedFrame
+        var presentedAt: u64
+        scope
         {
-            .presentedFrame = serial
-            .presentedAt    = serial ? Time.monotonicTicks() : 0
+            Sync.scopedLock(ref .mutex)
+            if serial != .presentedFrame
+            {
+                presentedAt     = serial ? Time.monotonicTicks() : 0
+                .presentedFrame = serial
+                .presentedAt    = presentedAt
+            }
+
+            if serial and not .firstPresentation.isRaised()
+            {
+                .firstPresentation.raise()
+            }
         }
 
-        if serial and not .firstPresentation.isRaised()
+        if presentedAt
         {
-            .firstPresentation.raise()
+            .snapshot.recordPresentation(serial, presentedAt)
         }
     }
 
@@ -793,13 +832,17 @@ impl View
     }
 
     // Releases a pending or completed pick without waiting for any work already running.
-    mtd cancelPick(serial: u64)
+    //
+    // Returns true if this call removed the request. Returns false for unknown, consumed
+    // and already cancelled serials.
+    #[Swag.Discardable]
+    mtd cancelPick(serial: u64)->bool
     {
         Sync.scopedLock(ref .mutex)
         let index = .findPick(serial)
         if index == .picks.count
         {
-            return
+            return false
         }
 
         let completion = .picks[index].completion
@@ -808,6 +851,8 @@ impl View
         {
             completion.publish({frameRequest: .frameSerial})
         }
+
+        return true
     }
 
     // Requests a pick and waits for its result when the caller can block.
@@ -857,22 +902,35 @@ impl View
         return result
     }
 
+    // Returns the negotiated Vulkan device profile of this view.
+    //
+    // The returned snapshot owns its data. A background startup reports `opened` as false
+    // until the device and renderer are ready. The profile remains available after device loss.
+    mtd deviceProfile()->ViewDeviceProfile
+    {
+        Sync.scopedLock(ref .mutex)
+        return .negotiatedDevice
+    }
+
     // Returns the worker's request serials and failure state in one snapshot.
     //
     // A completed request can be waiting for presentation in the host.
     mtd status()->ViewStatus
     {
         Sync.scopedLock(ref .mutex)
-        let skipped = .borrowed ? .borrowed.exchange.skippedFrames() : {count: 0_u64, lastSerial: 0_u64}
-        return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
+        let queue = .borrowed ? .borrowed.exchange.queueStatus() : ViewTargetQueueStatus{}
+        return {requestedFrame: .serial, pendingFrame: .requested ? .wanted.serial : 0,
+                completedFrame: .frameSerial, startupFailed: .startupFailed,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
                 resolution: .resolution, completedTiming: .completedTiming, completedOriginRevision: .completedOriginRevision,
+                completedSimulationTick: .completedSimulationTick,
                 deviceLost: .deviceFailed.isRaised(), deviceLossFrame: .deviceLossFrame,
                 deviceLossObservedAt: .deviceLossObservedAt,
                 replacedRequests: .replacedRequests, lastReplacedFrame: .lastReplacedFrame,
                 skippedReadbacks: .skippedReadbacks, lastSkippedReadbackFrame: .lastSkippedReadbackFrame,
                 replacedUnreadFrames: .replacedUnreadFrames, lastReplacedUnreadFrame: .lastReplacedUnreadFrame,
-                skippedBorrowedFrames: skipped.count, lastSkippedBorrowedFrame: skipped.lastSerial,
+                borrowedFrameOffers: queue.offered, heldBorrowedFrames: queue.held,
+                skippedBorrowedFrames: queue.skipped, lastSkippedBorrowedFrame: queue.lastSkippedSerial,
                 presentedFrame: .presentedFrame, presentedAt: .presentedAt}
     }
 
@@ -1081,6 +1139,7 @@ internal impl View
                 .frameSerial             = .serial
                 .completedTiming         = {}
                 .completedOriginRevision = 0
+                .completedSimulationTick = {}
             }
         }
 
@@ -1213,6 +1272,7 @@ internal impl View
             }
         }
 
+        view.recordDeviceProfile(vulkan)
         view.ready.signal()
 
         // The scene is kept for later updates; frames draw from the world extracted from it, or
@@ -1700,7 +1760,7 @@ internal impl View
                         let slot  = worlds.nextSlot()
                         let world = ref worlds.slots[slot].world
                         work.extract(ref worlds, profiler)
-                        worlds.prepare(view, ref renderer, mirrored, slot)
+                        worlds.prepare(view, ref renderer, mirrored, slot, simulationTick: ref frame.request.simulationTick)
                         worlds.slots[slot].serial = request.serial
                         frame.request.originRevision = world.originRevision
                         if work.asksDevice()
@@ -1716,6 +1776,7 @@ internal impl View
                             waterBodies: scene.waterSurfaces.toSlice(),
                             waterTime: request.waterTime,
                             overlays: drawn.toSlice(),
+                            simulationTick: frame.request.simulationTick,
                             frameRequest: request.serial}
                         try paneDevice.render(ref renderer, device, world, panes.toSlice(), paneWireframes.toSlice(), draw, width, height, panePivot)
                     }
@@ -1771,6 +1832,13 @@ internal impl View
 // last call, which keeps the count of pipelines it swapped in `swapped`.
 internal impl View
 {
+    mtd recordDeviceProfile(device: *const VulkanDevice)
+    {
+        var profile = ViewDeviceProfile.capture(device)
+        Sync.scopedLock(ref .mutex)
+        .negotiatedDevice = #move profile
+    }
+
     // Remembers the device whose shaders the view can follow, or forgets it before it closes.
     mtd setShaderDevice(device: maybe *VulkanDevice)
         where .shaderDevice keeps device

@@ -4,17 +4,20 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
 
 // An editor skeletal model with one source LOD. The section has a nonzero base
 // vertex so the reader has to localize its indices before drawing.
-func skeletalTrianglePackage(lastIndex = 6_u32)->Package
+func skeletalTrianglePackage(lastIndex = 6_u32, legacyEditor = false)->Package
 {
-    var package = Package{version: 1017, renderingVersion: 49, editorVersion: 40,
+    var package = Package{version: legacyEditor ? 1009 : 1017, renderingVersion: 49, editorVersion: 40,
                           skeletalVersion: 18, mainStreamVersion: 121, releaseStreamVersion: 56,
-                          fortniteVersion: 207}
+                          fortniteVersion: legacyEditor ? 111 : 207}
     for name in ["None", "SkeletalMesh", "Example", "root", "Surface"]
     {
         package.names.add(String.from(name))
     }
 
-    package.data.add(0)                     // Object property flags.
+    if not legacyEditor
+    {
+        package.data.add(0)                 // Object property flags.
+    }
     package.data.addLittleEndian(0_u64)     // End of properties.
     package.data.addLittleEndian(0_u32)     // Object GUID flag.
     package.data.resize(package.data.count + 58)     // Strip flags and imported bounds.
@@ -23,7 +26,11 @@ func skeletalTrianglePackage(lastIndex = 6_u32)->Package
         package.data.addLittleEndian(word)
     }
 
-    package.data.resize(package.data.count + 28)     // UV densities and overlay.
+    package.data.resize(package.data.count + 24)     // UV densities.
+    if not legacyEditor
+    {
+        package.data.addLittleEndian(0_u32)            // Overlay material reference.
+    }
     for word in [1_u32, 3, 0, Swag.U32.Max, 5]
     {
         package.data.addLittleEndian(word)
@@ -90,14 +97,17 @@ func skeletalTrianglePackage(lastIndex = 6_u32)->Package
 
 #test
 {
-    let package   = skeletalTrianglePackage()
-    let imported  = expect readMesh(ref package, 0)
-    let primitive = ref imported.mesh.primitives[0]
-    Swag.require(imported.geometry == .ReferencePose)
-    Swag.require(imported.materials[0].name == "Surface")
-    Swag.require(primitive.positions[2].distanceTo({0, 0, 1.2}) < 1e-5)
-    Swag.require(primitive.normals[0] == Vector3{0, 1, 0})
-    Swag.require(Slice.equals(primitive.indices.toSlice(), [0_u32, 1, 2]))
+    for legacyEditor in [false, true]
+    {
+        let package   = skeletalTrianglePackage(legacyEditor: legacyEditor)
+        let imported  = expect readMesh(ref package, 0)
+        let primitive = ref imported.mesh.primitives[0]
+        Swag.require(imported.geometry == .ReferencePose)
+        Swag.require(imported.materials[0].name == "Surface")
+        Swag.require(primitive.positions[2].distanceTo({0, 0, 1.2}) < 1e-5)
+        Swag.require(primitive.normals[0] == Vector3{0, 1, 0})
+        Swag.require(Slice.equals(primitive.indices.toSlice(), [0_u32, 1, 2]))
+    }
 
     let malformed = skeletalTrianglePackage(lastIndex: 7)
     discard catch readMesh(ref malformed, 0) as error

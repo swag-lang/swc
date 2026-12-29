@@ -170,6 +170,7 @@ struct VulkanAdapter
         deviceId:            u32                        // Vulkan device identifier within that vendor.
         headlessRequirement: String                     // First missing headless prerequisite, or empty when the prerequisites are met.
         queueFamilies:       Array!{VkQueueFamilyProperties}     // Available families in Vulkan index order.
+        deviceExtensions:    Array!{VkExtensionProperties}       // Advertised device extension names and specification revisions.
         limits:              VkPhysicalDeviceLimits     // Physical limits reported by the driver.
         coreFeatures:        VkPhysicalDeviceFeatures         // Vulkan 1.0 features available on the physical adapter.
         vulkan12Features:    VkPhysicalDeviceVulkan12Features // Available features promoted to Vulkan 1.2. `pNext` is null.
@@ -342,8 +343,10 @@ struct VulkanDevice
     physical:                   VkPhysicalDevice
     device:                     VkDevice
     vkd:                        DeviceTable
+    enabledExtensionNames:      Array!{string} // Names passed to the Vulkan device creation call.
     multiDrawIndirect:          bool     // Several draw records in one indirect command.
     indirectCount:              bool     // Indirect draws with a count, of several records, from any first instance.
+    maintenance4:               bool     // Whether linked shader inputs may use fewer components than their outputs.
     primitiveIds:               bool     // The geometry shader feature, which lets fragment shaders read `gl_PrimitiveID`.
     limits:                     VkPhysicalDeviceLimits
     memory:                     VulkanMemory
@@ -494,6 +497,15 @@ impl VulkanDevice
 
     // Returns the Vulkan UUID of the physical adapter selected for this device.
     mtd const adapterId()->Guid128 => .selectedAdapterId
+
+    // Returns the names passed as device extensions when creating this logical device.
+    //
+    // Compare with [[Gpu.VulkanAdapter.deviceExtensions]] for the physical adapter's advertised list.
+    // [[Gpu.VulkanDevice.features]] reports usable capabilities, including promoted core features.
+    // The returned slice is valid until the device is closed.
+    mtd const enabledDeviceExtensions()->[..] const string
+        where result from me
+            => .enabledExtensionNames.toSlice()
 
     // Returns the Vulkan queue family used for this kind of submission.
     //
@@ -1194,7 +1206,8 @@ internal impl VulkanDevice
 
     // Returns the first unavailable prerequisite of a Vulkan 1.3 device.
     private mtd missingDeviceRequirement(physical: VkPhysicalDevice, families: [..] const VkQueueFamilyProperties,
-                                         presentation: maybe *const void, features: *const VulkanAdapterFeatureQuery)->string fail
+                                         presentation: maybe *const void, features: *const VulkanAdapterFeatureQuery,
+                                         knownExtensions: maybe *const Array!{VkExtensionProperties} = null)->string fail
     {
         let features12 = ref features.version12
         let features13 = ref features.version13
@@ -1216,8 +1229,14 @@ internal impl VulkanDevice
             return entry.name
         }
 
-        let extensions = try .deviceExtensions(physical)
-        if not hasExtension(extensions, VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME)
+        var queried: Array!{VkExtensionProperties}
+        if not knownExtensions
+        {
+            queried = try .deviceExtensions(physical)
+        }
+
+        let extensions = knownExtensions orelse ref queried
+        if not hasExtension(deref extensions, VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME)
         {
             return VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME
         }
@@ -1256,11 +1275,11 @@ internal impl VulkanDevice
         {
             #static if #os == Swag.TargetOs.Windows
             {
-                return .windowsCompositionRequirement(physical, extensions)
+                return .windowsCompositionRequirement(physical, deref extensions)
             }
             else
             {
-                if not hasExtension(extensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME)
+                if not hasExtension(deref extensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME)
                 {
                     return VK_KHR_SWAPCHAIN_EXTENSION_NAME
                 }
@@ -1378,6 +1397,8 @@ internal impl VulkanDevice
             .scratchAlignment         = Math.max(cast(u64, accelProperties.minAccelerationStructureScratchOffsetAlignment), 1)
         }
 
+        .maintenance4 = probe13.maintenance4 != 0
+
         // Mesh pipelines need both stages: a task stage is optional in a pipeline, not in Gpu.
         // Their SPIR-V 1.6 sizes its workgroups with `LocalSizeId`, which needs `maintenance4`.
         .meshShaders = meshExtension and
@@ -1494,19 +1515,19 @@ internal impl VulkanDevice
 
         .caps.maxSamplerAnisotropy = supported.samplerAnisotropy ? properties.limits.maxSamplerAnisotropy : 1
 
-        var enabled: Array!{maybe [*] const u8}
-        enabled.add(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer)
+        var enabled: Array!{string}
+        enabled.add(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME)
         #static if #os == Swag.TargetOs.Linux
         {
             if .windowPresentation
             {
-                enabled.add(VK_KHR_SWAPCHAIN_EXTENSION_NAME.buffer)
+                enabled.add(VK_KHR_SWAPCHAIN_EXTENSION_NAME)
             }
         }
 
         if .windowPresentFences
         {
-            enabled.add(VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME.buffer)
+            enabled.add(VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME)
         }
 
         let khrCalibration = hasExtension(extensions, VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)
@@ -1517,35 +1538,42 @@ internal impl VulkanDevice
             .timestampDomain = .findTimestampDomain(khrCalibration)
             if .timestampDomain != .VK_TIME_DOMAIN_DEVICE_KHR
             {
-                enabled.add(calibration.buffer)
+                enabled.add(calibration)
             }
         }
 
         if .rayQuery
         {
-            enabled.add(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME.buffer)
-            enabled.add(VK_KHR_RAY_QUERY_EXTENSION_NAME.buffer)
-            enabled.add(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME.buffer)
+            enabled.add(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME)
+            enabled.add(VK_KHR_RAY_QUERY_EXTENSION_NAME)
+            enabled.add(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)
         }
 
         if .meshShaders
         {
-            enabled.add(VK_EXT_MESH_SHADER_EXTENSION_NAME.buffer)
+            enabled.add(VK_EXT_MESH_SHADER_EXTENSION_NAME)
         }
 
         .memoryBudgets = hasExtension(extensions, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME)
         if .memoryBudgets
         {
-            enabled.add(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME.buffer)
+            enabled.add(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME)
         }
 
         #static if #os == Swag.TargetOs.Windows
         {
             if .windowPresentation
             {
-                enabled.add(VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME.buffer)
-                enabled.add(VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME.buffer)
+                enabled.add(VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME)
+                enabled.add(VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME)
             }
+        }
+
+        var nativeNames: Array!{maybe [*] const u8}
+        nativeNames.reserve(enabled.count)
+        for name in enabled
+        {
+            nativeNames.add(name.buffer)
         }
 
         with var info: VkDeviceCreateInfo
@@ -1553,11 +1581,12 @@ internal impl VulkanDevice
             .pNext = ref features
             .queueCreateInfoCount    = queueCount
             .pQueueCreateInfos       = queueInfos.buffer
-            .enabledExtensionCount   = cast(u32, enabled.count)
-            .ppEnabledExtensionNames = enabled.buffer
+            .enabledExtensionCount   = cast(u32, nativeNames.count)
+            .ppEnabledExtensionNames = nativeNames.buffer
         }
 
         try check(.vki.vkCreateDevice(.physical, ref info, null, ref .device), "vkCreateDevice")
+        .enabledExtensionNames = #move enabled
         .vkd = try .loader.loadDevice(.instance, .device)
         if .timestampDomain != .VK_TIME_DOMAIN_DEVICE_KHR
         {
@@ -1839,8 +1868,8 @@ func hasExtension(extensions: Array!{VkExtensionProperties}, name: string)->bool
 
 impl VulkanDevice
 {
-    // Lists physical Vulkan adapters, headless prerequisites, available queue families and
-    // physical limits without opening a logical device.
+    // Lists physical Vulkan adapters, headless prerequisites, available queue families,
+    // advertised device extensions and physical limits without opening a logical device.
     //
     // The list includes unsuitable adapters. Use the `id` of a compatible adapter in
     // [[Gpu.VulkanDeviceOptions.adapterId]] to select it in [[Gpu.VulkanDevice.open]]. The
@@ -1866,16 +1895,18 @@ impl VulkanDevice
             let features = probe.queryAdapterFeatures(physical, properties.apiVersion)
             let id          = properties.apiVersion >= VK_API_VERSION_1_1 ? probe.physicalAdapterId(physical) : Guid128{}
             var families    = probe.physicalQueueFamilies(physical)
+            var extensions  = try probe.deviceExtensions(physical)
             let tooOld = properties.apiVersion < VK_API_VERSION_1_3
             let headlessRequirement = tooOld ? "Vulkan 1.3" :
-                                      try probe.missingDeviceRequirement(physical, families.toSlice(), null, ref features)
+                                      try probe.missingDeviceRequirement(physical, families.toSlice(), null, ref features, ref extensions)
             var presentationRequirement = ""
             if presentation
             {
                 presentationRequirement = tooOld ? "Vulkan 1.3" : windowRequirement
                 if not presentationRequirement.count
                 {
-                    presentationRequirement = try probe.missingDeviceRequirement(physical, families.toSlice(), presentation, ref features)
+                    presentationRequirement = try probe.missingDeviceRequirement(physical, families.toSlice(), presentation,
+                                                                                ref features, ref extensions)
                 }
             }
 
@@ -1883,7 +1914,7 @@ impl VulkanDevice
                                      kind: properties.deviceType, apiVersion: properties.apiVersion,
                                      vendorId: properties.vendorID, deviceId: properties.deviceID,
                                      headlessRequirement: String.from(headlessRequirement), queueFamilies: #move families,
-                                     limits: properties.limits, coreFeatures: features.core,
+                                     deviceExtensions: #move extensions, limits: properties.limits, coreFeatures: features.core,
                                      vulkan12Features: features.version12, vulkan13Features: features.version13,
                                      presentationChecked: presentation != null,
                                      presentationRequirement: String.from(presentationRequirement)})

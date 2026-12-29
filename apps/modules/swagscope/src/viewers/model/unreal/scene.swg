@@ -30,10 +30,12 @@ private struct SceneReader
     mounts:          ProjectMounts
     loaded:          HashTable!{String, s32}
     blueprintMeshes: HashTable!{String, BlueprintMesh}
+    unavailableBlueprints: HashSet!{String}
     variants:        HashTable!{String, u32}
     materialLibrary: MaterialLibrary
     lighting:        LightingReader
     surfaces:        MapSurfaces
+    attachments:     ActorAttachments
     meshSlots:       Array!{Array!{u32}}
     lightmapUvSets:  Array!{s32}
     unresolved:      HashSet!{String}
@@ -224,7 +226,7 @@ private impl SceneReader
 
     mtd addAsset(path: string, gallery: bool) fail
     {
-        var package = try Package.load(path)
+        let package = try loadAssetFile(ref .mounts, path)
         for object, index in package.exports where package.className(object) == "StaticMesh" or
                                                    package.className(object) == "SkeletalMesh"
         {
@@ -282,6 +284,8 @@ private impl SceneReader
         }
 
         try .addExternalActors(path, rootNode, ref levels)
+        try .attachments.finish(ref .result.scene, ref .result.report)
+        .attachments = {}
         for level in levels
         {
             try checkCancellation()
@@ -491,6 +495,7 @@ private impl SceneReader
                 }
             }
             else if kind == "SkyLightComponent" or
+                    kind == "SkyAtmosphereComponent" or
                     kind == "ExponentialHeightFogComponent" or
                     kind == "PostProcessVolume" or
                     (kind == "BP_Sky_Sphere_C" and package.importPath(object.classIndex) == "/Engine/EngineSky/BP_Sky_Sphere")
@@ -669,13 +674,31 @@ private impl SceneReader
 
         let nodeIndex = cast(u32, .result.scene.nodes.count)
         .result.scene.nodes.add(#move node)
-        if parent < 0
+        var parentKey: String
+        if component.parent < 0
         {
-            .result.scene.roots.add(nodeIndex)
+            catch
+            {
+                let asset = package.importPath(component.parent)
+                let path  = try projectAsset(ref .mounts, asset, extension: "umap")
+                if Path.equals(path, .mapStack.backPtr().toString())
+                {
+                    parentKey = levelComponentKey(package, component.parent)
+                }
+            }
+            {
+                try checkCancellation()
+            }
+        }
+
+        .attachments.remember(levelComponentKey(package, cast(s32, index + 1)), nodeIndex)
+        if parentKey.isEmpty()
+        {
+            .attachments.attach(ref .result.scene, nodeIndex, parent)
         }
         else
         {
-            .result.scene.nodes[cast(u64, parent)].children.add(nodeIndex)
+            .attachments.pending.add({key: parentKey, node: nodeIndex, root: parent})
         }
 
         if kind != .None
@@ -708,7 +731,7 @@ private impl SceneReader
     mtd blueprintMesh(package: *const Package, object: ObjectExport)->BlueprintMesh fail
     {
         let path = blueprintPath(package, object)
-        if path.isEmpty()
+        if path.isEmpty() or .unavailableBlueprints.contains(path)
         {
             return {}
         }
@@ -720,17 +743,19 @@ private impl SceneReader
             return cached.value
         }
 
+        let blueprint = catch .loadBlueprint(path) as error
+        {
+            try checkCancellation()
+            .unavailableBlueprints.add(path)
+            .lastAssetError = String.from(Errors.message(error))
+            .result.report.add(path, .Blueprint, .Unavailable, .lastAssetError)
+            return {}
+        }
+
         var result: BlueprintMesh
         catch
         {
-            let file = try projectAsset(ref .mounts, path)
-            if not File.exists(file)
-            {
-                fail UnsupportedFormatError{"The local Unreal Blueprint package is missing."}
-            }
-
-            let blueprint = try Package.load(file)
-            let index     = blueprintComponent(ref blueprint, name, "StaticMeshComponent")
+            let index = blueprintComponent(ref blueprint, name, "StaticMeshComponent")
             if index >= 0
             {
                 var template: Component
@@ -751,6 +776,17 @@ private impl SceneReader
 
         .blueprintMeshes[key] = result
         return #move result
+    }
+
+    mtd loadBlueprint(path: string)->Package fail
+    {
+        let file = try projectAsset(ref .mounts, path)
+        if not File.exists(file)
+        {
+            fail UnsupportedFormatError{"The local Unreal Blueprint package is missing."}
+        }
+
+        return try loadAssetFile(ref .mounts, file)
     }
 
     mtd componentMesh(package: *const Package, reference: s32, skeletal = false)->u32 fail
@@ -792,11 +828,21 @@ private impl SceneReader
         {
             catch
             {
-                let asset = try Package.load(path)
+                let asset = try loadAssetFile(ref .mounts, path)
                 let expected = skeletal ? "SkeletalMesh" : "StaticMesh"
                 for object, index in asset.exports where asset.className(object) == expected
                 {
-                    meshIndex = cast(s32, try .addMesh(ref asset, index, key))
+                    let resolved = Format.toString("%#%", asset.path, index)
+                    if let cached = .loaded.tryFind(resolved)
+                    {
+                        meshIndex = cached.value
+                    }
+                    else
+                    {
+                        meshIndex = cast(s32, try .addMesh(ref asset, index, key))
+                        .loaded[resolved] = meshIndex
+                    }
+
                     break
                 }
 

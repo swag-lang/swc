@@ -152,18 +152,11 @@ func bakeTerrainDetail(push: TerrainTessellationPush)
         return
     }
 
-    let fade = terrainEdgeWeight(x, z, dense, push.factor)
-    var height: f32
-    if fade > 0
-    {
-        let basis = terrainGridBasis(push, x, z, true)
-        let source = bufferAt!{F32x4}(push.source)
-        let across = (push.quads + 1) * 3 + 1
-        let step = cast(F32x2, [source[4].z - source[1].z, source[across].w - source[1].w]) / cast(f32, push.factor)
-        height = terrainHeightDetail(push, basis[0], basis[1], basis[3], step) * fade
-    }
-
-    writableAt!{f32}(push.heightCache)[index] = height
+    let basis = terrainGridBasis(push, x, z, true)
+    let source = bufferAt!{F32x4}(push.source)
+    let across = (push.quads + 1) * 3 + 1
+    let step = cast(F32x2, [source[4].z - source[1].z, source[across].w - source[1].w]) / cast(f32, push.factor)
+    writableAt!{f32}(push.heightCache)[index] = terrainHeightDetail(push, basis[0], basis[1], basis[3], step)
 }
 
 private func terrainGridVertex(push: TerrainTessellationPush, x, z, dense: u32)->[3] F32x4
@@ -178,33 +171,30 @@ private func terrainGridVertex(push: TerrainTessellationPush, x, z, dense: u32)-
         writableAt!{F32x4}(push.weights)[index] = basis[3]
     }
 
-    if push.amount > 0 and x > 0 and z > 0 and x < dense and z < dense
+    let material = push.materialTable != 0 and push.heightCache != 0
+    let interior = x > 0 and z > 0 and x < dense and z < dense
+    if push.amount > 0 and (interior or material)
     {
         var height, dx, dz: f32
         if push.heightCache != 0
         {
             let detail = bufferAt!{f32}(push.heightCache)
-            height = detail[index] * push.amount
-            dx     = (detail[index + 1] - detail[index - 1]) * push.amount
-            dz     = (detail[index + side] - detail[index - side]) * push.amount
+            // Fade only displacement. Derive shading slopes from the material
+            // height so the pinned band does not flatten surface detail.
+            let center = detail[index]
+            let weight = material ? terrainEdgeWeight(x, z, dense, push.factor) : 1.0_f32
+            height = center * weight * push.amount
 
-            // The border fade keeps the geometry on the source edge. Its ramp
-            // does not belong to the material slope used for shading.
-            if push.materialTable != 0 and terrainEdgeQuarters(x, z, dense, push.factor) < 4 + 4 / push.factor
-            {
-                let fade = terrainEdgeWeight(x, z, dense, push.factor)
-                if fade > 0
-                {
-                    let relief = height / fade
-                    dx -= relief * (terrainEdgeWeight(x + 1, z, dense, push.factor) - terrainEdgeWeight(x - 1, z, dense, push.factor))
-                    dz -= relief * (terrainEdgeWeight(x, z + 1, dense, push.factor) - terrainEdgeWeight(x, z - 1, dense, push.factor))
-                }
-                else
-                {
-                    dx = 0
-                    dz = 0
-                }
-            }
+            // Use one-sided derivatives on the source edge. A three-sample
+            // derivative agrees from both sides when the height is quadratic.
+            dx = x == 0 ? 4 * (detail[index + 1] - center) - (detail[index + 2] - center) :
+                 x == dense ? 4 * (center - detail[index - 1]) - (center - detail[index - 2]) :
+                 detail[index + 1] - detail[index - 1]
+            dz = z == 0 ? 4 * (detail[index + side] - center) - (detail[index + 2 * side] - center) :
+                 z == dense ? 4 * (center - detail[index - side]) - (center - detail[index - 2 * side]) :
+                 detail[index + side] - detail[index - side]
+            dx *= push.amount
+            dz *= push.amount
         }
         else
         {

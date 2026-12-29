@@ -111,6 +111,7 @@ func drawWindowColor(output: *VulkanWindow, probe: WindowProbe, width, height: u
     }
 
     Swag.require(compatible, "discovery must accept the adapter used to open this window")
+    Swag.require(Slice.findLinear(gpu.enabledDeviceExtensions(), Gpu.Vulkan.VK_KHR_SWAPCHAIN_EXTENSION_NAME) != Swag.U64.Max)
     var output: VulkanWindow
     expect output.open(gpu, drawable)
 

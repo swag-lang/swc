@@ -226,7 +226,7 @@ impl ShaderCache
             // content key regardless of the diagnostic name used to cook it.
             let recipe = shaderRecipe(text, source.stage, toolchain.toString())
             let key    = recipe.sourceKey([], [])
-            let found  = .store.lookup(ShaderCooker, key)
+            let found  = .store.lookup(ShaderCooker, key, null, localCacheOnly: source.localCacheOnly)
             if found.isHit()
             {
                 result = .readStagePack(found.path, key, .Found)
@@ -533,6 +533,8 @@ impl Cook.IAssetProvider for ShaderCache
     {
         let asset = try .assetOf(name)
         recipe.parameters = asset.parameters
+        // Allow for compiler state and the intermediate code expanded from the stage text.
+        recipe.workingBytes = Cook.addWorkingBytes(64 * 1024 * 1024_u64, asset.text.count, 512)
         return ref .shaderCooker
     }
 }

@@ -79,6 +79,7 @@ public impl View
         result.hudOverlay.addEmitter(ref result.hud)
         result.hudOverlay.clear()
         result.setShaderDevice(device)
+        result.recordDeviceProfile(device)
         result.snapshot.recordStartup(.RendererReady)
         result.ready.signal()
         return result
@@ -369,11 +370,11 @@ internal impl BorrowedView
             }
 
             frame.worldHandoffs = .worlds.received
-            let originRevision = frame.request.originRevision
             let ready = try transition(gpu, slot.target, .ColorTarget, .ShaderRead, request.serial)
             slot.shaderRead = true
             .lastWrite      = ready.value
-            published       = .exchange.publish(lease, slot.target, ready, request.serial, originRevision)
+            published       = .exchange.publish(lease, slot.target, ready, request.serial,
+                                                 frame.request.originRevision, frame.request.simulationTick)
         } as error
         {
             failure = Format.toString("cannot render the borrowed view: %", Errors.message(error))

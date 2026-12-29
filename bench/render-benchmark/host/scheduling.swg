@@ -9,6 +9,7 @@ const ShortWarmup     = 32
 const ShortSamples    = 144
 const LongWarmup      = 120
 const LongSamples     = 600
+const AllowanceTicks  = 5
 
 enum ReplayMode
 {
@@ -17,6 +18,7 @@ enum ReplayMode
     SharedTwoWorkers
     SharedDefault
     SharedBackground
+    SharedChanging
 }
 
 struct ReplayBody
@@ -32,6 +34,11 @@ struct PartitionTrace
 {
     animationReady, animationStart, animationEnd: u64
     physicsReady, physicsStart, physicsEnd:       u64
+}
+
+struct PartitionWorkers
+{
+    animation, physics: u64
 }
 
 // Writes CPU marks on one clock so jobs from two view reports can be compared.
@@ -56,6 +63,38 @@ func traceViewStages(renderer: *const Renderer, mode: ReplayMode, tick: u32, vie
 
         Swag.require(camera > 0 and camera <= culled and culled <= entered and entered <= submitted)
         Console.printf("host stages % % % % % % % %\n", cast(u32, mode), tick, index, stats.submissionSerial, camera, culled, entered, submitted)
+    }
+}
+
+func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, views: [..] const RenderView, reports: [..] const ViewSubmission)
+{
+    for request, index in views
+    {
+        let stats = unwrap renderer.frameStats(request.view)
+        Swag.require(stats.submissionSerial == reports[index].serial)
+        let origin = cast(f64, stats.startNs) / 1000
+        var pieces: u32
+        var maxDelay, recording: f64
+        for job in stats.jobs where job.readyNs
+        {
+            let ready = cast(f64, job.readyNs) / 1000
+            let start = origin + job.startMs * 1000
+            Swag.require(job.parent and not job.waits and start >= ready)
+            maxDelay  = max(maxDelay, start - ready)
+            recording += job.cpuMs * 1000
+            pieces    += 1
+        }
+
+        Swag.require(mode != .Standalone or not pieces)
+        Console.printf("host recording % % % % % % % %\n",
+                       cast(u32, mode),
+                       tick,
+                       index,
+                       stats.submissionSerial,
+                       pieces,
+                       stats.droppedJobs,
+                       maxDelay,
+                       recording)
     }
 }
 
@@ -95,15 +134,18 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
         {view: renderer.createView(), camera: mapCamera,  target: mapTarget,  settings: settings}]
     var reports:  [2] ViewSubmission
     var graph:    TaskGraph
-    let allowance     = mode == .SharedOneWorker ? 1_u32 : (mode == .SharedTwoWorkers ? 2_u32 : 0_u32)
+    let fixedAllowance = mode == .SharedOneWorker ? 1_u32 : (mode == .SharedTwoWorkers ? 2_u32 : 0_u32)
+    let allowances: [3] u32 = [1, 2, 0]
     let priority: Swag.TaskPriority = mode == .SharedBackground ? .Background : .Normal
     var trace:    [PartitionCount] PartitionTrace
+    var threads:  [PartitionCount] PartitionWorkers
     var routes:   [BackgroundCount] f32
     let mutableBodies = bodies.toSlice()
     let traceViews    = Env.variable("PRISM_HOST_TRACE_VIEWS") == "1"
     graph.setRunnableTiming(traceViews)
     var serial = 0_u64
-    Console.printf("host mode % pool workers %\n", cast(u32, mode), Swag.workerCount())
+    let poolWorkers = Swag.workerCount()
+    Console.printf("host mode % pool workers %\n", cast(u32, mode), poolWorkers)
 
     for tick in warmup + sampleCount
     {
@@ -113,6 +155,7 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
         let phase       = cast(f32, tick) * 0.075
         let tickViews   = requests[until (tick % 6 ? 1 : 2)]
         let tickReports = reports[until tickViews.count]
+        let allowance   = mode == .SharedChanging ? allowances[(tick / AllowanceTicks) % allowances.count] : fixedAllowance
         var released:  u64
         var simulated: u64
         var rendered:  u64
@@ -133,12 +176,14 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
             let from            = partition * (BodyCount / PartitionCount)
             let partitionBodies = mutableBodies[from until from + BodyCount / PartitionCount]
             let timing          = ref trace[partition]
-            let animation       = graph.add(func|partitionBodies, timing, phase, traceViews|(job)
+            let workers         = traceViews ? ref threads[partition] : null
+            let animation       = graph.add(func|partitionBodies, timing, phase, workers|(job)
             {
                 timing.animationStart = Time.monotonicTicks()
-                if traceViews
+                if workers
                 {
                     timing.animationReady = job.readyAt()
+                    workers.animation = Env.Process.currentThreadId()
                 }
 
                 for ref body, index in partitionBodies
@@ -149,12 +194,13 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
 
                 timing.animationEnd = Time.monotonicTicks()
             })
-            let physics = graph.add(func|partitionBodies, timing, traceViews|(job)
+            let physics = graph.add(func|partitionBodies, timing, workers|(job)
             {
                 timing.physicsStart = Time.monotonicTicks()
-                if traceViews
+                if workers
                 {
                     timing.physicsReady = job.readyAt()
+                    workers.physics = Env.Process.currentThreadId()
                 }
 
                 for ref body in partitionBodies
@@ -166,7 +212,7 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
                     }
                 }
 
-                if traceViews
+                if workers
                 {
                     timing.physicsEnd = Time.monotonicTicks()
                 }
@@ -254,6 +300,12 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
 
         if tick >= warmup
         {
+            if mode == .SharedChanging
+            {
+                let effective = allowance ? min(allowance, poolWorkers + 1) : poolWorkers + 1
+                Console.printf("host allowance % % %\n", tick, allowance, effective)
+            }
+
             if traceViews
             {
                 for partition, index in trace
@@ -271,8 +323,11 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
                                    partition.physicsReady,
                                    partition.physicsStart,
                                    partition.physicsEnd)
+                    Console.printf("host workers % % % % %\n", cast(u32, mode), tick, index,
+                                   threads[index].animation, threads[index].physics)
                 }
 
+                traceRecording(ref renderer, mode, tick, tickViews, tickReports)
                 if tickViews.count > 1
                 {
                     traceViewStages(ref renderer, mode, tick, tickViews, tickReports)
@@ -342,19 +397,21 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
         ready.wait()
     }
 
-    let extended = not occupancy.isEmpty()
-    if extended
+    let changing = Env.variable("PRISM_HOST_CHANGING_ALLOWANCE") == "1"
+    let extended = changing or not occupancy.isEmpty()
+    if not occupancy.isEmpty()
     {
         Console.printf("host occupancy % %\n", available, occupied.load())
     }
 
     let warmup  = extended ? LongWarmup : ShortWarmup
     let samples = extended ? LongSamples : ShortSamples
-    let modes: [5] ReplayMode = [.Standalone, .SharedOneWorker, .SharedTwoWorkers, .SharedDefault, .SharedBackground]
+    let modes: [6] ReplayMode = [.Standalone, .SharedOneWorker, .SharedTwoWorkers, .SharedDefault, .SharedBackground, .SharedChanging]
+    let count   = changing ? modes.count : modes.count - 1
     let reverse = Env.variable("PRISM_HOST_REPLAY_REVERSE") == "1"
-    for index in modes.count
+    for index in count
     {
-        let mode = modes[reverse ? modes.count - index - 1 : index]
+        let mode = modes[reverse ? count - index - 1 : index]
         expect replay(mode, warmup, samples)
     }
 }

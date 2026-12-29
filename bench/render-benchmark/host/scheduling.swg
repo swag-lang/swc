@@ -1,0 +1,234 @@
+#global private
+
+using Core, Core.Math, Core.Threading
+
+const BodyCount       = 8192
+const PartitionCount  = 8
+const BackgroundCount = 12
+
+enum ReplayMode
+{
+    Standalone
+    SharedOneWorker
+    SharedTwoWorkers
+    SharedDefault
+    SharedBackground
+}
+
+struct ReplayBody
+{
+    handle:   InstanceHandle
+    origin:   Vector3
+    target:   Vector3
+    position: Vector3
+    velocity: Vector3
+}
+
+struct PartitionTrace
+{
+    animationStart, animationEnd, physicsStart: u64
+}
+
+func replay(mode: ReplayMode) fail
+{
+    var device:   RecordingDevice
+    let gpu:      IDevice = ref device
+    var scene:    Scene
+    var mesh:     Mesh
+    var triangle: Primitive
+    triangle.positions.add([Vector3{0, 0, 0}, {0, 0.1, 0}, {0.1, 0, 0}])
+    triangle.indices.add([0_u32, 1, 2])
+    mesh.primitives.add(#move triangle)
+    scene.meshes.add(#move mesh)
+    var renderer = try Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    try renderer.upload(ref scene)
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    var bodies: Array!{ReplayBody}
+    for cell in BodyCount
+    {
+        let origin = Vector3{cast(f32, cell % 128) * 0.2 - 12.8, cast(f32, cell / 128) * 0.2 - 6.4, 0}
+        let handle = world.add(0, Matrix4x4.createTranslation(origin))
+        bodies.add(ReplayBody{handle, origin, target: origin, position: origin})
+    }
+
+    let mainTarget = try gpu.createTarget({width: 48, height: 24})
+    let mapTarget  = try gpu.createTarget({width: 20, height: 20})
+    defer gpu.destroyTarget(mainTarget)
+    defer gpu.destroyTarget(mapTarget)
+    let settings   = RenderSettings{neutralLighting: true, samples: 1, drawsPerList: 64}
+    let mainCamera = OrbitCamera{distance: 32, halfHeight: 8, sceneRadius: 16}
+    let mapCamera  = OrbitCamera{distance: 5, halfHeight: 0.6, sceneRadius: 3}
+    let requests: [2] RenderView = [
+        {view: renderer.createView(), camera: mainCamera, target: mainTarget, settings: settings},
+        {view: renderer.createView(), camera: mapCamera,  target: mapTarget,  settings: settings}]
+    var reports:  [2] ViewSubmission
+    var graph:    TaskGraph
+    let allowance     = mode == .SharedOneWorker ? 1_u32 : (mode == .SharedTwoWorkers ? 2_u32 : 0_u32)
+    let priority: Swag.TaskPriority = mode == .SharedBackground ? .Background : .Normal
+    var trace:    [PartitionCount] PartitionTrace
+    var routes:   [BackgroundCount] f32
+    let mutableBodies = bodies.toSlice()
+    Console.printf("host mode % pool workers %\n", cast(u32, mode), Swag.workerCount())
+
+    for tick in 176
+    {
+        device.batches.clear()
+        device.submissions.clear()
+        graph.reset()
+        let phase       = cast(f32, tick) * 0.075
+        let tickViews   = requests[until (tick % 6 ? 1 : 2)]
+        let tickReports = reports[until tickViews.count]
+        var released:  u64
+        var simulated: u64
+        var rendered:  u64
+        let release     = graph.addCaller(func|ref released|(_) { released = Time.monotonicTicks() })
+
+        // Publish the dirty placements after every partition has integrated its bodies.
+        let commit = graph.add(func|ref world, ref simulated, mutableBodies|(_)
+        {
+            for body, index in mutableBodies where index % 8 == 0
+            {
+                world.setTransform(body.handle, Matrix4x4.createTranslation(body.position))
+            }
+
+            simulated = Time.monotonicTicks()
+        })
+        for partition in PartitionCount
+        {
+            let from            = partition * (BodyCount / PartitionCount)
+            let partitionBodies = mutableBodies[from until from + BodyCount / PartitionCount]
+            let timing          = ref trace[partition]
+            let animation       = graph.add(func|partitionBodies, timing, phase|(_)
+            {
+                timing.animationStart = Time.monotonicTicks()
+                for ref body, index in partitionBodies
+                {
+                    let phaseOffset = phase + cast(f32, index % 17) * 0.24
+                    body.target = body.origin + Vector3{sin(phaseOffset) * 0.16, cos(phaseOffset) * 0.12, 0}
+                }
+
+                timing.animationEnd = Time.monotonicTicks()
+            })
+            let physics = graph.add(func|partitionBodies, timing|(_)
+            {
+                timing.physicsStart = Time.monotonicTicks()
+                for ref body in partitionBodies
+                {
+                    for _ in 4
+                    {
+                        body.velocity = body.velocity * 0.87 + (body.target - body.position) * 0.14
+                        body.position += body.velocity * 0.08
+                    }
+                }
+            })
+            graph.precede(release, animation)
+            graph.precede(animation, physics)
+            graph.precede(physics, commit)
+        }
+
+        for partition in BackgroundCount
+        {
+            let route        = ref routes[partition]
+            let prepareRoute = graph.add(func|route, phase, partition|(_)
+            {
+                var total = 0.0_f32
+                for cell in 16384
+                {
+                    let x = cast(f32, cell % 128) * 0.01 + phase
+                    let y = cast(f32, cell / 128 + partition) * 0.01
+                    total += sqrt(1 + x * x + y * y) + sin(x + y)
+                }
+
+                deref route = total
+            })
+            graph.precede(release, prepareRoute)
+        }
+
+        // Both paths start after the same update and can run alongside unfinished route jobs.
+        if mode == .Standalone
+        {
+            let draw = graph.addCaller(func|ref renderer, ref world, tickViews, tickReports, ref rendered|(_) fail
+            {
+                try renderer.renderViews(ref world, tickViews, tickReports)
+                rendered = Time.monotonicTicks()
+            })
+            graph.precede(commit, draw)
+        }
+        else
+        {
+            let submit = try renderer.scheduleViews(ref graph,
+                                                    ref world,
+                                                    tickViews,
+                                                    tickReports,
+                                                    [commit],
+                                                    workers: allowance,
+                                                    priority: priority)
+            let observe = graph.addCaller(func|ref rendered|(_) { rendered = Time.monotonicTicks() })
+            graph.precede(submit, observe)
+        }
+
+        try graph.run()
+        let finished = Time.monotonicTicks()
+        var animationDelay, physicsDelay: u64
+        for partition in trace
+        {
+            animationDelay = max(animationDelay, partition.animationStart - released)
+            physicsDelay   = max(physicsDelay, partition.physicsStart - partition.animationEnd)
+        }
+
+        var instances: u64
+        for ref submission in device.submissions
+        {
+            for command in submission.commands where command.kind == .DrawIndexed
+            {
+                instances += max(command.instances, 1)
+            }
+        }
+
+        var positions, pathCost: f64
+        for body in bodies
+        {
+            positions += cast(f64, body.position.x) + 2 * cast(f64, body.position.y)
+        }
+
+        for route in routes
+        {
+            pathCost += route
+        }
+
+        for report in tickReports
+        {
+            Swag.require(report.status == .Submitted and try report.pollReady(gpu))
+        }
+
+        if tick >= 32
+        {
+            Console.printf("host sample % % % % % % % % % % %\n",
+                           cast(u32, mode),
+                           tick,
+                           animationDelay,
+                           physicsDelay,
+                           simulated - released,
+                           rendered - simulated,
+                           finished - released,
+                           instances,
+                           device.submissions.count,
+                           positions,
+                           pathCost)
+        }
+    }
+}
+
+#test
+{
+    Console.printf("host clock %\n", Time.monotonicFrequency())
+    let modes: [5] ReplayMode = [.Standalone, .SharedOneWorker, .SharedTwoWorkers, .SharedDefault, .SharedBackground]
+    let reverse = Env.variable("PRISM_HOST_REPLAY_REVERSE") == "1"
+    for index in modes.count
+    {
+        let mode = modes[reverse ? modes.count - index - 1 : index]
+        expect replay(mode)
+    }
+}

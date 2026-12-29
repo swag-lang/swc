@@ -58,9 +58,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
   recording-device runs with two views, the median of run p50s was 209 to 225 microseconds
   for one instance and 1,636 to 1,625 microseconds for 8,192 instances.
-- Next: profile simulation p99, runnable delay and render tail time under simultaneous
-  animation, physics and independent work in a representative game replay. Compare
-  worker allowances and priorities with standalone execution.
+- Progress: the [host scheduling replay](../bench/render-benchmark/host/README.md) runs
+  partitioned animation and physics with independent route jobs and two view cadences.
+  It compares synchronous rendering with hosted worker allowances and background
+  priority. Each sampled tick checks simulation totals and recorded indexed instances.
+- Next: measure simulation p99, runnable delay and render tail in a captured game replay
+  with those same comparisons.
 - Done when: one worker, a saturated pool and cancellation during nested recording
   complete without a circular wait, with device affinity and failures preserved. The
   game replay reports its scheduling and frame costs with the shared runtime.

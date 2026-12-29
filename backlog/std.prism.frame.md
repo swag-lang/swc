@@ -48,6 +48,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   A shared-executor fixture queues two independent host graphs ahead of the renderer's first
   child job. The second graph's busy rejection preserves its earlier report. The first graph
   submits on the executor, and the second submits when its caller retries after the first joins.
+  Admission claims the renderer before querying the device or validating the views. A fixture
+  pauses that query on one executor and starts a competing graph on another. The second graph
+  preserves its prior report and tickets on rejection and succeeds after the first graph joins.
+  The old implementation accepted the second batch during the paused preflight.
   A stopped device executor also rejects entry before recording and preserves previous
   tickets. The host can build the graph before starting the executor. A retry built in
   that order draws on the same thread as its pinned host predecessor.

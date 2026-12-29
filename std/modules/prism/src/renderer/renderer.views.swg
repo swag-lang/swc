@@ -75,8 +75,9 @@ impl Renderer
     //
     // The cameras in this batch set streaming priorities together before any view draws.
     // Each draw uses a distinct live view and a distinct target. Give a producer before its
-    // consumers when a view samples another view from this batch. For feedback, use a
-    // separate source containing a previous frame. Input slices are borrowed only during this
+    // consumers when a view samples another view from this batch. An ordering error reports
+    // the consumer and producer by their one-based positions. For feedback, use a separate
+    // source containing a previous frame. Input slices are borrowed only during this
     // call. An empty batch does nothing. If supplied, `submissions` holds one entry per view
     // in the same order and is cleared before validating the batch. The entry receives a serial
     // when the renderer accepts the view and a final submission status before this call returns.
@@ -130,7 +131,7 @@ impl Renderer
     // submitted views keep their frame histories. Supply no reports or one per view.
     // A report count mismatch raises [[Core.Errors.BadParameterError]] before the graph
     // borrows the slice, so the host can still use any earlier tickets stored there.
-    // An empty or foreign predecessor also raises that error before adding any jobs.
+    // An empty, expired or foreign predecessor also raises that error before adding any jobs.
     //
     // For a prepared scene and view batch, schedule world extraction before
     // rendering and inspection of the reports after it.
@@ -358,6 +359,7 @@ private impl Renderer
                     submission.status         = .Failed
                     submission.serial         = renderer.acceptedViewSerial
                     submission.originRevision = world.originRevision
+                    submission.simulationTick = input.simulationTick
                 }
 
                 renderer.enterView(input, state)
@@ -673,7 +675,8 @@ private impl Renderer
                 {
                     if source.value >= index
                     {
-                        fail Errors.BadParameterError{"a view can only sample an earlier output from the same batch"}
+                        let message = Format.toString("view % reads the output of view % before it is produced", index + 1, source.value + 1)
+                        fail Errors.BadParameterError{Errors.mkString(message)}
                     }
                 }
 

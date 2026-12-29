@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace H264
 #global internal
 
@@ -64,16 +65,15 @@ func dequantLevel!{C}(level: s32, scale: u32, shift: u32)->C => clampCoefficient
 
 // Stores the levels of one block, decoded in scan order, at their raster positions, dequantized
 // with one row of the scaling table.
-func storeLevels!{COUNT: u32, C}(levels: *const ([16] C), coeffs: [*] C, order: u64, scale: [*] const u32, shift: u32)
+func storeLevels!{COUNT: u32, C}(levels: *const ([16] C), coeffs: [..] C, order: u64, scale: [..] const u32, shift: u32)
 {
     using Core.Math.Simd
     var present: u32
     #static if C == s16
     {
-        let input = cast([*] const u16, levels)
-        let zero  = splat(0_u16)
-        let low   = bitmask(load(input) != zero)
-        let high  = bitmask(load(input + 8) != zero)
+        let zero = splat(0_s16)
+        let low  = bitmask(Core.Slice.loadAt!{S16x8}((deref levels)[0 until 16]) != zero)
+        let high = bitmask(Core.Slice.loadAt!{S16x8}((deref levels)[0 until 16], 8) != zero)
         present = (low | (high << 8)) & ((1_u32 << COUNT) - 1)
     }
     else
@@ -734,6 +734,7 @@ impl Pps
     // Parses one picture parameter set payload and resolves its dequantization tables
     // against `sps`.
     mtd parse(payload: [..] const u8, sps: *Sps) fail
+        where ends .groups.ids
     {
         var bits: BitReader
         bits.init(payload)

@@ -405,6 +405,12 @@ private impl ThreadChecker
             {
                 .report(.StrictErrMissingClause, positionOf(program, function.info.unit, function.info.node), {"sym", String.from(nameOfCallee(program, function.index).toString())}, {"tok", "on"})
             }
+
+            // A call through the interface does not know what a group has on loan.
+            if lendsToGroup(effects, function.index)
+            {
+                .report(.StrictErrMissingClause, positionOf(program, function.info.unit, function.info.node), {"sym", String.from(nameOfCallee(program, function.index).toString())}, {"tok", "lends"})
+            }
         }
 
         let info = function.info
@@ -1337,6 +1343,11 @@ private impl ThreadChecker
         let checked = unwrap .function
         let program = checked.program
         let effects = checked.effects
+        if lendsToGroup(effects, function)
+        {
+            return "lends"
+        }
+
         return effects.executorOf(function) != 0 ? "on" : needsLock(program, function) ? "holds" : effects.of(program, function).waits ? "waits" : ""
     }
 
@@ -1642,4 +1653,15 @@ private func isWithin(code: *const IrFunction, address: IrValue, offset: u64, er
     }
 
     return true
+}
+
+// Returns whether a function leaves something to a task that runs after it returns.
+private func lendsToGroup(effects: *const ThreadEffects, function: u32)->bool
+{
+    for ref lend in effects.lendsOf(function) where lend.group != NoValue
+    {
+        return true
+    }
+
+    return false
 }

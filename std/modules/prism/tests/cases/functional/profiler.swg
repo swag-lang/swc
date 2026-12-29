@@ -109,10 +109,17 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     let last = profiler.beginJob("last")
     now = 9 * Millisecond
     profiler.endJob(last)
+    let graphics = expect gpu.submit({queue: .Graphics, lists: []})
+    let compute = expect gpu.submit({queue: .Compute, lists: []})
+    let latestGraphics = expect gpu.submit({queue: .Graphics, lists: []})
     profiler.beginFrame(gpu, 0)
-    profiler.endFrame(gpu, [])
+    profiler.endFrame(gpu, [latestGraphics, compute, graphics], submissionSerial: 9, simulationTick: {value: 0, known: true})
 
     let stats = profiler.frameStats()
+    Swag.require(stats.submissionSerial == 9 and stats.simulationTick.known and stats.simulationTick.value == 0)
+    Swag.require(stats.tickets[cast(u32, QueueKind.Graphics)] == latestGraphics)
+    Swag.require(stats.tickets[cast(u32, QueueKind.Compute)] == compute)
+    Swag.require(not stats.tickets[cast(u32, QueueKind.Transfer)].isValid())
     Swag.require(stats.jobsMs == 9 and stats.waitMs == 2 and stats.cpuMs == 9)
     Swag.require(stats.criticalPathMs == 7)
     Swag.require(observed.count == 1 and observed[0] == 0)
@@ -120,6 +127,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     profiler.beginFrame(gpu, 0)
     profiler.endFrame(gpu, [])
     Swag.require(observed.count == 1)
+    Swag.require(not profiler.frameStats().simulationTick.known and not profiler.frameStats().tickets[0].isValid())
 }
 
 // Converting individual nanosecond intervals to milliseconds before summing can
@@ -563,4 +571,39 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
         Swag.require(stats.jobs[stats.jobs.count - 1].name == "next" and stats.jobMs("next") == 1)
         Swag.require(stats.jobs[0].name == "record" and stats.frameIndex == cast(u64, frame))
     }
+}
+
+// A timed submission may finish while the next frame records CPU work. Publish its
+// measurements before the CPU-only frame can become the latest observation.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let display = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(display)
+    var observed: Array!{struct {serial: u64, timed: bool, graphics: SubmitTicket, tick: SimulationTick}}
+    var profiler = FrameProfiler.create()
+    defer profiler.release(gpu)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    profiler.setFrameObserver(func|ref observed|(stats: *const FrameStats)
+    {
+        observed.add({stats.submissionSerial, stats.gpuTimed, stats.tickets[cast(u32, QueueKind.Graphics)], stats.simulationTick})
+    })
+
+    device.holdQueues = true
+    runFrame(gpu, ref graph, ref profiler, display, 0, submissionSerial: 17)
+    Swag.require(not profiler.hasFrameStats() and observed.isEmpty())
+    let issued = graph.submissions()[0]
+
+    profiler.beginFrame(gpu, 1)
+    Swag.require(observed.isEmpty())
+    device.completeAll()
+    profiler.endFrame(gpu, [], submissionSerial: 18, simulationTick: {known: true, value: 34})
+    Swag.require(observed.count == 2, "the CPU-only sample displaced a completed GPU sample")
+    Swag.require(observed[0].serial == 17 and observed[0].timed)
+    Swag.require(observed[0].graphics == issued)
+    Swag.require(observed[1].serial == 18 and not observed[1].timed)
+    Swag.require(observed[1].tick.known and observed[1].tick.value == 34)
+    Swag.require(profiler.frameStats().submissionSerial == 18 and profiler.frameStats().recentGpu.samples == 1)
 }

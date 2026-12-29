@@ -234,6 +234,10 @@ impl MaterialLibrary
         if albedo.present
         {
             material.baseColor = {albedo.factor.x, albedo.factor.y, albedo.factor.z, 1}
+            if material.alphaMode != .Opaque and not coverage.present
+            {
+                material.baseColor.w = Math.saturate(albedo.factor.w)
+            }
             material.setTexture(.BaseColor, .texture(scene, mounts, albedo, .Color))
         }
 

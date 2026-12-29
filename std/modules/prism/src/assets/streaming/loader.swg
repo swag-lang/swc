@@ -1111,7 +1111,7 @@ impl Loader
         }
 
         let room = .options.stagingBudget - Math.min(.statistics.stagingBytes, .options.stagingBudget)
-        return readStaging(next).charged > room and not .fittingRead(room, next)
+        return .readStaging(next).charged > room and not .fittingRead(room, next)
     }
 
     // Lets an inactive owner release free staging blocks. In-flight reads and decodes
@@ -1967,7 +1967,7 @@ private impl Loader
             var entry: *LoadEntry = head
             let used  = .statistics.stagingBytes
             let room  = .options.stagingBudget - Math.min(used, .options.stagingBudget)
-            if used and readStaging(entry).charged > room
+            if used and .readStaging(entry).charged > room
             {
                 // Check the head again after each admission. Limit the search under the loader
                 // lock to nearby heap entries when the head cannot fit.
@@ -2043,7 +2043,7 @@ private impl Loader
 
                 let others = .statistics.stagingBytes - forDependents
                 let room   = .options.stagingBudget - Math.min(others, .options.stagingBudget)
-                if not others or readStaging(chosen).charged <= room
+                if not others or .readStaging(chosen).charged <= room
                 {
                     discard .startRead(chosen, batch, dependency: true)
                 }
@@ -2071,7 +2071,7 @@ private impl Loader
             for index in Math.min(queue.count, SearchLimit)
             {
                 let entry = queue[index]
-                if entry != blocked and (not chosen or .isBefore(entry, chosen)) and readStaging(entry).charged <= room
+                if entry != blocked and (not chosen or .isBefore(entry, chosen)) and .readStaging(entry).charged <= room
                 {
                     chosen = entry
                 }
@@ -2083,27 +2083,26 @@ private impl Loader
 
     // CPU inflation keeps the compressed block while allocating the output. Reserve both
     // size classes at read admission so a decode can always finish beside other held data.
-    func readStaging(entry: *const LoadEntry)->struct {received, charged: u64}
+    mtd const readStaging(entry: *const LoadEntry)->struct {received, charged: u64}
     {
         let read = ref entry.read
-        if read.codec != .None and (unwrap entry.source).decompresses(read.codec)
-        {
-            return {read.outputSize, read.outputSize}
-        }
-
-        if read.codec == .Zstd
+        let sourceInflates = read.codec != .None and (unwrap entry.source).decompresses(read.codec)
+        if not sourceInflates and read.codec == .Zstd
         {
             let input  = StagingArena.capacityFor(read.size)
             let output = StagingArena.capacityFor(read.outputSize)
             return {read.size, Cook.addWorkingBytes(input, output, 1)}
         }
 
-        if entry.packStaging.reading
+        if not sourceInflates and entry.packStaging.reading
         {
             return {read.size, Cook.addWorkingBytes(packDestinationBytes(entry), entry.packStaging.reading, 1)}
         }
 
-        return {read.size, read.size}
+        // All loaders sharing the allowance reserve the actual arena block before allocation.
+        let received = sourceInflates ? read.outputSize : read.size
+        let charged  = .sharedStaging and not read.borrowedDestination ? StagingArena.capacityFor(received) : received
+        return {received, charged}
     }
 
     func packDestinationBytes(entry: *const LoadEntry)->u64
@@ -2112,7 +2111,7 @@ private impl Loader
     // Moves a queued entry to the reading state and adds its read to a batch.
     mtd startRead(entry: *LoadEntry, batch: *Array!{*Read}, dependency = false)->bool
     {
-        let staging = readStaging(entry)
+        let staging = .readStaging(entry)
         let budget  = .sharedStaging
         if budget and not budget.reserve(unwrap .dispatcher, .stagingOwner, staging.charged, dependency)
         {
@@ -2748,7 +2747,7 @@ private impl Loader
                 {
                     entry.resultStaged = entry.staged.memory != null
                     let retained = entry.packStaging.reading ? packDestinationBytes(entry) : entry.read.outputSize
-                    .chargeStaging(entry, retained)
+                    .chargeStaging(entry, .sharedStaging and entry.resultStaged ? entry.staged.capacity : retained)
                 }
 
                 entry.drawBounds = #move drawBounds

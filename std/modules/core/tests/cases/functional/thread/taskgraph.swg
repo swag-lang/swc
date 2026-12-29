@@ -353,7 +353,9 @@ struct JobFailure
     Swag.require(graph.contains(failing) and graph.contains(skipped))
     graph.reset()
     Swag.require(not graph.contains(failing) and not graph.contains(skipped))
-    discard graph.addCaller(func|ref called|(_) { called = true })
+    let rebuilt = graph.addCaller(func|ref called|(_) { called = true })
+    Swag.require(graph.contains(rebuilt) and not graph.contains(failing))
+    Swag.require(rebuilt != failing)
     expect graph.run()
     Swag.require(called)
 }

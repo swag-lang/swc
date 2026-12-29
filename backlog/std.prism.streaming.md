@@ -1239,8 +1239,8 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   generations. Opt-in draws and explicit service calls issue worker reads in camera priority
   order, with up to 32 live requests (two offscreen) and four GPU publications per admission.
   Views in a batch share the budget. A changed view or pack invalidates its reads. The atlas
-  retains its coarse fallback while the fine page is being read, the GPU is using the atlas,
-  or the page is damaged.
+  retains its coarse fallback while a fine page is absent or damaged. Vulkan orders atlas
+  copies behind earlier users on the GPU. Other backends defer while readers are in flight.
 - Evidence: The GPU stress fixture submits 2,048 offscreen writes and preserves all 64
   main-camera writes independently. A real two-view draw delivers only each view's
   material pages and discards the readback after a camera reset or pack replacement. The
@@ -1248,10 +1248,11 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   The delivery test fills the read limit, cuts one view and publishes only the four most sampled
   ready pages from the surviving view. An automatic draw refines its material without calls
   from the host, and a two-view batch ignores the first view's pre-cut feedback while leaving
-  the second view's manual feedback available.
-- Next: Keep publication advancing with GPU frames in flight. Add mirrors and indirect hits
-  to the offscreen partition, prefetch adjacent pages under the same budget and track
-  residency costs across the frames that share the atlas.
+  the second view's manual feedback available. A gated Vulkan reader keeps the old page while
+  the replacement queues, and the next reader sees the new page. A separate GPU fixture
+  holds a second timeline and confirms the upload waits for it even on a single-queue adapter.
+- Next: Add mirrors and indirect hits to the offscreen partition, prefetch adjacent pages
+  under the same budget and track residency costs across the frames that share the atlas.
   Partition requests by producing view and generation before merging. Saturate
   feedback with one mirror and measure the main camera's coarsest visible misses.
   Test late feedback after atlas slot reuse and page eviction during a trilinear
@@ -1351,8 +1352,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   retain ready deliveries. Test two renderers with different cook limits. Trace process
   reservations, loader arenas, working arrays, mapped ranges and retained source files.
 - Evidence: Cook limits estimated work across participants to the smallest configured
-  allowance and sampled host headroom. Each GPU streaming scheduler now shares
-  a 256 MiB staging allowance across its mesh and image loaders.
+  allowance and sampled host headroom. Each GPU streaming scheduler shares a 256 MiB
+  staging allowance across its mesh and image loaders, charging the full allocated block
+  for a live arena-backed read even when the requested range is unaligned.
 - Progress: two 64 MiB staging reservations and a 96 MiB cook held 224 MiB
   concurrently in a native replay. Inactive mesh and image loaders now release
   free staging immediately and return borrowed blocks when cancellation completes.

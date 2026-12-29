@@ -357,6 +357,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   each batch's maximum cull-to-entry interval was 4.09 to 4.25 ms across the three modes,
   with 0.16 to 0.18 ms from the preceding submission to the next entry. The 1 MiB peak
   transient heap held across the sweep.
+- Evidence: A single culling range can run inside its parent job. Five paired 32,768-slot
+  Release replays preserved the same ordered draws and cut a one-worker, one-view case
+  from three jobs to one (culling p95 315 to 231 microseconds). With eight views and a
+  three-worker allowance, applying it across views raised culling p95 from 671 to 959
+  microseconds. Four paired full-render runs restricted to a single view traded p95
+  across the two viewport layouts (2.44 to 2.91 ms and 2.84 to 2.55 ms) at equal draws
+  and transient heap size. Keep the existing scheduling path.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe

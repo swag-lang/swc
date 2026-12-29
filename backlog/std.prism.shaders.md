@@ -674,6 +674,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 - Evidence: on a cold Uplink Gold High Turn at `b1dff56996`, waiting after each graph pass
   isolated the first long wait to `probe trace (hardware)`. The software adapter advertises
   Vulkan ray queries. A Lavapipe worker was promoting stack variables to SSA in LLVM's SROA pass.
+- Progress: The ray-query probe trace uses the existing factor-only material path when the
+  scene permits it. In the cold Uplink Gold pass replay, `probe trace` completed in 14.2 seconds
+  after specialization, down from 1,281 seconds with the general shader. The
+  separate probe light and adaptive gather passes also incurred cold driver work. A deterministic
+  fixture compares the general and factor-only ray output byte for byte with both traversals.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

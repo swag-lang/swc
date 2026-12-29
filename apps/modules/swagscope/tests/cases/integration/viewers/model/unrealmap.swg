@@ -12,6 +12,13 @@ using Core
         return
     }
 
+    let capture = Env.variable("SWAGSCOPE_TEST_UNREAL_CAPTURE")
+    if Env.variable("SWAGSCOPE_TEST_UNREAL_RENDER") == "1" and not capture.isEmpty()
+    {
+        Swag.require(Env.isInsideSandbox(capture) or Env.isInsideCorpus(capture),
+                     "The Unreal capture path must be writable inside the test sandbox.")
+    }
+
     var opened = expect Viewers.Model.Unreal.load(path)
     let scene = ref opened.scene
     let report = ref opened.report
@@ -59,23 +66,89 @@ using Core
     {
         let view = expect Prism.View.open(shaderFallbacks: false)
         defer Prism.View.close(view)
-        var camera: Prism.OrbitCamera
-        camera.fit(scene.bounds())
+        view.setHud({visible: false})
+        let summary = Prism.SceneSummary.of(scene)
+        var camera  = summary.authored
+        camera.nearClip = Viewers.Model.Unreal.previewNearClip(camera.distance)
+        var width = 320_u32
+        var aspect = 16_f32 / 9
+
+        if summary.hasAuthored
+        {
+            let item = ref summary.cameras.items[0]
+            let lens = ref scene.cameras[scene.nodes[item.node].camera]
+            if lens.aspect >= 0.25 and lens.aspect <= 4
+            {
+                aspect = lens.aspect
+            }
+
+            Console.println("Camera ", item.name, " eye ", camera.position(),
+                            " yaw ", camera.yaw.toDegrees(), " pitch ", camera.pitch.toDegrees(),
+                            " vertical FOV ", camera.verticalFov.toDegrees(), " aspect ", aspect)
+        }
+
         var settings: Prism.RenderSettings
         settings.setQuality(.Low)
+        if not capture.isEmpty()
+        {
+            settings.resolution.dynamic = false
+            settings.resolution.maxPixels = 0
+        }
+
+        settings.volumetricFog.enabled = scene.fog.density > 0
+        if opened.skyIntensity >= 0
+        {
+            settings.environmentIntensity = opened.skyIntensity
+        }
+
+        if scene.environment.isValid()
+        {
+            settings.background = .Environment
+            view.setEnvironment(#move scene.environment)
+        }
+
+        let meter = scene.metering
+        if meter.enabled and meter.minEv100 == meter.maxEv100
+        {
+            settings.exposure = Prism.Exposure.fromEv100(meter.minEv100).compensated(meter.compensation)
+            settings.autoExposure.enabled = false
+        }
+
         view.setRenderSettings(settings)
         view.setScene(#move opened.scene)
+        var stable = 0_u32
+        var previousMeshes, previousImages: u32
         for index in 120
         {
-            let frame = expect view.render(camera, 320, 180, {0, 0, 0, 1})
-            Swag.require(frame.width == 320 and frame.height == 180)
+            let height = cast(u32, cast(f32, width) / aspect)
+            let frame = expect view.render(camera, width, height, {0, 0, 0, 1})
+            Swag.require(frame.width == cast(s32, width) and frame.height == cast(s32, height))
             let memory = view.memoryReport()
-            if index >= 2 and not memory.meshMissing and not memory.imageMissing
+            // Zero missing on startup can mean that visibility has not been sampled yet.
+            let sampled = (memory.meshVisible or memory.imageVisible) or
+                          (not report.streamedVertices and not report.streamedImages)
+            let unchanged = memory.meshVisible == previousMeshes and memory.imageVisible == previousImages
+            stable = sampled and unchanged and not memory.meshMissing and not memory.imageMissing ? stable + 1 : 0
+            previousMeshes = memory.meshVisible
+            previousImages = memory.imageVisible
+            if stable >= 3
             {
+                if not capture.isEmpty() and width == 320
+                {
+                    width = 1280
+                    stable = 0
+                    continue
+                }
+
                 Console.println("Frame ", index + 1, " streamed meshes ", memory.meshVisible,
                                 " images ", memory.imageVisible, " mesh bytes ", memory.meshResident,
-                                " image bytes ", memory.imageResident)
+                                " image bytes ", memory.imageResident, " coarse images ", memory.imageCoarse)
                 Swag.require(view.frameFailure().isEmpty())
+                if not capture.isEmpty()
+                {
+                    expect frame.save(capture)
+                }
+
                 return
             }
         }

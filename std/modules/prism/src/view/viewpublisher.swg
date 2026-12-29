@@ -579,7 +579,8 @@ internal func renderViewRequest(renderer: *Renderer,
         background: request.background,
         waterBodies: water,
         waterTime: request.waterTime,
-        overlays: overlays}
+        overlays: overlays,
+        frameRequest: request.serial}
     if request.picking
     {
         deref picking = try renderer.renderPickingPrepared(world, prepare, frame, prepareScene, viewDemandOnly: true)

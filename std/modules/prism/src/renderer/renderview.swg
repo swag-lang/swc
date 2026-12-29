@@ -100,6 +100,8 @@ struct RenderView
         timing:      maybe *const RenderViewTiming         // Borrowed clocks for this draw. Null follows [[Prism.FramePacing]].
         simulationTick: SimulationTick                   // Host tick of the view inputs, when supplied.
     }
+
+    internal frameRequest: u64     // Serial of the owning View's request, when used by a View.
 }
 
 // Identifies the host simulation tick that supplied a render request.

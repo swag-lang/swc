@@ -323,3 +323,18 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
         """
     expectTrap(Large, .Overflow, 4, 19)
 }
+
+// Numbering removes the second branch before the guard proof, then tail recursion changes the graph.
+#test
+{
+    const Walk = """
+        func run(n, x: u64)->u64
+        {
+        if n == 0 { return x }
+        if n == 0 { return x ^ 1 }
+        return run(n >> 1, x + 1)
+        }
+        """
+    requireStops(Walk, 1)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(3, Swag.U64.Max - 1)) }", Walk), .Overflow, 5, 22)
+}

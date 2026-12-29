@@ -86,17 +86,17 @@ private func tap6Row16(samples: [..] const u8, offset: u64)->Simd.U8x16
     return Simd.packUnsigned(tap6Byte8(first), tap6Byte8(Simd.align(last, last, 3)))
 }
 
-// Eight six-tap half-samples in the low lanes: one sixteen-byte load per tap
-// covers the thirteen bytes the shifted lanes read.
+// Eight six-tap half-samples in the low lanes: one eight-byte load per tap,
+// thirteen bytes in all.
 #[Swag.Inline]
 private func tap6Row8(samples: [..] const u8, offset, step: u64)->Simd.U8x16
 {
-    let r0 = Core.Slice.loadAt!{Simd.U8x16}(samples, offset)
-    let r1 = Core.Slice.loadAt!{Simd.U8x16}(samples, offset + step)
-    let r2 = Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 2 * step)
-    let r3 = Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 3 * step)
-    let r4 = Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 4 * step)
-    let r5 = Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 5 * step)
+    let r0 = load8(samples, offset)
+    let r1 = load8(samples, offset + step)
+    let r2 = load8(samples, offset + 2 * step)
+    let r3 = load8(samples, offset + 3 * step)
+    let r4 = load8(samples, offset + 4 * step)
+    let r5 = load8(samples, offset + 5 * step)
 
     let lo = tap6Half16(Simd.widenLow(r2) + Simd.widenLow(r3), Simd.widenLow(r1) + Simd.widenLow(r4), Simd.widenLow(r0) + Simd.widenLow(r5))
     return Simd.packUnsigned(lo, lo)
@@ -187,7 +187,7 @@ private func halfHorizontalAvg(dst: [..] u8, dstStride: u64, src: [..] const u8,
         for row in cast(u64, height)
         {
             let half  = tap6Row8(src, row * srcStride, 1)
-            let other = Core.Slice.loadAt!{Simd.U8x16}(anchor, row * anchorStride)
+            let other = load8(anchor, row * anchorStride)
             let mixed = Simd.average(half, other)
             if width == 8
             {
@@ -273,20 +273,20 @@ private func halfVerticalRows(dst: [..] u8, dstStride: u64, src: [..] const u8, 
         return
     }
 
-    var r0 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(src, line))
-    var r1 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(src, line + srcStride))
-    var r2 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(src, line + 2 * srcStride))
-    var r3 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(src, line + 3 * srcStride))
-    var r4 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(src, line + 4 * srcStride))
+    var r0 = Simd.widenLow(load8(src, line))
+    var r1 = Simd.widenLow(load8(src, line + srcStride))
+    var r2 = Simd.widenLow(load8(src, line + 2 * srcStride))
+    var r3 = Simd.widenLow(load8(src, line + 3 * srcStride))
+    var r4 = Simd.widenLow(load8(src, line + 4 * srcStride))
     line += 5 * srcStride
     for _ in cast(u64, height)
     {
-        let r5   = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(src, line))
+        let r5   = Simd.widenLow(load8(src, line))
         let sum  = tap6Half16(r2 + r3, r1 + r4, r0 + r5)
         var half = Simd.packUnsigned(sum, sum)
         if averaged
         {
-            half = Simd.average(half, Core.Slice.loadAt!{Simd.U8x16}(anchor, other))
+            half = Simd.average(half, load8(anchor, other))
         }
 
         if width == 8
@@ -394,16 +394,16 @@ private func halfCenter(dst: [..] u8, dstStride: u64, src: [..] const u8, srcStr
 }
 
 // Eight unclipped horizontal six-tap sums of one row, in the low lanes of the widened
-// bytes: the sixteen-byte loads cover the thirteen bytes the shifted lanes read.
+// bytes: the eight-byte loads read thirteen bytes in all.
 #[Swag.Inline]
 private func centerSums8(samples: [..] const u8, offset: u64)->Simd.S16x8
 {
-    let r0 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, offset))
-    let r1 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 1))
-    let r2 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 2))
-    let r3 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 3))
-    let r4 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 4))
-    let r5 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 5))
+    let r0 = Simd.widenLow(load8(samples, offset))
+    let r1 = Simd.widenLow(load8(samples, offset + 1))
+    let r2 = Simd.widenLow(load8(samples, offset + 2))
+    let r3 = Simd.widenLow(load8(samples, offset + 3))
+    let r4 = Simd.widenLow(load8(samples, offset + 4))
+    let r5 = Simd.widenLow(load8(samples, offset + 5))
     return tap6Raw16(r2 + r3, r1 + r4, r0 + r5)
 }
 
@@ -821,7 +821,7 @@ private func interpolateChroma(dst: [..] u8, dstStride: u64, src: [..] const u8,
             let weights = chromaWeights(wl, wr)
             for _ in cast(u64, height)
             {
-                storeChromaBlend(dst, out, width, chromaPairs(Core.Slice.loadAt!{Simd.U8x16}(src, line), Core.Slice.loadAt!{Simd.U8x16}(src, line + 1), weights))
+                storeChromaBlend(dst, out, width, chromaPairs(load8(src, line), load8(src, line + 1), weights))
                 out  += dstStride
                 line += srcStride
             }
@@ -852,11 +852,11 @@ private func interpolateChroma(dst: [..] u8, dstStride: u64, src: [..] const u8,
             // Each source row is the lower row of one output and the upper row of the next,
             // so it is loaded once.
             let weights = chromaWeights(wt, wb)
-            var upper   = Core.Slice.loadAt!{Simd.U8x16}(src, line)
+            var upper   = load8(src, line)
             for _ in cast(u64, height)
             {
                 line += srcStride
-                let lower = Core.Slice.loadAt!{Simd.U8x16}(src, line)
+                let lower = load8(src, line)
                 storeChromaBlend(dst, out, width, chromaPairs(upper, lower, weights))
                 upper = lower
                 out   += dstStride
@@ -891,11 +891,11 @@ private func interpolateChroma(dst: [..] u8, dstStride: u64, src: [..] const u8,
         // row of the next, so each row is loaded and interleaved once, as FFmpeg's kernel does.
         let topWeights    = chromaWeights(wlt, wrt)
         let bottomWeights = chromaWeights(wlb, wrb)
-        var upper         = Simd.interleaveLow(Core.Slice.loadAt!{Simd.U8x16}(src, line), Core.Slice.loadAt!{Simd.U8x16}(src, line + 1))
+        var upper         = Simd.interleaveLow(load8(src, line), load8(src, line + 1))
         for _ in cast(u64, height)
         {
             line += srcStride
-            let lower = Simd.interleaveLow(Core.Slice.loadAt!{Simd.U8x16}(src, line), Core.Slice.loadAt!{Simd.U8x16}(src, line + 1))
+            let lower = Simd.interleaveLow(load8(src, line), load8(src, line + 1))
             storeChromaBlend(dst, out, width, Simd.mulAddPairs(upper, topWeights) + Simd.mulAddPairs(lower, bottomWeights))
             upper = lower
             out   += dstStride
@@ -930,7 +930,7 @@ private func interpolateChroma2(dst: [..] u8, dstStride: u64, src: [..] const u8
         let weights = chromaWeights((8 - fracX) * 8, fracX * 8)
         for _ in cast(u64, height)
         {
-            storeChromaBlend2(dst, out, chromaPairs(Core.Slice.loadAt!{Simd.U8x16}(src, line), Core.Slice.loadAt!{Simd.U8x16}(src, line + 1), weights))
+            storeChromaBlend2(dst, out, chromaPairs(load8(src, line), load8(src, line + 1), weights))
             out  += dstStride
             line += srcStride
         }
@@ -941,11 +941,11 @@ private func interpolateChroma2(dst: [..] u8, dstStride: u64, src: [..] const u8
     if fracX == 0
     {
         let weights = chromaWeights((8 - fracY) * 8, fracY * 8)
-        var upper   = Core.Slice.loadAt!{Simd.U8x16}(src, line)
+        var upper   = load8(src, line)
         for _ in cast(u64, height)
         {
             line += srcStride
-            let lower = Core.Slice.loadAt!{Simd.U8x16}(src, line)
+            let lower = load8(src, line)
             storeChromaBlend2(dst, out, chromaPairs(upper, lower, weights))
             upper = lower
             out   += dstStride
@@ -956,11 +956,11 @@ private func interpolateChroma2(dst: [..] u8, dstStride: u64, src: [..] const u8
 
     let topWeights    = chromaWeights((8 - fracX) * (8 - fracY), fracX * (8 - fracY))
     let bottomWeights = chromaWeights((8 - fracX) * fracY, fracX * fracY)
-    var upper         = Simd.interleaveLow(Core.Slice.loadAt!{Simd.U8x16}(src, line), Core.Slice.loadAt!{Simd.U8x16}(src, line + 1))
+    var upper         = Simd.interleaveLow(load8(src, line), load8(src, line + 1))
     for _ in cast(u64, height)
     {
         line += srcStride
-        let lower = Simd.interleaveLow(Core.Slice.loadAt!{Simd.U8x16}(src, line), Core.Slice.loadAt!{Simd.U8x16}(src, line + 1))
+        let lower = Simd.interleaveLow(load8(src, line), load8(src, line + 1))
         storeChromaBlend2(dst, out, Simd.mulAddPairs(upper, topWeights) + Simd.mulAddPairs(lower, bottomWeights))
         upper = lower
         out   += dstStride

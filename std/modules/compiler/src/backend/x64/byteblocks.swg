@@ -255,15 +255,34 @@ private impl Emitter
         }
         else
         {
-            .load(R10, inst.a)
-            .load(R11, inst.b)
+            var left  = .registerOf(inst.a, R10)
+            var right = .registerOf(inst.b, R11)
             if not isKnown
             {
+                // Save an address held in the count register before loading the count.
+                if left == Rcx
+                {
+                    asm.mov(true, R10, left)
+                    left = R10
+                }
+
+                if right == Rcx
+                {
+                    asm.mov(true, R11, right)
+                    right = R11
+                }
+
                 .load(Rcx, inst.c)
             }
 
-            asm.mov(true, Rsi, R10)
-            asm.mov(true, Rdi, R11)
+            // Equality is symmetric. Keep either address already in a string register.
+            if left == Rdi or right == Rsi
+            {
+                swap(ref left, ref right)
+            }
+
+            .moveReg2(Rsi, left, .I64)
+            .moveReg2(Rdi, right, .I64)
             if isKnown and inst.imm > 4 * VectorBytes
             {
                 let last = cast(s64, inst.imm - VectorBytes)

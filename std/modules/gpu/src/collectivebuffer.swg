@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 // A device buffer with the storage descriptor shaders read it through.

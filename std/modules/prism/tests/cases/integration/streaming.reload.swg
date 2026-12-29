@@ -76,3 +76,62 @@ func replaceableImage(files: *DocumentFiles, name: string, color: Pixel.Color)->
         }
     }
 }
+
+// A rejected second native texture leaves the previous scene in both views. The
+// first staged texture is discarded, and the next valid replacement is drawable.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice({validation: true})
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let front = expect gpu.createTarget({width: 32, height: 32})
+    let side  = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(front)
+    defer gpu.destroyTarget(side)
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    var scene = texturedSquare({magFilter: .Nearest})
+    var red = Pixel.Image.create(4, 4, .RGBA8)
+    red.fill(Pixel.Color.fromRgb(255, 0, 0))
+    scene.images.add(#move red)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let settings = RenderSettings{neutralLighting: true, samples: 1, toneMapper: .Clamp}
+    let views: [2] RenderView = [
+        {view: renderer.createView(), camera: camera, target: front, settings: settings},
+        {view: renderer.createView(), camera: camera, target: side, settings: settings}]
+    expect renderer.renderViews(ref world, views)
+    let beforeFront = expect Prism.readTarget(gpu, front)
+    let beforeSide  = expect Prism.readTarget(gpu, side)
+    Swag.require(beforeFront.pixelColor(16, 16).r > 240 and beforeSide.pixelColor(16, 16).r > 240)
+
+    var replacement = texturedSquares(2, {magFilter: .Nearest})
+    var blue = Pixel.Image.create(4, 4, .RGBA8)
+    blue.fill(Pixel.Color.fromRgb(0, 0, 255))
+    replacement.images.add(blue)
+    let limit = device.maxTextureDimension()
+    replacement.images.add(Pixel.Image.create(cast(s32, limit + 1), 1, .RGBA8))
+    let retiring = device.stats().retiringBytes
+    requireError(try renderer.upload(ref replacement),
+                 message: Format.toString("texture dimensions exceed the % texels the device allows", limit))
+    Swag.require(device.stats().retiringBytes <= retiring, "failed replacement still owns upload memory")
+
+    expect renderer.renderViews(ref world, views)
+    let unchangedFront = expect Prism.readTarget(gpu, front)
+    let unchangedSide  = expect Prism.readTarget(gpu, side)
+    Swag.require(unchangedFront.pixels.toSlice() == beforeFront.pixels.toSlice() and
+                 unchangedSide.pixels.toSlice() == beforeSide.pixels.toSlice())
+
+    replacement.images[1] = #move blue
+    expect renderer.upload(ref replacement)
+    world.extract(ref replacement)
+    expect renderer.renderViews(ref world, views)
+    let afterFront = expect Prism.readTarget(gpu, front)
+    let afterSide  = expect Prism.readTarget(gpu, side)
+    Swag.require(afterFront.pixelColor(16, 16).b > 240 and afterSide.pixelColor(16, 16).b > 240)
+    renderer.finishFrames()
+}

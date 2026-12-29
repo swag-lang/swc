@@ -520,7 +520,8 @@ impl ProbeTracer
             let polish = (1 - surface.roughness) * (1 - smoothstep(0.1, 0.3, surface.roughness))
             let edge   = grazingOf(-Swag.vecDot(direction, surface.normal))
             path.mirror = mix(surface.baseColor, splat3(1), edge) * (surface.metallic * polish)
-            if scene.frame().environment.x > 0 or counts.x != 0 or counts.y != 0
+            // A secondary hit can see an unlit surface even in a scene with no lights.
+            if scene.frame().environment.x > 0 or counts.x != 0 or counts.y != 0 or (counts.w & FrameUnlitSurfaces) != 0
             {
                 path.legs |= 1_u32 << LegMirror
             }

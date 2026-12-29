@@ -537,6 +537,7 @@ struct RayScene
     uploaded:              bool     // Whether `upload` ran since the last release.
     hasBlendedMaterials:   bool
     hasClosedGlass:        bool
+    hasUnlitSurfaces:      bool     // A traced primitive can use an unlit material.
     metallicBlendMaterials: u32     // Lit blended materials whose base metalness permits a reflected visibility ray.
     complexProbeMaterials: u32      // Materials that need the full probe surface and visibility shaders.
     animated:              Array!{bool}     // Whether a clip changes each material.
@@ -711,6 +712,7 @@ impl RayScene
         .materialRevision      = 0
         .hasBlendedMaterials   = false
         .hasClosedGlass        = false
+        .hasUnlitSurfaces      = false
         .metallicBlendMaterials = 0
         .complexProbeMaterials = 0
         .hasDiffuseSheets      = false
@@ -845,6 +847,11 @@ impl RayScene
         else if .mixedEmitters and not .lightWeights.isEmpty()
         {
             .frame.counts[3] |= Shading.FrameMixedEmitters
+        }
+
+        if .hasUnlitSurfaces
+        {
+            .frame.counts[3] |= Shading.FrameUnlitSurfaces
         }
 
         try .prepareEnvironment(device, environment, cubeSampler)
@@ -1846,6 +1853,7 @@ internal impl RayScene
         .metallicBlendMaterials += cast(u32, isMetallicBlend(ref material))
         .complexProbeMaterials -= cast(u32, needsFullProbe(current))
         .complexProbeMaterials += cast(u32, needsFullProbe(ref material))
+        .hasUnlitSurfaces = .hasUnlitSurfaces or (material.flags & ~current.flags & UnlitFlag) != 0
         deref current = material
         .placementMaterialsKnown = false
         .placementHashKnown = false
@@ -2614,6 +2622,7 @@ private impl RayScene
     mtd noteProbeSurface(index: u32)
     {
         let material = ref .materials[index]
+        .hasUnlitSurfaces = .hasUnlitSurfaces or (material.flags & UnlitFlag) != 0
         if .animated[index] or (material.flags & (ThinGlassFlag | ProbeGlassFlag)) != 0
         {
             .traceMaterials = .Panes

@@ -2906,20 +2906,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   and still accumulates on reflectors unaffected by the upload.
 - Related: std.prism.gi.130
 
-### std.prism.gi.136 — Keep unlit surfaces visible in polished probe reflections
-
-- Tags: #bug #rendering #3d
-- Evidence: the probe tracer skips its secondary metallic ray when
-  the environment, emitter list and punctual light list are all empty.
-  A secondary ray can return an Unlit surface's color independently
-  of those sources. A polished mirror can therefore lose that image.
-- Next: trace a polished mirror aimed at a white Unlit card in a dark
-  world, then add a point light out of range of both surfaces. Compare
-  the same probe rays and keep a dark scene without the card as a control.
-- Done when: the card contributes with or without the out-of-range light
-  and truly dark scenes can still skip work proven to be unnecessary.
-- Related: std.prism.gi.026, std.prism.gi.132
-
 ### std.prism.gi.137 — Accumulate transmission from multiple diffuse sheets in probe lighting
 
 - Tags: #bug #rendering #3d

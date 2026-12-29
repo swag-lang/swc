@@ -156,8 +156,9 @@ impl FrameTrace
         .lastFrame = stats.frameIndex
         let frameStart = .microseconds(stats.startNs)
         let submitted  = .microseconds(stats.submitNs)
-        var frameArgs  = Format.toString("{\"frame_index\":%,\"gpu_calibrated\":%,\"gpu_clock_deviation_ns\":%,\"dropped_jobs\":%",
+        var frameArgs  = Format.toString("{\"frame_index\":%,\"gpu_timed\":%,\"gpu_calibrated\":%,\"gpu_clock_deviation_ns\":%,\"dropped_jobs\":%",
                                          stats.frameIndex,
+                                         stats.gpuTimed,
                                          stats.gpuStart.isValid(),
                                          stats.gpuStart.maxDeviationNs,
                                          stats.droppedJobs)

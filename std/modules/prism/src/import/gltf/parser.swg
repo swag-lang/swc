@@ -95,19 +95,27 @@ struct Parser
     glossinessImages:  Array!{GlossinessImage}
     addedTextures:     Array!{Texture}          // Textures of `glossinessImages`, after those of the document.
     glossinessKeys:    HashTable!{u64, u32}     // Texture made from each glossiness texture and factor.
-    dracoDecoder:      maybe *const Swag.TypeInfoStruct     // Decoder of Draco primitives chosen at import, for the decode of a deferred one; null reads the registry.
+    dracoDecoder:      DecoderSelection     // Decoder chosen at import for a deferred primitive. An empty selection reads the registry.
 }
 
 impl Parser
 {
-    mtd run()->Scene fail
+    mtd run(glbBytes: u64 = 0)->Scene fail
     {
+        if glbBytes
+        {
+            try .chooseAutomaticDeferral(glbBytes)
+            if not .options.deferMeshBuffers and not .options.deferImageFiles
+            {
+                try .readEagerGlb(glbBytes)
+            }
+        }
+
         var result: #returntype
         try .checkExtensions(ref result)
-        if try .exceedsExternalThreshold()
+        if not glbBytes
         {
-            .options.deferMeshBuffers = true
-            .options.deferImageFiles  = true
+            try .chooseAutomaticDeferral(.loadedBytes)
         }
 
         try .loadBuffers()
@@ -145,9 +153,43 @@ impl Parser
         return result
     }
 
+    // An eager GLB pays for the whole root, including the chunks its importer skips.
+    private mtd readEagerGlb(rootBytes: u64) fail
+    {
+        if rootBytes > .options.maxInputBytes
+        {
+            fail Errors.OverflowError{"file size exceeds the byte limit"}
+        }
+
+        if .binary.size
+        {
+            let read = unwrap .glbRead
+            var binary: Array!{u8}
+            binary.resize(.binary.size)
+            if not try read(.binary.offset, binary.toSlice())
+            {
+                fail invalidError("GLB binary chunk is truncated")
+            }
+
+            .binaryChunk = .keep(#move binary)
+        }
+
+        .loadedBytes = rootBytes
+        .glbRead     = null
+    }
+
+    private mtd chooseAutomaticDeferral(rootBytes: u64) fail
+    {
+        if try .exceedsExternalThreshold(rootBytes)
+        {
+            .options.deferMeshBuffers = true
+            .options.deferImageFiles  = true
+        }
+    }
+
     // Checks the external inputs before loading any buffers. The import itself still handles
     // invalid URIs and missing files, so the estimate does not change their diagnostics.
-    private mtd exceedsExternalThreshold()->bool fail
+    private mtd exceedsExternalThreshold(rootBytes: u64)->bool fail
     {
         let threshold = .options.deferExternalAboveBytes
         if not threshold or
@@ -157,7 +199,7 @@ impl Parser
             return false
         }
 
-        if .loadedBytes > threshold
+        if rootBytes > threshold
         {
             return true
         }
@@ -189,7 +231,7 @@ impl Parser
         }
 
         var seen: HashSet!{String}
-        var remaining = threshold - .loadedBytes
+        var remaining = threshold - rootBytes
         for buffer in .document.buffers
         {
             if try exceeds(me, ref seen, ref remaining, buffer.uri)
@@ -1571,8 +1613,8 @@ impl Parser
             return false
         }
 
-        let decoderType = .dracoDecoder orelse DecoderRegistry.primitiveDecoderType("KHR_draco_mesh_compression")
-        if not decoderType
+        let selected = .dracoDecoder.type ? .dracoDecoder : DecoderRegistry.primitiveSelection("KHR_draco_mesh_compression")
+        if not selected.type
         {
             return false
         }
@@ -1583,7 +1625,7 @@ impl Parser
             fail invalidError("glTF % is not a triangle list or strip, which KHR_draco_mesh_compression needs", user)
         }
 
-        let decoder = unwrap Swag.makeInterface(null, decoderType, IPrimitiveDecoder)
+        let decoder = unwrap Swag.makeInterface(null, selected.type, IPrimitiveDecoder)
 
         if compressed.bufferView >= .document.bufferViews.count
         {
@@ -1625,7 +1667,8 @@ impl Parser
         let source  = try .view(compressed.bufferView)
         var decoded = catch decoder.decodePrimitive(source, requests.toSlice()) as e
         {
-            fail invalidError("glTF % cannot be decompressed: %", user, Errors.message(e))
+            fail invalidError("glTF % cannot be decompressed: % (decoder %, compatibility %)",
+                              user, Errors.message(e), selected.implementation(), selected.version)
         }
 
         if decoded.attributes.count != requests.count

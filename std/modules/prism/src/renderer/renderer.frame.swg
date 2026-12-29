@@ -537,7 +537,7 @@ internal impl Renderer
     }
 
     // Ends the frame of a view whose passes are submitted.
-    mtd finishView(world: *const RenderWorld, tracing: bool, keepsTemporal: bool, poseUpload: u64)
+    mtd finishView(world: *const RenderWorld, tracing: bool, keepsTemporal: bool, poseUpload, proxyPublication: u64)
     {
         if .gpuCulling.cutDeclared or .gpuCulling.instanceDeclared
         {
@@ -576,6 +576,14 @@ internal impl Renderer
             .temporal.wind = .viewPreparation.frame.wind
             .temporal.meshWindRevision = world.meshWindRevision
             .temporal.imagePublication = .viewPreparation.frame.imagePublications.zw
+            .temporal.proxyPublication = proxyPublication
+        }
+
+        // Finish a submitted host view in the same job, even if the host cancelled the graph.
+        if .viewBatch.owner.isValid()
+        {
+            .leaveView(false)
+            .viewBatch.submitted += 1
         }
     }
 

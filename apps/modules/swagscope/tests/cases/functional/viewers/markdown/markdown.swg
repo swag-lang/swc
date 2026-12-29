@@ -126,10 +126,10 @@ internal func markdownWhiteyFixturePath()->String => scopeTestFixturePath("md/wh
 
     var options: OptionSheet.Page
     MarkdownText.describeOptions(ref options, firstMarkdown, firstZoom)
-    Swag.require(options.rows[0].value == MarkdownText.texts().ui_Wide and options.rows[1].value == "Night")
+    Swag.require(options.rows[0].kind == .Heading and options.rows[3].label == MarkdownText.texts().ui_Wide and options.rows[3].checked)
+    Swag.require(options.rows.back().value == "Night")
 
-    host.activateOptionRowWhenShown(MarkdownText.texts().ui_Width)
-    host.thenActivateOptionRow(MarkdownText.texts().ui_Narrow)
+    host.activateOptionRowWhenShown(MarkdownText.texts().ui_Narrow)
     host.thenActivateOptionRow(MarkdownText.texts().ui_Theme)
     host.thenActivateOptionRow("Whitey")
     MarkdownText.showOptions(firstOptions, firstMarkdown, firstZoom)
@@ -139,14 +139,15 @@ internal func markdownWhiteyFixturePath()->String => scopeTestFixturePath("md/wh
     var second = openTestViewer(MarkdownText.viewerPlugin(), ref host.root, markdownWhiteyFixturePath(), commandParent: ref host.root)
     var secondOptions: OptionSheet.Page
     MarkdownText.describeOptions(ref secondOptions, assume cast(*Markdown.View, second.view), assume cast(*MarkdownText.ZoomButton, second.info!.children[0]))
-    Swag.require(secondOptions.rows[0].value == MarkdownText.texts().ui_Narrow and secondOptions.rows[1].value == "Whitey")
+    Swag.require(secondOptions.rows[1].label == MarkdownText.texts().ui_Narrow and secondOptions.rows[1].checked)
+    Swag.require(secondOptions.rows.back().value == "Whitey")
 
     let oldWidth = String.from(MarkdownText.texts().ui_Narrow)
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
     var translated: OptionSheet.Page
     MarkdownText.describeOptions(ref translated, firstMarkdown, firstZoom)
-    Swag.require(translated.rows[0].value == MarkdownText.texts().ui_Narrow and translated.rows[0].value.text != oldWidth)
+    Swag.require(translated.rows[1].label == MarkdownText.texts().ui_Narrow and translated.rows[1].label.text != oldWidth and translated.rows[1].checked)
     Swag.require(firstOptions.toolTip == "Options")
     Swag.require(firstZoom.toolTip == MarkdownText.texts().ui_ZoomMenu)
     Swag.require(MarkdownText.g_ViewerSettings.widthIndex == 0 and MarkdownText.g_ViewerSettings.themeIndex == 5)
@@ -203,7 +204,7 @@ internal func markdownWhiteyFixturePath()->String => scopeTestFixturePath("md/wh
     // Opening a document and using its options with the pointer leave the keyboard unassigned.
     let optionsButton = assume cast(*IconButton, commands.children[0])
     Swag.require(not assume cast(*Markdown.View, wnd).hasFocus())
-    host.activateOptionRowWhenShown(MarkdownText.texts().ui_Width)
+    host.activateOptionRowWhenShown(MarkdownText.texts().ui_Medium)
     host.clickWnd(optionsButton)
     Swag.require(host.autoHandled)
     Swag.require(not assume cast(*Markdown.View, wnd).hasFocus())

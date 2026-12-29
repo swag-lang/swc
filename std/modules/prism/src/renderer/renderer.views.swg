@@ -90,7 +90,12 @@ impl Renderer
             return
         }
 
-        discard try .scheduleViews(ref .frameJobs, world, views, submissions)
+        scope
+        {
+            defer #fail clearViewSubmissions(submissions)
+            discard try .scheduleViews(ref .frameJobs, world, views, submissions)
+        }
+
         defer .frameJobs.reset()
         .finishFrames()
         try .frameJobs.run()
@@ -114,7 +119,11 @@ impl Renderer
     // Pool jobs run at `priority`. Each batch clears its reports after its predecessors
     // complete, including on cancellation. Read the reports after the completion job
     // and before the next batch that uses the same storage. Cancellation skips untouched
-    // views and releases CPU ownership. Issued tickets remain in the reports.
+    // views and releases CPU ownership. Issued tickets remain in the reports, and
+    // submitted views keep their frame histories. Supply no reports or one per view.
+    // A report count mismatch raises [[Core.Errors.BadParameterError]] before the graph
+    // borrows the slice, so the host can still use any earlier tickets stored there.
+    // An empty or foreign predecessor also raises that error before adding any jobs.
     //
     // For a prepared scene and view batch, schedule world extraction before
     // rendering and inspection of the reports after it.
@@ -143,8 +152,12 @@ impl Renderer
     {
         if submissions.count and submissions.count != views.count
         {
-            clearViewSubmissions(submissions)
             fail Errors.BadParameterError{"a view submission report needs one entry per requested view"}
+        }
+
+        for predecessor in predecessors where not graph.contains(predecessor)
+        {
+            fail Errors.BadParameterError{"a view batch predecessor needs a job in the host task graph"}
         }
 
         let renderer = me
@@ -333,11 +346,6 @@ private impl Renderer
             {
                 try renderer.drawView(job, world, input, frame, {}, submission, workers, executor)
             })
-            let leave = jobs.device(func|renderer, batch|(_)
-            {
-                renderer.leaveView(false)
-                batch.submitted += 1
-            })
 
             jobs.precede(cull, enter)
             if region
@@ -354,12 +362,11 @@ private impl Renderer
             jobs.precede(enter, uploads.places)
             jobs.precede(prepared.sort, draw)
             jobs.precede(uploads.trace, draw)
-            jobs.precede(draw, leave)
 
             // Views share the renderer's state and GPU tables, and may sample the targets of
             // earlier draws: each one starts once the one before has submitted its passes.
             jobs.precede(previous, enter)
-            previous = leave
+            previous = draw
         }
 
         batch.scheduled = true
@@ -705,7 +712,7 @@ private impl Renderer
 
     // Gives back the state of the view the renderer holds, if any, and unbinds its textures. A view
     // whose draw `failed` restarts its histories.
-    mtd leaveView(failed: bool)
+    internal mtd leaveView(failed: bool)
     {
         let state = .enteredView.state
         if not state

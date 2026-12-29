@@ -1423,7 +1423,8 @@ internal impl Renderer
                     let inputs    = ReflectionInputs{headlight: headlight ? me.settings.headlight : 0,
                                                      probeIntensity: probed ? me.settings.globalIllumination.intensity : -1,
                                                      reach: d.reflects ? me.settings.tracedReflections.distance : 0}
-                    me.screenSpace.updateReflectionAge(d.world, ref d.frame.environment, sun, inputs)
+                    let environment = me.baker.record(unwrap me.frameEnvironment)
+                    me.screenSpace.updateReflectionAge(d.world, ref environment, sun, inputs)
                 }
 
                 me.screenSpace.probes = d.probes.irradiance.isValid() ? ScreenProbes{me.globalIllumination.probeVolumeIndex(), me.globalIllumination.probeDataIndex(), d.probes, me.globalIllumination.volume.frame, me.globalIllumination.gatherFrame, me.globalIllumination.lightingAge()} : ScreenProbes{}
@@ -1463,7 +1464,8 @@ internal impl Renderer
                 {
                     // On placement edits also compare the reflected target, not just the pane.
                     // The cells of a grid of another size cover other pixels.
-                    let hasPrevious = me.temporal.valid and
+                    // A lighting edit takes effect in the current glass trace.
+                    let hasPrevious = me.temporal.valid and me.screenSpace.reflectionAge != 0 and
                                       me.glassHistoryFrame + 1 == me.temporal.frameIndex and
                                       me.glassHistoryGrid == glassReflections.grid[1]
                     let history = glassReflections.resolveHistory(graph,
@@ -1572,7 +1574,9 @@ internal impl Renderer
                                                                 me.globalIllumination.probeVolumeIndex(),
                                                                 cache,
                                                                 d.width,
-                                                                d.height)
+                                                                d.height,
+                                                                me.temporal.proxyPublication,
+                                                                me.rayScene.revision)
                 }
 
                 recorders.add(ref me.tracedReflections.clearMisses)
@@ -2460,10 +2464,11 @@ internal impl Renderer
         let marks       = d.virtualSlot
         let keepsTemporal = d.cameraFrame.usesGBuffer()
         let tracing     = d.emissive or d.reflects or d.traces
+        let proxyPublication = d.reflects ? .rayScene.revision : 0
         if not job.current().isValid()
         {
             try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks)
-            .finishView(world, tracing, keepsTemporal, poseUpload)
+            .finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication)
             return
         }
 
@@ -2472,10 +2477,10 @@ internal impl Renderer
         let pieces   = try .beginViewExecution(recorders.toSlice(), profiler, workers)
         let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: executor ? executor : .deviceThread}
         let renderer = me
-        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, submission|(_) fail
+        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, proxyPublication, submission|(_) fail
         {
             try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission)
-            renderer.finishView(world, tracing, keepsTemporal, poseUpload)
+            renderer.finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication)
         })
         let renderGraph = ref .graph
         for index in pieces

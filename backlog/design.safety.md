@@ -117,6 +117,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`memory.never_writes_said.swg`).
 - Open: right code is refused in a loop over an array of 8 elements or less: an unknown element is any part of any of them, so that a view put in one
   field counts as what another field has (`tests/strict/open/memory.short_array.swg`). Expected: a place of its own for each field, as in a longer array.
+- Open: right code is refused when a list has elements with a view of numbers and numbers of their own: the view of one element can show what another
+  one owns, which the list ends when it grows, and no clause tells the callers otherwise (`tests/strict/open/memory.list_own_bytes.swg`). A way to
+  say that a field never shows the storage of its own object is a decision of the language.
+- Decided: a variable that shows one of two storages, as `blob = isTwice ? unwrapped.toSlice() : source`, is a place inside each of them, and no longer
+  makes one storage of both (`memory.one_of_two.swg`). This counts for what has no address inside; who deletes or moves it does it to each one.
+- Decided: a variable that is filled as a whole keeps nothing of what it had, even when the code indexes it (`memory.variable_filled.swg`), and the clause
+  `apart from` counts for an object behind an interface too (`memory.apart_interface.swg`).
 - Decided: a wait on a condition ends the views of what its lock guards (`memory.guarded_wait.swg`). Before, only the lock was looked for in the
   condition itself, and a view taken before the wait was read after it.
 - Open: `old = .face`, `.face = new`, `Memory.delete(old)` owes `ends .face`, although nothing shows this private field. Expected: no clause.
@@ -948,3 +955,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   JPEG XR (1.1 to 1.4, to measure again), FITS (1.3), EXR RLE and PIZ (1.2 to 1.3), TIFF with short words (1.1 to 1.36), and several encoders (1.1 to 1.3).
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
+
+### design.safety.010 — A synchronized object can be overwritten while another task uses it
+
+- Tags: #safety #threads #soundness
+- Problem: a value made of atomics or locks is one that every task can use at the same time, and a task that reaches it is not compared with the others. A plain
+  write of such a value, or of one of its atomics, is then accepted: it races with the operations of the other tasks. It is wrong code that strict safety accepts.
+- Evidence: `tests/strict/open/threads.shared_overwrite.swg`. The four functions are accepted today: by a call that assigns the whole object, in the closure of
+  a task, on one atomic field, and in a turn of `parallel for`.
+- Next: tell a plain write of a synchronization object from the writes that its operations do and from the writes of a field that a lock guards. Only the first
+  makes the access one that no other task can have at the same time. Do not mark a captured slice of such objects as shared before this is fixed (C49: two tasks
+  that capture a slice of objects made of a lock and atomics are refused today).
+- Done when: the four functions are refused, and a task that uses the operations of the object, or writes a guarded field under its lock, is accepted.
+- Related: design.safety.005, design.safety.007

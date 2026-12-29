@@ -2862,10 +2862,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   receiver's depth and motion. A stationary broad reflection
   can retain the old hit after an off-screen proxy changes
   what the traced rays see.
-- Next: settle a stationary rough reflection of a distant
-  blue surface. Stream a nearer red surface into that reflection
-  outside the camera, with fixed lights and probes. Compare
-  the raw and filtered signals with a proxy outside the lobe.
+- Progress: hits on newly published proxies mark their contribution to the reflection
+  history for each view. In a Vulkan software traversal test, the previous implementation
+  kept the rough reflection blue with a 24-sample history after its rays saw a red proxy.
+  With the publication mark it takes the new red radiance at one sample, while the
+  neighboring blue reflection continues to 24 samples.
+- Next: check withdrawal and silhouettes where the current ray now hits older geometry or
+  the environment. Compare independent views that skip a publication and half-rate sampling.
 - Done when: the history responds to a changed traced target
   and still accumulates on reflectors unaffected by the upload.
 - Related: std.prism.gi.130
@@ -2915,9 +2918,11 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   camera cuts and geometry. It receives no light or environment edit
   age. After a sky intensity edit, old reflected radiance can remain
   inside the new neighborhood bounds and continue contributing.
-- Next: reflect a bright-edged sky in a fixed glossy pane, lower the
-  sky intensity and compare the raw and filtered signals with a fresh
-  history. Pass the effective lighting edit to the glass resolve.
+- Progress: reflection age follows the bound environment. The glossy resolve starts from
+  the new samples on the lighting edit and resumes reading its history on the next stable
+  frame. A graph test checks both transitions after a change in environment intensity.
+- Next: measure raw and resolved radiance through a fixed glossy pane against a fresh
+  history on a native GPU.
 - Done when: glass follows the new illumination promptly while
   unchanged illumination retains temporal convergence.
 - Related: std.prism.gi.129

@@ -384,22 +384,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ## Import scale, project dependencies and asset delivery
 
-### std.prism.import.031 — Decide GLB range loading before reading the entire root
-
-- Tags: #optim #test #memory #3d #streaming
-- Progress: `Scene.load` considers the size of the GLB root before reading its payload.
-  A root above `deferExternalAboveBytes` enables the range loader and both deferral options.
-  The threshold alone loads a 1 MiB fixture within a 4 KiB input budget and produces the same
-  geometry range and identity as explicit deferral. At the threshold the fixture loads eagerly
-  and the same 4 KiB budget rejects it.
-- Next: Decide range loading when the root fits the threshold but its external buffers and
-  images put the total above it. Measure read traffic and preserve the diagnostics for all
-  inputs read eagerly.
-- Done when: The threshold alone selects partial reads when eligible. Track actual bytes and
-  verify identical diagnostics, bounds and final content for path, memory and mixed external
-  dependencies. Charge all required eager data.
-- Related: std.assets.016
-
 ### std.prism.import.032 — Expose triangulation fallbacks that can change a surface
 
 - Tags: #test #conformance #robustness #3d
@@ -436,32 +420,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   affected results. Reject obsolete reads after remount.
 - Related: std.prism.import.033, std.prism.import.037
 
-### std.prism.import.035 — Include decoder compatibility in derived geometry keys
-
-- Tags: #test #robustness #3d #streaming
-- Next: Register Draco decoder A and then B for the same byte ranges. Give them different
-  observable output under identical layouts. Exercise replacement between import and delayed
-  decode and across cache restarts.
-- Evidence: The glTF recipe identity records Draco presence. A registered decoder can replace
-  the built-in implementation.
-- Done when: Name the implementation and compatibility version in cook diagnostics. Incompatible
-  outputs never share a hit. Unversioned extensions use an explicit safe policy. Verify local
-  and shared tiers against a clean decode.
-- Related: std.prism.import.034, std.assets.001
-
-### std.prism.import.036 — Scale reverse dependency queries for shared project assets
-
-- Tags: #optim #test #memory #3d #streaming
-- Next: Benchmark ReverseIndex.build and affectedBy separately for stars, diamonds and deep
-  chains at 1k, 10k and 100k readers. Compare indexed membership and an iterative worklist with
-  addUnique and recursive collect.
-- Evidence: For 10k distinct readers of one file the linear duplicate checks can each incur
-  49,995,000 name comparisons per phase.
-- Done when: Report build, update, query and memory costs. Return each affected asset once in
-  stable order without quadratic scans or stack growth on deep chains. Verify edge removal and
-  renamed inputs.
-- Related: std.prism.import.037, std.assets.001
-
 ### std.prism.import.037 — Reconstruct the exact dependency closure of an imported zone
 
 - Tags: #feature #test #3d #streaming
@@ -473,16 +431,16 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Done when: For each edit compare incremental output with an independent clean build. Explain
   every invalidation. Test a new optional file, removed dependency, cycle and two equal-content
   assets with distinct provenance. Preserve both readers after deduplication.
-- Related: std.prism.import.034, std.prism.import.036, std.prism.shaders.094
+- Related: std.prism.import.034, std.prism.shaders.094
 
 ### std.prism.import.038 — Keep source revisions consistent through publication
 
 - Tags: #test #robustness #concurrency #3d #streaming
-- Next: Pause after SourceIndex lookup and before CookContext.read. Replace one sidecar, change
-  a range during decode and repeat with equal sizes and preserved modification times. Use
-  verifySources and a clean build as controls.
-- Evidence: Source metadata lookup, digest calculation and consumption occur at different
-  points.
+- Progress: Graph cooks discard an attempt when a source read cannot be verified against its
+  key, even when a cooker catches the error and prepares a fallback. Same-length replacements
+  and truncated ranges leave neither a pack nor a manifest. A reopened cache cooks the new revision.
+- Next: Exercise concurrent source edits with preserved modification times, and check mesh and
+  texture publication with verified sources and independent clean builds.
 - Done when: A published key always corresponds to the consumed revision. Retry or abandon stale
   work without exposing partial results. Confirm recovery after restart and concurrent edits on
   another worker.
@@ -499,7 +457,7 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Done when: Report the changed key component and byte differences per product. Require
   identical artifacts within a declared compatibility class or isolate incompatible outputs.
   Measure unnecessary rebuilds and verify two publishers converge after a worker stops.
-- Related: std.prism.import.035, std.prism.import.038, std.assets.015
+- Related: std.prism.import.038, std.assets.015
 
 ### std.prism.import.040 — Bound pack construction and measure incremental patch cost
 

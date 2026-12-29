@@ -940,13 +940,13 @@ impl Explorer
         page.addCommand(ViewerCommands.ThumbnailCaptions, .window)
         page.addCommand(ViewerCommands.HiddenItems, .window)
 
-        if .resizesColumns()
+        if .showsColumns()
         {
             page.addLink(text.explore_Columns,
                          "",
                          func|view = me|(choices)
                          {
-                             for id in ViewerCommands.Columns where view.showsColumns()
+                             for id in ViewerCommands.Columns
                              {
                                  choices.addCommand(id, view.window)
                              }
@@ -954,7 +954,12 @@ impl Explorer
                              choices.addCommand(ViewerCommands.ColumnsFit, view.window)
                              choices.addCommand(ViewerCommands.ColumnsReset, view.window)
                          },
-                         icon: .theme().icon(.Sort, size))
+                         icon: .theme().icon(.Columns, size))
+        }
+        else if .resizesColumns()
+        {
+            page.addCommand(ViewerCommands.ColumnsFit, .window, accented: false)
+            page.addCommand(ViewerCommands.ColumnsReset, .window, accented: false)
         }
 
         page.addCommand(ViewerCommands.Refresh, .window, accented: false)

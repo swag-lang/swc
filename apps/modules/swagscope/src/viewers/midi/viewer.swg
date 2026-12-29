@@ -381,19 +381,10 @@ impl Panel
                              }
                          },
                          icon: .theme().icon(.AudioTracks, themeRowIconSize(.themeMetrics())))
-        }
 
-        if .hasRoll()
-        {
-            let current = .roll.mode == .Tracks ? strings.ui_ByTrack : strings.ui_ByPitch
-            page.addLink(strings.ui_Presentation,
-                         current,
-                         func|view = me|(modes)
-                         {
-                             modes.addChoice(texts().ui_ByTrack, view.roll.mode == .Tracks, func|view|() { view.sendCommand!{MidiOptions}(Configure, {mode: "Tracks"}) })
-                             modes.addChoice(texts().ui_ByPitch, view.roll.mode == .Pitches, func|view|() { view.sendCommand!{MidiOptions}(Configure, {mode: "Pitches"}) })
-                         },
-                         icon: .theme().icon(.Outline, themeRowIconSize(.themeMetrics())))
+            page.addHeading(strings.ui_Presentation)
+            page.addChoice(strings.ui_ByTrack, .roll.mode == .Tracks, func|view = me|() { view.sendCommand!{MidiOptions}(Configure, {mode: "Tracks"}) })
+            page.addChoice(strings.ui_ByPitch, .roll.mode == .Pitches, func|view = me|() { view.sendCommand!{MidiOptions}(Configure, {mode: "Pitches"}) })
         }
 
         page.addLink(strings.ui_PitchLabels,
@@ -405,7 +396,7 @@ impl Panel
                              labels.addChoice(pitchLabelText(mode), mode == view.pitchLabelMode, func|view, mode|() { view.sendCommand!{MidiOptions}(Configure, {pitchLabels: mode}) }, detail: texts().ui_PitchReference)
                          }
                      },
-                     icon: .theme().icon(.LineNumbers, themeRowIconSize(.themeMetrics())))
+                     icon: .theme().icon(.MatchCase, themeRowIconSize(.themeMetrics())))
 
         page.addLink(strings.ui_KeyboardWidth,
                      keyboardWidthText(.keyboardWidthMode),

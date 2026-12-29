@@ -598,3 +598,10 @@ accepts no fault, and refuses 4,513 of the right programs for 7,637 accepted, in
 10,792 / 10,837. One function of `pixel` and two of `audio` owed a clause or another shape. Nothing else in std and the applications is refused.
 
 **Runs of tiles of an array of the function (C45).** Same command and unit, before / after: `pixel` 10,844 / 10,843.
+
+**A whole write of a variable, and `apart from` behind an interface (C46, C42).** `swc sema --module <module> -bc release -j 1 --rebuild` under
+callgrind, whole command in millions of instructions, before / after: `core` 3,953.5 / 3,954.5, the compiler 12,238.2 / 12,238.3, `gui` 18,473 /
+18,476, `swagvault` 10,539 / 10,541.
+
+**A view that shows one of two storages, and a variable that is filled again (C44).** Same command and unit, before / after: `core` 3,954.5 / 3,955.5,
+the compiler 12,240.1 / 12,240.5, `gui` 18,492.9 / 18,492.8, `swagvault` 10,539.9 / 10,542.1.

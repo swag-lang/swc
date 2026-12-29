@@ -10,7 +10,7 @@ const RangeMergeGap = 64 * 1024_u64
 // the view. A plain view has no decoder.
 struct ViewEncoding
 {
-    decoder:    maybe *const Swag.TypeInfoStruct     // An `IBufferViewDecoder`; null for a plain view.
+    decoder:    DecoderSelection     // An `IBufferViewDecoder`; empty for a plain view.
     view:       u64     // Index of the view in the document, for errors.
     byteStride: u64     // Bytes per element of the decoded view.
     count:      u64     // Elements of the decoded view.
@@ -31,8 +31,13 @@ impl ViewEncoding
         for name in BufferViewExtensionNames
         {
             let compressed = name == "EXT_meshopt_compression" ? ref view.extensions.EXT_meshopt_compression : ref view.extensions.KHR_meshopt_compression
-            let decoder    = DecoderRegistry.bufferViewDecoderType(name)
-            if compressed.buffer == Missing or not decoder
+            if compressed.buffer == Missing
+            {
+                continue
+            }
+
+            let decoder = DecoderRegistry.bufferViewSelection(name)
+            if not decoder.type
             {
                 continue
             }
@@ -51,7 +56,7 @@ impl ViewEncoding
     // Decodes `source`, the stored bytes of the view, and returns the bytes of the view.
     mtd const decode(source: [..] const u8)->Array!{u8} fail
     {
-        let decoder = unwrap Swag.makeInterface(null, unwrap .decoder, IBufferViewDecoder)
+        let decoder = unwrap Swag.makeInterface(null, unwrap .decoder.type, IBufferViewDecoder)
         with var parameters: CompressedView
         {
             .byteStride = me.byteStride
@@ -62,7 +67,8 @@ impl ViewEncoding
 
         var result = catch decoder.decodeView(source, parameters) as e
         {
-            fail invalidError("glTF buffer view % cannot be decompressed: %", .view, Errors.message(e))
+            fail invalidError("glTF buffer view % cannot be decompressed: % (decoder %, compatibility %)",
+                              .view, Errors.message(e), .decoder.implementation(), .decoder.version)
         }
 
         let size = .byteStride * .count
@@ -82,7 +88,7 @@ func compressedView(view: *const BufferViewEntry)->maybe *const CompressedViewEn
     for name in BufferViewExtensionNames
     {
         let compressed = name == "EXT_meshopt_compression" ? ref view.extensions.EXT_meshopt_compression : ref view.extensions.KHR_meshopt_compression
-        if compressed.buffer != Missing and DecoderRegistry.bufferViewDecoderType(name) != null
+        if compressed.buffer != Missing and DecoderRegistry.bufferViewSelection(name).type != null
         {
             return compressed
         }
@@ -103,7 +109,7 @@ struct PrimitiveRecipe
     texCoordSets: u32               // Bit `n` set when a material reads coordinate set `n`.
     quantized:    bool              // Whether `KHR_mesh_quantization` widens the accepted encodings.
     tangentSet:   u32 = Missing     // Coordinate set of the tangents generated when the file has none; `Missing` for none.
-    dracoDecoder: maybe *const Swag.TypeInfoStruct     // Decoder of a Draco primitive, chosen at import.
+    dracoDecoder: DecoderSelection      // Decoder of a Draco primitive, chosen at import.
     maxBytes:     u64               // Bytes the decoded arrays may take, the import's input limit.
     user:         String            // Names the primitive in errors.
 }
@@ -162,7 +168,7 @@ impl PrimitiveRecipe
         numbers.add(cast(u64, .texCoordSets))
         numbers.add(.quantized ? 1_u64 : 0)
         numbers.add(cast(u64, .tangentSet))
-        numbers.add(.dracoDecoder ? 1_u64 : 0)
+        numbers.add(.dracoDecoder.type ? 1_u64 : 0)
         for accessor in .accessors
         {
             numbers.add(cast(u64, accessor.bufferView))
@@ -195,7 +201,7 @@ impl PrimitiveRecipe
             result = Hash.xxHash64(accessor.kind.toSlice(), result)
         }
 
-        return result
+        return .dracoDecoder.identity(result)
     }
 }
 
@@ -294,8 +300,9 @@ impl Parser
 
         // A Draco primitive reads its compressed view; its attributes come from the decoder.
         let compressed = ref primitive.extensions.KHR_draco_mesh_compression
-        let draco      = compressed.bufferView != Missing ? DecoderRegistry.primitiveDecoderType("KHR_draco_mesh_compression") : null
-        if draco
+        let draco      = compressed.bufferView != Missing ? DecoderRegistry.primitiveSelection("KHR_draco_mesh_compression") : DecoderSelection{}
+        let isDraco    = draco.type != null
+        if isDraco
         {
             // Only the decoded bytes tell how many triangles a compressed strip has.
             if primitive.mode != TrianglesMode
@@ -318,14 +325,14 @@ impl Parser
         // Draco decoder fills reads no view.
         let decoded = ref compressed.attributes
         let target  = ref recipe.primitive.attributes
-        target.position  = .deferAccessor(attributes.position, draco != null and decoded.position != Missing, ref deferral)
-        target.normal    = .deferAccessor(attributes.normal, draco != null and decoded.normal != Missing, ref deferral)
-        target.tangent   = .deferAccessor(attributes.tangent, draco != null and decoded.tangent != Missing, ref deferral)
-        target.color0    = .deferAccessor(attributes.color0, draco != null and decoded.color0 != Missing, ref deferral)
-        target.texCoord0 = .deferAccessor(attributes.texCoord0, draco != null and decoded.texCoord0 != Missing, ref deferral)
+        target.position  = .deferAccessor(attributes.position, isDraco and decoded.position != Missing, ref deferral)
+        target.normal    = .deferAccessor(attributes.normal, isDraco and decoded.normal != Missing, ref deferral)
+        target.tangent   = .deferAccessor(attributes.tangent, isDraco and decoded.tangent != Missing, ref deferral)
+        target.color0    = .deferAccessor(attributes.color0, isDraco and decoded.color0 != Missing, ref deferral)
+        target.texCoord0 = .deferAccessor(attributes.texCoord0, isDraco and decoded.texCoord0 != Missing, ref deferral)
         for set in 1 until MaxTexCoordSets where texCoordSets & (1 << set)
         {
-            let accessor = .deferAccessor(attributes.texCoord(set), draco != null and decoded.texCoord(set) != Missing, ref deferral)
+            let accessor = .deferAccessor(attributes.texCoord(set), isDraco and decoded.texCoord(set) != Missing, ref deferral)
             switch set
             {
             case 1:  target.texCoord1 = accessor
@@ -334,7 +341,7 @@ impl Parser
             }
         }
 
-        recipe.primitive.indices = .deferAccessor(primitive.indices, draco != null, ref deferral)
+        recipe.primitive.indices = .deferAccessor(primitive.indices, isDraco, ref deferral)
         let used: [9] u32 = [target.position, target.normal, target.tangent, target.color0, target.texCoord0, target.texCoord1, target.texCoord2, target.texCoord3, recipe.primitive.indices]
         if Slice.contains(used, Rejected)
         {

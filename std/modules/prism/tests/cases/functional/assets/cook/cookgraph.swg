@@ -35,6 +35,8 @@ struct TestAssets
     cooks:   HashTable!{String, u32}
     absent:  bool     // Whether the material cooker is unavailable, as a compiler a shipped program lacks.
     replacement: string = ""    // Test replacement before the cooker reads the source.
+    fallbackAfterReadFailure: bool
+    inputSize: u64 = Swag.U64.Max
 }
 
 impl TestAssets
@@ -84,7 +86,7 @@ impl Cook.IAssetProvider for TestAssets
             fail Errors.InvalidFormatError{"no such asset"}
         }
 
-        recipe.addInput(found.value.file)
+        recipe.addInput(found.value.file, size: .inputSize)
         for dependency in found.value.declared
         {
             recipe.addDependency(deref dependency)
@@ -115,7 +117,18 @@ impl Cook.ICooker for TestCooker
             writeCookText(context.recipe().inputs[0].path.toString(), assets.replacement)
         }
 
-        let content        = try context.read(0)
+        var content: Array!{u8}
+        if .assets?.fallbackAfterReadFailure orelse false
+        {
+            var fallback: Array!{u8}
+            fallback.add("fallback")
+            content = catch context.read(0) orelse #move fallback
+        }
+        else
+        {
+            content = try context.read(0)
+        }
+
         var result: String = cast(string, content.toSlice())
         switch .kind
         {
@@ -365,4 +378,147 @@ func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: C
     let recovered = cookAsset(ref cache, ref assets, "texture", {concurrent: false})
     Swag.require(recovered.result.state == .Done and recovered.result.cooked and recovered.result.key != original)
     Swag.require(recovered.result.key == expect cache.keyOf(recipe))
+}
+
+
+// An index built from multiple manifests keeps first-seen order and returns each affected
+// asset once, even if stale manifests contain the same edge or close a cycle.
+#test
+{
+    var manifests: [7] Cook.Manifest
+    manifests[0].asset = "root"
+    manifests[0].inputs.add({path: "source"})
+    manifests[0].inputs.add({path: "source"})
+    manifests[1].asset = "left"
+    manifests[1].dependencies.add({name: "root"})
+    manifests[2].asset = "right"
+    manifests[2].dependencies.add({name: "root"})
+    manifests[3].asset = "sink"
+    manifests[3].dependencies.add({name: "left"})
+    manifests[3].dependencies.add({name: "right", discovered: true})
+    manifests[4].asset = "another"
+    manifests[4].inputs.add({path: "source"})
+    manifests[5].asset = "root"
+    manifests[5].dependencies.add({name: "sink"})
+    manifests[6].asset = "left"
+    manifests[6].dependencies.add({name: "root", discovered: true})
+
+    let original = Cook.ReverseIndex.build(manifests)
+    let affected = original.affectedBy("source")
+    let ordered: [5] string = ["root", "left", "sink", "right", "another"]
+    Swag.require(affected.count == ordered.count)
+    for name, index in ordered
+    {
+        Swag.require(affected[index] == name)
+    }
+
+    let ancestors = original.ancestorsOf("root")
+    Swag.require(ancestors.count == 3)
+    for index in 3
+    {
+        Swag.require(ancestors[index] == ordered[index + 1])
+    }
+
+    // Rebuilding after renaming an input and removing both versions of an edge
+    // drops that edge without changing the order of the surviving readers.
+    manifests[0].inputs.clear()
+    manifests[0].inputs.add({path: "renamed"})
+    manifests[1].dependencies.clear()
+    manifests[6].dependencies.clear()
+    let updated = Cook.ReverseIndex.build(manifests)
+    let renamed = updated.affectedBy("renamed")
+    Swag.require(renamed.count == 3 and renamed[0] == "root" and renamed[1] == "right" and renamed[2] == "sink")
+    let old = updated.affectedBy("source")
+    Swag.require(old.count == 1 and old[0] == "another")
+    Swag.require(original.affectedBy("source").count == ordered.count)
+}
+
+// Traverse a long chain and enough direct readers to take the hashed membership path for one
+// source. Duplicate readers are returned once in the same order.
+#test
+{
+    const Roots = 32_u32
+    const Depth = 24_000_u32
+    var manifests: Array!{Cook.Manifest}
+    manifests.reserve(Depth)
+    for index in Depth
+    {
+        var item = Cook.Manifest{asset: Format.toString("node-%", index)}
+        if index < Roots
+        {
+            item.inputs.add({path: "shared"})
+            item.inputs.add({path: "shared"})
+        }
+        else
+        {
+            item.dependencies.add({name: Format.toString("node-%", index - 1)})
+        }
+
+        manifests.add(#move item)
+    }
+
+    let reverse = Cook.ReverseIndex.build(manifests.toSlice())
+    let affected = reverse.affectedBy("shared")
+    Swag.require(affected.count == Depth)
+    for ref name, index in affected
+    {
+        Swag.require(deref name == manifests[index].asset)
+    }
+}
+
+// A cooker can catch a read failure to produce a fallback. Once the context has observed a
+// different revision from the recipe's key, it must discard the whole attempt, including a
+// fallback pack. A new graph can cook the current contents after reopening the cache.
+#[Swag.TestTag("cook.reject-stale-fallback")]
+#test
+{
+    for verifySources in [false, true]
+    {
+        for replacement in ["replaced", "cut"]
+        {
+            let directory = CookDirectory.create("cookgraphstalereread")
+            let cachePath = directory.file("cache")
+            let tiers: [1] Cook.Tier = [{path: cachePath}]
+            let options = Cook.CacheOptions{tiers: tiers, racyWindow: 0, verifySources: verifySources, localFreeSpaceReserve: 0}
+            let input = directory.file("source.txt")
+            writeCookText(input, "original")
+            var assets: TestAssets
+            assets.setup()
+            assets.inputSize = 8
+            assets.add("texture", .Texture, input)
+            let texture: Cook.ICooker = ref assets.cookers[0]
+            let cooker = texture.identity()
+            var recipe = Cook.Recipe.create(cooker)
+            recipe.addInput(input, size: assets.inputSize)
+            var original: Cook.Key
+            scope
+            {
+                var cache: Cook.Cache
+                cache.open(options)
+                original = expect cache.keyOf(recipe)
+                assets.replacement = replacement
+                assets.fallbackAfterReadFailure = true
+                let changed = cookAsset(ref cache, ref assets, "texture", {concurrent: false})
+                Swag.check(changed.result.state == .Failed and changed.result.path.isEmpty())
+                Swag.check(Utf8.contains(changed.result.error, "could not be verified against its key"))
+                Swag.check(Utf8.contains(changed.result.error, "source.txt"))
+                Swag.check(not cache.lookup(cooker, original).isHit())
+                Swag.check(not cache.readManifest(cooker, original).found)
+                expect cache.flush()
+            }
+
+            assets.replacement = ""
+            if replacement.count < assets.inputSize
+            {
+                writeCookText(input, "replaced")
+            }
+
+            var reopened: Cook.Cache
+            reopened.open(options)
+            let recovered = cookAsset(ref reopened, ref assets, "texture", {concurrent: false})
+            Swag.require(recovered.result.state == .Done and recovered.result.cooked and recovered.result.key != original)
+            Swag.require(recovered.result.key == expect reopened.keyOf(recipe))
+            Swag.check(not reopened.lookup(cooker, original).isHit())
+        }
+    }
 }

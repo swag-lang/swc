@@ -877,14 +877,9 @@ impl Panel
                      },
                      icon: .theme().icon(.FileCode, themeRowIconSize(.themeMetrics())))
 
-        page.addLink(strings.ui_ByteOrder,
-                     .bigEndian ? strings.ui_EndianBig : strings.ui_EndianLittle,
-                     func|view = me|(orders)
-                     {
-                         orders.addChoice(texts().ui_EndianLittle, not view.bigEndian, func|view|() { view.sendCommand!{HexOptions}(ConfigureReading, {bigEndian: false}) })
-                         orders.addChoice(texts().ui_EndianBig, view.bigEndian, func|view|() { view.sendCommand!{HexOptions}(ConfigureReading, {bigEndian: true}) })
-                     },
-                     icon: .theme().icon(.Sort, themeRowIconSize(.themeMetrics())))
+        page.addHeading(strings.ui_ByteOrder)
+        page.addChoice(strings.ui_EndianLittle, not .bigEndian, func|view = me|() { view.sendCommand!{HexOptions}(ConfigureReading, {bigEndian: false}) })
+        page.addChoice(strings.ui_EndianBig, .bigEndian, func|view = me|() { view.sendCommand!{HexOptions}(ConfigureReading, {bigEndian: true}) })
     }
 
     private mtd offsetText(offset: u64)->String => formatDigits(offset, .grid.offsetDigits)

@@ -326,17 +326,22 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
     let proxy = sphereStreams(1)
     traced.stage(0, proxy.streams.view(proxy.indices.toSlice()), 0)
     traced.awaitStaged()
-    let oldNodes = traced.blasNodeArray.buffer
+    let oldNodes      = traced.blasNodeArray.buffer
+    let oldPrimitives = traced.primitiveArray.buffer
     device.bufferQuota = 0
     requireError(try traced.update(gpu, func||()->bool => false))
     Swag.require(traced.pendingUpload and traced.revision == 0)
     Swag.require(traced.blasNodeArray.buffer == oldNodes)
+    Swag.require(traced.primitiveArray.buffer == oldPrimitives)
+    let published = cast([*] const TracedPrimitive, device.contents[oldPrimitives.id - 1].toSlice().buffer)
+    Swag.require(Swag.vecAll(published[0].publication == [0, 0]))
 
     traced.stage(1, proxy.streams.view(proxy.indices.toSlice()), 0)
     traced.awaitStaged()
     device.bufferQuota = Swag.U32.Max
     Swag.require(expect traced.update(gpu, func||()->bool => false))
     Swag.require(traced.entered.count == 1 and traced.entered[0] == 0 and traced.revision == 1)
+    Swag.require(Swag.vecAll(traced.primitives[0].publication == [1, 0]))
     expect hardware.publishProxies(gpu, traced)
     Swag.require(hardware.bottoms[0].isValid())
 
@@ -350,6 +355,8 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
     let restored = ref renderer.rayStructures
     Swag.require(restored.bottoms[0].isValid() and restored.bottoms[1].isValid())
     Swag.require(not restored.pendingProxies and renderer.rayScene.revision == 2)
+    Swag.require(Swag.vecAll(traced.primitives[0].publication == [1, 0]))
+    Swag.require(Swag.vecAll(traced.primitives[1].publication == [2, 0]))
 }
 
 // Streamed primitives enter the traced scene through the proxy level the probe spacing gives

@@ -2,7 +2,7 @@
 
 using Core, Gui, Pixel
 
-// The grid sheet lists its layout choices directly, followed by the Explorer arrangements.
+// The grid sheet lists its layout choices directly and groups the pane actions.
 #test
 {
     let file = Testing.tempFilePath("scope-layout-picker-", ".txt")
@@ -16,23 +16,24 @@ using Core, Gui, Pixel
     workspace.openDocument(file)
     openViews(ref host, workspace)
 
-    var options: OptionSheet.Page
-    workspace.describeTransport(ref options)
-    Swag.require(options.rows.count == SceneCommands.LayoutValues.count + 4)
-    for index in 0 until SceneCommands.LayoutValues.count
+    let menu = workspace.createGridMenu()
+    defer menu.destroy()
+    Swag.require(menu.items[0]!.label and menu.items[0]!.name.text == appStrings().scene_Layout)
+    for id, index in SceneCommands.Layouts
     {
-        Swag.require(options.rows[index].kind == .Choice)
+        Swag.require(menu.items[index + 1]!.id == id)
     }
 
-    let divider = SceneCommands.LayoutValues.count
-    Swag.require(options.rows[divider].kind == .Heading and
-                 options.rows[divider].label == appStrings().scene_ExplorerSetups)
-    Swag.require(options.rows[divider + 1].kind == .Action and
-                 options.rows[divider + 1].label == appStrings().scene_ExplorerFile)
-    Swag.require(options.rows[divider + 2].kind == .Action and
-                 options.rows[divider + 2].label == appStrings().scene_ExplorerExplorerFile)
-    Swag.require(options.rows[divider + 3].kind == .Action and
-                 options.rows[divider + 3].label == appStrings().scene_PaneAdd)
+    var addPane, firstSetup, secondSetup: bool
+    for item in menu.items where item
+    {
+        addPane     = addPane or (item.name.text == appStrings().scene_PaneAdd and item.popup != null)
+        firstSetup  = firstSetup or item.id == SceneCommands.ExplorerFile
+        secondSetup = secondSetup or item.id == SceneCommands.ExplorerExplorerFile
+    }
+
+    Swag.require(addPane and firstSetup and secondSetup)
+
 }
 
 // Folder / File starts from a chosen folder on a blank tab and opens selected files in its reader.
@@ -50,21 +51,6 @@ using Core, Gui, Pixel
     registerAppStrings(ref host.app.resources)
     workspace.newTab()
     Swag.require(workspace.mediaTransport.isVisible())
-
-    var options: OptionSheet.Page
-    workspace.describeTransport(ref options)
-    Swag.require(options.rows.count == SceneCommands.LayoutValues.count + 4)
-    for index in 0 until SceneCommands.LayoutValues.count
-    {
-        Swag.require(options.rows[index].kind == .Choice)
-    }
-
-    let divider = SceneCommands.LayoutValues.count
-    Swag.require(options.rows[divider].kind == .Heading and
-                 options.rows[divider + 1].kind == .Action and
-                 not options.rows[divider + 1].disabled and
-                 options.rows[divider + 2].kind == .Action and
-                 not options.rows[divider + 2].disabled)
 
     let folderFile = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerFile)
     let twoFolders = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerExplorerFile)
@@ -155,7 +141,7 @@ using Core, Gui, Pixel
     openViews(ref host, workspace)
     Swag.require(workspace.documentCount() == 1)
 
-    host.activateOptionRowWhenShown(appStrings().scene_PaneAdd)
+    host.openPopupSubMenuWhenShown(appStrings().scene_PaneAdd)
     host.thenClickPopupMenuItem("scope.pane.add")
     host.clickWnd(workspace.mediaTransport)
     for _ in 8

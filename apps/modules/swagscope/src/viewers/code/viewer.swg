@@ -1274,7 +1274,7 @@ impl Panel
         // The tab stops answer a query, as the languages do, rather than fill the empty lens.
         for width in Viewer.TabWidths where entries.query.count or entries.collectingShortcuts or entries.collectingCommands
         {
-            entries.add(Viewer.tabWidthRowText(texts().ui_TabWidth, width), .Whitespace, func|view = me, width|() { view.setTabWidth(width) }, checked: .tabWidth == width, bindId: Format.toString("scope.code.tabWidth.%", width))
+            entries.add(Viewer.tabWidthRowText(texts().ui_TabWidth, width), .FitWidth, func|view = me, width|() { view.setTabWidth(width) }, checked: .tabWidth == width, bindId: Format.toString("scope.code.tabWidth.%", width))
         }
 
         PlainText.describeEncodingCommands(me, entries, "scope.code")

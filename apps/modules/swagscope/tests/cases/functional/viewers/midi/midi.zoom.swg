@@ -57,6 +57,9 @@ internal func midiZoomFixturePath()->String => scopeTestFixturePath("mid/sample.
     viewer.setPitchLabelMode(.MidiNumber)
     Swag.require(viewer.roll.pitchLabelMode == .MidiNumber and viewer.roll.pitchLabel(60) == "60")
     Swag.require(Midi.g_ViewerSettings.pitchLabelMode == .MidiNumber)
+    host.activateOptionRowWhenShown(Midi.texts().ui_ByPitch)
+    viewer.showOptions()
+    Swag.require(viewer.roll.mode == .Pitches)
     host.activateOptionRowWhenShown(Midi.texts().ui_KeyboardWidth)
     host.thenActivateOptionRow(Midi.texts().ui_KeyboardCompact)
     viewer.showOptions()
@@ -71,9 +74,10 @@ internal func midiZoomFixturePath()->String => scopeTestFixturePath("mid/sample.
     host.notify(.LanguageChanged)
     var options: OptionSheet.Page
     viewer.describeOptions(ref options)
-    Swag.require(options.rows[2].value == "Nombres MIDI" and
-                 options.rows[3].value == "Large" and
-                 options.rows[4].value == "Activée")
+    Swag.require(options.rows[3].kind == .Choice and options.rows[3].checked)
+    Swag.require(options.rows[4].value == "Nombres MIDI" and
+                 options.rows[5].value == "Large" and
+                 options.rows[6].value == "Activée")
     Swag.require(viewer.zoomLabel.toolTip == Midi.texts().ui_ZoomMenu)
     expect host.app.setLanguage(ReferenceLanguage)
 }

@@ -68,7 +68,7 @@ struct TraceNode
 struct TracePrimitive
 {
     words: U32x4     // Root of its hierarchy, first triangle, material, and how far its optional attributes are.
-    rest:  U32x4
+    rest:  U32x4     // Triangle count and the two words of the proxy publication.
 }
 
 struct TraceInstance
@@ -307,6 +307,9 @@ impl TraceScene
     mtd const triangle(index: u32)->U32x4                => bufferAt!{U32x4}(.geometry.z)[index]
     mtd const isDeforming(index: u32)->bool              => (.instance(index).info.w & InstanceDeforming) != 0
     mtd const materialFlags(index: u32)->u32             => cast #bit (u32, .material(index).emission.w)
+
+    mtd const proxyPublication(hit: TraceHit)->U32x2
+        => bufferAt!{TracePrimitive}(.geometry.w)[.instance(hit.instance).info.x].rest.yz
 
     // Returns a row of the vertices: each one has three, its position, normal and tangent, with the first coordinates in the W of
     // the first two.

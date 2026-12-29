@@ -595,6 +595,11 @@ impl ForwardPass
         let environment = unwrap renderer.frameEnvironment
         var result      = frame
         result.environment = renderer.baker.record(environment)
+        let intensity = renderer.settings.environmentBackgroundIntensity
+        let tint = renderer.settings.environmentBackgroundTint
+        result.environment.params.w = intensity >= 0 ? intensity : result.environment.params.x
+        result.environment.samplers.z = packPair(tint.x, tint.y)
+        result.environment.samplers.w = packPair(tint.z, 0)
         result.previousTransforms.y = renderer.bakedIrradianceTable.buffer.descriptor.index
         result.previousTransforms.z = renderer.reflectionCaptureTable.buffer.descriptor.index
         result.previousTransforms.w = renderer.bakedLightVolume.buffer.descriptor.index

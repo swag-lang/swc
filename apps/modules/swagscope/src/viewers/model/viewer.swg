@@ -659,6 +659,7 @@ private struct LoadedModel
     unrealReport:               Unreal.ImportReport
     unrealFiles:                Unreal.SceneFiles
     unrealSkyIntensity:         f32 = -1
+    unrealSkyAppearance:        Unreal.SkyAppearance
     unrealFog:                  bool
     unrealFixedExposure:        Prism.Exposure = {scale: 0}
     unrealColorGrade:           Unreal.ColorGrade
@@ -811,10 +812,11 @@ struct ModelView
     unrealReport:               Unreal.ImportReport
     unrealFiles:                Unreal.SceneFiles
     unrealSkyIntensity:         f32                 = -1
+    unrealSkyAppearance:        Unreal.SkyAppearance
     unrealFog:                  bool
     unrealFixedExposure:        Prism.Exposure      = {scale: 0}
     unrealColorGradeIntensity:  f32                 = -1
-    unrealFilmCurve:            Vector3
+    unrealColorGrade:           Unreal.ColorGrade
     sceneRadius:                f32                 = 1
     hasSceneLights:             bool
     sunlight:                   f32
@@ -1045,6 +1047,7 @@ impl ModelView
         .unrealReport               = #move model.unrealReport
         .unrealFiles                = #move model.unrealFiles
         .unrealSkyIntensity         = model.unrealSkyIntensity
+        .unrealSkyAppearance        = model.unrealSkyAppearance
         .unrealFog                  = model.unrealFog
         .unrealFixedExposure        = model.unrealFixedExposure
         .hasSceneLights             = model.summary.counts.lights != 0
@@ -1093,7 +1096,7 @@ impl ModelView
         }
 
         .unrealColorGradeIntensity = hasGrade ? model.unrealColorGrade.intensity : -1
-        .unrealFilmCurve           = model.unrealColorGrade.filmCurve
+        .unrealColorGrade          = #move model.unrealColorGrade
 
         .applyOverlays()
         .applyArrangement()
@@ -1134,6 +1137,7 @@ impl ModelView
                .skyPath.isEmpty()
             {
                 result.environmentIntensity = .unrealSkyIntensity
+                .unrealSkyAppearance.apply(ref result)
             }
 
             if .unrealFog
@@ -1141,10 +1145,7 @@ impl ModelView
                 result.volumetricFog.enabled = true
             }
 
-            if .unrealFilmCurve.x > 0
-            {
-                result.autoExposure.filmCurve = .unrealFilmCurve
-            }
+            .unrealColorGrade.apply(ref result)
 
             if .unrealColorGradeIntensity >= 0
             {
@@ -3030,6 +3031,7 @@ private func loadModel(fileName: string)->LoadedModel fail
         result.unrealReport               = #move unreal.report
         result.unrealFiles                = #move unreal.files
         result.unrealSkyIntensity         = unreal.skyIntensity
+        result.unrealSkyAppearance        = unreal.skyAppearance
         result.unrealColorGrade           = #move unreal.colorGrade
         result.unrealFog                  = result.scene.fog.density > 0
         let meter = result.scene.metering

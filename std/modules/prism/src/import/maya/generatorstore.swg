@@ -342,7 +342,7 @@ impl Document
             }
 
             let shape = ref .shapes[.nodes[node].shape]
-            if shape.intermediate or shape.faceCount != 0
+            if shape.intermediate or .geometry(.nodes[node].shape).faceCount != 0
             {
                 continue
             }

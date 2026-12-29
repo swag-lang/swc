@@ -59,7 +59,7 @@ struct Builder
     private meshes:         HashTable!{String, MeshBinding}
     private rigs:          Array!{ArmatureRig}
     private pendingSkins:  Array!{PendingSkin}
-    private usedVertices, usedIndices, usedMorphOffsets: u64
+    private usedVertices, usedIndices, usedMorphOffsets, deformElements: u64
 }
 
 impl Builder
@@ -630,7 +630,8 @@ impl Builder
         var weights: JointInfluences
         if skin.rig != NoNode
         {
-            weights = try .document.rigWeights(record, object, source.vertexCount, ref .rigs[skin.rig])
+            weights = try .document.rigWeights(record, object, source.vertexCount, ref .rigs[skin.rig],
+                                               ref .deformElements)
             if weights.influences.isEmpty()
             {
                 skin.rig = NoNode

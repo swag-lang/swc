@@ -8,6 +8,8 @@ using Core
 private const Library = "#import(\"core\", location: \"swag@std\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .SharedLibrary\n}\n"
 private const Program = "#import(\"core\", location: \"swag@std\")\n#import(\"mm\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
 
+private const Alone   = "#import(\"core\", location: \"swag@std\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
+
 private const Generic =
     """
       #global #[Swag.StrictSafety]
@@ -90,3 +92,33 @@ private const Calls  = ["Mm.releases(node)", "var holder: Mm.Holder!{Node}\nhold
         Swag.require(holds(strict, "Node"), strict.toString())
     }
 }
+
+// A generic of the module that is compiled is judged for every type: the field that leads to a source that is not strict excuses nothing.
+#test
+{
+    const Own =
+        """
+          #global #[Swag.StrictSafety]
+          using Core
+          struct Owner
+          {
+              bytes: Array!{u8}
+          }
+          func touch!{T}(value: *T)
+          {
+              cast([*] u8, value)[900] = 1
+          }
+          #main
+          {
+              var owner: Owner
+              touch(ref owner)
+          }
+          """
+
+    var work = DriverWorkspace{root: rootOfSources()}
+    work.add("w/modules/use/module.swg", Alone)
+    work.add("w/modules/use/src/u.swg", Own)
+    let result = work.run("sema -w w -m use")
+    Swag.require(holds(result, "error[strict_err_untrusted_operation]"), result.toString())
+}
+

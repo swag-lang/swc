@@ -92,6 +92,10 @@ def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_
                        stderr=subprocess.STDOUT, timeout=120, check=True)
 
 
+def scheduled_allowance(tick):
+    return ALLOWANCE_ORDER[tick // ALLOWANCE_TICKS % len(ALLOWANCE_ORDER)]
+
+
 def samples(log, worker_occupancy=None, changing_allowance=False):
     modes = CHANGING_ALLOWANCE_MODES if changing_allowance else MODES
     by_mode = {mode: {} for mode in range(len(modes))}
@@ -128,7 +132,7 @@ def samples(log, worker_occupancy=None, changing_allowance=False):
     expected_allowances = {}
     if changing_allowance:
         for tick in expected:
-            requested = ALLOWANCE_ORDER[tick // ALLOWANCE_TICKS % len(ALLOWANCE_ORDER)]
+            requested = scheduled_allowance(tick)
             expected_allowances[tick] = requested, min(requested or workers + 1, workers + 1)
     if allowances != expected_allowances:
         raise ValueError(f'{log}: the replay did not use the requested allowance sequence')
@@ -701,6 +705,25 @@ def report(replays, modes=MODES, metrics=TIMINGS, percentiles=(0.5, 0.99)):
         print(f'| {label} | ' + ' | '.join(columns) + ' |')
 
 
+def report_allowance_pairs(replays, workers):
+    changing = len(MODES)
+    for control, requested in enumerate(ALLOWANCE_ORDER, start=1):
+        matched = []
+        for frequency, timings in replays:
+            ticks = [tick for tick in timings[changing] if scheduled_allowance(tick) == requested]
+            matched.append((frequency, {
+                0: {tick: timings[control][tick][2:] for tick in ticks},
+                1: {tick: timings[changing][tick][2:] for tick in ticks},
+            }))
+
+        count = sum(len(rows[0]) for _, rows in matched)
+        label = str(requested) if requested else 'automatic'
+        effective = min(requested or workers + 1, workers + 1)
+        print(f'\nRequested allowance {label}, effective allowance {effective}, {count:,} matched ticks per mode.')
+        print('Median of run p50 / p95 / p99 in microseconds.')
+        report(matched, (MODES[control], CHANGING_ALLOWANCE_MODES[changing]), TIMINGS[2:], (0.5, 0.95, 0.99))
+
+
 def report_partitions(traces, modes):
     replays = [replay for replay, _ in traces]
     print('\nHost partition timings. Median of run p50 / p95 / p99 in microseconds.')
@@ -896,6 +919,8 @@ def main():
     else:
         print(f'{prefix} Median of run p50 / p99 in microseconds.')
         report(replays, modes)
+    if args.changing_allowance:
+        report_allowance_pairs(replays, workers)
     if traces:
         report_partitions(traces, modes)
         report_view_preparation(view_stages, modes)

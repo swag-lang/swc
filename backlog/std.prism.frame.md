@@ -370,6 +370,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   For the changing allowance, the median run p95/p99 of the per-view maximum dispatch
   interval was 65.0/89.4 microseconds. The median run p95 for the summed recording
   time was 45.3 microseconds. The standalone control has no host dispatch samples.
+- Evidence: The changing-allowance replay now reports each quota against its fixed mode at
+  the exact same simulation ticks. Two Release rounds with one of three workers held matched
+  7,200 ticks and supplied 400 ticks per mode and quota. Whole-tick p99 was 2.42 ms fixed and
+  10.32 ms changing for allowance one, 9.73 and 4.25 ms for allowance two, and 3.26 and 3.41 ms
+  for the automatic allowance. Values are medians of run p99s.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small

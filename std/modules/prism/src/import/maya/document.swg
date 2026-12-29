@@ -43,6 +43,8 @@ struct Document
         selectedCurve:     u32 = Missing
         selectedSkin:      u32 = Missing
         zUp:               bool
+        unresolvedScale:   bool
+        drivenOffset:      bool
     }
 }
 
@@ -605,6 +607,82 @@ impl Document
         }
     }
 
+    // Reads the joint and offset connections before the DAG paths copy their nodes.
+    mtd resolveTransforms()
+    {
+        for ref connection in .materialGraph.connections
+        {
+            let input = connection.destination.attribute
+            switch input
+            {
+            case "is", "inverseScale", "isx", "isy", "isz", "inverseScaleX", "inverseScaleY", "inverseScaleZ":
+                let node = .findNode(connection.destination.node)
+                if node == Missing
+                {
+                    continue
+                }
+
+                let source = .findNode(connection.source.node)
+                let output = connection.source.attribute
+                if source != Missing and
+                   (input == "is" or input == "inverseScale") and
+                   (output == "s" or output == "scale")
+                {
+                    .nodes[node].placement.scaleSource  = source
+                    .nodes[node].placement.inverseScale = .nodes[source].placement.scale
+                }
+                else
+                {
+                    .unresolvedScale = true
+                }
+
+            case "opm", "offsetParentMatrix":
+                if .findNode(connection.destination.node) != Missing
+                {
+                    .drivenOffset = true
+                }
+
+            default:
+                break
+            }
+        }
+    }
+
+    // Names the parts of the joint and offset rules the file asks for and the import leaves out.
+    private mtd const publishTransforms(scene: *Scene)
+    {
+        if .unresolvedScale
+        {
+            scene.noteIgnored("Maya driven joint inverse scale")
+        }
+
+        if .drivenOffset
+        {
+            scene.noteIgnored("Maya connected offsetParentMatrix")
+        }
+
+        for ref node in .nodes
+        {
+            let placement = ref node.placement
+            if placement.compensates and placement.inverseScale != Vector3.One
+            {
+                if not placement.canCompensate()
+                {
+                    scene.noteIgnored("Maya segment scale compensation on a joint with pivots or shear")
+                }
+                else if placement.inverseScale.x == 0 or placement.inverseScale.y == 0 or placement.inverseScale.z == 0
+                {
+                    scene.noteIgnored("Maya segment scale compensation of a zero scale")
+                }
+            }
+
+            if placement.hasOffset and not placement.inherits
+            {
+                scene.noteIgnored("Maya offsetParentMatrix on a node that does not inherit transforms")
+            }
+        }
+    }
+
     mtd build(options: ImportOptions, baseDirectory: maybe string, inputBytes: u64)->Scene fail
     {
         var included: Array!{bool}
@@ -652,6 +730,10 @@ impl Document
             let parent = node.parent == Missing or not node.placement.inherits ? Missing : output[node.parent]
             var result = Node{name: node.name, visible: node.visible, hasMatrix: true}
             result.matrix = try node.placement.matrix(.meters, .degrees)
+            if node.placement.hasOffset and node.placement.inherits
+            {
+                result.matrix = result.matrix.multiplied(try node.placement.offsetMatrix(.meters))
+            }
             if parent == Missing
             {
                 if .zUp
@@ -717,10 +799,16 @@ impl Document
         }
 
         try sizeAreaLights(ref scene, areaNodes.toSlice(), .meters)
+        if builder.holesLeft
+        {
+            scene.noteIgnored("Maya polygon hole outside its face")
+        }
+
+        .publishTransforms(ref scene)
         .dag.publish(ref scene)
         .generators.publish(ref scene)
         try .skinStore.publish(ref scene, output.toSlice())
-        try .animationStore.publish(me, ref scene, output.toSlice(), .zUp)
+        try .animationStore.publish(me, ref scene, output.toSlice(), .zUp, options.maxNodes)
         return scene
     }
 
@@ -748,7 +836,24 @@ impl Document
             }
         }
 
-        var parts = try builder.build(.geometry(node.shape), node.name, binding, skin)
+        let geometry = .geometry(node.shape)
+        let normals  = geometry.normalsNote()
+        if normals != ""
+        {
+            scene.noteIgnored(normals)
+        }
+
+        if geometry.otherColors
+        {
+            scene.noteIgnored("Maya color sets after the first")
+        }
+
+        if geometry.moreUv.count + (geometry.uv.isEmpty() ? 0 : 1) > 4
+        {
+            scene.noteIgnored("Maya UV sets after the fourth")
+        }
+
+        var parts = try builder.build(geometry, node.name, binding, skin)
         try builder.issue.report(scene, builder.options, "Maya", node.name)
         var mesh  = NoMesh
         if not parts.isEmpty()

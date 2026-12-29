@@ -951,10 +951,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `slice/sort`), and a view field beside an owner field of the same object (`serialization/bytesource`, `serialization/read/json.index`).
 - Read again on 2026-12-29, the threads refusals of `core` are of three sorts, and none is a defect of the source. (1) Limit of the checker:
   `decompressStream` of `compress/deflate/stream.swg` holds its two closures in a local struct whose address goes to its methods, and a closure is not followed
-  into a struct. `compress/zip/payload.swg` only waits for it. What it takes: `ClosureUses` follows the address of the structure through the pointer
-  parameters of each function that receives it, down to the copies and the calls of the field. Its walk lets the instructions that it does not know pass,
-  which holds for the closure alone: for a structure, each operation that can read an address has to be listed, and the others refused. `stream.swg`
-  can only be marked after a new step of the bootstrap. (2) Missing notation, for the owner: `Commands.Binding` calls a closure of type `Invoke` and
+  into a struct. `compress/zip/payload.swg` only waits for it. What it takes, which is more than following the address: every effect of a
+  closure (locks, shared writes, promises, `never` clauses) is counted through the parameter of the callee that receives it, and a field has
+  none. It needs (a) a walk of the address of the structure that lists each operation of the IR that can read it and refuses the others, since
+  the walk of `ClosureUses` lets the unknown ones pass, which only holds for the closure alone; (b) effects keyed by a parameter and the place
+  of a field in it, carried through every callee in `effects.swg`, `threads.swg`, `promises.swg` and `values/callbacks.swg`. Not done: it is a
+  large change for one function, and `stream.swg` can only be marked after a new step of the bootstrap. The other way is for the source to hand
+  `read` and `write` as parameters down to the methods that call them, for the owner to choose. (2) Missing notation, for the owner: `Commands.Binding` calls a closure of type `Invoke` and
   gives it `receive`, and no type of function can say that its closures only run what they receive during the call. (3) Missing annotation: the parallel
   decoders of `snappy`, `lz4` and `zstd` write at positions that are sums of the sizes before, which needs a splitter, and `deflate/parallel` needs clauses.
   `system/desktop.cursor.linux` and `system/environment.chooser.linux` need trusted blocks around their foreign calls, a level for their lock and types of

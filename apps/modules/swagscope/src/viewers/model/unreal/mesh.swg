@@ -136,7 +136,13 @@ private func readPackageMesh(package: *const Package, objectIndex: u64)->Importe
             {
                 var reader = try package.objectData(payload)
                 try package.skipObjectProperties(ref reader)
-                let bytes = try readEditorPayload(package, ref reader, 512 * 1024 * 1024_u64)
+                let bytes = try readEditorPayload(package, ref reader, 512 * 1024 * 1024_u64, allowEmpty: high)
+                if bytes.isEmpty()
+                {
+                    // A reserved high-resolution editor export represents no separate source.
+                    continue
+                }
+
                 var description = try readMeshDescription(bytes.toSlice())
                 var imported = try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source))
                 imported.geometryReason = #move reason

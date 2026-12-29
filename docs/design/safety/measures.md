@@ -640,3 +640,7 @@ with no walk added: not measured.
 `sema`, before / after: `core` 3,984.4 / 3,983.6, `gui` 18,628 / 18,632.
 
 **No condition on an `opEquals` that the compiler calls.** One test by condition of a function, with no walk: not measured.
+
+**Trusted blocks around a lost test.** The attributes of the program are read once, and not once for each `Swag.Safety` of a strict source. Same command and unit as
+above, before / after: `core` 3,973.6 / 3,963.5, `swagvault` 10,567 / 10,528, `gui` 18,591 / 18,532. With every source strict, the errors of `core`, the compiler,
+`swagvault` and `gui` are the same.

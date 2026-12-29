@@ -467,9 +467,10 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.040 — Bound pack construction and measure incremental patch cost
 
 - Tags: #optim #test #memory #archive #3d #streaming
-- Next: Compare Graph pack.finish with sequential publication for large outputs. Record peak
-  RSS, temporary disk, index, aligned padding and payload for local, compacted, shared and
-  shipped packs.
+- Progress: Local-only graphs publish the prepared index and chunks directly to a staged file.
+  A 64 MiB replay preserved the pack bytes and removed the final contiguous file allocation.
+- Next: Measure peak RSS, temporary disk, index, padding and payload for compacted, shared and
+  shipped packs. Evaluate bounded sequential publication for shared results.
 - Evidence: Chunks start at 4 KiB boundaries. A 1 KiB stored chunk uses a quarter of its stride
   before the next aligned chunk.
 - Done when: Preserve descriptors and independent reads across cancellation and restart. Measure

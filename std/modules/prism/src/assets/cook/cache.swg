@@ -1597,7 +1597,35 @@ internal impl Cache
         return committed == .Committed
     }
 
-    mtd publishGraph(cooker: Cooker, key: Key, pack: #move Array!{u8}, manifest: Manifest, memory: Shared!{MemoryCharge})
+    mtd publishGraph(cooker: Cooker, key: Key, writer: *Streaming.Pack.Writer, manifest: Manifest, memory: Shared!{MemoryCharge})
+    {
+        for tier in .tiers where tier.shared and tier.access != .Read
+        {
+            // Shared jobs need an owned pack to survive the graph worker.
+            var pack = writer.finish()
+            deref writer = {}
+            .publishGraphBytes(cooker, key, #move pack, manifest, memory)
+            return
+        }
+
+        scope
+        {
+            var prepared = writer.prepare()
+            let pack = ref prepared
+            discard .putLocal(fileName(cooker, key), pack.size, func|pack|(path: string, reserve: u64) fail
+            {
+                try writeReplacing(path, func|pack|(stagedPath: string) fail
+                {
+                    try pack.writeFile(stagedPath)
+                }, minimumFreeSpace: reserve)
+            })
+        }
+
+        deref writer = {}
+        .writeManifest(manifest)
+    }
+
+    private mtd publishGraphBytes(cooker: Cooker, key: Key, pack: #move Array!{u8}, manifest: Manifest, memory: Shared!{MemoryCharge})
     {
         var metadata = manifest.encode()
         let bytes = addWorkingBytes(pack.capacity, metadata.capacity, 1)
@@ -1627,6 +1655,14 @@ internal impl Cache
 
     mtd putLocal(name: string, bytes: [..] const u8)->PublicationState
     {
+        return .putLocal(name, bytes.count, func|bytes|(path: string, reserve: u64) fail
+        {
+            try writeReplacing(path, bytes, minimumFreeSpace: reserve)
+        })
+    }
+
+    private mtd putLocal(name: string, size: u64, write: func||(string, u64) fail)->PublicationState
+    {
         var result = PublicationState.Failed
         for tier in .tiers where tier.access != .Read and not tier.shared
         {
@@ -1635,7 +1671,7 @@ internal impl Cache
                 before(name)
             }
 
-            let state = .writeLocal(tier, name, bytes)
+            let state = .writeLocal(tier, name, size, write)
             if tier.access == .ReadWrite and (state == .Committed or (state == .CacheFull and result != .Committed))
             {
                 result = state
@@ -1655,10 +1691,18 @@ internal impl Cache
     // destination intact if room cannot be made or the write fails.
     mtd writeLocal(tier: *CacheTier, name: string, bytes: [..] const u8)->PublicationState
     {
+        return .writeLocal(tier, name, bytes.count, func|bytes|(path: string, reserve: u64) fail
+        {
+            try writeReplacing(path, bytes, minimumFreeSpace: reserve)
+        })
+    }
+
+    private mtd writeLocal(tier: *CacheTier, name: string, size: u64, write: func||(string, u64) fail)->PublicationState
+    {
         let local = unwrap tier.local
         Sync.scopedLock(ref local.writer)
         let budget = .options.localBudget
-        if budget and bytes.count > budget
+        if budget and size > budget
         {
             .noteWriteFailure(.CacheFull)
             return .CacheFull
@@ -1668,7 +1712,7 @@ internal impl Cache
         discard writer
         let volume = catch Directory.volumeSpace(tier.path) as error { return .noteLocalWriteError(error) }
         let reserve = .options.localFreeSpaceReserve
-        if reserve > volume.capacity or bytes.count > volume.capacity - reserve
+        if reserve > volume.capacity or size > volume.capacity - reserve
         {
             .noteWriteFailure(.CacheFull)
             return .CacheFull
@@ -1680,11 +1724,11 @@ internal impl Cache
 
         // The quota counts published packs. The volume must also hold the staged
         // pack while the old destination is still on disk.
-        let needed = bytes.count + reserve
+        let needed = size + reserve
         let reclaim = needed - Math.min(needed, volume.available)
-        if reclaim or (budget and otherBytes > budget - bytes.count)
+        if reclaim or (budget and otherBytes > budget - size)
         {
-            if not .evictTier(tier, local, bytes.count, name, reclaim) or
+            if not .evictTier(tier, local, size, name, reclaim) or
                (reclaim and not waitForReclaimedSpace(tier.path, needed))
             {
                 .noteWriteFailure(.CacheFull)
@@ -1692,12 +1736,12 @@ internal impl Cache
             }
         }
 
-        catch writeReplacing(path, bytes, minimumFreeSpace: reserve) as error
+        catch write(path, reserve) as error
         {
             return .noteLocalWriteError(error)
         }
 
-        local.used = local.used - Math.min(local.used, old.size) + bytes.count
+        local.used = local.used - Math.min(local.used, old.size) + size
         if Utf8.endsWith(name, PackExtension) and packLeasesEnabled(tier.path)
         {
             let alternate = Path.combine(tier.path, compactPackName(name))

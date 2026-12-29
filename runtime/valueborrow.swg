@@ -423,12 +423,13 @@ private func valueBorrowBlockIsClear(extent: *ValueBorrowExtent, start: u64)->bo
 #[Swag.Inline]
 func __valueBorrowStore(address: *void, size: u64, location: *const SourceCodeLocation)
 {
-    let known = Swag.atomicLoad(ref g_ValueBorrowExtentAddress)
-    if known != 0 and
-       size <= 1_u64 << ValueBorrowBlockShift and
-       valueBorrowBlockIsClear(cast(*ValueBorrowExtent, known), cast(u64, address))
+    if size <= 1_u64 << ValueBorrowBlockShift
     {
-        return
+        let known = Swag.atomicLoad(ref g_ValueBorrowExtentAddress)
+        if known != 0 and valueBorrowBlockIsClear(cast(*ValueBorrowExtent, known), cast(u64, address))
+        {
+            return
+        }
     }
 
     __valueBorrowWrite(address, size, location)

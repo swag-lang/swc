@@ -84,9 +84,10 @@ const BorrowText = """
     else { __valueBorrowStore(address, size, location) }
     }
 
-    func __guardRange(address: *void, size: u64, location: *const SourceCodeLocation)
+    func __guardRange(address: *void, size: u64, location: *const SourceCodeLocation, isFixed: bool)
     {
     if __isInterpreted != 0 { __guardHeld(cast(u64, address), size, location) }
+    else if isFixed { __valueBorrowStore(address, size, location) }
     else { __valueBorrowWrite(address, size, location) }
     }
 
@@ -287,7 +288,10 @@ func guardRange(body: *Body, address, count: IrValue, unit: u64, node: NodeId)
         size = builder.compute(.Select, .I64, builder.constant(.I64, Swag.U64.Max), whole, isLong)
     }
 
-    discard builder.call(.Call, .Void, borrowFunction(body.program, "__guardRange"), [address, size, body.addressOf(place)])
+    // Inline the short store test only when the size is known. A variable count would
+    // require another branch and a cache lookup even for a long copy.
+    let fixed = builder.constant(.I8, count == NoValue ? 1 : 0)
+    discard builder.call(.Call, .Void, borrowFunction(body.program, "__guardRange"), [address, size, body.addressOf(place), fixed])
 }
 
 // ------------------------------------------------------------------------------------------------

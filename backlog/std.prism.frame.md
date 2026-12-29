@@ -24,6 +24,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   submitted sample. Backward, nonfinite and overflowing durations are rejected.
   Batch rejection identifies the offending display or simulation clock and the view position
   before accepting a draw. The same views can be submitted after correcting the duration.
+  If submission fails after preparing a view, its fog clock and drift retain the last
+  successful draw. Retrying with the same simulation duration advances the clock once.
 - Done when: At 30, 60 and 120 Hz, matched simulation samples agree within documented
   tolerances. Pause and slow motion preserve the chosen UI and streaming behavior. No effect
   advances twice for a second camera. Previous transforms follow each view's last valid frame.

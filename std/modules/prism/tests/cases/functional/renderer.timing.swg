@@ -136,4 +136,17 @@ using Core, Core.Math
     {
         Swag.require(report.status == .Submitted and report.serial != 0)
     }
+
+    // The host keeps the last submitted clock sample if the device rejects this draw.
+    let previousDrift = pause.screenSpace.fogDrift.x
+    timing[0] = {span, span}
+    device.submissionQuota = device.batches.count
+    requireError(try renderer.renderViews(ref world, views[until 1], reports[until 1]), Swag.SystemError)
+    Swag.require(reports[0].status == .Failed and reports[0].serial != 0)
+    Swag.require(pause.screenSpace.fogDrift.x == previousDrift, "a failed draw consumed simulation time")
+
+    device.submissionQuota = Swag.U64.Max
+    expect renderer.renderViews(ref world, views[until 1], reports[until 1])
+    Swag.require(reports[0].status == .Submitted)
+    Swag.require(Math.abs(pause.screenSpace.fogDrift.x - previousDrift - 2 * span) < 1e-6)
 }

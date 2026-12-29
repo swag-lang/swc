@@ -96,7 +96,23 @@ private func readTextureCoordinates(cursor: *BinaryCursor, shape: *Shape, corner
     let normals = try readCount(cursor, wordsPerItem: 3)
     if normals != 0
     {
-        try cursor.skip(cast(u64, normals) * 12)
+        // The table that follows them is not decoded: locked normals are only named.
+        for index in normals
+        {
+            if index % 16384 == 0
+            {
+                try checkImportCancellation("Maya Binary")
+            }
+
+            var locked = true
+            for _ in 3
+            {
+                locked = Math.abs(cast #bit(f32, try cursor.read!{u32}())) < 1e19 and locked
+            }
+
+            shape.lockedBinary = shape.lockedBinary or locked
+        }
+
         let normalIndices = try readCount(cursor, wordsPerItem: 1)
         try cursor.skip(cast(u64, normalIndices) * 4)
     }
@@ -108,20 +124,12 @@ private func readTextureCoordinates(cursor: *BinaryCursor, shape: *Shape, corner
         fail UnsupportedFormatError{"Maya Binary mesh uses an unrecognized texture coordinate layout"}
     }
 
-    // Only the first set is imported. Check each declared set against the same cursor limits.
     for set in sets
     {
         try checkImportCancellation("Maya Binary")
         discard try cursor.cString()
         let coordinates = try readCount(cursor, wordsPerItem: 2)
-        if set != 0
-        {
-            try cursor.skip(cast(u64, coordinates) * 8)
-            let count = try readCount(cursor, wordsPerItem: 1)
-            try cursor.skip(cast(u64, count) * 4)
-            continue
-        }
-
+        let points      = shape.uvPoints(set)
         for index in coordinates
         {
             if index % 16384 == 0
@@ -131,7 +139,7 @@ private func readTextureCoordinates(cursor: *BinaryCursor, shape: *Shape, corner
 
             let u = try readFloat(cursor)
             let v = try readFloat(cursor)
-            discard shape.uv.add(index, {u, 1 - v})
+            discard points.add(index, {u, 1 - v})
         }
 
         let indices = try readCount(cursor, wordsPerItem: 1)
@@ -153,12 +161,22 @@ private func readTextureCoordinates(cursor: *BinaryCursor, shape: *Shape, corner
             }
 
             let face = ref shape.faces[index]
+            var ids: Array!{u32}
             for _ in face.edges.count
             {
                 let uv = try cursor.read!{u32}()
 
                 // The encoded missing-coordinate index can be equal to the coordinate count.
-                face.uv.add(uv < coordinates ? uv : Missing)
+                ids.add(uv < coordinates ? uv : Missing)
+            }
+
+            if set == 0
+            {
+                face.uv = #move ids
+            }
+            else
+            {
+                face.more.add({set, #move ids})
             }
         }
     }

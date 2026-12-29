@@ -97,12 +97,24 @@ impl BinaryMayaFixture
         return file
     }
 
-    func quad(wide: bool, lastEdge = 0xE000_0003_u32, styled = false)->BinaryMayaFixture
+    func quad(wide: bool, lastEdge = 0xE000_0003_u32, styled = false, offset = false, extras = false)->BinaryMayaFixture
     {
         var transform = BinaryMayaFixture{wide: wide}
         transform.chunk("CREA", "\x0CRoot\0")
         transform.vector("t", 100, 25, 0)
         transform.vector("r", 0, 0, Math.ConstF64.Pi / 2)
+
+        if offset
+        {
+            var matrix: BinaryMayaFixture
+            matrix.bytes.add("opm\0 ")
+            for value in [1_f64, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 300, 1]
+            {
+                matrix.word(cast #bit(u64, value))
+            }
+
+            transform.chunk("MATR", matrix.bytes.toSlice())
+        }
 
         var mesh = BinaryMayaFixture{wide: wide}
         var creation: Array!{u8}
@@ -159,8 +171,18 @@ impl BinaryMayaFixture
             }
         }
 
+        if extras
+        {
+            // One locked normal and its index table.
+            value.word(3_u32)
+            for component in [0_f32, 1, 0]
+            {
+                value.word(cast #bit(u32, component))
+            }
+        }
+
         value.word(0_u32)
-        value.word(1_u32)
+        value.word(extras ? 2_u32 : 1_u32)
         value.word(0_u32)
         value.bytes.add("map1\0")
         value.word(8_u32)
@@ -188,6 +210,22 @@ impl BinaryMayaFixture
         }
         else
         {
+            value.word(4_u32)
+            for index in 4
+            {
+                value.word(cast(u32, index))
+            }
+        }
+
+        if extras
+        {
+            value.bytes.add("light\0")
+            value.word(8_u32)
+            for coordinate in [0_f32, 0, 0.5, 0, 0.5, 0.5, 0, 0.5]
+            {
+                value.word(cast #bit(u32, coordinate))
+            }
+
             value.word(4_u32)
             for index in 4
             {
@@ -306,4 +344,31 @@ impl BinaryMayaFixture
     let fixture = BinaryMayaFixture.cylinder(true, 0)
     let scene   = expect Scene.decode(fixture.bytes.toSlice(), "cylinder.mb")
     Swag.require(scene.meshes[0].primitives[0].texCoords().count == 0)
+}
+
+// A binary matrix attribute carries the offset parent matrix as sixteen doubles.
+#test
+{
+    for wide in [false, true]
+    {
+        let fixture = BinaryMayaFixture.quad(wide, offset: true)
+        let scene   = expect Scene.decode(fixture.bytes.toSlice(), "quad.mb")
+        let world   = scene.worldTransforms()
+        Swag.require(world[1].transformPoint({1, 0, 0}).isEqualEpsilon({1, 1.25, 3}, 1e-5))
+    }
+}
+
+// Both UV sets are read, and a locked normal the import cannot place is named.
+#test
+{
+    // The wide fixture already holds a table of unlocked normals.
+    scope
+    {
+        let fixture = BinaryMayaFixture.quad(false, extras: true)
+        let scene   = expect Scene.decode(fixture.bytes.toSlice(), "quad.mb")
+        let part    = ref scene.meshes[0].primitives[0]
+        Swag.require(part.texCoordSets.count == 2)
+        Swag.require(part.texCoords()[2] == Vector2{1, 0} and part.texCoords(1)[2] == Vector2{0.5, 0.5})
+        Swag.require(scene.ignoredExtensions.count == 1 and scene.ignoredExtensions[0] == "Maya Binary locked normals")
+    }
 }

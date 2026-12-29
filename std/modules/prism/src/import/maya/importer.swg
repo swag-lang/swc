@@ -48,6 +48,7 @@ impl ISceneImporter for Importer
 
         try document.generate(options)
         try document.prepareSkins(options)
+        document.resolveTransforms()
         try document.expandDag(options)
         var scene = try document.build(options, baseDirectory, bytes.count)
         scene.generateTangents()

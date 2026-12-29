@@ -140,6 +140,21 @@ p50, p95 and p99.
 | 1/3 | Shared automatic | 1.68 | 2.59 | 1.55 / 2.63 / 4.04 |
 | 1/3 | Shared changing | 1.61 | 2.62 | 1.56 / 2.24 / 3.73 |
 
+The matched-tick tables compare each allowance used by the changing mode with its fixed control.
+Both columns use the same tick indices and therefore the same simulation phase. The effective
+allowance includes the caller and reflects the runtime ceiling, including when some pool workers
+are held. The main table still reports every sampled tick for each mode.
+
+Two Release rounds on four logical CPUs with one of three workers held matched 7,200 simulation
+and drawing samples across the six modes. Each matched comparison used 400 ticks per mode. The
+median of the whole-tick p99s, in milliseconds, was as follows.
+
+| Requested allowance | Fixed | Changing |
+| --- | ---: | ---: |
+| One | 2.42 | 10.32 |
+| Two | 9.73 | 4.25 |
+| Automatic | 3.26 | 3.41 |
+
 ## View preparation trace
 
 Run a scheduling round with `--trace-views` to include phase times for each sampled tick

@@ -12,7 +12,7 @@ struct TonemapPush
     bloomLevels:                        s32       // Total bloom weight, negative when the bloom result is at quarter resolution.
     opticalShift:                       F32x2     // Offset added to display XY in [-1, 1] to measure from the optical axis.
     bloom, bloomTexel, exposure, local: u32       // Bloom chain, first texel of the final bloom level, exposure state and local map; zero for none.
-    post:                               F32x4     // Bloom intensity, width and height of the common half-size source, saturation minus one.
+    post:                               F32x4     // Bloom intensity, source dimensions, then two half floats for saturation.
     contrast:                           u32       // Two half floats for scene contrast, zero for standard local exposure.
     lutTexture:                         u32       // Texture table entry of the sRGB color LUT, or zero when it is off.
     lutControls:                        u32       // 24-bit normalized blend, then the LUT dimension in the high byte.
@@ -168,6 +168,15 @@ private func filmResponse(rgb: F32x3, slope, toe, shoulder: f32)->F32x3
     return dark + (bright - dark) * smoothstep(high, low, x)
 }
 
+private func gradeSaturation(color: F32x3, saturation: f32)->F32x3
+{
+    if saturation == 1
+    {
+        return color
+    }
+    return Swag.max(splat3(0), color + (color - Swag.vecDot(color, Luminance)) * (saturation - 1))
+}
+
 private func toneMap(push: *const TonemapPush, linear: F32x3)->F32x3
 {
     let mapper = push.toneAndGrain & TonemapCurveMask
@@ -184,19 +193,17 @@ private func toneMap(push: *const TonemapPush, linear: F32x3)->F32x3
         }
 
         color *= cast(F32x3, [r.x, g.x, b.x])
+        let saturation = Swag.Shader.unpackHalf2x16(cast #bit (u32, push.post.w))
         if push.shadowRange > 0
         {
             let dr      = Swag.Shader.unpackHalf2x16(push.grade[3])
             let dg      = Swag.Shader.unpackHalf2x16(push.grade[4])
             let db      = Swag.Shader.unpackHalf2x16(push.grade[5])
             let shadows = Swag.pow(linear, cast(F32x3, [dr.y, dg.y, db.y])) * cast(F32x3, [dr.x, dg.x, db.x])
-            color = mix(shadows, color, smoothstep(0, push.shadowRange, Swag.vecDot(linear, Luminance)))
+            color = mix(gradeSaturation(shadows, saturation.y), color, smoothstep(0, push.shadowRange, Swag.vecDot(linear, Luminance)))
         }
 
-        if push.post.w != 0
-        {
-            color = Swag.max(splat3(0), color + (color - Swag.vecDot(color, Luminance)) * push.post.w)
-        }
+        color = gradeSaturation(color, saturation.x)
 
         let film = Swag.Shader.unpackHalf2x16(push.grade[6])
         if mapper == 0 and film.x > 0

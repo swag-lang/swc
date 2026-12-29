@@ -681,6 +681,10 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   Interchange conversion and the normals derived from the connected height textures.
   Compare from the same atrium landmarks with the imported directional light and sky. The capture
   uses those inputs when present. Record the Prism solar rig only when it supplies fallback lighting.
+  The calibrated 1280 × 812 High replay converged at frame 16 with all seven visible streamed
+  textures settled at their requested detail. The sunlit strip and cast shadow align with
+  the reference. Prism keeps brighter shaded stone and a bluer sky. Keep the missing engine
+  grading texture out of renderer error measurements until the authored LUT is available.
   Compare the remaining normal, gloss and opacity differences with the saved Unreal reference.
 - Next: use the import report and a 640-pixel Low capture to verify visible placements and
   texture assignments. Once the scene content matches, capture High at the same camera to

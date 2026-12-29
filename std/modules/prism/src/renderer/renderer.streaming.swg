@@ -76,7 +76,7 @@ impl Renderer
             for index in images.active.items
             {
                 let image = ref images.images[index]
-                if image.preparation or image.transfer.sequence or image.repairing or image.hasMip0Work()
+                if image.preparation or image.transfer.sequence or image.repairing or image.hasMip0Work() or image.baseUploadRetryFrame
                 {
                     return false
                 }
@@ -844,9 +844,13 @@ internal impl Renderer
                 return true
             }
 
-            for index in images.active.items where images.images[index].repairing or images.images[index].hasMip0Work()
+            for index in images.active.items
             {
-                return true
+                let image = ref images.images[index]
+                if image.repairing or image.hasMip0Work() or image.baseUploadRetryFrame
+                {
+                    return true
+                }
             }
         }
 

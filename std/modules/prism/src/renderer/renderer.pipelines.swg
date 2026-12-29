@@ -473,7 +473,7 @@ internal impl Renderer
     mtd materialPipelineReady(index: u32, cache: *const PipelineCache, optional = false)->bool fail
     {
         if optional and
-           .deferredPipelines and
+           .pipelineAdoption and
            index != PipelineCache.Missing and
            cache.key(index).pass() == .VisibilityResolve and
            not .visibilityTiles.ready()

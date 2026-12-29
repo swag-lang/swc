@@ -1603,13 +1603,25 @@ func changeWorld(thread: *const Threading.Thread)
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 0 and frame.simulationTick() == 2)
     Swag.require(frame.originRevision() == 11)
 
+    // A relay that only transfers worlds still forwards a changed origin on its own.
+    var relay: WorldHandoff
+    var relayed: RenderWorld
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref relayed) == 1 and relayed.originRevision == 11)
+    Swag.require(handoff.publishFrame(ref source, views, 3, originRevision: 12))
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and frame.originRevision() == 12)
+    let nextRelay = relay.writer
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(not relay.packets[nextRelay].full and relay.packets[nextRelay].records.isEmpty())
+    Swag.require(relay.receive(ref relayed) == 1 and relayed.originRevision == 12)
+    requireMirror(ref relayed, ref source)
+
     // World-only callers keep their original idle behavior. A later world-only
     // change clears the old frame instead of pairing its camera with new placements.
     Swag.require(handoff.publish(ref source) and handoff.receiveFrame(ref mirror, ref frame) == 0)
     source.setTransform(reused, Matrix4x4.createTranslation({1, 0, 0}))
     Swag.require(handoff.publish(ref source))
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and not frame.hasFrame() and frame.views().count == 0)
-    Swag.require(frame.originRevision() == 0)
+    Swag.require(frame.originRevision() == 0 and mirror.originRevision == 0)
     requireMirror(ref mirror, ref source)
 
     Swag.require(handoff.publishFrame(ref source, [], 0))

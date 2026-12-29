@@ -665,3 +665,7 @@ is added to the others.
 
 **A closure proves apart what a call ends in a variable that it captured by reference.** One more case of an existing test, no new walk: not
 measured.
+
+**What the functions of an imported source store is known to their callers.** The fields of an imported struct that show nothing of their object are no longer
+taken as showing it, so that more functions rely on a field and are judged again when one stores such a view. No walk is added. `sema`, release,
+millions of instructions: `core` 4,001.0 to 4,001.2, `pixel` 19,715 to 19,756, `gui` 38,025 to 38,065, `swagvault` 10,600 to 10,599.

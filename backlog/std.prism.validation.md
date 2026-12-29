@@ -725,6 +725,20 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   The Bazaar (56). The Megascans Trampled Sandy Soil instance is also absent. The project
   supplies an independent specialized-material replay at `LevelPrototyping/Meshes/SM_Cube.uasset`.
   Render it with eye `2.25 1.65 2.75`, target `0.5 0.5 0.5` and vertical FOV `42`.
+- Evidence: [SakuraDays UE5.8](https://github.com/DhruvGadia/SakuraDays/tree/e7d585acedea110f4106c6e6ae93e010c1c13863)
+  supplies the urban comparison at `Content/SakuraDays/Maps/L_SakuraStreet.umap`. The 660 visual
+  packages were retrieved from Git LFS and checked against their object hashes. Each direct
+  visual `/Game` dependency of the street is present. The author captures the
+  [afternoon](https://github.com/DhruvGadia/SakuraDays/blob/e7d585acedea110f4106c6e6ae93e010c1c13863/Docs/Images/PaintedSpring/Afternoon.jpg)
+  and [midnight](https://github.com/DhruvGadia/SakuraDays/blob/e7d585acedea110f4106c6e6ae93e010c1c13863/Docs/Images/PaintedSpring/Midnight.jpg)
+  in Unreal at 1920 by 1080. The facade lines, lamp and road markings match the saved
+  `JP_Camera_MainStreet` camera. Use Prism eye `-4.5 2.25 -1.8`, target
+  `5.469506 2.235551 -1.019778`, vertical FOV `46.69213` and aspect `1.777778`.
+  With UE5.8 mesh name arrays decoded, the map produces 764,629 triangles, 4 material
+  shaders and 85 approximated materials. Most blocked color graphs use `MaterialExpressionCustom`.
+  The only unresolved mesh and material are the Engine cylinder and WorldGridMaterial. Three
+  other stock shapes use the local substitutes. Use the saved afternoon scene for the first
+  comparison and track midnight separately because it advances the level sequence in Unreal.
 - Next: use the import report and a 640-pixel Low capture to verify visible placements and
   texture assignments. Once the scene content matches, capture High at the same camera to
   compare light, shadows and material detail. Compare Sponza at fixed exposure. Inspect Castle's

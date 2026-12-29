@@ -809,10 +809,12 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   actor/component locators retain numbered object identities. The sun also follows its authored
   rotation, verified against the Unreal direction at five source times including both ends of its
   revolution. The SkyLight track drives the native scene environment, reaching 1.65 in the
-  afternoon and 0.50 at midnight. The panorama still depicts the saved daytime sky, and the
-  material collection curves remain unavailable.
+  afternoon and 0.50 at midnight. The panorama still depicts the saved daytime sky. Sakura's
+  scalar `NightGlow` and vector `KeyDirection` collection curves drive 83 parameters of imported
+  Swag shaders, including windows and lamp glass. Graphs that need more than four collection
+  values retain their saved defaults for the inputs beyond the shader parameter capacity.
   [Sequence reader](../apps/modules/swagscope/src/viewers/model/unreal/sequence.swg)
-- Next: Animate the atmospheric panorama and material collection keys, then exercise section
+- Next: Animate the atmospheric panorama, expand the material shader parameter capacity, then exercise section
   blends, mixed and cubic interpolation, a nested time range, spawnables, visibility, playback
   settings, legacy bindings and a streamed level with external actors. Include an absent object
   binding and a runtime event.

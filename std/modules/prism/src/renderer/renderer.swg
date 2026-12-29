@@ -57,6 +57,7 @@ struct Renderer
 
     using viewState:        RenderViewState
     frameJobs:              Threading.TaskGraph      // The frame of several views drawn in turn.
+    viewBatchMutex:         Swag.Mutex               // Protects admission and release of the batch owner.
     viewBatch:              ViewBatch                // The live host or stand-alone batch of views.
     enteredView:            EnteredView              // The view of that frame whose state the renderer holds.
     frameSlots:             [2] FrameSlot            // The frames of the renderer's own view: the last one and the one before.

@@ -46,6 +46,7 @@ struct StructFacts
         isReset:   Array!{bool}           // By struct: one gets its default value when it is moved, since something runs at its end
     }
 
+    sealed:    HashTable!{TypeId, TypeId}     // By type: an interface marked `Swag.SelfContained` that it implements
     hasAnyUp:  bool               // One of them shows its owner
     hasLists:  bool               // One of them owns the objects of a list of pointers
     allocator: TypeId             // The interface `Swag.IAllocator`, or zero
@@ -65,6 +66,20 @@ impl StructFacts
         .error    = knownErrorType(program)
         .hasAnyUp = false
         .hasLists = false
+        .sealed.clear()
+        for ref implementation in program.interfaces.items
+        {
+            let layout = program.types.interfaceOf(implementation.goal)
+            if hasAttribute(program, ref program.symbols[layout.symbol].attributes, "SelfContained")
+            {
+                let owner = program.types.plainOf(program.symbols[implementation.owner].type)
+                if .sealed.tryFind(owner) == null
+                {
+                    .sealed.add(owner, implementation.goal)
+                }
+            }
+        }
+
         .globals.clear()
         for ref symbol in program.symbols where symbol.kind == .Global and
                                                 symbol.state == .Done and
@@ -450,6 +465,16 @@ impl MemoryTypes
 
     // Returns what the mark of a field, or its type, says.
     mtd const useOf(field: u32)->AddressUse => .facts!.useOf(field)
+
+    // Returns whether some type implements an interface marked `Swag.SelfContained`.
+    mtd const hasSealedTypes()->bool => .facts!.sealed.count != 0
+
+    // Returns an interface marked `Swag.SelfContained` that a type implements, or `Invalid`.
+    mtd const sealedInterfaceOf(type: TypeId)->TypeId
+    {
+        let found = .facts!.sealed.tryFind(type)
+        return found == null ? Native.Invalid : found.value
+    }
 
     // Returns whether a type is an interface whose implementations show nothing that their holder owns.
     mtd const isSealed(type: TypeId)->bool

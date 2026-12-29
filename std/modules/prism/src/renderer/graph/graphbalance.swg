@@ -30,7 +30,7 @@ struct GraphPassCost
     seen:            u64      // Last frame of the graph that declared the pass.
     density:         [GraphBalance.Buckets] f64     // Commands per item in each slice of the item range.
     ticksPerCommand: f64      // Ticks of recording and translation per command.
-    parts:           u32      // Parts the pass was last cut into.
+    parts:           u32      // Preferred part count from the last successful execution.
     frames:          u32      // Frames measured.
     known:           bool     // Whether the cost can be trusted to cut the pass.
 }
@@ -334,10 +334,11 @@ struct GraphRecordingHistory
 // the share of the frame it takes, not the speed of the machine.
 struct GraphBalance
 {
-    using history: GraphRecordingHistory  // Measurements of the active view or the stand-alone graph.
-    nextKeys:      HashTable!{string, u64}  // Next key of a name while assigning a frame's keys.
-    keys:          Array!{u64}             // Key of each declared pass of the frame.
-    minPartTicks:  u64                     // Fewest predicted ticks a part takes; zero for 250 microseconds.
+    using history:    GraphRecordingHistory  // Measurements of the active view or the stand-alone graph.
+    nextKeys:         HashTable!{string, u64}  // Next key of a name while assigning a frame's keys.
+    keys:             Array!{u64}             // Key of each declared pass of the frame.
+    minPartTicks:     u64                     // Fewest predicted ticks a part takes; zero for 250 microseconds.
+    smallNameLayouts: u32                     // Consecutive layouts with an oversized name table.
 }
 
 impl GraphBalance
@@ -348,6 +349,8 @@ impl GraphBalance
     const MinItems     = 32_u32       // Fewest items a balanced part holds.
     const MaxParts     = 64_u32       // Most parts a pass is cut into.
     const ForgetFrames = 600_u64      // Frames after which the cost of a pass no longer declared is dropped.
+    const NameTableShrinkCapacity = 1024_u64
+    const NameTableShrinkDelay    = 64_u32
 
     // Returns the index of the cost of a pass, creating it, and marks it seen in this frame.
     mtd costOf(key: u64)->u32
@@ -392,6 +395,19 @@ impl GraphBalance
                 let key = Hash.xxHash64(cast([..] const u8, pass.name))
                 .keys.add(key)
                 discard .nextKeys.add(pass.name, followingKey(key))
+            }
+        }
+
+        // Clearing the scratch table scans to its last occupied slot. Give other views and
+        // brief changes in pass count time to reuse the allocation before releasing it.
+        if .nextKeys.capacity >= NameTableShrinkCapacity
+        {
+            .smallNameLayouts = .nextKeys.count <= .nextKeys.capacity / 8 ? .smallNameLayouts + 1 : 0
+            if .smallNameLayouts == NameTableShrinkDelay
+            {
+                .nextKeys.free()
+                .smallNameLayouts = 0
+                return
             }
         }
 
@@ -477,18 +493,18 @@ impl GraphBalance
 
     // Returns how many parts `items` items of a pass whose cost is `cost` are cut into, for parts
     // of about `target` ticks. A count of more than eight changes only when it moves by more than
-    // an eighth, so the cuts do not follow the noise of the measures.
-    func parts(cost: *GraphPassCost, items: u32, target: f64)->u32
+    // an eighth, so the cuts do not follow the noise of the measures. A nonzero update
+    // becomes the retained preference only if the graph submits successfully.
+    func parts(cost: *const GraphPassCost, items: u32, target: f64)->struct {count: u32, update: u32}
     {
         let most   = maximumAdaptiveParts(items)
         let wanted = Math.clamp(cast(u32, Math.max(Math.round(cost.predict(items) / target), 1)), 1, most)
         let kept   = Math.min(cost.parts, most)
         if kept and Math.abs(cast(s64, wanted) - kept) * 8 < kept
         {
-            return kept
+            return {kept, 0}
         }
 
-        cost.parts = wanted
-        return wanted
+        return {wanted, wanted}
     }
 }

@@ -14,7 +14,8 @@ in the shader namespace supplied by Prism. Its inputs are `worldPosition` (scene
 `geometricNormal` (unit world vector), `cameraPosition` (world-space eye in scene units),
 `texCoords` (four mesh UV sets), `vertexColor` (linear RGBA) and
 `parameters` (the four values of [[Prism.Material.materialShaderParameters]]).
-Materials can share the source with different parameters.
+Materials can share the source with different parameters. Animation channels can drive each
+parameter through [[Prism.AnimationPath.MaterialShaderParameter]].
 `objectOrigin` is the world position of the draw's local origin. `objectAxisX`,
 `objectAxisY` and `objectAxisZ` are the model transform's world columns, including scale.
 `objectNormal` is the unit geometric normal expressed in the draw's model space.

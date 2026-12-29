@@ -244,7 +244,8 @@ private impl AnimationRig
             let kind   = channel.path.target()
             let slot   = channel.path.isTextureTransform() ? channel.slot : TextureSlot.BaseColor
             let object = (cast(u64, kind) << 56) | channel.target
-            let key    = object | (cast(u64, channel.path) << 40) | (cast(u64, slot) << 32)
+            let member = channel.path == .MaterialShaderParameter ? cast(u64, channel.parameterIndex) : cast(u64, slot)
+            let key    = object | (cast(u64, channel.path) << 40) | (member << 32)
             if let found = known.tryFind(key)
             {
                 channelTracks.add(found.value)
@@ -260,7 +261,7 @@ private impl AnimationRig
             }
 
             let components = channel.path.components()
-            .tracks.add(RigTrack{target, channel.path, slot, cast(u32, .restValues.count), components})
+            .tracks.add(RigTrack{target, channel.path, slot, cast(u32, .restValues.count), components, channel.parameterIndex})
             var numbers: [*] f32
             switch kind
             {
@@ -271,7 +272,7 @@ private impl AnimationRig
 
             case .Material:
                 .animatesMaterials = true
-                numbers = materialNumbers(ref .materials[target].rest, channel.path, slot)
+                numbers = materialNumbers(ref .materials[target].rest, channel.path, slot, channel.parameterIndex)
 
             case .Light:
                 .animatesLights = true

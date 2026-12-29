@@ -108,6 +108,19 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
             Console.println("Sequence light ", channel.target, " ", light.kind, " ", channel.path,
                             " intensity ", light.intensity, " color ", light.color)
         }
+        var shaderChannels = 0_u32
+        var sampleMaterials: HashSet!{u32}
+        for channel in clip.channels where channel.path == .MaterialShaderParameter
+        {
+            shaderChannels += 1
+            if sampleMaterials.count < 8 and not sampleMaterials.contains(channel.target)
+            {
+                sampleMaterials.add(channel.target)
+                let material = unwrap pose.material(channel.target)
+                Console.println("Sequence shader ", scene.materials[channel.target].name, " parameters ", material.materialShaderParameters)
+            }
+        }
+        Console.println("Sequence shader channels ", shaderChannels)
         Console.println("Sequence environment intensity ", pose.environmentIntensity())
         for channel in clip.channels where channel.path.isTransform()
         {

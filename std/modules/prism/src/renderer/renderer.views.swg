@@ -115,9 +115,10 @@ impl Renderer
     //
     // The graph borrows the renderer, `world`, `views` and `submissions`
     // until the completion job. The inputs are read after the predecessors, so
-    // those jobs can update them. As with other renderer operations, serialize
-    // use of the renderer and finish any stand-alone frame before starting a
-    // host batch. Device jobs use `executor` when given, the renderer's executor
+    // those jobs can update them. A batch that overlaps a live host batch on this renderer
+    // fails at entry, including when the executors differ. Serialize other renderer operations
+    // with host batches and finish any stand-alone frame before starting one.
+    // Device jobs use `executor` when given, the renderer's executor
     // when it has one, or the thread that starts and waits for the graph.
     // Start the selected executor before starting the graph and keep it running
     // through the completion job.
@@ -247,15 +248,21 @@ private impl Renderer
         where ends any Threading.TaskGraphNode
     {
         let batch = ref .viewBatch
-        if batch.owner.isValid() or .hasFrameInFlight()
+        scope
         {
-            fail Errors.BadParameterError{"finish the previous Prism frame before entering a host view batch"}
+            Sync.scopedLock(ref .viewBatchMutex)
+            if batch.owner.isValid() or .hasFrameInFlight()
+            {
+                fail Errors.BadParameterError{"finish the previous Prism frame before entering a host view batch"}
+            }
+
+            deref batch = {owner: jobs.parent.current(), settings: .settings}
         }
 
         clearViewSubmissions(submissions)
         let features = .device.features()
         try .validateViews(views, features)
-        deref batch = {owner: jobs.parent.current(), settings: .settings, features: features}
+        batch.features = features
         try .prepareViewDescriptors(views)
         let renderer = me
         let profiler    = ref (unwrap .stateOf(views[0].view)).frameProfiler
@@ -437,9 +444,13 @@ private impl Renderer
     mtd finishViewBatch(views: [..] const RenderView, owner: Threading.TaskNode)
     {
         let batch = ref .viewBatch
-        if batch.owner != owner
+        scope
         {
-            return
+            Sync.scopedLock(ref .viewBatchMutex)
+            if batch.owner != owner
+            {
+                return
+            }
         }
 
         if .graph.profiler and .enteredView.state
@@ -468,6 +479,7 @@ private impl Renderer
         }
 
         .viewDescriptors.clear()
+        Sync.scopedLock(ref .viewBatchMutex)
         deref batch = {}
     }
 }

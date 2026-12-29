@@ -207,7 +207,7 @@ impl SceneWriter
             try checkExportCancellation()
             for channel in .materialChannels
             {
-                .pose(channel, time, materialNumbers(ref material, channel.path, channel.slot))
+                .pose(channel, time, materialNumbers(ref material, channel.path, channel.slot, channel.parameterIndex))
             }
 
             let posed = .layer.addPrim(parent, name, "Material")

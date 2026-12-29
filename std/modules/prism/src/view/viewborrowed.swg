@@ -123,7 +123,13 @@ public impl View
     {
         if let borrowed = .borrowed
         {
-            return borrowed.exchange.take(borrowed.graphicsCompleted.load())
+            let frame = borrowed.exchange.take(borrowed.graphicsCompleted.load())
+            if frame.lease.isValid() and .snapshot.isRecording()
+            {
+                .snapshot.recordTake(frame.serial, Time.monotonicTicks())
+            }
+
+            return frame
         }
 
         return {}

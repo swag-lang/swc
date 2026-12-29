@@ -80,3 +80,29 @@ using Core, Core.Math, Gpu.Vulkan
     Swag.require(Math.abs(cloud.positions[0].length() - 1) < 1e-5 and Math.abs(cloud.positions[7].distanceTo({5, 0, 0}) - 2) < 1e-5)
     Swag.require(cloud.colors[4] == Vector4{0, 1, 0, 1})
 }
+
+// A plane is double-sided unless it says otherwise, with a material or without one.
+#test
+{
+    let scene = expect sceneOfUsda("""
+        def Material "M" {}
+        def Plane "Bare" {}
+        def Plane "Painted" (prepend apiSchemas = ["MaterialBindingAPI"])
+        {
+            rel material:binding = </M>
+        }
+        def Plane "Single" (prepend apiSchemas = ["MaterialBindingAPI"])
+        {
+            uniform bool doubleSided = 0
+            rel material:binding = </M>
+        }
+        """)
+    func isDoubleSided(scene: *const Scene, name: string)->bool
+    {
+        let mesh = ref scene.meshes[scene.nodes[nodeNamed(scene, name)].mesh]
+        return scene.materials[mesh.primitives[0].material].doubleSided
+    }
+
+    Swag.require(isDoubleSided(ref scene, "Bare") and isDoubleSided(ref scene, "Painted"))
+    Swag.require(not isDoubleSided(ref scene, "Single"))
+}

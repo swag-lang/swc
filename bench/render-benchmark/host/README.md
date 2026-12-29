@@ -122,6 +122,50 @@ and physics. The timestamps use the frequency in `host clock`. For each partitio
 ready measures dispatch delay. End minus start measures worker time. The ordinary report uses
 the intervals from predecessor work and leaves the readiness clock disabled.
 
+Each `host recording` row identifies the mode, host tick, view, submission serial, timed
+command-list pieces, dropped profiler jobs, the largest ready-to-record delay, and total
+recording CPU time for the timed pieces. Times are in microseconds. The delay spans a
+piece becoming runnable through the start of its recording measurement. The CPU total
+adds work across workers, so pieces recorded in parallel can add up to more than the
+elapsed recording span. Rows with zero timed pieces have no readiness sample. The
+standalone control uses a separate task graph, and single-list views record in place.
+
+## Sparse world replication
+
+This replay places 128 live instances at the high end of pre-sized worlds with 131,072 or a
+million slots. It publishes the same source to one, two or four independent CPU mirrors.
+It measures publication of all packets and receipt by all mirrors as separate stages, with
+every packet ready before receipt starts.
+
+```sh
+taskset -c 0 python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-sparse-world \
+  --scenario sparse-world --workers 1 --rounds 8
+```
+
+Each round measures one cold snapshot per case. Warm frames alternate a move at the highest
+slot with 128 moves in scattered order. The replay discards eight ticks of each edit size
+and measures 100 more. It verifies live handles, transforms and cursor agreement after
+receipt. The warm check also compares the ordered journal on every mirror against the source.
+
+Reserved bytes cover the slot columns and change ring of the source and all mirrors. Cold
+payload covers the copied entries of those columns and the ring. Delta payload counts the
+slot records and ordered entries carried by the packets. The cold table gives medians
+across rounds. The delta table gives the median of run p50, p95 and p99 for each stage.
+
+Eight Release rounds on one AMD EPYC 7763 logical CPU verified 48 cold snapshots and
+9,600 warm samples. At one million slots, the source and each mirror held 217.23 MiB
+in the measured columns and ring. Warm timings below use the 128-edit frames.
+
+| Mirrors | Cold payload MiB | Cold publish ms | Cold receive µs | Warm publish p95 µs | Warm receive p95 µs |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 217.23 | 82.58 | 1.99 | 3.9 | 2.8 |
+| 2 | 434.45 | 164.67 | 3.20 | 7.6 | 5.9 |
+| 4 | 868.90 | 483.53 | 4.31 | 17.4 | 14.4 |
+
+The one-edit frames carried 244 bytes per mirror. At 131,072 slots, a mirror held
+28.38 MiB in the same columns and ring. The four-mirror cold publish median was 40.60 ms.
+
 ## View families
 
 The recording-device replay submits one, two, four or eight views of the same 8,192

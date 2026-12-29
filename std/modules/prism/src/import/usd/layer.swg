@@ -128,6 +128,7 @@ struct Layer
     subLayers:  Array!{SubLayer}
     ignored:    Array!{String}     // What its reader left out, one message each.
     prims:      Array!{Prim}       // Every prim specification, parents before children; `prims[0]` is the root.
+    decodedBytes: u64              // What its reader decoded, against `ReadLimits.maxValueBytes`.
 }
 
 // Bounds what a reader builds, so a hostile file cannot exhaust memory.

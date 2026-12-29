@@ -72,3 +72,24 @@ func tracedStage(trace: string)->String
     Swag.require(changedStructure(Before, "struct Local\n{\nc: u32\nd: u32\n}\n") == "Local")
     Swag.require(changedStructure(Before, "struct Added\n{\nc: u32\n}\n") == "")
 }
+
+// Scalar types match regardless of their result ids. Only maintenance4 may drop output components.
+#test
+{
+    const Float = [Vulkan.Shader.Spv.OpTypeFloat, 32_u32]
+    const Wide  = [Vulkan.Shader.Spv.OpTypeVector, 4_u32, Vulkan.Shader.Spv.OpTypeFloat, 32_u32]
+    const Pair  = [Vulkan.Shader.Spv.OpTypeVector, 2_u32, Vulkan.Shader.Spv.OpTypeFloat, 32_u32]
+    const Ints  = [Vulkan.Shader.Spv.OpTypeVector, 4_u32, Vulkan.Shader.Spv.OpTypeInt, 32_u32, 0_u32]
+    Swag.require(matchesVaryingType(Wide, Wide, maintenance4: false))
+    Swag.require(not matchesVaryingType(Wide, Ints, maintenance4: true))
+    Swag.require(not matchesVaryingType(Wide, Pair, maintenance4: false))
+    Swag.require(matchesVaryingType(Wide, Pair, maintenance4: true))
+    Swag.require(matchesVaryingType(Wide, Float, maintenance4: true))
+    Swag.require(not matchesVaryingType(Pair, Wide, maintenance4: true))
+
+    var missing: Vulkan.Shader.InterfaceVariable
+    missing.location = 2
+    missing.typeLayout.add(Float)
+    requireError(try checkReloadedVaryings([], [missing], maintenance4: true),
+                 Errors.BadParameterError, message: "the fragment stage reads varying location 2 without a vertex output")
+}

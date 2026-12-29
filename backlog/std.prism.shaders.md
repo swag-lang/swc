@@ -498,6 +498,9 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   across the local, baked and shared tiers. A cached fallback is reused when requested under a
   different diagnostic name. The Vulkan fixture holds the compile lanes at zero, draws the
   fallback, then publishes the exact pipeline without a blocking stage compile.
+- Progress: The Vulkan fixture also withholds the resolve once capture is ready. Both
+  standalone and G-buffer capture keep rendering through the forward pass with identical
+  pixels, no blocking shader compile and no pipeline wait, with CPU or GPU culling.
 - Next: Add a host request for a zone or view with explicit ready, safe fallback, pending,
   unsupported and failed outcomes. Allow explicit loading waits. Trace takePrepared, first
   native format creation and lockedVariant during an interactive replay.
@@ -565,8 +568,12 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 - Progress: A reloaded vertex input keeps the type of the original input at its location.
   The Vulkan fixture changes a two-component input to four components, verifies that the
   previous pipeline keeps drawing, and recovers on the next compatible save.
-- Evidence: Descriptor table checks cover individual stages. Linked stage compatibility
-  remains open.
+- Progress: A reloaded classic graphics pipeline checks each fragment varying against its
+  vertex output before creating the Vulkan pipeline. The Vulkan test rejects a float to
+  unsigned integer mismatch at the same location and keeps the previous color until a valid
+  save. The check allows narrower scalar or vector inputs when maintenance4 was enabled.
+- Evidence: Descriptor table checks cover individual stages. Mesh stage links, interpolation
+  and attachment types remain open.
 - Done when: Reject equal-size field swaps, changed vertex types at stable locations,
   incompatible varying interpolation and changed writes before replacement. Accept compatible
   renames and supported texture aliases. Exercise baked, runtime and reloaded stages with
@@ -671,6 +678,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   compares the same image on each. Previously the middle profile borrowed pipelines made for
   a five-binding descriptor set and used a four-binding set, reporting 26 layout violations
   on graphics draws and compute dispatches. A fixture with a restricted profile opens its own device.
+- Progress: Mesh shadow pipelines that bake depth bias now keep the cache of their view.
+  A bias change rebuilds the canonical indexed and mesh handles and preserves their mirrored
+  aliases. The fixture alternates two views and changes one bias, and also checks that a
+  dynamic-bias device shares its pipelines across the views.
 - Done when: Reverse request order and randomize insertion across mirrored, paged, deformed,
   mesh and indexed paths. Shared stage keys produce equivalent code and shared native entries
   preserve all required state. Report the smallest conflicting pair and compare rendered IDs and

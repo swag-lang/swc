@@ -51,6 +51,7 @@ func readText(bytes: [..] const u8, identifier: string, limits: ReadLimits = {})
 
     var reader = TextReader{scanner: scanner, layer: Layer.create(identifier), limits: limits}
     try reader.readDocument()
+    reader.layer.decodedBytes = limits.maxValueBytes - reader.scanner.remainingBytes
     return #move reader.layer
 }
 

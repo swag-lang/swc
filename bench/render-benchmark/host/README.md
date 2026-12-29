@@ -706,9 +706,11 @@ then reads calibrated GPU timestamps. A separate rejected-tail check waits for t
 accepted prefix and submits a new pair on the same device. The cancellation control stops
 the graph after the first native submission. It verifies that the dependent copy never
 records, the prior output keeps its bytes, and a retry copies the new input on the same device.
-It uses separate queue families when available and two graphics batches on a shared family.
-The readback buffer stays in the copy-destination state between runs. The cancellation and
-retry must add zero state mismatches to the count from the timing replay.
+A recording overflow control writes two records into a tail list that reserved one. It verifies
+that only the prefix submits, the prior output keeps its bytes, and the next pair copies the
+new input. These controls use separate queue families when available and two graphics batches
+on a shared family. The readback buffer stays in the copy-destination state between runs.
+Neither interruption nor its retry may add state mismatches to the timing replay.
 
 ```sh
 taskset -c 0-3 python3 bench/render-benchmark/host/run.py \

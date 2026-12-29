@@ -447,6 +447,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   on a fresh pair of submissions on the same device. Four llvmpipe rounds validated 1,920
   timed frames and four cancellation/retry pairs without Vulkan synchronization messages.
   The new pairs added zero state mismatches on the shared queue family.
+- Evidence: The native queue-boundary replay also records two entries into a tail list that
+  reserved one. It verifies the reservation error after the prefix is accepted, drains that
+  ticket, checks the previous output bytes and then submits a fresh pair. Four Lavapipe
+  validation runs with one and three workers checked this recovery and 1,920 timed frames
+  on a shared physical queue. The overflow and recovery added no state mismatches.
 - Evidence: A borrowed Vulkan view alternating an immediate screen pass and a 20 ms recorder
   delay is reproducible with `integration.renderer.vulkan.earlyprefix`. In five paired
   warm Lavapipe runs, the delayed case prepared its first list 25 µs after compiling and

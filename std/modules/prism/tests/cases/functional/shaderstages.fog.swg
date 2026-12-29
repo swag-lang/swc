@@ -312,3 +312,97 @@ struct FogRun
         }
     }
 }
+
+// Equal light above and below a point in fog produces mirrored results. A wall can still hide either layer.
+#test
+{
+    const Stage = #run testStage("sampleFogProbes", """
+        struct FogProbePush
+        {
+            volume, data, result: u32
+        }
+
+        #[Swag.Shader.Compute(3)]
+        func sampleFogProbes(push: FogProbePush)
+        {
+            let field = ProbeField{volume: push.volume, data: push.data}
+            let lane  = Swag.Shader.globalInvocationId().x
+            let point: F32x3 = [0.5, 0.25 + 0.25 * cast(f32, lane), 0.5]
+            writableAt!{F32x4}(push.result)[lane] = field.volumeRadiance(point)
+        }
+        """, files: [SwagProbes])
+
+    let volume = ProbeVolume{counts: [2, 2, 2], storageCounts: [2, 2, 2], cascadeCount: 1, baseSpacing: 1,
+                             spacing: [1, 0, 0, 0], raysPerProbe: 64, rayBudget: 512, atlasColumns: 4}
+    var constants: [1] Shading.ProbeConstants
+    volume.fillConstants(ref constants[0], {}, 1)
+    var probes: [8 * Shading.ProbeDataTexels] Shading.U32x4
+    for index in 8_u32
+    {
+        let at   = index * Shading.ProbeDataTexels
+        let cell = Shading.probeCoordinate(index, [2, 2, 2])
+        probes[at]     = [0, 0, 0, Shading.ProbeActive]
+        probes[at + 1] = [cell.x, cell.y, cell.z, 8]
+    }
+
+    const LightTile = ProbeVolume.IrradianceTexels + 2
+    const DepthTile = ProbeVolume.VisibilityTexels + 2
+    let lightSize   = volume.atlasSize(ProbeVolume.IrradianceTexels)
+    let depthSize   = volume.atlasSize(ProbeVolume.VisibilityTexels)
+    var samples: [4, 3] Shading.F32x4
+    for fixture in 4_u32
+    {
+        let layer = fixture & 1
+        var irradiance, depth: Array!{Shading.F32x4}
+        for _ in lightSize.height
+        {
+            for x in lightSize.width
+            {
+                let lit = (x / LightTile / 2) % 2 == layer
+                let value = lit ? Math.ConstF32.Pi : 0.0_f32
+                irradiance.add([value, value, value, 1])
+            }
+        }
+
+        for _ in depthSize.height
+        {
+            for x in depthSize.width
+            {
+                let blocked = fixture >= 2 and (x / DepthTile / 2) % 2 == layer
+                let distance = blocked ? 0.125_f32 : 4
+                depth.add([distance, distance * distance, 0, 0])
+            }
+        }
+
+        var trial: StageTrial
+        trial.add(constants)
+        trial.add(probes)
+        trial.addEmpty(3 * #sizeof(Shading.F32x4))
+        trial.addTexture(lightSize.width, lightSize.height, .Rgba32Float, irradiance.toSlice())
+        trial.addTexture(depthSize.width, depthSize.height, .Rgba32Float, depth.toSlice())
+        for table, index in [3_u32, 4, 5, 1]
+        {
+            trial.links.add({0, cast(u32, ProbeScene.Atlases + index), table})
+        }
+
+        trial.run!{[3] u32}({compute: Stage, name: "test.fogProbes"}, [0, 0, 0], func(push, tables)
+        {
+            deref push = [tables[0], tables[1], tables[2]]
+        })
+
+        let result = cast([*] const Shading.F32x4, trial.results[2].toSlice().buffer)
+        for i in 3
+        {
+            samples[fixture, i] = result[i]
+        }
+    }
+
+    for i in 3
+    {
+        Swag.check(Math.abs(samples[0, i].x - samples[1, 2 - i].x) < 0.0001, "the fog gives more weight to one half of the cell")
+        Swag.check(samples[2, i].x < 0.0001 and samples[3, i].x < 0.0001, "fog sees through a blocker")
+        Swag.check(samples[2, i].w > 0.99 and samples[3, i].w > 0.99, "blocked probes still cover the point")
+    }
+
+    Swag.require(Math.abs(samples[0, 1].x - 0.25) < 0.0001 and Math.abs(samples[1, 1].x - 0.25) < 0.0001)
+}

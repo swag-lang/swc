@@ -2801,23 +2801,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   sides of the sky rounding threshold and still tracks real edits.
 - Related: std.prism.gi.023
 
-### std.prism.gi.116 — Sample probe light symmetrically in isotropic fog
-
-- Tags: #bug #rendering #3d
-- Evidence: fog averages the upward and downward lobes, but
-  both use an upward surface normal for the receiver bias
-  and probe weights. At a cell midpoint, the receiver plane
-  test discards the four lower probes before either lobe is
-  read. Swapping equally visible bright probes from below to
-  above changes the estimate for an isotropic point.
-- Next: mirror a two-layer probe fixture vertically and
-  compare scattering with local light evaluation disabled.
-  Use symmetric weights at the fog sample while preserving
-  the visibility test against walls.
-- Done when: mirrored probe arrangements with clear paths
-  give matching fog light and blockers still suppress it.
-- Related: std.prism.gi.037
-
 ### std.prism.gi.117 — Keep traced placement tables within Vulkan storage ranges
 
 - Tags: #bug #robustness #gpu #3d

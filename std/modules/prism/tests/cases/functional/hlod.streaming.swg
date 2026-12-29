@@ -631,7 +631,7 @@ using Core, Core.Math
 
     discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {enabled: false})
     var scene = texturedSquares(1, {})
-    scene.materials.resize(2)
+    scene.materials.resize(512)
     var world: RenderWorld
     world.extract(ref scene)
     let original        = world.instanceOf(0)
@@ -652,10 +652,22 @@ using Core, Core.Math
     Swag.require(a.remainingMeshes() == 3 and a.remainingPrimitives() == 6 and a.remainingNodes() == 4)
     requireError(try cells.mountHlodStep(ref a, {0, 1, 0}))
     Swag.require(world.meshBoxes.count == 1)
+    let table = renderer.rayScene.materialArray.buffer.id
+    let firstWrite = device.bufferWrites.count
     let first = expect cells.mountHlodStep(ref a, {1, 1, 0})
     Swag.require(first.isEmpty() and a.remainingPrimitives() == 4 and a.remainingNodes() == 4)
     Swag.require(renderer.cullPrimitives.toSlice() == [true, false, false] and renderer.cullMeshes.toSlice() == [true, false],
                  "partial HLOD mount did not extend the culling catalog")
+
+    // Advancing streaming after a geometry-only step should leave the traced material buffer alone.
+    expect renderer.publishStreaming(renderer.profiler(), false)
+    var materialBytes = 0_u64
+    for write in device.bufferWrites.toSlice()[firstWrite to] where write.buffer == table
+    {
+        materialBytes += write.size
+    }
+
+    Swag.require(materialBytes == 0, Format.toString("a geometry-only mount wrote % traced material bytes", materialBytes))
     scope
     {
         var other = expect WorldStreaming.create(ref renderer, ref world)

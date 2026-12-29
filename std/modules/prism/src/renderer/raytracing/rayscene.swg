@@ -1918,7 +1918,10 @@ internal impl RayScene
             .spans.add({})
         }
 
-        .materialsDirty.markAll()
+        if not scene.materials.isEmpty()
+        {
+            .materialsDirty.markAll()
+        }
     }
 
     // Changes the material before a new region streams geometry into a cleared proxy row.

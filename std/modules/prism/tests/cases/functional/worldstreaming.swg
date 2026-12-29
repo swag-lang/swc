@@ -248,6 +248,18 @@ impl Streaming.ISource for CatalogReadSource
                                                                                                             renderer.meshStreamingStats().resident == 2 and
                                                                                                             renderer.meshStreamingStats().proxies == 2)
     Swag.require(cells.isReady(1) and cells.isReady(2))
+    let materials = ref renderer.rayScene
+    let bytes     = device.contents[materials.materialArray.buffer.id - 1].toSlice()
+    for mesh in [firstMount.firstMesh, secondMount.firstMesh]
+    {
+        let material = renderer.primitives[renderer.meshFirst[mesh]].material
+        let traced   = ref materials.materials[material]
+        let offset   = material * #sizeof(TracedMaterial)
+        Swag.require(traced.textures[0] == renderer.materialTable[material].maps[0].x and traced.textures[0] != 0)
+        Swag.require(Memory.compare(bytes.buffer + offset, traced, #sizeof(TracedMaterial)) == 0,
+                     "the new material's streamed texture did not reach the traced buffer")
+    }
+
     Swag.require(renderer.imageStreamingStats().resident == 4 * 4 * 4 + 8 * 8 * 4)
     Swag.require(renderer.meshStreamingStats().proxies == 2)
     cells.remove(1)

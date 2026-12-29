@@ -1153,24 +1153,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   produce an early milestone.
 - Related: std.prism.streaming.003
 
-### std.prism.streaming.143 — Skip traced material uploads for geometry-only HLOD mounts
-
-- Tags: #optim #gpu #3d #streaming
-- Evidence: `appendHlodBatch` reuses existing material indices,
-  but `RayScene.appendStreamedCatalog` calls
-  `materialsDirty.markAll` even for a batch containing no material
-  records. The next `publishStreaming` rewrites the entire traced
-  material array after timed transfer admission, once per frame
-  with a mounted batch.
-- Next: mount a region in small steps beside a large resident
-  material table and measure the bytes in `stream traced materials`.
-  Preserve new and edited material updates while skipping the
-  rewrite for a geometry-only append.
-- Done when: an HLOD append that reuses materials uploads no
-  traced material bytes, and mounts with new materials and streamed
-  texture updates still publish their records.
-- Related: std.prism.streaming.078, std.prism.streaming.114
-
 ### std.prism.streaming.147 — Preserve visible Bistro geometry through the first cold camera turn
 
 - Tags: #bug #investigate #rendering #startup #3d #streaming

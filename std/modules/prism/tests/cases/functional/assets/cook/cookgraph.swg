@@ -381,6 +381,42 @@ func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: C
 }
 
 
+// A graph with a shared writer still publishes the same pack and manifest as a local-only graph.
+#test
+{
+    let directory = CookDirectory.create("graph-publication-tiers")
+    let input = directory.file("source.txt")
+    writeCookText(input, "texture data")
+    var assets: TestAssets
+    assets.setup()
+    assets.add("texture", .Texture, input)
+    let texture: Cook.ICooker = ref assets.cookers[0]
+    let cooker = texture.identity()
+    var local: Cook.Cache
+    local.open({tiers: [{path: directory.file("local")}], localFreeSpaceReserve: 0})
+    let first = cookAsset(ref local, ref assets, "texture")
+    Swag.require(first.result.state == .Done and first.result.cooked)
+    let expected = expect File.readAllBytes(first.result.path)
+    let manifest = local.readManifest(cooker, first.result.key)
+    Swag.require(manifest.found)
+
+    let shared = directory.file("shared")
+    var mixed: Cook.Cache
+    mixed.open({tiers: [{path: directory.file("mixed")}, {path: shared, shared: true}], localFreeSpaceReserve: 0})
+    let second = cookAsset(ref mixed, ref assets, "texture")
+    Swag.require(second.result.state == .Done and second.result.cooked and second.result.key == first.result.key)
+    Swag.require((expect File.readAllBytes(second.result.path)) == expected)
+    mixed.tiers[1].work.wait()
+
+    var reader: Cook.Cache
+    reader.open({tiers: [{path: shared, access: .Read, shared: true}], copyShared: false, sharedTimeout: PatientTimeout})
+    let remote = reader.lookup(cooker, first.result.key)
+    Swag.require(remote.isHit())
+    Swag.require((expect File.readAllBytes(remote.path)) == expected)
+    let remoteManifest = reader.readManifest(cooker, first.result.key)
+    Swag.require(remoteManifest.found and remoteManifest.manifest.encode() == manifest.manifest.encode())
+}
+
 // An index built from multiple manifests keeps first-seen order and returns each affected
 // asset once, even if stale manifests contain the same edge or close a cycle.
 #test

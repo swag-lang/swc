@@ -48,6 +48,32 @@ internal impl ViewDeviceProfile
     }
 }
 
+// Preserves the details of a [[Gpu.VulkanStartupError]] reported by the view worker.
+struct ViewStartupFailure
+{
+    public readonly
+    {
+        known:            bool       // Whether Vulkan reported a structured startup failure.
+        reason:           Gpu.VulkanStartupFailure     // Vulkan's diagnosis when `known` is true.
+        availableVersion: u32        // Packed version from a loader or adapter version failure, or zero.
+        requirement:      String     // Owned name of the missing capability when supplied.
+    }
+}
+
+internal impl ViewStartupFailure
+{
+    func capture(error: any)->ViewStartupFailure
+    {
+        if error is Gpu.VulkanStartupError as startup
+        {
+            return {known: true, reason: startup.reason, availableVersion: startup.availableVersion,
+                    requirement: String.from(startup.requirement)}
+        }
+
+        return {}
+    }
+}
+
 // Reports the render worker's progress and its latest error.
 //
 // `deviceLost` identifies a terminal graphics-device failure. Subsequent requests complete
@@ -63,6 +89,7 @@ struct ViewStatus
         pendingFrame:     u64                // Request serial waiting to enter the renderer, or zero when none is queued.
         completedFrame:   u64                // Last request the worker finished, including failed requests.
         startupFailed:    bool               // Whether the renderer failed to open.
+        startupFailure:   ViewStartupFailure // Vulkan startup details when the backend supplied them.
         failure:          String             // Startup, frame or device failure, or an empty string.
         drawnMeshRegions: u32                // Cluster draws of dense primitives in the completed frame, zero before a frame or on failure.
         worldHandoffs:    u64                // Hand-offs from attached [[Prism.WorldHandoff]] values applied up to the completed frame.

@@ -797,10 +797,23 @@ impl View
         }
     }
 
-    internal mtd hasPendingPick(serial: u64)->bool
+    // Rechecks a staged pick before recording it or reading its completed copy.
+    // A pick that belongs to a replaced scene completes as unavailable.
+    internal mtd admitPendingPick(serial: u64)->bool
     {
         Sync.scopedLock(ref .mutex)
-        return .pickSlots.contains(serial)
+        if let entry = .pickSlots.tryFind(serial)
+        {
+            let slot = entry.value
+            if .picks[slot - 1].request.sceneRevision == .sceneRevision
+            {
+                return true
+            }
+
+            .finishPick(.removePick(slot), {})
+        }
+
+        return false
     }
 
     // Copies pending requests in publication order, with the view mutex held.
@@ -1568,14 +1581,7 @@ internal impl View
                     request.settings = softwareInteractiveSettings(request.settings)
                 }
 
-                if pickCopy.pending()
-                {
-                    if newScene
-                    {
-                        pickCopy.cancel()
-                    }
-                }
-                else
+                if not pickCopy.pending()
                 {
                     pickThrough = view.pickSerial
                     pickCount   = view.collectPendingPicks(0, pickThrough, pickRequests)
@@ -1690,9 +1696,9 @@ internal impl View
                     canRead = false
                 }
 
-                if let rendered = published.findPickFrame(pick) where not newScene and canRead
+                if let rendered = published.findPickFrame(pick) where canRead
                 {
-                    result = pickRenderedFrame(ref renderer, ref worlds, not scene.animations.isEmpty(), rendered, pick, ref pickCopy.readback)
+                    result = pickRenderedFrame(view, ref renderer, ref worlds, not scene.animations.isEmpty(), rendered, pick, ref pickCopy.readback)
                 }
 
                 pickCopy.offer(view, pick.serial, result)

@@ -603,8 +603,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   The view then retires the copy without invalidating or reading its discarded pixel. The
   owned and borrowed checks queue another pick behind the cancelled one and preserve the
   later request's frame and result.
-  The cancellation call tells the host whether it removed a pending or completed request.
-  Cancelling twice or after taking the result returns false.
+  The view rechecks a staged request before recording its tile and before reading its finished
+  copy. Requests cancelled after staging issue no commands. A scene replacement makes a
+  staged or submitted pick unavailable with its original frame serial. The recording device
+  checks that the expired copy is retired without invalidating the pixel, and a fresh pick
+  still records and completes. A borrowed Vulkan view retires a submitted and a queued pick
+  after a scene replacement with all presentation slots held, without issuing another GPU
+  submission. The cancellation call tells the host whether it removed a pending or completed
+  request. Cancelling twice or after taking the result returns false.
 - Progress: Pending picks use indexed slots linked in submission order. A removal reuses
   its slot without moving other requests. Completed replies stay available by serial and
   no longer pass through pending scans. The refill test cancels its previous boundary

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Math, Core.Math.Simd
 
 private func hdrUniforms(view: *const HdrPlanarView, images: GpuHdrTexture, color: HdrColor)->DeviceShaders.HdrPush
@@ -26,6 +28,8 @@ private func hdrUniforms(view: *const HdrPlanarView, images: GpuHdrTexture, colo
 internal impl RenderGpu
 {
     mtd addHdrTexture(view: *const HdrPlanarView)->Texture fail
+        where ends .hdrTextures
+        where ends .textures
     {
         if not view.isValidLayout()
         {
@@ -43,7 +47,10 @@ internal impl RenderGpu
         // The native image is renderable for the display conversion, but Pixel owns it as a texture.
         output.renderable = false
         let id = .registerNativeTexture(output)
-        .hdrTextures.add(id, images)
+        #[Swag.Trusted("The device is borrowed from the caller of 'create' and never lives in the storage of this table")]
+        {
+            .hdrTextures.add(id, images)
+        }
         var result: Texture
         result.attach(cast(TextureHandle, id), view.alpha ? .RGBA8 : .RGB8, view.width, view.height, .generation)
         return result

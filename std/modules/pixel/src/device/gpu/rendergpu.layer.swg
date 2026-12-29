@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Math, Core.Math.Simd
 
 enum GpuLayerEffect
@@ -41,6 +43,7 @@ impl GpuPaintRecording
     }
 
     mtd drawFilter(renderer: *RenderGpu, draw: *const GpuPaintDraw, blend: Gpu.BlendMode, mask: Gpu.ColorWriteMask) fail
+        where ends .list
     {
         if draw.brush.source == .Solid or
            draw.brush.source == .Linear or
@@ -84,6 +87,7 @@ impl GpuPaintRecording
     }
 
     mtd captureBackdrop(renderer: *RenderGpu, capture: GpuTexture, rect: Math.Rectangle) fail
+        where ends .list
     {
         let source = .surface
         if capture.handle == source.handle or
@@ -109,6 +113,8 @@ impl GpuPaintRecording
     }
 
     mtd replayAlpha(renderer: *RenderGpu) fail
+        where ends .list
+        where ends .alphaDraws
     {
         // Clear only alpha, retaining the already composited RGB. Replay each draw's
         // transformed geometry and clip with a maximum equation for the coverage plane.
@@ -118,6 +124,9 @@ impl GpuPaintRecording
             try .emitDraw(renderer, draw, .Maximum, .Alpha)
         }
 
-        .alphaDraws.resize(.alphaStart)
+        #[Swag.Trusted("The command list comes from the frame ring of the device, and never lives in the storage of 'alphaDraws'")]
+        {
+            .alphaDraws.resize(.alphaStart)
+        }
     }
 }

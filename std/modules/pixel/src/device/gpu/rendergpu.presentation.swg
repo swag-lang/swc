@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 public impl RenderGpu
@@ -17,6 +19,7 @@ public impl RenderGpu
     // painting. Set `bottomUp` when its first stored row is the bottom of the picture. Keep it alive until removing the wrapper with [[Pixel.IRenderer.removeTexture]].
     // The renderer owns the descriptor and the caller owns the target.
     mtd borrowTargetColor(target: Gpu.TargetHandle, color: u32 = 0, bottomUp: bool = false)->Texture fail
+        where ends .textures
     {
         let device = .device
         if not device
@@ -40,7 +43,11 @@ public impl RenderGpu
         let width      = cast(s32, desc.width)
         let height     = cast(s32, desc.height)
         .nextTexture += 1
-        .textures.add(.nextTexture, GpuTexture{descriptor: descriptor, width: width, height: height, bottomUp: bottomUp, format: format})
+        #[Swag.Trusted("The device is borrowed from the caller of 'create' and never lives in the storage of a table of the renderer")]
+        {
+            .textures.add(.nextTexture, GpuTexture{descriptor: descriptor, width: width, height: height, bottomUp: bottomUp, format: format})
+        }
+
 
         var result: Texture
         let pixelFormat = format == .Bgra8 ? PixelFormat.BGRA8 : PixelFormat.RGBA8

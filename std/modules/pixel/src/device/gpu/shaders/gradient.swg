@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace DeviceShaders
 
@@ -189,6 +190,7 @@ private func mixStops(left, right: GradientStop, t, low, high: f32)->F32x4
     return start + (end - start) * weight
 }
 
+#[Swag.Trusted("The index and the run of stops are those that 'preparePaintData' wrote, after it checked the run against the stop table")]
 func sampleGradient(buffer, index: u32, source: BrushSource, point: F32x2)->F32x4
 {
     let gradients = Swag.Shader.readBuffer!{GradientData}(DescriptorSet, BufferBinding, buffer)

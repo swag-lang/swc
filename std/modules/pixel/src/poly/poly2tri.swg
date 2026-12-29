@@ -3,6 +3,7 @@
 // @MODIFIED: Ported and modified for Swag.
 // @NOTICE: /THIRDPARTY.md#poly2tri
 
+#global #[Swag.StrictSafety]
 #global namespace Poly2Tri
 
 using Core

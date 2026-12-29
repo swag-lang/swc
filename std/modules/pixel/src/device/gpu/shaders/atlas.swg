@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace DeviceShaders
 
@@ -27,7 +28,12 @@ private func atlasUv(data: AtlasData, place: F32x2)->F32x2
 func sampleAtlasRect(texture, sampler, buffer, index: u32, mapping: F32x2)->F32x4
 {
     let rects = Swag.Shader.readBuffer!{AtlasData}(DescriptorSet, BufferBinding, buffer)
-    let data  = rects[index]
+    var data: AtlasData
+    #[Swag.Trusted("The index is the rank of the atlas brush in the replay, and 'preparePaintData' writes one record for each in that order")]
+    {
+        data = rects[index]
+    }
+
     let low   = data.bounds.xy
     let high  = data.bounds.zw
     const One:  F32x2 = [1, 1]

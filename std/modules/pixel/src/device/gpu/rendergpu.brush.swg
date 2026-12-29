@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Math, Core.Math.Simd
 
 struct GpuPaintTable
@@ -26,7 +28,10 @@ struct GpuMask
 func paintBytes!{T}(values: [..] const T)->[..] const u8
     where result from values
 {
-    return Swag.makeSlice(cast([*] const u8, values.buffer), values.count * #sizeof(T))
+    #[Swag.Trusted("The bytes are those of the elements of 'values', and every caller gives records of numbers that a shader reads")]
+    {
+        return Swag.makeSlice(cast([*] const u8, values.buffer), values.count * #sizeof(T))
+    }
 }
 
 func dropTable(device: Gpu.IDevice, table: GpuPaintTable)
@@ -101,6 +106,7 @@ internal impl RenderGpu
     }
 
     mtd preparePaintData(painter: *const Painter, record: *GpuPaintRecording, slot: u32) fail
+        where ends record.list
     {
         #assert(#sizeof(GradientStop) == #sizeof(DeviceShaders.GradientStop))
         var gradientCount, atlasCount: u64
@@ -167,6 +173,7 @@ internal impl RenderGpu
     }
 
     mtd maskFor(width, height: s32, depth: u64, preserve = false)->GpuTexture fail
+        where ends .masks
     {
         let frame = .frames.frameCount()
         for ref mask in .masks where not mask.retained and
@@ -187,24 +194,31 @@ internal impl RenderGpu
         defer #fail device.destroyTexture(handle)
         let descriptor = try device.createTextureDescriptor(handle)
         let image      = GpuTexture{handle, descriptor, width, height, renderable: true, format: .R8}
-        .masks.add({image, depth, frame})
+        #[Swag.Trusted("The device is borrowed from the caller of 'create' and never lives in the storage of this array")]
+        {
+            .masks.add({image, depth, frame})
+        }
         return image
     }
 
     mtd retireMasks()
+        where ends .masks
     {
         let frame  = .frames.frameCount()
         let device = unwrap .device
         var index  = .masks.count
-        while index
+        #[Swag.Trusted("The device is borrowed from the caller of 'create' and never lives in the storage of this array")]
         {
-            index -= 1
-            let mask = ref .masks[index]
-            if not mask.retained and frame - mask.frame > .frames.count()
+            while index
             {
-                device.destroyDescriptor(mask.image.descriptor)
-                device.destroyTexture(mask.image.handle)
-                .masks.removeAt(index)
+                index -= 1
+                let mask = ref .masks[index]
+                if not mask.retained and frame - mask.frame > .frames.count()
+                {
+                    device.destroyDescriptor(mask.image.descriptor)
+                    device.destroyTexture(mask.image.handle)
+                    .masks.removeAt(index)
+                }
             }
         }
     }

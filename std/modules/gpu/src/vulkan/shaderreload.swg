@@ -234,6 +234,11 @@ func checkReloadedInterface(next, host: *const Vulkan.Shader.Reflection, hostByt
                                                                       given))}
     }
 
+    if next.pushConstants.size and host.pushConstants.size and next.pushLayout.toSlice() != host.pushLayout.toSlice()
+    {
+        fail Errors.BadParameterError{Errors.mkString(Format.toString("the % stage changed its push-constant layout. Rebuild the program to use it.", next.stage.name()))}
+    }
+
     if next.workgroupSize != host.workgroupSize
     {
         fail Errors.BadParameterError{Errors.mkString(Format.toString("the % stage has groups of % x % x %, but the program starts groups of % x % x %: rebuild the program",
@@ -915,14 +920,14 @@ impl VulkanDevice
         {
             words[cast(u32, stage.stage)] = {owned: try .reloadWords({stage.text, stage.stage, stage.stage.name()})}
             let host = try .reloadWords({stage.host, stage.stage, stage.stage.name()})
-            hosts.add(try Vulkan.Shader.Reflection.parse(host.toSlice()))
+            hosts.add(try Vulkan.Shader.Reflection.parseForReload(host.toSlice()))
             let range = hosts.back().pushConstants
             hostBytes = Math.max(hostBytes, range.offset + range.size)
         }
 
         for stage, index in job.reloaded
         {
-            let next = try Vulkan.Shader.Reflection.parse(words[cast(u32, stage.stage)].toSlice())
+            let next = try Vulkan.Shader.Reflection.parseForReload(words[cast(u32, stage.stage)].toSlice())
             try checkReloadedInterface(ref next, ref hosts[index], hostBytes)
             for binding in next.bindings where (binding.kind == .StorageImage and not .storageImages) or
                                                (binding.kind == .AccelerationStructure and not .rayQuery)

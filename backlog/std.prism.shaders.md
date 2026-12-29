@@ -549,13 +549,16 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.101 — Check dynamic Prism shader interfaces across stages and reloads
 
 - Tags: #test #conformance #robustness #gpu #rendering #compiler
+- Progress: Live reload compares the SPIR-V push-constant layout as well as its byte
+  range. The check includes types, member offsets, array strides and matrix layout.
+  Vulkan coverage keeps the old pipeline after a field type change or a move between
+  offsets at the same total size, then accepts a compatible field rename.
 - Next: Consume the compiler interface description at the dynamic Prism boundary. Compare final
   reflection with host roles, offsets, strides, formats, binding types, push ranges,
   specialization and workgroup size. Check links between stages including interpolation and
   attachment types.
-- Evidence: checkReloadedInterface compares constant range end, group size and vertex input
-  locations. Textual structure comparison and per-stage table checks alone cannot prove
-  compatibility.
+- Evidence: Vertex inputs are matched by location, and descriptor table checks cover
+  individual stages. Linked stage compatibility remains open.
 - Done when: Reject equal-size field swaps, changed vertex types at stable locations,
   incompatible varying interpolation and changed writes before replacement. Accept compatible
   renames and supported texture aliases. Exercise baked, runtime and reloaded stages with

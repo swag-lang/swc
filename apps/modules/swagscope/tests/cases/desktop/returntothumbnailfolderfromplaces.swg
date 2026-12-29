@@ -38,9 +38,25 @@ using Core, Gui
             Swag.require(Time.monotonicMilliseconds() < deadline, "the overflow did not complete")
             if crumb.mouseCapture() is MenuCtrl as menu where not accepted
             {
-                Swag.require(menu.items.back()!.id == ViewerCommands.Places)
                 accepted = true
-                input.shortcut(.End, .None)
+                input.shortcut(.Home, .None)
+                var found = false
+                for item in menu.items
+                {
+                    let entry = unwrap item
+                    if entry.id == ViewerCommands.Places
+                    {
+                        found = true
+                        break
+                    }
+
+                    if not entry.separator and not entry.disabled
+                    {
+                        input.shortcut(.Down, .None)
+                    }
+                }
+
+                Swag.require(found)
                 input.shortcut(.Return, .None)
             }
         }

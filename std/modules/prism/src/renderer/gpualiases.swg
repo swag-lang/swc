@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // Graphics values used by the renderer are owned by the GPU module.

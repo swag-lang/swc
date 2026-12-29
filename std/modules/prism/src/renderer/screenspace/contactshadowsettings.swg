@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // Quality and range of short screen-space shadows cast by one selected scene directional light.

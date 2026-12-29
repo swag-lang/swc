@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // What a frame shows of a scene: the picture its settings describe, or one part of it alone.

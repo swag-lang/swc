@@ -779,6 +779,107 @@ func refuseStreamedImageCreate(_: Gpu.Vulkan.VkDevice, _: maybe *const Gpu.Vulka
     requireSameFrame(cold, warm)
 }
 
+// Already cached texture mips can become resident while a cold Vulkan BC7 encode is held.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    const ColdImages = 4_u32
+    var scene = texturedSquares(ColdImages + 1, {})
+    for index in ColdImages + 1
+    {
+        let input = Path.combine(directory, Format.toString("input-%", index))
+        addImageFile(ref scene, writeCookFile(input.toString(), 47 + cast(s32, index), 28))
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {directory: directory, racyWindow: 0, vulkanBc7: true}})
+    expect renderer.upload(ref scene)
+    let images = unwrap renderer.imageStreaming
+    let encoder = unwrap images.vulkanBc7
+    let warm = ref images.images[0]
+    renderer.setImageStreamingActive(0, true)
+    Threading.waitUntil("the test texture is cooked", func|renderer = ref renderer, warm|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return warm.stage == .Complete
+    })
+    renderer.cookCache!.waitPublications()
+    renderer.setImageStreamingActive(0, false)
+    Threading.waitUntil("the test texture is dormant again", func|renderer = ref renderer, warm|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return warm.stage == .Dormant and warm.residentBytes == 0
+    })
+
+    let slots = Math.min(ColdImages, images.loader.options.maxDecodesInFlight)
+    var resident = false
+    var blocked, queued: u32
+    var tailMicros: u64
+    scope
+    {
+        // Hold the same lock as an encoder waiting for submission and readback.
+        encoder.mutex.lock()
+        defer encoder.mutex.unlock()
+        for index in 1 until slots + 1
+        {
+            renderer.setImageStreamingActive(index, true)
+            let cold = ref images.images[index]
+            Threading.waitUntil("the cold texture has missed both recipe lookups", func|renderer = ref renderer, cold|()->bool
+            {
+                discard expect renderer.serviceStreaming()
+                return cold.stage != .Dormant and cold.stage != .Paused and cold.stage != .Header
+            })
+        }
+
+        renderer.setImagePriority(0, 64)
+        renderer.setImageStreamingActive(0, true)
+        var timer: Time.Stopwatch
+        timer.start()
+        while timer.elapsedMicroseconds() < 3_000_000 and warm.residentBytes == 0
+        {
+            discard expect renderer.serviceStreaming(viewDemandOnly: true)
+            Threading.Thread.sleep(1_ms)
+        }
+
+        tailMicros = timer.elapsedMicroseconds()
+        resident = warm.residentBytes != 0 and warm.pack != null
+        for index in 1 until slots + 1
+        {
+            let state = images.loader.state(images.images[index].whole)
+            if state == .Decoding
+            {
+                blocked += 1
+            }
+            else if state == .Queued
+            {
+                queued += 1
+            }
+        }
+    }
+
+    Swag.require(resident, Format.toString("a cached tail starved behind % decoding requests", blocked))
+    Swag.require(blocked == 1 and queued == slots - 1, "other BC7 cooks consumed texture staging or decode slots")
+    Console.printf("Vulkan BC7 held: cached tail resident after % us with % encoding and % queued\n", tailMicros, blocked, queued)
+
+    Threading.waitUntil("the queued BC7 cooks complete after release", func|renderer = ref renderer, images, slots|()->bool
+    {
+        discard expect renderer.serviceStreaming(viewDemandOnly: true)
+        for index in 1 until slots + 1
+        {
+            if images.images[index].stage != .Complete
+            {
+                return false
+            }
+        }
+
+        return true
+    })
+}
+
 // An image streamed whole from a file without levels, by a renderer without a cache, gets every
 // smaller level its sampler reads: they hold what the device builds for an image uploaded with
 // the scene.

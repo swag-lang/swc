@@ -336,8 +336,15 @@ internal impl ImageStreaming
             result.source.readsCookPacks()
         }
 
-        result.uploads.device        = device
-        result.loader                = Streaming.Loader.create({maxReadsInFlight: 32, decodePriority: .Normal, submitOnWorker: device != null}, "Texture Loader", decodeWorkers: scheduler ? Math.clamp(Hardware.processorCount() / 4, 1_u32, 4_u32) : 0)
+        // Leave one decode worker for texture reads while the serial cook is on the GPU.
+        let gpuCook = cache != null and vulkanBc7 and features.samplesFormat(.Bc7)
+        let workers = Hardware.processorCount()
+        let minimumDecoders = gpuCook ? 2_u32 : 1_u32
+        let decodes = gpuCook ? Math.max(workers, minimumDecoders) : 0_u32
+        let dedicated = scheduler ? Math.clamp(workers / 4, minimumDecoders, 4_u32) : 0_u32
+        result.uploads.device = device
+        result.loader = Streaming.Loader.create({maxReadsInFlight: 32, maxDecodesInFlight: decodes, decodePriority: .Normal, submitOnWorker: device != null},
+                                                "Texture Loader", decodeWorkers: dedicated)
         result.loader.profileCapture = scheduler?.profileCapture
         if scheduler
         {
@@ -348,7 +355,7 @@ internal impl ImageStreaming
 
         result.compression          = features.preferredTextureCompression()
         result.maxSamplerAnisotropy = features.maxSamplerAnisotropy
-        if cache and vulkanBc7 and features.samplesFormat(.Bc7)
+        if gpuCook
         {
             result.vulkanBc7 = Memory.new!{VulkanBc7Encoder}()
         }
@@ -636,6 +643,7 @@ internal impl ImageStreaming
             let activity   = .activity
             let generation = .cookGeneration
             trackViewCook(ref desc, activity, .Textures, retry, generation)
+            desc.serialRead = not image.cook.cpuKey.isEmpty() and .vulkanBc7 != null
             desc.decode = func|streaming, activity, generation|(context: *Streaming.DecodeContext) fail
             {
                 let cook     = TextureCook.fromDecode(context)

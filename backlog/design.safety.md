@@ -940,16 +940,3 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   JPEG XR (1.1 to 1.4, to measure again), FITS (1.3), EXR RLE and PIZ (1.2 to 1.3), TIFF with short words (1.1 to 1.36), and several encoders (1.1 to 1.3).
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
-
-### design.safety.010 — A synchronized object can be overwritten while another task uses it
-
-- Tags: #safety #threads #soundness
-- Problem: a value made of atomics or locks is one that every task can use at the same time, and a task that reaches it is not compared with the others. A plain
-  write of such a value, or of one of its atomics, is then accepted: it races with the operations of the other tasks. It is wrong code that strict safety accepts.
-- Evidence: `tests/strict/open/threads.shared_overwrite.swg`. The four functions are accepted today: by a call that assigns the whole object, in the closure of
-  a task, on one atomic field, and in a turn of `parallel for`.
-- Next: tell a plain write of a synchronization object from the writes that its operations do and from the writes of a field that a lock guards. Only the first
-  makes the access one that no other task can have at the same time. Do not mark a captured slice of such objects as shared before this is fixed (C49: two tasks
-  that capture a slice of objects made of a lock and atomics are refused today).
-- Done when: the four functions are refused, and a task that uses the operations of the object, or writes a guarded field under its lock, is accepted.
-- Related: design.safety.005, design.safety.007

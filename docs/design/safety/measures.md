@@ -602,3 +602,7 @@ accepts no fault, and refuses 4,513 of the right programs for 7,637 accepted, in
 **A whole write of a variable, and `apart from` behind an interface (C46, C42).** `swc sema --module <module> -bc release -j 1 --rebuild` under
 callgrind, whole command in millions of instructions, before / after: `core` 3,953.5 / 3,954.5, the compiler 12,238.2 / 12,238.3, `gui` 18,473 /
 18,476, `swagvault` 10,539 / 10,541.
+
+**No assignment over a lock or an atomic (design.safety.010, C49).** Same command and unit, before / after: `core` 3,954.5 / 3,955.7, the compiler
+12,238.7 / 12,239.1, `gui` 18,493 / 18,496, `swagvault` 10,540 / 10,541. One block of `Core` is trusted, in `Shared.create`; nothing else in std and the
+applications is refused.

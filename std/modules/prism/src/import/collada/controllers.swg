@@ -72,6 +72,7 @@ impl SkinBinding
     func read(document: *const Document, element: u32, pointCount: u64)->SkinBinding fail
     {
         var result: #returntype
+        result.bindShape = Matrix4x4.createIdentity()
         let bind = document.child(element, "bind_shape_matrix")
         if bind != NoElement
         {

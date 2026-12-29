@@ -264,11 +264,17 @@ The portable contract is described in `../../help/01-device-contract.md`.
 
 ## Device loss
 
-The first observed device loss during submission, timeline polling, waits or shutdown writes
-`vulkan-device-lost.txt` under the device cache directory. Preserve that file before another
-run fails. It includes the reporting call, device and driver identity, the submitted and last
-confirmed timeline values for each queue and the streaming timeline, and up to 128 recent
+The first observed loss of a device during submission, timeline polling, waits or shutdown
+saves `vulkan-device-lost-<pid>-<issuer>-<tick>.txt` under the device cache directory.
+`vulkan-device-lost.txt` holds the most recently saved report for existing tools. Each report
+includes the reporting call, device and driver identity, the submitted and last confirmed
+timeline values for each queue and the streaming timeline, and up to 128 recent
 timeline submissions with graph pass names. A failed submit is identified as an attempt.
+The report also includes the validation layer version, message and waiver counts, and the recent
+diagnostics retained by the messenger. Each diagnostic keeps its identifier, text, objects and
+labels, along with its waiver and truncation markers. A diagnostic's host tick and callback
+thread identify when and where it entered the validation log. The host clock matches the
+loss observation clock given at the top of the report.
 The log orders host submissions. A pass above the last confirmed value may have completed
 since the last poll, and multiple queues can overlap. Use the outstanding passes to narrow
 a capture with validation enabled. They do not identify a faulting instruction.

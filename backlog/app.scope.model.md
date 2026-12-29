@@ -356,6 +356,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   LevelStreaming and Level Instance references. It does not evaluate Data Layer loading and
   visibility, runtime cells, or HLOD selection. LSMDemo exercises a saved external Level Instance
   and its sublevel transform.
+  Tormented Shrine stores lantern lights in separate packages from their parent components.
+  The importer now resolves these attachments by scoped component identity after reading a level's
+  actor packages. Missing, ambiguous and cyclic targets keep level-relative placement with a
+  component diagnostic. Sockets and targets in a different level still need coverage.
   [LSMDemo editor project](https://github.com/Dexied/LSMDemo/tree/56e98fabc9217f08ba2576740df3f3b032a4394f)
 - Next: save two nested Data Layers with different enabled states, one external actor in each,
   a shared sublevel placed twice, and an HLOD proxy. Compare actor identities and world transforms
@@ -474,6 +478,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   the densest one, and exposure selects a supported unbound volume by priority. Authored sky
   cubemap input, IES light profiles, volumetric effects and bounded post-process blending need
   coverage beyond this path.
+  The generated preview for a visible SkyAtmosphere follows the selected directional light's
+  color and intensity relative to the default 10 lux. Tormented Shrine uses 0.36 lux.
+  Authored atmosphere scattering and cloud profiles still need translation.
   [Scene lighting reader](../apps/modules/swagscope/src/viewers/model/unreal/lighting.swg)
 - Next: create an IES spot, a specified cubemap skylight and two overlapping bounded and unbound
   exposure volumes. Sample light units, exposure and sky orientation across a reference camera
@@ -520,6 +527,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Tags: #feature #conformance #3d
 - Evidence: supported UE5 skeletal packages expose editor LOD0 triangles in the reference pose.
   The reader skips the reference bones and section weight data when constructing the scene mesh.
+  The FreePalestine UE5.3 `ClothPlane` package uses the same editor section layout. Its
+  882 triangles now import in the saved pose and add 8,820 placed triangles to the city.
+  The original cloth simulation still requires an evaluated result or deformation support.
   Action Roguelike UE5 `AnimPerfTests` has 24 SKM_Manny placements sharing a 92,178-triangle mesh
   and reports zero Prism skins and clips.
   [AnimPerfTests map](https://github.com/TomLooman/ActionRoguelike/blob/42a9f05f678373fddc86346b1470e3147d14ace9/Content/ActionRoguelike/Performance/Maps/AnimPerfTests.umap)

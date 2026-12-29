@@ -83,3 +83,74 @@ const InstancedBranch = #raw """
     cycle += "parent -add \"First\" \"Branch\";"
     requireError(try Scene.decode(cycle, "cycle.ma"), Errors.InvalidFormatError)
 }
+
+// `levels` pairs of transforms, each instanced below both transforms of the pair above it, so
+// the number of DAG paths doubles at every level. `name` is the common prefix of their names.
+func doubledParents(levels: u32, name: string)->String
+{
+    func named(prefix, side: string, level: u32)->String
+    {
+        var result = String.from(prefix)
+        result += side
+        result += Format.toString("%", level)
+        return result
+    }
+
+    // One triangle outside the doubled hierarchy gives the small scene something to show.
+    var result = String.from(#raw """
+        //Maya ASCII 2024 scene
+        currentUnit -l m -t film;
+        createNode transform -n "Root";
+        createNode mesh -n "Triangle" -p "Root";
+            setAttr ".vt[0:2]" 0 0 0 1 0 0 0 1 0;
+            setAttr ".ed[0:2]" 0 1 0 1 2 0 2 0 0;
+            setAttr ".fc[0]" -type "polyFaces" f 3 0 1 2;
+
+        """)
+    for side in ["a", "b"]
+    {
+        result += Format.toString("createNode transform -n \"%\";\n", named(name, side, 0))
+    }
+
+    for level in 1 to levels
+    {
+        let first  = named(name, "a", level - 1)
+        let second = named(name, "b", level - 1)
+        for side in ["a", "b"]
+        {
+            let node = named(name, side, level)
+            result += Format.toString("createNode transform -n \"%\" -p \"%\";\n", node, first)
+            result += Format.toString("parent -add -r \"%\" \"%\";\n", node, second)
+        }
+    }
+
+    return result
+}
+
+// The expansion is measured before any path is copied, so a few kilobytes of source cannot
+// spend gigabytes under the default options.
+#test
+{
+    let small = expect Scene.decode(doubledParents(4, ""), "small.ma")
+    Swag.require(small.triangleCount() == 1)
+
+    // Four doubled levels make 52 copies, and placing one node of the first level in the world
+    // adds 15 more. The bound counts them exactly.
+    var placed = doubledParents(4, "")
+    placed += "parent -add -world \"a1\";"
+    discard expect Scene.decode(placed, "placed.ma", options: {maxNodes: 67})
+    requireError(try Scene.decode(placed, "placed.ma", options: {maxNodes: 66}), Errors.OverflowError)
+
+    let doubled = doubledParents(20, "")
+    requireError(try Scene.decode(doubled, "doubled.ma"), Errors.OverflowError)
+    requireError(try Scene.decode(doubledParents(8, ""), "nodes.ma", options: {maxNodes: 100}), Errors.OverflowError)
+
+    // Long names make each path expensive well before the node bound.
+    var name: String
+    for _ in 512
+    {
+        name += "n"
+    }
+
+    requireError(try Scene.decode(doubledParents(16, name), "names.ma"), Errors.OverflowError)
+}

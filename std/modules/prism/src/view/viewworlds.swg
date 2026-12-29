@@ -120,6 +120,7 @@ internal struct ViewWorlds
 {
     extracted: RenderWorld             // Extracted from the view's scene and posed by `players`.
     mirror:    RenderWorld             // What the attached hand-off carried.
+    mirrorTick: SimulationTick         // Tick of the last packet applied to the mirror.
     source:    maybe *WorldHandoff     // Hand-off `mirror` follows; only compared, never read.
     slots:     [2] ViewWorldSlot       // What the frames draw, by frame slot.
     slot:      u32                     // Slot of the last frame.
@@ -146,8 +147,8 @@ internal impl ViewWorlds
     // Brings the world of frame slot `slot` up to date, as the first job of the frame's graph:
     // applies to `mirror` what the hand-off attached to `view` carried since the frame before, or
     // poses `extracted` with the players when they changed, then relays that world into the
-    // slot's.
-    mtd prepare(view: *View, renderer: *Renderer, mirrored: bool, slot: u32)
+    // slot's. The optional output receives the published tick associated with the prepared world.
+    mtd prepare(view: *View, renderer: *Renderer, mirrored: bool, slot: u32, simulationTick: maybe *SimulationTick = null)
         where .source keeps view
         where ends .mirror.casters
         where ends .mirror.materials
@@ -165,10 +166,11 @@ internal impl ViewWorlds
                 if handoff != .source
                 {
                     .mirror.clear()
-                    .source = handoff
+                    .mirrorTick = {}
+                    .source     = handoff
                 }
 
-                .received += handoff.receive(ref .mirror)
+                .received += handoff.receiveWithTick(ref .mirror, ref .mirrorTick)
             }
         }
         else if not .posed
@@ -188,5 +190,9 @@ internal impl ViewWorlds
         discard target.relay.publish(.world(mirrored))
         discard target.relay.receive(ref target.world)
         profiler.endJob(relaying)
+        if simulationTick
+        {
+            deref simulationTick = mirrored ? .mirrorTick : SimulationTick{}
+        }
     }
 }

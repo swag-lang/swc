@@ -938,16 +938,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Open decisions of the owner, from `audio`: a release method in the public interfaces `ICodec` and `IPacketCodec` (the readers and writers of `video` need the same), and
   a handle or a shared owner for `Voice` and `Bus`. Eleven files of `audio` wait for them.
 - Files whose code is ready, and that only wait for the checker or for a release:
-  - `core/src/thread/thread.linux.swg` and `core/src/time/timer.{linux,win32}.swg`: the entry of a thread can wait since the checker of this source tree,
-    which the compiler of the last step does not have. They are accepted with `#global #[Swag.StrictSafety]` alone, to add with the next release.
+  - `core/src/thread/thread.linux.swg`: the entry of a thread can wait since the checker of this source tree, which the compiler of the last step does
+    not have. `sema` accepts it with `#global #[Swag.StrictSafety]` alone, but `tool.py swc` fails: add it with the next release.
   - `core/src/text/{dtoa,format}.swg`: the released step parses `apart from` without judging it, so that sources which the compiler reaches wait for the next one.
   - `core/src/compress/{gzip,zlib}/codec.swg`: another module that decompresses in a loop is told that its input shows storage of the codec.
   - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view. `serialization/write/xml.swg`: it is lost by a value that
     is a choice. `serialization/tagbin/codec.swg` and `filesystem/tweakfile.swg`: it is lost by a value that goes through a local array.
   - `pixel/src/image/decode/jxr/low.swg`: several `Swag.Rects` in one value, each taken at the index of the turn, are not seen as apart.
 - Waiting files of `core`: a closure that is passed on (`system/commands`, `compress/zip/payload`, `compress/deflate/stream`), `withAllocator` in a `parallel for`
-  (`snappy`, `lz4/frame`, `zstd`, `deflate/parallel`), an entry given to the system that waits or takes a lock (`thread/thread.linux`, `time/timer.*`,
-  `system/desktop.cursor.linux`, `system/environment.chooser.linux`), the swap of two owners (`priorityqueue`, `orderedmap`, `algorithms/generic`, `rng`, `slice/treat`,
+  (`snappy`, `lz4/frame`, `zstd`, `deflate/parallel`), an entry given to the system that waits or takes a lock (`system/desktop.cursor.linux`, `system/environment.chooser.linux`), the swap of two owners (`priorityqueue`, `orderedmap`, `algorithms/generic`, `rng`, `slice/treat`,
   `slice/sort`), and a view field beside an owner field of the same object (`serialization/bytesource`, `serialization/read/json.index`).
 - Read again on 2026-12-29, the threads refusals of `core` are of three sorts, and none is a defect of the source. (1) Limit of the checker:
   `decompressStream` of `compress/deflate/stream.swg` holds its two closures in a local struct whose address goes to its methods, and a closure is not followed
@@ -966,7 +965,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   with trusted bodies that say so: the three `*.address.swg` sources and `text/parsevalue.swg`.
 - Evidence (2026-12-29, each unmarked source of `core` marked alone): a source with no error can still fail in its instances, since only they judge a
   generic. It is the case of `deque`, `list`, `orderedmap`, `priorityqueue`, `sharedlist`, `staticarray`, `memory/children`, `rand/rng` and `slice/treat`,
-  which the tests of `core` show. `thread/thread.linux` and the two `time/timer` sources only wait for a new step of the bootstrap.
+  which the tests of `core` show. `thread/thread.linux` only waits for a new step of the bootstrap.
 - Left to read, function by function: the calls of the system in `system/environment.window.{win32,linux}.swg`; the capacity arithmetic of
   `serialization/tagbin/fast.{writer,reader}.swg`. `serialization/read/sequence.swg` needs `beginSequence` to say `NeedsTrust`, on its interface too.
   The generic `parse` of `system/command{arguments,line}.parse.swg` writes through addresses, and needs clauses that reach its callers.
@@ -1050,6 +1049,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   where the arguments and the names are said to show what a write through `st` ends, also with `where st apart from arguments`.
   `system/commandline.parse.swg`: `appendOptions` cannot add an option whose name received a view of the description of the type, and no `apart from`
   says so. `text/names.swg`: what `expression.findAll` keeps goes through a pointer that `expressionForUse` returns, which no `keeps` clause names.
+- Tried again on 2026-12-29, each unmarked source of `core` outside `collections` and `compress` marked alone: only the two `time/timer` sources became
+  strict. `algorithms/generic` is accepted alone with `where never locks` on `swap`, and is still refused in its instances by limit (1) above.
+  `thread/wavefront` takes `where ends .done.buffer` on `init`, and then `run` gives `me` to several tasks: the mutators of `AtomicValue` are not
+  `const`, so that `runLane` cannot take a `const` `me`.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 

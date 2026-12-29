@@ -62,10 +62,11 @@ private const OpeningMarkCount = OpeningStages.count
 
 private struct SnapshotFrame
 {
-    request:  u64
-    complete: u64
-    images:   Streaming.LoaderStats
-    meshes:   Streaming.LoaderStats
+    request:   u64
+    requested: u64    // Host request time in nanoseconds within this recording, or zero.
+    complete:  u64
+    images:    Streaming.LoaderStats
+    meshes:    Streaming.LoaderStats
 }
 
 private struct SnapshotPresentation
@@ -480,7 +481,7 @@ impl ProfileSnapshot
     }
 
     // Called after the renderer completes a view request, before the device publishes it.
-    mtd addFrame(request: u64, stats: maybe *const FrameStats, images, meshes: Streaming.LoaderStats)
+    mtd addFrame(request, requestedAt: u64, stats: maybe *const FrameStats, images, meshes: Streaming.LoaderStats)
         where ends .frameRows
         where ends .timings
     {
@@ -499,7 +500,9 @@ impl ProfileSnapshot
         .status.frames += 1
         if .status.frames <= MaxStreamingFrames
         {
-            .frameRows.add({request, now, images, meshes})
+            let requested = Gpu.monotonicTicksToNanoseconds(requestedAt)
+            let capturedRequest = requested >= .startNs and requested <= now ? requested : 0
+            .frameRows.add({request, capturedRequest, now, images, meshes})
         }
 
         if let timing = stats where timing.frameIndex >= .nextFrame and timing.submitNs >= .startNs and timing.submitNs <= now
@@ -803,6 +806,11 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     var rows: String
     for ref frame in frames
     {
+        if frame.requested
+        {
+            trace.addRequest(frame.request, frame.requested)
+        }
+
         let images = frame.images
         let meshes = frame.meshes
         rows += Format.toString("{\"request\":%,\"complete_ns\":%,\"images\":[%,%,%,%,%],\"meshes\":[%,%,%,%,%]}\n",

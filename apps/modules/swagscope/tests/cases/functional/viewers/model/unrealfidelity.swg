@@ -74,8 +74,62 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
     let sunDirection = lighting.daylightDirection(ref scene)
     Swag.require(sunDirection.y > fillDirection.y)
 
+    expect lighting.addDaylight(ref scene)
+    let baseline = deref cast(*const Vector3, scene.environment.pixels.storage())
+    var package: Package
+    package.names.add(String.from("None"))
+    package.data.add(0)
+    package.data.addLittleEndian(0_u64)
+    expect lighting.readSceneLighting(ref scene, ref package, {size: package.data.count}, "SkyAtmosphereComponent")
+    scene.lights[1].intensity = 0.36
+    scene.lights[1].color = {0.5, 1, 1}
+    expect lighting.addDaylight(ref scene)
+    let scaled = deref cast(*const Vector3, scene.environment.pixels.storage())
+    let expected = Vector3{baseline.x * 0.018, baseline.y * 0.036, baseline.z * 0.036}
+    Swag.require(baseline.length() > 0 and (scaled - expected).length() < 1e-5)
+
     scene.nodes[1].rotation = Quaternion.fromAxisAngle({0, 0, 1}, 0.7)
     Swag.require(lighting.daylightDirection(ref scene) == Vector3{})
+}
+
+#test
+{
+    var exported: Package
+    for name in ["PersistentLevel", "Lantern", "MeshComponent"]
+    {
+        exported.names.add(String.from(name))
+    }
+    exported.imports.add({nameIndex: 0})
+    exported.exports.add({nameIndex: 1, outer: -1, number: 8})
+    exported.exports.add({nameIndex: 2, outer: 1})
+
+    var imported: Package
+    for name in ["MeshComponent", "Lantern", "PersistentLevel"]
+    {
+        imported.names.add(String.from(name))
+    }
+    imported.imports.add({nameIndex: 0, outer: -2})
+    imported.imports.add({nameIndex: 1, outer: -3, number: 8})
+    imported.imports.add({nameIndex: 2})
+    let source = levelComponentKey(ref imported, -1)
+    Swag.require(source == "meshcomponent:lantern_7")
+
+    var scene: Prism.Scene
+    scene.nodes.add([Prism.Node{translation: {0, 3, 0}}, {translation: {10, 0, 2}},
+                     {translation: {1, 0, 0}}])
+    var attachments: ActorAttachments
+    attachments.pending.add({key: source, node: 0, root: -1})
+    attachments.remember(levelComponentKey(ref exported, 2), 1)
+    attachments.attach(ref scene, 2, 0)
+    attachments.remember(String.from("descendant"), 2)
+    attachments.pending.add({key: String.from("descendant"), node: 1, root: -1})
+
+    var report: ImportReport
+    expect attachments.finish(ref scene, ref report)
+    let transforms = scene.worldTransforms()
+    Swag.require(transforms[0].transformPoint({}) == Vector3{10, 3, 2})
+    Swag.require(scene.roots.count == 1 and scene.roots[0] == 1)
+    Swag.require(report.issues.count == 1 and report.issues[0].asset == "descendant")
 }
 
 #test

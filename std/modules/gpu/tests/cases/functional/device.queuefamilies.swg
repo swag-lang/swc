@@ -343,6 +343,72 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
     Swag.require(Utf8.contains(report, "image readback"))
 }
 
+// Separate devices using the same cache keep separate reports after their first loss.
+#test
+{
+    let directory = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-loss-history-%{X016}", Guid64.random().value))
+    expect Directory.create(directory, true)
+    defer catch Directory.delete(directory, true)
+
+    let first = cast(*VulkanDevice, Memory.alloc(#sizeof(VulkanDevice), alignment: #alignof(VulkanDevice)))
+    Memory.clear(first, #sizeof(VulkanDevice))
+    defer VulkanDevice.close(first)
+    let second = cast(*VulkanDevice, Memory.alloc(#sizeof(VulkanDevice), alignment: #alignof(VulkanDevice)))
+    Memory.clear(second, #sizeof(VulkanDevice))
+    defer VulkanDevice.close(second)
+    first.cacheDirectory  = directory
+    second.cacheDirectory = directory
+    first.ticketIssuer    = expect issueResourceId(0)
+    second.ticketIssuer   = expect issueResourceId(0)
+
+    first.validationLog.layerVersion        = makeApiVersion(0, 1, 4, 363)
+    first.validationLog.layerImplementation = 7
+    var warning = VulkanValidationMessage{id: String.from("LOSS-WARNING"), number: 42, truncated: true,
+                                          severity: .VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT,
+                                          types: .VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT,
+                                          text: String.from("raw Vulkan warning")}
+    warning.objects.add({type: .VK_OBJECT_TYPE_QUEUE, handle: 17, name: String.from("game graphics")})
+    warning.queueLabels.add({name: String.from("host graphics"), color: [1, 0, 0, 1]})
+    warning.commandBufferLabels.add({name: String.from("prepare draw list"), color: [0, 1, 0, 1]})
+    first.validationLog.record(ref warning)
+    var waived = VulkanValidationMessage{id: String.from("LOSS-WAIVED"), waived: true,
+                                         severity: .VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+                                         text: String.from("waived Vulkan diagnostic")}
+    first.validationLog.record(ref waived)
+
+    first.observeStatus(.VK_ERROR_DEVICE_LOST, "first loss")
+    first.observeStatus(.VK_ERROR_DEVICE_LOST, "repeated loss")
+    second.observeStatus(.VK_ERROR_DEVICE_LOST, "second loss")
+
+    let latest = Path.combine(directory, "vulkan-device-lost.txt")
+    let report = expect File.readAllText(latest)
+    Swag.require(Utf8.contains(report, "second loss returned VK_ERROR_DEVICE_LOST"))
+    Swag.require(not Utf8.contains(report, "LOSS-WARNING"))
+
+    let files = expect Directory.enumerateFiles(directory, ".txt")
+    Swag.require(files.count == 3)
+    var archivedFirst, archivedSecond: bool
+    for ref file in files where file.fullName != latest
+    {
+        let archived = expect File.readAllText(file.fullName)
+        if Utf8.contains(archived, "first loss returned VK_ERROR_DEVICE_LOST")
+        {
+            archivedFirst = true
+            Swag.require(Utf8.contains(archived, "Vulkan validation layer 1.4.363 implementation 7 received 2 waived 1 retained 2"))
+            Swag.require(Utf8.contains(archived, "diagnostic LOSS-WARNING number 42"))
+            Swag.require(Utf8.contains(archived, "waived false truncated true"))
+            Swag.require(Utf8.contains(archived, "handle 17 name game graphics"))
+            Swag.require(Utf8.contains(archived, "queue label host graphics"))
+            Swag.require(Utf8.contains(archived, "command buffer label prepare draw list"))
+            Swag.require(Utf8.contains(archived, "raw Vulkan warning") and Utf8.contains(archived, "waived Vulkan diagnostic"))
+        }
+
+        archivedSecond = archivedSecond or Utf8.contains(archived, "second loss returned VK_ERROR_DEVICE_LOST")
+    }
+
+    Swag.require(archivedFirst and archivedSecond)
+}
+
 // Standalone asset servicing sees the terminal error even when no graphics frame is submitted.
 #test
 {

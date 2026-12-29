@@ -168,3 +168,42 @@ func clipNamed(scene: *const Scene, name: string)->u32
         Swag.require(instance.nodeWorld(camera).transformPoint({}).isEqualEpsilon(expectedCamera[sample], 1e-4))
     }
 }
+
+// A fully smooth skinned mesh with no UV and no corner color keeps its corners merged, and
+// every vertex keeps its weights. Both files derive from `rigged-action-5.3.blend`: the
+// ribbon loses its UV map and its sharp faces. The second also has an empty second material
+// slot, assigned to its second face.
+#test
+{
+    for name, slots in ["rigged-smooth-5.3.blend", "rigged-smooth-slots-5.3.blend"]
+    {
+        let scene  = expect Scene.load(testFixturePath(name))
+        let ribbon = nodeNamed(ref scene, "Skinned ribbon")
+        let skin   = ref scene.skins[scene.nodes[ribbon].skin]
+        let mesh   = ref scene.meshes[scene.nodes[ribbon].mesh]
+        Swag.require(skin.joints.count == 2 and mesh.primitives.count == slots + 1)
+        for ref part in mesh.primitives
+        {
+            Swag.require(part.positions.count == (slots ? 4 : 6) and part.influences.count == 1)
+            let influence = ref part.influences[0]
+            Swag.require(influence.weights.count == part.positions.count)
+            Swag.require(influence.joints.count == 4 * part.positions.count)
+            for point, index in part.positions
+            {
+                let weights = influence.weights[index]
+                if point.z == 1
+                {
+                    Swag.require(weights.x == 0.5 and weights.y == 0.5)
+                }
+                else
+                {
+                    Swag.require(weights.x == 1 and weights.y == 0)
+                    Swag.require(influence.joints[index * 4] == (point.z == 0 ? 0 : 1))
+                }
+            }
+
+            // The renderer reads the same streams vertex by vertex when it draws the skin.
+            Swag.require(buildSkinVertices(part).count == part.positions.count)
+        }
+    }
+}

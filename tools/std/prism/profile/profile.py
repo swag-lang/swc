@@ -310,11 +310,12 @@ def read_trace_events(path):
         return json.load(source)["traceEvents"]
 
 
-def timing_distribution(samples):
+def timing_distribution(samples, percentiles=(95,)):
     values = sorted(samples)
     if not values:
         return None
-    return {"median_us": median(values), "p95_us": values[ceil(0.95 * len(values)) - 1]}
+    return {"median_us": median(values),
+            **{f"p{p}_us": values[ceil(p * len(values) / 100) - 1] for p in percentiles}}
 
 
 def gpu_summary(events):
@@ -346,6 +347,61 @@ def gpu_summary(events):
         "calibrated_frames": sum(bool(frames[index].get("gpu_calibrated")) for index in frame_passes),
         "passes": [{"name": name, "measured_frames": len(samples), **timing_distribution(samples)}
                    for name, samples in sorted(pass_samples.items())],
+    }
+
+
+def notification_timing(notifications, timestamps):
+    samples = []
+    unmatched = inconsistent = 0
+    for request, timestamp in notifications:
+        if request not in timestamps:
+            unmatched += 1
+            continue
+        delay = timestamp - timestamps[request]
+        # Trace timestamps and durations are rounded independently to nanoseconds.
+        if delay < -0.002:
+            inconsistent += 1
+            continue
+        samples.append(round(max(delay, 0), 3))
+
+    timings = timing_distribution(samples, (95, 99))
+    if timings is not None:
+        timings["median_us"] = round(timings["median_us"], 4)
+    return len(samples), unmatched, inconsistent, timings
+
+
+def presentation_summary(events):
+    """Match one view's notifications to its request and CPU submission timestamps."""
+    requests, submissions, notifications = {}, {}, []
+    for event in events:
+        request = event.get("args", {}).get("frame_request")
+        if not request:
+            continue
+        kind = event.get("cat"), event.get("ph")
+        if kind == ("frame", "X"):
+            submissions[request] = event_end(event)
+        elif kind == ("request", "I"):
+            requests[request] = event["ts"]
+        elif kind == ("presentation", "I"):
+            notifications.append((request, event["ts"]))
+
+    notified = {request for request, _ in notifications}
+    measured, unmatched, inconsistent, timings = notification_timing(notifications, submissions)
+    requested, missing_request, before_request, request_timings = notification_timing(notifications, requests)
+    return {
+        "timed_requests": len(submissions),
+        "presentation_events": len(notifications),
+        "timed_requests_without_presentation": len(submissions.keys() - notified),
+        "unmatched_presentations": unmatched,
+        "presentations_before_submission": inconsistent,
+        "measured_presentations": measured,
+        "submit_to_host_notification": timings,
+        "recorded_host_requests": len(requests),
+        "host_requests_without_presentation": len(requests.keys() - notified),
+        "presentations_without_host_request": missing_request,
+        "presentations_before_host_request": before_request,
+        "presentations_timed_from_request": requested,
+        "request_to_host_notification": request_timings,
     }
 
 
@@ -582,6 +638,8 @@ def main():
     prefix.add_argument("timeline", type=Path)
     gpu = commands.add_parser("gpu-summary", help="summarize the measured GPU passes in a Prism trace")
     gpu.add_argument("timeline", type=Path)
+    presentation = commands.add_parser("presentation-summary", help="summarize latency from request and CPU submission to host presentation notifications")
+    presentation.add_argument("timeline", type=Path)
     args = parser.parse_args()
     try:
         if args.action == "record":
@@ -590,8 +648,10 @@ def main():
             report(args.directory)
         elif args.action == "prefix-replay":
             report_prefix_replay(args.timeline)
-        else:
+        elif args.action == "gpu-summary":
             print(json.dumps(gpu_summary(read_trace_events(args.timeline)), indent=2))
+        else:
+            print(json.dumps(presentation_summary(read_trace_events(args.timeline)), indent=2))
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         print(str(error), file=sys.stderr)
         return 1

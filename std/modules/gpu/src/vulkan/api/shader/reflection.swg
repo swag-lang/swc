@@ -67,6 +67,8 @@ struct InterfaceVariable
         name:     String     // Variable name; empty when stripped.
         location: u32        // First location the variable occupies.
     }
+
+    internal typeLayout: Array!{u32}
 }
 
 // The resource interface of one SPIR-V shader: its stage, descriptor bindings, push constants and
@@ -87,6 +89,8 @@ struct Reflection
         inputs:        Array!{InterfaceVariable}     // Input variables with a location, sorted by location.
         outputs:       Array!{InterfaceVariable}     // Output variables with a location, sorted by location.
     }
+
+    internal pushLayout: Array!{u32}    // The structural layout recorded for live reload.
 }
 
 // The SPIR-V magic number, the first word of every module.
@@ -155,6 +159,7 @@ internal namespace Spv
 
     const DecorationBlock         = 2_u32
     const DecorationBufferBlock   = 3_u32
+    const DecorationRowMajor      = 4_u32
     const DecorationArrayStride   = 6_u32
     const DecorationMatrixStride  = 7_u32
     const DecorationBinding       = 33_u32
@@ -195,8 +200,9 @@ internal struct MemberInfo
 {
     structId:     u32
     member:       u32
-    offset:       u32 = Swag.U32.Max
+    offset:       u32
     matrixStride: u32
+    rowMajor:     bool
 }
 
 // Indexes the ids, names and decorations of a SPIR-V module, for the reflection and the remap.
@@ -219,7 +225,12 @@ impl Reflection
     //
     // Fails when the words are not a valid SPIR-V module or declare no entry point. Only the first
     // entry point is described; resources are those of the whole module.
-    func parse(words: [..] const u32)->Reflection fail
+    func parse(words: [..] const u32)->Reflection fail => try parseModule(words, withReloadLayout: false)
+
+    // Includes push-constant and vertex input layouts for a reload compatibility check.
+    internal func parseForReload(words: [..] const u32)->Reflection fail => try parseModule(words, withReloadLayout: true)
+
+    private func parseModule(words: [..] const u32, withReloadLayout: bool)->Reflection fail
     {
         var parser = SpirvParser{words: words}
         try parser.scan()
@@ -248,6 +259,11 @@ impl Reflection
             {
                 let range = try parser.blockRange(pointee)
                 result.pushConstants = {range.offset, range.size, stages}
+                if withReloadLayout
+                {
+                    try parser.appendTypeLayout(pointee, ref result.pushLayout)
+                }
+
                 continue
             }
 
@@ -255,14 +271,19 @@ impl Reflection
             {
                 if variable.location != Swag.U32.Max
                 {
-                    let located = InterfaceVariable{parser.literal(variable.nameAt), variable.location}
+                    var located = InterfaceVariable{parser.literal(variable.nameAt), variable.location}
                     if storage == Spv.StorageInput
                     {
-                        result.inputs.add(located)
+                        if withReloadLayout and result.stage == .Vertex
+                        {
+                            try parser.appendTypeLayout(pointee, ref located.typeLayout)
+                        }
+
+                        result.inputs.add(#move located)
                     }
                     else
                     {
-                        result.outputs.add(located)
+                        result.outputs.add(#move located)
                     }
                 }
 
@@ -521,19 +542,20 @@ internal impl SpirvParser
         where ends .members
     {
         let decoration = .words[at + 3]
-        if decoration != Spv.DecorationOffset and decoration != Spv.DecorationMatrixStride
+        if decoration != Spv.DecorationOffset and decoration != Spv.DecorationMatrixStride and decoration != Spv.DecorationRowMajor
         {
             return
         }
 
         let member = .memberOf(.words[at + 1], .words[at + 2])
-        if decoration == Spv.DecorationOffset
+        switch decoration
         {
+        case Spv.DecorationOffset:
             member.offset = .words[at + 4]
-        }
-        else
-        {
+        case Spv.DecorationMatrixStride:
             member.matrixStride = .words[at + 4]
+        case Spv.DecorationRowMajor:
+            member.rowMajor = true
         }
     }
 
@@ -629,18 +651,61 @@ internal impl SpirvParser
             fail Errors.InvalidFormatError{"a SPIR-V push-constant block is not a structure"}
         }
 
-        let first = .memberOffset(structId, 0)
+        let first = .memberLayout(structId, 0).offset
         return {first, try .sizeOf(structId) - first}
     }
 
-    mtd const memberOffset(structId, member: u32)->u32
+    mtd const memberLayout(structId, member: u32)->MemberInfo
     {
-        for info in .members where info.structId == structId and info.member == member and info.offset != Swag.U32.Max
+        for info in .members where info.structId == structId and info.member == member
         {
-            return info.offset
+            return deref info
         }
 
-        return 0
+        return {}
+    }
+
+    // Records a type's layout independently of the ids allocated by the compiler.
+    private mtd const appendTypeLayout(typeId: u32, layout: *Array!{u32}) fail
+        where ends layout
+    {
+        let type = .ids[typeId]
+        let at   = type.operand
+        layout.add(type.opcode)
+        switch type.opcode
+        {
+        case Spv.OpTypeBool:
+            return
+
+        case Spv.OpTypeInt:
+            layout.add([.words[at], .words[at + 1]])
+
+        case Spv.OpTypeFloat, Spv.OpTypePointer:
+            layout.add(.words[at])
+
+        case Spv.OpTypeVector, Spv.OpTypeMatrix:
+            layout.add(.words[at + 1])
+            try .appendTypeLayout(.words[at], layout)
+
+        case Spv.OpTypeArray:
+            let element = .words[at]
+            let stride  = type.arrayStride ? type.arrayStride : try .sizeOf(element)
+            layout.add([.constant(.words[at + 1]), stride])
+            try .appendTypeLayout(element, layout)
+
+        case Spv.OpTypeStruct:
+            let count = (.words[at - 2] >> 16) - 2
+            layout.add(count)
+            for member in count
+            {
+                let field = .memberLayout(typeId, member)
+                layout.add([field.offset, field.matrixStride, cast(u32, field.rowMajor)])
+                try .appendTypeLayout(.words[at + member], layout)
+            }
+
+        default:
+            fail Errors.UnsupportedFormatError{"a SPIR-V push-constant member has an unsupported type"}
+        }
     }
 
     // Returns the size in bytes of a type laid out with explicit offsets and strides.
@@ -675,15 +740,9 @@ internal impl SpirvParser
             for member in instructionEnd - info.operand
             {
                 let memberType = .words[info.operand + member]
-                var memberSize = try .sizeOf(memberType)
-                for decoration in .members where decoration.structId == typeId and
-                                                 decoration.member == member and
-                                                 decoration.matrixStride
-                {
-                    memberSize = .words[.ids[memberType].operand + 1] * decoration.matrixStride
-                }
-
-                extent = Swag.max(extent, .memberOffset(typeId, member) + memberSize)
+                let field      = .memberLayout(typeId, member)
+                let memberSize = field.matrixStride ? .words[.ids[memberType].operand + 1] * field.matrixStride : try .sizeOf(memberType)
+                extent = Swag.max(extent, field.offset + memberSize)
             }
 
             return extent

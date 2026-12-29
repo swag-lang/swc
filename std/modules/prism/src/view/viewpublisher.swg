@@ -330,6 +330,7 @@ internal impl ViewPublisher
         view.frameSerial      = record.request.serial
         view.completedTiming  = record.request.requestedAt ? {record.request.requestedAt, Time.monotonicTicks()} : {}
         view.completedOriginRevision = record.request.originRevision
+        view.completedSimulationTick = record.request.simulationTick
         view.framePending     = not view.frame.pixels.isEmpty()
         view.failure          = #move record.failure
         view.drawnMeshRegions = record.drawnMeshRegions
@@ -524,7 +525,8 @@ internal impl ViewOutput
         settleViewCooks(ref view.activity, not imagesBusy and not meshesBusy)
         if record.failure.isEmpty()
         {
-            view.snapshot.addFrame(record.request.serial, record.hasStats ? ref record.stats : null, .imageLoads, .meshLoads)
+            view.snapshot.addFrame(record.request.serial, record.request.requestedAt,
+                                   record.hasStats ? ref record.stats : null, .imageLoads, .meshLoads)
             // Continuous requests can pass the last streaming publication without an idle poll.
             // This frame has released its bindings and the next has yet to admit new assets.
             if view.snapshot.openingNeedsSettlement() and not renderer.streamingNeedsService()
@@ -668,7 +670,7 @@ internal func renderViewRequest(renderer: *Renderer,
     let prepare = func|worlds, world, view, renderer, mirrored, slot, work, pending, serial = request.serial|(_: Threading.TaskJob) fail
     {
         work.extract(worlds, renderer.profiler())
-        worlds.prepare(view, renderer, mirrored, slot)
+        worlds.prepare(view, renderer, mirrored, slot, simulationTick: ref pending.request.simulationTick)
         worlds.slots[slot].serial = serial
         pending.request.originRevision = world.originRevision
     }
@@ -697,10 +699,12 @@ internal func renderViewRequest(renderer: *Renderer,
         frameRequest: request.serial}
     if request.picking
     {
-        pending.picking = try renderer.renderPickingPrepared(world, prepare, frame, prepareScene, viewDemandOnly: true)
+        pending.picking = try renderer.renderPickingPrepared(world, prepare, frame, prepareScene, viewDemandOnly: true,
+                                                             preparedTick: ref pending.request.simulationTick)
     }
     else
     {
-        try renderer.renderPrepared(world, prepare, frame, onComplete: completed, prepareScene: prepareScene, viewDemandOnly: true)
+        try renderer.renderPrepared(world, prepare, frame, onComplete: completed, prepareScene: prepareScene, viewDemandOnly: true,
+                                    preparedTick: ref pending.request.simulationTick)
     }
 }

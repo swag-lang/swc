@@ -513,6 +513,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.099 — Schedule pipeline builds against host deadlines and memory
 
 - Tags: #optim #concurrency #gpu #api #startup #streaming
+- Progress: A shader previously reserved the entire 4 GiB default cook budget, so two
+  independent stages compiled serially in the same store. Shader recipes now estimate
+  their own workspace. Device prerequisites can still use the full remaining budget
+  when it is below the estimate. Two probe stages took a median 562 ms before and 347 ms
+  after over six paired runs, with identical SPIR-V digests and 277 MiB peak reservations.
 - Next: Share admission limits with simulation and streaming through the host scheduler. Compare
   current essential, prepared and exact priorities with per-view deadlines and aging. Exercise
   pause, resume, zone replacement, camera cuts and shutdown during a driver call.
@@ -531,6 +536,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   Reload replaces editable source from disk and carries the generated fragments into each
   rebuilt stage. The Vulkan view fixture edits the shared surface source, rebuilds three
   dependent pipelines, then verifies a tone-map edit, a rejected save and the original source.
+- Progress: The Vulkan device publishes the pipeline results of one watched save together,
+  at a submission boundary. A failed stage keeps the previous pipelines for the entire batch.
+  Results from a superseded save are discarded and the affected pipelines are queued for
+  the latest save. Native tests cover a failed specialization and a save made while the
+  previous cooks are held on the queue.
 - Next: Edit a shared include used by depth, shadow and color. Fail one dependent pipeline, then
   save again while old work and two views are active. Track include dependencies and group
   publication by compatible generation at a frame boundary.
@@ -544,13 +554,19 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.101 — Check dynamic Prism shader interfaces across stages and reloads
 
 - Tags: #test #conformance #robustness #gpu #rendering #compiler
+- Progress: Live reload compares the SPIR-V push-constant layout as well as its byte
+  range. The check includes types, member offsets, array strides and matrix layout.
+  Vulkan coverage keeps the old pipeline after a field type change or a move between
+  offsets at the same total size, then accepts a compatible field rename.
 - Next: Consume the compiler interface description at the dynamic Prism boundary. Compare final
   reflection with host roles, offsets, strides, formats, binding types, push ranges,
   specialization and workgroup size. Check links between stages including interpolation and
   attachment types.
-- Evidence: checkReloadedInterface compares constant range end, group size and vertex input
-  locations. Textual structure comparison and per-stage table checks alone cannot prove
-  compatibility.
+- Progress: A reloaded vertex input keeps the type of the original input at its location.
+  The Vulkan fixture changes a two-component input to four components, verifies that the
+  previous pipeline keeps drawing, and recovers on the next compatible save.
+- Evidence: Descriptor table checks cover individual stages. Linked stage compatibility
+  remains open.
 - Done when: Reject equal-size field swaps, changed vertex types at stable locations,
   incompatible varying interpolation and changed writes before replacement. Accept compatible
   renames and supported texture aliases. Exercise baked, runtime and reloaded stages with

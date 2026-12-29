@@ -3,13 +3,14 @@
 using Core, Core.Threading, Vulkan
 
 /*
-Live editing of the shaders: a device that watches the folder of its shader files draws with the text that was saved last, without a
-restart ([[Gpu.VulkanDevice.watchShaders]]).
+A device that watches its shader folder draws with the latest successful save
+([[Gpu.VulkanDevice.watchShaders]]).
 
-A stage is one text that the program embeds ([[SwagEntryMark]]), so a device that has the compiler remembers which files each live
-pipeline is made of, each file once. A thread waits for a change of the folder and reads the files again. The next submission makes
-the texts of the pipelines that hold a changed file, and gives them to the pipeline lanes. Each pipeline then replaces the former one
-under its handle, as a cooked pipeline replaces its fallback. A text that does not compile leaves the former pipeline.
+The device remembers the files each live stage embeds ([[SwagEntryMark]]). When the
+watcher reads a save, the next submission sends the affected pipelines to the pipeline
+lanes. A later submission installs the entire batch once every result is ready. A
+failed batch keeps the previously published pipelines, and a newer save supersedes a
+batch that is still cooking.
 */
 
 // What a device did of the shader files that it watches, from [[Gpu.VulkanDevice.shaderReload]].
@@ -20,9 +21,9 @@ public struct ShaderReloadStatus
         folder:   String     // Folder whose shader files are watched, or empty when the device watches none.
         files:    u32        // Shader files the folder holds.
         saves:    u64        // Times at least one of them changed.
-        pending:  u32        // Pipelines being built from the changed files.
+        pending:  u32        // Pipelines waiting for the current reload batch to finish.
         reloaded: u64        // Pipelines replaced by one built from the changed files.
-        failed:   u64        // Pipelines that kept their former shaders, because the new ones do not compile or need another program.
+        failed:   u64        // Pipelines whose new shaders failed compilation or interface validation.
         message:  String     // What the last save needs from its author: the messages of the compiler, a file per line, or empty.
     }
 }
@@ -56,10 +57,11 @@ struct ReloadableStage
 // A live pipeline whose every stage is a text.
 struct ReloadablePipeline
 {
-    name:    String
-    stages:  Array!{ReloadableStage}     // Empty for a handle without such a pipeline.
-    built:   u64      // Hash of the texts last given to the lanes, or zero when the pipeline still has those of the program.
-    waiting: bool     // A file changed since.
+    name:        String
+    stages:      Array!{ReloadableStage}     // Empty for a handle without such a pipeline.
+    built:       u64      // Hash of the published texts, or zero for the program's texts.
+    waiting:     bool     // A file changed since.
+    retryOnSave: bool     // Another pipeline in the previous save prevented this one from publishing.
 }
 
 // A stage that a lane compiles again.
@@ -76,15 +78,17 @@ struct ReloadedStage
 #[Swag.NoCopy]
 struct VulkanShaderReload
 {
-    lock:       Swag.Mutex
-    files:      Array!{ShaderFile}
-    status:     ShaderReloadStatus
-    reported:   Array!{String}      // First lines of the messages of the last save, which several variants of a shader repeat.
-    hasChanged: Swag.AtomicFlag     // A file has another text, which no submission has looked at.
-    hasWaiting: bool                // A pipeline waits for the end of the cook before.
-    ended:      [2] u32             // Pipelines reloaded, then kept as they were, that the console does not tell yet.
-    folder:     u32                 // Changes each time that the device starts or stops to watch a folder.
-    placed:     u32                 // The `folder` that `embedded` tells the files of.
+    lock:        Swag.Mutex
+    files:       Array!{ShaderFile}
+    status:      ShaderReloadStatus
+    reported:    Array!{String}      // First lines of the messages of the last save, which several variants of a shader repeat.
+    hasChanged:  Swag.AtomicFlag     // A file has another text, which no submission has looked at.
+    hasWaiting:  bool                // A pipeline waits for the end of the cook before.
+    hasBatch:    bool                // A reload batch has jobs on the device.
+    appliedSave: u64                // Last save considered for a batch.
+    ended:       [2] u32             // Pipelines reloaded, then kept as they were, that the console does not tell yet.
+    folder:      u32                 // Changes each time that the device starts or stops to watch a folder.
+    placed:      u32                 // The `folder` that `embedded` tells the files of.
 
     embedded:  Array!{EmbeddedShaderFile}
     pipelines: Array!{ReloadablePipeline}     // By handle.
@@ -234,6 +238,11 @@ func checkReloadedInterface(next, host: *const Vulkan.Shader.Reflection, hostByt
                                                                       given))}
     }
 
+    if next.pushConstants.size and host.pushConstants.size and next.pushLayout.toSlice() != host.pushLayout.toSlice()
+    {
+        fail Errors.BadParameterError{Errors.mkString(Format.toString("the % stage changed its push-constant layout. Rebuild the program to use it.", next.stage.name()))}
+    }
+
     if next.workgroupSize != host.workgroupSize
     {
         fail Errors.BadParameterError{Errors.mkString(Format.toString("the % stage has groups of % x % x %, but the program starts groups of % x % x %: rebuild the program",
@@ -253,15 +262,26 @@ func checkReloadedInterface(next, host: *const Vulkan.Shader.Reflection, hostByt
 
     for input in next.inputs
     {
-        var isGiven = false
+        var isGiven  = false
+        var sameType = false
         for known in host.inputs where known.location == input.location
         {
             isGiven = true
+            if known.typeLayout.toSlice() == input.typeLayout.toSlice()
+            {
+                sameType = true
+                break
+            }
         }
 
         if not isGiven
         {
             fail Errors.BadParameterError{Errors.mkString(Format.toString("the vertex stage reads the attribute %, but the program does not give it: rebuild the program", input.location))}
+        }
+
+        if not sameType
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("the vertex attribute % changed its shader type. Rebuild the program to use it.", input.location))}
         }
     }
 }
@@ -377,7 +397,8 @@ impl VulkanShaderReload
             return
         }
 
-        .placed = .folder
+        .placed      = .folder
+        .appliedSave = 0
         for ref embedded in .embedded
         {
             embedded.file = shaderFileOf(.files.toSlice(), embedded.name, embedded.text)
@@ -387,7 +408,8 @@ impl VulkanShaderReload
         for ref pipeline in .pipelines
         {
             // One that has the shaders of a former folder takes those of this one too.
-            pipeline.waiting = pipeline.built != 0 and not .files.isEmpty()
+            pipeline.waiting     = pipeline.built != 0 and not .files.isEmpty()
+            pipeline.retryOnSave = false
             for stage in pipeline.stages
             {
                 for index in stage.files
@@ -626,8 +648,16 @@ impl VulkanShaderReload
     mtd takeChanges()
     {
         .place()
+        let saved    = .status.saves != .appliedSave
+        .appliedSave = .status.saves
         for ref pipeline in .pipelines
         {
+            if saved and pipeline.retryOnSave
+            {
+                pipeline.waiting     = true
+                pipeline.retryOnSave = false
+            }
+
             for stage in pipeline.stages
             {
                 for index in stage.files where .embedded[index].file != Swag.U32.Max
@@ -734,11 +764,11 @@ private func watchShaderFiles(thread: *const Threading.Thread)
 
 public impl VulkanDevice
 {
-    // Draws with the shader files under `folder` as soon as they are saved, in place of those of the program.
+    // Watches the shader files under `folder` and applies successful reload batches at submission boundaries.
     //
-    // The folder is the one of the module that has the shaders, such as `std/modules/prism`. The files win over the program: one
-    // that was edited since the build is used from the next submission. Fails when the folder has no shader file or when the
-    // device does not compile shaders, and then watches nothing. Any thread can call it, at any time.
+    // Pass the module folder that contains the shaders, such as `std/modules/prism`.
+    // The next submission starts cooking the edited stages. Fails when the folder has
+    // no shader file or the device cannot compile shaders. Any thread can call this method.
     mtd watchShaders(folder: string) fail
     {
         if not .compilesShaders()
@@ -790,7 +820,7 @@ impl VulkanDevice
     mtd pollShaderReload()
     {
         let reload = ref .reload
-        if not reload.hasChanged.isRaised() and not reload.hasWaiting
+        if reload.hasBatch or (not reload.hasChanged.isRaised() and not reload.hasWaiting)
         {
             return
         }
@@ -800,18 +830,17 @@ impl VulkanDevice
         reload.hasWaiting = false
         Sync.scopedLock(ref reload.lock)
         reload.takeChanges()
+        // A save starts as a batch once the existing cooks of its pipelines have finished.
+        for pipeline, index in reload.pipelines where pipeline.waiting and .hasCook(.pipelines[index].handleId)
+        {
+            reload.hasWaiting = true
+            return
+        }
+
         for ref pipeline, index in reload.pipelines where pipeline.waiting
         {
-            // One cook of a pipeline at a time: an older one could end after a newer one.
-            let id = cast(u32, index + 1)
-            if .hasCook(.pipelines[index].handleId)
-            {
-                reload.hasWaiting = true
-                continue
-            }
-
             pipeline.waiting = false
-            .queueReload(reload, pipeline, id)
+            .queueReload(reload, pipeline, cast(u32, index + 1))
         }
     }
 
@@ -851,13 +880,15 @@ impl VulkanDevice
             return
         }
 
-        pipeline.built        = built
         reload.status.pending += 1
+        reload.hasBatch = true
         let job = Memory.new!{VulkanCookJob}()
-        job.device   = me
-        job.pipeline = live.handleId
-        job.reloaded = #move stages
-        job.folder   = reload.folder
+        job.device     = me
+        job.pipeline   = live.handleId
+        job.reloaded   = #move stages
+        job.folder     = reload.folder
+        job.reloadSave = reload.status.saves
+        job.shaderHash = built == host ? 0 : built
         with ref job.state
         {
             .name             = pipeline.name
@@ -915,14 +946,14 @@ impl VulkanDevice
         {
             words[cast(u32, stage.stage)] = {owned: try .reloadWords({stage.text, stage.stage, stage.stage.name()})}
             let host = try .reloadWords({stage.host, stage.stage, stage.stage.name()})
-            hosts.add(try Vulkan.Shader.Reflection.parse(host.toSlice()))
+            hosts.add(try Vulkan.Shader.Reflection.parseForReload(host.toSlice()))
             let range = hosts.back().pushConstants
             hostBytes = Math.max(hostBytes, range.offset + range.size)
         }
 
         for stage, index in job.reloaded
         {
-            let next = try Vulkan.Shader.Reflection.parse(words[cast(u32, stage.stage)].toSlice())
+            let next = try Vulkan.Shader.Reflection.parseForReload(words[cast(u32, stage.stage)].toSlice())
             try checkReloadedInterface(ref next, ref hosts[index], hostBytes)
             for binding in next.bindings where (binding.kind == .StorageImage and not .storageImages) or
                                                (binding.kind == .AccelerationStructure and not .rayQuery)
@@ -958,12 +989,16 @@ impl VulkanDevice
         }
 
         reload.status.pending -= 1
-        if job.cancelled
+        if job.reloadSave != reload.status.saves
         {
             return
         }
 
-        if job.error.isEmpty()
+        if job.cancelled
+        {
+            reload.ended[1] += 1
+        }
+        else if job.error.isEmpty()
         {
             reload.status.reloaded += 1
             reload.ended[0]        += 1

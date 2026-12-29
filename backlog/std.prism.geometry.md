@@ -1077,6 +1077,19 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   moving frames per variant measured 50.43 to 49.95 ms median GPU time. The near
   frames with active patches in a separate approach and retreat took 52.85 to
   53.26 ms median elapsed time through queue completion.
+  The material height cache now keeps the raw samples for shading. Three-sample
+  derivatives keep the material slope at the edge, while positions and scatter
+  anchors use the same displacement fade. The edge regression keeps the pinned
+  heights, camera coverage and shadow profile with both subdivision factors.
+  In a 12-frame Vulkan dolly at 960 × 540 under grazing light, mean RGB error
+  in the central crop across tile borders against a single continuous patch falls from
+  7.60 to 0.63 codes. The constant-height render matches pixel for pixel.
+  Four alternating lavapipe runs per variant measured 128 moving frames each.
+  Median GPU frame time went from 59.05 to 55.74 ms and p95 from 78.64 to
+  76.86 ms. During 64 near-view frames per version in a repeated approach and
+  retreat, median elapsed time through queue completion went from 45.24 to
+  46.03 ms and p95 from 65.20 to 65.59 ms. The paired medians vary between runs.
+  Refinement keeps one height cache per patch and the same compute passes.
 - Done when: no uncovered pixels or persistent edge bands exceed measured interior variation.
   If bands reproduce, share border samples between compatible neighbours and retain a safe
   blend to coarser or unavailable neighbours. Repeat with the camera below a ridge.

@@ -251,7 +251,6 @@ struct ProfileSnapshot
     pipelineSpans:    Array!{StreamingSpan}
     skippedStreaming: u64
     timingBytes:      u64
-    nextFrame:        u64
     skippedStats:     u32
 
     skippedPresentations: u64
@@ -311,7 +310,6 @@ impl ProfileSnapshot
             .startNs      = 0
             .stopNs       = 0
             .timingBytes  = 0
-            .nextFrame    = 0
             .skippedStats = 0
             .wake.init()
             .show("Starting profiler")
@@ -518,10 +516,49 @@ impl ProfileSnapshot
         }
     }
 
-    // Called after the renderer completes a view request, before the device publishes it.
-    mtd addFrame(request, requestedAt: u64, stats: maybe *const FrameStats, images, meshes: Streaming.LoaderStats)
-        where ends .frameRows
+    // Records each newly published measurement, including a batch of completed GPU queries.
+    mtd observeFrames(profiler: *FrameProfiler)
+        where profiler keeps me
+    {
+        profiler.setFrameObserver(func|snapshot = me|(stats: *const FrameStats)
+        {
+            snapshot.addTiming(stats)
+        })
+    }
+
+    private mtd addTiming(stats: *const FrameStats)
         where ends .timings
+    {
+        if not .isRecording()
+        {
+            return
+        }
+
+        let now = snapshotNow()
+        Sync.scopedLock(ref .mutex)
+        if not .isRecording() or stats.submitNs < .startNs or stats.submitNs > now or
+           now >= .startNs + cast(u64, .durationMs) * 1_000_000
+        {
+            return
+        }
+
+        let bytes = #sizeof(FrameStats) + stats.jobs.count * #sizeof(JobTiming) + stats.passes.count * #sizeof(PassTiming)
+        if .timingBytes + bytes > MaxFrameBytes
+        {
+            .skippedStats += 1
+            return
+        }
+
+        .timingBytes += bytes
+        // The view waits for the capture before dropping the profiler that owns the names.
+        var copy: FrameStats
+        copy.copyFrom(stats)
+        .timings.add(#move copy)
+    }
+
+    // Called after the renderer completes a view request, before the device publishes it.
+    mtd addFrame(request, requestedAt: u64, images, meshes: Streaming.LoaderStats)
+        where ends .frameRows
     {
         if not .isRecording()
         {
@@ -541,25 +578,6 @@ impl ProfileSnapshot
             let requested = Gpu.monotonicTicksToNanoseconds(requestedAt)
             let capturedRequest = requested >= .startNs and requested <= now ? requested : 0
             .frameRows.add({request, capturedRequest, now, images, meshes})
-        }
-
-        if let timing = stats where timing.frameIndex >= .nextFrame and timing.submitNs >= .startNs and timing.submitNs <= now
-        {
-            .nextFrame = timing.frameIndex + 1
-            let bytes = #sizeof(FrameStats) + timing.jobs.count * #sizeof(JobTiming) + timing.passes.count * #sizeof(PassTiming)
-            if .timingBytes + bytes <= MaxFrameBytes
-            {
-                .timingBytes += bytes
-
-                // The view waits for the capture before dropping the profiler that owns the names.
-                var copy: FrameStats
-                copy.copyFrom(timing)
-                .timings.add(#move copy)
-            }
-            else
-            {
-                .skippedStats += 1
-            }
         }
 
         if now >= .nextHudNs

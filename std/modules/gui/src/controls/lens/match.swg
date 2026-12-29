@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Lens
 
@@ -91,7 +92,7 @@ impl Query
             }
             else
             {
-                let rest    = Swag.makeSlice(text.buffer + offset, text.count - offset)
+                let rest    = text[offset to]
                 let decoded = Utf8.decodeRune(rest)
                 folded = foldAccent(Unicode.toLower(decoded.c))
                 offset += Math.max(decoded.eat, 1)
@@ -546,7 +547,7 @@ private func foldRunes(text: string)->Array!{FoldedRune}
     result.reserve(text.count)
     while offset < text.count
     {
-        let decoded = Utf8.decodeRune(Swag.makeSlice(text.buffer + offset, text.count - offset))
+        let decoded = Utf8.decodeRune(text[offset to])
         let size    = Math.max(decoded.eat, 1)
         let c       = decoded.c
 

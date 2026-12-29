@@ -1,3 +1,5 @@
+﻿#global #[Swag.StrictSafety]
+
 #global if #os == Swag.TargetOs.Linux
 
 using Core, Pixel
@@ -45,6 +47,10 @@ impl NativeSource
 
     // Reads the captured area into `target`.
     mtd grabInto(target: *Image) fail
+        where ends target
+        where ends .capture.connection
+        where lends target
+        where target apart from me
     {
         let imageMetrics = try .capture.imageInto(target,
                                                   .options.includeCursor,
@@ -62,6 +68,7 @@ impl NativeSource
     }
 
     mtd reopen() fail
+        where ends .capture
     {
         let capture = try X11Capture.create()
         try validateCaptureRect(.options, capture.desktopWidth(), capture.desktopHeight())
@@ -74,24 +81,33 @@ impl Source
     // Captures the desktop area and copies it to `target` when it differs from the last frame, or
     // when `copyUnchanged` asks for it. X11 reports no damage, so the pixels tell a change.
     private mtd grabDesktop(target: *Image, copyUnchanged: bool)->bool fail
+        where ends target
+        where ends .composed
+        where ends .last
+        where ends .sources
+        where lends target
     {
-        let native = .sources[0]
-        try native.grabInto(ref .composed)
+        let native = ref .sources[0]
+        var frame = #move .composed
+        defer .composed = #move frame
+        try native.grabInto(ref frame)
 
         let detectionStart = Time.monotonicMicroseconds()
         let fresh = not hasCaptureLayout(ref .last, .options.width, .options.height) or
-                    Memory.compare(.last.pixels.storage(), .composed.pixels.storage(), .composed.byteCount) != 0
+                    .last.pixels.toSlice() != frame.pixels.toSlice()
         native.metrics.changeDetectionMicroseconds += Time.monotonicMicroseconds() - detectionStart
         if fresh
         {
-            Core.swap(ref .last, ref .composed)
+            Core.swap(ref .last, ref frame)
         }
         else
         {
             native.metrics.unchangedFrames += 1
         }
 
-        discard .output.update(target, .last.pixels.storage(), .options.width, .options.height, fresh or copyUnchanged)
+        var last = #move .last
+        defer .last = #move last
+        discard .output.update(target, last.pixels.toSlice(), .options.width, .options.height, fresh or copyUnchanged)
         if fresh
         {
             .lastFrameCaptureTime = Time.monotonicMicroseconds()

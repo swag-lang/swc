@@ -15,6 +15,7 @@ enum ImportResource: string
     Blueprint     = "blueprint"
     Component     = "component"
     Lighting      = "lighting"
+    Animation     = "animation"
 }
 
 enum ImportOutcome: string

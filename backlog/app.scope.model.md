@@ -803,9 +803,17 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.050 — Preserve authored scene state beyond camera tracks
 
 - Tags: #feature #conformance #3d
-- Next: Sample a Level Sequence with nested time ranges, spawnables, visibility keys, material
-  parameter collections, moving lights and a streamed level. Include an absent object binding and a
-  runtime event.
+- Evidence: the Sakura Street UE5.8 editor map has a 720-second Level Sequence. Prism imports its
+  ten keyed light channels, including lamps saved with zero intensity. At 270 seconds the sun
+  reaches zero, the moon reaches 0.6 lux, and the seven lamps reach 500 lumens each. The editor
+  actor/component locators retain numbered object identities. The sun also follows its authored
+  rotation, verified against the Unreal direction at five source times including both ends of its
+  revolution. The importer reports the SkyLight and global material collection tracks as unsupported.
+  [Sequence reader](../apps/modules/swagscope/src/viewers/model/unreal/sequence.swg)
+- Next: Import SkyLight and material collection keys, then exercise section
+  blends, mixed and cubic interpolation, a nested time range, spawnables, visibility, playback
+  settings, legacy bindings and a streamed level with external actors. Include an absent object
+  binding and a runtime event.
 - Done when: At fixed times, the same actors, lights, material values and layer selections appear
   in Scope and native Prism. Unsupported runtime events are reported without running arbitrary
   scripts.

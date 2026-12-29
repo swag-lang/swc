@@ -1,9 +1,11 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Windows
 #global internal
 #global namespace Print
 
 using Core, Core.Math, Pixel, Win32
 
+#[Swag.Trusted("The system fills the block with 'count' records and ends each text with a zero, and the second call for the default name has the length that the first one asked")]
 func printers()->Array!{Printer}
 {
     var result:  #returntype
@@ -41,6 +43,7 @@ func printers()->Array!{Printer}
     return result
 }
 
+#[Swag.Trusted("The system writes at most the 'needed' bytes that the block has")]
 private func enumerateQueues(flags, level: DWORD, storage: *Array!{u8})->DWORD
 {
     var needed, count: DWORD
@@ -60,6 +63,7 @@ private func enumerateQueues(flags, level: DWORD, storage: *Array!{u8})->DWORD
 }
 
 // Read local port names without opening each queue or asking remote drivers for their settings.
+#[Swag.Trusted("'enumerateQueues' filled the block with 'count' records, and their texts end with a zero")]
 private func interactiveQueues()->HashSet!{String}
 {
     var result:  #returntype
@@ -79,6 +83,7 @@ private func interactiveQueues()->HashSet!{String}
     return result
 }
 
+#[Swag.Trusted("The callers give a text of the system, or a buffer that it wrote, which ends with a zero")]
 private func printerName(wide: LPCWSTR)->String
 {
     if not wide
@@ -99,6 +104,7 @@ private func paperId(paper: Paper)->SHORT
     }
 }
 
+#[Swag.Trusted("The system writes at most the 'needed' bytes that the block has, a whole record whose texts end with a zero")]
 private func isUnattendedQueue(printer: HANDLE)->bool
 {
     var needed: DWORD
@@ -141,6 +147,7 @@ private func needsDriverDialog(info: PRINTER_INFO_5W)->bool
     return false
 }
 
+#[Swag.Trusted("The names end with a zero, 'DocumentProperties' writes the size that it asked, and the device context owns nothing of the arguments")]
 private func device(printer: *const Printer, setup: PageSetup)->HDC fail
 {
     var name = Utf16.toZeroTerminated(printer.id)
@@ -193,6 +200,7 @@ private func device(printer: *const Printer, setup: PageSetup)->HDC fail
     return dc
 }
 
+#[Swag.Trusted("The system only reads the number of the device context")]
 private func sheetForDevice(dc: HDC)->Sheet fail
 {
     let dpi = Point{Gdi32.GetDeviceCaps(dc, Gdi32.LOGPIXELSX), Gdi32.GetDeviceCaps(dc, Gdi32.LOGPIXELSY)}
@@ -216,11 +224,12 @@ func printerSheet(printer: *const Printer, setup: PageSetup)->Sheet fail
 {
     try checkCancelled()
     let dc = try device(printer, setup)
-    defer discard catch Gdi32.DeleteDC(dc)
+    defer deleteDevice(dc)
     try checkCancelled()
     return try sheetForDevice(dc)
 }
 
+#[Swag.Trusted("The pixels are 'width' by 'height' of four bytes after 'convertTo', the rows that the header describes, which the call only reads")]
 private func sendPage(dc: HDC, image: *Image) fail
 {
     image.convertTo(.BGRA8)
@@ -243,12 +252,41 @@ private func sendPage(dc: HDC, image: *Image) fail
     }
 }
 
+#[Swag.Trusted("The system copies the name of the document, which ends with a zero, during the call")]
+private func startDocument(dc: HDC, name: string)->bool
+{
+    let title = Utf16.toZeroTerminated(name)
+    let info  = Gdi32.DOCINFOW{cbSize: cast(s32, #sizeof(Gdi32.DOCINFOW)), lpszDocName: title.buffer}
+    return Gdi32.StartDocW(dc, ref info) > 0
+}
+
+#[Swag.Trusted("The system only reads the number of the device context")]
+private func startPage(dc: HDC)->bool => Gdi32.StartPage(dc) > 0
+
+#[Swag.Trusted("The system only reads the number of the device context")]
+private func endPage(dc: HDC)->bool => Gdi32.EndPage(dc) > 0
+
+#[Swag.Trusted("The system only reads the number of the device context")]
+private func endDocument(dc: HDC)->bool => Gdi32.EndDoc(dc) > 0
+
+#[Swag.Trusted("The system only reads the number of the device context")]
+private func abortDocument(dc: HDC)
+{
+    Gdi32.AbortDoc(dc)
+}
+
+#[Swag.Trusted("The device context is one that 'device' made, and each is deleted once")]
+private func deleteDevice(dc: HDC)
+{
+    discard catch Gdi32.DeleteDC(dc)
+}
+
 // An unsubmitted result carries the geometry the caller needs to preview.
-func printNative(printer: *const Printer, layout: *const Layout, options: JobOptions)->Submission fail
+func printNative(printer: *const Printer, layout: *const Layout, options: JobOptions)->Submission fail where waits
 {
     try checkCancelled()
     let dc = try device(printer, options.setup)
-    defer discard catch Gdi32.DeleteDC(dc)
+    defer deleteDevice(dc)
     try checkCancelled()
     let sheet = try sheetForDevice(dc)
     if not layout.fitsPrinter(sheet)
@@ -256,10 +294,8 @@ func printNative(printer: *const Printer, layout: *const Layout, options: JobOpt
         return {sheet: sheet}
     }
 
-    let title = Utf16.toZeroTerminated(layout.document.name)
-    let info  = Gdi32.DOCINFOW{cbSize: cast(s32, #sizeof(Gdi32.DOCINFOW)), lpszDocName: title.buffer}
     try checkCancelled()
-    if Gdi32.StartDocW(dc, ref info) <= 0
+    if not startDocument(dc, layout.document.name)
     {
         fail PrintError{.PrinterFailed}
     }
@@ -269,7 +305,7 @@ func printNative(printer: *const Printer, layout: *const Layout, options: JobOpt
     {
         if not complete
         {
-            Gdi32.AbortDoc(dc)
+            abortDocument(dc)
         }
     }
 
@@ -279,13 +315,13 @@ func printNative(printer: *const Printer, layout: *const Layout, options: JobOpt
         {
             var page = #move try layout.render(index, OutputDpi)
             try checkCancelled()
-            if Gdi32.StartPage(dc) <= 0
+            if not startPage(dc)
             {
                 fail PrintError{.PrinterFailed}
             }
 
             try sendPage(dc, ref page)
-            if Gdi32.EndPage(dc) <= 0
+            if not endPage(dc)
             {
                 fail PrintError{.PrinterFailed}
             }
@@ -293,7 +329,7 @@ func printNative(printer: *const Printer, layout: *const Layout, options: JobOpt
     }
 
     try checkCancelled()
-    if Gdi32.EndDoc(dc) <= 0
+    if not endDocument(dc)
     {
         fail PrintError{.PrinterFailed}
     }

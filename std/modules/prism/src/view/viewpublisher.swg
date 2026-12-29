@@ -278,6 +278,12 @@ internal impl ViewPublisher
     // Hands the frame of `record` to the owner of `view`, and keeps its request and pose for picks.
     mtd publish(view: *View, record: *ViewFrameRecord, deviceLost = false, measured: maybe *const FrameStats = null)
     {
+        var retired: ProfileRequestRetirement
+        defer if retired.request
+        {
+            view.snapshot.recordRequestRetirement(.DeviceLoss, retired)
+        }
+
         Sync.scopedLock(ref view.mutex)
         var terminal: String
         if deviceLost
@@ -289,7 +295,7 @@ internal impl ViewPublisher
         {
             if deviceLost
             {
-                view.retireDeviceFailure(#move terminal, record.request.serial)
+                retired = view.retireDeviceFailure(#move terminal, record.request.serial)
             }
         }
 

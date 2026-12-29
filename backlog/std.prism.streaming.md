@@ -1080,25 +1080,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   ordered with their readers and writers.
 - Related: std.prism.streaming.003, std.prism.streaming.083
 
-### std.prism.streaming.114 — Batch sparse traced material updates from a streamed texture
-
-- Tags: #optim #gpu #image #3d #streaming
-- Evidence: `swapImageTextures` dirties each matching traced
-  material. `publishStreaming` flushes those rows after the
-  timed admission and transfer capture end. The dirty writer
-  groups adjacent rows only, so 256 alternating dirty rows
-  produce 256 staging copies and two Vulkan buffer transitions
-  per run even when the image upload ran asynchronously.
-- Next: promote one shared texture in two scenes with the same
-  number of affected rows, adjacent in one and interleaved in
-  the other. Profile `stream traced materials` and group the
-  sparse ranges under shared transitions within the frame
-  budget. Preserve descriptor lifetime and table ordering.
-- Done when: sparse placement no longer adds a barrier pair
-  for every run, and raster and traced draws see valid entries
-  in frame order.
-- Related: std.prism.streaming.083, std.prism.streaming.109
-
 ### std.prism.streaming.132 — Prepare streamed geometry buffers off the frame thread
 
 - Tags: #optim #concurrency #gpu #3d #streaming

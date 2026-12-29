@@ -364,7 +364,13 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
         return negate(body, value, node)
 
     case .SymTilde:
+        // Only flags hold a value for every set of their bits.
         let isFlags = body.kindOf(type) == .Enum and program.types.enumOf(type).isFlags
+        if body.kindOf(type) == .Enum and not isFlags
+        {
+            return body.reject(.SemaErrInvalidOpEnum, node, {"tok", word}, {"type", program.typeName(type)})
+        }
+
         if not isFlags and not TypeTable.isInteger(kind) and kind != .IntegerLiteral and kind != .Rune
         {
             return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", program.typeName(type)})

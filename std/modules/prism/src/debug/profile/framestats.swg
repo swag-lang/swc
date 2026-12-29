@@ -116,6 +116,7 @@ struct FrameStats
         simulationTick: SimulationTick     // Host tick of the measured inputs, when supplied.
         tickets:        [3] SubmitTicket    // Latest ticket per [[Prism.QueueKind]] for this frame.
         frameRequest:   u64                 // Serial of the [[Prism.View]] request measured, zero for direct renderer calls.
+        originRevision: u64                 // Coordinate-origin revision of the measured world, zero when unspecified.
     }
 }
 
@@ -159,6 +160,7 @@ impl FrameStats
         .simulationTick     = other.simulationTick
         .tickets            = other.tickets
         .frameRequest       = other.frameRequest
+        .originRevision     = other.originRevision
         .frameMs            = other.frameMs
         .cpuMs              = other.cpuMs
         .jobsMs             = other.jobsMs

@@ -82,6 +82,12 @@ containing two views. Each `host stages` line contains the mode index, host tick
 serial, start of camera setup, end of culling, view entry and end of submission. The last
 four values are monotonic milliseconds on a common clock, so they can be compared across views.
 
+The same option emits a `host partition` row for each measured tick and simulation partition.
+It lists the mode, tick and partition, then the ready, start and end timestamps of animation
+and physics. The timestamps use the frequency in `host clock`. For each partition, start minus
+ready measures dispatch delay. End minus start measures worker time. The ordinary report uses
+the intervals from predecessor work and leaves the readiness clock disabled.
+
 ## View families
 
 The recording-device replay submits one, two, four or eight views of the same 8,192

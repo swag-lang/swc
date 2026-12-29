@@ -215,6 +215,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   for the main view and 7.03 µs for the secondary view, with p95 of 5.83 and 8.61 µs.
   Combined binding and barrier planning took 1.12 and 2.28 µs in the median. Queue selection
   and pruning each took less than 0.25 µs in the median for either view.
+- Progress: Queue selection skips scanning declarations when both optional queues are supported.
+  Eight paired Release runs compared this guard, declaration flags and a list of optional-queue
+  passes. The 614,400 samples covered 12 to 1,024 passes and all four combinations of device
+  support. Every assigned queue and live pass matched. With 64 graphics passes and both queues
+  available, p95 through declaration, queue selection and pruning fell from 1.00 to 0.95 µs.
+  With neither available it stayed near 1.01 µs. The indexed version raised p95 from 1.08 to
+  1.28 µs with 64 passes on unavailable queues, including index construction. The guard adds
+  no retained metadata.
 - Done when: Publish hit rates, invalidation causes, bytes retained and p95 CPU cost for a
   stable camera, dynamic scale, camera cut, shader reload, reordered views and changed graph
   outputs. Compare against fresh compilation for hazards, live producers and pixels. Bound

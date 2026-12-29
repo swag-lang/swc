@@ -195,6 +195,15 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   all workers available and 617 to 486 µs with two held. The corresponding p95s were
   921 to 928 µs and 781 to 908 µs. Sixteen lists and two held workers raised p99 from
   956 to 1,126 µs while reducing the median from 644 to 600 µs.
+- Evidence: Skipping the ordering sort for equal-size lists kept the original reverse-index
+  tie break. Across eight Release pairs, the order-only median at 16 lists fell from 71 to
+  7 ns with equal sizes and rose from 73 to 83 ns with a longer last list. In 115,200 paired
+  llvmpipe submit samples with 4, 16 or 64 lists, CPU submit tails varied with the shape and
+  worker load. At 8,192 commands in 64 equal-size lists, median submit time fell from 753 to
+  631 µs with all workers available. With two held, median run p95 rose from 1,180 to 1,331 µs
+  and p99 rose from 1,551 to 2,309 µs. Both variants passed 7,200 combined samples with
+  synchronization validation enabled and half the commands assigned to the first list.
+  Keep the existing sort.
 - Next: Measure pass-view lookup and creation, native translation and pool resets during
   a representative frame replay with competing game workers and physical Vulkan hardware.
 - Done when: Compare pre-resolved views and indexed variants with the baseline, and per-worker

@@ -662,3 +662,7 @@ above, before / after: `core` 3,973.6 / 3,963.5, `swagvault` 10,567 / 10,528, `g
 
 **The entry of a thread can wait.** A function value that waits is looked for in the calls that start a thread, only in a function that gives such a value. No walk
 is added to the others.
+
+**An exchange of two values that the checker cannot tell apart.** The code of each function of two pointers of one type that returns nothing is
+followed once, and a finding on it stops at the first operation that an exchange cannot have. `sema`, before / after: `core` 4,000.2 / 4,001.6,
+`gui` 38,076 / 38,099.

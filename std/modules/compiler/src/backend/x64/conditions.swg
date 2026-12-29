@@ -353,7 +353,7 @@ private impl Emitter
         }
         else if inst.c == .equalValue
         {
-            test        = FlagTest{.Equal, .Ignored}
+            test        = FlagTest{inst.form == .Count ? .Below : .Equal, .Ignored}
             .equalValue = NoValue
         }
         else
@@ -427,7 +427,7 @@ private impl Emitter
         let wide       = inst.type == .I64
         let target     = .intTarget(inst.dst)
         let isInverted = (inst.flags & .Invert) == .Invert
-        if inst.flags & .Fused
+        if inst.flags & .Fused or inst.c == .equalValue
         {
             let test = .emitCondition(inst)
             if target != .regOf(inst.b)

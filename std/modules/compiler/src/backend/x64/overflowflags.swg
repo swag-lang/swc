@@ -462,6 +462,7 @@ private impl OverflowFlags
     mtd isWholeOf(name: u32, a, b: Factor)->bool
     {
         var whole = name
+        var taken = NoValue
         var left: [2] bool = [not isPositive(a), not isPositive(b)]
         .addInner(whole)
         for _ in 2
@@ -476,7 +477,10 @@ private impl OverflowFlags
             {
                 if .isTakenWhen(step.b, side == 0 ? a : b, side == 0 ? b : a)
                 {
-                    .addInner(step.b)
+                    // A square can subtract the same correction twice.
+                    // Both uses then disappear with the two subtractions.
+                    .addInner(step.b, step.b == taken ? 2 : 1)
+                    taken = step.b
                     .addInner(step.a)
                     left[side] = false
                     whole      = step.a
@@ -582,10 +586,10 @@ private impl OverflowFlags
     }
 
     // Records the instruction that computes `value` when what is already recorded is all that reads it.
-    mtd addInner(value: u32)
+    mtd addInner(value: u32, uses = 1_u32)
     {
         let body = .body()
-        if .count < MaxInner and body.values[value].uses == 1 and body.onlyDef(value)
+        if .count < MaxInner and body.values[value].uses == uses and body.onlyDef(value)
         {
             .inner[.count] = body.values[value].lastDef - 1
             .count         += 1

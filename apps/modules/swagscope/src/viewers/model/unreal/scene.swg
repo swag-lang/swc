@@ -491,6 +491,7 @@ private impl SceneReader
                 }
             }
             else if kind == "SkyLightComponent" or
+                    kind == "SkyAtmosphereComponent" or
                     kind == "ExponentialHeightFogComponent" or
                     kind == "PostProcessVolume" or
                     (kind == "BP_Sky_Sphere_C" and package.importPath(object.classIndex) == "/Engine/EngineSky/BP_Sky_Sphere")

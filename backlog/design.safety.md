@@ -1077,6 +1077,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   finish nothing alone (`swagvault/src/driverinstall.swg` passes on Linux only): the clauses reach an interface or a function type that cannot say them, or end on an
   `unmarked_pointer`, an `ended_view` or a foreign call. `swagvault`: several windows wait for `.mcpOperation.status`, said to still show what `opSet` ended,
   in one shared function, which is the first one to read.
+- Read on 2026-12-29: the refusal shared by the windows of `swagvault`, `.mcpOperation.status` "still shows storage that ... ended", is not one field nor a
+  limit of the checker alone. Any view field of `MainWindow` may show what a call ends in the window while its sources and `gui` are not strict: typed as a
+  `String`, the same refusal moves to `.wnd`. It stays with the clauses `where waits` and `where ends` that these windows miss, so they follow `gui`.
+  `driverinstall.swg` only lacks two `where waits` on Linux, and is refused on Windows by that shared refusal.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 - `gpu` (2026-12-29) waits on: provider registration of a function that says `waits` (`parallel{fill,extreme}`), a waiting `requireFreeDescriptors` interface (`vulkan/descriptortables`), a view field beside an owner (`cpu/textures`, `pipelinestore`, `ShaderSources` from a linked pair), raw texel and interpreter memory (`texel`, `cpu/softgpu`), and Vulkan structure fills.

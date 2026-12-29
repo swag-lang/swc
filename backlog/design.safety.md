@@ -1060,6 +1060,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   strict. `algorithms/generic` is accepted alone with `where never locks` on `swap`, and is still refused in its instances by limit (1) above.
   `thread/wavefront` takes `where ends .done.buffer` on `init`, and then `run` gives `me` to several tasks: the mutators of `AtomicValue` are not
   `const`, so that `runLane` cannot take a `const` `me`.
+- Read on 2026-12-29, three refusals that block `pixel`. (1) A method `where ends .table` of a struct with `device: maybe IDevice` is refused rightly: the
+  object behind an interface can show the list, which `memory.interface_after_end.swg` holds. Accepting it needs a new fact, that a view never shows
+  storage of its own object, for the owner to choose. The trusted blocks of `rendergpu` stay. (2) `owned[i] = fill()` and `views[i] = owned[i].toSlice()`
+  in one loop are refused because nothing says that a turn assigns an element that no earlier view shows. Two loops say it, as `jp2/sampled.swg` does
+  now (`memory.owned_then_views.swg`). (3) Two `Swag.Rects` of one value, in fields or in an array, are the question C50 of design.safety.005.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 

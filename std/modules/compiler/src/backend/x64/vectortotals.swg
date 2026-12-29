@@ -307,11 +307,18 @@ private impl Vectorizer
         .addTo(addend.total, addend.type, .widen(root, addend.type, isSigned), isMinus)
     }
 
-    // Returns pairs of products of words or distances between bytes or words added together,
+    // Returns pairs of products, counts or distances added together,
     // or `NoValue` when `index` computes something else.
     mtd pairsOf(index: u32, type: IrType, signedSum: bool)->u32
     {
-        let op      = .body().vectorOps[index]
+        let op = .body().vectorOps[index]
+        if op.isByteSum and type == .I64 and not .hasOneSize()
+        {
+            // Sum eight counts at once instead of forming and widening two four-byte sums.
+            let bytes = .body().vectorOps[op.a].a
+            return .pairOp(PairSumBytes, .I64, bytes, .constantOp(.I32, 0))
+        }
+
         let product = vectorCodeOf(.Mul, .I32)
         let isLow   = op.type == .I32 and op.code.map == product.map and op.code.opcode == product.opcode
         if op.shape == .Binary and (isLow or (op.type == .I64 and isWideProduct(op.code)))

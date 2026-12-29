@@ -35,6 +35,7 @@ func signBitOf(type: IrType)->u64 => type == .F64 ? 0x8000_0000_0000_0000_u64 : 
 enum VectorShape: u8
 {
     Constant        // The bits `imm` in every eight bytes, through the loop
+    ByteTable       // Two copies of a byte table: `imm`, then those bytes increased by `offset`
     Broadcast       // The scalar `scalar` in every lane, through the loop
     Index           // The number of the iteration, that constant `b` makes grow
     Accumulator     // Partial results that `Accumulate` and `Keep` change; starts with `scalar`
@@ -61,7 +62,7 @@ impl VectorShape
 {
     // Returns whether one register serves all the copies.
     #[Swag.Inline]
-    mtd const isShared()->bool => me == .Constant or me == .Broadcast
+    mtd const isShared()->bool => me == .Constant or me == .ByteTable or me == .Broadcast
 }
 
 // Copies of each operation in one step of a vector loop, at most.
@@ -90,6 +91,7 @@ struct VectorOp
     isMax:    bool       // `Accumulator` of a search: the greatest element wins
     isLast:   bool       // `Accumulator` of a search: the last of equal elements wins
     isMask:   bool       // Each lane is all ones or all zeros
+    isByteSum: bool     // A pair sum of two sums of byte counts, each with a multiplier of one
     isPooled: bool       // `Constant` and `Broadcast`: the operations read it from memory
 
     // `Widen` and `Narrow`: a wide value keeps the halves of each register apart. `Widen` then takes the

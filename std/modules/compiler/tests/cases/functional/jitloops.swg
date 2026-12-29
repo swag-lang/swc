@@ -234,7 +234,7 @@ private func isVectorized(module: *const IrModule)->bool
 // Counts of bits and exchanges of bytes, which work on the lanes with simpler operations.
 #test
 {
-    const Count = 45
+    const Count = 301     // One-hot bits, all byte patterns and a scalar tail
 
     func write(b: *IrWriter, offset: u32, op: IrOp, type: IrType)
     {
@@ -256,14 +256,22 @@ private func isVectorized(module: *const IrModule)->bool
         default: buildLoop(ref module, 8, func(b, offset) { write(b, offset, .SwapBytes, .I64) })
         }
 
-        Swag.require(isVectorized(ref module))
+        var body: X64.Body
+        body.build(ref module, 0)
+        var tables: u32
+        for ref op in body.vectorOps where op.shape == .ByteTable
+        {
+            tables += 1
+        }
+
+        Swag.require(body.vectorLoops.count == 1 and tables == 1)
         let program = expect JitProgram.compile(ref module)
         if k < 4
         {
             var from, into: [Count] u32
             for i in Count
             {
-                from[i] = i < 33 ? cast(u32, 0x8000_0000_u64 >> i) : 0x0102_0304_u32 * #wrap cast(u32, i)
+                from[i] = i < 33 ? cast(u32, 0x8000_0000_u64 >> i) : 0x0102_0305_u32 * #wrap cast(u32, i)
             }
 
             cast(Loop, program.address(0))(ref into, ref from, ref from, Count)

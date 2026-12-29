@@ -476,6 +476,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.097 — Prove offline gameplay coverage on a clean installation
 
 - Tags: #test #validate #robustness #gpu #rendering #build #3d
+- Progress: Scene preparation queues the software probe variant that unlit, diffuse and
+  factor-based scenes can use while the hardware top level is pending. The High warm-cache
+  replay now finds that variant before the first frame and reopens with zero stage compiles.
+  The replay previously cooked one software probe stage in the background on the second open.
 - Next: Install only the shipped packs. Disable stage compilation, empty writable caches and
   disconnect the shared tier. Replay camera cuts, weather, zone changes, multiple views, MSAA
   changes and optional paths on full and reduced feature profiles.

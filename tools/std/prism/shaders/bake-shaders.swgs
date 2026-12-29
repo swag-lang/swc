@@ -2,14 +2,48 @@
 // neutral permutations, and of every glTF scene under an optional directory, at one and four
 // samples. Run with:
 //   swc run -f tools/std/prism/shaders/bake-shaders.swgs -bc release --run-arg OUTPUT [--run-arg SCENES]
-// The set is `OUTPUT/shaders`; ship it as `prism-shaders` beside the executable, or name it with
-// `SWAG_PRISM_SHADERS` or `VulkanDeviceOptions.bakedShaders`. The device compiles under the
-// validation layer and reads no other tier, so the set holds all it drew. A device with other features,
-// such as ray queries or shorter buffer descriptors, cooks its own variants of the traced passes.
+// The set is `OUTPUT/shaders`. It includes a coverage manifest for the adapter and the scenes
+// in this bake. Ship the directory as `prism-shaders` beside the executable, or name it with
+// `SWAG_PRISM_SHADERS` or `VulkanDeviceOptions.bakedShaders`. A different device profile can
+// choose other stage variants. A failed bake preserves the last published set.
 #import("core", location: "swag@std")
 #import("prism", location: "swag@std")
 
 using Core
+
+const CoverageFile = "shader-coverage.json"
+const BakeSamples: [2] u32 = [1, 4]
+const FrameSize = 64_u32
+const OddMeterSize = 65_u32
+
+struct BakeScene
+{
+    asset:    String
+    rendered: bool
+}
+
+struct BakeArtifact
+{
+    path:  String
+    bytes: u64
+}
+
+struct BakeCoverage
+{
+    version:           u32 = 1
+    adapter:           String
+    rayQueries:        bool
+    meshShaders:       bool
+    storageRange:      u64
+    toolchain:         String
+    samples:           [2] u32 = BakeSamples
+    frameSize:         u32 = FrameSize
+    meteringSizes:     [2] u32 = [FrameSize, OddMeterSize]
+    neutralFallbacks:  bool = true
+    emptyFrames:       bool = true
+    scenes:            Array!{BakeScene}
+    stages:            Array!{BakeArtifact}
+}
 
 #main
 {
@@ -20,36 +54,73 @@ using Core
         return
     }
 
-    let output = String.from(arguments[1])
-    let scenes = arguments.count > 2 ? String.from(arguments[2]) : String.from("")
-    let baked  = Path.combine(output, "shaders")
-    let empty  = Path.combine(output, "empty")
-    catch Directory.delete(baked, recurse: true)
-    expect Directory.create(empty, recurse: true)
-    defer catch Directory.delete(empty, recurse: true)
-
-    let device = expect Prism.openVulkanDevice({validation: true, cacheDirectory: output, bakedShaders: empty})
-    let gpu: Prism.IDevice = device
-    let count  = expect bake(gpu, scenes)
-    let stats  = device.stats()
-    Prism.VulkanDevice.close(device)
-    Console.printf("bake-shaders: % scenes, % shaders compiled, % validation messages\n", count, stats.shaderCompiles, stats.validationMessages)
+    let scenes = arguments.count > 2 ? arguments[2] : ""
+    let result = expect bakeShipping(arguments[1], scenes)
+    Console.printf("bake-shaders: % scenes, % shaders compiled, 0 validation messages\n", result.scenes, result.compiled)
 }
 
-// Creates the renderer and its neutral permutations, draws each scene of `scenes` once per
-// sample count, and returns how many scenes it drew.
-func bake(gpu: Prism.IDevice, scenes: String)->u32 fail
+// Keeps unpublished artifacts and driver caches in a separate directory until the bake succeeds.
+func bakeShipping(output, scenes: string)->struct {scenes, compiled: u64} fail
+{
+    let root    = try Path.absolute(output)
+    let stage   = Path.combine(root, Format.toString(".shader-bake-%", Guid128.random()))
+    let cache   = Path.combine(stage, "cache")
+    let empty   = Path.combine(stage, "empty")
+    try Directory.create(empty, recurse: true)
+    defer catch Directory.delete(stage, recurse: true)
+
+    var coverage: BakeCoverage
+    var compiled: u64
+    scope
+    {
+        let device = try Prism.openVulkanDevice({validation: true, cacheDirectory: cache, bakedShaders: empty})
+        defer Prism.VulkanDevice.close(device)
+        let gpu: Prism.IDevice = device
+        let features = device.features()
+        coverage.adapter      = device.adapterId().toString()
+        coverage.rayQueries   = features.rayQuery
+        coverage.meshShaders  = features.meshShaders
+        coverage.storageRange = features.maxStorageBufferBytes
+
+        coverage.scenes = try bake(gpu, scenes)
+        device.waitForShaderCooks()
+        try gpu.wait(device.graphicsTicket())
+        let stats = device.stats()
+        if stats.validationMessages
+        {
+            fail Errors.InvalidFormatError{Errors.mkString(Format.toString("shader bake produced % Vulkan validation messages", stats.validationMessages))}
+        }
+
+        compiled = stats.shaderCompiles
+    }
+
+    let portable = Path.combine(stage, "portable")
+    try Directory.create(portable)
+    try collectPacks(Path.combine(cache, "shaders"), portable, ref coverage)
+    let published = Path.combine(root, "shaders")
+    try publishPacks(portable, published)
+
+    var rendered = 0_u64
+    for ref scene in coverage.scenes where scene.rendered
+    {
+        rendered += 1
+    }
+
+    return {rendered, compiled}
+}
+
+// Creates the neutral permutations and fixed passes, then draws each scene at both sample counts.
+func bake(gpu: Prism.IDevice, scenes: string)->Array!{BakeScene} fail
 {
     var renderer = try Prism.Renderer.create(gpu)
     try renderer.bakeFallbacks()
-    let target = try gpu.createTarget({width: 64, height: 64})
+    let target = try gpu.createTarget({width: FrameSize, height: FrameSize})
     defer gpu.destroyTarget(target)
 
     // The passes of an empty frame at each sample count.
-    let samples: [2] u32 = [1, 4]
     var nothing: Prism.RenderWorld
     var origin:  Prism.OrbitCamera
-    for count in samples
+    for count in BakeSamples
     {
         renderer.settings.samples = count
         try renderer.render(ref nothing, origin, target, {0, 0, 0, 1})
@@ -61,19 +132,21 @@ func bake(gpu: Prism.IDevice, scenes: String)->u32 fail
     renderer.settings.bloom.intensity = 0
     renderer.settings.autoExposure = {enabled: true, localStrength: 0}
     try renderer.render(ref nothing, origin, target, {0, 0, 0, 1})
-    let oddTarget = try gpu.createTarget({width: 65, height: 65})
+    let oddTarget = try gpu.createTarget({width: OddMeterSize, height: OddMeterSize})
     defer gpu.destroyTarget(oddTarget)
     try renderer.render(ref nothing, origin, oddTarget, {0, 0, 0, 1})
     renderer.settings = settings
 
-    var result = 0_u32
-    if scenes.isEmpty()
+    var result: #returntype
+    if not scenes.count
     {
         return result
     }
 
-    let files = try Directory.enumerateFiles(scenes, recurse: true)
-    for file in files
+    let root   = try Path.absolute(scenes)
+    var files  = try Directory.enumerateFiles(root, recurse: true)
+    files.sort(func(left, right: File.FileInfo)->s32 => Utf8.compare(left.fullName, right.fullName))
+    for ref file in files
     {
         let extension = Path.extension(file.fullName) orelse ""
         if extension != ".glb" and extension != ".gltf"
@@ -81,8 +154,27 @@ func bake(gpu: Prism.IDevice, scenes: String)->u32 fail
             continue
         }
 
-        var scene = catch Prism.Scene.load(file.fullName) orelse Prism.Scene{}
-        if scene.nodes.isEmpty()
+        var relative = file.fullName[root.count until]
+        while relative.count and Path.isDirectorySeparator(relative[0])
+        {
+            relative = relative[1 until]
+        }
+
+        var asset = String.from(relative)
+        #static if #os == Swag.TargetOs.Windows
+        {
+            asset.replace('\\'_rune, "/")
+        }
+
+        var scene: Prism.Scene
+        catch { scene = try Prism.Scene.load(file.fullName) } as error
+        {
+            fail Errors.InvalidFormatError{Errors.mkString(Format.toString("cannot load scene '%' for the shader bake (%)", asset, Errors.message(error)))}
+        }
+
+        let rendered = not scene.nodes.isEmpty()
+        result.add({#move asset, rendered})
+        if not rendered
         {
             continue
         }
@@ -93,14 +185,73 @@ func bake(gpu: Prism.IDevice, scenes: String)->u32 fail
         var camera: Prism.OrbitCamera
         camera.fit(scene.bounds())
 
-        for count in samples
+        for count in BakeSamples
         {
             renderer.settings.samples = count
             try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
-
-        result += 1
     }
 
     return result
+}
+
+// Identifies files that the shader cache can consume as a read-only tier.
+func isPortableStageFile(name: string)->bool
+{
+    return name == Prism.ShaderToolchainFileName or
+           (Utf8.startsWith(name, "shader-") and (Utf8.endsWith(name, ".swagpack") or Utf8.endsWith(name, ".cookmanifest")))
+}
+
+// Separates the shader packs from driver caches and writes their deterministic inventory.
+func collectPacks(cache, portable: string, coverage: *BakeCoverage) fail
+{
+    var files = try Directory.enumerateFiles(cache)
+    files.sort(func(left, right: File.FileInfo)->s32 => Utf8.compare(left.fullName, right.fullName))
+    for ref file in files
+    {
+        let name = unwrap Path.fileName(file.fullName)
+        if not isPortableStageFile(name)
+        {
+            continue
+        }
+
+        if Utf8.endsWith(name, ".swagpack")
+        {
+            coverage.stages.add({String.from(name), file.size})
+        }
+
+        try File.move(Path.combine(portable, name), file.fullName, replace: false)
+    }
+
+    let toolchain = try File.readAllText(Path.combine(portable, Prism.ShaderToolchainFileName))
+    coverage.toolchain = String.from(Latin1.trim(toolchain))
+    if coverage.toolchain.isEmpty() or coverage.stages.isEmpty()
+    {
+        fail Errors.InvalidFormatError{"the shader bake produced no portable stage set"}
+    }
+
+    var buffer: ConcatBuffer
+    var encoder: Serialization.Encoder!{Serialization.Write.Json}
+    encoder.serializer.options.saveBlanks = true
+    try encoder.writeAll(ref buffer, deref coverage)
+    discard try File.writeAllBytes(Path.combine(portable, CoverageFile), buffer)
+}
+
+// Replaces generated files through the installation journal. Files outside the bake are kept.
+func publishPacks(portable, published: string) fail
+{
+    try Directory.create(published, recurse: true)
+    let previous = try Directory.enumerateFiles(published)
+    var replace: Array!{string}
+    for ref file in previous
+    {
+        let name = unwrap Path.fileName(file.fullName)
+        if isPortableStageFile(name) or name == CoverageFile or
+           (Utf8.startsWith(name, "vulkan-") and Utf8.endsWith(name, ".cache"))
+        {
+            replace.add(name)
+        }
+    }
+
+    try Env.replaceInstallation(portable, published, replace.toSlice())
 }

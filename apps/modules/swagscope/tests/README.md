@@ -1989,8 +1989,10 @@ The test reports missing dependencies and checks scene references, file sizes an
 geometry decoding. Set `SWAGSCOPE_TEST_UNREAL_RENDER=1` to render a 320-pixel-wide view on
 a Vulkan device. The test uses an authored camera if one is available and waits for three stable
 visibility samples with drawable resources. Set `SWAGSCOPE_TEST_UNREAL_CAPTURE` to an absolute
-PNG path to also save a 1280-pixel-wide frame at High quality with shadows and without
-diagnostic overlays. `SWAGSCOPE_TEST_UNREAL_POSE` optionally sets the camera for a reference
+PNG path to save a 640-pixel-wide Low frame for checking geometry and material coverage. Set
+`SWAGSCOPE_TEST_UNREAL_REPORT_ALL=1` to include approximations in the report. Once visible content
+matches the reference, use `SWAGSCOPE_TEST_UNREAL_CAPTURE_QUALITY=high` for a 1280-pixel-wide High
+frame with shadows and without diagnostic overlays. `SWAGSCOPE_TEST_UNREAL_POSE` sets the camera for a reference
 without a saved camera actor. Give eight space-separated numbers for the eye XYZ, target XYZ,
 vertical field of view in degrees and aspect ratio. Lengths are in Prism's Y-up meters.
 Keep the output

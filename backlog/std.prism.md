@@ -1036,6 +1036,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   (`screenspace.swg`), the page marks run again (1.2 ms), and the lit scene copy rebuilds its
   whole mip chain at full resolution (2.4 ms, `transparentpass.swg`). The traced reflections visit
   every tile (9.5 ms of trace).
+- Progress: Hybrid screen reflections read the base level of the lit scene history. The copy
+  now writes just that level when no screen-space resolve reads coarser levels. The two banks
+  use 10.54 MiB fewer texels at 1080p and 42.19 MiB fewer at 4K. Screen-space reflection and
+  diffuse resolves still build the chain. Reactivating either resolve regenerates the history.
+- Validation: 24 matching odd-size Vulkan captures across hybrid, hybrid plus diffuse, and
+  screen-space reflection modes are byte-identical while the camera turns. A native test
+  switches among the three modes and checks both bank descriptions and the recorded mip builds.
 - Next: once a history is long, refresh a share of its tiles per frame (one in two, then one in
   four) for the final gather and the traced reflections; skip the sky and empty tiles through an
   indirect list; skip the marks when the depth, the camera and the windows have not moved; limit

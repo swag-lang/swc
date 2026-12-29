@@ -1037,15 +1037,18 @@ impl ScreenSpaceLighting
         .previousDepth      = linearDepth.previous
         .previousDepthValid = depthValid
 
-        // Only ray hits use the mipmapped lit scene. After a gap, capture the
-        // new frame before tracing against it.
+        // The hybrid reflection shader samples level zero. Screen-space resolves
+        // need coarser levels, including when diffuse tracing runs alongside it.
         .lit = {}
         var previousLit: GraphResource
         .diagnostics = {}
-        let gather = .gatherTracing.active and .probes.volume != 0
-        if settings.reflections.enabled or (settings.diffuse.enabled and not gather)
+        let gather            = .gatherTracing.active and .probes.volume != 0
+        let screenReflections = settings.reflections.enabled and not hybridReflections
+        let screenDiffuse     = settings.diffuse.enabled and not gather
+        if settings.reflections.enabled or screenDiffuse
         {
-            let lit = graph.createReprojectedHistory("lit scene", {width: width, height: height, format: .Rgba16Float, mipmaps: true, renderable: true})
+            let lit = graph.createReprojectedHistory("lit scene", {width: width, height: height, format: .Rgba16Float,
+                                                                  mipmaps: screenReflections or screenDiffuse, renderable: true})
             .lit = lit.current
             if depthValid and graph.isHistoryValid(lit.previous)
             {
@@ -1125,7 +1128,7 @@ impl ScreenSpaceLighting
             result.occlusion = .declareOcclusion(graph, settings, width, height, linearDepth.previous, depthValid)
         }
 
-        if previousLit.isValid() and settings.reflections.enabled and not hybridReflections
+        if previousLit.isValid() and screenReflections
         {
             let traced = settings.reflections
             let trace  = Shading.ScreenTracePush{view: view, iterations: traced.iterations, maxRoughness: traced.maxRoughness, thickness: traced.thickness, distance: traced.distance}
@@ -1138,7 +1141,7 @@ impl ScreenSpaceLighting
             result.diffuse     = gathered.radiance
             result.gatherState = gathered.state
         }
-        else if previousLit.isValid() and settings.diffuse.enabled
+        else if previousLit.isValid() and screenDiffuse
         {
             let traced = settings.diffuse
             let trace  = Shading.ScreenTracePush{view: view, iterations: traced.iterations, maxRoughness: 1, thickness: traced.thickness, distance: traced.distance}
@@ -1286,7 +1289,9 @@ impl ScreenSpaceLighting
     mtd declareLitCopy(graph: *RenderGraph, pipeline: PipelineHandle, sceneColor: GraphResource)->*TransmissionCopyPass
         where ends graph
     {
-        .litCopy = TransmissionCopyPass{pipeline: pipeline, sceneColor: sceneColor, copy: .lit, gbuffer: .gbuffer}
+        let lit = ref graph.resources[.lit.id - 1]
+        .litCopy = TransmissionCopyPass{pipeline: pipeline, sceneColor: sceneColor, copy: .lit, gbuffer: .gbuffer,
+                                        baseLevelOnly: not lit.textureDesc.mipmaps}
         let pass = graph.addPass("lit scene copy")
         graph.read(pass, sceneColor)
         graph.read(pass, .gbuffer)

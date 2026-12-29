@@ -97,6 +97,39 @@ func packClusters(dag: CookedClusterDag)->Array!{u8}
 
 func sameBytes(a, b: [..] const u8)->bool => a.count == b.count and (a.count == 0 or Memory.compare(a.buffer, b.buffer, a.count) == 0)
 
+// Raw cooked pages contain the exact words the pool would build from compact pages.
+#test
+{
+    let shape = clusterPageShape(24)
+    let compact = cookClusters(ref shape)
+    let streams = GeometryStreams.build(ref shape)
+    let raw = MeshPageCook.build(ref shape, geometryHead(ref shape, streams), streams.view(shape.indices.toSlice()), uploadReady: true)
+    Swag.require(raw.parts.count == compact.parts.count and not raw.parts.isEmpty())
+    let packed = packClusters(raw)
+    let index  = expect Streaming.Pack.Index.parse(packed.toSlice())
+    let dag    = readMeshClusters(ref index, cast(u32, shape.indices.count))
+    Swag.require(dag.clusters.count == raw.parts.count)
+    var expanded = 0_u64
+    for ref page, number in raw.parts
+    {
+        let compactBytes = compact.parts[number].toSlice()
+        let widened = ClusterPage.widened(compactBytes)
+        let expected = widened.isEmpty() ? compactBytes : widened.toSlice()
+        expanded += widened.isEmpty() ? 0 : 1
+        let cluster = ref dag.clusters[number]
+        let range = index.resourceChunks(cluster.resource)
+        Swag.require(range.count == 1 and cluster.uploadReady and cluster.poolBytes() == expected.count)
+        let chunk = index.chunk(range.first)
+        Swag.require(chunk.codec == .None and chunk.outputSize == expected.count)
+        let bytes = packed.toSlice()[chunk.fileOffset until chunk.fileOffset + chunk.storedSize]
+        let header = expect ClusterPage.check(bytes)
+        Swag.require(header.layout & ClusterPage.WideIndices)
+        Swag.require(sameBytes(bytes, expected) and sameBytes(bytes, page.toSlice()))
+    }
+
+    Swag.require(expanded > 0)
+}
+
 // Returns the clusters a cut draws for an eye at `eye`, everything in view; with `resident`, as far
 // as the clusters marked resident allow.
 func cutOf(dag: *const MeshClusterDag, eye: Vector3, error: f32, resident: bool = false)->Array!{u32}

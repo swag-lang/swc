@@ -53,6 +53,7 @@ struct TaskGraph
     mutex:       Swag.Mutex                  // Guards node storage and the first failure.
     remaining:   AtomicValue!{u32}           // Added nodes that have not completed while the graph runs.
     started:     bool                        // Whether the graph was started and not reset since.
+    timeReady:   bool                        // Read a clock before dispatching jobs.
     hasCaller:   bool                        // Whether a job must run on the calling thread.
     callerId:    u64                         // Thread that starts and waits for caller jobs.
     callerHead:  maybe *TaskGraphNode        // Ready caller jobs, guarded by mutex.
@@ -88,20 +89,21 @@ struct TaskGraphNode
     parent:       maybe *TaskGraphNode     // The job that spawned this one.
     body:         maybe func||(TaskJob) fail
     executor:     maybe *Swag.Executor
-    priority:     Swag.TaskPriority
     pending:      AtomicValue!{u32}     // Predecessors not completed, plus one while held.
     unfinished:   AtomicValue!{u32}     // This job and the jobs it spawned, until each completes.
     lock:         Swag.Mutex            // Guards `successors` against `completed`.
+    successors:   Array!{*TaskGraphNode}     // Jobs that wait for this one; kept between builds.
+    firstSpawned: maybe *TaskGraphNode       // Jobs spawned by this one, released when its body returns.
+    nextSpawned:  maybe *TaskGraphNode
+    readyTick:    u64             // When a timed job became runnable, before queue submission.
+    nextReady:    maybe *TaskGraphNode
+    priority:     Swag.TaskPriority
     completed:    bool
     held:         bool                       // Whether the hold is still counted in `pending`.
     onCaller:     bool                       // Runs in wait, on the thread that starts the graph.
     keepOnCancel: bool                       // A cleanup job also runs after the graph has failed or been cancelled.
-    successors:   Array!{*TaskGraphNode}     // Jobs that wait for this one; kept between builds.
-    firstSpawned: maybe *TaskGraphNode       // Jobs spawned by this one, released when its body returns.
-    nextSpawned:  maybe *TaskGraphNode
     inCheck:      bool     // Scratch for the cycle check.
     degree:       u32
-    nextReady:    maybe *TaskGraphNode
 }
 
 // Nodes allocated together, so a node never moves.
@@ -129,6 +131,16 @@ impl TaskJob
 
     // Returns the graph the job belongs to.
     mtd const graph()->*TaskGraph => unwrap (unwrap .node).graph
+
+    // Returns the time when this job became runnable, in [[Core.Time.monotonicTicks]] units.
+    //
+    // The sample precedes dispatch to the caller, a worker or an executor. Returns zero when
+    // [[Core.Threading.TaskGraph.setRunnableTiming]] is disabled.
+    mtd const readyAt()->u64
+    {
+        let node = unwrap .node
+        return (unwrap node.graph).timeReady ? node.readyTick : 0
+    }
 
     // Returns whether the graph was cancelled, or a job failed, so the job can return early.
     mtd const isCancelled()->bool => .graph().cancelled.isRaised()
@@ -326,10 +338,20 @@ impl TaskGraph
         }
     }
 
+    // Enables a readiness timestamp for each job during the next run of this graph.
+    //
+    // Call before starting the graph. The setting is off by default and persists across
+    // [[Core.Threading.TaskGraph.reset]]. A job reads its timestamp with [[Core.Threading.TaskJob.readyAt]].
+    mtd setRunnableTiming(enabled: bool)
+    {
+        Swag.assert(not .started, "runnable timing is configured before the graph starts")
+        .timeReady = enabled
+    }
+
     // Returns whether the graph was started since its last reset.
     //
-    // Once started, the graph accepts new jobs only through [[Core.Threading.TaskJob.spawn]]
-    // until the host resets it.
+    // Once started, jobs can only be added by a running job through [[Core.Threading.TaskJob.spawn]]
+    // or [[Core.Threading.TaskJob.spawnCaller]] until the host resets the graph.
     mtd const isStarted()->bool => .started
 
     // Returns whether every job of a started graph has completed.
@@ -536,6 +558,11 @@ impl TaskGraph
         if node.pending.sub(1) != 1
         {
             return
+        }
+
+        if .timeReady
+        {
+            node.readyTick = Time.monotonicTicks()
         }
 
         if node.onCaller

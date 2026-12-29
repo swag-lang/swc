@@ -203,11 +203,11 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
     // Polling more frequently does not make the batch ready any sooner.
     const FrameNs = 16_000_000
     var window = StreamingFrameBudget{startNs: 10_000_000, frameNs: FrameNs}
-    traced.stage(0, small.streams.view(small.indices.toSlice()), 0.1)
+    traced.stage(1, small.streams.view(small.indices.toSlice()), 0.2)
     traced.awaitStaged()
     let firstPoll = expect traced.update(gpu, budget: window)
     Swag.require(not firstPoll)
-    traced.stage(1, small.streams.view(small.indices.toSlice()), 0.2)
+    traced.stage(0, small.streams.view(small.indices.toSlice()), 0.1)
     traced.awaitStaged()
     window.startNs += FrameNs - 1
     let early    = expect traced.update(gpu, budget: window)
@@ -217,6 +217,7 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
     let due = expect traced.update(gpu, budget: window)
     Swag.require(due)
     Swag.require(traced.entered.count == 2 and traced.left.count == 0)
+    Swag.require(traced.entered[0] == 1 and traced.entered[1] == 0)
     Swag.require(traced.primitives[0].triangleCount == smallTriangles and traced.primitives[1].triangleCount == smallTriangles)
     Swag.require(traced.errors[0] == 0.1 and traced.errors[1] == 0.2 and traced.revision == 1)
     Swag.require(traced.stats().proxies == 2 and traced.stats().updates == 1)
@@ -246,7 +247,7 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
 
     // A pending replacement leaves the old proxy traceable. Once ready, the old one leaves
     // and the new one enters in the same update.
-    traced.stage(1, small.streams.view(small.indices.toSlice()), 0.3)
+    traced.stage(0, small.streams.view(small.indices.toSlice()), 0.3)
     traced.awaitStaged()
     scope
     {
@@ -263,18 +264,32 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
         }
 
         Swag.require(not expect traced.update(gpu), "a pending replacement withdrew the old proxy")
-        Swag.require(traced.errors[1] == 0.2 and traced.primitives[1].triangleCount == smallTriangles)
+        Swag.require(traced.errors[0] == 0.1 and traced.primitives[0].triangleCount == smallTriangles)
     }
 
     Swag.require(expect traced.update(gpu))
 
     Swag.require(traced.left.count == 1 and
                  traced.entered.count == 1 and
-                 traced.errors[1] == 0.3 and
+                 traced.errors[0] == 0.3 and
                  traced.stats().proxies == 3)
     Swag.require(traced.garbage == smallTriangles and traced.stats().compactions == 0)
 
-    // The large proxy leaves: its triangles outnumber the live ones, so the arrays are compacted.
+    func linksOf(scene: *const RayScene, primitive: u32)->Array!{u32}
+    {
+        let span = scene.spans[primitive]
+        let record = scene.primitives[primitive]
+        var result: #returntype
+        for node in scene.blasNodes.toSlice()[span.firstNode until span.firstNode + span.nodeCount]
+        {
+            result.add(node.first - (node.count ? record.firstTriangle : span.firstNode))
+        }
+        return result
+    }
+
+    // The large proxy leaves and the first inserted proxy moves forward in the compacted arrays.
+    let firstNode = traced.spans[1].firstNode
+    let links = linksOf(traced, 1)
     traced.withdraw(2)
     Swag.require(expect traced.update(gpu))
 
@@ -282,6 +297,7 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
     Swag.require(traced.stats().compactions == 1 and traced.garbage == 0 and traced.stats().proxies == 2)
     Swag.require(traced.triangles.count == traced.baseTriangles + smallTriangles * 2, "the compaction kept departed triangles")
     Swag.require(positionsOf(traced, 0).toSlice() == before.toSlice(), "the compaction changed a live proxy")
+    Swag.require(traced.spans[1].firstNode > firstNode and linksOf(traced, 1).toSlice() == links.toSlice())
     for primitive in 2
     {
         let record = traced.primitives[primitive]

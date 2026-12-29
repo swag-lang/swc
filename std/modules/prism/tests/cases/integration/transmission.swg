@@ -1439,6 +1439,51 @@ func glassPanelScene(roughness: f32)->Prism.Scene
                  "the glass exit traces a volume beyond the pixel budget")
 }
 
+// An index-matched volume gets its attenuation from the layered transmission result.
+#[Swag.TestTag("integration.renderer.vulkan.closedglass")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.TracedReflections.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, 1, 0.6)
+    renderer.settings.headlight                        = 0
+    renderer.settings.samples                          = 1
+    renderer.settings.tracedReflections.frontLayer     = false
+    renderer.settings.screenSpace.enabled              = true
+    renderer.settings.screenSpace.occlusion.enabled    = false
+    renderer.settings.screenSpace.diffuse.enabled      = false
+    renderer.settings.screenSpace.reflections.enabled  = false
+    renderer.settings.screenSpace.antiAliasing.enabled = false
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{metallic: 0, roughness: 0, transmission: 1, ior: 1,
+                                       volume: {thickness: 0.8, attenuationDistance: 0.8, attenuationColor: {0.25, 1, 1}}})
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {1, 1, 1, 1}})
+    var sphere = primitiveOf(0)
+    addSphere(ref sphere, 0.4, 24)
+    var primitives: Array!{Prism.Primitive}
+    primitives.add(#move sphere)
+    placeMesh(ref scene, #move primitives)
+    addSquare(ref scene, 1, -1.5, 1)
+
+    let raster = (expect drawnFromFront(gpu, ref renderer, ref scene, 96, 96)).pixelColor(48, 48)
+    renderer.settings.tracedReflections.enabled = true
+    let matched = (expect drawnFromFront(gpu, ref renderer, ref scene, 96, 96)).pixelColor(48, 48)
+    Swag.require(livePasses(ref renderer, "glass refraction") == 0)
+    Swag.require(matched == raster and matched.g > matched.r + 20)
+
+    scene.materials[0].ior = 1.5
+    discard expect drawnFromFront(gpu, ref renderer, ref scene, 96, 96)
+    Swag.require(livePasses(ref renderer, "glass refraction") == 1)
+}
+
 // Two small closed volumes share the ray budget while keeping their own screen coordinates.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

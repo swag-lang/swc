@@ -64,8 +64,7 @@ private func traceScreenReflection(push: *const ReflectionScreenPush, parameters
     }
 
     let expected = Swag.exp2(motion.z)
-    let previous = push.previousDepth.sample(view.nearest(), uv).x
-    if expected <= 0 or Swag.abs(previous - expected) > 0.005 * expected
+    if expected <= 0
     {
         return false
     }
@@ -79,7 +78,13 @@ private func traceScreenReflection(push: *const ReflectionScreenPush, parameters
 
     // The lit copy carries the luminance of view textures through the bilinear footprint. A changing display cannot reuse a long
     // history.
-    let lit        = push.lit.sample(view.linear(), uv)
+    let history = screenHitHistory!{true}(view, push.lit, push.previousDepth, uv, expected, 0.005, 0)
+    if history.light.w <= 0
+    {
+        return false
+    }
+
+    let lit        = cast(F32x4, [history.light.x, history.light.y, history.light.z, history.changing]) / history.light.w
     let light      = Swag.min(lit.xyz / Swag.max(view.exposure.y, 1e-8), ReflectionHalfMax)
     let isChanging = motion.w > 0 or lit.w > 0.2 * Swag.vecDot(lit.xyz, Luminance)
     Swag.Shader.store(push.rays.image(), cell, [point.x, point.y, point.z, 1])

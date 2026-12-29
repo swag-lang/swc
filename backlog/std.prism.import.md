@@ -401,11 +401,14 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.031 — Decide GLB range loading before reading the entire root
 
 - Tags: #optim #test #memory #3d #streaming
-- Next: Compare Scene.load with only deferExternalAboveBytes against explicit deferral on a
-  small JSON chunk with a large referenced BIN chunk. Test just below, at and above threshold
-  with maxInputBytes between JSON and file size.
-- Evidence: The range branch checks explicit flags before File.readAllBytes. Scope separately
-  checks the root size before calling Prism.
+- Progress: `Scene.load` considers the size of the GLB root before reading its payload.
+  A root above `deferExternalAboveBytes` enables the range loader and both deferral options.
+  The threshold alone loads a 1 MiB fixture within a 4 KiB input budget and produces the same
+  geometry range and identity as explicit deferral. At the threshold the fixture loads eagerly
+  and the same 4 KiB budget rejects it.
+- Next: Decide range loading when the root fits the threshold but its external buffers and
+  images put the total above it. Measure read traffic and preserve the diagnostics for all
+  inputs read eagerly.
 - Done when: The threshold alone selects partial reads when eligible. Track actual bytes and
   verify identical diagnostics, bounds and final content for path, memory and mixed external
   dependencies. Charge all required eager data.

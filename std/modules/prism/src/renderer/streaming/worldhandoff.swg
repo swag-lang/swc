@@ -642,6 +642,19 @@ impl WorldHandoff
     // [[Prism.View]]. Keep the source unchanged until this returns. A received state can be
     // rendered or presented later, through the reader's usual frame loop.
     mtd deliver(source: *const RenderWorld)->WorldDelivery
+        => .deliverPacket(source, [], 0, captureViews: false)
+
+    // Publishes one world and its view inputs at `tick` and waits for the reader to apply them.
+    //
+    // Call this on the producer thread before pausing a simulation that publishes frames.
+    // The reader must continue calling [[Prism.WorldHandoff.receiveFrame]] on another thread.
+    // Keep `source`, `views` and their inputs unchanged until this call returns. After publication,
+    // the borrowed objects and device resources follow the lifetime in [[Prism.WorldHandoff.publishFrame]].
+    // The result confirms receipt by the reader. The reader can render and present the frame later.
+    mtd deliverFrame(source: *const RenderWorld, views: [..] const RenderView, tick: u64)->WorldDelivery
+        => .deliverPacket(source, views, tick, captureViews: true)
+
+    private mtd deliverPacket(source: *const RenderWorld, views: [..] const RenderView, tick: u64, captureViews: bool)->WorldDelivery
     {
         .deliveryMutex.lock()
         defer .deliveryMutex.unlock()
@@ -657,7 +670,7 @@ impl WorldHandoff
         {
             // The reader must be able to apply and release packets during snapshot capture.
             .deliveryMutex.unlock()
-            let posted = .publish(source)
+            let posted = .publishPacket(source, views, tick, captureViews)
             .deliveryMutex.lock()
             if posted
             {
@@ -685,6 +698,7 @@ impl WorldHandoff
     }
 
     // Cancels the current delivery wait and subsequent waits until [[Prism.WorldHandoff.resumeDelivery]].
+    //
     // Already published packets stay available to the reader.
     mtd cancelDelivery()
     {

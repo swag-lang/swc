@@ -5,68 +5,37 @@
 core | Core.Slice.sort | values keeps values.value | 'values keeps values' says it
 core | Core.swap | x keeps x.table | the content of 'x' goes to 'y', which 'y keeps x' says
 core | Core.swap | y keeps y.table | the content of 'y' goes to 'x', which 'x keeps y' says
-pixel | Pixel.BackdropEffect.draw | painter.tess keeps painter | the tessellator only links its own triangles and edges
-pixel | Pixel.ImageCanvas.toImage | .painter.tess keeps me | the tessellator only links its own triangles and edges
-pixel | Pixel.ImageCanvas.toImage | .painter.tess.edgeEvent.constrainedEdge keeps me | the tessellator only links its own triangles and edges
-pixel | Pixel.ImageCanvas.toImage | .painter.tess.edges keeps me | the tessellator only links its own triangles and edges
-pixel | Pixel.ImageCanvas.toImage | .painter.tess.freeEdges keeps me | the tessellator only links its own triangles and edges
-pixel | Pixel.ImageCanvas.toImage | .painter.tess.freeTriangles keeps me | the tessellator only links its own triangles and edges
 pixel | Pixel.MathExpression.measure | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
-pixel | Pixel.Painter.drawMath | .tess keeps me | the tessellator only links its own triangles and edges
-pixel | Pixel.Painter.drawMath | font keeps font | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
-pixel | Pixel.Painter.drawMathCenter | .tess keeps me | the tessellator only links its own triangles and edges
-pixel | Pixel.Painter.drawMathCenter | font keeps font | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
-pixel | Pixel.Painter.drawMathLatex | font keeps font | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
+pixel | Pixel.Painter.drawMath | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
+pixel | Pixel.Painter.drawMathCenter | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
+pixel | Pixel.Painter.drawMathLatex | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Painter.drawString | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Painter.drawStringCenter | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Painter.drawStringWithColorGlyphs | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
-pixel | Pixel.Painter.drawTexture | .tess keeps me | the tessellator only links its own triangles and edges
 pixel | Pixel.Painter.elideString | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Painter.elideStringMiddle | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
-pixel | Pixel.Painter.fillCircle | .tess keeps me | the tessellator only links its own triangles and edges
-pixel | Pixel.Painter.fillEllipse | .tess keeps me | the tessellator only links its own triangles and edges
-pixel | Pixel.Painter.fillPath | .tess keeps me | the tessellator only links its own triangles and edges
-pixel | Pixel.Painter.fillPolygon | .tess keeps me | the tessellator only links its own triangles and edges
-pixel | Pixel.Painter.fillRect | .tess keeps me | the tessellator only links its own triangles and edges
-pixel | Pixel.Painter.fillRoundRect | .tess keeps me | the tessellator only links its own triangles and edges
-pixel | Pixel.Painter.fillShadow | too large | it has had too many places since the moves inside one parameter are followed
 pixel | Pixel.Painter.measureString | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Painter.measureStringSnapped | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Painter.shapeRun | font keeps font | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
-pixel | Pixel.Svg.Drawing.paint | painter.tess keeps painter | the tessellator only links its own triangles and edges
 pixel | Pixel.Svg.Drawing.parse | ends any LinePath.polygon.points | only the paths of the new drawing change
 pixel | Pixel.Svg.Drawing.parseVector | ends any LinePath.polygon.points | only the paths of the new drawing change
 pixel | Pixel.Svg.Drawing.parseWithRasterResolver | ends any LinePath.polygon.points | only the paths of the new drawing change
 
 # What the bodies rely on since the checker judges `apart from`: written in these signatures by the next lot of design.safety.004.
-core | Array.IConvert.convert | buf.firstBucket apart from me | the next lot writes it
 core | Array.add | .buffer apart from value | the next lot writes it
 core | Array.addBorrowed | .buffer apart from value | the next lot writes it
 core | Array.addOnce | .buffer apart from value | the next lot writes it
 core | Array.addOnceBorrowed | .buffer apart from value | the next lot writes it
 core | Array.insertAt | .buffer apart from value | the next lot writes it
 core | Array.insertBorrowedAt | .buffer apart from value | the next lot writes it
-core | Core.Compress.Gzip.decompress | result apart from buffer | the next lot writes it
-core | Core.Compress.Gzip.decompress | result apart from me | the next lot writes it
-core | Core.Compress.Gzip.decompressMember | result apart from buffer | the next lot writes it
-core | Core.Compress.Gzip.decompressMember | result apart from me | the next lot writes it
-core | Core.Compress.Inflate.decompress | result apart from buf | the next lot writes it
-core | Core.Compress.Inflate.decompress | result apart from me | the next lot writes it
-core | Core.Compress.Inflate.decompressWithHistory | result apart from buf | the next lot writes it
-core | Core.Compress.Inflate.decompressWithHistory | result apart from me | the next lot writes it
-core | Core.Compress.ZLib.decompress | result apart from buffer | the next lot writes it
-core | Core.Compress.ZLib.decompress | result apart from me | the next lot writes it
 core | Core.File.TweakFile.parse | .assigned apart from lines | the next lot writes it
 core | Core.File.TweakFile.parse | .folders apart from lines | the next lot writes it
-core | Core.Format.append | buf.firstBucket apart from values | the next lot writes it
 core | Core.Serialization.TagBin.FastReader.decode | destination apart from me | the next lot writes it
-core | Core.StrConv.StringBuilder.appendFormat | .buffer apart from values | the next lot writes it
 core | Core.Text.NameFilter.isMatch | .terms apart from candidates | the next lot writes it
 core | Decoder.IDecoder.read | me apart from data | the next lot writes it
 core | Decoder.readTypedContent | me apart from data | the next lot writes it
 core | Deque.pushBack | .backItems.buffer apart from value | the next lot writes it
 core | Deque.pushFront | .frontItems.buffer apart from value | the next lot writes it
-core | HashTable.IConvert.convert | buf.firstBucket apart from me | the next lot writes it
 core | HashTable.add | .table apart from value | the next lot writes it
 core | HashTable.addBorrowed | .table apart from key | the next lot writes it
 core | HashTable.addBorrowed | .table apart from value | the next lot writes it
@@ -75,8 +44,6 @@ core | HashTable.opIndexSet | .table apart from val | the next lot writes it
 core | OrderedMap.add | .entries.buffer apart from value | the next lot writes it
 core | OrderedMap.opIndexSet | .entries.buffer apart from value | the next lot writes it
 core | PriorityQueue.push | .items.buffer apart from value | the next lot writes it
-pixel | Pixel.Painter.trySetClippingPathIntersection | .commandBuffer apart from paths | the next lot writes it
-pixel | Pixel.Painter.trySetClippingPathIntersection | .vertexBuffer apart from paths | the next lot writes it
 video | Video.Reader.decodeFrameDeepInto | target.alpha apart from me | the next lot writes it
 video | Video.Reader.decodeFrameDeepInto | target.chromaB apart from me | the next lot writes it
 video | Video.Reader.decodeFrameDeepInto | target.chromaR apart from me | the next lot writes it

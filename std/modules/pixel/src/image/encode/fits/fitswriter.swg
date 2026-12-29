@@ -644,6 +644,8 @@ func appendTile(buffer: *ConcatBuffer, entry: [..] u8, heapStart: u64, packet: [
 
 // Encodes the tiles from `start` on, one for each element of `output`.
 func encodeFitsLane!{Writer, Raster}(output: [..] Array!{u8}, raster: *const Raster, start: u64) fail
+    where ends output
+    where output apart from raster
 {
     var writer: Writer
     for index in output.count
@@ -655,6 +657,8 @@ func encodeFitsLane!{Writer, Raster}(output: [..] Array!{u8}, raster: *const Ras
 
 // Shares the tiles from `start` on between `workers` lanes.
 func encodeFitsBatch!{Writer, Raster}(packets: [..] Array!{u8}, raster: *const Raster, start, workers: u64) fail
+    where ends packets
+    where packets apart from raster
 {
     var lanes = Swag.lanesOf(packets, 1, workers)
     let mine  = lanes.take()

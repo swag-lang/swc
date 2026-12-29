@@ -3,6 +3,7 @@
 //! Not supported: Interpretation of codec-specific network abstraction layer headers.
 //! Role: This file locates byte ranges without retaining coded payloads.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Core.Errors
@@ -123,6 +124,7 @@ struct AnnexBScanner
 impl AnnexBScanner
 {
     mtd open(source: *ByteSource, start = 0_u64) fail
+        where ends source.window
     {
         try source.seek(start)
         let boundary = try .findBoundary(source)
@@ -138,6 +140,7 @@ impl AnnexBScanner
 
     // Reads one range while allowing another caller to reposition the source between units.
     mtd next(source: *ByteSource, unit: *AnnexBNal)->bool fail
+        where ends source.window
     {
         if not .hasNext
         {
@@ -209,6 +212,7 @@ impl AnnexBScanner
 
 // Copies a stored Annex B access unit into the same packet representation as the containers.
 func packAnnexAccessUnit(bytes: [..] const u8, packet: *Array!{u8}) fail
+    where ends packet.buffer
 {
     var source = ByteSource.openMemory(bytes)
     var scanner: AnnexBScanner
@@ -224,6 +228,7 @@ func packAnnexAccessUnit(bytes: [..] const u8, packet: *Array!{u8}) fail
 
 // Appends one unit to the same four-byte length framing used by container samples.
 func appendAnnexNal(packet: *Array!{u8}, bytes: [..] const u8)
+    where ends packet.buffer
 {
     packet.addBigEndian(cast(u32, bytes.count))
     packet.add(bytes)

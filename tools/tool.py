@@ -246,6 +246,19 @@ def tagged_modules(source_root, *, windows, files=()):
                 yield workspace, cases.parents[1].name, tags
 
 
+def probe_capabilities():
+    """Name the optional host capabilities that tests may require; tags 'needs.<name>' skip without them."""
+    import socket
+    available = {}
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as probe:
+            probe.bind(('::1', 0))
+        available['ipv6'] = True
+    except OSError:
+        available['ipv6'] = False
+    return available
+
+
 def vulkan_environment(environment):
     """Return `environment` set to run Vulkan tests under the validation layer, on Linux on lavapipe."""
     result = dict(environment)

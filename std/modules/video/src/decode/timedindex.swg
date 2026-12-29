@@ -143,8 +143,9 @@ struct TimedIndex!{T}
 {
     options: IndexOptions
     whole:   ProgressiveIndex!{T}
-    part:    maybe *T
-    inPart:  bool     // The next picture comes from `part`, not from the index.
+    #[Swag.Owns]
+    part:   maybe *T
+    inPart: bool     // The next picture comes from `part`, not from the index.
 }
 
 impl TimedIndex

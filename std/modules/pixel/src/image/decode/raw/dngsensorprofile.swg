@@ -2,6 +2,7 @@
 //! Role: Applies profile rendering in linear ProPhoto RGB before converting to display sRGB.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 

@@ -77,16 +77,16 @@ private func referenceCoeffToken(bits: *BitReader, table: u64)->u64
 
 private func referenceMoreData(bits: *const BitReader)->bool
 {
-    if bits.overran or bits.bitPos >= bits.size * 8
+    if bits.overran or bits.bitPos >= bits.data.count * 8
     {
         return false
     }
 
-    var last = bits.size * 8
+    var last = bits.data.count * 8
     while last > bits.bitPos
     {
         last -= 1
-        if (bits.data![last >> 3] >> cast(u32, (7 - (last & 7)))) & 1
+        if (bits.data[last >> 3] >> cast(u32, (7 - (last & 7)))) & 1
         {
             break
         }

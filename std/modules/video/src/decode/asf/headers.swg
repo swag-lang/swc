@@ -3,6 +3,7 @@
 //! Not supported: Scripts, markers, bit rates, and descriptions of the content.
 //! Role: This file reads what an ASF file states about its streams before their packets.
 //
+#global #[Swag.StrictSafety]
 #global namespace Asf
 #global internal
 
@@ -127,8 +128,9 @@ struct Header
 
 func isObject(bytes: [..] const u8, id: [2] u64)->bool
 {
-    let words = cast([*] const u64, bytes.buffer)
-    return bytes.count >= 16 and Swag.byteSwap(words[0]) == id[0] and Swag.byteSwap(words[1]) == id[1]
+    return bytes.count >= 16 and
+           Math.readBigEndian!{u64}(bytes, 0) == id[0] and
+           Math.readBigEndian!{u64}(bytes, 8) == id[1]
 }
 
 // Returns the text of UTF-16 characters, up to a zero.
@@ -174,6 +176,10 @@ impl Header
 
     // Reads every object up to the first packet.
     mtd read(source: *ByteSource) fail
+        where ends me
+        where me apart from source
+        where ends source.window
+        where source.window apart from me
     {
         const MaxHeaderSize = 64 * 1024 * 1024_u64
         const OwnSize       = 30_u64
@@ -207,8 +213,8 @@ impl Header
         {
             var data = FieldReader{}
             var head: [DataSize] u8
-            try source.readStored(position, Swag.makeSlice(head.buffer, DataSize))
-            data.bytes = Swag.makeSlice(head.buffer, DataSize)
+            try source.readStored(position, head)
+            data.bytes = head
             let isData  = isObject(data.take(16), DataObject)
             let length  = data.readInteger(8)
             let isKnown = length >= ObjectHeaderSize and length <= source.size() - position
@@ -233,6 +239,8 @@ impl Header
     }
 
     private mtd readObjects(bytes: [..] const u8, depth: u32) fail
+        where ends .languages
+        where ends .streams
     {
         var position = 0_u64
         while bytes.count - position >= ObjectHeaderSize

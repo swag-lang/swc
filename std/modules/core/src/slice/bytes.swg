@@ -58,6 +58,42 @@ internal func isRecordValue(type: maybe typeinfo)->bool
     }
 }
 
+// Returns whether a type is a number, a vector, or an array or a struct of them that has no byte between its parts: its values are then
+// their bytes, and the other way around.
+#[Swag.ConstExpr]
+internal func isPackedValue(type: maybe typeinfo)->bool
+{
+    if isNumberValue(type)
+    {
+        return true
+    }
+
+    if not type or not isRecordValue(type)
+    {
+        return false
+    }
+
+    let concrete = Reflection.resolveAliases(type)
+    if concrete.kind == .Array
+    {
+        return isPackedValue((assume cast(*const Swag.TypeInfoArray, concrete)).finalType)
+    }
+
+    var size = 0_u64
+    for ref field in (assume cast(*const Swag.TypeInfoStruct, concrete)).fields
+    {
+        let part = field.pointedType()
+        if not part or field.offset != size or not isPackedValue(part)
+        {
+            return false
+        }
+
+        size += part.sizeof
+    }
+
+    return size == concrete.sizeof
+}
+
 // Returns the slice of one element that shows `value`.
 //
 // ```swag
@@ -76,10 +112,10 @@ func ofValue!{T}(value: *const T)->[..] const T
 
 // Returns the bytes of the numbers of `values`, in the byte order of the target.
 //
-// `T` is a number, a vector or an array of them.
+// `T` is a number, a vector, or an array or a struct of them that has no unused byte.
 #[Swag.Inline]
 func asBytes!{T}(values: [..] const T)->[..] const u8
-    when isNumberValue(T)
+    when isPackedValue(T)
     where result from values
     where never writes
 {
@@ -91,10 +127,10 @@ func asBytes!{T}(values: [..] const T)->[..] const u8
 
 // Returns the bytes of the numbers of `values` for modification, in the byte order of the target.
 //
-// `T` is a number, a vector or an array of them.
+// `T` is a number, a vector, or an array or a struct of them that has no unused byte.
 #[Swag.Inline]
 func asMutableBytes!{T}(values: [..] T)->[..] u8
-    when isNumberValue(T)
+    when isPackedValue(T)
     where result from values
     where never writes
 {
@@ -109,7 +145,7 @@ func asMutableBytes!{T}(values: [..] T)->[..] u8
 // The place needs no particular alignment, so it is only for an intrinsic that accepts one without. Use [[loadAt]] for the value.
 #[Swag.Inline]
 internal func viewAt!{V, T}(values: [..] const T, index: u64 = 0)->*const V
-    when isRecordValue(V) and isNumberValue(T)
+    when isRecordValue(V) and isPackedValue(T)
     where result from values
     where never writes
 {
@@ -131,7 +167,7 @@ internal func viewAt!{V, T}(values: [..] const T, index: u64 = 0)->*const V
 // ```
 #[Swag.Inline]
 func loadAt!{V, T}(values: [..] const T, index: u64 = 0)->V
-    when isRecordValue(V) and isNumberValue(T)
+    when isRecordValue(V) and isPackedValue(T)
     where never writes
 {
     const Count = (#sizeof(V) + #sizeof(T) - 1) / #sizeof(T)
@@ -148,7 +184,7 @@ func loadAt!{V, T}(values: [..] const T, index: u64 = 0)->V
 // [[Core.Math.writeLittleEndian]] or [[Core.Math.writeBigEndian]] for a stored format.
 #[Swag.Inline]
 func storeAt!{T, V}(values: [..] T, index: u64, value: V)
-    when isRecordValue(V) and isNumberValue(T)
+    when isRecordValue(V) and isPackedValue(T)
 {
     const Count = (#sizeof(V) + #sizeof(T) - 1) / #sizeof(T)
     let target = values[index until index + Count].buffer

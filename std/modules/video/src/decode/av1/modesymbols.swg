@@ -1,6 +1,7 @@
 //! Format: AV1 default symbol tables outside the coefficients.
 //! Role: Holds the adaptive tables of block modes and motion with their values after a reset.
 //
+#global #[Swag.StrictSafety]
 #global namespace Av1
 #global internal
 

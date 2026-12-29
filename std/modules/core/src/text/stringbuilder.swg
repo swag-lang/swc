@@ -49,6 +49,7 @@ impl StringBuilder
     // Appends the text of `value`, formatted by `strFormat` as [[Core.StrConv.convertAny]] does.
     mtd appendAny(value: maybe const any, strFormat: maybe string = null)
         where ends .buffer
+        where .buffer apart from value, strFormat
     {
         let convFmt: StrConv.ConvertFormat
         convertAny(ref .buffer, value, convFmt, strFormat)
@@ -57,6 +58,7 @@ impl StringBuilder
     // Appends `fmt` formatted with `values`, following the rules of [[Core.Format.toString]].
     mtd appendFormat(fmt: string, values: ...)
         where ends .buffer
+        where .buffer apart from fmt, values
     {
         Format.append(ref .buffer, fmt, values)
     }

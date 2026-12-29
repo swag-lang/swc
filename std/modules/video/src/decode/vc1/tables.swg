@@ -1,4 +1,5 @@
 //! Format: VC-1 (SMPTE ST 421) decoder tables.
+#global #[Swag.StrictSafety]
 
 //! Supported: The variable length codes and the scans of the simple, main and advanced profiles.
 

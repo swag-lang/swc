@@ -3,6 +3,7 @@
 //! Not supported: The text channels, extended data services, colors, and the place of the text on screen.
 //! Role: This file decodes the byte pairs of one field into the cues of its two channels.
 //
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Subtitle
 
@@ -283,13 +284,18 @@ impl LineChannel
         }
     }
 
-    mtd finish(end: f64) { .cut(end) }
+    mtd finish(end: f64)
+        where ends .cues
+    {
+        .cut(end)
+    }
 }
 
 impl LineDecoder
 {
     // Takes the two bytes of a frame, each with its parity bit.
     mtd accept(time: f64, first, second: u8)
+        where ends me
     {
         if not isOdd(first)
         {

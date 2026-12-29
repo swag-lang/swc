@@ -48,6 +48,17 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(test_batches.test_files(self.root, windows=True), ['tests/a.swg'])
         self.assertEqual(test_batches.test_files(self.root, windows=False), ['tests/a.swg', 'tests/b.swg'])
 
+    def test_a_tag_that_the_host_cannot_run_is_excluded(self):
+        tagged = '#[Swag.TestTag("needs.ipv6")]\n#test\n{\n}\n'
+        self.write('std/modules/m/src/a.swg', tagged + '#test\n{\n}\n')
+        self.write('std/modules/m/src/b.swg', tagged)
+        self.write('std/modules/m/src/c.swg')
+        runner = test_batches.Runner(self.root, self.root / 'swc', 'release', 1, self.root, 1, missing={'needs.ipv6'})
+        module = self.root / 'std/modules/m'
+        self.assertEqual(test_batches.test_files(module, windows=False, missing=runner.missing), ['src/a.swg', 'src/c.swg'])
+        self.assertIn('!needs.ipv6', runner.command('std', 'm', ['src/a.swg'], []))
+        self.assertNotIn('!needs.ipv6', runner.command('std', 'm', ['src/c.swg'], []))
+
     def test_only_files_that_hold_goldens_are_selected_for_goldens(self):
         self.write('tests/a.swg')
         self.write('tests/b.swg', '#[Swag.TestTag("golden")]\n#test\n{\n}\n')

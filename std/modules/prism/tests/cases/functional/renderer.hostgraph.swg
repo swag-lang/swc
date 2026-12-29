@@ -172,3 +172,38 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     Swag.require(overlay.declares == 3 and overlay.recordings == 3 and overlay.device == caller)
     Swag.require(reports[0].status == .Submitted and reports[1].status == .Submitted)
 }
+
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var scene = screenCube()
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    var world: RenderWorld
+    world.extract(ref scene)
+    let views: [1] RenderView = [{view: renderer.createView(), camera: camera, target: target,
+                                 settings: {neutralLighting: true, samples: 1}}]
+    var reports: [1] ViewSubmission
+    var graph: TaskGraph
+    let first = expect renderer.scheduleViews(ref graph, ref world, views, reports)
+    let update = graph.addCaller(func|ref reports, gpu|(_) fail
+    {
+        Swag.require(reports[0].serial != 0 and try reports[0].pollReady(gpu))
+        Swag.require(reports[0].tickets[cast(u32, QueueKind.Graphics)].isValid())
+        fail HostPhysicsFailure{3}
+    })
+    graph.precede(first, update)
+    discard expect renderer.scheduleViews(ref graph, ref world, views, reports, [update])
+
+    requireError(try graph.run(), HostPhysicsFailure)
+    Swag.require(reports[0].status == .Skipped and reports[0].serial == 0)
+    for ticket in reports[0].tickets
+    {
+        Swag.require(not ticket.isValid())
+    }
+}

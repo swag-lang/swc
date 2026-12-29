@@ -3,6 +3,7 @@
 
 #global namespace Jxl
 #global private
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -231,6 +232,7 @@ func appendBoxHeader(output: *ConcatBuffer, kind: u32, count: u64)
 
 internal func writeContainer(output: *ConcatBuffer, exif, xmp: [..] const u8, codestream: *ConcatBuffer)
     where ends output.firstBucket
+    where output.firstBucket apart from codestream
 {
     output.addBytes(SignatureBox)
     output.addBytes(JxlFileType)

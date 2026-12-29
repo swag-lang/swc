@@ -2,6 +2,7 @@
 //! Role: Unpacks nine 14-bit CFA samples from each sixteen-byte block.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -11,7 +12,7 @@ internal struct PanasonicDecodeCancelledError
 }
 
 #[Swag.Inline]
-private func unpackPanasonic14(destination: [*] u16, packed: u64)
+private func unpackPanasonic14(destination: [..] u16, packed: u64)
 {
     const Mask = 0x3FFF_u64
     destination[0] = cast(u16, packed & Mask)
@@ -21,34 +22,34 @@ private func unpackPanasonic14(destination: [*] u16, packed: u64)
 }
 
 #[Swag.Inline]
-internal func readPanasonicC7Sample(bytes: [*] const u8, index: u64)->u32
+internal func readPanasonicC7Sample(bytes: [..] const u8, index: u64)->u32
 {
     const WordOffset: [9] u8 = [0, 0, 0, 0, 7, 7, 7, 7, 8]
     const Shift:      [9] u8 = [0, 14, 28, 42, 0, 14, 28, 42, 48]
     let block  = index / 9
     let lane   = cast(u32, index - block * 9)
-    let source = bytes + block * 16 + WordOffset[lane]
-    let packed = Math.littleEndianToNative(cast([*] const u64, source)[0])
+    let source = block * 16 + WordOffset[lane]
+    let packed = Math.littleEndianToNative(Slice.loadAt!{u64}(bytes, source))
     return cast(u32, packed >> Shift[lane] & 0x3FFF)
 }
 
 #[Swag.Inline]
-internal func readPanasonicC7Pair(bytes: [*] const u8, index: u64)->u32
+internal func readPanasonicC7Pair(bytes: [..] const u8, index: u64)->u32
 {
     const Mask = 0x3FFF_u32
     let block  = index / 9
     let lane   = cast(u32, index - block * 9)
-    let source = bytes + block * 16
+    let source = block * 16
     if lane == 8
     {
-        let first  = cast(u32, Math.littleEndianToNative(cast([*] const u16, source + 14)[0])) & Mask
-        let second = cast(u32, Math.littleEndianToNative(cast([*] const u16, source + 16)[0])) & Mask
+        let first  = cast(u32, Math.littleEndianToNative(Slice.loadAt!{u16}(bytes, source + 14))) & Mask
+        let second = cast(u32, Math.littleEndianToNative(Slice.loadAt!{u16}(bytes, source + 16))) & Mask
         return first | (second << 14)
     }
 
     let bit    = lane * 14
     let offset = Math.min(bit >> 3, 8_u32)
-    let packed = Math.littleEndianToNative(cast([*] const u64, source + offset)[0])
+    let packed = Math.littleEndianToNative(Slice.loadAt!{u64}(bytes, source + offset))
     return cast(u32, (packed >> (bit - offset * 8)) & 0x0FFF_FFFF)
 }
 
@@ -73,15 +74,15 @@ internal func decodePanasonicC7(output: [..] u16, data: [..] const u8, width, he
             fail PanasonicDecodeCancelledError{"Panasonic sensor decoding was cancelled"}
         }
 
-        let input   = data.buffer + cast(u64, y) * stride
-        let samples = output.buffer + cast(u64, y) * width
+        let input   = data[cast(u64, y) * stride until cast(u64, y + 1) * stride]
+        let samples = output[cast(u64, y) * width until cast(u64, y + 1) * width]
         for block in blocks
         {
-            let packed  = input + cast(u64, block) * 16
-            let decoded = samples + cast(u64, block) * 9
-            unpackPanasonic14(decoded, Math.littleEndianToNative(cast([*] const u64, packed)[0]))
-            unpackPanasonic14(decoded + 4, Math.littleEndianToNative(cast([*] const u64, packed + 7)[0]))
-            decoded[8] = Math.littleEndianToNative(cast([*] const u16, packed + 14)[0]) & 0x3FFF
+            let packed  = cast(u64, block) * 16
+            let decoded = samples[cast(u64, block) * 9 until cast(u64, block + 1) * 9]
+            unpackPanasonic14(decoded[until 4], Math.littleEndianToNative(Slice.loadAt!{u64}(input, packed)))
+            unpackPanasonic14(decoded[4 until 8], Math.littleEndianToNative(Slice.loadAt!{u64}(input, packed + 7)))
+            decoded[8] = Math.littleEndianToNative(Slice.loadAt!{u16}(input, packed + 14)) & 0x3FFF
         }
     }
 }

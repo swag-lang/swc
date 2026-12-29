@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // @LICENCE: Zlib
 // @ORIGIN: Odin, https://github.com/odin-lang/Odin/tree/master/core/compress/zlib
 // @MODIFIED: Ported and modified for Swag.
@@ -256,6 +257,7 @@ impl Inflate
     // The header alphabet uses codes of at most seven bits. A single lookup always settles
     // the symbol, and at most seven more bits specify a run of repeated code lengths.
     private mtd readCodeLengths!{Streamed: bool}(table: *const HuffmanTable!{CodeLengthBits}, lengths: [..] u8, pump: maybe *InflatePump) fail
+        where .stream.stream keeps pump
     {
         var source    = unwrap .stream.stream
         var fastLimit = source.count >= 8 ? source.count - 7 : 0
@@ -360,6 +362,7 @@ impl Inflate
     mtd parseBlock!{LiteralBits: u32, Streamed: bool, Output}(repeatHt: *const HuffmanTable!{LiteralBits}, repeatZ: *const DistanceDecodeTable, dest: *Output, pump: maybe *InflatePump) fail
         where .stream.stream keeps pump
         where ends dest
+        where dest apart from me, pump
     {
         const LiteralMask = (1 << LiteralBits) - 1
         let startBufCount = dest.count
@@ -791,9 +794,10 @@ impl Inflate
     // Dynamic blocks own their tables. Stored and fixed blocks can use the small
     // main decoder frame without initializing dynamic lookup storage.
     #[Swag.NoInline]
-    private mtd parseDynamicBlock!{LiteralBits: u32, Streamed: bool, Output}(result: *Output, pump: maybe *InflatePump) fail
+    private mtd parseDynamicBlock!{LiteralBits: u32, Streamed: bool, Output}(output: *Output, pump: maybe *InflatePump) fail
         where .stream.stream keeps pump
-        where ends result
+        where ends output
+        where output apart from me, pump
     {
         var repeatHt:        HuffmanTable!{LiteralBits}
         var repeatZ:         DistanceDecodeTable
@@ -825,36 +829,38 @@ impl Inflate
         try .readCodeLengths!{Streamed}(ref codeLengthHt, lenCodes[until ntot], pump)
         try repeatHt.init(lenCodes[until hlit])
         try repeatZ.init(lenCodes[hlit until ntot])
-        try .parseBlock!{LiteralBits, Streamed}(ref repeatHt, ref repeatZ, result, pump)
+        try .parseBlock!{LiteralBits, Streamed}(ref repeatHt, ref repeatZ, output, pump)
     }
 
-    // Decompresses the Deflate data in `buf` and appends it to `result`.
+    // Decompresses the Deflate data in `buf` and appends it to `output`.
     //
     // `winSize` is the maximum back-reference distance, clamped to
     // [[Core.Compress.Inflate.MaxDistance]], and must be nonzero. Fails with
     // [[Core.Errors.InvalidFormatError]] for malformed data or a distance beyond that window,
     // and with [[Core.Errors.UnsupportedFormatError]] when the call would append more than
     // `maxOutputSize` bytes.
-    public mtd decompress(result: *Array!{u8}, buf: [..] const u8, winSize: u32 = MaxDistance, maxOutputSize: u64 = Swag.U64.Max) fail
+    public mtd decompress(output: *Array!{u8}, buf: [..] const u8, winSize: u32 = MaxDistance, maxOutputSize: u64 = Swag.U64.Max) fail
         where .stream.stream keeps buf
-        where ends result
+        where ends output
+        where output apart from buf, me
     {
-        try .decompressBlocks(result, buf, winSize, maxOutputSize, computeAdler: false)
+        try .decompressBlocks(output, buf, winSize, maxOutputSize, computeAdler: false)
     }
 
     // Like [[Core.Compress.Inflate.decompress]], but back-references may also reach the last
-    // `history` bytes already in `result`, as in a stream whose blocks share one window (CAB MSZIP).
+    // `history` bytes already in `output`, as in a stream whose blocks share one window (CAB MSZIP).
     // `history` must not exceed `result.count`; `maxOutputSize` bounds only the bytes appended.
-    public mtd decompressWithHistory(result: *Array!{u8}, buf: [..] const u8, history: u64, winSize: u32 = MaxDistance, maxOutputSize: u64 = Swag.U64.Max) fail
+    public mtd decompressWithHistory(output: *Array!{u8}, buf: [..] const u8, history: u64, winSize: u32 = MaxDistance, maxOutputSize: u64 = Swag.U64.Max) fail
         where .stream.stream keeps buf
-        where ends result
+        where ends output
+        where output apart from buf, me
     {
-        if history > result.count
+        if history > output.count
         {
             fail Errors.BadParameterError{"Deflate history is longer than the output"}
         }
 
-        try .decompressBlocks(result, buf, winSize, maxOutputSize, computeAdler: false, history: history)
+        try .decompressBlocks(output, buf, winSize, maxOutputSize, computeAdler: false, history: history)
     }
 
     internal mtd decompressPrefix(buf: [..] const u8, limit: u64)->Array!{u8}
@@ -867,9 +873,10 @@ impl Inflate
         return prefix
     }
 
-    internal mtd decompressBlocks!{Output}(result: *Output, buf: [..] const u8, winSize: u32, maxOutputSize: u64, computeAdler: bool, history: u64 = 0) fail
+    internal mtd decompressBlocks!{Output}(output: *Output, buf: [..] const u8, winSize: u32, maxOutputSize: u64, computeAdler: bool, history: u64 = 0) fail
         where .stream.stream keeps buf
-        where ends result
+        where ends output
+        where output apart from buf, me
     {
         if not winSize
         {
@@ -880,19 +887,20 @@ impl Inflate
         .computeAdler = computeAdler
         .windowSize   = Math.min(winSize, MaxDistance)
         .outputLimit  = maxOutputSize
-        .outputStart  = result.count
-        .historyStart = result.count - history
+        .outputStart  = output.count
+        .historyStart = output.count - history
         if computeAdler
         {
             .adler.reset()
         }
 
-        try .readBlocks!{false}(result, buf.count, null)
+        try .readBlocks!{false}(output, buf.count, null)
     }
 
-    private mtd readBlocks!{Streamed: bool, Output}(result: *Output, inputSize: u64, pump: maybe *InflatePump) fail
+    private mtd readBlocks!{Streamed: bool, Output}(output: *Output, inputSize: u64, pump: maybe *InflatePump) fail
         where .stream.stream keeps pump
-        where ends result
+        where ends output
+        where output apart from me, pump
     {
         for
         {
@@ -917,17 +925,17 @@ impl Inflate
                 .stream.revert()
                 #static if Streamed
                 {
-                    try .readStoredStreamed(unwrap pump, result, uncompressedLen)
+                    try .readStoredStreamed(unwrap pump, output, uncompressedLen)
                 }
                 else
                 {
                     if .keepPrefix
                     {
                         let available = Math.min(uncompressedLen, .stream.size() - .stream.curByte)
-                        let take      = Math.min(available, .outputLimit - result.count)
+                        let take      = Math.min(available, .outputLimit - output.count)
                         if take < uncompressedLen
                         {
-                            result.add(.stream.remaining()[until take])
+                            output.add(.stream.remaining()[until take])
                             return
                         }
                     }
@@ -937,7 +945,7 @@ impl Inflate
                         fail InvalidFormatError{"stored block is longer than the remaining input"}
                     }
 
-                    let outputBytes = result.count - .outputStart
+                    let outputBytes = output.count - .outputStart
                     if outputBytes > .outputLimit or uncompressedLen > .outputLimit - outputBytes
                     {
                         fail UnsupportedFormatError{"inflate output exceeds the configured limit"}
@@ -949,12 +957,12 @@ impl Inflate
                         .adler.update(newSlice)
                     }
 
-                    result.add(newSlice)
+                    output.add(newSlice)
                     .stream.advanceBytes(uncompressedLen)
                 }
 
             case 1:
-                try .parseBlock!{NarrowLiteralBits, Streamed}(ref fixedLiteralLengthTable, ref fixedDistanceTable, result, pump)
+                try .parseBlock!{NarrowLiteralBits, Streamed}(ref fixedLiteralLengthTable, ref fixedDistanceTable, output, pump)
 
             case 3:
                 fail InvalidFormatError{"invalid block type"}
@@ -962,11 +970,11 @@ impl Inflate
             default:
                 if inputSize >= MinWideLiteralBytes
                 {
-                    try .parseDynamicBlock!{WideLiteralBits, Streamed}(result, pump)
+                    try .parseDynamicBlock!{WideLiteralBits, Streamed}(output, pump)
                 }
                 else
                 {
-                    try .parseDynamicBlock!{NarrowLiteralBits, Streamed}(result, pump)
+                    try .parseDynamicBlock!{NarrowLiteralBits, Streamed}(output, pump)
                 }
             }
 

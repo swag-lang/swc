@@ -125,7 +125,7 @@ private func verifyMeshInset(painter: *Painter, path: *LinePath, firstVertex: u6
     painter.begin()
     painter.fillPath(ref paths, Color.fromArgb(Argb.Red), .NonZero)
     painter.end()
-    let nonZeroMesh = nonZero.paths[nonZero.paths.count - 1]
+    let nonZeroMesh = nonZero.atMutable(nonZero.paths.count - 1)
     verifyMeshInset(ref painter, nonZeroMesh, 0, 0.5)
     let nonZeroVertices = nonZeroMesh.triangles.vertices.count
 
@@ -133,7 +133,7 @@ private func verifyMeshInset(painter: *Painter, path: *LinePath, firstVertex: u6
     painter.begin()
     painter.fillPath(ref paths, Color.fromArgb(Argb.Red), .EvenOdd)
     painter.end()
-    let evenOddMesh = evenOdd.paths[evenOdd.paths.count - 1]
+    let evenOddMesh = evenOdd.atMutable(evenOdd.paths.count - 1)
     verifyMeshInset(ref painter, evenOddMesh, 0, 0.5)
     Swag.require(evenOddMesh.triangles.vertices.count != 0)
     Swag.require(nonZeroVertices != 0)

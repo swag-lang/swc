@@ -7,8 +7,7 @@ using Swag, Core
 
 internal struct BitOutput
 {
-    #[Swag.View]
-    output:  *ConcatBuffer
+    bytes:   Array!{u8}
     staging: [4096]u8
     written: u64
     pending: u32
@@ -18,14 +17,15 @@ internal struct BitOutput
 internal impl BitOutput
 {
     private mtd flush()
+        where ends .bytes
     {
-        .output.addBytes(.staging[until .written], false)
+        .bytes.add(.staging[until .written])
         .written = 0
     }
 
     #[Swag.Inline]
     mtd put(value, width: u32)
-        where ends any ConcatBuffer.firstBucket
+        where ends .bytes
     {
         .word    = (.word << width) | value
         .pending += width
@@ -43,34 +43,35 @@ internal impl BitOutput
 
     #[Swag.Inline]
     mtd bit(condition: bool)
-        where ends any ConcatBuffer.firstBucket
+        where ends .bytes
     {
         .put(condition ? 1_u32 : 0_u32, 1)
     }
 
     #[Swag.Inline]
     mtd code(value: VlcCode)
-        where ends any ConcatBuffer.firstBucket
+        where ends .bytes
     {
         .put(value.bits, value.size)
     }
 
     #[Swag.Inline]
     mtd codeWithSuffix(value: VlcCode, suffix, width: u32)
-        where ends any ConcatBuffer.firstBucket
+        where ends .bytes
     {
         .put((cast(u32, value.bits) << width) | suffix, cast(u32, value.size) + width)
     }
 
     mtd align()
-        where ends any ConcatBuffer.firstBucket
+        where ends .bytes
     {
         let padding = (8 - (.pending & 7)) & 7
         .put(0, padding)
     }
 
-    mtd finish()
-        where ends any ConcatBuffer.firstBucket
+    // Completes the last byte and returns what was written.
+    mtd take()->Array!{u8}
+        where ends .bytes
     {
         .align()
         while .pending
@@ -81,6 +82,7 @@ internal impl BitOutput
         }
 
         .flush()
+        return #move .bytes
     }
 }
 

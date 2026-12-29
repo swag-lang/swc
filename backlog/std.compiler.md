@@ -1160,3 +1160,13 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   have rejection tests, and measured end-to-end improvements include compilation, transfer, memory and
   synchronization costs. Retain the simpler path when tuning loses.
 - Related: std.compiler.134, language.parallelism.021, design.gpu.016
+
+### std.compiler.136 — Say when a hook that captures a local is released before the local ends
+
+- Tags: #safety #diagnostic #compiler
+- Problem: a closure that captures a local by reference, stored in the event hook of a view and removed before the local ends, is refused with `sanity_err_borrow_escape`
+  once other code reads the view in between. The close test of `apps/modules/swagscope/tests/cases/integration/viewercontrols.swg` met it with
+  `host.surface.wnd.view.hookOnEvent = func|ref closing|(_, evt)->bool`, and keeps its count in a block of its own since then.
+- Next: reduce it to one file, then decide between accepting a hook that the same function removes on every path, and a help that names the block of its own as the fix.
+- Done when: the reduced case is accepted, or its message says what to write.
+- Related: design.safety.008

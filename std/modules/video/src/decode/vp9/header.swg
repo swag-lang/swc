@@ -2,6 +2,7 @@
 //! Supported: Intra picture headers, inter headers through references and coded/render sizes, and show-existing headers.
 //! Role: This file parses the bounded uncompressed VP9 frame header prefix before picture reconstruction.
 //
+#global #[Swag.StrictSafety]
 #global namespace Vp9
 #global internal
 

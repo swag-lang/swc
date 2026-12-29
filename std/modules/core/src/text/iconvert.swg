@@ -11,6 +11,7 @@ namespace StrConv
         // It takes no lock, since a value can be formatted under any lock.
         mtd const convert(buf: *ConcatBuffer, convFmt: ConvertFormat, strFormat: maybe string)
             where ends buf.firstBucket
+            where buf.firstBucket apart from me, strFormat
             where never locks
     }
 }

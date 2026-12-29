@@ -33,6 +33,7 @@ impl Track
     // Returns the `pic_struct` of every sample of an H.265 track whose pictures are fields, and nothing
     // for any other. Unlike those of H.264, the two fields of a frame can lie apart in decoding order.
     mtd readFieldStructures(source: *ByteSource, frames: [..] const FrameEntry)->Array!{u8} fail
+        where waits
     {
         var result: #returntype
         if frames.count == 0
@@ -67,6 +68,7 @@ impl Track
         where ends .times
         where ends frames
         where ends times
+        where waits
     {
         var pairing: H264.FieldPairing
         try pairing.configure(.videoConfig.toSlice())

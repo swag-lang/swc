@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Vp9
 #global internal
 

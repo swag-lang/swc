@@ -240,13 +240,7 @@ impl EmissiveLighting
             let size = gridSize(columns, rows, pixels)
             catch .prepareGrid(device, size) as error
             {
-                var refused = error is GpuMemoryBudgetError
-                if error is Gpu.Vulkan.ResultError as native
-                {
-                    refused = native.result == .VK_ERROR_OUT_OF_DEVICE_MEMORY or native.result == .VK_ERROR_OUT_OF_HOST_MEMORY
-                }
-
-                if not refused
+                if not Gpu.isMemoryExhaustion(error)
                 {
                     fail error
                 }

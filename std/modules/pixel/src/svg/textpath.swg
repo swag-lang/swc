@@ -54,6 +54,7 @@ func measureTextPath(paths: *LinePathList, points: *Array!{Vector2}, lengths: *A
     where ends any LinePath.polygon.points
     where ends any LinePath.triangleOffsets
     where ends any LinePath.triangleInsetVertices
+    where ends paths.paths
 {
     // The curves stay smooth at the size of a large screen, whatever the units of the drawing are.
     const Resolution = 4096.0_f32
@@ -65,8 +66,9 @@ func measureTextPath(paths: *LinePathList, points: *Array!{Vector2}, lengths: *A
     }
 
     var length = 0.0_f64
-    for path in paths.paths
+    for ref owner in paths.paths
     {
+        let path = owner.getMutable()
         path.flattenPoints(.Normal, Resolution / extent)
         let contour = path.polygon.points.toSlice()
         var count   = contour.count

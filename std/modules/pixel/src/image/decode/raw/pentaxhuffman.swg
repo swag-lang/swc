@@ -20,7 +20,7 @@ private func buildPentaxLookup!{Lookahead: u32}(table: *PentaxLookup, bytes: [..
         fail InvalidFormatError{"Pentax PEF Huffman table header is truncated"}
     }
 
-    let symbols = (cast(u32, Tiff.rd16(bytes.buffer, littleEndian)) + 12) & 15
+    let symbols = (cast(u32, Tiff.rd16(bytes, 0, littleEndian)) + 12) & 15
     if not symbols or bytes.count < HeaderSize + 3 * symbols
     {
         fail InvalidFormatError{"Pentax PEF Huffman table is truncated"}
@@ -28,7 +28,7 @@ private func buildPentaxLookup!{Lookahead: u32}(table: *PentaxLookup, bytes: [..
 
     for symbol in symbols
     {
-        let prefix = cast(u32, Tiff.rd16(bytes.buffer + HeaderSize + 2 * symbol, littleEndian)) << (Lookahead - PentaxPrefixBits)
+        let prefix = cast(u32, Tiff.rd16(bytes, HeaderSize + 2 * symbol, littleEndian)) << (Lookahead - PentaxPrefixBits)
         let length = cast(u32, bytes[HeaderSize + 2 * symbols + symbol])
         if not length or length > PentaxPrefixBits
         {

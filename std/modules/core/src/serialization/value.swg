@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Serialization
 
@@ -133,7 +134,8 @@ public impl Value
         }
     }
 
-    private mtd recomputeArrayKindState()
+    // Finds again whether the items have one kind. `removed` is the index of an item that is about to leave the array.
+    private mtd recomputeArrayKindState(removed = Swag.U64.Max)
     {
         .arrayKindState = .Empty
         if not (.payload is .Array)
@@ -141,7 +143,7 @@ public impl Value
             return
         }
 
-        for ref item in .payload.items
+        for ref item, index in .payload.items where index != removed
         {
             .recordArrayItemKind(item.valueKind())
         }
@@ -662,10 +664,10 @@ public impl Value
             fail SerializationError{"serialization array index is out of range"}
         }
 
-        let value = .payload.items[index]
-        .payload.items.removeAtOrdered(index)
+        let value = try .item(index)
         .legacyArrayEncoding = false
-        .recomputeArrayKindState()
+        .recomputeArrayKindState(removed: index)
+        .payload.items.removeAtOrdered(index)
         return value
     }
 
@@ -769,7 +771,7 @@ public impl Value
 
     // Returns the fields of a record that can take a new field `id`.
     private mtd fieldsForNew(id: u32)->*Array!{ValueField} fail
-        where result from me
+        where result from .payload
     {
         if not (.payload is .Record)
         {
@@ -843,9 +845,8 @@ public impl Value
         }
         else
         {
-            // `value` can be this record.
-            var copy = value
-            .payload.record.fields[index].value = #move copy
+            // `value` can be this record, so it is copied before the field changes.
+            .payload.record.fields[index] = {id: id, value: value}
         }
     }
 

@@ -2182,8 +2182,9 @@ public impl Painter
         .scanStrokeLow  = Math.Vector2.Max
         .scanStrokeHigh = Math.Vector2.Min
         defer .scanStroke = false
-        for path, index in paths.paths
+        for ref owner, index in paths.paths
         {
+            let path = owner.getMutable()
             if (index & 127) == 127 and cancellable and Swag.isCancelled()
             {
                 return true
@@ -2228,7 +2229,7 @@ public impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
-        where ends pathList.paths.polygon.points
+        where ends pathList.paths
     {
         .drawPathList(pathList, pen, mode, clipSegments)
     }
@@ -2252,15 +2253,17 @@ public impl Painter
             if strokeHasOutline(pen)
             {
                 let border = strokeOutlinePen(pen)
-                for p in pathList.paths
+                for ref owner in pathList.paths
                 {
+                    let p = owner.getMutable()
                     .strokeOnePath(p, border, pen.outlineSize)
                 }
 
                 var plain = pen
                 plain.outlineSize = 0
-                for p in pathList.paths
+                for ref owner in pathList.paths
                 {
+                    let p = owner.getMutable()
                     .strokeOnePath(p, plain, 0)
                 }
 
@@ -2274,8 +2277,9 @@ public impl Painter
             let clip            = canClipContours or canClipSegments ? .strokeClip(pen) : Math.Rectangle{}
             let segmentClip     = canClipSegments ? clip : Math.Rectangle{}
             let clipContours    = canClipContours and not clip.isEmpty()
-            for p, index in pathList.paths
+            for ref owner, index in pathList.paths
             {
+                let p = owner.getMutable()
                 if (index & 127) == 127 and cancellable and Swag.isCancelled()
                 {
                     return
@@ -2339,8 +2343,9 @@ public impl Painter
         var cxt: Context
         cxt.outline = outline
         .setMinifiedStrokeLimits(ref cxt, pen)
-        for p in pathList.paths
+        for ref owner in pathList.paths
         {
+            let p = owner.get()
             cxt.path = p
             cxt.pen  = ref pen
             if pen.dashStyle != .None
@@ -2360,7 +2365,7 @@ public impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
-        where ends pathList.paths.polygon.points
+        where ends pathList.paths
     {
         if pathList.paths.isEmpty()
         {

@@ -769,6 +769,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.052 — Translate dynamic showcase lighting intent into Prism settings
 
 - Tags: #design #conformance #rendering #3d
+- Evidence: the published UE5.3 Sponza map has a real-time skylight and a directional light
+  with indirect intensity 4. Its manual exposure override belongs to a bounded 200 cm brush.
+  The camera aligned with the published reference is outside this brush. Keep that exposure
+  local when adding post-process volume support.
 - Next: Capture one indirect interior and a backlit forest with direct light, sky, dynamic GI,
   contact and virtual shadows, reflections, atmosphere, volumetric fog and color grading isolated.
   Map project defaults, per-actor flags, volume overrides and lighting channels to Prism controls.

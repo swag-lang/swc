@@ -7,7 +7,8 @@ using Core, Core.Math
 private const MaxInfluences  = 64_u64
 private const MaxElementSize = 4096_u64
 
-// Joints that a point added by subdivision keeps of those of the points around it.
+// Joints that a point added by subdivision, or a sample of curves or patches, keeps of those of the
+// points it mixes.
 private const MaxMixedInfluences = 8_u64
 
 private const CancellationPoint = 65536_u64
@@ -19,12 +20,13 @@ private struct Influence
     weight: f32
 }
 
-// The joints that move each point of a mesh. A mesh without a skeleton has no point.
+// The joints that move each point of a gprim. One without a skeleton has no point.
 struct PointInfluences
 {
     private starts:     Array!{u64}     // First influence of each point, then the number of influences.
     private influences: Array!{Influence}
     private jointCount: u64
+    isRigid: bool     // Whether one element holds for the whole gprim, which needs no points.
 }
 
 // Returns property `name` of the nearest prim of `ancestors` that has it, as skinning properties
@@ -71,7 +73,7 @@ func boundJoints(stage: *const Layer, ancestors: [..] const u32, skeleton: u32)-
     return joints == null ? [] : joints.value.strings.toSlice()
 }
 
-// Returns the joints that move the `pointCount` points of the mesh `prim`. The points past the ones
+// Returns the joints that move the `pointCount` points of the gprim `prim`. The points past the ones
 // the file gives joints to have none.
 func readInfluences(builder: *SceneBuilder, prim: u32, pointCount: u64)->PointInfluences fail
 {
@@ -98,7 +100,7 @@ func readInfluences(builder: *SceneBuilder, prim: u32, pointCount: u64)->PointIn
     let count = jointValues.count()
     if weightValues.count() != count
     {
-        fail invalidError("USD mesh \"%\" has % joint indices and % joint weights", path, count, weightValues.count())
+        fail invalidError("USD prim \"%\" has % joint indices and % joint weights", path, count, weightValues.count())
     }
 
     // Without an interpolation, one element for the whole mesh is told by its count.
@@ -107,12 +109,12 @@ func readInfluences(builder: *SceneBuilder, prim: u32, pointCount: u64)->PointIn
     let isConstant = mode == null ? count == size : mode.text() == "constant"
     if size == 0 or count % size != 0 or (isConstant and count != size)
     {
-        fail invalidError("USD mesh \"%\" has % joint indices for elements of %", path, count, size)
+        fail invalidError("USD prim \"%\" has % joint indices for elements of %", path, count, size)
     }
 
     if size > MaxElementSize
     {
-        fail limitError("USD mesh \"%\" has % joint indices per point, more than %", path, size, MaxElementSize)
+        fail limitError("USD prim \"%\" has % joint indices per point, more than %", path, size, MaxElementSize)
     }
 
     if let method = inheritedProperty(stage, around, "primvars:skel:skinningMethod") where method.value.text() == "dualQuaternion"
@@ -121,6 +123,7 @@ func readInfluences(builder: *SceneBuilder, prim: u32, pointCount: u64)->PointIn
     }
 
     result.jointCount = boundJoints(stage, around, skeleton).count
+    result.isRigid    = isConstant
     result.starts.reserve(pointCount + 1)
     for point in pointCount
     {
@@ -140,7 +143,7 @@ func readInfluences(builder: *SceneBuilder, prim: u32, pointCount: u64)->PointIn
         try gatherInfluences(jointValues, weightValues, first, size, result.jointCount, path, ref result.influences)
         if result.influences.count - start > MaxInfluences or result.influences.count > 4 * builder.options.maxVertices
         {
-            fail limitError("USD mesh \"%\" leans on too many joints at point %", path, point)
+            fail limitError("USD prim \"%\" leans on too many joints at point %", path, point)
         }
     }
 
@@ -160,6 +163,7 @@ impl PointInfluences
         var sums:    Array!{f32}     // Weight of each joint in the row.
         var touched: Array!{u32}     // Joints with one.
         result.jointCount = .jointCount
+        result.isRigid    = .isRigid
         sums.resize(.jointCount)
         result.starts.reserve(stencils.rowCount() + 1)
         for row in stencils.rowCount()
@@ -175,7 +179,8 @@ impl PointInfluences
                 {
                     let influence = owner.influences[at]
                     let weight    = influence.weight * stencils.weights[term]
-                    if weight > 0
+                    // The weights of a Catmull-Rom curve go both ways, and add up per joint.
+                    if weight != 0
                     {
                         if sums[influence.joint] == 0
                         {
@@ -203,6 +208,13 @@ impl PointInfluences
         {
             let weight = sums[joint]
             sums[joint] = 0
+
+            // A joint listed twice, after its terms canceled, is added once.
+            if weight <= 0
+            {
+                continue
+            }
+
             insertInfluence(ref .influences, start, {joint, weight})
             if .influences.count - start > MaxMixedInfluences
             {
@@ -222,7 +234,7 @@ impl PointInfluences
         }
     }
 
-    // Gives `primitive`, a part of the mesh `prim`, the joints of its vertices, four by four. Its
+    // Gives `primitive`, a part of the gprim `prim`, the joints of its vertices, four by four. Its
     // vertex `v` is at the point `pointOf[v]`.
     mtd const deal(builder: *const SceneBuilder, prim: u32, primitive: *Primitive, pointOf: [..] const u32) fail
         where ends primitive.influences
@@ -233,7 +245,7 @@ impl PointInfluences
             let count = .starts[point + 1] - .starts[point]
             if count == 0
             {
-                fail invalidError("USD mesh \"%\" has no joint indices for point %", builder.stage.pathOf(prim), point)
+                fail invalidError("USD prim \"%\" has no joint indices for point %", builder.stage.pathOf(prim), point)
             }
 
             most = Math.max(most, count)
@@ -242,7 +254,7 @@ impl PointInfluences
         let sets = (most + 3) / 4
         if pointOf.count and sets > builder.options.maxVertices / pointOf.count
         {
-            fail limitError("USD mesh \"%\" exceeds the limit of % vertices with % influences each",
+            fail limitError("USD prim \"%\" exceeds the limit of % vertices with % influences each",
                             builder.stage.pathOf(prim),
                             builder.options.maxVertices,
                             most)
@@ -303,12 +315,12 @@ private func gatherInfluences(joints, weights: *const Value, first, size, jointC
         let joint = joints.number(index)
         if joint < 0 or joint >= cast(f64, jointCount) or joint > Swag.U16.Max
         {
-            fail invalidError("USD mesh \"%\" leans on joint %, beyond the % joints it is bound to", path, joint, jointCount)
+            fail invalidError("USD prim \"%\" leans on joint %, beyond the % joints it is bound to", path, joint, jointCount)
         }
 
         if influences.count - start > MaxInfluences
         {
-            fail limitError("USD mesh \"%\" leans on more than % joints at one point", path, MaxInfluences)
+            fail limitError("USD prim \"%\" leans on more than % joints at one point", path, MaxInfluences)
         }
 
         insertInfluence(influences, start, {cast(u32, joint), weight})

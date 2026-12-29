@@ -285,6 +285,26 @@ impl NurbsSurface
         return result
     }
 
+    // Appends the control points that point `index` of the grid mixes, and the share of each, which
+    // add up to the total that `evaluate` divides by.
+    mtd const sharesOf(index: u64, controls: *Array!{u32}, shares: *Array!{f32})
+        where ends controls
+        where ends shares
+    {
+        let row    = ref .vSamples[index / .columns]
+        let column = ref .uSamples[index % .columns]
+        for j in cast(u64, .v.order)
+        {
+            let line = (row.control + j) % .v.count * .u.count
+            for i in cast(u64, .u.order)
+            {
+                let control = line + (column.control + i) % .u.count
+                controls.add(cast(u32, control))
+                shares.add(cast(f32, column.weights[i] * row.weights[j] * (.weights.isEmpty() ? 1 : .weights[control])))
+            }
+        }
+    }
+
     // Returns the coordinates of point `index` of the grid, from 0 to 1 along U and V.
     mtd const coordinates(index: u64)->Vector2 => {.uSamples[index % .columns].place, .vSamples[index / .columns].place}
 

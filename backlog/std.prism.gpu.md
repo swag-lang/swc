@@ -132,7 +132,8 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   views and the host's final graphics submission. Three rounds check monotone tickets and
   wait for completion without another view. Lavapipe exposes one native queue for the
   three roles, and the replay passes with no validation diagnostics. A forwarding device traces
-  each public submission to verify the executor thread and monotone tickets for every queue.
+  each public submission to verify the executor thread. Tickets increase on each native
+  timeline even when different queue roles share a family, including across replay rounds.
   A pinned drain waits for the last host ticket without submitting another batch.
 - Done when: Run upload, compute, two views and HUD concurrently on distinct queues and on
   aliased queues. Trace one owner per transition, monotone signals and final states returned to

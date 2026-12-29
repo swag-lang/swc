@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -100,6 +101,7 @@ struct ComputeCommandTrace
 internal impl ComputeCommandTrace
 {
     mtd setup(features: DeviceFeatures, measureGpu = false)
+        where ends me
     {
         deref me = {device: String.from(features.name), deviceIdentity: String.from(features.identity),
                        timing: ComputeTiming.snapshot(measureGpu ? .Unsubmitted : .Disabled),
@@ -119,6 +121,7 @@ internal impl ComputeCommandTrace
 
     mtd addKernel(shader: *const Swag.ShaderCode, extent, groups: [3] u32,
                   commandIndex: u64, parameterBuffer: bool = false)
+        where ends .kernels
     {
         if .kernels.count >= ComputeKernelTraceLimit
         {
@@ -132,6 +135,8 @@ internal impl ComputeCommandTrace
     }
 
     mtd capture(list: *const CommandList, first: u64 = 0)
+        where ends .transitions
+        where ends .bufferCopies
     {
         .transitions.clear()
         .bufferCopies.clear()

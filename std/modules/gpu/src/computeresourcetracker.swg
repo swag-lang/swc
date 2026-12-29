@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -62,6 +63,8 @@ impl ComputeResourceTracker
     // use, and a read after a write returns the resource to its resting state.
     mtd transition(commands: *CommandList, accesses: [..] const ComputeAccess)
         where ends commands.commands
+        where ends .written
+        where ends commands.barrierData
     {
         .transitionScopes(commands, accesses, false)
     }
@@ -69,6 +72,8 @@ impl ComputeResourceTracker
     // Opt into subresources only after checking the actual shader bindings.
     internal mtd transitionScopes(commands: *CommandList, accesses: [..] const ComputeAccess, preciseMips: bool)
         where ends commands.commands
+        where ends .written
+        where ends commands.barrierData
     {
         var promoted: Array!{Barrier}
         if preciseMips
@@ -187,6 +192,8 @@ impl ComputeResourceTracker
 
     private mtd restoreNarrower(commands: *CommandList, covered: Barrier)->bool
         where ends commands.commands
+        where ends commands.barrierData
+        where ends .written
     {
         var restored = false
         var index: u64
@@ -210,6 +217,8 @@ impl ComputeResourceTracker
     // Takes a tracked buffer straight into its terminal copy. The caller restores it after the copy.
     internal mtd transitionBufferToCopySource(commands: *CommandList, source: BufferHandle)
         where ends commands.commands
+        where ends .written
+        where ends commands.barrierData
     {
         var before = ResourceState.AnyRead
         for change, index in .written where change.resource == .Buffer and change.buffer == source
@@ -224,6 +233,8 @@ impl ComputeResourceTracker
     // Restores written resources to their resting read states and forgets the recorded accesses.
     mtd restore(commands: *CommandList)
         where ends commands.commands
+        where ends commands.barrierData
+        where ends .written
     {
         for barrier in .written
         {
@@ -234,7 +245,11 @@ impl ComputeResourceTracker
     }
 
     // Forgets a recording that will be discarded without submitting it.
-    mtd clear() => .written.clear()
+    mtd clear()
+        where ends .written
+    {
+        .written.clear()
+    }
 }
 
 private func sameResource(left, right: Barrier)->bool

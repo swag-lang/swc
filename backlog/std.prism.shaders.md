@@ -542,9 +542,14 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   with the matching baked shaders and reproduces the reference pixel with zero stage compiles.
   An ordinary-only shader tier renders the ordinary material and reports the missing virtual
   fragment when the page pack is bound.
-- Next: Install only the shipped packs. Disable stage compilation, empty writable caches and
-  disconnect the shared tier. Replay camera cuts, weather, zone changes, multiple views, MSAA
-  changes and optional paths on full and reduced feature profiles.
+- Progress: A High-quality player with only the published 915-pack tier switches from 1x to 4x
+  MSAA, composes a second camera, then cuts between the views at mixed sample counts. The
+  clean Vulkan installs found 140 shaders and published no packs, with zero compiles,
+  fallback binds or validation messages. Removing the `composeView` fragment leaves both
+  views drawable and reports the missing composition stage. The integration also compares
+  the complete Reference images against a compiler-enabled bake on a ray-query-disabled device.
+- Next: Extend the clean-install replay to weather and zone changes and more optional passes.
+  Compare feature profiles and track native pipeline builds and first faithful images independently.
 - Evidence: A baked neutral shader can conceal a missing specialization. Native pipeline
   creation can still occur with a complete stage pack.
 - Done when: Every required stage resolves from approved artifacts with zero Swag compiles.

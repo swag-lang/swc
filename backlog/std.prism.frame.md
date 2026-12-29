@@ -1169,6 +1169,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   map still recovers one tick sooner and both burst schedules keep main sample age
   within five ticks. All existing recording-device table rows match, and the new
   reports match between one and three workers.
+- Evidence: A localized restoration replay distributes the same eight secondary slots across
+  the first eight wakes after the long pause. The last fresh secondary sample arrives in three
+  ticks with an early burst, five with regular slots and seven with a late burst. Both burst
+  policies admit 313 secondary draws versus 316 with regular slots at 336 offered slots.
+  Four synchronization-validated Lavapipe replays with and without skipped wakes agree on
+  recovery. The main view's maximum age stays within two ticks without gaps and five with
+  gaps. All twelve earlier recording-device configurations match their original tables.
 - Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.

@@ -77,7 +77,7 @@ func volumeLocationNative(path: string)->VolumeLocation
     var preferred = mount
     catch
     {
-        #[Swag.Trusted("The system ended the name of the volume with a zero, and the array has this count of units")]
+        #[Swag.Trusted("'Utf16.toZeroTerminated' ended the name with a zero, and the array has this count of units")]
         {
             try GetVolumePathNamesForVolumeNameW(name.buffer, mounts.buffer, cast(DWORD, mounts.count), ref required)
         }
@@ -763,7 +763,7 @@ private func readVolumeName(bytes: [..] const u8, name: *VolumeName)->bool
 // Closes the list of names `handle`.
 private func closeNames(handle: HANDLE)
 {
-    #[Swag.Trusted("A handle is a number that the system checks")]
+    #[Swag.Trusted("The only caller gives the search that 'FindFirstFileNameW' opened, and closes it once")]
     {
         discard catch FindClose(handle)
     }
@@ -773,7 +773,7 @@ private func closeNames(handle: HANDLE)
 private func readNextName(handle: HANDLE, buffer: [..] u16)->bool fail
 {
     var length = cast(DWORD, buffer.count)
-    #[Swag.Trusted("The system writes no more than the count of the slice")]
+    #[Swag.Trusted("The only caller gives its open search, and the system writes no more than the count of the slice")]
     {
         return try FindNextFileNameW(handle, ref length, buffer.buffer) != 0
     }

@@ -132,6 +132,57 @@
         """)
 }
 
+// A shared power of two rounds signed quotients toward zero. A remainder keeps the dividend's sign.
+#test
+{
+    let source =
+        #raw """
+            #[Swag.NoInline]
+            func check(a: #simd [8] s16, b: #simd [8] s32, c: #simd [4] s64, d: #simd [2] u64)
+            {
+            let qa = a / -8
+            let ra = a % 8
+            let qb = b / 4
+            let rb = b % -4
+            let qc = c / -8
+            let rc = c % -8
+            let qd = d / 0x8000_0000_0000_0000_u64
+            let rd = d % 0x8000_0000_0000_0000_u64
+            var bad = 0
+            for i in 8
+            {
+                if qa[i] != a[i] / -8 or ra[i] != a[i] % 8 { bad += 1 }
+                if qb[i] != b[i] / 4 or rb[i] != b[i] % -4 { bad += 1 }
+            }
+            for i in 4
+            {
+                if qc[i] != c[i] / -8 or rc[i] != c[i] % -8 { bad += 1 }
+            }
+            for i in 2
+            {
+                if qd[i] != d[i] >> 63 or rd[i] != (d[i] & 0x7FFF_FFFF_FFFF_FFFF) { bad += 1 }
+            }
+
+            let e: #simd [4] s32 = [-33, -1, 0, 17]
+            const Uniform: #simd [4] s32 = [8, 8, 8, 8]
+            const Mixed: #simd [4] s32 = [2, 4, -8, 16]
+            let equal = e / Uniform
+            let other = e / Mixed
+            for i in 4
+            {
+                if equal[i] != e[i] / 8 or other[i] != e[i] / Mixed[i] { bad += 1 }
+            }
+            Swag.print(bad)
+            }
+            #main
+            {
+            check([-32768, -17, -8, -1, 0, 7, 8, 32767], [-2147483648, -7, -4, -1, 0, 3, 4, 2147483647],
+                  [-9223372036854775808, -7, 8, 9223372036854775807], [0, 0xFFFF_FFFF_FFFF_FFFF])
+            }
+            """
+    expectOutput(source, "0")
+}
+
 // Runs the intrinsics on constants and on numbers only known when the program runs.
 #test
 {

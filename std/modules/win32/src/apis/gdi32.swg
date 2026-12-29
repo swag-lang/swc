@@ -570,7 +570,8 @@ internal namespace Gdi32Priv
         return res
     }
 
-    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
+    #[Swag.NeedsTrust("lfFaceName of the structure ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateFontIndirectA(lplf: *const LOGFONTA)->HFONT fail
     {
         let res = Gdi32Priv.CreateFontIndirectA(lplf)
@@ -582,7 +583,8 @@ internal namespace Gdi32Priv
         return res
     }
 
-    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
+    #[Swag.NeedsTrust("lfFaceName of the structure ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateFontIndirectW(lplf: *const LOGFONTW)->HFONT fail
     {
         let res = Gdi32Priv.CreateFontIndirectW(lplf)
@@ -619,7 +621,7 @@ internal namespace Gdi32Priv
     }
 
     #[Discardable,
-      Swag.NeedsTrust("lpvBits holds cLines lines of the format of lpbmi, and lpbmi has room for the colors of this format"),
+      Swag.NeedsTrust("lpvBits holds cLines lines of the format of lpbmi, which has room for its header of biSize bytes and for the colors of this format"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetDIBits(hdc: HDC, hbm: HBITMAP, start: UINT, cLines: UINT, lpvBits: LPVOID, lpbmi: *BITMAPINFO, usage: UINT)->s32 fail
     {
@@ -632,7 +634,7 @@ internal namespace Gdi32Priv
         return res
     }
 
-    #[Swag.NeedsTrust("pbmi has the colors that its header says"),
+    #[Swag.NeedsTrust("pbmi has the header of biSize bytes and the colors that this header says"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateDIBSection(hdc: HDC, pbmi: *const BITMAPINFO, usage: UINT, ppvBits: *maybe *void, hSection: HANDLE, offset: DWORD)->HBITMAP fail
         where result from nothing

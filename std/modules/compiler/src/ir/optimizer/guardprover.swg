@@ -24,6 +24,7 @@ struct GuardProver
         missedWrite: bool
         readsOffset: bool
         readsChoice: bool
+        readsRatio:  bool
         finder:      PlaceFinder
         graph:       maybe *FlowGraph
         definitions: maybe *Definitions
@@ -3965,8 +3966,43 @@ private impl GuardProver
         return .rangeOf(def.a, false, isLeast, moment, depth - 1).minus(taken)
     }
 
+    // A nonzero integer divisor cannot increase the magnitude. If
+    // both ends of its range have the same sign, use the smaller magnitude.
+    mtd quotientBound(def: *const IrInst, isLeast: bool, moment: Moment)->Wide
+    {
+        .readsRatio = true
+        defer .readsRatio = false
+        const MaxDividendDepth = 10
+        let first   = .rangeOf(def.a, true, true, moment, MaxDividendDepth)
+        let last    = .rangeOf(def.a, true, false, moment, MaxDividendDepth)
+        let size    = first.negated()
+        let maximum = size.isBelow(last) ? last : size
+        let limit   = limitOf(def.type, true, isLeast)
+        if maximum.high != 0
+        {
+            return limit
+        }
+
+        var scale = .rangeOf(def.b, true, true, moment, MaxRange)
+        if scale.isNegative()
+        {
+            scale = .rangeOf(def.b, true, false, moment, MaxRange).negated()
+        }
+
+        let by     = scale.high == 0 and scale.low != 0 ? scale.low : 1_u64
+        let result = Wide{maximum.low / by, 0}
+
+        // The signed minimum divided by -1 wraps to itself.
+        return nearest(limit, isLeast ? result.negated() : result, isLeast)
+    }
+
     mtd rangeOfSigned(def: *const IrInst, bits: Folded, isSigned, isLeast: bool, moment: Moment, depth: u32)->Wide
     {
+        if not bits.isKnown and isSigned and def.op == .DivS and not .readsRatio
+        {
+            return .quotientBound(def, isLeast, moment)
+        }
+
         let limit = limitOf(def.type, isSigned, isLeast)
         let least = .rangeOf(def.a, true, true, moment, depth - 1)
         let most  = .rangeOf(def.a, true, false, moment, depth - 1)

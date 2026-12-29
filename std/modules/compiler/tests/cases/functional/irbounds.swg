@@ -626,6 +626,86 @@ func buildBounds(b: *IrBuilder, seed: u64)
     }
 }
 
+// A signed divisor on either side of zero limits the magnitude of the
+// quotient. An interval crossing zero can include both 1 and -1.
+#test
+{
+    enum Divide
+    {
+        Positive
+        Negative
+        Minimum
+        Narrow
+        Smaller
+        Crosses
+        Wider
+        Unbounded
+    }
+
+    var prover: GuardProver
+    for kind in Divide
+    {
+        for type in [IrType.I8, .I16, .I32, .I64]
+        {
+            for lower in [false, true]
+            {
+                var module: IrModule
+                var b        = IrWriter.start(ref module, "quotient", type, [type, type])
+                let pass     = b.addBlock()
+                let stop     = b.addBlock()
+                let bits     = cast(u32, sizeOf(type) * 8)
+                let delta    = b.op(.And, type, 1, b.integer(type, 7))
+                var dividend = 0_u32
+                var divisor  = 1_u32
+                var bound    = 1_s64 << (bits - 5)
+                switch kind
+                {
+                case .Positive, .Smaller:
+                    divisor = b.op(.Add, type, b.integer(type, kind == .Smaller ? 8 : 16), delta)
+
+                case .Negative:
+                    divisor = b.op(.Sub, type, b.integer(type, -16), delta)
+
+                case .Minimum:
+                    let minimum = Swag.S64.Min >> (64 - bits)
+                    divisor = b.op(.Add, type, b.integer(type, minimum), delta)
+                    bound   = 1
+
+                case .Crosses:
+                    divisor = b.op(.Sub, type, delta, b.integer(type, 3))
+
+                case .Narrow, .Wider:
+                    let input = b.op(.And, type, 0, b.integer(type, 31))
+                    dividend = b.op(.Sub, type, input, b.integer(type, kind == .Narrow ? 16 : 17))
+                    bound    = 16
+
+                default:
+                    break
+                }
+
+                let quotient = b.op(.DivS, type, dividend, divisor)
+                let limit    = b.integer(type, lower ? -bound - 1 : bound + 1)
+                let test     = lower ? b.op(.LtS, type, limit, quotient) : b.op(.LtS, type, quotient, limit)
+                b.branch(test, pass, stop)
+                b.begin(pass)
+                b.ret(quotient)
+                b.begin(stop)
+                b.trap(.Bounds)
+                Swag.require(verifyModule(ref module).isValid())
+                var graph: FlowGraph
+                var cfg:   CfgSimplifier
+                let code = ref module.functions[0]
+                graph.build(code)
+                discard prover.run(code, ref graph)
+                discard cfg.run(code)
+                Swag.require(verifyModule(ref module).isValid())
+                let expected = kind <= .Narrow ? 0_u32 : 1
+                Swag.require(countOf(ref module, 0, .Trap) == expected, Format.toString("% % %", cast(u8, kind), bits, lower).toString())
+            }
+        }
+    }
+}
+
 // A quotient times the same divisor fits unless the signed division wrapped.
 // A guard on a different pair or a product with another factor cannot justify it.
 #test

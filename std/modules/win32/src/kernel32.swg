@@ -975,8 +975,8 @@ internal namespace Win32Priv
         func CreateDirectoryW(lpPathName: LPCWSTR, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES)->BOOL
         func RemoveDirectoryA(lpPathName: LPCSTR)->BOOL
         func RemoveDirectoryW(lpPathName: LPCWSTR)->BOOL
-        func GetCurrentDirectoryA(nBufferLength: DWORD, lpBuffer: LPCSTR)->DWORD
-        func GetCurrentDirectoryW(nBufferLength: DWORD, lpBuffer: LPCWSTR)->DWORD
+        func GetCurrentDirectoryA(nBufferLength: DWORD, lpBuffer: LPSTR)->DWORD
+        func GetCurrentDirectoryW(nBufferLength: DWORD, lpBuffer: LPWSTR)->DWORD
         func GetTempPathA(nBufferLength: DWORD, lpBuffer: LPSTR)->DWORD
         func GetTempPathW(nBufferLength: DWORD, lpBuffer: LPWSTR)->DWORD
         func SetCurrentDirectoryA(lpPathName: LPCSTR)->BOOL
@@ -1173,7 +1173,7 @@ internal namespace Win32Priv
         return {succeeded: succeeded, errorCode: succeeded ? 0 : GetLastError()}
     }
 
-    #[Swag.NeedsTrust("each string ends with a zero, lpEnvironment is a block that ends with two zeros, and the pointers in the structures are right"),
+    #[Swag.NeedsTrust("each string ends with a zero, lpEnvironment is a block that ends with two zeros, the pointers in the structures are right, and with EXTENDED_STARTUPINFO_PRESENT, lpStartupInfo starts a STARTUPINFOEX"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateProcessA(lpApplicationName: LPCSTR, lpCommandLine: LPCSTR, lpProcessAttributes: maybe *SECURITY_ATTRIBUTES, lpThreadAttributes: maybe *SECURITY_ATTRIBUTES, bInheritHandles: BOOL, dwCreationFlags: DWORD, lpEnvironment: LPVOID, lpCurrentDirectory: LPCSTR, lpStartupInfo: *STARTUPINFOA, lpProcessInformation: *PROCESS_INFORMATION) fail
     {
@@ -1183,7 +1183,7 @@ internal namespace Win32Priv
         }
     }
 
-    #[Swag.NeedsTrust("each string ends with a zero, the system writes in lpCommandLine, lpEnvironment ends with two zeros, and the pointers in the structures are right"),
+    #[Swag.NeedsTrust("each string ends with a zero, the system writes in lpCommandLine, lpEnvironment ends with two zeros, the pointers in the structures are right, and with EXTENDED_STARTUPINFO_PRESENT, lpStartupInfo starts a STARTUPINFOEX"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateProcessW(lpApplicationName: LPCWSTR, lpCommandLine: LPCWSTR, lpProcessAttributes: maybe *SECURITY_ATTRIBUTES, lpThreadAttributes: maybe *SECURITY_ATTRIBUTES, bInheritHandles: BOOL, dwCreationFlags: DWORD, lpEnvironment: LPVOID, lpCurrentDirectory: LPCWSTR, lpStartupInfo: *STARTUPINFOW, lpProcessInformation: *PROCESS_INFORMATION) fail
     {
@@ -1324,7 +1324,7 @@ internal namespace Win32Priv
         return h
     }
 
-    #[Swag.NeedsTrust("callback runs on another thread until the timer is deleted: it reads parameter, which stays as long"),
+    #[Swag.NeedsTrust("timerQueue is null or a queue that is not deleted, and callback runs on other threads: what it reads through parameter stays until the timer is deleted and each call has returned"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateTimerQueueTimer(phNewTimer: *HANDLE, timerQueue: HANDLE, callback: WAITORTIMERCALLBACK, parameter: maybe *void, dueTime: DWORD, period: DWORD, flags: ULONG) fail
     {
@@ -1358,7 +1358,7 @@ internal namespace Win32Priv
     }
 
     #[Discardable,
-      Swag.NeedsTrust("lpBuffer holds the number of bytes, and with lpOverlapped, the buffer and the structure stay until the end of the operation"),
+      Swag.NeedsTrust("lpBuffer holds the number of bytes, and with lpOverlapped, the buffer and the structure stay until the end of the operation. Without it, hFile is not opened with FILE_FLAG_OVERLAPPED"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func WriteFile(hFile: HANDLE, lpBuffer: LPCVOID, nNumberOfBytesToWrite: DWORD, lpNumberOfBytesWritten: LPDWORD, lpOverlapped: LPOVERLAPPED)->BOOL fail
     {
@@ -1432,7 +1432,8 @@ internal namespace Win32Priv
         }
     }
 
-    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
+    #[Swag.NeedsTrust("with DUPLICATE_CLOSE_SOURCE in dwOptions, the caller owns hSourceHandle, which the system closes"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func DuplicateHandle(hSourceProcessHandle: HANDLE, hSourceHandle: HANDLE, hTargetProcessHandle: HANDLE, lpTargetHandle: *HANDLE, dwDesiredAccess: DWORD, bInheritHandle: BOOL, dwOptions: DWORD) fail
     {
         if not Win32Priv.DuplicateHandle(hSourceProcessHandle, hSourceHandle, hTargetProcessHandle, lpTargetHandle, dwDesiredAccess, bInheritHandle, dwOptions)
@@ -1442,7 +1443,7 @@ internal namespace Win32Priv
     }
 
     #[Discardable,
-      Swag.NeedsTrust("lpBuffer holds nBufferLength bytes, and with lpOverlapped, the buffer and the structure stay until the end of the operation"),
+      Swag.NeedsTrust("lpBuffer holds nBufferLength bytes, and with lpOverlapped, the buffer and the structure stay until the end of the operation. Without it, hDirectory is not opened with FILE_FLAG_OVERLAPPED"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func ReadDirectoryChangesW(hDirectory: HANDLE, lpBuffer: LPVOID, nBufferLength: DWORD, bWatchSubtree: BOOL, dwNotifyFilter: DWORD, lpBytesReturned: LPDWORD, lpOverlapped: LPOVERLAPPED, lpCompletionRoutine: maybe LPOVERLAPPED_COMPLETION_ROUTINE)->BOOL fail
     {
@@ -1568,7 +1569,7 @@ internal namespace Win32Priv
 
     #[Swag.NeedsTrust("the buffer holds the number of characters that its size says"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
-    func GetCurrentDirectoryA(nBufferLength: DWORD, lpBuffer: LPCSTR)->DWORD fail
+    func GetCurrentDirectoryA(nBufferLength: DWORD, lpBuffer: LPSTR)->DWORD fail
     {
         let length = Win32Priv.GetCurrentDirectoryA(nBufferLength, lpBuffer)
         if not length
@@ -1581,7 +1582,7 @@ internal namespace Win32Priv
 
     #[Swag.NeedsTrust("the buffer holds the number of characters that its size says"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
-    func GetCurrentDirectoryW(nBufferLength: DWORD, lpBuffer: LPCWSTR)->DWORD fail
+    func GetCurrentDirectoryW(nBufferLength: DWORD, lpBuffer: LPWSTR)->DWORD fail
     {
         let length = Win32Priv.GetCurrentDirectoryW(nBufferLength, lpBuffer)
         if not length
@@ -1704,7 +1705,7 @@ internal namespace Win32Priv
         return handle
     }
 
-    #[Swag.NeedsTrust("the handle is a search of the system that is still open: the process keeps its state at this address, and linkName holds stringLength characters"),
+    #[Swag.NeedsTrust("the handle is an open search of FindFirstFileNameW: the process keeps its state at this address, and linkName holds stringLength characters"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindNextFileNameW(hFindStream: HANDLE, stringLength: *DWORD, linkName: LPWSTR)->BOOL fail
     {
@@ -1773,7 +1774,7 @@ internal namespace Win32Priv
         return res
     }
 
-    #[Swag.NeedsTrust("the handle is a search of the system that is still open: the process keeps its state at this address"),
+    #[Swag.NeedsTrust("the handle is an open search of FindFirstFileA or FindFirstFileExA: the process keeps its state at this address"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindNextFileA(hFindFile: HANDLE, lpFindFileData: *WIN32_FIND_DATAA)->BOOL fail
     {
@@ -1786,7 +1787,7 @@ internal namespace Win32Priv
         return res
     }
 
-    #[Swag.NeedsTrust("the handle is a search of the system that is still open: the process keeps its state at this address"),
+    #[Swag.NeedsTrust("the handle is an open search of FindFirstFileW or FindFirstFileExW: the process keeps its state at this address"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindNextFileW(hFindFile: HANDLE, lpFindFileData: *WIN32_FIND_DATAW)->BOOL fail
     {
@@ -1799,7 +1800,7 @@ internal namespace Win32Priv
         return res
     }
 
-    #[Swag.NeedsTrust("the handle is a search of the system that is still open: the process keeps its state at this address"),
+    #[Swag.NeedsTrust("the handle is an open search of a FindFirstFile or FindFirstFileName function: the process keeps its state at this address"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindClose(hFindFile: HANDLE) fail
     {
@@ -1835,7 +1836,7 @@ internal namespace Win32Priv
         return res
     }
 
-    #[Swag.NeedsTrust("the handle is a search of the system that is still open: the process keeps its state at this address, and the buffer holds the number of characters that its size says"),
+    #[Swag.NeedsTrust("the handle is an open search of FindFirstVolumeA: the process keeps its state at this address, and the buffer holds the number of characters that its size says"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindNextVolumeA(hFindVolume: HANDLE, lpszVolumeName: LPSTR, cchBufferLength: DWORD)->BOOL fail
     {
@@ -1848,7 +1849,7 @@ internal namespace Win32Priv
         return res
     }
 
-    #[Swag.NeedsTrust("the handle is a search of the system that is still open: the process keeps its state at this address, and the buffer holds the number of characters that its size says"),
+    #[Swag.NeedsTrust("the handle is an open search of FindFirstVolumeW: the process keeps its state at this address, and the buffer holds the number of characters that its size says"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindNextVolumeW(hFindVolume: HANDLE, lpszVolumeName: LPWSTR, cchBufferLength: DWORD)->BOOL fail
     {
@@ -1861,7 +1862,7 @@ internal namespace Win32Priv
         return res
     }
 
-    #[Swag.NeedsTrust("the handle is a search of the system that is still open: the process keeps its state at this address"),
+    #[Swag.NeedsTrust("the handle is an open search of a FindFirstVolume function: the process keeps its state at this address"),
       Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindVolumeClose(hFindVolume: HANDLE) fail
     {

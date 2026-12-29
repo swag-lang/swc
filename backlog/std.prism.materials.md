@@ -1359,15 +1359,26 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.024 — Preserve painted terrain features across mesh levels
 
 - Tags: #feature #test #rendering #3d #streaming
-- Next: paint a triangular weight stripe parallel to Z on a flat two-layer tile, 2 m wide
-  with peak one at X = 16 or 17 m. Sweep grid steps 1, 2, 4 and 8 m. Compare a per-node
-  paint error with independently streamed, area-filtered weight maps with shared borders.
-  Keep vertex weights as fallback. Repeat on oblique riverbanks and slope-driven paint.
+- Next: Measure the remaining blur across mixed cuts against an independent paint map. Replay
+  camera transitions across oblique banks and slope-driven paint with limited residency.
 - Evidence: a native cook of the flat stripe gives integrated weights of 1, 2, 4 and 8 m
   at 1, 2, 4 and 8 m spacing when its peak lies at X = 16 m. A peak at 17 m gives
   1, 0, 0 and 0 m at the same spacings. Elevation error stays zero in both cases.
   The alpine flight changes dominant layer at 606 of 4,096 sampled points between
   uniform 1 and 8 m cuts. [Terrain paint measurements](../bench/render-benchmark/reports/cooking.md#paint-at-forced-terrain-levels)
+- Evidence: The cook integrates the finest paint lattice around each coarse vertex, so the two
+  isolated 2 m stripes retain 1 m of integrated weight and their authored centers at 8 m spacing.
+  Shared vertices in adjacent regions use the same samples. Strong resolved paint transitions
+  retain their vertex values. The format and the vertex count are unchanged.
+- Evidence: At 960 x 540 with the same 8 m cut and camera, mean RGB error in the stripe crop
+  against the 1 m render falls from 10.84 to 4.88 codes. In a separate crop at the oblique bank it
+  remains 6.87 codes. The two 1 m renders compare pixel for pixel.
+- Cost: On lavapipe at 800 x 450, with 128 timed frames per version over eight alternating
+  runs, the forward-pass median is 23.55 to 26.43 ms and the full GPU frame is 35.14 to
+  39.53 ms (p95 45.84 to 55.79 ms) with the same coarse tile. The two restored stripes make
+  more pixels mix layers. The median cook is 77.2 to 89.9 ms for the 256 m square and 264.5
+  to 303.2 ms for the 512 m square, across eight cooks per version and size. Packed sizes
+  of about 5.32 and 21.21 MB are retained.
 - Done when: both stripe phases remain visible at 80 m depth, 1080p and 60° vertical FOV.
   Bound integrated weight loss and temporal drift against the finest reference at equal
   budgets. Check raster, traced lighting and scatter masks across page misses and rebases.

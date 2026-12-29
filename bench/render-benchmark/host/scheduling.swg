@@ -9,6 +9,7 @@ const ShortWarmup     = 32
 const ShortSamples    = 144
 const LongWarmup      = 120
 const LongSamples     = 600
+const AllowanceTicks  = 5
 
 enum ReplayMode
 {
@@ -17,6 +18,7 @@ enum ReplayMode
     SharedTwoWorkers
     SharedDefault
     SharedBackground
+    SharedChanging
 }
 
 struct ReplayBody
@@ -95,7 +97,8 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
         {view: renderer.createView(), camera: mapCamera,  target: mapTarget,  settings: settings}]
     var reports:  [2] ViewSubmission
     var graph:    TaskGraph
-    let allowance     = mode == .SharedOneWorker ? 1_u32 : (mode == .SharedTwoWorkers ? 2_u32 : 0_u32)
+    let fixedAllowance = mode == .SharedOneWorker ? 1_u32 : (mode == .SharedTwoWorkers ? 2_u32 : 0_u32)
+    let allowances: [3] u32 = [1, 2, 0]
     let priority: Swag.TaskPriority = mode == .SharedBackground ? .Background : .Normal
     var trace:    [PartitionCount] PartitionTrace
     var routes:   [BackgroundCount] f32
@@ -103,7 +106,8 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
     let traceViews    = Env.variable("PRISM_HOST_TRACE_VIEWS") == "1"
     graph.setRunnableTiming(traceViews)
     var serial = 0_u64
-    Console.printf("host mode % pool workers %\n", cast(u32, mode), Swag.workerCount())
+    let poolWorkers = Swag.workerCount()
+    Console.printf("host mode % pool workers %\n", cast(u32, mode), poolWorkers)
 
     for tick in warmup + sampleCount
     {
@@ -113,6 +117,7 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
         let phase       = cast(f32, tick) * 0.075
         let tickViews   = requests[until (tick % 6 ? 1 : 2)]
         let tickReports = reports[until tickViews.count]
+        let allowance   = mode == .SharedChanging ? allowances[(tick / AllowanceTicks) % allowances.count] : fixedAllowance
         var released:  u64
         var simulated: u64
         var rendered:  u64
@@ -254,6 +259,12 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
 
         if tick >= warmup
         {
+            if mode == .SharedChanging
+            {
+                let effective = allowance ? min(allowance, poolWorkers + 1) : poolWorkers + 1
+                Console.printf("host allowance % % %\n", tick, allowance, effective)
+            }
+
             if traceViews
             {
                 for partition, index in trace
@@ -342,19 +353,21 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
         ready.wait()
     }
 
-    let extended = not occupancy.isEmpty()
-    if extended
+    let changing = Env.variable("PRISM_HOST_CHANGING_ALLOWANCE") == "1"
+    let extended = changing or not occupancy.isEmpty()
+    if not occupancy.isEmpty()
     {
         Console.printf("host occupancy % %\n", available, occupied.load())
     }
 
     let warmup  = extended ? LongWarmup : ShortWarmup
     let samples = extended ? LongSamples : ShortSamples
-    let modes: [5] ReplayMode = [.Standalone, .SharedOneWorker, .SharedTwoWorkers, .SharedDefault, .SharedBackground]
+    let modes: [6] ReplayMode = [.Standalone, .SharedOneWorker, .SharedTwoWorkers, .SharedDefault, .SharedBackground, .SharedChanging]
+    let count   = changing ? modes.count : modes.count - 1
     let reverse = Env.variable("PRISM_HOST_REPLAY_REVERSE") == "1"
-    for index in modes.count
+    for index in count
     {
-        let mode = modes[reverse ? modes.count - index - 1 : index]
+        let mode = modes[reverse ? count - index - 1 : index]
         expect replay(mode, warmup, samples)
     }
 }

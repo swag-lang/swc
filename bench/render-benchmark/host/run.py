@@ -11,6 +11,9 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 MODES = ('standalone', 'shared-1', 'shared-2', 'shared-auto', 'shared-background')
+CHANGING_ALLOWANCE_MODES = (*MODES, 'shared-changing')
+ALLOWANCE_ORDER = (1, 2, 0)
+ALLOWANCE_TICKS = 5
 TIMINGS = ('animation delay', 'physics delay', 'simulation', 'render tail', 'whole tick')
 HANDOFF_MODES = ('Keep mirror', 'Replace mirror')
 HANDOFF_TIMINGS = ('Receipt', 'Render submission', 'Presentation')
@@ -63,22 +66,25 @@ def build(compiler, output, scenario):
 
 
 def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_cadence=False,
-               worker_occupancy=None, cadence_gaps=False, cadence_contention=False):
+               worker_occupancy=None, cadence_gaps=False, cadence_contention=False, changing_allowance=False):
     env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)),
                PRISM_HOST_TRACE_VIEWS=str(int(trace_views)), PRISM_HOST_NATIVE_CADENCE=str(int(native_cadence)),
                PRISM_HOST_WORKER_OCCUPANCY='' if worker_occupancy is None else str(worker_occupancy),
                PRISM_HOST_CADENCE_GAPS=str(int(cadence_gaps)),
-               PRISM_HOST_CADENCE_CONTENTION=str(int(cadence_contention)))
+               PRISM_HOST_CADENCE_CONTENTION=str(int(cadence_contention)),
+               PRISM_HOST_CHANGING_ALLOWANCE=str(int(changing_allowance)))
     with log.open('w', encoding='utf-8') as stream:
         subprocess.run([str(artifact), 'swag.test'], cwd=log.parent, env=env, stdout=stream,
                        stderr=subprocess.STDOUT, timeout=120, check=True)
 
 
-def samples(log, worker_occupancy=None):
-    by_mode = {mode: {} for mode in range(len(MODES))}
+def samples(log, worker_occupancy=None, changing_allowance=False):
+    modes = CHANGING_ALLOWANCE_MODES if changing_allowance else MODES
+    by_mode = {mode: {} for mode in range(len(modes))}
     frequency = 0
     worker_counts = {}
     occupancy = None
+    allowances = {}
     for line in log.read_text(encoding='utf-8').splitlines():
         if line.startswith('host clock '):
             frequency = int(line.split()[2])
@@ -87,6 +93,11 @@ def samples(log, worker_occupancy=None):
             worker_counts[int(mode)] = int(workers)
         if line.startswith('host occupancy '):
             occupancy = tuple(map(int, line.split()[2:]))
+        if line.startswith('host allowance '):
+            tick, requested, effective = map(int, line.split()[2:])
+            if tick in allowances:
+                raise ValueError(f'{log}: repeated allowance at tick {tick}')
+            allowances[tick] = requested, effective
         if line.startswith('host sample '):
             mode, tick, *values = line.split()[2:]
             by_mode[int(mode)][int(tick)] = (tuple(map(int, values[:5])), tuple(values[5:]))
@@ -98,15 +109,23 @@ def samples(log, worker_occupancy=None):
     workers = worker_counts[0]
     if worker_occupancy is not None and occupancy != (workers, workers * worker_occupancy // 100):
         raise ValueError(f'{log}: the replay did not hold the requested share of the worker pool')
-    expected = set(range(32, 176) if worker_occupancy is None else range(120, 720))
+    extended = worker_occupancy is not None or changing_allowance
+    expected = set(range(120, 720) if extended else range(32, 176))
+    expected_allowances = {}
+    if changing_allowance:
+        for tick in expected:
+            requested = ALLOWANCE_ORDER[tick // ALLOWANCE_TICKS % len(ALLOWANCE_ORDER)]
+            expected_allowances[tick] = requested, min(requested or workers + 1, workers + 1)
+    if allowances != expected_allowances:
+        raise ValueError(f'{log}: the replay did not use the requested allowance sequence')
     reference = {tick: data[1] for tick, data in by_mode[0].items()}
     for mode, ticks in by_mode.items():
         if ticks.keys() != expected:
-            raise ValueError(f'{log}: incomplete tick coverage for {MODES[mode]}')
+            raise ValueError(f'{log}: incomplete tick coverage for {modes[mode]}')
         for tick, (_, work) in ticks.items():
             # The tuner may split command lists differently. The work within them must agree.
             if work[:1] + work[2:] != reference[tick][:1] + reference[tick][2:]:
-                raise ValueError(f'{log}: {MODES[mode]} changed replay work at tick {tick}')
+                raise ValueError(f'{log}: {modes[mode]} changed replay work at tick {tick}')
     timings = {mode: {tick: data[0] for tick, data in ticks.items()} for mode, ticks in by_mode.items()}
     return (frequency, timings), workers
 
@@ -501,6 +520,8 @@ def main():
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')
     parser.add_argument('--worker-occupancy', type=int, choices=(0, 50, 90),
                         help='hold this percentage of pool workers in the scheduling or native encoding replay')
+    parser.add_argument('--changing-allowance', action='store_true',
+                        help='compare a changing host allowance with fixed scheduling controls')
     args = parser.parse_args()
     if args.rounds < 1 or args.workers < 1:
         parser.error('rounds and workers must be positive')
@@ -508,6 +529,8 @@ def main():
         parser.error('--trace-views requires the scheduling scenario')
     if args.worker_occupancy is not None and args.scenario not in ('scheduling', 'native-encoding'):
         parser.error('--worker-occupancy requires scheduling or native-encoding')
+    if args.changing_allowance and args.scenario != 'scheduling':
+        parser.error('--changing-allowance requires scheduling')
     if args.native_cadence and args.scenario != 'cadence':
         parser.error('--native-cadence requires the cadence scenario')
     if args.cadence_gaps and args.scenario != 'cadence':
@@ -532,7 +555,7 @@ def main():
     for round_index in range(args.rounds):
         log = output / f'replay-{round_index + 1:02}.log'
         run_replay(artifact, log, args.workers, reverse=round_index % 2, trace_views=args.trace_views,
-                   worker_occupancy=args.worker_occupancy)
+                   worker_occupancy=args.worker_occupancy, changing_allowance=args.changing_allowance)
         if args.scenario == 'handoff':
             replays.append(handoff_samples(log))
         elif args.scenario == 'family':
@@ -550,7 +573,7 @@ def main():
         elif args.scenario == 'native-encoding':
             replays.append(encoding_samples(log, args.worker_occupancy))
         else:
-            replay, workers = samples(log, args.worker_occupancy)
+            replay, workers = samples(log, args.worker_occupancy, args.changing_allowance)
             replays.append(replay)
             counts.add(workers)
 
@@ -586,13 +609,16 @@ def main():
         raise ValueError('worker count changed across replay rounds')
     workers = counts.pop()
     prefix = f'{workers} runtime workers, {len(replays)} rounds.'
-    if args.worker_occupancy is None:
-        print(f'{prefix} Median of run p50 / p99 in microseconds.')
-        report(replays)
-    else:
+    if args.worker_occupancy is not None:
         held = workers * args.worker_occupancy // 100
-        print(f'{prefix} Occupied workers {held}/{workers}. Median of run p50 / p95 / p99 in microseconds.')
-        report(replays, percentiles=(0.5, 0.95, 0.99))
+        prefix += f' Occupied workers {held}/{workers}.'
+    modes = CHANGING_ALLOWANCE_MODES if args.changing_allowance else MODES
+    if args.worker_occupancy is not None or args.changing_allowance:
+        print(f'{prefix} Median of run p50 / p95 / p99 in microseconds.')
+        report(replays, modes, percentiles=(0.5, 0.95, 0.99))
+    else:
+        print(f'{prefix} Median of run p50 / p99 in microseconds.')
+        report(replays, modes)
 
 
 if __name__ == '__main__':

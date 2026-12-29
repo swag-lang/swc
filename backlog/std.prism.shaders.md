@@ -557,8 +557,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   reflection with host roles, offsets, strides, formats, binding types, push ranges,
   specialization and workgroup size. Check links between stages including interpolation and
   attachment types.
-- Evidence: Vertex inputs are matched by location, and descriptor table checks cover
-  individual stages. Linked stage compatibility remains open.
+- Progress: A reloaded vertex input keeps the type of the original input at its location.
+  The Vulkan fixture changes a two-component input to four components, verifies that the
+  previous pipeline keeps drawing, and recovers on the next compatible save.
+- Evidence: Descriptor table checks cover individual stages. Linked stage compatibility
+  remains open.
 - Done when: Reject equal-size field swaps, changed vertex types at stable locations,
   incompatible varying interpolation and changed writes before replacement. Accept compatible
   renames and supported texture aliases. Exercise baked, runtime and reloaded stages with

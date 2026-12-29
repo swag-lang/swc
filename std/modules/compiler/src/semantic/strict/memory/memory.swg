@@ -263,6 +263,8 @@ struct MemoryChecker
     gives:         Array!{u32}     // Calls that give an object to their caller
     origins:       Array!{u32}     // Those that a pointer comes from, and the reads of a field that owns its object
     releasedItems: Array!{u32}     // Regions of the objects of a list that the event under study ends
+    firstGuess:    u64            // Start in the queue of the objects that end only because the ended type may own them
+    lastGuess:     u64            // End of these objects
     judged:       MarkTable               // Stores already judged, by what they do
     moved:        Array!{MemoryPlace}     // Places whose value went elsewhere
     moveAts:      Array!{u32}             // Instruction that moves each one

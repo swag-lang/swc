@@ -1161,7 +1161,7 @@ impl MemoryChecker
             if Slice.contains(.endedBy(event), region) or event.innerCount != 0 and event.place.region != NoValue and .graph.find(event.place.region) == region
             {
                 found = cast(u32, i)
-                .canAssume = .canAssume or event.hasLost
+                .canAssume = .canAssume or .hasLost
             }
         }
 

@@ -819,6 +819,8 @@ impl MemoryChecker
         .stamp += 1
         .queue.clear()
         .releasedItems.clear()
+        .firstGuess = 0
+        .lastGuess  = 0
         let place = event.place
         event.isWholeList = event.kind != .Ends and
                             event.kind != .Class and
@@ -876,7 +878,9 @@ impl MemoryChecker
             .pushWords(region, place.first, place.size, event)
             let owned = .queue.count
             .pushParts(region, place.first, place.size, place.type)
+            .firstGuess = .queue.count
             .pushOthers(region, place.type, owned, event)
+            .lastGuess = .queue.count
             if not .classes.isEmpty()
             {
                 .pushGiven(region, ref place)
@@ -1000,6 +1004,21 @@ impl MemoryChecker
         return false
     }
 
+    // Returns whether a part is one that a call found in an object without a type, and that the ended type can neither own nor be in. The
+    // caller asks it for an object that ends only because this type may own it, so that only what the type owns ends there.
+    private mtd isStranger(event: *const MemoryEvent, region, part: u32)->bool
+    {
+        let held = .graph.regions[part].type
+        let type = event.place.type
+        return type != Native.Invalid and
+               held != Native.Invalid and
+               .graph.regions[part].isLoose and
+               .graph.regions[region].type == Native.Invalid and
+               not .types.ownsInside(type, held) and
+               not .types.holds(type, held) and
+               not .types.holds(held, type)
+    }
+
     // Adds what the regions found so far own, and gives them all to the event.
     private mtd spreadDown(event: *MemoryEvent)
     {
@@ -1010,11 +1029,12 @@ impl MemoryChecker
             at += 1
             .graph.steps += 1
             .pushWords(region, 0, WholeSize, event)
-            let isAll = .endsItems(event) or not .hasItem(region)
+            let isAll   = .endsItems(event) or not .hasItem(region)
+            let isGuess = at > .firstGuess and at <= .lastGuess
             for i in .backStart[region] until .backStart[region + 1]
             {
                 let part = .backLinks[i].region
-                if isAll or not .isItemOf(region, part)
+                if (isAll or not .isItemOf(region, part)) and not (isGuess and .isStranger(event, region, part))
                 {
                     .push(part)
                 }

@@ -157,6 +157,7 @@ impl LaunchRequest
 }
 
 func forwardVaultLaunch(surfaceId, path: string)->bool fail
+    where waits
 {
     let response = try forwardVaultRequest(surfaceId, .Open, path)
     return not response.isEmpty()

@@ -375,6 +375,37 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     Swag.require(Utf8.contains(encoded, "\"frameRequest\"") and Utf8.contains(encoded, "\"simulationTick\""), encoded)
 }
 
+// A startup rejection retains its Vulkan details after the error's storage is released.
+#test
+{
+    var view: Prism.View
+    view.ready.init()
+    defer view.ready.release()
+    Swag.require(not view.status().startupFailure.known)
+    scope
+    {
+        let requirement = String.from("dedicated compute queue")
+        let cause       = Gpu.VulkanStartupError{"missing capability", reason: .RequiredFeature, requirement: requirement.toString()}
+        view.failStartup(String.from("device failed to open"), cause)
+    }
+
+    var camera:  Prism.OrbitCamera
+    var catalog: Commands.Catalog
+    let provider = Prism.ViewCommands{view: ref view, camera: ref camera,
+                                      cameraChanged: func()->Prism.CameraChange => Prism.CameraChange{}}
+    expect provider.register(ref catalog, "main", "View")
+    let encoded = expect Mcp.runTargetCommand(ref catalog, "{\"target\":\"main\",\"name\":\"prism.view.status\"}")
+    let reason  = Format.toString("\"reason\":%", cast(u32, Gpu.VulkanStartupFailure.RequiredFeature))
+    Swag.require(Utf8.contains(encoded, "\"startupFailure\"") and
+                 Utf8.contains(encoded, reason.toString()) and
+                 Utf8.contains(encoded, "dedicated compute queue"),
+                 encoded)
+    let status = view.status()
+    Swag.require(status.startupFailed and status.failure == "device failed to open")
+    Swag.require(status.startupFailure.known and status.startupFailure.reason == .RequiredFeature)
+    Swag.require(status.startupFailure.requirement == "dedicated compute queue")
+}
+
 // The device profile is discoverable and reports startup state in a headless command catalog.
 #test
 {

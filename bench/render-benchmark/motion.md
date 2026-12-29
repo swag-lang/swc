@@ -9,6 +9,9 @@ measures motion against settled images on the same path and compares two version
 Build the Release driver using [Build and run](README.md#build-and-run). Keep a copy of the
 reference driver outside the checkout **before** editing the renderer, then build the candidate
 in a separate output directory. Use the same compiler, device, power settings and scene files.
+Build each driver from its own source directory. The compiler searches the current directory
+and its parents before `SWAG_PATH`. Check the standard library path with `swc info` when using
+an exported source tree.
 Run the commands below from the repository root with Python 3.10+, Pillow and NumPy.
 The examples use Windows executable names. Each output directory must be new.
 

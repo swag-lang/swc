@@ -486,6 +486,8 @@ window samples the scene texture directly. Headless callers can request CPU read
   zero. Each accepted view report and its delayed timing sample carry that tick. The sample retains
   the accepted ticket on each queue. The minimap hand-off fixture matches the measured submission
   to the presented serial while checking that its final presentation copy has a separate ticket.
+  GPU samples that complete during a newer CPU-only frame are collected before the newer sample
+  advances the published statistics.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.

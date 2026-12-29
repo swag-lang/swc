@@ -700,9 +700,17 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.040 — Budget secondary views by cadence and output age
 
 - Tags: #optim #memory #gpu #rendering #3d
-- Next: Replay a 60 Hz main camera, four staggered 15 Hz monitors and a 5 Hz map. Suspend
-  one feed for 120 frames, then cut to a different room. Compare full-rate rendering with
-  deadlines, visibility priorities and explicit maximum ages per consumer.
+- Progress: The [host cadence replay](../bench/render-benchmark/host/README.md#secondary-view-cadence)
+  runs a 60 Hz main view, four staggered 15 Hz monitors and a 5 Hz map for 360 ticks. Secondary
+  slots go to visible feeds in order of when their output expires. One feed pauses for 120
+  ticks and restarts its view history after a camera cut. The presenter samples its new
+  output on the following tick once the submission is ready.
+- Evidence: With one simulated tick of completion delay, cadence reduces secondary draws
+  from 1,680 to 361. The main view makes all 360 submissions and its sample age stays at
+  one tick after the first output. Across secondary feeds, six refreshes miss their intended
+  tick and nine visible samples exceed their maximum age.
+- Next: Replay actual GPU completion and measure main-view residency, retained memory and
+  probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.
 - Done when: Report missed deadlines, sampled image age, main-view residency and LOD changes,

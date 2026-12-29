@@ -328,8 +328,10 @@ enum ImageDimension: u8
 
 // Describes a table access after shader specialization and inlining.
 //
-// Only use the list for scheduling when [[Swag.ShaderCode.hasResourceInfo]] is true. Read a u32 at
-// descriptorOffset in the actual push constants to find the descriptor. Two fields may resolve to the same storage.
+// With [[Swag.ShaderCode.hasResourceInfo]], read a u32 at descriptorOffset in the actual push
+// constants to find the descriptor. Two fields may resolve to the same storage.
+// [[Swag.ShaderCode.hasResourceTableInfo]] also describes tables reached through indirect indices.
+// To order an indirect access, include every resource the index can select.
 struct Resource
 {
     public

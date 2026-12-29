@@ -528,7 +528,7 @@ struct RenderGraph
     listTimings:   Array!{ListTiming}             // Ticks the device spent translating each list of the execution.
     records:       GraphRecords                   // Constants the passes write as they record ([[RenderGraph.writeRecord]]).
     balance:       GraphBalance                   // Costs of the passes, measured over the frames before.
-    balanced:      bool                           // Whether a pass of the execution was cut by the balance.
+    balanced:      bool                           // Whether a pass can tune its recording part count.
     pool:          Array!{PooledResource}
     poolCreations: u64     // Entries created since construction, including expired entries.
     heaps:         Array!{GraphHeap}
@@ -1693,16 +1693,23 @@ private impl RenderGraph
     {
         // The predicted cost of the whole frame sets the size of a balanced part.
         .balance.begin(.passes.toSlice())
+        let balancing = .balancing and .itemsPerList != 0
         var total = 0.0_f64
+        .balanced = false
         for ref passEntry, index in .passes where passEntry.live
         {
             passEntry.cost = .balance.costOf(.balance.keys[index]) + 1
             let cost = .balance.costs[passEntry.cost - 1]
-            total += cost.known ? cost.predict(Math.max(passEntry.items, 1)) : 0
+            if balancing and cost.known
+            {
+                total += cost.predict(Math.max(passEntry.items, 1))
+                .balanced = .balanced or (passEntry.split and passEntry.items >= 2 * GraphBalance.MinItems)
+            }
         }
 
-        let target = .balancing ? .balance.partTicks(total, workers) : 0
-        .balanced = false
+        // A measured pass with too few items always keeps one adaptive part. Leave its
+        // tuner idle so that small views do not consume observations of a larger frame.
+        let target = .balanced ? .balance.partTicks(total, workers) : Math.max(total, 1)
         var result = 0_u32
         .recordParts.clear()
         .recordOrder.clear()
@@ -1719,11 +1726,10 @@ private impl RenderGraph
             }
 
             let cost     = .balance.costs[passEntry.cost - 1]
-            let balanced = .balancing and cost.known and passEntry.split and .itemsPerList
+            let balanced = balancing and cost.known and passEntry.split
             passEntry.listCount = 1
             if balanced
             {
-                .balanced = true
                 passEntry.listCount = GraphBalance.parts(ref .balance.costs[passEntry.cost - 1], passEntry.items, target)
             }
             else if passEntry.split and .itemsPerList

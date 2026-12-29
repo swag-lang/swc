@@ -318,6 +318,54 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
     Swag.require(balance.activeTuner() == ref balance.tuner and balance.tuner.reference == 50)
 }
 
+// A view can learn its draw cost without advancing a tuner whose probes cannot change the
+// number of pieces. Interleaving such frames leaves the observations of larger frames intact.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.balancing            = true
+    graph.itemsPerList         = GraphBalance.MinItems
+    graph.balance.minPartTicks = 1
+
+    const Small = 2 * GraphBalance.MinItems - 1
+    const Large = Small + 1
+    let sizes:        [9] u32 = [Small, Small, Small, Small, Large, Small, Small, Small, Large]
+    let observations: [9] u32 = [0, 0, 0, 0, 1, 1, 1, 1, 2]
+    for items, frame in sizes
+    {
+        device.submissions.clear()
+        graph.begin()
+        let shown = graph.importTarget("display", display)
+        let pass  = graph.addPass("host view")
+        graph.write(pass, shown)
+        graph.splitPass(pass, items)
+        var draw   = UnevenPass{shown, items / 2}
+        let recorders: [1] IRenderPass = [ref draw]
+        let pieces = expect graph.beginExecution(gpu, recorders, workers: 1)
+        graph.recordPieces(pieces, recorders)
+        expect graph.endExecution(gpu, recorders)
+
+        Swag.require(graph.balance.costs[0].frames == frame + 1)
+        Swag.require(graph.balance.activeTuner().frames == observations[frame])
+        if frame < 4
+        {
+            Swag.require(graph.balance.workerTuners.isEmpty())
+        }
+
+        let result = submittedDraws(ref device)
+        Swag.require(result.draws.count == items)
+        for value, item in result.draws
+        {
+            Swag.require(value == item)
+        }
+    }
+}
+
 // A graph that balances its split passes cuts a measured pass by its commands: the parts of the
 // heavy half hold fewer items than those of the light half. The parts still run every item once,
 // in order, as one suspended and resumed pass, frame after frame.

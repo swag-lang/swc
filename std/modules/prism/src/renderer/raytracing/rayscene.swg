@@ -567,6 +567,7 @@ struct RayScene
     pendingPrimitives:  ElementArray
     pendingUpload:      bool     // Whether the CPU proxy batch still needs to reach the GPU.
     private proxyGrowth: maybe *ProxyStorageGrowth
+    private proxyAppend: maybe *StagedProxy
     private proxyCompaction: maybe *ProxyCompaction
     compacted:          bool
     keptNodes:          u64
@@ -739,6 +740,7 @@ impl RayScene
 
     mtd opDrop()
     {
+        .cancelProxyAppend()
         .dropStaged()
         for proxy in .retired
         {
@@ -755,6 +757,7 @@ impl RayScene
         device.destroyDescriptor(.brdfDescriptor)
         .brdfTexture    = {}
         .brdfDescriptor = {}
+        .cancelProxyAppend()
         if let growth = .proxyGrowth
         {
             growth.cancelled.raise()
@@ -2287,11 +2290,72 @@ internal impl RayScene
         return true
     }
 
+    private const ProxyAppendLimit = 8 * 1024 * 1024_u64
+
+    private func proxyAppendBytes(proxy: *const StagedProxy)->u64
+        => proxy.vertices.count * #sizeof(TracedVertex) +
+           proxy.nodes.count * #sizeof(Gpu.BvhNode) +
+           proxy.triangles.count * #sizeof(TracedTriangle)
+
+    // Write only to reserved slots beyond the published counts. The renderer leaves those
+    // allocations alone until the worker has finished, so focus can still read the prefix.
+    private mtd startProxyAppend(proxy: *StagedProxy)
+    {
+        .blasNodes.grow(.blasNodes.count + proxy.nodes.count)
+        .vertices.grow(.vertices.count + proxy.vertices.count)
+        .triangles.grow(.triangles.count + proxy.triangles.count)
+
+        let firstNode     = cast(u32, .blasNodes.count)
+        let firstVertex   = cast(u32, .vertices.count)
+        let firstTriangle = cast(u32, .triangles.count)
+        let nodes         = .blasNodes.storage() + firstNode
+        let vertices      = .vertices.storage() + firstVertex
+        let triangles     = .triangles.storage() + firstTriangle
+        .proxyAppend = proxy
+        proxy.work.submit(func|proxy, nodes, vertices, triangles, firstNode, firstVertex, firstTriangle|()
+        {
+            if proxy.cancelled.isRaised()
+            {
+                return
+            }
+
+            Memory.copy(vertices, proxy.vertices.storage(), proxy.vertices.count * #sizeof(TracedVertex))
+            Memory.copy(nodes, proxy.nodes.storage(), proxy.nodes.count * #sizeof(Gpu.BvhNode))
+            Memory.copy(triangles, proxy.triangles.storage(), proxy.triangles.count * #sizeof(TracedTriangle))
+            rebaseProxyData(Swag.makeSlice(nodes, proxy.nodes.count),
+                            Swag.makeSlice(triangles, proxy.triangles.count),
+                            firstNode, firstVertex, firstTriangle)
+        })
+    }
+
+    private mtd cancelProxyAppend()
+    {
+        if let proxy = .proxyAppend
+        {
+            proxy.cancelled.raise()
+            proxy.work.wait()
+            .proxyAppend = null
+        }
+    }
+
     // Gives ready proxies one target frame interval to accumulate, then publishes them within
     // the service window. Departures and the last proxies on their way can publish immediately.
     // After publication, `entered` and `left` list the primitives added and removed.
     mtd update(device: IDevice, moreComing: maybe func||()->bool = null, asyncTransfer: bool = false, profile: maybe *ProfileSnapshot = null, budget: StreamingFrameBudget = {})->bool fail
     {
+        if let proxy = .proxyAppend
+        {
+            if proxy.work.isPending()
+            {
+                return false
+            }
+
+            if proxy.cancelled.isRaised()
+            {
+                .proxyAppend = null
+            }
+        }
+
         .reapRetired()
         if not .finishProxyGrowth()
         {
@@ -2334,6 +2398,7 @@ internal impl RayScene
         }
 
         let canCopyAsync = asyncTransfer and device is VulkanDevice and Swag.workerCount() != 0
+        let prepared = .proxyAppend
         if first < .staged.count and .leaving.isEmpty()
         {
             if budget.startNs and not .readySinceNs
@@ -2342,12 +2407,19 @@ internal impl RayScene
             }
 
             // Start the storage copy during the batch's coalescing interval.
-            if canCopyAsync
+            if canCopyAsync and not prepared
             {
-                let plan = .proxyGrowthPlan(.staged[first])
+                let proxy = .staged[first]
+                let plan = .proxyGrowthPlan(proxy)
                 if plan.copiedBytes > ProxyCopyLimit
                 {
                     .startProxyGrowth(plan)
+                    return false
+                }
+
+                if proxyAppendBytes(proxy) > ProxyAppendLimit
+                {
+                    .startProxyAppend(proxy)
                     return false
                 }
             }
@@ -2370,21 +2442,37 @@ internal impl RayScene
             .remove(primitive)
         }
 
+        // The worker wrote this proxy at the current ends of the arrays. Publish its
+        // new counts before adding other ready proxies to those arrays.
+        if let proxy = prepared
+        {
+            .proxyAppend = null
+            for active, index in .staged where active == proxy
+            {
+                .staged.removeAtOrdered(index)
+                break
+            }
+
+            .stagedTriangles -= proxy.counted
+            .insert(proxy, copied: true)
+            Memory.delete(proxy)
+        }
+
         // Keep the relative order of ready proxies. A pending hierarchy does not
         // hold up another primitive, and the budget admits at least one ready proxy.
-        var admitted  = false
-        var readyLeft = false
-        var pausedForGrowth = false
-        var kept      = first
+        var admitted      = prepared != null
+        var readyLeft     = false
+        var pausedForCopy = false
+        var kept          = first
         for index in first until .staged.count
         {
             let proxy   = .staged[index]
             let pending = proxy.work.isPending()
-            if canCopyAsync and not pending and not pausedForGrowth
+            if canCopyAsync and not pending and not pausedForCopy
             {
-                pausedForGrowth = .proxyGrowthPlan(proxy).copiedBytes > ProxyCopyLimit
+                pausedForCopy = proxyAppendBytes(proxy) > ProxyAppendLimit or .proxyGrowthPlan(proxy).copiedBytes > ProxyCopyLimit
             }
-            if pending or pausedForGrowth or (admitted and not budget.hasRoom())
+            if pending or pausedForCopy or (admitted and not budget.hasRoom())
             {
                 .staged[kept] = proxy
                 kept          += 1
@@ -2761,7 +2849,7 @@ private impl RayScene
 
     mtd retire(proxy: *StagedProxy)
     {
-        if proxy.work.isPending()
+        if proxy.work.isPending() or proxy == .proxyAppend
         {
             discard proxy.cancelled.raise()
             .retired.add(proxy)
@@ -2776,7 +2864,7 @@ private impl RayScene
         for index in reversed(.retired.count)
         {
             let proxy = .retired[index]
-            if not proxy.work.isPending()
+            if proxy != .proxyAppend and not proxy.work.isPending()
             {
                 .retired.removeAt(index)
                 Memory.delete(proxy)
@@ -2784,33 +2872,48 @@ private impl RayScene
         }
     }
 
+    // Inner nodes store child indices. Leaves store triangle indices.
+    func rebaseProxyData(nodes: [..] Gpu.BvhNode, triangles: [..] TracedTriangle, firstNode, firstVertex, firstTriangle: u32)
+    {
+        let inner = nodes.count > 1
+        for ref node in nodes
+        {
+            node.first += (node.count == 0 and inner) ? firstNode : firstTriangle
+        }
+
+        for ref triangle in triangles
+        {
+            triangle.a += firstVertex
+            triangle.b += firstVertex
+            triangle.c += firstVertex
+        }
+    }
+
     // Replaces the old proxy in the batch that publishes the ready hierarchy. Until this
     // batch publishes, the traced tables still refer to the old geometry.
-    mtd insert(proxy: *const StagedProxy)
+    mtd insert(proxy: *const StagedProxy, copied = false)
     {
         .remove(proxy.primitive)
         let firstVertex   = cast(u32, .vertices.count)
         let firstNode     = cast(u32, .blasNodes.count)
         let firstTriangle = cast(u32, .triangles.count)
         let triangleCount = proxy.triangles.count
-        .vertices.add(proxy.vertices.toSlice())
-
-        // An inner node names its left child, a leaf its first triangle, both from zero.
-        let inner = proxy.nodes.count > 1
-        .blasNodes.add(proxy.nodes.toSlice())
-        for ref node in .blasNodes.toSlice()[firstNode to]
+        if copied
         {
-            node.first += (node.count == 0 and inner) ? firstNode : firstTriangle
+            .vertices.resizeUninitialized(firstVertex + proxy.vertices.count)
+            .blasNodes.resizeUninitialized(firstNode + proxy.nodes.count)
+            .triangles.resizeUninitialized(firstTriangle + triangleCount)
+        }
+        else
+        {
+            .vertices.add(proxy.vertices.toSlice())
+            .blasNodes.add(proxy.nodes.toSlice())
+            .triangles.add(proxy.triangles.toSlice())
+            rebaseProxyData(.blasNodes.toSlice()[firstNode until], .triangles.toSlice()[firstTriangle until],
+                            firstNode, firstVertex, firstTriangle)
         }
 
         let root = firstNode
-        .triangles.add(proxy.triangles.toSlice())
-        for ref triangle in .triangles.toSlice()[firstTriangle until .triangles.count]
-        {
-            triangle.a += firstVertex
-            triangle.b += firstVertex
-            triangle.c += firstVertex
-        }
 
         // A proxy emits the radiance of its material evenly: the emissive map of a streamed
         // primitive is not read on the CPU. A clip can light a material that is dark now.

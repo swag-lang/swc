@@ -57,7 +57,7 @@ impl TracedTrial
     }
 
     // Prepares the scene. The rays go through acceleration structures when the device has ray queries.
-    func create(device: *CpuDevice, layers: TracedLayers = .None)->TracedTrial
+    func create(device: *CpuDevice, layers: TracedLayers = .None, materialFactors = false)->TracedTrial
     {
         let gpu: IDevice = device
         var result       = TracedTrial{device: device, renderer: expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16})}
@@ -70,6 +70,10 @@ impl TracedTrial
         settings.tracedReflections.enabled       = true
         settings.shadows.traced.enabled          = true
         settings.emissiveLights                  = true
+        if materialFactors
+        {
+            settings.environmentIntensity = 0
+        }
 
         // A renderer without an environment bakes its studio at its first frame, which the CPU device interprets for most
         // of a trial's setup. The trials compare shaders with one another and need no particular sky.
@@ -78,6 +82,15 @@ impl TracedTrial
                                               panorama: false)
 
         var scene = tracedScene(layers)
+        if materialFactors
+        {
+            for ref material in scene.materials
+            {
+                deref material = Material{baseColor: material.baseColor, metallic: material.metallic,
+                                          roughness: material.roughness, doubleSided: material.doubleSided}
+            }
+        }
+
         expect result.renderer.upload(ref scene)
         result.world.extract(ref scene)
         let sun = Matrix4x4.createLookAt({0, 0, 0}, {-0.6, -1, -0.4}, {0, 1, 0}).inverted()

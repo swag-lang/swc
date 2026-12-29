@@ -166,7 +166,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: An explicitly full resource write ends the need for the earlier contents. The reverse
   graph walk still visits reads in the same pass, observable earlier reads, and exported histories.
   Partial and load-preserving writes keep their earlier producers. Transient lifetimes follow the
-  live accesses even when an older version is dead.
+  live accesses even when an older version is dead. The liveness fixture covers a diagnostic
+  after a replacement and a read belonging to a discarded pass. A later diagnostic keeps the
+  replacement as its producer. An earlier live reader keeps the earlier producer.
 - Evidence: A 1920 × 1080 motion-vector debug frame with bloom kept its output but dropped three
   passes and 14.5 MiB of summed transient allocations with exposure off. With exposure on, it
   dropped three passes and 10.7 MiB while retaining global meter updates. Earlier passes still

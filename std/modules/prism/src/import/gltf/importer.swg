@@ -150,7 +150,8 @@ impl ISceneImporter for Importer
             .loadedBytes   = bytes.count
         }
 
-        return try importDocument(ref parser, json)
+        parser.document = try readDocument(json)
+        return try parser.run()
     }
 }
 
@@ -164,10 +165,41 @@ internal func loadGlbFile(stream: *File.FileStream, size: u64, directory: string
 
 internal func loadGlbRanges(size: u64, directory: maybe string, options: ImportOptions, read: func||(u64, [..] u8)->bool fail)->Scene fail
 {
-    let layout = try readGlbLayout(size, read)
-    if layout.json.size > options.maxInputBytes
+    let threshold = options.deferExternalAboveBytes
+    let forceRanges = options.deferMeshBuffers or options.deferImageFiles or (directory != null and threshold != 0 and size > threshold)
+    var glb = catch readGlbDocument(size, options.maxInputBytes, read) as error
     {
-        fail limitError("GLB JSON exceeds the limit of % bytes", options.maxInputBytes)
+        // Preserve the eager byte-limit error when parsing cannot establish deferral.
+        if not forceRanges and size > options.maxInputBytes
+        {
+            fail Errors.OverflowError{"file size exceeds the byte limit"}
+        }
+
+        fail error
+    }
+
+    with var parser: Parser
+    {
+        .document      = #move glb.document
+        .options       = options
+        .baseDirectory = directory
+        .binary        = glb.layout.binary
+        .glbRead       = read
+        .loadedBytes   = glb.layout.json.size
+    }
+
+    var scene = try parser.run(size)
+    scene.limitDeferredImages(options)
+    return #move scene
+}
+
+// The JSON and its reader can go away before we decide whether to read the binary payload.
+private func readGlbDocument(size, maxInputBytes: u64, read: func||(u64, [..] u8)->bool fail)->struct {layout: GlbLayout, document: Document} fail
+{
+    let layout = try readGlbLayout(size, read)
+    if layout.json.size > maxInputBytes
+    {
+        fail limitError("GLB JSON exceeds the limit of % bytes", maxInputBytes)
     }
 
     var json: Array!{u8}
@@ -178,21 +210,11 @@ internal func loadGlbRanges(size: u64, directory: maybe string, options: ImportO
         fail invalidError("GLB JSON chunk is truncated")
     }
 
-    with var parser: Parser
-    {
-        .options       = options
-        .baseDirectory = directory
-        .binary        = layout.binary
-        .glbRead       = read
-        .loadedBytes   = json.count
-    }
-
-    var scene = try importDocument(ref parser, jsonSlice)
-    scene.limitDeferredImages(options)
-    return #move scene
+    var document = try readDocument(jsonSlice)
+    return {layout, #move document}
 }
 
-private func importDocument(parser: *Parser, json: [..] const u8)->Scene fail
+private func readDocument(json: [..] const u8)->Document fail
 {
     // The version alone, for a document whose other properties do not have the types of glTF 2.0.
     struct VersionEntry
@@ -221,7 +243,6 @@ private func importDocument(parser: *Parser, json: [..] const u8)->Scene fail
         fail invalidError("glTF JSON is malformed: %", Errors.message(e))
     }
 
-    parser.document = #move deref decoded
-    Memory.delete(decoded)
-    return try parser.run()
+    defer Memory.delete(decoded)
+    return #move deref decoded
 }

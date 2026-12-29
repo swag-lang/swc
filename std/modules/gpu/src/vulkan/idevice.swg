@@ -955,8 +955,9 @@ impl IPipelineStatistics for VulkanDevice
 
 internal impl VulkanDevice
 {
-    // Copies a streamed 2D mip from upload memory already filled by its loader.
-    public mtd writeTextureFromBuffer(view: TextureView, source: BufferHandle, offset: u64) fail
+    // Copies a streamed 2D mip from upload memory. `hostWrittenSource` confirms the loader filled
+    // this range on the CPU and no GPU submission writes it.
+    public mtd writeTextureFromBuffer(view: TextureView, source: BufferHandle, offset: u64, hostWrittenSource = false) fail
     {
         let (texture, width, height) = try .textureView(view)
         let size  = texture.format.byteCount(width, height)
@@ -977,7 +978,8 @@ internal impl VulkanDevice
                                     owned,
                                     offset,
                                     size,
-                                    texture.format.byteCount(1, 1))
+                                    texture.format.byteCount(1, 1),
+                                    hostWrittenSource and owned.kind == .Upload)
             return
         }
 
@@ -1280,7 +1282,7 @@ internal impl VulkanDevice
                     try .memory.flush(allocation, data.count, desc.size - data.count)
                 }
 
-                try .captureStreamBuffer(stored, 0, data)
+                try .captureStreamBuffer(stored, 0, data, initializing: true)
             }
             else
             {
@@ -1346,7 +1348,7 @@ internal impl VulkanDevice
     {
         if .captureTransfers
         {
-            try .captureStreamBuffer(buffer, offset, data)
+            try .captureStreamBuffer(buffer, offset, data, initializing: true)
         }
         else
         {
@@ -1375,7 +1377,7 @@ internal impl VulkanDevice
         {
             if .captureTransfers
             {
-                try .captureStreamBufferClear(buffer, first, size)
+                try .captureInitialBufferClear(buffer, first, size)
             }
             else
             {
@@ -2074,6 +2076,13 @@ impl IStorageTextureLayers for VulkanDevice
         .writeStorageImage(descriptor.index, view)
         return descriptor
     }
+}
+
+impl IPipelinePreparation for VulkanDevice
+{
+    mtd impl canCookStage()->bool => .shaderStore()?.canCookStage() orelse false
+    mtd impl prepareGraphics(desc: PipelineDesc) => .preparePipeline(desc)
+    mtd impl prepareCompute(desc: ComputePipelineDesc) => .prepareComputePipeline(desc)
 }
 
 impl ISubmissionTicketValidation for VulkanDevice

@@ -49,6 +49,18 @@ Keep the handles and targets across frames. Submit the current cameras and setti
 frame. Supply the views' settings to [[Prism.Renderer.upload]] when they use traced passes
 so that Prism can prepare one shared traced scene.
 
+## Set display and simulation clocks
+
+Take a [[Prism.RenderViewClockSample]] when the host prepares a view. Keep the last submitted
+sample for each view. [[Prism.RenderViewClockSample.elapsedSince]] gives the elapsed durations
+for `RenderView.timing`, including time since the last draw when a view skips ticks. For a first
+draw or after a camera cut, use the current sample as the baseline.
+
+A fixed-step host can draw twice at the same simulation time. The display clock still advances
+and the simulation duration is zero. When the host catches up, the next draw receives the total
+simulation time that has elapsed. Update each baseline after its own [[Prism.ViewSubmission]]
+reports `.Submitted`, including submissions from a batch with a later failure.
+
 ## Use a view as a material texture
 
 Create a sampled RGBA8 target for the camera feed. Bind that target through
@@ -108,6 +120,10 @@ inputs for that tick. A full hand-off queue leaves the previous publications
 available to the render thread. Try the latest simulation state again when
 space becomes available.
 
+Use [[Prism.RenderWorld.setTransforms]] to apply a batch of absolute placements before
+publishing the tick. The last live edit for each instance wins. Only effective changes
+enter the journal shared by the hand-off and renderer.
+
 ```swag
 // The simulation thread publishes its current world and views.
 let queued = handoff.publishFrame(ref simulationWorld, views, simulationTick)
@@ -121,6 +137,12 @@ if handoff.receiveFrame(ref renderWorld, ref snapshot) and snapshot.hasFrame()
 
 Keep a [[Prism.WorldFrameSnapshot]] with the render mirror between calls.
 [[Prism.WorldFrameSnapshot.simulationTick]] identifies the state drawn or picked.
+After committing an origin change, supply `originRevision` with the world and views in the
+new coordinates. Both [[Prism.WorldHandoff.publishFrame]] and [[Prism.WorldHandoff.deliverFrame]]
+carry the revision with the same packet as the simulation tick. Keep
+[[Prism.WorldFrameSnapshot.originRevision]] with delayed results so the host can identify ones
+from a previous origin.
+
 The publisher can reuse its CPU input lists after publishing. Keep borrowed
 overlay objects, GPU particle systems and device resources available for the
 reader. Use [[Prism.ViewSubmission]] tickets to determine when issued GPU work
@@ -133,6 +155,15 @@ is about to pause, use [[Prism.WorldHandoff.deliver]] to wait until the reader h
 applied the final state. Keep the reader running on its own thread and continue
 requesting frames as needed. Receiving the state leaves the reader to render and
 present it through its usual frame loop.
+
+When the host publishes paired world and view inputs, use [[Prism.WorldHandoff.deliverFrame]]
+to deliver the final tick, even when both hand-off slots are occupied. Keep the world and view
+inputs stable while the producer waits. The reader receives them together with
+[[Prism.WorldHandoff.receiveFrame]].
+
+A replacement render mirror requests a whole snapshot before applying further changes.
+Keep the producer publishing while the reader switches mirrors. A waiting delivery resends
+the final state as a whole snapshot when the replacement mirror requests it.
 
 Detaching or closing a view cancels the wait. A standalone reader can use
 [[Prism.WorldHandoff.cancelDelivery]] to do the same, then
@@ -152,6 +183,19 @@ so a consumer in the batch never samples an incomplete producer.
 On retry, keep the same view handles and submit the unfinished suffix. Completed producers can
 serve as external inputs to that suffix. Advance simulation on the host's tick, outside rendering
 and any retries of the same tick.
+
+## Schedule a batch in the host's frame graph
+
+Use [[Prism.Renderer.scheduleViews]] to draw on the host's device as part of a
+[[Core.Threading.TaskGraph]]. The renderer and the caller-owned targets can be used without a
+Prism window. Supply simulation or extraction jobs as predecessors, and make any job that
+reads the reports depend on the returned completion node. That node marks CPU completion.
+Use [[Prism.ViewSubmission.pollReady]] to check the output before handing it to the presenter.
+
+Give successive batches an ordering edge when they use the same renderer. If they share a
+report slice, read each batch's reports before the next batch starts, and keep any tickets the
+host still needs. The next batch clears the slice after its predecessors finish, including when
+a predecessor fails. After a failed graph run, inspect the reports before reusing the targets.
 
 ## Streaming across cameras
 

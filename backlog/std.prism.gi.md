@@ -2862,10 +2862,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   receiver's depth and motion. A stationary broad reflection
   can retain the old hit after an off-screen proxy changes
   what the traced rays see.
-- Next: settle a stationary rough reflection of a distant
-  blue surface. Stream a nearer red surface into that reflection
-  outside the camera, with fixed lights and probes. Compare
-  the raw and filtered signals with a proxy outside the lobe.
+- Progress: hits on newly published proxies mark their contribution to the reflection
+  history for each view. In a Vulkan software traversal test, the previous implementation
+  kept the rough reflection blue with a 24-sample history after its rays saw a red proxy.
+  With the publication mark it takes the new red radiance at one sample, while the
+  neighboring blue reflection continues to 24 samples.
+- Next: check withdrawal and silhouettes where the current ray now hits older geometry or
+  the environment. Compare independent views that skip a publication and half-rate sampling.
 - Done when: the history responds to a changed traced target
   and still accumulates on reflectors unaffected by the upload.
 - Related: std.prism.gi.130
@@ -2915,9 +2918,11 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   camera cuts and geometry. It receives no light or environment edit
   age. After a sky intensity edit, old reflected radiance can remain
   inside the new neighborhood bounds and continue contributing.
-- Next: reflect a bright-edged sky in a fixed glossy pane, lower the
-  sky intensity and compare the raw and filtered signals with a fresh
-  history. Pass the effective lighting edit to the glass resolve.
+- Progress: reflection age follows the bound environment. The glossy resolve starts from
+  the new samples on the lighting edit and resumes reading its history on the next stable
+  frame. A graph test checks both transitions after a change in environment intensity.
+- Next: measure raw and resolved radiance through a fixed glossy pane against a fresh
+  history on a native GPU.
 - Done when: glass follows the new illumination promptly while
   unchanged illumination retains temporal convergence.
 - Related: std.prism.gi.129
@@ -2941,16 +2946,15 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.146 — Cache probe hits before filtering the ray through glass
 
 - Tags: #bug #gpu #rendering #3d
-- Evidence: `probetrace.comp` applies thin-glass transmission
-  to the returned RGB. `probecache.comp` then stores that same
-  RGB in the cell at the surface hit. An unobstructed ray can
-  reuse the tint from another ray's path even if both hit the
-  same diffuse patch. The reflection producer already caches
-  before applying the path's glass transmission.
-- Next: observe one white diffuse patch through a red pane
-  and along a clear path. Track the values written at the hit
-  and keep the path filter in the probe observation without
-  including it in the reusable value.
+- Evidence: the probe cache used to store the ray's tinted RGB at the surface hit, letting
+  a clear ray reuse the color of another ray's path. With two probes observing one white
+  patch, the shared cell's green-to-red ratio rose from 0.562 to 0.9997 across 128 software
+  rays. The deferred trace in the CPU shader device produced the same sums. The filtered
+  ray kept transmission of 1, 0.125 and 0.25 across its channels.
+- Progress: the cache pass observes local hit radiance first and applies the first-leg
+  pane transmission to the result used by the probe blend. Deferred lighting contributes
+  before either step. The extra ray storage costs 16 bytes per ray with the optional cache;
+  the trace writes it only for scenes that can cross panes.
 - Done when: the clear ray keeps the patch's local color and
   the ray through glass applies its path's tint once.
 - Related: std.prism.gi.099
@@ -2958,19 +2962,15 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.148 — Use live view textures at traced material hits
 
 - Tags: #bug #gpu #rendering #3d
-- Evidence: named views bind earlier view outputs into the
-  raster material table and restore those bindings when
-  leaving the view. Reflection and probe hit shaders use a
-  separate traced material table that never receives the
-  view binding. A monitor can update in raster shading
-  while its off-screen traced reflection shows the original
-  authored texture.
-- Next: bind a producer view that changes from red to green
-  to an unlit card seen only through a smooth traced mirror.
-  Disable screen-space reflections for the comparison and
-  keep an unbound observer as a control. Carry compatible
-  per-view bindings and their read dependencies into traced
-  shading without leaking them to the other observer.
+- Evidence: a named view's material table held its sampled output bindings. Traced hits
+  read a separate table, so a monitor's reflection kept the authored texture.
+- Progress: traced base color and emission read live bindings from the current view's material
+  table with the raster mapping and sRGB decoding. The graph declares the sampled inputs on both
+  queues. On Vulkan, the bound mirror followed its producer from RGB (153, 18, 26) to (18, 153, 26)
+  with screen-space reflections disabled. The baseline mirror and the unbound observer both
+  returned the authored white.
+- Next: repeat the probe graph on a device with a distinct compute queue and check animated feed
+  history on glossy glass. Traced alpha coverage still follows the authored material.
 - Done when: traced hits sample the correct producer frame
   and an unbound view keeps its original material.
 - Related: std.prism.gi.130

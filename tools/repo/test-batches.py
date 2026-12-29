@@ -13,7 +13,8 @@ module into more batches, gives a cheap one a single batch, and starts the longe
 that no long batch runs alone at the end. A module without a kept time is split by the worker count.
 The functional tests run by default and the goldens, in Release, with --goldens. --vulkan runs the
 Vulkan integrations, in Release, on Linux with the lavapipe driver unless the caller chose one;
---long runs those too slow for a software driver. The other integrations keep their own pass.
+--long runs those too slow for a software driver.
+A test tagged 'needs.<capability>' that the host cannot run is skipped, as linux-tests does. The other integrations keep their own pass.
 """
 
 import argparse
@@ -31,7 +32,7 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tool import LONG_VULKAN_TAG, VULKAN_TAG, module_stage, vulkan_environment
+from tool import LONG_VULKAN_TAG, VULKAN_TAG, module_stage, probe_capabilities, vulkan_environment
 
 WORKSPACES = ('std', 'apps')
 HOST_DIRECTORIES = {'integration', 'journeys', 'desktop'}
@@ -94,19 +95,21 @@ def default_workers(cores, memory, configuration, *, vulkan=False):
     if vulkan:
         # Those tests mostly wait for one another.
         return max(1, min(5, cores * 3 // 4))
-    workers = cores * 2 // 5
+    # A test does not fill a small machine by itself: from four cores on, two batches run side by side.
+    workers = max(cores * 2 // 5, min(2, cores // 2))
     if memory is not None:
         # The system keeps a part of the memory that the host reports.
         workers = min(workers, round(memory / WORKER_MEMORY[configuration]))
     return max(1, min(8, workers))
 
 
-def test_files(module, *, windows, tag=None):
+def test_files(module, *, windows, tag=None, missing=()):
     """List the module's headless test sources, or those holding `tag`, relative to the module.
 
     Without a tag, a source whose tests are all goldens is left out, since the functional pass runs none.
+    A source whose tests all carry a tag of `missing` is left out too.
     """
-    tagged = tag and re.compile(r'Swag\.TestTag\(\s*"' + re.escape(tag) + r'"\s*\)')
+    tagged = tag and tagged_with(tag)
     hosted = HOST_DIRECTORIES if not tag or not tag.startswith('integration.') else ()
     foreign = '.linux.swg' if windows else '.win32.swg'
     files = []
@@ -122,8 +125,14 @@ def test_files(module, *, windows, tag=None):
             continue
         if not tag and len(GOLDEN.findall(text)) >= tests:
             continue
+        if missing and sum(len(tagged_with(name).findall(text)) for name in missing) >= tests:
+            continue
         files.append(relative.as_posix())
     return files
+
+
+def tagged_with(tag):
+    return re.compile(r'Swag\.TestTag\(\s*"' + re.escape(tag) + r'"\s*\)')
 
 
 def foreign_module(module, *, windows):
@@ -194,9 +203,30 @@ def unstarted(files, started):
     return [file for file in files if file not in named]
 
 
+def shader_checks(platform, configuration):
+    """Return whether the functional pass of this host checks the shaders of the Prism tests.
+
+    A check reports what a shader does with its inputs, which no host or program configuration changes,
+    and it costs several times the shader. One pass of the four is enough: Release on Linux.
+    """
+    return platform.startswith('linux') and configuration == 'release'
+
+
+def functional_environment(environment, platform, configuration, checks=None):
+    """Return the environment of a functional pass. `checks` forces the shader checks on or off."""
+    result = dict(environment)
+    if checks is None:
+        checks = shader_checks(platform, configuration)
+    if checks:
+        result.pop('PRISM_CPU_UNCHECKED', None)
+    else:
+        result['PRISM_CPU_UNCHECKED'] = '1'
+    return result
+
+
 class Runner:
     def __init__(self, source_root, compiler, configuration, workers, logs, timeout, tag=None, environment=None,
-                 costs=None):
+                 costs=None, missing=()):
         self.compiler, self.tag, self.environment = compiler, tag, environment
         self.source_root, self.configuration, self.workers = source_root, configuration, workers
         self.logs, self.timeout = logs, timeout
@@ -205,9 +235,11 @@ class Runner:
         self.count = 0
         self.passed, self.failures, self.silent = {}, {}, {}
         self.costs, self.spent, self.pending = costs or {}, {}, []
+        self.missing = tuple(sorted(missing))
 
     def add(self, workspace, module):
-        files = test_files(self.source_root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=self.tag)
+        files = test_files(self.source_root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=self.tag,
+                           missing=self.missing)
         self.passed[workspace, module], self.failures[workspace, module], self.silent[workspace, module] = 0, 0, []
         cost = self.costs.get(f'{workspace}/{module}')
         split = batches(files, batch_count(files, self.workers, cost))
@@ -223,6 +255,12 @@ class Runner:
             # A path that starts at the module keeps 'mesh.swg' from selecting 'usd.mesh.swg'.
             selection += ['--test-file', f'modules/{module}/{file}']
         tag = ['--test-tag', self.tag or '!golden']
+        # Exclude only what these files declare: a filter that selects zero tests fails.
+        texts = [(self.source_root / workspace / 'modules' / module / file).read_text(encoding='utf-8-sig', errors='replace')
+                 for file in files] if self.missing else []
+        for name in self.missing:
+            if any(tagged_with(name).search(text) for text in texts):
+                tag += ['--test-tag', '!' + name]
         options = ['--build-cfg', self.configuration, *selection, *tag, '--no-test-jit', *options]
         return module_stage(self.compiler, self.source_root, workspace, 'test', module, options).command
 
@@ -263,6 +301,8 @@ class Runner:
                 log = self.logs / f'{module}-{self.count}.log'
                 log.write_text(output, encoding='utf-8')
                 self.passed[workspace, module] += len(passed)
+                print(f'batch {workspace}/{module} files={len(files)} tests={len(started)} time={elapsed:.1f} s log={log}',
+                      flush=True)
                 match = MESSAGE.search(output)
                 message = match.group(1)[:200] if match else ''
                 if status:
@@ -322,6 +362,8 @@ def main(arguments=None):
     parser.add_argument('--vulkan', action='store_true', help='run the Vulkan integrations, in Release')
     parser.add_argument('--long', action='store_true', help='with --vulkan, run the tests too slow for a software driver')
     parser.add_argument('--module', action='append', default=[], metavar='WORKSPACE/NAME')
+    parser.add_argument('--shader-checks', action=argparse.BooleanOptionalAction,
+                        help='check the shaders of the functional tests of Prism; by default, in Release on Linux only')
     parser.add_argument('--workers', type=int)
     parser.add_argument('--log-dir', type=Path, help='directory outside the checkout; temporary by default')
     parser.add_argument('--timeout', type=int, default=3600, help='seconds one batch may take, its build included')
@@ -350,11 +392,20 @@ def main(arguments=None):
     costs_path = root / '.output/batch-costs.json'
     costs = read_costs(costs_path)
     pass_name = f'{tag or "functional"}-{args.build_cfg}{"-dm" if devmode else ""}'
-    runner = Runner(root, compiler, args.build_cfg, args.workers, logs, args.timeout, tag,
-                    vulkan_environment(os.environ) if args.vulkan else None, costs.get(pass_name))
+    # A test that needs a capability this host lacks is skipped, never reported as a failure.
+    missing = {f'needs.{name}' for name, available in probe_capabilities().items() if not available}
+    for name in sorted(missing):
+        print(f'SKIPPED tests tagged {name}: this host lacks {name[len("needs."):]}', flush=True)
+    environment = vulkan_environment(os.environ) if args.vulkan else None
+    if tag is None:
+        environment = functional_environment(os.environ, sys.platform, args.build_cfg, args.shader_checks)
+        state = 'off' if 'PRISM_CPU_UNCHECKED' in environment else 'on'
+        print(f'shader checks of the Prism tests: {state}', flush=True)
+    runner = Runner(root, compiler, args.build_cfg, args.workers, logs, args.timeout, tag, environment,
+                    costs.get(pass_name), missing)
     broken = 0
     for workspace, module in select_modules(root, args.module):
-        if not test_files(root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=tag):
+        if not test_files(root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=tag, missing=missing):
             continue
         status, output = runner.build(workspace, module)
         log = logs / f'build-{module}.log'
@@ -366,11 +417,11 @@ def main(arguments=None):
         runner.add(workspace, module)
     print(f'built in {time.monotonic() - begin:.0f} s', flush=True)
     runner.run()
-    # A module that failed stopped early, so its time says nothing.
+    # A module that failed may have stopped early: its time can raise the kept one, never lower it.
     times = costs.setdefault(pass_name, {})
     for (workspace, module), spent in runner.spent.items():
-        if not runner.failures[workspace, module]:
-            times[f'{workspace}/{module}'] = round(spent, 1)
+        kept = times.get(f'{workspace}/{module}', 0) if runner.failures[workspace, module] else 0
+        times[f'{workspace}/{module}'] = round(max(spent, kept), 1)
     costs_path.parent.mkdir(parents=True, exist_ok=True)
     costs_path.write_text(json.dumps(costs, indent=1, sort_keys=True), encoding='utf-8')
     for (workspace, module), passed in runner.passed.items():

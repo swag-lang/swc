@@ -169,7 +169,8 @@ impl Explorer
         .moreButton.show(.window.workspace != null or space >= 420)
         .closeButton.show((.window.workspace?.isTiled() orelse false) or (.window.workspace?.documentCount() orelse 0) > 1)
 
-        .paneForm.show()
+        .paneForm.refresh()
+        .paneForm.button.show()
         let modeIcon = .theme().icon(.Options, themeRowIconSize(metrics))
         .modeMenu.setIcon(modeIcon)
         .tools.spacing = ControlGap
@@ -189,39 +190,37 @@ impl Explorer
             }
 
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
-            .paneForm.fit(.header.clientRect().width, space - 2 * HeaderGap - toolsWidth - wanted)
-            if space - .navigationWidth() - 2 * HeaderGap - toolsWidth >= wanted
+            if space - .paneForm.width() - HeaderGap - toolsWidth >= wanted
             {
                 break
             }
         }
 
-        // A very narrow cell then gives up the pane controls, which the menu of the path still
-        // offers: the name of the folder is the last thing the line keeps.
-        if space - .navigationWidth() - 2 * HeaderGap - toolsWidth < wanted
+        // Keep Home available when the pane menu and the form selector give up their space.
+        if space - .paneForm.width() - HeaderGap - toolsWidth < wanted
         {
             .moreButton.hide()
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         }
 
-        if space - .navigationWidth() - 2 * HeaderGap - toolsWidth < wanted
+        if space - .paneForm.width() - HeaderGap - toolsWidth < wanted
         {
-            .paneForm.hide()
+            .paneForm.button.hide()
         }
 
         .searchButton.show(listing and
-                           (open or space - .navigationWidth() - 2 * HeaderGap - toolsWidth >= wanted))
+                           (open or space - .paneForm.width() - HeaderGap - toolsWidth >= wanted))
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
         .tools.computeLayout()
         var right = .tools.position.x - HeaderGap
 
         // An open field takes room from the selector, then from its opener and View.
-        var room = right - HeaderGap - .navigationWidth()
+        var room = right - .paneForm.width()
         if open and room < fieldMinimum
         {
-            .paneForm.hide()
-            room = right - HeaderGap - .navigationWidth()
+            .paneForm.button.hide()
+            room = right - .paneForm.width()
         }
 
         for button in [.searchButton, .moreButton] where open and room < fieldMinimum
@@ -231,23 +230,17 @@ impl Explorer
             .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
             .tools.computeLayout()
             right = toolsWidth > 0 ? .tools.position.x - HeaderGap : space
-            room  = right - .navigationWidth()
+            room  = right - .paneForm.width()
         }
 
-        var x = 0.0
-        if .paneForm.isLocallyVisible()
-        {
-            .paneForm.setPosition({x, top, .paneForm.width(), ControlSize})
-            x += .paneForm.width() + HeaderGap
-        }
-
-        let leftEdge   = x
+        let leftEdge = .paneForm.width()
+        .paneForm.setPosition({0, top, leftEdge, ControlSize})
         var fieldWidth = 0.0
         var fieldGap   = HeaderGap
         if open
         {
             // The root menu must remain reachable even alongside a narrow filter.
-            let free = right - leftEdge - metrics.control_DialogHeight
+            let free = right - leftEdge
             fieldGap = Math.clamp(free - 60, 0, HeaderGap)
             fieldWidth = room - CrumbMinimum >= 120 ? Math.min(room - CrumbMinimum, 300) : Math.max(free - fieldGap, 0)
         }
@@ -440,9 +433,6 @@ impl Explorer
         chip.place(deref right, Math.round((HeaderHeight - ExplorerChip.Height) * 0.5), width)
         deref right -= ChipGap
     }
-
-    // Returns the width of the form selector, which starts the line.
-    private mtd navigationWidth()->f32 => .paneForm.isLocallyVisible() ? .paneForm.width() : 0.0
 
     // Reports whether a typed character belongs to a name: a printable one that no shortcut of the
     // cell already uses. `i` belongs to the information sheet, and `p` plays an album or a cover,

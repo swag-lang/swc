@@ -16,7 +16,7 @@ using Core
     var camera: OrbitCamera
     camera.fit(scene.bounds())
 
-    let device = expect Prism.openCpuDevice({checkShaders: true})
+    let device = expect Prism.openCpuDevice({checkShaders: testShaderChecks()})
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     let target       = expect gpu.createTarget({width: 64, height: 64})

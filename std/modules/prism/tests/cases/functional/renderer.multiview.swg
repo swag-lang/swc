@@ -2,6 +2,54 @@
 
 using Core, Core.Math
 
+// Each logical view keeps its learned recording costs and tuning samples.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let mainTarget = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(mainTarget)
+    let mapTarget = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(mapTarget)
+    let settings = RenderSettings{neutralLighting: true, samples: 1, drawsPerList: 1}
+    let views: [2] RenderView = [
+        {view: renderer.createView(), camera: camera, target: mainTarget, settings: settings},
+        {view: renderer.createView(), camera: camera, target: mapTarget, settings: settings}]
+    let standaloneFrames = renderer.graph.balance.tuner.frames
+    let standaloneCosts = renderer.graph.balance.costs.count
+
+    for _ in 4
+    {
+        expect renderer.renderViews(ref world, views[until 1])
+    }
+
+    let main = unwrap renderer.stateOf(views[0].view)
+    let map  = unwrap renderer.stateOf(views[1].view)
+    let mainFrames = main.recordingHistory.tuner.frames
+    Swag.require(mainFrames != 0 and map.recordingHistory.tuner.frames == 0)
+    Swag.require(not main.recordingHistory.costs.isEmpty() and map.recordingHistory.costs.isEmpty())
+    let mainCostFrames = main.recordingHistory.costs[0].frames
+    Swag.require(mainCostFrames >= 2)
+
+    expect renderer.renderViews(ref world, views[1 until])
+    Swag.require(not map.recordingHistory.costs.isEmpty() and not map.recordingHistory.costs[0].known)
+    for _ in 3
+    {
+        expect renderer.renderViews(ref world, views[1 until])
+    }
+
+    Swag.require(main.recordingHistory.tuner.frames == mainFrames and map.recordingHistory.tuner.frames != 0)
+    Swag.require(main.recordingHistory.costs[0].frames == mainCostFrames and map.recordingHistory.costs[0].known)
+    Swag.require(renderer.graph.balance.tuner.frames == standaloneFrames and renderer.graph.balance.costs.count == standaloneCosts)
+}
+
 // Reuses the input-target set between views and imports each sampled target only once.
 #test
 {
@@ -602,6 +650,7 @@ impl IRenderOverlay for RejectHostView
     for report, index in reports
     {
         Swag.require(report.status == .Submitted and report.serial == index + 1)
+        Swag.require((unwrap renderer.frameStats(requests[index].view)).submissionSerial == 0)
     }
 
     let last = ref reports[2]
@@ -626,12 +675,15 @@ impl IRenderOverlay for RejectHostView
     requests[1].overlays = overlays
     requireError(try renderer.renderViews(ref world, requests, reports), Swag.SystemError)
     Swag.require(reports[0].status == .Submitted and reports[0].serial == 4)
+    let completed = unwrap renderer.frameStats(requests[0].view)
+    Swag.require(completed.gpuTimed and completed.submissionSerial == 1)
     Swag.require(reports[1].status == .Failed and reports[1].serial == 5)
     Swag.require(reports[2].status == .Skipped and reports[2].serial == 0)
     Swag.require(not (expect reports[1].pollReady(gpu)) and not (expect reports[2].pollReady(gpu)))
 
     expect renderer.renderViews(ref world, requests[2 until 3], reports[2 until 3])
     Swag.require(reports[2].status == .Submitted and reports[2].serial == 6)
+    Swag.require((unwrap renderer.frameStats(requests[2].view)).submissionSerial == 3)
     expect reports[2].waitForUses(gpu)
     Swag.require(expect reports[2].pollReady(gpu))
 }
@@ -690,6 +742,7 @@ impl IRenderOverlay for RejectHostView
         let jobs   = state.frameProfiler.frameStats().jobs
         var record = 0_u32
         var submit = 0_u32
+        var cameraSetup, cull, enter, batch: JobTiming
         for job, index in jobs
         {
             if job.name == "record" and not job.parent
@@ -700,6 +753,34 @@ impl IRenderOverlay for RejectHostView
             {
                 submit = cast(u32, index + 1)
             }
+            else if job.name == "camera setup"
+            {
+                cameraSetup = job
+            }
+            else if job.name == "cull" and not job.parent
+            {
+                cull = job
+            }
+            else if job.name == "enter view"
+            {
+                enter = job
+            }
+            else if job.name == "prepare view batch"
+            {
+                batch = job
+            }
+        }
+
+        Swag.require(cameraSetup.name.count and cull.name.count and enter.name.count)
+        Swag.require(cameraSetup.endMs <= cull.startMs and cull.endMs <= enter.startMs)
+        Swag.require(enter.thread == deviceThread)
+        if request.view == views[0].view
+        {
+            Swag.require(batch.name.count and batch.endMs <= enter.startMs)
+        }
+        else
+        {
+            Swag.require(not batch.name.count)
         }
 
         Swag.require(record != 0 and submit != 0)

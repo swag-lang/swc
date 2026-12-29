@@ -2,7 +2,7 @@
 
 using Core, Gui, Pixel
 
-// The grid sheet lists its layout choices directly, followed by the Explorer arrangements.
+// The grid sheet lists its layout choices directly and groups the pane actions.
 #test
 {
     let file = Testing.tempFilePath("scope-layout-picker-", ".txt")
@@ -16,23 +16,24 @@ using Core, Gui, Pixel
     workspace.openDocument(file)
     openViews(ref host, workspace)
 
-    var options: OptionSheet.Page
-    workspace.describeTransport(ref options)
-    Swag.require(options.rows.count == SceneCommands.LayoutValues.count + 4)
-    for index in 0 until SceneCommands.LayoutValues.count
+    let menu = workspace.createGridMenu()
+    defer menu.destroy()
+    Swag.require(menu.items[0]!.label and menu.items[0]!.name.text == appStrings().scene_Layout)
+    for id, index in SceneCommands.Layouts
     {
-        Swag.require(options.rows[index].kind == .Choice)
+        Swag.require(menu.items[index + 1]!.id == id)
     }
 
-    let divider = SceneCommands.LayoutValues.count
-    Swag.require(options.rows[divider].kind == .Heading and
-                 options.rows[divider].label == appStrings().scene_ExplorerSetups)
-    Swag.require(options.rows[divider + 1].kind == .Action and
-                 options.rows[divider + 1].label == appStrings().scene_ExplorerFile)
-    Swag.require(options.rows[divider + 2].kind == .Action and
-                 options.rows[divider + 2].label == appStrings().scene_ExplorerExplorerFile)
-    Swag.require(options.rows[divider + 3].kind == .Action and
-                 options.rows[divider + 3].label == appStrings().scene_PaneAdd)
+    var addPane, firstSetup, secondSetup: bool
+    for item in menu.items where item
+    {
+        addPane     = addPane or (item.name.text == appStrings().scene_PaneAdd and item.popup != null)
+        firstSetup  = firstSetup or item.id == SceneCommands.ExplorerFile
+        secondSetup = secondSetup or item.id == SceneCommands.ExplorerExplorerFile
+    }
+
+    Swag.require(addPane and firstSetup and secondSetup)
+
 }
 
 // Folder / File starts from a chosen folder on a blank tab and opens selected files in its reader.
@@ -50,21 +51,6 @@ using Core, Gui, Pixel
     registerAppStrings(ref host.app.resources)
     workspace.newTab()
     Swag.require(workspace.mediaTransport.isVisible())
-
-    var options: OptionSheet.Page
-    workspace.describeTransport(ref options)
-    Swag.require(options.rows.count == SceneCommands.LayoutValues.count + 4)
-    for index in 0 until SceneCommands.LayoutValues.count
-    {
-        Swag.require(options.rows[index].kind == .Choice)
-    }
-
-    let divider = SceneCommands.LayoutValues.count
-    Swag.require(options.rows[divider].kind == .Heading and
-                 options.rows[divider + 1].kind == .Action and
-                 not options.rows[divider + 1].disabled and
-                 options.rows[divider + 2].kind == .Action and
-                 not options.rows[divider + 2].disabled)
 
     let folderFile = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerFile)
     let twoFolders = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerExplorerFile)
@@ -155,7 +141,7 @@ using Core, Gui, Pixel
     openViews(ref host, workspace)
     Swag.require(workspace.documentCount() == 1)
 
-    host.activateOptionRowWhenShown(appStrings().scene_PaneAdd)
+    host.openPopupSubMenuWhenShown(appStrings().scene_PaneAdd)
     host.thenClickPopupMenuItem("scope.pane.add")
     host.clickWnd(workspace.mediaTransport)
     for _ in 8
@@ -180,54 +166,59 @@ using Core, Gui, Pixel
     }
 }
 
-// The cells of a grid keep one button for their form, at rest too; a wide pane keeps the three.
+// The same compact form menu opens in grid cells and in a wide single pane.
 #test
 {
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let cpp   = scopeTestFixturePath("cpp/sample.cpp")
-    let text  = scopeTestFixturePath("txt/comprehensive.txt")
-    let caps  = scopeTestFixturePath("srt/sample.srt")
-    let files = [cpp, text, caps]
+    let files = [scopeTestFixturePath("cpp/sample.cpp"), scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("srt/sample.srt")]
     workspace.openScene(files, .Grid3)
     openViews(ref host, workspace)
-    host.finishAnimations()
-    let scene = unwrap workspace.scene()
-    for view in scene.views
+    for layout in [SceneLayout.Grid3, .Single]
     {
-        let bar = (unwrap view.document).paneBar
-        Swag.require(bar.clientRect().width < PaneSelector.FoldWidth and bar.form.folded)
-    }
+        workspace.setLayout(layout)
+        host.finishAnimations()
+        let bar = workspace.activeDocument().paneBar
+        checkPaneBar(bar)
 
-    let selector = workspace.activeDocument().paneBar.form
-    var inspected = false
-    host.app.sigFrame += func|host = ref host, ref inspected|(_)
-    {
-        if let menu = host.capturedPopupMenu() where not inspected
+        var inspected: bool
+        var frames: u32
+        host.app.sigFrame += func|host = ref host, ref inspected, ref frames|(_)
         {
-            inspected = true
-            Swag.require(menu.items.count == 3)
-            for item, index in menu.items
+            frames += 1
+            Swag.require(frames <= 60, "The pane form menu did not close")
+            if let menu = host.capturedPopupMenu() where not inspected
             {
-                let row = unwrap item
-                Swag.require(row.icon.isValid() and row.checked == (PaneSelector.Forms[index] == .File))
-                Swag.require(row.rg.has(.ExclusiveGroup))
-            }
+                inspected = true
+                Swag.require(menu.items.count == 3)
+                for item, index in menu.items
+                {
+                    let row = unwrap item
+                    Swag.require(row.icon.isValid() and row.checked == (PaneSelector.Forms[index] == .File))
+                    Swag.require(row.rg.has(.ExclusiveGroup))
+                }
 
-            Swag.require(host.dismissPopupMenu())
+                var escape = KeyEvent{kind: .Pressed, key: .Escape}
+                menu.handleKeyboard(ref escape)
+            }
         }
+
+        host.clickWnd(bar.form.button)
+        host.app.sigFrame.clear()
+        Swag.require(inspected)
     }
 
-    host.clickWnd(selector.buttons[2])
-    host.app.sigFrame.clear()
-    Swag.require(inspected and selector.buttons[2].isChecked)
-
-    workspace.setLayout(.Single)
-    host.finishAnimations()
-    Swag.require(not workspace.activeDocument().paneBar.form.folded)
-    host.clickWnd(selector.buttons[2])
-    Swag.require(selector.buttons[2].isChecked)
+    host.clickPopupMenuItemWhenShown(PaneCommands.SetKind)
+    host.clickWnd(workspace.activeDocument().paneBar.form.button)
+    host.pumpPostedEvents()
+    let window = workspace.activeDocument()
+    Swag.require(host.autoHandled and window.paneForm() == .Tree)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    let selector = explorer.paneForm
+    Swag.require(selector.button.toolTip == appStrings().scene_FormTree)
+    Swag.require(explorer.address.surfaceRect().x == selector.surfaceRect().right())
 }
 
 // Even a bare file has a root menu, independent of the width and viewer label.
@@ -240,7 +231,7 @@ using Core, Gui, Pixel
     openViews(ref host, workspace)
     let bar = workspace.activeDocument().paneBar
     let path = bar.address.breadcrumb
-    // Cross both thresholds in both directions. The file glyph moves to the name only
+    // Cross the viewer label threshold in both directions. The file glyph moves to the name only
     // when the viewer selector disappears. The root always opens the same navigation menu.
     for width in [900, 440, 439, 340, 339, 260, 340, 440, 900]
     {
@@ -248,7 +239,6 @@ using Core, Gui, Pixel
         host.surfaceWnd.applyLayout()
         host.finishAnimations()
         checkPaneBar(bar)
-        Swag.require(bar.form.folded == (bar.clientRect().width < PaneSelector.FoldWidth))
         Swag.require(path.items.back().icon.isValid() != bar.choices.isLocallyVisible())
     }
 
@@ -262,11 +252,10 @@ using Core, Gui, Pixel
         path.addItem("sample.cpp", hasArrow: false)
         bar.address.refreshPath()
         path.layout()
-        Swag.require(path.overflowAlways and path.overflowIcon == .PathRoot)
-        Swag.require(path.items[0].bodyRect.x >= path.themeMetrics().control_DialogHeight)
-        let rect = path.surfaceRect()
-        var point = Math.Point{rect.x + path.themeMetrics().control_DialogHeight * 0.5, rect.vertCenter()}
-        Swag.require(host.surfaceWnd.windowAt(point.x, point.y) == path)
+        Swag.require(path.items[0].bodyRect.x == path.clientRect().x)
+        let home = bar.form.home
+        let hit  = home.surfaceRect().center()
+        Swag.require(host.surfaceWnd.windowAt(hit.x, hit.y) == home)
         var inspected: bool
         host.app.sigFrame += func|host = ref host, ref inspected|(_)
         {
@@ -285,8 +274,7 @@ using Core, Gui, Pixel
             }
         }
 
-        host.surface.surfaceToScreen(ref point)
-        host.click(point)
+        host.clickWnd(home)
         host.app.sigFrame.clear()
         Swag.require(inspected)
     }

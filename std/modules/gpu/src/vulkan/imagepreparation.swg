@@ -119,17 +119,6 @@ impl VulkanDevice
         return job
     }
 
-    // Reports whether the driver refused memory, which may be free again at a later frame.
-    private func isOutOfMemory(error: any)->bool
-    {
-        if error is ResultError as native
-        {
-            return native.result == .VK_ERROR_OUT_OF_HOST_MEMORY or native.result == .VK_ERROR_OUT_OF_DEVICE_MEMORY
-        }
-
-        return false
-    }
-
     // Polls without waiting. Allocation belongs to the device thread so all prepared images,
     // resident images and objects pending retirement share the same memory ceiling. A driver that
     // has no memory left counts as that ceiling: the caller keeps what is resident and retries.
@@ -143,7 +132,7 @@ impl VulkanDevice
 
         if not job.error.isEmpty()
         {
-            if isOutOfMemory(unwrap job.error.value())
+            if isVulkanOutOfMemory(unwrap job.error.value())
             {
                 fail GpuMemoryBudgetError{"the Vulkan driver has no memory for a streamed image"}
             }
@@ -160,7 +149,7 @@ impl VulkanDevice
         {
             image.allocation = catch .memory.allocate(job.requirements[index], .Device, false) as error
             {
-                if isOutOfMemory(error)
+                if isVulkanOutOfMemory(error)
                 {
                     fail GpuMemoryBudgetError{"the Vulkan driver has no memory for a streamed image"}
                 }

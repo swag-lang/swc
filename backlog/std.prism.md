@@ -38,12 +38,8 @@ speaks of the GLSL of its time, with its line numbers. The same code is in `x.sw
 
 ## Renderer architecture
 
-The module is split in two by one rule. The **device layer** (`src/device/<api>/`) is the only
-code that may import a graphics API module: `Vulkan` today, Direct3D 12 later. Each backend
-implements one portable device contract. Everything else is **portable** and sees
-only that contract: shaders as backend-neutral assets, frame and pass scheduling, the renderer,
-the scene, and import. A new backend must not require a change above the device layer. A portable
-feature must not reach past the contract to a backend.
+The Vulkan device layer is the only code that may import the Vulkan API. Shader assets,
+frame and pass scheduling, rendering, scenes and import use the device contract.
 
 Performance and parallelism are design constraints from the first line, not later
 optimizations. The long-term target is a game engine, where rendering is one part of a frame whose
@@ -143,22 +139,6 @@ window samples the scene texture directly. Headless callers can request CPU read
   targets directly and hands each lease back with the last graphics ticket that used it.
 - Related: std.prism.004
 
-### std.prism.011 — Add a Direct3D 12 device backend
-
-- Tags: #feature #gpu #windows #3d
-- Evidence: Direct3D 12 is the native explicit API on Windows and the reference for some
-  drivers and tools.
-- Next: implement `Gpu.IDevice` in `std/modules/gpu` and place the GUI and Prism on the same
-  Direct3D device.
-  Start with a compute buffer, indexed triangle, sRGB sampling, depth and MSAA. Check DXIL
-  reflection, root constants, visible descriptor heaps, UAV and alias barriers and direct,
-  compute and copy fences. Then replay indirect draws, asynchronous uploads, two views and
-  presentation. Compare IDs, winding, depth and linear color with Vulkan. Keep the existing
-  D3D11 composition bridge distinct from this renderer.
-- Done when: the same scenes render through Direct3D 12 on Windows with no change above the
-  device layer.
-- Related: std.prism.010, std.prism.gpu.009, std.prism.gpu.010, std.prism.gpu.021
-
 ### std.prism.013 — Draw alpha modes and vertex colors (done)
 
 - Tags: #feature #conformance #rendering #3d
@@ -229,10 +209,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   `declareResumed`: consecutive explicit lists of one submission that run as one pass, each part
   beginning it with the same command and nothing but state changes between parts. Vulkan maps
   them to `VK_RENDERING_SUSPENDING_BIT` and `VK_RENDERING_RESUMING_BIT` of dynamic rendering, so
-  the clear and the multisample resolve happen once and a tiled GPU keeps the pass on chip;
-  Direct3D 12 has the same suspending and resuming render pass flags. This was chosen over
-  secondary command buffers because it keeps one primary command buffer per list, the unit the
-  device already translates in parallel. `submit` checks the sequence, the encoder fails a
+  the clear and the multisample resolve happen once and a tiled GPU keeps the pass on chip.
+  Each list keeps its own primary command buffer for parallel translation. `submit` checks
+  the sequence, the encoder fails a
   barrier, dispatch, copy, timestamp or pass between parts, and only the last command buffer of
   a submission ends with the host barrier. Each parallel job now resets and begins its own
   command buffer (resetting a lavapipe buffer of 10 000 draws cost up to tens of ms on the
@@ -414,8 +393,7 @@ window samples the scene texture directly. Headless callers can request CPU read
   environment filters), which still specialize their variant at the first draw: 7 variant misses
   on the Sponza first frame. Material permutations that depend on the frame's state (fog,
   ambient occlusion, probes) still compile on the frame path when material pipelines are not
-  deferred. Reduce the remaining cost of trace variants for mixed materials and give the
-  shaders in Swag a DXIL backend beside SPIR-V when Direct3D 12 comes.
+  deferred. Reduce the remaining cost of trace variants for mixed materials.
   Build a level manifest of canonical variants and replay cold, SPIR-V-only warm and
   native-warm entries. Change driver identity and one shader source separately. Count
   synchronous builds, neutral fallback frames and first correct material at each camera.
@@ -432,7 +410,7 @@ window samples the scene texture directly. Headless callers can request CPU read
   and driver upgrades with recovery from portable stages.
 - Done when: opening every showcase scene compiles nothing on the frame path, and a second run
   loads every pipeline from the cache.
-- Related: std.prism.010, std.prism.011, std.prism.materials.002, std.prism.materials.003,
+- Related: std.prism.010, std.prism.materials.002, std.prism.materials.003,
   std.prism.gpu.006, std.prism.gpu.014, std.prism.shaders.084, std.prism.shaders.094,
   std.prism.shaders.098, std.prism.shaders.108
 
@@ -502,15 +480,16 @@ window samples the scene texture directly. Headless callers can request CPU read
   advertises the EXT form. Resolving each command by the selected adapter's extension restores
   device startup on Iris Xe. Vulkan Release rendering was checked on both adapters and the two
   profiler integration cases passed.
+- Progress: Per-view timings carry the serial of their submission report, including when GPU
+  timestamps arrive after a later submission. Frame trace spans include the same serial.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.
 - Next: a panel in Swag Scope's model viewer (lead, app.scope.model) drawing `View.frameStats`:
   one bar per pass and frame job with its median and p95, frame, CPU, GPU and critical-path
   medians, and a switch over `View.setProfiling`. Run the per-pass benchmark on GPU machines.
-  Calibrate the D3D12 backend when it lands. Time copy-queue passes (the copy queue cannot reset
-  queries: reset them from the host instead).
-  Correlate simulation tick, render serial, view, GPU tickets and displayed serial.
+  Time copy-queue passes and reset their queries from the host.
+  Correlate simulation tick and displayed serial with the view's submission serial and GPU tickets.
   Distinguish runnable delay, worker time, device executor waits, slot reuse and actual
   presentation. Preserve missing transfer timestamps as unavailable. Check a trace with
   overlapping queues and a dropped frame against the host in std.prism.frame.018.
@@ -548,10 +527,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   the top left. The bottom-right log has stable category and message columns and shows actual
   cooking activity, failures, and first-frame timing. Cache hits stay silent. The log favors the
   newest entries, counts the hidden entries, and animates the remaining rows as older entries fade.
-- Decision: the debug path targets the explicit device contract and Vulkan only. Its shaders
-  read push constants and the bindless buffer table; a device without native bindless tables, storage buffers and indirect draws
-  draws no debug geometry. OpenGL is not served: Swag Scope shows no grid on it until the Vulkan
-  backend (std.prism.030) runs.
+- Decision: the Vulkan debug path uses the device contract. Its shaders read push constants
+  and the bindless buffer table. Debug geometry requires native bindless tables, storage buffers
+  and indirect draws.
 - Decision: records, not meshes. A line or a point is one 32-byte record (two `uvec4`: ends or
   center, RGBA8 color, width or size in pixels). Records live in blocks of 256 of one kind and
   style (depth mode, fade distance), reserved from a per-frame pool by one atomic add, so any
@@ -678,9 +656,9 @@ window samples the scene texture directly. Headless callers can request CPU read
 ### std.prism.030 — Ground the Vulkan backend on generated bindings and a shader toolchain
 
 - Tags: #refactor #gpu #build #3d
-- Evidence: the owner made Vulkan the one backend of Prism and removed OpenGL (Direct3D 12 may
-  follow, MoltenVK for macOS). `Prism.Vulkan` (`src/device/vulkan/api/`) holds bindings generated by `tools/std/vulkan/generate-bindings.py`
-  from the Khronos `vk.xml` pinned by tag `v1.4.309` and SHA-256; `Vulkan.Loader` builds global,
+- Evidence: `Prism.Vulkan` (`src/device/vulkan/api/`) holds bindings generated by
+  `tools/std/vulkan/generate-bindings.py` from the Khronos `vk.xml` pinned by tag `v1.4.309`
+  and SHA-256. `Vulkan.Loader` builds global,
   instance and device dispatch tables, and `Vulkan.PipelineLayout` turns a merged `Vulkan.Shader.Layout`
   into descriptor set layouts. `swc`, which Prism contains, compiles the shaders from
   Swag to SPIR-V, and `Vulkan.Shader` reflects bindings (with image dimensions), push constants and interface
@@ -715,13 +693,11 @@ window samples the scene texture directly. Headless callers can request CPU read
   set baked on one device misses the stages of a device with other features; the bake must run
   once per feature combination, or the prelude must stop varying the key. Third, a publication
   step: bake on each host from the committed sources, and list the set's files with their sizes
-  and SHA-256 beside them. Then: reversed depth (std.prism.frame.033), HLSL or Slang input and DXIL output for
-  Direct3D 12; MoltenVK
-  through the portability enumeration extension already generated.
+  and SHA-256 beside them. Then exercise reversed depth (std.prism.frame.033).
 - Done when: Prism renders the showcase scenes through Vulkan on lavapipe and a GPU with zero
   validation messages, and a shipped Swag Scope draws them from its baked set.
 - Related: std.prism.010, std.prism.021, std.prism.gpu.006, std.prism.gpu.014,
-  std.prism.gpu.020, std.prism.gpu.023, std.prism.shaders.090, std.prism.shaders.095,
+  std.prism.gpu.020, std.prism.shaders.090, std.prism.shaders.095,
   std.prism.shaders.096, std.prism.shaders.097
 
 ### std.prism.032 — Light outdoor scenes with a physical sky, aerial perspective and fog
@@ -983,18 +959,6 @@ window samples the scene texture directly. Headless callers can request CPU read
   dropped frames on a mid-range GPU, with the shared passes recorded once.
 - Related: std.prism.postprocess.002, std.prism.058
 
-### std.prism.062 — Run Prism on macOS through MoltenVK
-
-- Tags: #feature #gpu #build #3d
-- Evidence: Vulkan is the only backend, and macOS exposes Metal only. std.prism.030 lists
-  MoltenVK through the portability enumeration extension, but no target owns the port.
-- Next: open the device through MoltenVK with `VK_KHR_portability_enumeration` and
-  `VK_KHR_portability_subset`, gate the features it lacks (ray queries, some descriptor indexing
-  limits) through the existing device features, and present to a Metal layer.
-- Done when: the showcase scenes render on macOS on Apple silicon with zero validation messages,
-  and the features MoltenVK lacks fall back as on other devices without them.
-- Related: std.prism.030, std.prism.gi.005
-
 ### std.prism.082 — Finish the quality levels: techniques that no level enables yet
 
 - Tags: #feature #optim #gpu #rendering #3d
@@ -1021,7 +985,8 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Tags: #bug #design #test #rendering #api #3d
 - Progress: Scene upload resets the default and retained views' histories, fog clock, temporal
   phase and scene-dependent light caches. An upload on the device thread runs before the first
-  camera reads that view state.
+  camera reads that view state. Picks and their snapshots carry the scene revision of their frame.
+  A late completion from a replaced scene expires instead of supplying a selection for the new one.
 - Evidence: The Vulkan scene-switch fixture compares the new scene pixel for pixel with a fresh
   renderer for the standalone view, a pair of views with a skipped secondary view, and upload
   within the prepared frame. The earlier display target stays readable and keeps its pixels.

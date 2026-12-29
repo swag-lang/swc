@@ -62,7 +62,9 @@ impl Renderer
 
     // Returns the last completed timings of a logical view, or null for a stale handle.
     //
-    // The returned statistics are borrowed until the renderer next draws that view or destroys it.
+    // Match [[Prism.FrameStats.submissionSerial]] to the report of the measured view submission.
+    // The statistics can be older than the last submission and are borrowed until the renderer
+    // next draws that view or destroys it.
     mtd const frameStats(view: RenderViewHandle)->maybe *const FrameStats
     {
         let state = .stateOf(view)
@@ -76,7 +78,7 @@ impl Renderer
     // consumers when a view samples another view from this batch. For feedback, use a
     // separate source containing a previous frame. Input slices are borrowed only during this
     // call. An empty batch does nothing. If supplied, `submissions` holds one entry per view
-    // in the same order and is reset at the start of the call. The entry receives a serial
+    // in the same order and is cleared before validating the batch. The entry receives a serial
     // when the renderer accepts the view and a final submission status before this call returns.
     // [[Prism.ViewSubmission.pollReady]] checks its output. [[Prism.ViewSubmission.waitForUses]]
     // also retires work issued before a failed view, so the caller can reuse its targets.
@@ -90,7 +92,12 @@ impl Renderer
             return
         }
 
-        discard try .scheduleViews(ref .frameJobs, world, views, submissions)
+        scope
+        {
+            defer #fail clearViewSubmissions(submissions)
+            discard try .scheduleViews(ref .frameJobs, world, views, submissions)
+        }
+
         defer .frameJobs.reset()
         .finishFrames()
         try .frameJobs.run()
@@ -111,8 +118,14 @@ impl Renderer
     // when it has one, or the thread that starts and waits for the graph.
     //
     // A nonzero `workers` sizes culling and recording for the available workers.
-    // Pool jobs run at `priority`. Cancellation skips untouched views and
-    // releases CPU ownership. Issued tickets remain in the reports.
+    // Pool jobs run at `priority`. Each batch clears its reports after its predecessors
+    // complete, including on cancellation. Read the reports after the completion job
+    // and before the next batch that uses the same storage. Cancellation skips untouched
+    // views and releases CPU ownership. Issued tickets remain in the reports, and
+    // submitted views keep their frame histories. Supply no reports or one per view.
+    // A report count mismatch raises [[Core.Errors.BadParameterError]] before the graph
+    // borrows the slice, so the host can still use any earlier tickets stored there.
+    // An empty or foreign predecessor also raises that error before adding any jobs.
     //
     // For a prepared scene and view batch, schedule world extraction before
     // rendering and inspection of the reports after it.
@@ -139,14 +152,14 @@ impl Renderer
         where graph keeps executor
         where ends graph
     {
-        for ref submission in submissions
-        {
-            deref submission = {}
-        }
-
         if submissions.count and submissions.count != views.count
         {
             fail Errors.BadParameterError{"a view submission report needs one entry per requested view"}
+        }
+
+        for predecessor in predecessors where not graph.contains(predecessor)
+        {
+            fail Errors.BadParameterError{"a view batch predecessor needs a job in the host task graph"}
         }
 
         let renderer = me
@@ -154,13 +167,15 @@ impl Renderer
         let jobs = FrameJobs{graph: graph, executor: device, workers: workers}
         let frame = jobs.device(func|renderer, world, views, submissions, device, workers|(job) fail
         {
-            if views.count
+            clearViewSubmissions(submissions)
+            if not job.isCancelled() and views.count
             {
                 try renderer.scheduleViewBatch(FrameJobs{graph: job.graph(), parent: job, executor: device, workers: workers},
                                                world, views, submissions)
             }
         })
         graph.setPriority(frame, priority)
+        graph.keepOnCancel(frame)
         for predecessor in predecessors
         {
             graph.precede(predecessor, frame)
@@ -174,6 +189,14 @@ impl Renderer
         graph.precede(frame, done)
         graph.keepOnCancel(done)
         return done
+    }
+}
+
+private func clearViewSubmissions(submissions: [..] ViewSubmission)
+{
+    for ref submission in submissions
+    {
+        deref submission = {}
     }
 }
 
@@ -211,6 +234,8 @@ private impl Renderer
 
         let prepare = jobs.device(func|renderer, world, views, profiler|(_) fail
         {
+            let mark = profiler.beginJob("prepare view batch")
+            defer profiler.endJob(mark)
             renderer.requestVisibleAssets(world, views, renderer.cameraFrames.toSlice(), profiler)
             renderer.graph.advancePool()
             try renderer.beginViewBatch(views)
@@ -325,11 +350,6 @@ private impl Renderer
             {
                 try renderer.drawView(job, world, input, frame, {}, submission, workers, executor)
             })
-            let leave = jobs.device(func|renderer, batch|(_)
-            {
-                renderer.leaveView(false)
-                batch.submitted += 1
-            })
 
             jobs.precede(cull, enter)
             if region
@@ -346,12 +366,11 @@ private impl Renderer
             jobs.precede(enter, uploads.places)
             jobs.precede(prepared.sort, draw)
             jobs.precede(uploads.trace, draw)
-            jobs.precede(draw, leave)
 
             // Views share the renderer's state and GPU tables, and may sample the targets of
             // earlier draws: each one starts once the one before has submitted its passes.
             jobs.precede(previous, enter)
-            previous = leave
+            previous = draw
         }
 
         batch.scheduled = true
@@ -567,10 +586,9 @@ private impl Renderer
             try ParticleTrailStrip.validateAll(request.particleTrails)
             try ParticleVolume.validateAll(request.particleVolumes)
 
-            if let timing = request.timing where not Math.isFinite(timing.displaySeconds) or timing.displaySeconds < 0 or
-                                                 not Math.isFinite(timing.simulationSeconds) or timing.simulationSeconds < 0
+            if let timing = request.timing
             {
-                fail Errors.BadParameterError{"a view needs finite nonnegative display and simulation durations"}
+                try RenderViewTiming.validate(cast(f64, timing.displaySeconds), cast(f64, timing.simulationSeconds))
             }
 
             if request.waterBodies.count
@@ -675,9 +693,12 @@ private impl Renderer
     mtd enterView(request: *const RenderView, state: *RenderViewState)
     {
         swap(ref .viewState, state)
+        let mark = .frameProfiler.beginJob("enter view")
+        defer .frameProfiler.endJob(mark)
         .viewState.setFixedFrame(.fixedFrameSeconds, request.timing)
         swap(ref .screenSpace.pipelines, ref state.screenSpace.pipelines)
         swap(ref .graph.history, ref .viewState.histories)
+        swap(ref .graph.balance.history, ref .viewState.recordingHistory)
         .activeView  = request.view
         .settings    = request.settings
         .enteredView = {state: state, request: request}
@@ -697,7 +718,7 @@ private impl Renderer
 
     // Gives back the state of the view the renderer holds, if any, and unbinds its textures. A view
     // whose draw `failed` restarts its histories.
-    mtd leaveView(failed: bool)
+    internal mtd leaveView(failed: bool)
     {
         let state = .enteredView.state
         if not state
@@ -728,6 +749,7 @@ private impl Renderer
         .frameEnvironment = null
         .enteredView      = {}
         swap(ref .graph.history, ref .viewState.histories)
+        swap(ref .graph.balance.history, ref .viewState.recordingHistory)
         swap(ref .viewState, state)
         swap(ref .screenSpace.pipelines, ref state.screenSpace.pipelines)
     }

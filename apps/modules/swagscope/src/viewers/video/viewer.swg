@@ -1787,8 +1787,8 @@ private impl Panel
             entries.add(strings.cmd_LoopClear, .RepeatAll, func|view = me|() { view.clearLoop() }, bindId: "scope.video.loopClear")
         }
 
-        entries.add(strings.cmd_UndoSeek, .ChevronLeft, func|view = me|() { view.undoSeek() }, disabled: not .seekHistory.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.video.undoSeek")
-        entries.add(strings.cmd_RedoSeek, .ChevronRight, func|view = me|() { view.redoSeek() }, disabled: not .seekHistory.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: FilmCommands.RedoSeek)
+        entries.add(strings.cmd_UndoSeek, .Undo, func|view = me|() { view.undoSeek() }, disabled: not .seekHistory.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.video.undoSeek")
+        entries.add(strings.cmd_RedoSeek, .Redo, func|view = me|() { view.redoSeek() }, disabled: not .seekHistory.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: FilmCommands.RedoSeek)
         entries.add(strings.cmd_PlaybackHelp, .Information, func|view = me|() { view.showPlaybackHelp() }, bindId: "scope.video.playbackHelp")
         entries.add(strings.cmd_AudioTrack, .AudioTracks, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describeAudioTracks(page) }) }, disabled: not .audio or .video.audioTrackCount() < 2, bindId: "scope.video.audioTrack")
         entries.add(strings.cmd_Tracks, .AudioTracks, func|view = me|() { view.showTracks() }, disabled: not .tracksButton.isEnabled(), bindId: "scope.video.tracks")

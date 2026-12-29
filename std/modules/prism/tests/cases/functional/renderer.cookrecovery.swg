@@ -510,3 +510,146 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
     Swag.require(not texture.cookPath.isEmpty(), "the texture ignores the pack published since its first load")
     Swag.require((unwrap reader.cookCache).stats().published == published, "the reader cooked")
 }
+
+// The cold lookup can supply the actual texture bytes. A warm source index supplies
+// only the digest, and a warm cooked pack does not start a whole-image request.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path   = Path.combine(directory, "source.bmp")
+    let pixels = Pixel.Image.create(512, 512, .RGBA8)
+    let bytes  = expect pixels.encode("source.bmp")
+    discard expect File.writeAllBytes(path.toString(), bytes)
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory}], racyWindow: 0})
+    let streaming = ImageStreaming.create({}, ref cache, true)
+    defer ImageStreaming.close(streaming)
+    streaming.loader = Streaming.Loader.create({manual: true})
+    streaming.images.add({path: path, size: bytes.count(), cook: TextureCook.create(true, .Rgba8, linearLight: false)})
+    let texture = ref streaming.images[0]
+    streaming.beginCooked(texture)
+    streaming.loader.waitFor(texture.head)
+    let cold = texture.lookupRead
+    Swag.require(streaming.loader.state(cold) == .Ready)
+    Swag.require(streaming.loader.data(cold).count == Cook.VerifiedFileRead.byteCount(path.count, bytes.count()))
+    streaming.readLookup(texture)
+    streaming.loader.waitFor(texture.whole)
+    Swag.require(streaming.loader.state(texture.whole) == .Ready, streaming.loader.error(texture.whole))
+    Swag.require(streaming.loader.stats().bytesRead == 0 and cache.stats().sources.bytesHashed == bytes.count())
+    Swag.require(streaming.loader.state(cold) == .Released and streaming.lookupBytes == 0)
+    cache.waitPublications()
+    Swag.require(cache.lookup(TextureCook.cooker(), texture.cook.key).isHit())
+    streaming.stop(texture)
+
+    streaming.beginCooked(texture)
+    streaming.loader.waitFor(texture.head)
+    let warm = texture.lookupRead
+    Swag.require(streaming.loader.data(warm).count == #sizeof(Hash.Md5.Digest))
+    streaming.readLookup(texture)
+    Swag.require(texture.head.isValid() and not texture.whole.isValid())
+    Swag.require(streaming.loader.state(warm) == .Released and streaming.lookupBytes == 0)
+    Swag.require(cache.stats().sources.bytesHashed == bytes.count())
+}
+
+// An atomic replacement after lookup changes the stamp even at the same size. A queued
+// cook discards the old snapshot, recovers from the current file, and skips the old key.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = Path.combine(directory, "changing.bmp")
+    var pixels = Pixel.Image.create(32, 32, .RGBA8)
+    let original = expect pixels.encode("changing.bmp")
+    discard expect File.writeAllBytes(path.toString(), original)
+    pixels.fill(Pixel.Color.fromRgb(255, 0, 0))
+    let changed = expect pixels.encode("changing.bmp")
+    let replacement = changed.toArray()
+    Swag.require(original.count() == changed.count())
+
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory}], racyWindow: 0})
+    let streaming = ImageStreaming.create({}, ref cache, true)
+    defer ImageStreaming.close(streaming)
+    streaming.loader = Streaming.Loader.create({manual: true})
+    streaming.images.add({path: path, size: original.count(), cook: TextureCook.create(true, .Rgba8, linearLight: false)})
+    streaming.active.add(0)
+    let texture = ref streaming.images[0]
+    streaming.beginCooked(texture)
+    streaming.loader.waitFor(texture.head)
+    let held = texture.lookupRead
+    let missed = expect Cook.Lookup.decode(streaming.loader.data(texture.head))
+    Swag.require(streaming.loader.data(held).count > original.count() and not missed.isHit())
+    streaming.readLookup(texture)
+    let queued = texture.whole
+    expect Cook.writeReplacing(path.toString(), replacement.toSlice())
+    streaming.loader.waitFor(queued)
+    Swag.require(streaming.loader.requestFailure(queued).kind == .Read)
+    Swag.require(streaming.loader.state(held) == .Released and streaming.loader.stats().bytesRead == 0)
+    streaming.readDeliveries()
+    Swag.require(texture.whole != queued and texture.retriedRead)
+    streaming.loader.waitFor(texture.whole)
+    Swag.require(streaming.loader.state(texture.whole) == .Ready and streaming.loader.stats().bytesRead == changed.count())
+    cache.waitPublications()
+    Swag.require(not cache.lookup(TextureCook.cooker(), missed.key).isHit())
+    streaming.stop(texture)
+
+    streaming.beginCooked(texture)
+    let pending = texture.head
+    let unread  = texture.lookupRead
+    Swag.require(pending.isValid() and unread.isValid())
+    streaming.stop(texture)
+    Swag.require(streaming.loader.state(pending) == .Released and streaming.loader.state(unread) == .Released)
+    Swag.require(streaming.lookupBytes == 0)
+
+    streaming.beginCooked(texture)
+    streaming.loader.waitFor(texture.head)
+    let cancelled = texture.lookupRead
+    Swag.require(streaming.loader.data(cancelled).count > changed.count())
+    streaming.stop(texture)
+    Swag.require(streaming.loader.state(cancelled) == .Released and streaming.lookupBytes == 0)
+
+    // The cancelled cook left the new source digest available under its own stamp.
+    streaming.beginCooked(texture)
+    streaming.loader.waitFor(texture.head)
+    streaming.readLookup(texture)
+    streaming.loader.waitFor(texture.whole)
+    Swag.require(streaming.loader.state(texture.whole) == .Ready)
+    cache.waitPublications()
+    Swag.require(texture.cook.key != missed.key and cache.lookup(TextureCook.cooker(), texture.cook.key).isHit())
+}
+
+// A digest can remain cheap even when the loader has too little space to keep its source.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = Path.combine(directory, "source.bmp")
+    let image = Pixel.Image.create(32, 32, .RGBA8)
+    let bytes = expect image.encode("source.bmp")
+    discard expect File.writeAllBytes(path.toString(), bytes)
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory}]})
+
+    const Budget = 64 * 1024_u64
+    var memory: Streaming.MemorySource
+    let occupied = testNoiseBytes(Budget - 1024, 17)
+    memory.add("other data", occupied.toSlice())
+    let streaming = ImageStreaming.create({}, ref cache, true)
+    defer ImageStreaming.close(streaming)
+    streaming.loader = Streaming.Loader.create({manual: true, stagingBudget: Budget})
+    let other = streaming.loader.request({source: ref memory, resource: "other data", size: occupied.count})
+    streaming.loader.waitFor(other)
+    streaming.images.add({path: path, size: bytes.count(), cook: TextureCook.create(true, .Rgba8, linearLight: false)})
+    let texture = ref streaming.images[0]
+    streaming.beginCooked(texture)
+    streaming.loader.waitFor(texture.head)
+    Swag.require(texture.lookupRead.isValid() and streaming.loader.data(texture.lookupRead).count == #sizeof(Hash.Md5.Digest))
+    Swag.require(streaming.loader.stats().peakStagingBytes <= Budget)
+    streaming.loader.release(other)
+    let before = streaming.loader.stats().bytesRead
+    streaming.readLookup(texture)
+    streaming.loader.waitFor(texture.whole)
+    Swag.require(streaming.loader.state(texture.whole) == .Ready)
+    Swag.require(streaming.loader.stats().bytesRead == before + bytes.count() and cache.stats().sources.bytesHashed == bytes.count())
+}

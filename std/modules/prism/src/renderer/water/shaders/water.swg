@@ -46,7 +46,7 @@ struct WaterPush
     repeatSampler:      SamplerSlot
     detailMap:          Sampled
     simulation:         Sampled
-    gridCells:          u32
+    gridCells:          U32x2
     velocity:           Sampled
     waterlineMask:      Sampled
 }
@@ -169,33 +169,46 @@ func placeWaterlineMask(push: WaterPush)->WaterVertex
 
 private func waterGridVertex(push: WaterPush)->WaterVertex
 {
-    let Cells       = cast(s32, push.gridCells)
-    let Half        = Cells / 2
+    let cells       = cast(S32x2, push.gridCells)
+    let half        = cells / 2
     let body        = push.constants.items()
     let id          = cast(s32, Swag.Shader.vertexIndex())
-    var grid: S32x2 = [id % (Cells + 1) - Half, id / (Cells + 1) - Half]
+    var grid: S32x2 = [id % (cells.x + 1) - half.x, id / (cells.x + 1) - half.y]
     let level       = push.firstLevel + Swag.Shader.instanceIndex()
     var spacing     = body.origin.w * cast(f32, 1_u32 << level)
-    var p           = cast(F32x2, grid) * body.bounds.xy / Half
+    var p           = cast(F32x2, grid) * body.bounds.xy / cast(F32x2, half)
     if body.origin.w > 0
     {
         if level < push.lastLevel
         {
             // Collapse alternate outer vertices onto the next ring's inner edge.
-            grid.x -= Swag.abs(grid.y) == Half ? grid.x & 1 : 0
-            grid.y -= Swag.abs(grid.x) == Half ? grid.y & 1 : 0
+            grid.x -= Swag.abs(grid.y) == half.y ? grid.x & 1 : 0
+            grid.y -= Swag.abs(grid.x) == half.x ? grid.y & 1 : 0
         }
 
         p = cast(F32x2, grid) * spacing
     }
     else
     {
-        spacing = Swag.max(body.bounds.x, body.bounds.y) / Half
+        spacing = 2 * Swag.vecReduceMax(body.bounds.xy / cast(F32x2, push.gridCells))
     }
 
     let radius = Swag.max(Swag.abs(p.x), Swag.abs(p.y))
     let pixel  = body.origin.w > 0 ? Swag.max(body.origin.w, radius / 8) : spacing
     return waterVertexAt(body, push, p, pixel)
+}
+
+// Measures the tangent slopes at the same position as the sampled height. A one-sided
+// difference moves the normals by half a simulation cell and offsets reflected highlights.
+func shallowWaterSlope(height: Sampled, sampler: SamplerSlot, uv, texel, scale: F32x2)->F32x2
+{
+    let x = cast(F32x2, [0.5 * texel.x, 0])
+    let z = cast(F32x2, [0, 0.5 * texel.y])
+    let east  = height.sample(sampler, uv + x).x
+    let west  = height.sample(sampler, uv - x).x
+    let south = height.sample(sampler, uv + z).x
+    let north = height.sample(sampler, uv - z).x
+    return clamp(cast(F32x2, [east - west, south - north]) * scale / texel, splat2(-2), splat2(2))
 }
 
 private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x2, pixel: f32)->WaterVertex
@@ -295,9 +308,7 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
     {
         let field = push.simulation.sample(push.sampler, simulationUV)
         let texel = body.shallowTexel.xy
-        let east  = push.simulation.sample(push.sampler, simulationUV + cast(F32x2, [texel.x, 0])).x
-        let north = push.simulation.sample(push.sampler, simulationUV + cast(F32x2, [0, texel.y])).x
-        let slope = clamp((cast(F32x2, [east, north]) - field.x) * body.shallowDomain.zw / texel, splat2(-2), splat2(2))
+        let slope = shallowWaterSlope(push.simulation, push.sampler, simulationUV, texel, body.shallowDomain.zw)
         var shallowDisplacement: F32x3 = [0, (body.shallowTexel.z - body.origin.y) + field.x, 0]
         dx.y += slope.x * simulated
         dz.y += slope.y * simulated
@@ -425,7 +436,7 @@ func coverWaterMedium(push: WaterPush)->WaterMediumVertex
         return {[2, 2, 2, 1], [0, 0, 0, 0]}
     }
 
-    let pixel = body.origin.w > 0 ? body.origin.w : 2 * Swag.max(body.bounds.x, body.bounds.y) / cast(f32, push.gridCells)
+    let pixel = body.origin.w > 0 ? body.origin.w : 2 * Swag.vecReduceMax(body.bounds.xy / cast(F32x2, push.gridCells))
     let guess = waterVertexAt(body, push, at, pixel)
 
     // The surface is parametric. Undo its horizontal chop near the eye before

@@ -134,6 +134,31 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
     let expired = balance.costOf(expected[1])
     Swag.require(expired == 1 and balance.costs[expired].frames == 0)
     Swag.require(balance.keys.toSlice() == expected.toSlice())
+
+    balance.begin([])
+    Swag.require(balance.costs.count == 2)
+    balance.frame += GraphBalance.ForgetFrames - 1
+    balance.begin([])
+    Swag.require(balance.costs.isEmpty())
+    Swag.require(balance.costOf(last) == 0 and balance.costs[0].frames == 0)
+}
+
+// A sample beneath the timer resolution cannot establish or poison a learned pass cost.
+#test
+{
+    var cost: GraphPassCost
+    var samples: [GraphBalance.Buckets] GraphCostSample
+    GraphPassCost.measure(samples, 32, 0, 32, 64)
+
+    cost.fold(samples, 0)
+    cost.fold(samples, 128)
+    Swag.require(not cost.known and cost.frames == 1)
+    cost.fold(samples, 0)
+    cost.fold(samples, 256)
+    Swag.require(cost.known and cost.frames == 2 and cost.predict(32) == 128)
+
+    cost.fold(samples, 0)
+    Swag.require(cost.frames == 2 and cost.predict(32) == 128)
 }
 
 // A measured pass is cut where its commands are evenly shared: a slice of the item range whose
@@ -145,6 +170,11 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
     {
         cost.density[bucket] = bucket < GraphBalance.Buckets / 2 ? 1 : 3
     }
+
+    cost.ticksPerCommand = 2
+    Swag.require(cost.predictRange(1600, 790, 810) == 80)
+    Swag.require(cost.predictRange(10, 4, 6) == 8)
+    Swag.require(cost.predictRange(0, 0, 0) == 0)
 
     // 3200 commands in four parts of 800: the light half in one part, the heavy half in three.
     var bounds: Array!{u32}
@@ -166,6 +196,56 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
     {
         Swag.require(bounds[index + 1] > bounds[index])
     }
+}
+
+// A bounded pass uses equal item spans, but the busiest span should start recording first.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let display = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(display)
+    var graph = RenderGraph{balancing: true, itemsPerList: 64}
+    defer graph.release(gpu)
+    graph.begin()
+    let target = graph.importTarget("display", display)
+    for name in ["uneven", "uniform"]
+    {
+        let pass = graph.addPass(name)
+        graph.write(pass, target)
+        graph.splitPass(pass, 128, maxItems: 64)
+    }
+
+    graph.balance.begin(graph.passes.toSlice())
+    graph.balance.minPartTicks = 1
+    let uneven = graph.balance.costOf(graph.balance.keys[0])
+    let uniform = graph.balance.costOf(graph.balance.keys[1])
+    for bucket in GraphBalance.Buckets
+    {
+        graph.balance.costs[uneven].density[bucket] = bucket < GraphBalance.Buckets / 2 ? 1 : 9
+        graph.balance.costs[uniform].density[bucket] = 6
+    }
+
+    for ref cost in graph.balance.costs
+    {
+        cost.known = true
+        cost.ticksPerCommand = 1
+    }
+
+    var first = UnevenPass{target, 64}
+    var second = UnevenPass{target, 128}
+    let recorders: [2] IRenderPass = [ref first, ref second]
+    let pieces = expect graph.beginExecution(gpu, recorders, workers: 1)
+    Swag.require(pieces == 4)
+    let bounds: [6] u32 = [0, 64, 128, 0, 64, 128]
+    Swag.require(graph.bounds.toSlice() == bounds[0 until bounds.count])
+    let busiest = graph.recordParts[graph.recordOrder[0] & 0xF_FFFF]
+    Swag.require(busiest.pass == 0 and busiest.part == 1)
+    graph.recordNextPiece(recorders)
+    Swag.require(graph.lists[0].commands.isEmpty() and not graph.lists[1].commands.isEmpty())
+    graph.recordPieces(pieces - 1, recorders)
+    Swag.require(graph.nextRecordPiece.load() == pieces)
+    expect graph.endExecution(gpu, recorders)
 }
 
 // The tuner settles where the frame costs least, from noisy measures, and follows that point when

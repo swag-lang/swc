@@ -300,6 +300,9 @@ internal impl Renderer
     {
         let body = func|request, state, frame, features, lighting, device, followScene = sceneReady.isValid()|(_: Threading.TaskJob) fail
         {
+            let profiler = ref state.frameProfiler
+            let mark     = profiler.beginJob("camera setup")
+            defer profiler.endJob(mark)
             if followScene
             {
                 // A scene upload may have restarted this view's histories and jitter sequence.
@@ -537,7 +540,7 @@ internal impl Renderer
     }
 
     // Ends the frame of a view whose passes are submitted.
-    mtd finishView(world: *const RenderWorld, tracing: bool, keepsTemporal: bool, poseUpload: u64)
+    mtd finishView(world: *const RenderWorld, tracing: bool, keepsTemporal: bool, poseUpload, proxyPublication: u64)
     {
         if .gpuCulling.cutDeclared or .gpuCulling.instanceDeclared
         {
@@ -568,7 +571,9 @@ internal impl Renderer
             }
         }
 
-        .frameProfiler.endFrame(.device, .graph.submissions())
+        let hosted = .viewBatch.owner.isValid()
+        let serial = hosted ? .acceptedViewSerial : 0
+        .frameProfiler.endFrame(.device, .graph.submissions(), serial)
         .previousPoseUpload = poseUpload
         if keepsTemporal
         {
@@ -576,6 +581,14 @@ internal impl Renderer
             .temporal.wind = .viewPreparation.frame.wind
             .temporal.meshWindRevision = world.meshWindRevision
             .temporal.imagePublication = .viewPreparation.frame.imagePublications.zw
+            .temporal.proxyPublication = proxyPublication
+        }
+
+        // Finish a submitted host view in the same job, even if the host cancelled the graph.
+        if hosted
+        {
+            .leaveView(false)
+            .viewBatch.submitted += 1
         }
     }
 

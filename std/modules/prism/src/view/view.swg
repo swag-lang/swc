@@ -5,14 +5,15 @@ using Core, Core.Math, Swag
 // What the owner of a view last asked to see.
 internal struct FrameRequest
 {
-    camera:     OrbitCamera
-    width:      u32
-    height:     u32
-    background: Vector4
-    settings:   RenderSettings
-    serial:     u64
-    picking:    bool
-    waterTime:  f64
+    camera:        OrbitCamera
+    width:         u32
+    height:        u32
+    background:    Vector4
+    settings:      RenderSettings
+    serial:        u64
+    picking:       bool
+    waterTime:     f64
+    sceneRevision: u64     // Scene selected when the rendering thread takes the request.
 }
 
 // Software Vulkan performs both the shader JIT and rendering on the host. For an
@@ -30,9 +31,10 @@ internal func softwareInteractiveSettings(settings: RenderSettings)->RenderSetti
 
 internal struct PickRequest
 {
-    serial: u64
-    frame:  u64
-    x, y:   u32
+    serial:        u64
+    frame:         u64
+    x, y:          u32
+    sceneRevision: u64
 }
 
 #[Swag.NoCopy]
@@ -109,6 +111,7 @@ struct View
 
     startupFailed:    bool                // Terminal failure before the view could process requests.
     scene:            maybe *Scene        // Scene waiting to be uploaded, owned.
+    sceneRevision:    u64                 // Changes when the owner replaces the scene.
     variant:          u32 = NoVariant     // Material variant of the following frames.
     wanted:           FrameRequest
     sceneVolumes:     Array!{MeteringVolume}
@@ -140,6 +143,7 @@ struct View
     picks:            Array!{PendingViewPick}
     frameSerial:      u64
     framePending:     bool
+    deviceFailed:     bool
     drawnMeshRegions: u32
     resolution:       ViewResolution          // Sizes of the completed frame.
     worldHandoffs:    u64                     // Hand-offs applied up to the completed frame.
@@ -263,6 +267,8 @@ impl View
     }
 
     // Hands `scene` to the view's thread, which uploads it before the next frame.
+    //
+    // Expires the view's picking snapshots and pending picks for the previous scene.
     mtd setScene(scene: #move Scene)
         where ends any Scene
     {
@@ -279,6 +285,8 @@ impl View
         .sceneMetering = owned.metering
         .sceneFog      = owned.fog
         .scene         = owned
+        .sceneRevision += 1
+        .picking       = {}
         .variant       = NoVariant
         .wake.signal()
     }
@@ -304,7 +312,9 @@ impl View
 
     // Asks for a frame of `width` by `height` pixels seen from `camera`, cleared to `background`.
     //
-    // Returns at once with the serial number the frame will carry. `background` is a display color.
+    // Returns the request serial at once. A later request replaces a pending request before it
+    // starts rendering. A completed frame carries the serial of its request. `background` is a
+    // display color.
     #[Swag.Discardable]
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4)->u64
         => .request(camera, width, height, background, false)
@@ -318,6 +328,12 @@ impl View
     {
         Sync.scopedLock(ref .mutex)
         .serial += 1
+        if .deviceFailed
+        {
+            .frameSerial = .serial
+            return .serial
+        }
+
         .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime}
         let metering = .settings.autoExposure.enabled
         if .sceneMetering.enabled or not .sceneVolumes.isEmpty() or
@@ -574,9 +590,10 @@ impl View
     {
         Sync.scopedLock(ref .mutex)
         .pickSerial += 1
-        let frame = expectedFrame ? expectedFrame : .frameSerial
-        var pick  = PendingViewPick{request: {.pickSerial, frame, x, y}, completion: completion}
-        if not .frameSerial or .scene or .startupFailed
+        let frame   = expectedFrame ? expectedFrame : .frameSerial
+        let request = PickRequest{.pickSerial, frame, x, y, .sceneRevision}
+        var pick    = PendingViewPick{request: request, completion: completion}
+        if not .frameSerial or .scene or .startupFailed or .deviceFailed
         {
             pick.result = {frameRequest: .frameSerial}
             pick.ready  = true
@@ -615,14 +632,15 @@ impl View
         Sync.scopedLock(ref .mutex)
         for ref pick, index in .picks where pick.request.serial == serial
         {
+            let resolved = pick.request.sceneRevision == .sceneRevision ? result : ViewPick{frameRequest: .frameSerial}
             if let completion = pick.completion
             {
                 .picks.removeAtOrdered(index)
-                completion.publish(result)
+                completion.publish(resolved)
             }
             else
             {
-                pick.result = result
+                pick.result = resolved
                 pick.ready  = true
             }
 
@@ -634,13 +652,14 @@ impl View
     //
     // Returns false and leaves `result` alone while the request is pending or if the serial
     // is unknown. A completed result is consumed even when its frame was unavailable or its
-    // pixel missed. A coordinate outside an available frame still reports the frame size.
+    // pixel missed. A scene replacement makes an unconsumed result unavailable. A coordinate
+    // outside an available frame still reports the frame size.
     mtd takePick(serial: u64, result: *ViewPick)->bool
     {
         Sync.scopedLock(ref .mutex)
         for ref pick, index in .picks where pick.request.serial == serial and pick.ready
         {
-            deref result = pick.result
+            deref result = pick.request.sceneRevision == .sceneRevision ? pick.result : ViewPick{frameRequest: .frameSerial}
             .picks.removeAtOrdered(index)
             return true
         }
@@ -902,6 +921,46 @@ impl View
 
 internal impl View
 {
+    // Retires queued requests when the owner observes that the borrowed device is lost.
+    mtd failBorrowedDevice(message: #move String)
+    {
+        Sync.scopedLock(ref .mutex)
+        if .deviceFailed
+        {
+            return
+        }
+
+        .deviceFailed     = true
+        .failure          = #move message
+        .requested        = false
+        .frameSerial      = .serial
+        .framePending     = false
+        .drawnMeshRegions = 0
+
+        let unavailable = ViewPick{frameRequest: .frameSerial}
+        for index in reversed(.picks.count)
+        {
+            let pick = ref .picks[index]
+            if pick.ready
+            {
+                continue
+            }
+
+            if let completion = pick.completion
+            {
+                .picks.removeAtOrdered(index)
+                completion.publish(unavailable)
+            }
+            else
+            {
+                pick.result = unavailable
+                pick.ready  = true
+            }
+        }
+
+        .ready.signal()
+    }
+
     // Reports whether the owner asked for a frame that the view's thread has not taken yet.
     mtd hasRequest()->bool
     {
@@ -1173,11 +1232,12 @@ internal impl View
             scope
             {
                 Sync.scopedLock(ref view.mutex)
-                newScene       = view.scene
-                view.scene     = null
-                variant        = view.variant
-                uploadSettings = view.settings
-                request        = view.wanted
+                newScene              = view.scene
+                view.scene            = null
+                variant               = view.variant
+                uploadSettings        = view.settings
+                request               = view.wanted
+                request.sceneRevision = view.sceneRevision
                 if softwareInteractive
                 {
                     uploadSettings   = softwareInteractiveSettings(uploadSettings)
@@ -1306,13 +1366,9 @@ internal impl View
                     canRead = false
                 }
 
-                if not newScene and canRead
+                if let rendered = published.findPickFrame(pick) where not newScene and canRead
                 {
-                    for ref rendered in published.recent where rendered.request.serial == pick.frame
-                    {
-                        result = pickRenderedFrame(ref renderer, ref worlds, not scene.animations.isEmpty(), rendered, pick, ref pickCopy.readback)
-                        break
-                    }
+                    result = pickRenderedFrame(ref renderer, ref worlds, not scene.animations.isEmpty(), rendered, pick, ref pickCopy.readback)
                 }
 
                 pickCopy.offer(view, pick.serial, result)

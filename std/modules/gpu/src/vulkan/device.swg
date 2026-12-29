@@ -55,6 +55,26 @@ struct VulkanDeviceOptions
 
         // Selects an integrated or discrete GPU. Startup fails when no such adapter is suitable.
         requireHardwareCompute: bool
+
+        // Selects the exact identity returned by [[Gpu.VulkanDevice.adapters]].
+        //
+        // A zero identity uses the default selection, including `SWAG_VULKAN_ADAPTER` when set.
+        adapterId: Guid128
+    }
+}
+
+// A physical adapter reported by [[Gpu.VulkanDevice.adapters]].
+struct VulkanAdapter
+{
+    public readonly
+    {
+        id:         Guid128                  // Device UUID reported by Vulkan, or zero when unavailable.
+        name:       String                   // Name supplied by the driver.
+        kind:       VkPhysicalDeviceType     // Adapter classification supplied by Vulkan.
+        apiVersion: u32                      // Packed Vulkan API version supported by the adapter.
+        vendorId:   u32                      // Vulkan vendor identifier.
+        deviceId:   u32                      // Vulkan device identifier within that vendor.
+        headlessRequirement: String          // First missing headless prerequisite, or empty when the prerequisites are met.
     }
 }
 
@@ -133,17 +153,44 @@ else
     internal struct VulkanCompositionOpening {}
 }
 
-// Reports a Vulkan allocation that would exceed [[Gpu.VulkanDeviceOptions.memoryBudget]].
+// Reports a GPU allocation that would exceed the device's configured memory budget.
 struct GpuMemoryBudgetError
 {
     public using base: Swag.BaseError     // Embedded base state.
 }
 
+// Reports whether a GPU operation failed because its allocation exceeded a configured budget
+// or the driver ran out of memory. Use it when a smaller GPU allocation can be retried.
+func isMemoryExhaustion(error: any)->bool
+    => error is GpuMemoryBudgetError or isVulkanOutOfMemory(error)
+
+internal func isVulkanOutOfMemory(error: any)->bool
+{
+    if error is ResultError as native
+    {
+        return native.result == .VK_ERROR_OUT_OF_HOST_MEMORY or native.result == .VK_ERROR_OUT_OF_DEVICE_MEMORY
+    }
+
+    return false
+}
+
+// Reports whether a GPU operation failed because the device was lost.
+func isDeviceLoss(error: any)->bool
+{
+    if error is ResultError as native
+    {
+        return native.result == .VK_ERROR_DEVICE_LOST
+    }
+
+    return false
+}
+
 // The Vulkan 1.3 implementation of [[Gpu.IDevice]], the one backend of Gpu.
 //
-// [[Gpu.VulkanDevice.open]] picks the first Vulkan 1.3 device with dynamic rendering,
-// synchronization2, timeline semaphores, descriptor indexing and depth clip control, and fails
-// without one. The device has no thread affinity, but it is used from one thread at a time.
+// [[Gpu.VulkanDevice.open]] prefers a suitable discrete Vulkan 1.3 device with dynamic rendering,
+// synchronization2, timeline semaphores, descriptor indexing and depth clip control. Use
+// [[Gpu.VulkanDevice.adapters]] to inspect adapters and select an identity before opening one.
+// The device has no thread affinity, but it is used from one thread at a time.
 //
 // Where the device has them, it also enables storage images of the extended formats
 // (`storageTextures`), and acceleration structures with ray queries (`rayQuery`) unless the options
@@ -206,7 +253,8 @@ struct VulkanDevice
     storageImages:              bool     // Storage images in the tables: `storageTextures`.
     memoryBudgets:              bool     // `VK_EXT_memory_budget`: the driver reports the budget and usage of each heap.
     rayQuery:                   bool     // Acceleration structures and ray queries: `rayQuery`.
-    adapterType:                 VkPhysicalDeviceType
+    adapterType:                VkPhysicalDeviceType
+    selectedAdapterId:          Guid128
     warmAcceleration:           bool     // The Intel Arc driver can compile its BVH builder at the first build barrier.
     accelerationWarmupStarted:  bool
     accelerationWarmupBottoms:  bool
@@ -326,6 +374,9 @@ impl VulkanDevice
     // Returns the capabilities of the open device.
     mtd const features()->DeviceFeatures => .caps
 
+    // Returns the Vulkan UUID of the physical adapter selected for this device.
+    mtd const adapterId()->Guid128 => .selectedAdapterId
+
     // Returns backend limits not represented by the common feature record.
     mtd const maxDispatchGroups()->[3] u32        => .limits.maxComputeWorkGroupCount
     mtd const maxTextureDimension()->u32          => .limits.maxImageDimension2D
@@ -442,13 +493,18 @@ impl VulkanDevice
     func openObserved(options: VulkanDeviceOptions, shaderCache: maybe IShaderStore, directory: string = "", profile: maybe IDeviceProfile = null, loader: maybe *const Loader = null, pipelineStore: maybe IPipelineStore = null)->*VulkanDevice fail
         => try openWithPresentation(options, shaderCache, directory, profile, loader, pipelineStore)
 
-    internal func openWithPresentation(options: VulkanDeviceOptions, shaderCache: maybe IShaderStore, directory: string = "", profile: maybe IDeviceProfile = null, loader: maybe *const Loader = null, pipelineStore: maybe IPipelineStore = null, presentation: maybe *const void = null)->*VulkanDevice fail
+    private func allocate()->*VulkanDevice
     {
-        // Tables of entry points start unresolved: the device starts as zeroed memory, which is
-        // the default of every other field but a unit of work, which holds its identity.
+        // Entry points and native handles start clear. The work unit needs its own identity.
         let result = cast(*VulkanDevice, Memory.alloc(#sizeof(VulkanDevice), alignment: #alignof(VulkanDevice)))
         Memory.clear(result, #sizeof(VulkanDevice))
         Swag.init(ref result.pipelineSave, 1)
+        return result
+    }
+
+    internal func openWithPresentation(options: VulkanDeviceOptions, shaderCache: maybe IShaderStore, directory: string = "", profile: maybe IDeviceProfile = null, loader: maybe *const Loader = null, pipelineStore: maybe IPipelineStore = null, presentation: maybe *const void = null)->*VulkanDevice fail
+    {
+        let result = allocate()
         defer #fail VulkanDevice.close(result)
         result.options          = options
         result.shaderCache      = shaderCache
@@ -786,41 +842,59 @@ internal impl VulkanDevice
         }
     }
 
+    private mtd const physicalDevices()->Array!{VkPhysicalDevice} fail
+    {
+        let instance         = .instance
+        let enumerateDevices = .vki.vkEnumeratePhysicalDevices
+        return try enumerate!{VkPhysicalDevice}(func|enumerateDevices, instance|(count, items) => enumerateDevices(instance, count, items))
+    }
+
+    private mtd const physicalAdapterId(physical: VkPhysicalDevice)->Guid128
+    {
+        var identity: VkPhysicalDeviceIDProperties
+        var info = VkPhysicalDeviceProperties2{pNext: ref identity}
+        .vki.vkGetPhysicalDeviceProperties2(physical, ref info)
+        return Guid128.fromBytes(identity.deviceUUID)
+    }
+
     // Prefers a suitable discrete device and records a prerequisite if no device qualifies.
     mtd pickPhysicalDevice(presentation: maybe *const void, windowRequirement: string) fail
     {
-        let vki      = ref .vki
-        let instance = .instance
-        let devices  = try enumerate!{VkPhysicalDevice}(func|enumerateDevices = vki.vkEnumeratePhysicalDevices, instance|(count: *u32, items: maybe [*] VkPhysicalDevice)->VkResult => enumerateDevices(instance, count, items))
+        let devices = try .physicalDevices()
         if not devices.count
         {
             fail VulkanStartupError{"The Vulkan driver found no physical device", reason: .NoDevice}
         }
 
-        let wanted = Env.variable("SWAG_VULKAN_ADAPTER")
-        var matchedName = false
+        let wantedId         = .options.adapterId
+        let chooseById       = not wantedId.isNull()
+        let wantedName       = chooseById ? String{} : Env.variable("SWAG_VULKAN_ADAPTER")
+        var matchedSelection = false
         var best: VkPhysicalDevice
-        var bestDiscrete = false
-        var matchedAdapter = false
+        var bestDiscrete     = false
+        var matchedAdapter   = false
         var newestVersion: u32
-        var missing      = ""
+        var missing          = ""
         for physical in devices
         {
             var properties: VkPhysicalDeviceProperties
-            vki.vkGetPhysicalDeviceProperties(physical, ref properties)
-            if wanted.count and not Utf8.contains(toString(properties.deviceName), wanted.toString())
+            .vki.vkGetPhysicalDeviceProperties(physical, ref properties)
+            let matches = chooseById ?
+                          properties.apiVersion >= VK_API_VERSION_1_1 and .physicalAdapterId(physical) == wantedId :
+                          not wantedName.count or Utf8.contains(toString(properties.deviceName), wantedName.toString())
+            if not matches
             {
                 continue
             }
 
-            matchedName = true
+            matchedSelection = true
             if .options.requireHardwareCompute and not isHardwareComputeAdapter(properties.deviceType)
             {
                 continue
             }
 
             matchedAdapter = true
-            newestVersion = Math.max(newestVersion, properties.apiVersion)
+            newestVersion  = Math.max(newestVersion, properties.apiVersion)
             if properties.apiVersion < VK_API_VERSION_1_3
             {
                 continue
@@ -850,9 +924,15 @@ internal impl VulkanDevice
 
         if best == cast(VkPhysicalDevice, 0)
         {
-            if not matchedName
+            if not matchedSelection
             {
-                let message = Errors.mkString(Format.toString("Vulkan found no adapter whose name contains '%'", wanted))
+                if chooseById
+                {
+                    let message = Errors.mkString(Format.toString("Vulkan found no adapter with UUID %", wantedId))
+                    fail VulkanStartupError{message, reason: .NoAdapterId}
+                }
+
+                let message = Errors.mkString(Format.toString("Vulkan found no adapter whose name contains '%'", wantedName))
                 fail VulkanStartupError{message, reason: .NoNamedAdapter}
             }
 
@@ -871,6 +951,7 @@ internal impl VulkanDevice
         }
 
         .physical = best
+        .selectedAdapterId = chooseById ? wantedId : .physicalAdapterId(best)
     }
 
     // Returns the first unavailable required feature or extension of a Vulkan 1.3 device.
@@ -1532,6 +1613,33 @@ func hasExtension(extensions: Array!{VkExtensionProperties}, name: string)->bool
 
 impl VulkanDevice
 {
+    // Lists physical Vulkan adapters and their headless prerequisites without opening a device.
+    //
+    // The list includes unsuitable adapters. Use the `id` of a compatible adapter in
+    // [[Gpu.VulkanDeviceOptions.adapterId]] to select it in [[Gpu.VulkanDevice.open]].
+    func adapters()->Array!{VulkanAdapter} fail
+    {
+        let probe = allocate()
+        defer VulkanDevice.close(probe)
+        discard try probe.createInstance(null, null, presentation: false)
+        let devices = try probe.physicalDevices()
+        var result: #returntype
+        result.reserve(devices.count)
+        for physical in devices
+        {
+            var properties: VkPhysicalDeviceProperties
+            probe.vki.vkGetPhysicalDeviceProperties(physical, ref properties)
+            let id = properties.apiVersion >= VK_API_VERSION_1_1 ? probe.physicalAdapterId(physical) : Guid128{}
+            let requirement = properties.apiVersion < VK_API_VERSION_1_3 ? "Vulkan 1.3" : try probe.missingDeviceRequirement(physical, null)
+            result.add(VulkanAdapter{id: id, name: String.from(toString(properties.deviceName)),
+                                     kind: properties.deviceType, apiVersion: properties.apiVersion,
+                                     vendorId: properties.vendorID, deviceId: properties.deviceID,
+                                     headlessRequirement: String.from(requirement)})
+        }
+
+        return result
+    }
+
     // Opens a Vulkan device using shader code compiled with the program.
     func open(options: VulkanDeviceOptions = {}, pipelineStore: maybe IPipelineStore = null)->*VulkanDevice fail
         => try openObserved(options, null, pipelineStore: pipelineStore)

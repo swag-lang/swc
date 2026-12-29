@@ -981,9 +981,23 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   The next cook can publish the replacement under its own key. Packed lookups share digest work
   within the same mounted source. Two mounts with the same resource name and range can produce
   different cook keys, while duplicate requests within either mount still share their read.
-- Next: count repeated logical reads for cold mesh and texture
-  cooks. Reuse unchanged input data from the lookup under a
-  bounded lease, and test replacement while a cook is queued.
+- Progress: A mounted mesh with one unencoded range can hand its verified staging read
+  to the cold cook. Pending lookups use at most one eighth of the smaller applicable
+  staging budget. Hits and cancellations release the retained read. If a pack is
+  replaced while the lookup awaits delivery, its already verified bytes can cook
+  under the original mount's key. A new mount hashes the replacement under its own key.
+- Progress: A CPU texture cook can also use its local file range from a cold hash request.
+  The loader reserves room before retaining bytes and falls back to the block hash under
+  pressure. A worker checks the source stamp again before using the retained bytes.
+  Replacement while the cook is queued triggers a fresh file read and prevents publishing
+  the replacement under the old key. The cook releases the snapshot once it owns the pixels
+  and any authored blocks.
+- Measured: A cold raw mesh range went from two source reads to one and from 61,536 to
+  30,768 bytes read, with a 96,304-byte peak loader staging charge in both runs. A cold
+  512 × 512 BMP went from 2,097,260 to 1,048,630 source bytes read. Its cooked pack was
+  byte-identical across both paths, with a 1,398,124-byte peak staging charge in both runs.
+- Next: Extend reuse to ordinary mesh file ranges, multi-range or encoded packed meshes
+  and the Vulkan encoder lookup. Preserve source generation checks and the bounded fallback.
 - Done when: a cold miss reuses verified ranges within the
   staging budget, and each pack still names the bytes cooked.
 - Related: std.prism.streaming.047, std.assets.001
@@ -1004,19 +1018,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.109 — Avoid queue-wide waits for independent asset uploads
 
 - Tags: #optim #concurrency #gpu #image #3d #streaming
-- Evidence: every Vulkan streaming batch on the graphics
-  queue waits for all prior submissions on the other queues.
-  Every later submission on those queues also waits for the
-  last submitted streaming batch. This creates a round trip
-  through graphics even for fresh images with no readers in
-  the in-flight frame and compute work unrelated to the upload.
-- Next: trace a fresh image upload beside a long unrelated
-  compute pass on a multi-queue device. Scope the waits to
-  resources touched by the batch and keep explicit cases
-  for overwrites and copies from live allocations.
-  Pair a fresh buffer range with a disjoint page upload, then repeat with overlapping
-  ranges and different queue families. Compare timeline dependencies, queue ownership
-  barriers, submission count, compute overlap and first-use latency under validation.
+- Evidence: Vulkan asset uploads used to wait for every earlier submission on another queue.
+  The other queues still wait for the newest submitted transfer so a later bindless reader sees
+  its data.
+- Progress: batches that initialize private buffers and unaliased image levels from internal
+  staging or loader-written upload ranges can overlap earlier work on other queues. Overwrites,
+  placed images and copies of live data retain their waits. A submission test with two other
+  queues observed zero incoming waits for a new batch and two for a mixed batch. Native Vulkan
+  validation checked the uploaded image, preserved copy and replacement contents.
+- Next: trace a fresh image upload and disjoint buffer ranges beside a long compute pass on a
+  device with multiple queues, then repeat with overlapping ranges and distinct queue families.
+  Track first-use dependencies so later submissions that read unrelated resources can skip their
+  wait too. Compare compute overlap, frame time and first-use latency.
 - Done when: unrelated queue work can overlap the upload,
   and transfers that access published data remain correctly
   ordered with their readers and writers.
@@ -1131,9 +1144,8 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   cancel or failure, then reclaim them. Keep host reads available for classic LOD merges
   that consume page bytes on the CPU.
 - Validate a single page from a cooked pack on each target before scaling up to scene streaming.
-  - Windows PC: use DirectStorage buffer requests and GDeflate GPU decompression. Prove a
-    D3D12 destination can be shared with Vulkan with correct fence and resource-state handling,
-    or use a D3D12 backend for the destination.
+  - Windows PC: use DirectStorage buffer requests and GDeflate GPU decompression. Verify Vulkan
+    can read the shared destination after the storage write, with correct fence and resource states.
   - Xbox Series X|S: use the GDK DirectStorage queue, native GPU destination and supported
     general-purpose hardware codec for mesh pages. BCPack applies to texture payloads.
   - PS5: use the SDK storage queue and hardware Kraken decompression into a GPU-visible
@@ -1195,15 +1207,20 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.162 — Cook independently readable virtual texture pages
 
 - Tags: #feature #memory #image #3d #streaming
-- Next: Split an 8K atlas into 128 × 128 useful texels per page. Store mip and page coordinates,
-  format, usage, border policy and byte ranges in a versioned pack. Generate gutters from the
-  correct neighbors for repeat, clamp and mirrored repeat. Keep a coarse mip tail readable
-  without fine pages.
-- Evidence: Four texels on each side turn 128 into 136, adding 12.89% texels before alignment.
-  Validate this width against 16× anisotropic sampling and measure alternative gutters.
-- Done when: Random page reads match whole-chain decoding across seams, corners, odd extents and
-  BC block boundaries. Verify color, scalar, alpha and normal planes independently. Recover from
-  one corrupt page via its parent and retain compatibility with existing packs.
+- Done: `Prism.Cook.VirtualTexture` cooks versioned packs of 128 × 128 useful texels per page.
+  Each resource is an independent byte range. The descriptor preserves format, channel usage,
+  wrap policy and gutter size. The reader can fetch the coarse tail directly, and retries an
+  ancestor when a finer page fails. Existing whole-mip packs still use their original reader.
+- Evidence: The 8K fixture cooks 4,096 finest pages and reads 128 dispersed pages and the tail
+  from disk. Other fixtures cover odd extents, the three wrap modes, exact clamped BC blocks,
+  color, scalar, alpha and normal planes, and recovery from a damaged last-column page.
+- Evidence: Four, eight and sixteen gutter texels per side add 12.89%, 26.56% and 56.25% to full
+  page storage before pack compression. On Prism's software sampler with a 16:1 footprint at
+  seams and corners, the largest RGBA vector error against the full image was 0.15428, 0.00000170
+  and 0.00000188 respectively. The default gutter is eight texels.
+- Validation: 71 tests passed in both Release and DevMode, and seven through Vulkan validation.
+  llvmpipe returned the same samples at 1× and 16×, so the gutter decision uses the software
+  sampler measurements. Hardware anisotropy remains to be measured with renderer page demand.
 - Related: std.prism.streaming.002, std.prism.streaming.018, std.prism.streaming.019,
   std.prism.streaming.163
 

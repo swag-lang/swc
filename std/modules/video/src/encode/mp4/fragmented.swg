@@ -351,6 +351,8 @@ impl FragmentedWriter
         where ends .pendingPackets
         where ends any ConcatBuffer.firstBucket
         where ends .sink
+        where .pendingPackets apart from packet
+        where .sink apart from packet
     {
         try .raiseOutputFailure()
         if .isEnded
@@ -457,6 +459,7 @@ impl FragmentedWriter
     mtd addAudioPacket(packet: EncodedPacket, trackIndex: u32 = 0) fail
         where ends any ConcatBuffer.firstBucket
         where ends .sink
+        where .sink apart from packet
     {
         try .raiseOutputFailure()
         if .isEnded or trackIndex >= .audioTracks.count

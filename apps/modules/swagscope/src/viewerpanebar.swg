@@ -12,9 +12,6 @@ func setMenuArguments!{T}(item: *PopupMenuItem, values: T)
 // The room the picture over a column of the add pane menu takes.
 const PaneArtSize = Math.Vector2{47, 26}
 
-// The row of the window menu that opens the appearance sheet.
-const WindowAppearanceItem = "scope.window.appearance"
-
 // Draws the two panes of a split over a column of the add pane menu, the new one marked with a
 // cross on its side.
 func paintAddPaneArt(menu: *Wnd, painter: *Painter, rect: Math.Rectangle, left: bool)
@@ -34,133 +31,93 @@ func paintAddPaneArt(menu: *Wnd, painter: *Painter, rect: Math.Rectangle, left: 
 }
 
 // Keep a path together. Each chevron still owns a separate 16 px menu target.
-func configurePanePath(path: *BreadcrumbCtrl)
+func configurePanePath(path: *BreadcrumbCtrl, home: *IconButton)
 {
     path.maxVisibleItems = 3
-    path.overflowIcon    = .PathRoot
-    path.overflowAlways  = true
     path.overflowCommand = ViewerCommands.ChooseFolder
     path.sigFillOverflowMenu += func(_, menu)
     {
         menu.addItem(ViewerCommands.Places)
         menu.addSeparator()
     }
+    path.bindOverflowButton(home)
     path.setLayoutMetrics(2, 5, 2)
 }
 
-// The Tree, Folder and File choice that starts the top bar of every pane.
+// Leads the pane with its navigation menu and the current form.
 struct PaneSelector
 {
     using wnd:   Wnd
     late window: *ViewerWindow
-    buttons:     Array!{*IconButton}
-    folded:      bool     // One button for the current form, the others in its menu.
+    late home:   *IconButton
+    late button: *IconButton
 }
 
 impl PaneSelector
 {
-    const Forms      = [PaneForm.Tree, .Folder, .File]
-    const FoldWidth  = 440.0     // A narrower pane, such as a cell of a grid, keeps one button.
+    const Forms = [PaneForm.Tree, .Folder, .File]
 
-    const DividerSpace = 12.0
+    const DividerSpace = 8.0
     const MenuWidth    = 40.0
+    const HomeWidth    = Explorer.ControlSize
+    const Width        = HomeWidth + MenuWidth + DividerSpace
 
-    func create(parent: *Wnd, window: *ViewerWindow, id: WndId = "scope.pane.selector")->*PaneSelector
+    func create(parent: *Wnd, window: *ViewerWindow)->*PaneSelector
     {
-        let selector = Wnd.create!{PaneSelector}(parent, id)
-        selector.window = window
+        let selector = Wnd.create!{PaneSelector}(parent, "scope.pane.selector")
+        selector.window          = window
         selector.backgroundStyle = .Transparent
-        let height = Explorer.ControlSize
-        for form in PaneSelector.Forms
+        selector.resize(Width, Explorer.ControlSize)
+        with selector.home = IconButton.createQuiet(selector, "scope.pane.homeMenu", menu: false)
         {
-            with let button = IconButton.createQuiet(selector, menu: false)
-            {
-                // Clicking the current mode must not uncheck it after the command returns.
-                .updateFlags(add: .Radio)
-                .setCheckIndicator(.Frame)
-                .resize(height, height)
-                .sigPressed += func|selector, form|(_)
-                {
-                    if selector.folded
-                    {
-                        selector.showMenu(selector)
-                    }
-                    else
-                    {
-                        selector.choose(form)
-                    }
-                }
+            let size = .themeMetrics().fileBrowser_GlyphSize
+            .setIcon(.theme().icon(.PathRoot, size))
+            .resize(HomeWidth, Explorer.ControlSize)
+        }
 
-                selector.buttons.add(button)
-            }
+        with selector.button = IconButton.createQuiet(selector, "scope.pane.formMenu")
+        {
+            .updateFlags(add: .Radio)
+            .setCheckIndicator(.Ink)
+            .setChecked(true)
+            .setPosition({HomeWidth, 0, MenuWidth, Explorer.ControlSize})
+            .sigPressed += func|selector|(_) { selector.showMenu() }
         }
 
         selector.refresh()
         return selector
     }
 
-    private mtd choose(form: PaneForm)
+    private mtd showMenu()
     {
-        .window.sendCommand!{PaneKindOptions}(PaneCommands.SetKind, {kind: form})
-        .refresh(.folded)
-    }
-
-    // Offers the three forms under the folded button.
-    private mtd showMenu(anchor: *Wnd)
-    {
-        let text  = appStrings()
-        let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
-        let menu  = MenuCtrl.createPopup(me, owner: .window)
-        let size  = .themeMetrics().menuPopup_IconSize
-        for form, index in PaneSelector.Forms
+        let text    = appStrings()
+        let names   = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
+        let current = .window.paneForm()
+        let menu    = MenuCtrl.createPopup(.button, owner: .window)
+        let size    = .themeMetrics().menuPopup_IconSize
+        for form, index in Forms
         {
-            let item = menu.addItem(names[index], PaneCommands.SetKind, .window.paneFormIcon(form, size), checked: form == .window.paneForm())
+            let enabled = .window.workspace?.canSetPaneForm(.window, form) orelse (form == current)
+            let item    = menu.addItem(names[index], PaneCommands.SetKind, .window.paneFormIcon(form, size), disabled: not enabled, checked: form == current)
             item.rg = .ExclusiveGroup
             setMenuArguments!{PaneKindOptions}(item, {kind: form})
         }
 
-        .refresh(.folded)
-        discard menu.doModal(anchor.localToSurface(Math.Point{0, anchor.position.height}), autoDestroy: true)
+        discard menu.doModal(.button, autoDestroy: true)
     }
 
-    // Keep the glyphs stable as the path changes. Names live in tooltips and the menu.
-    mtd refresh(folded = false)
+    mtd refresh()
     {
-        .folded = folded
         let text  = appStrings()
         let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
-        let size  = themeRowIconSize(.themeMetrics())
         let form  = .window.paneForm()
-        var x     = 0.0
-        for button, index in .buttons
-        {
-            let target = PaneSelector.Forms[index]
-            button.show(not folded or form == target)
-            if folded and form != target
-            {
-                continue
-            }
-
-            button.setIcon(.window.paneFormIcon(target, size))
-            button.toolTip = names[index]
-            button.setArrowPosition(folded ? .RightDownward : .None)
-            button.setCheckIndicator(folded ? .Ink : .Frame)
-            button.setChecked(form == target)
-            button.enable(folded or (.window.workspace?.canSetPaneForm(.window, target) orelse (form == target)))
-            button.setPosition({x, 0, folded ? MenuWidth : Explorer.ControlSize, Explorer.ControlSize})
-            x += button.position.width + Explorer.ControlGap
-        }
-
-        .resize(x - Explorer.ControlGap + DividerSpace, Explorer.ControlSize)
+        let size  = themeRowIconSize(.themeMetrics())
+        .button.setIcon(.window.paneFormIcon(form, size))
+        .button.toolTip = names[cast(u64, form)]
+        .home.toolTip   = text.home_Places
     }
 
-    mtd fit(width, available: f32)
-    {
-        let group = 3 * Explorer.ControlSize + 2 * Explorer.ControlGap
-        .refresh(width < FoldWidth or available < group + DividerSpace)
-    }
-
-    mtd width()->f32 => .position.width
+    mtd width()->f32 => .button.isLocallyVisible() ? Width : HomeWidth
 }
 
 impl IWnd for PaneSelector
@@ -168,6 +125,11 @@ impl IWnd for PaneSelector
     mtd impl onPaint(evt: *PaintEvent)
     {
         .wnd.IWnd.onPaint(evt)
+        if not .button.isLocallyVisible()
+        {
+            return
+        }
+
         let area = .clientRect()
         let x    = area.right() - PaneSelector.DividerSpace * 0.5
         evt.paintContext.painter.fillRect({x, area.vertCenter() - 8, 1, 16}, .themeColors().line)
@@ -194,6 +156,8 @@ struct PaneBar
 
 impl PaneBar
 {
+    const BackWidth = 24.0
+
     func create(parent: *Wnd, window: *ViewerWindow)->*PaneBar
     {
         let bar = Wnd.create!{PaneBar}(parent, Math.Rectangle{0, 0, 0, Explorer.HeaderHeight}, "scope.pane.bar")
@@ -215,12 +179,13 @@ impl PaneBar
 
         let size = themeRowIconSize(bar.themeMetrics())
         bar.back = glyph(bar, bar.theme().icon(.ChevronLeft, size), "scope.pane.back")
+        bar.back.resize(BackWidth, Explorer.ControlSize)
         bar.back.sigPressed += func|bar|(_) { discard bar.window.runCommand(ViewerCommands.ReturnToExplorer) }
 
         with bar.address = PathBar.create(bar, "scope.pane.address")
         {
             .focusPolicy     = .Click
-            configurePanePath(.breadcrumb)
+            configurePanePath(.breadcrumb, bar.form.home)
             .breadcrumb.ancestorReserve = 36
             .breadcrumb.sigFillOverflowMenu += func(_, menu)
             {
@@ -334,6 +299,7 @@ impl PaneBar
         .close.toolTip   = workspace ? appStrings().scene_CloseView : appStrings().ui_CloseFile
         .more.show()
         .close.show()
+        .form.refresh()
         .back.toolTip = appStrings().cmd_ReturnToExplorer
         .back.show(window.canReturnToExplorer())
         .back.enable(window.acceptsViewCommands())
@@ -341,10 +307,10 @@ impl PaneBar
         if chip
         {
             .refreshChip(path)
-            let reserved = 2 * Explorer.PageMargin + 2 * Explorer.HeaderGap + Explorer.CrumbMinimum +
+            let reserved = 2 * Explorer.PageMargin + Explorer.HeaderGap + PaneSelector.Width + Explorer.CrumbMinimum +
                            2 * (Explorer.ControlSize + Explorer.ControlGap) +
-                           (.back.isLocallyVisible() ? Explorer.ControlSize + Explorer.ControlGap : 0)
-            .choices.show(width >= reserved + .choices.position.width + Explorer.ControlSize)
+                           (.back.isLocallyVisible() ? BackWidth + Explorer.ControlGap : 0)
+            .choices.show(width >= reserved + .choices.position.width)
         }
 
         // Linked media say how far this one stands from the others beside its name.
@@ -442,16 +408,14 @@ impl PaneBar
         }
 
         right += Explorer.ControlGap - Explorer.HeaderGap
-        let back = Explorer.ControlSize + Explorer.ControlGap
-        .back.show(.back.isLocallyVisible() and right - inset >= back + Explorer.ControlSize + Explorer.HeaderGap)
-        let available = right - inset - Explorer.HeaderGap - (.back.isLocallyVisible() ? back : 0)
-        .form.fit(area.width, available - Explorer.CrumbMinimum)
+        let back = BackWidth + Explorer.ControlGap
+        .back.show(.back.isLocallyVisible() and right - inset >= PaneSelector.Width + back + Explorer.ControlSize)
         var x = inset
-        .form.setPosition({x, top, .form.width(), Explorer.ControlSize})
-        x += .form.width() + Explorer.HeaderGap
+        .form.setPosition({x, top, PaneSelector.Width, Explorer.ControlSize})
+        x += PaneSelector.Width
         if .back.isLocallyVisible()
         {
-            .back.setPosition({x, top, Explorer.ControlSize, Explorer.ControlSize})
+            .back.setPosition({x, top, BackWidth, Explorer.ControlSize})
             x += back
         }
 
@@ -511,20 +475,26 @@ impl ViewerWindow
         painter.fillRoundRect({4, top, 3, 16}, 1.5, 1.5, wnd.themeColors().arc)
     }
 
-    // Offers what applies to the window: the files read lately, full screen and the appearance.
+    // Builds the window-wide menu with recent files beside the appearance and window commands.
+    mtd createWindowMenu()->*MenuCtrl
+    {
+        let menu = MenuCtrl.createPopup(.windowMenuCaptionButton, owner: me)
+        if .recentViewerKey().count
+        {
+            .addViewerRecentItems(menu)
+            menu.addColumnBreak()
+        }
+
+        .appearanceButton.addMenuChoices(menu)
+        menu.addSeparator()
+        menu.addItems([ViewerCommands.FullScreen, ViewerCommands.GeneralOptions, ViewerCommands.About])
+        return menu
+    }
+
     mtd showWindowMenu()
     {
-        let menu = MenuCtrl.createPopup(me, owner: me)
-        menu.addItem(ViewerCommands.ViewerRecent)
-        menu.addItem(ViewerCommands.FullScreen)
-        menu.addItem(Gui.strings().appearance_ToolTip, WindowAppearanceItem, .theme().icon(.Appearance, .themeMetrics().menuPopup_IconSize))
-
-        // The other rows are commands the menu posts itself; the appearance opens its own sheet.
-        let button = .windowMenuCaptionButton
-        if (menu.doModal(button.button, autoDestroy: true) orelse "") == WindowAppearanceItem
-        {
-            .appearanceButton.showOptions(button.button)
-        }
+        .historyWindow().recentPopupOwner?.hideViewerRecent(restoreFocus: true)
+        discard .createWindowMenu().doModal(.windowMenuCaptionButton.button, autoDestroy: true)
     }
 
     // Offers what else applies to the pane.
@@ -615,10 +585,10 @@ impl ViewerWindow
 
     // Builds the menu that adds a pane: a column for each side, under a picture of where the new
     // pane will stand, holding the three forms.
-    mtd createAddPaneMenu()->*MenuCtrl
+    mtd createAddPaneMenu(parent: maybe *Wnd = null)->*MenuCtrl
     {
         let text  = appStrings()
-        let menu  = MenuCtrl.createPopup(me, owner: me)
+        let menu  = MenuCtrl.createPopup(parent orelse me, owner: me)
         let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
         let size  = .themeMetrics().menuPopup_IconSize
         for side, sideIndex in [PaneSide.Left, .Right]

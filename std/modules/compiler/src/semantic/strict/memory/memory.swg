@@ -234,6 +234,7 @@ struct MemoryChecker
     types:      MemoryTypes
     graph:      RegionGraph
 
+    hasChoices:   bool            // A value of the function shows one of several places
     changedAt:    Array!{u32}     // By value: the last instruction that told more of what it leads to
     regionOf:     Array!{u32}     // By value: what it leads to, or `NoValue` for a number
     shiftOf:      Array!{u64}
@@ -321,6 +322,7 @@ struct MemoryChecker
     contentLed:   MarkTable             // By type and type of what owns: whether the addresses of the first lead to what the second owns
     pathEnded:    Array!{TypeId}        // Types of the objects that have the place of the event looked at inside
     apart:        Array!{ApartPlace}    // Places that the clauses `apart from` of the function name
+    isOneApart:   bool                  // These clauses are all about one object and the same parameters
     joining:      Joining               // Whether the function can join such a place with what it is apart from
     joiningOf:    MarkTable             // By parameter: the same, when the function relies on its callers
     isAssuming:   bool                  // The function is judged as if its parameters were apart from each other
@@ -711,7 +713,8 @@ impl MemoryChecker
         .error  = NoValue
         reset(ref .regionOf, count, NoValue)
         reset(ref .changedAt, count, 0_u32)
-        .current = 0
+        .hasChoices = false
+        .current    = 0
         reset(ref .shiftOf, count, 0_u64)
         reset(ref .baseOf, count, NoValue)
         reset(ref .pairOf, count, NoValue)
@@ -1074,12 +1077,153 @@ impl MemoryChecker
             return
         }
 
-        .graph.unite(.regionOf[value], region)
+        if not .chooses(value, region)
+        {
+            .graph.unite(.regionOf[value], region)
+        }
+
         if .shiftOf[value] != place and .shiftOf[value] != AnyOffset
         {
             .shiftOf[value]   = AnyOffset
             .changedAt[value] = .current
         }
+    }
+
+    // Gives a value that shows one of two places a region of its own, inside both: `blob = flip ? source : buffer` does not make one place of
+    // them. Returns false when these places have addresses, which the value can then read or write in each one.
+    private mtd chooses(value: IrValue, region: u32)->bool
+        where ends .graph
+    {
+        let known  = .graph.find(.regionOf[value])
+        let next   = .graph.find(region)
+        let first  = ref .graph.regions[known]
+        let second = ref .graph.regions[next]
+        if known == next
+        {
+            return true
+        }
+
+        let isPlain = first.type != Native.Invalid and
+                      first.type == second.type and
+                      not first.isEmpty and
+                      not second.isEmpty and
+                      not .graph.isFixed(known) and
+                      not .graph.isFixed(next) and
+                      .types.isWordless(first.type)
+        if not isPlain
+        {
+            return false
+        }
+
+        if .isChoice(known) and .hasChoice(known, next)
+        {
+            return true
+        }
+
+        .changedAt[value] = .current
+        if .isChoice(next) and .hasChoice(next, known)
+        {
+            .regionOf[value] = next
+            return true
+        }
+
+        // Two choices are one: none is inside another one that is inside it.
+        if .isChoice(known) and .isChoice(next)
+        {
+            return false
+        }
+
+        var choice = known
+        if not .isChoice(known)
+        {
+            choice = .graph.add(.Zero, 0, first.type)
+            .graph.regions[choice].isChoice = true
+            .hasChoices = true
+            .graph.regions[choice].isEmpty = true
+            .addChoice(choice, known)
+            .regionOf[value] = choice
+        }
+
+        .addChoice(choice, next)
+        return true
+    }
+
+    private mtd const isChoice(region: u32)->bool => .graph.regions[region].isChoice and .graph.regions[region].flags == .Zero
+
+    // Makes one region again of a choice and of the places that it can be, when something ends or moves there: it is then each one of them.
+    private mtd settleChoices()
+    {
+        if not .hasChoices
+        {
+            return
+        }
+
+        for i in .events.count
+        {
+            let event = .events[i]
+            for region in [event.place.region, event.effect, event.object, event.wayRegion, event.closure] where region != NoValue
+            {
+                .settleChoice(region)
+            }
+        }
+
+        for i in .moved.count
+        {
+            .settleChoice(.moved[i].region)
+        }
+    }
+
+    private mtd settleChoice(region: u32)
+        where ends .graph
+    {
+        var goals: Array!{u32}
+        while .graph.regions[.graph.find(region)].isChoice
+        {
+            let start = .graph.find(region)
+            let item  = ref .graph.regions[start]
+            item.isChoice = false
+            goals.clear()
+            var at = item.firstLink
+            while at != NoValue
+            {
+                let link = ref .graph.links[at]
+                if link.kind == .Inside and link.from == StoredPart
+                {
+                    goals.add(link.region)
+                }
+
+                at = link.next
+            }
+
+            for goal in goals
+            {
+                .graph.unite(start, goal)
+            }
+        }
+    }
+
+    // Returns whether a choice has a region among those that it can be.
+    private mtd const hasChoice(choice, region: u32)->bool
+    {
+        var at = .graph.regions[choice].firstLink
+        while at != NoValue
+        {
+            let link = ref .graph.links[at]
+            at = link.next
+            if link.kind == .Inside and .graph.find(link.region) == region
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    private mtd addChoice(choice, region: u32)
+        where ends .graph
+    {
+        .graph.putInside(choice, {kind: .Inside, region: region, first: 0, size: WholeSize, from: StoredPart})
+        .graph.regions[choice].isLoose = true
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -1202,5 +1346,6 @@ private func textOfRaw(kind: RawKind)->string
     case .Object:  return "that each of these objects starts or ends its life once"
     case .Danger:  return "what this function asks of its callers"
     case .Bare:    return "what this function does with an address without a type"
+    case .Overwrite: return "that no task uses the lock or the atomic that this assignment writes over"
     }
 }

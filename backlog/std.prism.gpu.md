@@ -42,9 +42,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 ### std.prism.gpu.008 — Let the host choose a compatible adapter and inspect the negotiated profile
 
 - Tags: #feature #design #gpu #api
-- Next: Separate adapter enumeration from openDevice. Return a stable identity where available,
-  presentation compatibility, queue families, features enabled versus available, limits and
-  rejection reasons. Accept a host selection and a required versus optional profile.
+- Progress: `VulkanDevice.adapters` inspects headless adapters before opening a device. Each
+  entry reports its Vulkan UUID, API version, classification and first missing prerequisite.
+  A supplied UUID selects exactly that adapter regardless of the driver enumeration order.
+- Next: Report presentation compatibility, queue families and limits before opening. Compare
+  available and enabled features, and let the host supply required and optional profiles.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
   rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip
   control constrain admission.
@@ -68,16 +70,22 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   test alternates baked winding and dynamic winding and checks the pipeline handle and draw
   flag. A separate fixture enables dynamic bias while retaining baked winding and checks the
   bias in the recorded shadow pass.
-- Next: Wrap the same IDevice in a forwarding implementation including its optional services.
-  Compare pipeline state, streaming, preparation, screen space, visibility, particles and traced
-  scenes. Inventory the remaining concrete casts and move the backend operations behind focused
-  capabilities.
+- Progress: Target readback uses the portable submission polling service when the device offers
+  it. The CPU implementation validates ticket ownership through the same service as its wait.
+  A readback fixture accepts the ticket on its issuer and reports a typed error on a foreign
+  device without consuming the slot.
+- Progress: Fixed pipeline warmup uses optional `Gpu.IPipelinePreparation`. A Vulkan
+  device and a forwarding implementation queue the same number of startup jobs. Omitting the
+  service or disabling warmup keeps synchronous creation.
+- Next: Extend the forwarding replay to deferred material work, streaming, screen space,
+  visibility, particles and traced scenes. Move the remaining portable choices behind focused
+  capabilities and verify the fallbacks when each is absent.
 - Evidence: Prism branches on VulkanDevice even when callers supply an IDevice. Wrapping a
   supported device can change path selection.
 - Done when: Direct and wrapped runs select identical passes, uploads, draws and images. Disable
   services one at a time and verify named fallback or rejection. Restrict native casts to
   explicit adapters and diagnostics, with a source check for new dependencies.
-- Related: std.prism.011, std.prism.gpu.006, std.prism.gpu.008
+- Related: std.prism.gpu.006, std.prism.gpu.008
 
 ### std.prism.gpu.010 — Serialize game and Prism submissions on each shared native queue
 
@@ -87,6 +95,10 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   destroy. Route streaming, GUI and host calls through the same ordering mechanism.
 - Evidence: Private Vulkan locks cannot serialize independent external queue calls. Sharing an
   IDevice does not imply support for adopting arbitrary native handles.
+- Progress: A headless host uses one executor for transfer and compute submissions, two Prism
+  views and the host's final graphics submission. Three rounds check monotone tickets and
+  wait for completion without another view. Lavapipe exposes one native queue for the
+  three roles, and the replay passes with no validation diagnostics.
 - Done when: Run upload, compute, two views and HUD concurrently on distinct queues and on
   aliased queues. Trace one owner per transition, monotone signals and final states returned to
   the host. Reject incompatible native imports. Stop with work outstanding without destroying
@@ -147,6 +159,13 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   Near the parallel threshold, median changes ranged from −9 to +5 µs. A Vulkan test
   shares an initially missing attachment variant among concurrent lists and checks both
   formats after cold creation and reuse.
+- Evidence: A lavapipe encoding replay compares the existing counter layout with six packed
+  counters per list and a cache-line-aligned variant. It records scissor commands on 4, 16
+  and 64 lists with three workers and 200 warmed submissions per configuration. In four
+  paired runs the packed layout raised submit p95 by 21–32 percent in three configurations.
+  With two competing CPU jobs, the aligned layout changed submit p95 by +10, +20, −10 and
+  −12 percent for 4×512, 16×128, 16×512 and 64×32 commands per list. The 16×128 p99 rose
+  by 103 percent. Changes are medians of paired runs.
 - Next: Measure pass-view lookup and creation, native translation and pool resets during
   a representative frame replay with competing game workers and physical Vulkan hardware.
 - Done when: Compare pre-resolved views and indexed variants with the baseline, and per-worker
@@ -220,8 +239,7 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Next: Follow a linear ramp, saturated patches, alpha edges and a mid-gray HUD through Linux
   XCB FIFO UNORM with nonlinear sRGB color space and Windows shared BGRA8 DirectComposition.
   Capture before export and at the compositor where observable.
-- Evidence: An HDR intermediate does not establish HDR display output. The Windows D3D11
-  composition bridge is distinct from a D3D12 renderer.
+- Evidence: An HDR intermediate does not establish HDR display output.
 - Done when: Record actual format, transfer function, channel order, alpha convention and
   conversion owner. Verify one output transform within declared quantization tolerance, also
   after monitor change and resize. Report SDR fallback explicitly unless HDR negotiation,
@@ -239,10 +257,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Evidence: The encoding suite on lavapipe reproduces eight known reports with layer 1.4.309 and
   none with 1.4.363. The four-part serial and parallel encodings match the unsplit pass pixel for
   pixel. At 1.4.363 the GPU and Prism encoding suites also pass synchronization validation.
-  The GPU-assisted split-pass probe retains two `WARNING-Setting-Limit-Adjusted` startup
-  diagnostics and sees no additional messages while rendering or reading back.
-- Next: Make a repeatable GPU-assisted test lane that checks the expected setup diagnostics and
-  fails on any new diagnostic. Keep timing runs separate from instrumented runs.
+- Evidence: The opt-in `integration.renderer.vulkan.gpu_assisted` test checks the two
+  `WARNING-Setting-Limit-Adjusted` setup reports and fails on every additional raw message
+  through serial and parallel split-pass
+  encoding, submission and readback. The Prism test guide records the reference driver and
+  the layer settings for a separate, untimed run.
 - Related: std.prism.030, std.prism.057
 
 ### std.prism.gpu.021 — Prove backend paths contribute to the rendered result
@@ -274,18 +293,3 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   integrated and discrete hardware with equal image quality. Mark missing vendor and OS coverage
   explicitly.
 - Related: std.prism.026, std.prism.044, std.prism.frame.018, std.prism.gpu.021
-
-### std.prism.gpu.023 — Check the portability contract against Metal before expanding the API
-
-- Tags: #design #investigate #gpu #rendering #api
-- Next: Map one indexed textured pass, compute upload and aliased temporary to Metal argument
-  buffers, residency declarations, command buffers, shared events, heaps and tile load/store
-  actions. Compare with Vulkan portability enumeration and the D3D12 contract.
-- Evidence: Portable lists still depend on conventions for bindings, shader translation,
-  coordinates and synchronization.
-- Done when: Document a decision per required operation with evidence from a minimal prototype
-  on a named device family. Check shader reflection, constant layout, depth, orientation and
-  image parity. Identify unsupported features and fallback costs without promising a production
-  Metal backend.
-- Related: std.prism.011, std.prism.030, std.prism.gpu.009, std.prism.shaders.102,
-  std.prism.shaders.104

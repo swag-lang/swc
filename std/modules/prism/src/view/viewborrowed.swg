@@ -86,11 +86,13 @@ public impl View
 
     // Polls retirement and executes at most one requested frame on the device owner thread.
     //
-    // Returns false when no request can start. The next frame waits for the previous write by
-    // polling on a later owner step. This step may also submit a pick from a retained frame, then
+    // Returns whether this step submitted a frame for presentation. [[Prism.View.status]] reports
+    // the most recent request completed or failed. The next frame waits for the previous write
+    // by polling on a later owner step. This step may also submit a pick from a retained frame, then
     // a later step publishes the result once its copy completes. The presenter can continue using
     // its previous target while the graphics queue renders the new one.
     // Fails on the wrong thread or when polling the graphics queue reports a device error.
+    // Device loss completes queued frame requests with the failure and wakes pending picks.
     mtd drawBorrowedRequest()->bool fail
     {
         let borrowed = .borrowed
@@ -99,7 +101,18 @@ public impl View
             fail Errors.BadParameterError{"draw a borrowed Prism view on its device owner thread"}
         }
 
-        return try borrowed.drawRequest(me)
+        catch
+        {
+            return try borrowed.drawRequest(me)
+        } as error
+        {
+            if Gpu.isDeviceLoss(error)
+            {
+                .failBorrowedDevice(Errors.message(error))
+            }
+
+            fail error
+        }
     }
 
     // Takes the newest completed zero-copy frame after the owner has polled the graphics queue.
@@ -206,10 +219,11 @@ internal impl BorrowedView
         scope
         {
             Sync.scopedLock(ref view.mutex)
-            request        = view.wanted
-            view.requested = false
-            statistics     = view.pipelineStatistics
-            profiling      = view.profiling or (view.hudSettings.visible and view.hudSettings.frameRate)
+            request               = view.wanted
+            request.sceneRevision = view.sceneRevision
+            view.requested        = false
+            statistics            = view.pipelineStatistics
+            profiling             = view.profiling or (view.hudSettings.visible and view.hudSettings.frameRate)
             .output.hudState.settings = view.hudSettings
             if .output.hudState.ownerRevision != view.badgesRevision
             {
@@ -419,13 +433,9 @@ internal impl BorrowedView
 
         let published = ref .output.published
         var result    = ViewPick{frameRequest: published.recent[published.latest].request.serial}
-        if not changingScene
+        if let rendered = published.findPickFrame(pick) where not changingScene
         {
-            for ref rendered in published.recent where rendered.request.serial == pick.frame
-            {
-                result = pickRenderedFrame(ref .renderer, ref .worlds, not .scene.animations.isEmpty(), rendered, pick, readback: ref .pickCopy.readback)
-                break
-            }
+            result = pickRenderedFrame(ref .renderer, ref .worlds, not .scene.animations.isEmpty(), rendered, pick, readback: ref .pickCopy.readback)
         }
 
         .pickCopy.offer(view, pick.serial, result)

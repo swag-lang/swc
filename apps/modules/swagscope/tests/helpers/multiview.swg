@@ -30,27 +30,19 @@ func openViews(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace)
 // Check actual hit targets in reading order, independent of the approved pixels.
 func checkPaneBar(bar: *PaneBar)
 {
-    let area = bar.surfaceRect()
-    var edge = area.x
-    var count = 0
-    var checked = 0
-    for button in bar.form.buttons where button.isLocallyVisible()
-    {
-        let rect = button.surfaceRect()
-        Swag.require(area.contains(rect) and rect.x >= edge and rect.width >= Explorer.ControlSize)
-        Swag.require(button.text().count == 0 and button.toolTip.count != 0)
-        Swag.require(button.checkIndicator == (bar.form.folded ? .Ink : .Frame))
-        Swag.require(button.arrowPosition == (bar.form.folded ? .RightDownward : .None))
-        edge = rect.right()
-        count += 1
-        if button.isChecked
-        {
-            checked += 1
-        }
-    }
-
-    Swag.require(checked == 1 and count == (bar.form.folded ? 1 : 3))
-    Swag.require(bar.address.surfaceRect().x >= edge + PaneSelector.DividerSpace)
+    let area     = bar.surfaceRect()
+    let selector = bar.form.surfaceRect()
+    let button   = bar.form.button
+    let rect     = button.surfaceRect()
+    let home     = bar.form.home
+    let entrance = home.surfaceRect()
+    Swag.require(area.contains(selector) and selector.contains(rect) and rect.width == PaneSelector.MenuWidth)
+    Swag.require(home.isLocallyVisible() and entrance.x == selector.x and entrance.right() == rect.x)
+    Swag.require(button.isLocallyVisible() and button.isChecked and button.text().count == 0 and button.toolTip.count != 0)
+    Swag.require(button.checkIndicator == .Ink and button.arrowPosition == .RightDownward)
+    let next = bar.back.isLocallyVisible() ? bar.back.surfaceRect() : bar.address.surfaceRect()
+    Swag.require(next.x == selector.right())
+    var edge = selector.right()
     Swag.require(bar.choices.text().count == 0)
     for control in [ref bar.back.wnd, ref bar.address.wnd, ref bar.choices.wnd, ref bar.more.wnd, ref bar.close.wnd] where control.isLocallyVisible()
     {

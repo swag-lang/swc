@@ -358,7 +358,7 @@ impl Explorer
     const FieldHeight  = 28.0
     const FootHeight   = ViewerReadingLine.Height
     const HeaderGap    = 8.0      // Air between two groups of the header line.
-    const CrumbMinimum = 96.0     // The least the path keeps before it ellipsizes away.
+    const CrumbMinimum = 68.0     // The least the path keeps before it ellipsizes away.
 
     // With chips standing, the path may squeeze further, and a chip squeezes to a stub before it goes.
     const ChipCrumbMinimum = 56.0
@@ -630,7 +630,7 @@ impl Explorer
         with .address = PathBar.create(line, "scope.explorer.address")
         {
             .focusPolicy                = .Click
-            configurePanePath(.breadcrumb)
+            configurePanePath(.breadcrumb, me.paneForm.home)
             .position.height            = ControlSize
             .sigNavigate                += func|explorer = me|(_, path)
             {
@@ -940,13 +940,13 @@ impl Explorer
         page.addCommand(ViewerCommands.ThumbnailCaptions, .window)
         page.addCommand(ViewerCommands.HiddenItems, .window)
 
-        if .resizesColumns()
+        if .showsColumns()
         {
             page.addLink(text.explore_Columns,
                          "",
                          func|view = me|(choices)
                          {
-                             for id in ViewerCommands.Columns where view.showsColumns()
+                             for id in ViewerCommands.Columns
                              {
                                  choices.addCommand(id, view.window)
                              }
@@ -954,7 +954,12 @@ impl Explorer
                              choices.addCommand(ViewerCommands.ColumnsFit, view.window)
                              choices.addCommand(ViewerCommands.ColumnsReset, view.window)
                          },
-                         icon: .theme().icon(.Sort, size))
+                         icon: .theme().icon(.Columns, size))
+        }
+        else if .resizesColumns()
+        {
+            page.addCommand(ViewerCommands.ColumnsFit, .window, accented: false)
+            page.addCommand(ViewerCommands.ColumnsReset, .window, accented: false)
         }
 
         page.addCommand(ViewerCommands.Refresh, .window, accented: false)
@@ -1193,7 +1198,6 @@ impl Explorer
         let text = appStrings()
         .modeMenu.toolTip     = text.explore_View
         .searchButton.toolTip = text.ui_FilterFiles
-        .paneForm.refresh()
         .extractAll.toolTip = text.cmd_ExtractAll
         .window.refreshExplorerCaption()
 

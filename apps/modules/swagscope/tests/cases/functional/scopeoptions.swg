@@ -91,6 +91,7 @@ private func optionsGroup(grid: *PropertiesCtrl, name: string)->*PropertiesItem
     defer dialog.surface?.destroy()
     dialog.applyLayout()
     let grid   = unwrap optionsGrid(dialog)
+    Swag.require(grid.properties.clientRect().width > grid.list.clientRect().width)
     let scroll = grid.properties.scrollWnd
     let fog    = optionsGroup(grid, "volumetricFog")
     let lights = optionsGroup(grid, "globalIllumination")

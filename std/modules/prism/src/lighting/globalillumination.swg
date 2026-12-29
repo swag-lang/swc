@@ -34,8 +34,9 @@ struct GlobalIllumination
     scheduleEntry:    Descriptor
     constantBuffer:   BufferHandle     // The constants of the frame.
     constantEntry:    Descriptor
-    rays:             BufferHandle     // Two texels per ray a frame traces: its result, then its geometric offset and emitted radiance.
+    rays:             BufferHandle     // The ray results and, with the cache, room for their path transmission.
     raysEntry:        Descriptor
+    rayTintOffset:    u32     // Transmission texel offset in `rays`, zero when the trace applies the filter.
     cache:            RadianceCache          // Persistent world-space radiance gathered by probe rays.
     irradianceStore:  Descriptor             // The irradiance atlas as a storage image.
     visibilityStore:  Descriptor             // The distance atlas as a storage image.
@@ -125,7 +126,7 @@ impl IRenderPass for ProbePass
             // The second dispatch is that of the probes that trace their fixed rays only.
             var constants = Shading.ProbeTracePush{scene: probes.scene, volume: push.volume, rays: push.rays, data: push.data,
                                                    cache: probes.cache.descriptor.index, hits: probes.defersLight ? probes.hitsEntry.index : 0,
-                                                   unboundedSamples: probes.unboundedLightSamples}
+                                                   unboundedSamples: probes.unboundedLightSamples, cacheTint: probes.rayTintOffset}
             commands.setPushConstants(constants)
             commands.dispatchIndirect(probes.schedule, 0)
             constants.isFixed = 1
@@ -140,7 +141,7 @@ impl IRenderPass for ProbePass
         case .Cache:
 
             // One invocation per ray the frame can trace; those past the rays of the schedule stop.
-            push.cache = probes.cache.descriptor.index
+            push.target = probes.rayTintOffset
             commands.setPushConstants(push)
             commands.dispatch((probes.volume.rayCapacity() + 63) / 64)
 
@@ -264,6 +265,7 @@ impl GlobalIllumination
         .tracePipelines   = [{}, {}, {}, {}, {}]
         .lightPipelines   = [{}, {}]
         .defersLight      = false
+        .rayTintOffset    = 0
         .traceVariant     = .Software
         .traceRayQuery    = false
         .active           = false
@@ -384,7 +386,8 @@ impl GlobalIllumination
         .data           = try device.createBuffer(BufferDesc{size: dataSize, usage: .Storage | .CopySource}, zeros[0 until dataSize])
         .schedule       = try device.createBuffer(BufferDesc{size: scheduleSize, usage: .Storage | .Indirect | .CopySource}, zeros[0 until scheduleSize])
         .constantBuffer = try device.createBuffer(BufferDesc{size: #sizeof(Shading.ProbeConstants), usage: .Storage}, [])
-        .rays           = try device.createBuffer(BufferDesc{size: cast(u64, .volume.rayCapacity()) * 32, usage: .Storage}, [])
+        let rayBytes    = settings.useRadianceCache ? 48_u64 : 32_u64
+        .rays           = try device.createBuffer(BufferDesc{size: cast(u64, .volume.rayCapacity()) * rayBytes, usage: .Storage}, [])
         if device.features().rayQuery
         {
             .hits      = try device.createBuffer(BufferDesc{size: (cast(u64, .volume.rayCapacity()) * 3 + 1) * 16, usage: .Storage | .Indirect}, [])
@@ -489,7 +492,8 @@ impl GlobalIllumination
     func factorTrace(scene: *const RayScene)->bool
     {
         return scene.complexProbeMaterials == 0 and scene.frame.counts.x == 0 and scene.frame.environment.x == 0 and
-               scene.frame.irradiance.x == 0 and scene.frame.irradiance.w == 0
+               scene.frame.irradiance.x == 0 and scene.frame.irradiance.w == 0 and
+               (scene.frame.counts.w & Shading.FrameViewTextures) == 0
     }
 
     // Queues the trace selected by the uploaded scene alongside its other frame pipelines.
@@ -507,13 +511,13 @@ impl GlobalIllumination
 
     // Starts building the probe passes that every scene uses. Only the scene can select the
     // trace pipeline, so its native compilation is requested when that variant is needed.
-    internal func preparePipelines(device: *VulkanDevice)
+    internal func preparePipelines(device: Gpu.IPipelinePreparation)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
         for stage in [ProbeStage.Schedule, .Cache, .Relocate, .Irradiance, .Visibility]
         {
-            device.prepareComputePipeline({shaders: passShaders(stage)})
+            device.prepareCompute({shaders: passShaders(stage)})
         }
     }
 
@@ -637,6 +641,8 @@ impl GlobalIllumination
         }
 
         .traceVariant = .traceRayQuery ? hardware : software
+        let rich = .traceVariant == .Software or .traceVariant == .Hardware
+        .rayTintOffset = rich and scene.traceMaterials == .Panes and .cache.buffer.isValid() ? .volume.rayCapacity() * 2 : 0
         let pipeline = ref .tracePipelines[cast(u32, .traceVariant)]
         if interactive and not pipeline.isValid()
         {
@@ -726,7 +732,7 @@ impl GlobalIllumination
 
     // Adds the passes of the update of the frame to `graph` and their recorders to `recorders`.
     // The trace uses `top` when present, or the scene's BVH.
-    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, scene: Shading.TraceScene, top: GraphResource, asyncUpdate: bool)->ProbeResources
+    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, scene: Shading.TraceScene, top: GraphResource, asyncUpdate: bool, viewTextures: [..] const GraphResource = [])->ProbeResources
         where recorders keeps me
         where ends graph
         where ends recorders
@@ -759,15 +765,15 @@ impl GlobalIllumination
         {
             // This signal also makes the bindless ray data visible to compute. Submit the probe
             // dispatches here so they can run while graphics culls and draws the G-buffer.
-            .handoff(graph, recorders, result, top, "probe compute handoff")
+            .handoff(graph, recorders, result, top, "probe compute handoff", viewTextures)
         }
 
-        .declareTrace(graph, recorders, result, top, queue)
+        .declareTrace(graph, recorders, result, top, queue, viewTextures)
         .declareBlend(graph, recorders, result, queue)
         return result
     }
 
-    private mtd declareTrace(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource, queue: QueueKind)
+    private mtd declareTrace(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource, queue: QueueKind, viewTextures: [..] const GraphResource)
     {
         let scheduled = graph.addPass("probe schedule", .Compute, queue)
         readConstants(graph, scheduled, probes)
@@ -781,6 +787,7 @@ impl GlobalIllumination
         recorders.add(ref .passes[cast(u32, ProbeStage.Schedule)])
 
         let traced = graph.addPass(.traceRayQuery ? "probe trace (hardware)" : "probe trace", .Compute, queue)
+        readViewTextures(graph, traced, viewTextures)
         graph.read(traced, probes.irradiance)
         graph.read(traced, probes.visibility)
         graph.write(traced, probes.data)
@@ -805,6 +812,7 @@ impl GlobalIllumination
         if probes.hits.isValid()
         {
             let lit = graph.addPass("probe light (hardware)", .Compute, queue)
+            readViewTextures(graph, lit, viewTextures)
             readUpdateInputs(graph, lit, probes)
             graph.read(lit, probes.irradiance)
             graph.read(lit, probes.visibility)
@@ -824,7 +832,14 @@ impl GlobalIllumination
         {
             let cached = graph.addPass("probe radiance cache", .Compute, queue)
             readConstants(graph, cached, probes)
-            graph.read(cached, probes.rays)
+            if .rayTintOffset != 0
+            {
+                graph.write(cached, probes.rays)
+            }
+            else
+            {
+                graph.read(cached, probes.rays)
+            }
             graph.read(cached, probes.data)
             graph.read(cached, probes.schedule)
             graph.write(cached, probes.cache)
@@ -873,7 +888,7 @@ impl GlobalIllumination
     }
 
     // Return the volume before shading reads it and the inputs before the next graphics upload.
-    mtd finishAsyncUpdate(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource)
+    mtd finishAsyncUpdate(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource, viewTextures: [..] const GraphResource)
         where recorders keeps me
         where ends graph
         where ends recorders
@@ -883,10 +898,10 @@ impl GlobalIllumination
             return
         }
 
-        .handoff(graph, recorders, probes, top, "probe graphics handoff")
+        .handoff(graph, recorders, probes, top, "probe graphics handoff", viewTextures)
     }
 
-    private mtd handoff(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource, name: string)
+    private mtd handoff(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource, name: string, viewTextures: [..] const GraphResource)
     {
         let handoff   = graph.addPass(name, .Barriers)
         let tracedTop = .traceRayQuery ? top : GraphResource{}
@@ -895,6 +910,9 @@ impl GlobalIllumination
         {
             graph.use(handoff, resource, .ImportState)
         }
+
+        // View attachments stay sampled across the ownership transfer, like the trace reads them.
+        readViewTextures(graph, handoff, viewTextures)
 
         recorders.add(ref .graphicsHandoff)
     }

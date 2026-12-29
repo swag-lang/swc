@@ -378,16 +378,9 @@ impl ViewerWorkspace
         .createMediaLinkSheet().doModal(ref anchor.button, autoDestroy: true)
     }
 
-    mtd createMediaTransportSheet()->*OptionSheet.View
-    {
-        return OptionSheet.View.create(ref .mediaTransport.button,
-                                       func|workspace = me|(page) { workspace.describeTransport(page) },
-                                       owner: .activeDocument())
-    }
-
     mtd showMediaTransport()
     {
-        .createMediaTransportSheet().doModal(ref .mediaTransport.button, autoDestroy: true)
+        discard .createGridMenu().doModal(ref .mediaTransport.button, autoDestroy: true)
     }
 
     mtd canPlayScene()->bool
@@ -636,66 +629,60 @@ impl ViewerWorkspace
         return true
     }
 
-    mtd describeTransport(page: *OptionSheet.Page)
+    // Keeps every supported layout in view beside the actions that arrange or link the panes.
+    mtd createGridMenu()->*MenuCtrl
     {
-        let text      = appStrings()
-        let workspace = me
-        let size      = themeRowIconSize(.themeMetrics())
-        let scene     = .scene()
-        let selected  = scene?.visibleLayout() orelse SceneLayout.Single
-        for choice in SceneCommands.LayoutValues where not scene or scene.supportsLayout(choice)
+        let text     = appStrings()
+        let document = .activeDocument()
+        let scene    = .scene()
+        let theme    = .theme()
+        let size     = .themeMetrics().menuPopup_IconSize
+        let menu     = MenuCtrl.createPopup(.mediaTransport, owner: document)
+
+        menu.addLabel(text.scene_Layout)
+        for choice, index in SceneCommands.LayoutValues where not scene or scene.supportsLayout(choice)
         {
-            page.addChoice(sceneLayoutTitle(choice),
-                           selected == choice,
-                           func|workspace, choice|() { workspace.setLayout(choice) },
-                           disabled: workspace.focusOnGrid and choice == .Single,
-                           icon: workspace.activeDocument().sceneLayoutGlyph(choice))
+            menu.addRadioItem(null, SceneCommands.Layouts[index])
         }
 
-        page.addHeading(text.scene_ExplorerSetups)
-        page.addCommand(SceneCommands.ExplorerFile, workspace.activeDocument())
-        page.addCommand(SceneCommands.ExplorerExplorerFile, workspace.activeDocument())
-
-        // The strip offers no other way in to a new pane.
-        page.addAction(text.scene_PaneAdd,
-                       func|workspace|() { workspace.activeDocument().showAddPaneMenu(ref workspace.mediaTransport.button) },
-                       closesSheet: true,
-                       icon: .theme().icon(.Plus, size))
-        if scene and scene.views.count > 1
+        menu.addColumnBreak()
+        menu.addLabel(text.scene_Panes)
+        if .canAddPane()
         {
-            page.addAction(scene.maximized ? text.scene_RestoreLayout : text.scene_Maximize,
-                           func|workspace|() { workspace.toggleMaximized() },
-                           disabled: .focusOnGrid,
-                           icon: .theme().icon(scene.maximized ? .ExitFullScreen : .FullScreen, size))
+            menu.addPopup(text.scene_PaneAdd, document.createAddPaneMenu(menu), theme.icon(.Plus, size))
         }
 
-        if .isMediaScene() or .hasViewLinks()
+        menu.addItems([SceneCommands.Maximize, SceneCommands.Equalize])
+        if not .explorerSetupsHidden()
         {
-            page.addLink(text.scene_ViewLinks, "", func|workspace|(links) { workspace.describeLinks(links) }, icon: .theme().icon(.Link, size))
+            menu.addSeparator()
+            menu.addLabel(text.scene_ExplorerSetups)
+            menu.addItems(SceneCommands.ExplorerSetups)
         }
 
-        if not .hasSceneTransport()
+        if .hasViewLinks() or .hasSceneTransport()
         {
-            return
-        }
-
-        if .canPlayScene()
-        {
-            page.addHeading(text.scene_Transport)
-            for id in [MediaCommands.Play, MediaCommands.Pause, MediaCommands.Stop]
+            menu.addSeparator()
+            if .hasViewLinks()
             {
-                page.addCommand(id, .activeDocument())
+                menu.addItem(MediaCommands.Links)
+            }
+
+            if .hasSceneTransport()
+            {
+                let playback = MenuCtrl.createPopup(menu, owner: document)
+                playback.addItems([MediaCommands.Play, MediaCommands.Pause, MediaCommands.Stop])
+                playback.addLabel(text.scene_PlayModeAll)
+                for id in MediaCommands.PlayModes
+                {
+                    playback.addRadioItem(null, id)
+                }
+
+                menu.addPopup(text.scene_Transport, playback, theme.icon(.Play, size))
             }
         }
 
-        page.addHeading(text.scene_PlayModeAll)
-        for mode in Viewer.PlayModeValues
-        {
-            page.addChoice(Viewer.playModeText(mode),
-                           .scenePlayModeIs(mode),
-                           func|workspace, mode|() { workspace.setScenePlayMode(mode) },
-                           icon: .theme().icon(Viewer.playModeIcon(mode), size))
-        }
+        return menu
     }
 
     mtd isOpenInAnotherView(document: *ViewerWindow, path: string)->bool

@@ -30,6 +30,8 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Tags: #performance #streaming #memory #3d
 - Evidence: uncached whole-image and KTX2 decodes reserve process-wide workspace before
   allocating pixels. Their charge is based on input bytes and texel counts.
+- Progress: Whole-image extent probes borrow the staged encoded bytes and release their
+  temporary image index before reserving decode workspace.
 - Next: Measure peak allocations for high-bit-depth, animated and BasisLZ inputs, separating
   decoder tables, conversion scratch and delivered output. Compare the observed peak with
   the reservation on each codec.
@@ -43,12 +45,15 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   complete compressed file before building geometry, and Maya retains sparse source data before
   emitting corner-expanded buffers. A local 2.1-million-triangle GoZ reached roughly 580 MiB
   peak RSS in the Release import probe.
+- Progress: glTF checks cancellation before each primitive. A task cancelled during the first
+  Draco decode of a 4,096-primitive mesh returns before starting the second. A new import
+  builds the complete mesh.
 - Next: measure parsing, tessellation, partitioning and depth/texture preparation separately.
-  Extend budget and cancellation checks to expensive loops that precede output checks.
+  Extend budget and cancellation checks to expensive inner loops within a primitive or codec.
   Evaluate deferred buffers or an incremental cook where the source provides stable ranges.
   Include parser, archive expansion, geometry snapshots, simplification and pack writes in the
-  process peak. Measure cancellation latency within one mesh containing thousands of primitives
-  and time until reservations return without another frame.
+  process peak. Measure cancellation latency within large decode steps and the time until
+  reservations return without another frame.
 - Done when: a reproducible density series measures time and peak RSS for raw and compressed
   inputs, shared placements and image sidecars. Over-budget imports and cancellations leave
   no partial scene. Repeat the dense-scene checks in Scope on a supported renderer.
@@ -384,33 +389,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ## Import scale, project dependencies and asset delivery
 
-### std.prism.import.030 — Scale deferred glTF preparation with referenced attributes
-
-- Tags: #optim #test #memory #3d #streaming
-- Next: Generate GLB and external glTF grids of 1k, 10k and 50k separate triangles with distinct
-  position, normal, UV and index views. Force deferMeshBuffers. Compare local pairs or
-  generation-stamped scratch against document-wide remaps in deferPrimitive.
-- Evidence: Two fresh u32 tables per eligible primitive initialize 4P(A+V) bytes cumulatively.
-  At 50k primitives and four accessors and views each, that models 74.5 GiB of initialization,
-  independent of peak RSS.
-- Done when: Report initialized slots, allocations, RSS and time against merged and instanced
-  controls. Scale with references touched. Preserve recipe identity and output for shared views,
-  meshopt, Draco, fallback and cancellation.
-- Related: std.prism.import.003, std.prism.006
-
-### std.prism.import.031 — Decide GLB range loading before reading the entire root
-
-- Tags: #optim #test #memory #3d #streaming
-- Next: Compare Scene.load with only deferExternalAboveBytes against explicit deferral on a
-  small JSON chunk with a large referenced BIN chunk. Test just below, at and above threshold
-  with maxInputBytes between JSON and file size.
-- Evidence: The range branch checks explicit flags before File.readAllBytes. Scope separately
-  checks the root size before calling Prism.
-- Done when: The threshold alone selects partial reads when eligible. Track actual bytes and
-  verify identical diagnostics, bounds and final content for path, memory and mixed external
-  dependencies. Charge all required eager data.
-- Related: std.prism.import.030, std.assets.016
-
 ### std.prism.import.032 — Expose triangulation fallbacks that can change a surface
 
 - Tags: #test #conformance #robustness #3d
@@ -447,57 +425,26 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   affected results. Reject obsolete reads after remount.
 - Related: std.prism.import.033, std.prism.import.037
 
-### std.prism.import.035 — Include decoder compatibility in derived geometry keys
-
-- Tags: #test #robustness #3d #streaming
-- Next: Register Draco decoder A and then B for the same byte ranges. Give them different
-  observable output under identical layouts. Exercise replacement between import and delayed
-  decode and across cache restarts.
-- Evidence: The glTF recipe identity records Draco presence. A registered decoder can replace
-  the built-in implementation.
-- Done when: Name the implementation and compatibility version in cook diagnostics. Incompatible
-  outputs never share a hit. Unversioned extensions use an explicit safe policy. Verify local
-  and shared tiers against a clean decode.
-- Related: std.prism.import.034, std.assets.001
-
-### std.prism.import.036 — Scale reverse dependency queries for shared project assets
-
-- Tags: #optim #test #memory #3d #streaming
-- Next: Benchmark ReverseIndex.build and affectedBy separately for stars, diamonds and deep
-  chains at 1k, 10k and 100k readers. Compare indexed membership and an iterative worklist with
-  addUnique and recursive collect.
-- Evidence: For 10k distinct readers of one file the linear duplicate checks can each incur
-  49,995,000 name comparisons per phase.
-- Done when: Report build, update, query and memory costs. Return each affected asset once in
-  stable order without quadratic scans or stack growth on deep chains. Verify edge removal and
-  renamed inputs.
-- Related: std.prism.import.037, std.assets.001
-
 ### std.prism.import.037 — Reconstruct the exact dependency closure of an imported zone
 
 - Tags: #feature #test #3d #streaming
-- Next: Trace one edit through model, external maps, skeleton, clips, material variants, shader
-  stages, proxies and HLOD. Reconcile declared and discovered graph edges with renderer-specific
-  mesh and texture cooks.
+- Progress: Graph manifests distinguish the named reader, its input paths and ranges, and
+  its declared dependency names. Equivalent content can still share a cooked pack. A lookup
+  follows only the discovery manifest of its own reader, including compatible older manifests.
+- Validated: Two equal-content texture files share one pack publication and retain three
+  invalidation targets each after reopening the cache. Before the fix, the second file had
+  zero targets. An edit recooks only its texture, material and zone, and the result matches
+  a clean build byte for byte. Equal recipes discovering relative maps in separate zones
+  resolve their own maps without overwriting an older reader's manifest.
+- Next: Trace one edit through a glTF model, its external maps, skeleton, clips, material
+  variants, shader stages, proxies and HLOD. Reconcile graph edges with the renderer's mesh
+  and texture cooks.
 - Evidence: Cook.Graph records discovered dependencies but the renderer also produces assets
   through separate paths.
 - Done when: For each edit compare incremental output with an independent clean build. Explain
   every invalidation. Test a new optional file, removed dependency, cycle and two equal-content
   assets with distinct provenance. Preserve both readers after deduplication.
-- Related: std.prism.import.034, std.prism.import.036, std.prism.shaders.094
-
-### std.prism.import.038 — Keep source revisions consistent through publication
-
-- Tags: #test #robustness #concurrency #3d #streaming
-- Next: Pause after SourceIndex lookup and before CookContext.read. Replace one sidecar, change
-  a range during decode and repeat with equal sizes and preserved modification times. Use
-  verifySources and a clean build as controls.
-- Evidence: Source metadata lookup, digest calculation and consumption occur at different
-  points.
-- Done when: A published key always corresponds to the consumed revision. Retry or abandon stale
-  work without exposing partial results. Confirm recovery after restart and concurrent edits on
-  another worker.
-- Related: std.prism.import.034, std.prism.import.037, std.prism.streaming.061
+- Related: std.prism.import.034, std.prism.shaders.094
 
 ### std.prism.import.039 — Reproduce cooked outputs across build workers
 
@@ -510,14 +457,15 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Done when: Report the changed key component and byte differences per product. Require
   identical artifacts within a declared compatibility class or isolate incompatible outputs.
   Measure unnecessary rebuilds and verify two publishers converge after a worker stops.
-- Related: std.prism.import.035, std.prism.import.038, std.assets.015
+- Related: std.assets.015
 
 ### std.prism.import.040 — Bound pack construction and measure incremental patch cost
 
 - Tags: #optim #test #memory #archive #3d #streaming
-- Next: Compare Graph pack.finish with sequential publication for large outputs. Record peak
-  RSS, temporary disk, index, aligned padding and payload for local, compacted, shared and
-  shipped packs.
+- Progress: Local-only graphs publish the prepared index and chunks directly to a staged file.
+  A 64 MiB replay preserved the pack bytes and removed the final contiguous file allocation.
+- Next: Measure peak RSS, temporary disk, index, padding and payload for compacted, shared and
+  shipped packs. Evaluate bounded sequential publication for shared results.
 - Evidence: Chunks start at 4 KiB boundaries. A 1 KiB stored chunk uses a quarter of its stride
   before the next aligned chunk.
 - Done when: Preserve descriptors and independent reads across cancellation and restart. Measure
@@ -528,6 +476,9 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.041 — Install and play a zone without authoring inputs
 
 - Tags: #feature #test #build #3d #streaming
+- Progress: Both world pack writers reject GLB catalogs that reference external buffer or image
+  files before publication. The regression checks that the installed pack stays byte-identical
+  and that its placements, geometry and texture ranges open after removing the authoring files.
 - Next: Build a per-target zone manifest of mandatory assets, approved fallbacks, ranges and
   versions. Install only that output, disconnect the share, remove access to sources and
   writable caches and disable on-demand cooking.
@@ -542,6 +493,10 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.042 — Publish reimported resources as a coherent game revision
 
 - Tags: #feature #test #concurrency #gpu #api #3d #streaming
+- Progress: Renderer upload prepares authored images and samplers while the current scene
+  remains available. A preparation failure retires the temporary GPU resources before
+  returning. The Vulkan replay keeps both views pixel-identical after the second authored
+  texture is refused, then displays the retry.
 - Next: Replace a mesh, skeleton and material together while two views draw and a cell streams.
   Cancel during decode, cache publication and upload. Save again while old work is pending.
 - Evidence: Independent asynchronous completions can belong to different project revisions.

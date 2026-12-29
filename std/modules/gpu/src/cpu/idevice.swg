@@ -511,10 +511,7 @@ impl IDevice for CpuDevice
 
     mtd impl wait(ticket: SubmitTicket) fail
     {
-        if not .isComplete(ticket)
-        {
-            fail Errors.BadParameterError{"the submission ticket names no issued work on this device"}
-        }
+        discard try me.ISubmissionTicketPolling.pollSubmissionTicket(ticket)
     }
 
     // CPU submissions return only once their work is complete.
@@ -546,6 +543,19 @@ impl IDevice for CpuDevice
         Memory.copy(into.data.storage() + offset, bytes.buffer, bytes.count)
         .counters.copies += 1
         return .completeTicket(.Graphics)
+    }
+}
+
+impl ISubmissionTicketPolling for CpuDevice
+{
+    mtd impl pollSubmissionTicket(ticket: SubmitTicket)->bool fail
+    {
+        if not me.IDevice.isComplete(ticket)
+        {
+            fail Errors.BadParameterError{"the submission ticket names no issued work on this device"}
+        }
+
+        return true
     }
 }
 

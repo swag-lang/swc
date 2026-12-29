@@ -146,6 +146,36 @@ internal impl StreamedLookup
     }
 }
 
+// The optional payload of a file digest request. The digest stays first for the lookup.
+internal struct VerifiedFileRead
+{
+    digest:    Hash.Md5.Digest
+    stamp:     SourceStamp
+    pathBytes: u64
+}
+
+internal impl VerifiedFileRead
+{
+    func byteCount(pathBytes, size: u64)->u64
+        => addWorkingBytes(addWorkingBytes(#sizeof(VerifiedFileRead), pathBytes, 1), size, 1)
+
+    func setInput(context: *Streaming.DecodeContext)->Hash.Md5.Digest fail
+    {
+        var reader = ByteReader{bytes: context.dependency(0)}
+        let header = try reader.value!{VerifiedFileRead}()
+        let path   = cast(string, try reader.take(header.pathBytes))
+        let current = catch SourceIndex.stampOf(path) orelse SourceStamp{}
+        if Memory.compare(ref current, ref header.stamp, #sizeof(SourceStamp)) != 0
+        {
+            context.sourceReadInvalid = true
+            fail Errors.InvalidFormatError{"the cook source changed after its lookup"}
+        }
+
+        context.input = reader.bytes[reader.offset to]
+        return header.digest
+    }
+}
+
 // One result kept in a tier, as [[Prism.Cook.Cache.entries]] lists it.
 struct CacheEntry
 {
@@ -932,13 +962,62 @@ impl Cache
         .counters.damaged += 1
     }
 
-    // Returns the manifest of the result of `cooker` whose source key is `sourceKey`.
+    // Returns the representative manifest stored under the source key of a result.
     //
     // `found` is false when no tier holds a valid one.
     mtd readManifest(cooker: Cooker, sourceKey: Key)->struct {found: bool, manifest: Manifest}
+        => .readManifestFile(cooker, sourceKey, resultName(cooker.name, sourceKey, ManifestExtension))
+
+    internal func graphManifestName(asset: string, recipe: *const Recipe, sourceKey: Key)->String
+    {
+        var provenance = KeyBuilder.create(recipe.cooker)
+        provenance.add("graph asset", asset)
+        provenance.addKey("recipe source", sourceKey)
+        for ref input in recipe.inputs
+        {
+            provenance.add("input path", input.path.toSlice())
+            provenance.addNumber("input offset", input.offset)
+            provenance.addNumber("input size", input.size)
+        }
+
+        for name in recipe.dependencies
+        {
+            provenance.add("declared asset", name.toSlice())
+        }
+
+        return resultName(recipe.cooker.name, provenance.finish(), ManifestExtension)
+    }
+
+    // Older caches have one manifest per source key. Reuse it only for the reader
+    // it describes. A foreign manifest also makes a bare-key cache hit ambiguous.
+    internal mtd readGraphManifest(asset: string, recipe: *const Recipe, sourceKey: Key, name: string)->struct {found, foreign: bool, manifest: Manifest}
     {
         var result: #returntype
-        let name  = resultName(cooker.name, sourceKey, ManifestExtension)
+        let exact = .readManifestFile(recipe.cooker, sourceKey, name)
+        if exact.found and exact.manifest.matchesRecipe(asset, recipe)
+        {
+            result.found = true
+            result.manifest = #move exact.manifest
+            return result
+        }
+
+        let legacy = .readManifest(recipe.cooker, sourceKey)
+        if legacy.found and legacy.manifest.matchesRecipe(asset, recipe)
+        {
+            result.found = true
+            result.manifest = #move legacy.manifest
+        }
+        else
+        {
+            result.foreign = exact.found or legacy.found
+        }
+
+        return result
+    }
+
+    private mtd readManifestFile(cooker: Cooker, sourceKey: Key, name: string)->struct {found: bool, manifest: Manifest}
+    {
+        var result: #returntype
         let found = .find(name, 0, 0)
         if found.tier == Lookup.NoTier
         {
@@ -1119,10 +1198,16 @@ impl Cache
         where ends loader
             => .requestLookup(loader, source, recipe, priority, "", .Unspecified, coalesceTouch: false)
 
-    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStampRequests = null, packedResource: string = "", fileRanges = false, allowEncodedShared = false)->Streaming.Request
+    // A caller asking to retain an input owns the ticket written to packedRead or fileRead.
+    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStampRequests = null, packedResource: string = "", fileRanges = false, allowEncodedShared = false, packedRead: maybe *Streaming.Request = null, fileRead: maybe *Streaming.Request = null)->Streaming.Request
         where ends loader
     {
         Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
+        Swag.assert(not packedRead or (packedResource.count and recipe.inputs.count == 1 and not fileRanges),
+                    "retaining a packed read requires one packed input")
+        Swag.assert(not fileRead or (fileRanges and recipe.inputs.count == 1),
+                    "retaining a file read requires one file range")
+        let keepFile = fileRead != null
         let cache  = me
         var direct: SourceStamps
         var own: SourceStampRequests
@@ -1149,7 +1234,12 @@ impl Cache
                 let observed = shared.requestOf(loader, input.path, priority, asset, assetType)
                 appendValue(ref parameters, cast(u8, 0))
                 appendValue(ref parameters, cast(u32, hashes.count))
-                hashes.add(.requestFileDigest(loader, input, observed, priority, asset, assetType))
+                let hash = .requestFileDigest(loader, input, observed, priority, asset, assetType, keepFile)
+                hashes.add(hash)
+                if fileRead
+                {
+                    deref fileRead = hash
+                }
                 continue
             }
 
@@ -1182,6 +1272,27 @@ impl Cache
                 // The resource name and range can repeat in separate mounts. Their source
                 // interfaces distinguish the in-flight work, not the persisted recipe key.
                 appendValue(ref identity, source)
+                if let retained = packedRead
+                {
+                    // The mounted index checks the resource bytes before this request is ready.
+                    // Keep the decoded resource range in loader staging for a possible cook.
+                    let readKey = Hash.xxHash64(identity.toSlice(), 0xA889_F3ED_9281_0CA3)
+                    let read = loader.request({source, resource: packedResource, offset: input.offset, size, priority,
+                                               key: readKey ? readKey : 1, profileAsset: asset, profileType: assetType})
+                    deref retained = read
+                    let hash = func||(context: *Streaming.DecodeContext) fail
+                    {
+                        context.output.add(Hash.Md5.compute(context.dependency(0)))
+                    }
+
+                    let hashKey = Hash.xxHash64(identity.toSlice(), 0x27CA_2560_0633_E14F)
+                    appendValue(ref parameters, cast(u8, 0))
+                    appendValue(ref parameters, cast(u32, hashes.count))
+                    hashes.add(loader.request({priority: priority, key: hashKey ? hashKey : 1, after: [read], decode: hash,
+                                               profileAsset: asset, profileStage: "Hash asset source", profileType: assetType}))
+                    continue
+                }
+
                 let resource = packedResource
                 let offset = input.offset
                 let hash = func|cache, source, resource, offset, size|(context: *Streaming.DecodeContext) fail
@@ -1262,14 +1373,14 @@ impl Cache
                                        profileType: assetType}))
         }
 
-        let find = func|cache, coalesceTouch, includeDigests, allowEncodedShared|(context: *Streaming.DecodeContext) fail
+        let find = func|cache, coalesceTouch, includeDigests, allowEncodedShared, keepFile|(context: *Streaming.DecodeContext) fail
         {
-            try cache.decodeLookup(context, coalesceTouch, includeDigests, allowEncodedShared)
+            try cache.decodeLookup(context, coalesceTouch, includeDigests, allowEncodedShared, keepFile)
         }
 
         let result = loader.request({priority: priority, after: hashes.toSlice(), decode: find, parameters: parameters.toSlice(),
                                      profileAsset: asset, profileStage: "Look up cooked asset", profileType: assetType})
-        for request in hashes
+        for request in hashes where not keepFile
         {
             loader.release(request)
         }
@@ -1279,9 +1390,9 @@ impl Cache
 
     // Ranges share work only within the observed generation. A fresh activation has a
     // new observation ticket even if a lookup for this path is already in flight.
-    private mtd requestFileDigest(loader: *Streaming.Loader, range: *const Input, observed: Streaming.Request, priority: f32, asset: string, assetType: ProfileAssetType)->Streaming.Request
+    private mtd requestFileDigest(loader: *Streaming.Loader, range: *const Input, observed: Streaming.Request, priority: f32, asset: string, assetType: ProfileAssetType, keepFile: bool)->Streaming.Request
     {
-        let identity: [3] u64 = [observed.id(), range.offset, range.size]
+        let identity: [4] u64 = [observed.id(), range.offset, range.size, cast(u64, keepFile)]
         let bytes = Swag.makeSlice(cast([*] const u8, identity.buffer), #sizeof(identity))
         let key   = Hash.xxHash64(bytes)
         let cache = me
@@ -1291,6 +1402,7 @@ impl Cache
             var input: Input
             input.offset = try reader.value!{u64}()
             input.size   = try reader.value!{u64}()
+            let retain   = try reader.value!{u64}()
             var metadata = ByteReader{bytes: context.dependency(0)}
             let captured = try metadata.value!{SourceObservation}()
             input.path   = String.from(cast(string, metadata.bytes[metadata.offset to]))
@@ -1300,6 +1412,23 @@ impl Cache
                 if known.found
                 {
                     context.output.add(known.digest)
+                    return
+                }
+            }
+
+            if retain and captured.stamp.identity and input.size and input.size != Swag.U64.Max
+            {
+                let size = VerifiedFileRead.byteCount(input.path.count, input.size)
+                if context.reserveSourceOutput(size)
+                {
+                    let prefix = #sizeof(VerifiedFileRead) + input.path.count
+                    context.output.reserve(size)
+                    context.output.resizeUninitialized(size)
+                    let bytes = context.output.toSlice()
+                    let digest = try cache.sources.digestFile(input, captured.at, captured.stamp, bytes[prefix to])
+                    let header = VerifiedFileRead{digest, captured.stamp, input.path.count}
+                    Memory.copy(bytes.buffer, ref header, #sizeof(VerifiedFileRead))
+                    Memory.copy(bytes.buffer + #sizeof(VerifiedFileRead), input.path.toSlice().buffer, input.path.count)
                     return
                 }
             }
@@ -1342,7 +1471,7 @@ internal impl Cache
     }
 
     // Computes the key a lookup request describes and looks it up.
-    mtd decodeLookup(context: *Streaming.DecodeContext, coalesceTouch, includeDigests, allowEncodedShared: bool) fail
+    mtd decodeLookup(context: *Streaming.DecodeContext, coalesceTouch, includeDigests, allowEncodedShared, keepFile: bool) fail
         where ends context.profile.entries
     {
         let start   = context.profile.now()
@@ -1362,7 +1491,7 @@ internal impl Cache
             }
 
             let hashed = context.dependency(try reader.value!{u32}())
-            if hashed.count != #sizeof(Hash.Md5.Digest)
+            if hashed.count != #sizeof(Hash.Md5.Digest) and (not keepFile or hashed.count < #sizeof(VerifiedFileRead))
             {
                 fail Errors.InvalidFormatError{"an input of the recipe was not hashed"}
             }
@@ -1597,7 +1726,54 @@ internal impl Cache
         return committed == .Committed
     }
 
-    mtd publishGraph(cooker: Cooker, key: Key, pack: #move Array!{u8}, manifest: Manifest, memory: Shared!{MemoryCharge})
+    // Keep an older reader's only manifest available. New readers always get a
+    // file qualified by their provenance, including when a compatible mirror exists.
+    mtd legacyGraphManifestName(asset: string, recipe: *const Recipe, sourceKey: Key)->String
+    {
+        let name = resultName(recipe.cooker.name, sourceKey, ManifestExtension)
+        let old  = .readManifestFile(recipe.cooker, sourceKey, name)
+        return old.found and not old.manifest.matchesRecipe(asset, recipe) ? String{} : name
+    }
+
+    mtd writeGraphManifest(manifest: Manifest, name: string, legacyName: string)
+    {
+        let bytes = manifest.encode()
+        discard .put(name, bytes.toSlice())
+        if legacyName.count
+        {
+            discard .put(legacyName, bytes.toSlice())
+        }
+    }
+
+    mtd publishGraph(cooker: Cooker, key: Key, writer: *Streaming.Pack.Writer, manifest: Manifest, manifestName, legacyName: string, memory: Shared!{MemoryCharge})
+    {
+        for tier in .tiers where tier.shared and tier.access != .Read
+        {
+            // Shared jobs need an owned pack to survive the graph worker.
+            var pack = writer.finish()
+            deref writer = {}
+            .publishGraphBytes(cooker, key, #move pack, manifest, manifestName, legacyName, memory)
+            return
+        }
+
+        scope
+        {
+            var prepared = writer.prepare()
+            let pack = ref prepared
+            discard .putLocal(fileName(cooker, key), pack.size, func|pack|(path: string, reserve: u64) fail
+            {
+                try writeReplacing(path, func|pack|(stagedPath: string) fail
+                {
+                    try pack.writeFile(stagedPath)
+                }, minimumFreeSpace: reserve)
+            })
+        }
+
+        deref writer = {}
+        .writeGraphManifest(manifest, manifestName, legacyName)
+    }
+
+    private mtd publishGraphBytes(cooker: Cooker, key: Key, pack: #move Array!{u8}, manifest: Manifest, manifestName, legacyName: string, memory: Shared!{MemoryCharge})
     {
         var metadata = manifest.encode()
         let bytes = addWorkingBytes(pack.capacity, metadata.capacity, 1)
@@ -1605,27 +1781,45 @@ internal impl Cache
         {
             charge.shrink(bytes)
             .putOwned(fileName(cooker, key), #move pack, memory)
-            .putOwned(resultName(manifest.cooker, manifest.sourceKey, ManifestExtension), #move metadata, memory)
+            .putOwned(manifestName, #move metadata, memory, legacyName)
         }
         else
         {
             .publish(cooker, key, pack.toSlice())
-            .writeManifest(manifest)
+            .writeGraphManifest(manifest, manifestName, legacyName)
         }
     }
 
-    private mtd putOwned(name: string, bytes: #move Array!{u8}, memory: Shared!{MemoryCharge})
+    private mtd putOwned(name: string, bytes: #move Array!{u8}, memory: Shared!{MemoryCharge}, legacyName: string = "")
     {
         discard .putLocal(name, bytes.toSlice())
+        if legacyName.count
+        {
+            discard .putLocal(legacyName, bytes.toSlice())
+        }
+
         for tier in .tiers where tier.shared and tier.access != .Read
         {
             let upload = Shared!{SharedPackPayload}.create({bytes: #move bytes, memory})
             .putShared(name, upload, false)
+            if legacyName.count
+            {
+                .putShared(legacyName, upload, false)
+            }
+
             return
         }
     }
 
     mtd putLocal(name: string, bytes: [..] const u8)->PublicationState
+    {
+        return .putLocal(name, bytes.count, func|bytes|(path: string, reserve: u64) fail
+        {
+            try writeReplacing(path, bytes, minimumFreeSpace: reserve)
+        })
+    }
+
+    private mtd putLocal(name: string, size: u64, write: func||(string, u64) fail)->PublicationState
     {
         var result = PublicationState.Failed
         for tier in .tiers where tier.access != .Read and not tier.shared
@@ -1635,7 +1829,7 @@ internal impl Cache
                 before(name)
             }
 
-            let state = .writeLocal(tier, name, bytes)
+            let state = .writeLocal(tier, name, size, write)
             if tier.access == .ReadWrite and (state == .Committed or (state == .CacheFull and result != .Committed))
             {
                 result = state
@@ -1655,10 +1849,18 @@ internal impl Cache
     // destination intact if room cannot be made or the write fails.
     mtd writeLocal(tier: *CacheTier, name: string, bytes: [..] const u8)->PublicationState
     {
+        return .writeLocal(tier, name, bytes.count, func|bytes|(path: string, reserve: u64) fail
+        {
+            try writeReplacing(path, bytes, minimumFreeSpace: reserve)
+        })
+    }
+
+    private mtd writeLocal(tier: *CacheTier, name: string, size: u64, write: func||(string, u64) fail)->PublicationState
+    {
         let local = unwrap tier.local
         Sync.scopedLock(ref local.writer)
         let budget = .options.localBudget
-        if budget and bytes.count > budget
+        if budget and size > budget
         {
             .noteWriteFailure(.CacheFull)
             return .CacheFull
@@ -1668,7 +1870,7 @@ internal impl Cache
         discard writer
         let volume = catch Directory.volumeSpace(tier.path) as error { return .noteLocalWriteError(error) }
         let reserve = .options.localFreeSpaceReserve
-        if reserve > volume.capacity or bytes.count > volume.capacity - reserve
+        if reserve > volume.capacity or size > volume.capacity - reserve
         {
             .noteWriteFailure(.CacheFull)
             return .CacheFull
@@ -1680,11 +1882,11 @@ internal impl Cache
 
         // The quota counts published packs. The volume must also hold the staged
         // pack while the old destination is still on disk.
-        let needed = bytes.count + reserve
+        let needed = size + reserve
         let reclaim = needed - Math.min(needed, volume.available)
-        if reclaim or (budget and otherBytes > budget - bytes.count)
+        if reclaim or (budget and otherBytes > budget - size)
         {
-            if not .evictTier(tier, local, bytes.count, name, reclaim) or
+            if not .evictTier(tier, local, size, name, reclaim) or
                (reclaim and not waitForReclaimedSpace(tier.path, needed))
             {
                 .noteWriteFailure(.CacheFull)
@@ -1692,12 +1894,12 @@ internal impl Cache
             }
         }
 
-        catch writeReplacing(path, bytes, minimumFreeSpace: reserve) as error
+        catch write(path, reserve) as error
         {
             return .noteLocalWriteError(error)
         }
 
-        local.used = local.used - Math.min(local.used, old.size) + bytes.count
+        local.used = local.used - Math.min(local.used, old.size) + size
         if Utf8.endsWith(name, PackExtension) and packLeasesEnabled(tier.path)
         {
             let alternate = Path.combine(tier.path, compactPackName(name))

@@ -24,10 +24,11 @@ internal struct WorldViewInputs
 #[Swag.Opaque, Swag.NoCopy]
 struct WorldFrameSnapshot
 {
-    records:    Array!{RenderView}
-    inputs:     Array!{WorldViewInputs}
-    tick:       u64
-    populated:  bool
+    records:   Array!{RenderView}
+    inputs:    Array!{WorldViewInputs}
+    tick:      u64
+    revision:  u64
+    populated: bool
 }
 
 impl WorldFrameSnapshot
@@ -40,6 +41,11 @@ impl WorldFrameSnapshot
     // Check [[Prism.WorldFrameSnapshot.hasFrame]] before using it. Tick zero can identify a frame.
     mtd const simulationTick()->u64 => .tick
 
+    // Returns the coordinate origin revision supplied with the publication.
+    //
+    // Zero means the host supplied no revision or the snapshot holds no frame.
+    mtd const originRevision()->u64 => .revision
+
     // Borrows the views for the mirror supplied to [[Prism.WorldHandoff.receiveFrame]].
     //
     // The slice and the CPU inputs it names last until this snapshot receives another packet.
@@ -49,7 +55,7 @@ impl WorldFrameSnapshot
 internal impl WorldFrameSnapshot
 {
     // Captures pointers only after the backing records have their final addresses.
-    mtd capture(tick: u64, views: [..] const RenderView)
+    mtd capture(tick, originRevision: u64, views: [..] const RenderView)
     {
         .records = views
         .inputs.resize(views.count)
@@ -99,6 +105,7 @@ internal impl WorldFrameSnapshot
         }
 
         .tick      = tick
+        .revision  = originRevision
         .populated = true
     }
 
@@ -106,6 +113,7 @@ internal impl WorldFrameSnapshot
     {
         .records.clear()
         .tick      = 0
+        .revision  = 0
         .populated = false
     }
 }

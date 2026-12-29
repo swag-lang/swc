@@ -52,6 +52,35 @@ impl GraphPassCost
     // Returns the predicted ticks of `items` items.
     mtd const predict(items: u32)->f64 => .commands(items) * .ticksPerCommand
 
+    // Returns the predicted recording and translation ticks for items in `[begin, end)`.
+    mtd const predictRange(items, begin, end: u32)->f64
+    {
+        if begin >= end
+        {
+            return 0
+        }
+
+        if not begin and end == items
+        {
+            return .predict(items)
+        }
+
+        // In units of 1/Buckets of an item, each density bucket is exactly `items` wide.
+        let scaledBegin = cast(u64, begin) * GraphBalance.Buckets
+        let scaledEnd   = cast(u64, end) * GraphBalance.Buckets
+        let first       = scaledBegin / items
+        let last        = (scaledEnd - 1) / items
+        var commands    = 0.0_f64
+        for bucket in first until last + 1
+        {
+            let low  = Math.max(scaledBegin, bucket * items)
+            let high = Math.min(scaledEnd, (bucket + 1) * items)
+            commands += .density[bucket] * (high - low)
+        }
+
+        return commands * (.ticksPerCommand / GraphBalance.Buckets)
+    }
+
     // Returns the item positions that cut `items` items into `parts` ranges of equal predicted
     // commands, written to `bounds` as `parts + 1` increasing positions from 0 to `items`. Every
     // range holds at least one item.
@@ -113,7 +142,7 @@ impl GraphPassCost
     }
 
     // Takes in one frame of the pass: the commands of each slice in `samples`, and the `ticks`
-    // its lists took.
+    // its lists took. Intervals below the clock resolution supply no timing sample.
     mtd fold(samples: [..] const GraphCostSample, ticks: u64)
     {
         var commands, items: f64
@@ -123,7 +152,7 @@ impl GraphPassCost
             items    += sample.items
         }
 
-        if items <= 0 or commands <= 0
+        if not ticks or items <= 0 or commands <= 0
         {
             return
         }
@@ -256,6 +285,18 @@ impl GraphTuner
     }
 }
 
+// Keeps the learned pass costs and worker-specific tuning samples of one logical view.
+struct GraphRecordingHistory
+{
+    costs:         Array!{GraphPassCost}
+    costIndices:   HashTable!{u64, u32}       // One past the retained cost index by key.
+    frame:         u64                       // Graph executions of this view.
+    nextExpiry:    u64 = Swag.U64.Max         // Earliest frame when a retained cost could expire.
+    tuner:         GraphTuner                // Parts per worker when the whole pool is available.
+    workerTuners:  Array!{GraphTuner}        // Separate cost comparisons for smaller host allowances.
+    tunedWorkers:  u32                       // Effective allowance, zero for the whole pool.
+}
+
 // Splits the passes of a [[RenderGraph]] into parts of balanced cost, from the costs measured in
 // the frames before.
 //
@@ -273,15 +314,10 @@ impl GraphTuner
 // the share of the frame it takes, not the speed of the machine.
 struct GraphBalance
 {
-    costs:        Array!{GraphPassCost}
-    costIndices:  HashTable!{u64, u32}     // One past the retained cost index by key.
-    nextKeys:     HashTable!{string, u64}  // Next key of a name while assigning a frame's keys.
-    keys:         Array!{u64}             // Key of each declared pass of the frame.
-    frame:        u64
-    tuner:        GraphTuner     // Parts per worker when the whole pool is available.
-    workerTuners: Array!{GraphTuner}    // Separate cost comparisons for smaller host allowances.
-    tunedWorkers: u32                 // Effective allowance, zero for the whole pool.
-    minPartTicks: u64            // Fewest predicted ticks a part takes; zero for 250 microseconds.
+    using history: GraphRecordingHistory  // Measurements of the active view or the stand-alone graph.
+    nextKeys:      HashTable!{string, u64}  // Next key of a name while assigning a frame's keys.
+    keys:          Array!{u64}             // Key of each declared pass of the frame.
+    minPartTicks:  u64                     // Fewest predicted ticks a part takes; zero for 250 microseconds.
 }
 
 impl GraphBalance
@@ -307,6 +343,7 @@ impl GraphBalance
         }
 
         .costs.add({key: key, seen: .frame})
+        .nextExpiry = Math.min(.nextExpiry, .frame + ForgetFrames + 1)
         entry.value = cast(u32, .costs.count)
         return entry.value - 1
     }
@@ -317,26 +354,11 @@ impl GraphBalance
         where ends .nextKeys
     {
         .frame += 1
-        var kept = 0_u64
-        for ref cost, index in .costs
+        if .frame >= .nextExpiry
         {
-            if .frame - cost.seen > ForgetFrames
-            {
-                .costIndices.remove(cost.key)
-                continue
-            }
-
-            if kept != index
-            {
-                .costs[kept] = deref cost
-                let entry = unwrap .costIndices.tryFind(cost.key)
-                entry.value = cast(u32, kept + 1)
-            }
-
-            kept += 1
+            .expireCosts()
         }
 
-        .costs.resize(kept)
         .keys.clear()
         for pass in passes
         {
@@ -354,6 +376,34 @@ impl GraphBalance
         }
 
         .nextKeys.clear()
+    }
+
+    // Recording a pass can only delay its expiry. Refresh that deadline when the scan is due.
+    private mtd expireCosts()
+    {
+        .nextExpiry = Swag.U64.Max
+        var kept = 0_u64
+        for ref cost, index in .costs
+        {
+            let expires = cost.seen + ForgetFrames + 1
+            if .frame >= expires
+            {
+                .costIndices.remove(cost.key)
+                continue
+            }
+
+            if kept != index
+            {
+                .costs[kept] = deref cost
+                let entry = unwrap .costIndices.tryFind(cost.key)
+                entry.value = cast(u32, kept + 1)
+            }
+
+            .nextExpiry = Math.min(.nextExpiry, expires)
+            kept += 1
+        }
+
+        .costs.resize(kept)
     }
 
     private func followingKey(key: u64)->u64 => key * #wrap 0x9E37_79B9_7F4A_7C15 + #wrap 1

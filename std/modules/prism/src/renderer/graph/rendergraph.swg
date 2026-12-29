@@ -519,6 +519,7 @@ struct RenderGraph
     tickets:       Array!{SubmitTicket}           // Ticket of each submission of the last execution.
     recordParts:   Array!{struct {pass, part: u32}}      // Independent pieces to record, indexed like the lists.
     recordOrder:   Array!{u64}                    // Pieces to record, longest predicted first: ticks above 20 bits, piece below.
+    nextRecordPiece: Swag.AtomicValue!{u64}       // Next recording rank that a running job will take.
     recordingJob:  ProfileJob                     // Profile mark of the recording of the execution.
     recordInPlace: bool                           // Whether the execution has one list, which its end records.
     startTicks:    u64                            // Ticks when the execution's lists were laid out.
@@ -1033,7 +1034,7 @@ impl RenderGraph
         try .endExecution(device, recorders)
     }
 
-    // Records the first `count` pieces of the execution in parallel, and returns once they are
+    // Records `count` pieces of the execution in parallel, and returns once they are
     // recorded.
     mtd recordPieces(count: u64, recorders: [..] const IRenderPass)
     {
@@ -1045,14 +1046,14 @@ impl RenderGraph
         // Join only this frame's pieces. Helping the shared scheduler here can decode or cook an
         // unrelated asset on the render thread.
         let graph = me
-        parallel for |graph, recorders| index in count
+        parallel for |graph, recorders| _ in count
         {
-            graph.recordPiece(index, recorders)
+            graph.recordNextPiece(recorders)
         }
     }
 
     // Compiles the declared frame for `device` and lays out its command lists, then returns the
-    // number of pieces to record with [[RenderGraph.recordPiece]], any thread each, before
+    // number of pieces to record with [[RenderGraph.recordNextPiece]], any thread each, before
     // [[RenderGraph.endExecution]]; zero when the frame has one list, which that call records.
     //
     // Fails as [[RenderGraph.execute]] does.
@@ -1073,14 +1074,25 @@ impl RenderGraph
         }
 
         let compiling = .beginJob("compile graph")
+        defer #fail .endJob(compiling)
         try .planHostReturns()
+        let selecting = .beginJob("select graph queues", compiling)
         .selectQueues(device.features())
-        try .cullPasses()
+        .endJob(selecting)
+        scope
+        {
+            let pruning = .beginJob("prune graph passes", compiling)
+            defer .endJob(pruning)
+            try .cullPasses()
+        }
+
         .history.collectResized(device)
         defer #fail .releaseFrameStorage(device)
-        try .compile(device)
+        try .compile(device, compiling)
         .startTicks = Time.monotonicTicks()
+        let arranging = .beginJob("lay out command lists", compiling)
         let listCount = .layoutLists(workers)
+        .endJob(arranging)
         try .reserveProfileQueries(device)
         try .records.begin(device, .passes.toSlice(), listCount)
         .endJob(compiling)
@@ -1091,15 +1103,17 @@ impl RenderGraph
             .lists.resize(listCount)
         }
 
+        .nextRecordPiece.store(0)
         .recordingJob  = .beginJob("record")
         .recordInPlace = listCount <= 1
         return .recordInPlace ? 0 : .recordParts.count
     }
 
-    // Records piece `index` of the execution begun by [[RenderGraph.beginExecution]], longest
-    // predicted first. Pieces record in parallel, each into its own list.
-    mtd recordPiece(index: u64, recorders: [..] const IRenderPass)
+    // Takes the longest remaining piece when a worker starts, independent of the order in which
+    // the scheduler runs its jobs. Each piece still records into its own list.
+    mtd recordNextPiece(recorders: [..] const IRenderPass)
     {
+        let index = .nextRecordPiece.add(1)
         let part = ref .recordParts[.recordOrder[index] & 0xF_FFFF]
         .recordPart(part.pass, part.part, recorders, .recordingJob)
     }
@@ -1260,7 +1274,7 @@ private impl RenderGraph
     // Walks the live passes in order: gives each needed transient target a pooled target at its
     // first use, computes the barriers each pass needs, and returns each transient target to the
     // pool after its last use, with the state it leaves it in, so that later resources reuse it.
-    mtd compile(device: IDevice) fail
+    mtd compile(device: IDevice, compiling: ProfileJob = {}) fail
     {
         for ref pooled in .pool
         {
@@ -1278,8 +1292,10 @@ private impl RenderGraph
             }
         }
 
-        try .layoutMemory(device)
+        try .layoutMemory(device, compiling)
 
+        let binding = .beginJob("bind graph and build barriers", compiling)
+        defer .endJob(binding)
         for ref passEntry, passIndex in .passes
         {
             passEntry.firstBarrier = cast(u32, .barriers.count)
@@ -1399,6 +1415,38 @@ private impl RenderGraph
         }
     }
 
+    // Checks whether the device issued the ticket, independently of whether it has completed.
+    // Backends that only report completion can accept a producer after it completes.
+    func issuedProducerTicket(device: IDevice, ticket: SubmitTicket)->bool fail
+    {
+        if cast(u32, ticket.queue) > cast(u32, QueueKind.Transfer)
+        {
+            return false
+        }
+
+        if device is Gpu.ISubmissionTicketValidation as validation
+        {
+            return validation.ownsSubmissionTicket(ticket)
+        }
+
+        if device is Gpu.ISubmissionTicketPolling as polling
+        {
+            discard catch polling.pollSubmissionTicket(ticket) as error
+            {
+                if error is Errors.BadParameterError
+                {
+                    return false
+                }
+
+                fail error
+            }
+
+            return true
+        }
+
+        return device.isComplete(ticket)
+    }
+
     // Appends the barriers that move every resource of pass `pass` into the states it needs.
     mtd passBarriers(device: IDevice, pass: u32) fail
     {
@@ -1427,21 +1475,7 @@ private impl RenderGraph
                     fail Errors.BadParameterError{Errors.mkString(Format.toString("the producer of '%' released it to graphics", resource.name))}
                 }
 
-                let ready = resource.producerTicket
-                var issued: bool
-                if cast(u32, ready.queue) <= cast(u32, QueueKind.Transfer)
-                {
-                    if device is Gpu.ISubmissionTicketValidation as validation
-                    {
-                        issued = validation.ownsSubmissionTicket(ready)
-                    }
-                    else
-                    {
-                        issued = device.isComplete(ready)
-                    }
-                }
-
-                if not issued
+                if not (try issuedProducerTicket(device, resource.producerTicket))
                 {
                     fail Errors.BadParameterError{Errors.mkString(Format.toString("the producer ticket of '%' names no usable submission on this device", resource.name))}
                 }
@@ -1718,8 +1752,8 @@ private impl RenderGraph
             for part in passEntry.listCount
             {
                 let begin = .bounds[passEntry.firstBound + part]
-                let count = .bounds[passEntry.firstBound + part + 1] - begin
-                let ticks = cost.known ? cast(u64, cost.predict(count)) : count
+                let end   = .bounds[passEntry.firstBound + part + 1]
+                let ticks = cost.known ? cast(u64, cost.predictRange(passEntry.items, begin, end)) : end - begin
                 .recordOrder.add((Math.min(ticks, 0xFFF_FFFF_FFFF_u64) << 20) | .recordParts.count)
                 .recordParts.add({cast(u32, index), cast(u32, part)})
             }
@@ -2086,52 +2120,57 @@ private impl RenderGraph
     // `aliasing`, lays out in a heap of each queue and kind the resources used on that queue
     // alone: larger first, each at the lowest offset that no resource alive at the same time
     // takes. Creates a heap when the active one is too small for the layout.
-    mtd layoutMemory(device: IDevice) fail
+    mtd layoutMemory(device: IDevice, compiling: ProfileJob = {}) fail
     {
-        .stats = {}
-        for ref resource in .resources
+        scope
         {
-            resource.firstLive = 0
-            resource.lastLive  = 0
-            resource.queues    = 0
-            resource.heap      = 0
-            resource.aliased   = false
-        }
-
-        // Add transients at their first use and retire them after their last live pass. Their
-        // memory counts at both endpoints, including when a single pass uses the resource.
-        var alive = 0_u64
-        for passEntry, passIndex in .passes where passEntry.live
-        {
-            let pass = cast(u32, passIndex) + 1
-            for binding in passEntry.firstBinding until passEntry.firstBinding + passEntry.bindingCount
+            let finding = .beginJob("find transient lifetimes", compiling)
+            defer .endJob(finding)
+            .stats = {}
+            for ref resource in .resources
             {
-                let resource = ref .resources[.bindings[binding]]
-                if not resource.transient
-                {
-                    continue
-                }
-
-                if not resource.firstLive
-                {
-                    resource.firstLive   = pass
-                    resource.memory      = try .memoryOf(device, resource)
-                    .stats.resources     += 1
-                    .stats.resourceBytes += resource.memory.size
-                    alive                += resource.memory.size
-                }
-
-                resource.queues |= 1_u32 << cast(u32, passEntry.queue)
+                resource.firstLive = 0
+                resource.lastLive  = 0
+                resource.queues    = 0
+                resource.heap      = 0
+                resource.aliased   = false
             }
 
-            .stats.peakBytes = Math.max(.stats.peakBytes, alive)
-            var released = passEntry.firstRelease
-            while released
+            // Add transients at their first use and retire them after their last live pass. Their
+            // memory counts at both endpoints, including when a single pass uses the resource.
+            var alive = 0_u64
+            for passEntry, passIndex in .passes where passEntry.live
             {
-                let resource = ref .resources[released - 1]
-                resource.lastLive = pass
-                alive             -= resource.memory.size
-                released           = resource.nextRelease
+                let pass = cast(u32, passIndex) + 1
+                for binding in passEntry.firstBinding until passEntry.firstBinding + passEntry.bindingCount
+                {
+                    let resource = ref .resources[.bindings[binding]]
+                    if not resource.transient
+                    {
+                        continue
+                    }
+
+                    if not resource.firstLive
+                    {
+                        resource.firstLive   = pass
+                        resource.memory      = try .memoryOf(device, resource)
+                        .stats.resources     += 1
+                        .stats.resourceBytes += resource.memory.size
+                        alive                += resource.memory.size
+                    }
+
+                    resource.queues |= 1_u32 << cast(u32, passEntry.queue)
+                }
+
+                .stats.peakBytes = Math.max(.stats.peakBytes, alive)
+                var released = passEntry.firstRelease
+                while released
+                {
+                    let resource = ref .resources[released - 1]
+                    resource.lastLive = pass
+                    alive             -= resource.memory.size
+                    released           = resource.nextRelease
+                }
             }
         }
 
@@ -2140,6 +2179,8 @@ private impl RenderGraph
             return
         }
 
+        let placing = .beginJob("place transient heaps", compiling)
+        defer .endJob(placing)
         let queues: [3] QueueKind = [.Graphics, .Compute, .Transfer]
         let kinds:  [2] HeapKind  = [.Buffers, .Images]
         for queue in queues

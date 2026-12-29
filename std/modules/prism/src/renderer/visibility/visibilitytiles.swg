@@ -124,11 +124,10 @@ impl VisibilityTiles
 
     // Starts building the pipelines on the shared task pool of `device`, when it can draw through
     // the visibility buffer, so that the first frame that does takes them built.
-    func queuePipelines(device: *VulkanDevice)
+    func queuePipelines(device: Gpu.IPipelinePreparation, features: DeviceFeatures)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let features = device.features()
         if not features.primitiveIds or not features.storageBuffers or not features.compute
         {
             return
@@ -136,7 +135,7 @@ impl VisibilityTiles
 
         for index in 3
         {
-            device.prepareComputePipeline(desc(cast(u32, index)))
+            device.prepareCompute(desc(cast(u32, index)))
         }
     }
 

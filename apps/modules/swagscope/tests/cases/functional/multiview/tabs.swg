@@ -249,8 +249,9 @@ using Core, Gui, Pixel
     let button = workspace.mediaTransport
     Swag.require(button.isVisible() and scene.layout == .Single)
     Swag.require(not document.sendComputeCommandStateEvent(MediaCommands.Transport).hidden)
-    host.activateOptionRowWhenShown(appStrings().scene_Grid2)
+    host.clickPopupMenuItemWhenShown(SceneCommands.Layouts[4])
     host.clickWnd(button)
+    host.pumpPostedEvents()
     Swag.require(host.autoHandled and workspace.scene() == scene and workspace.activeDocument() == document)
     Swag.require(scene.layout == .Grid2 and scene.cellCount() == 4 and scene.views.count == 1)
     Swag.require(Path.equals(explorer.listing.path, folder))
@@ -263,8 +264,9 @@ using Core, Gui, Pixel
     Swag.require(button.isLocallyVisible())
     workspace.primary.openExplorer(folder)
     completeExplorer(ref host, workspace.primary.explorer)
-    host.activateOptionRowWhenShown(appStrings().scene_SideBySide)
+    host.clickPopupMenuItemWhenShown(SceneCommands.Layouts[1])
     let opened = workspace.primary.runCommand(MediaCommands.Transport)
+    host.pumpPostedEvents()
     Swag.require(opened and host.autoHandled and workspace.scene()!.layout == .SideBySide)
 }
 
@@ -289,8 +291,9 @@ using Core, Gui, Pixel
     var point = grid.presentationRect().center()
     host.surface.surfaceToScreen(ref point)
     Swag.require(host.mouseTargetAt(point) == grid, "The painted grid button must receive the click")
-    host.activateOptionRowWhenShown(appStrings().scene_SideBySide)
+    host.clickPopupMenuItemWhenShown(SceneCommands.Layouts[1])
     host.click(point)
+    host.pumpPostedEvents()
     Swag.require(host.autoHandled and scene.layout == .SideBySide and scene.views.count == 1)
 
     let gap     = grid.themeMetrics().wnd_CaptionActionGap
@@ -315,8 +318,9 @@ using Core, Gui, Pixel
 
     workspace.openDocument(scopeTestFixturePath("txt/sample.txt"), newTab: true)
     Swag.require(workspace.sceneCaptionPending)
-    host.activateOptionRowWhenShown(appStrings().scene_Stacked)
+    host.clickPopupMenuItemWhenShown(SceneCommands.Layouts[3])
     host.clickWnd(grid)
+    host.pumpPostedEvents()
     openViews(ref host, workspace)
     Swag.require(host.autoHandled and workspace.scene()!.layout == .Stacked)
 }
@@ -329,7 +333,7 @@ using Core, Gui, Pixel
     defer discard catch Directory.delete(folder, recurse: true)
     let file      = expect Path.absolute(scopeTestFixturePath("cpp/sample.cpp"))
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(ref host)
+    let workspace = testWorkspace(ref host, width: 880, height: 420)
     defer host.shutdown()
     workspace.openDocument(file, newTab: true)
     openViews(ref host, workspace)
@@ -352,10 +356,18 @@ using Core, Gui, Pixel
             return
         }
 
-        for item, index in menu.items where item and not item.separator and not item.hidden
+        let area   = host.surfaceWnd.surfaceRect()
+        let shadow = menu.themeMetrics().menuPopup_ShadowSize
+        Swag.require(menu.surfaceRect().bottom() <= area.bottom() + shadow)
+        checked = true
+        Swag.require(host.openPopupSubMenu(appStrings().lens_File))
+        let actions = unwrap host.capturedPopupMenu()
+        Swag.require(actions.surfaceRect().bottom() <= area.bottom() + shadow)
+
+        for item, index in actions.items where item and not item.separator and not item.hidden
         {
             Swag.require(item.icon.isValid(), item.id)
-            for peer, next in menu.items where next > index and peer and not peer.separator and not peer.hidden
+            for peer, next in actions.items where next > index and peer and not peer.separator and not peer.hidden
             {
                 Swag.require(item.icon.index != peer.icon.index, item.id)
             }
@@ -364,7 +376,7 @@ using Core, Gui, Pixel
         for item in fileMenu.items where item and not item.separator
         {
             var found = false
-            for row in menu.items where row and row.id == item.id and not row.hidden
+            for row in actions.items where row and row.id == item.id and not row.hidden
             {
                 found = row.icon.index == item.icon.index
                 break
@@ -373,7 +385,6 @@ using Core, Gui, Pixel
             Swag.require(found, item.id)
         }
 
-        checked = true
         Swag.require(host.clickPopupMenuItem(ViewerCommands.CopyPath))
     }
 
@@ -510,7 +521,8 @@ using Core, Gui, Pixel
     var point  = tabs.localToSurface(tabs.items.back().rect.center())
     host.surface.surfaceToScreen(ref point)
     Swag.require(target == 0)
-    host.clickPopupMenuItemWhenShown(TabCommands.Select)
+    let label = tabs.label(target)
+    host.activateOptionRowWhenShown(label)
     host.click(point)
     host.pumpPostedEvents()
     Swag.require(host.autoHandled and workspace.active == target)

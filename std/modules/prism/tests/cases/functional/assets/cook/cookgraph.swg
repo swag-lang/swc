@@ -35,6 +35,8 @@ struct TestAssets
     cooks:   HashTable!{String, u32}
     absent:  bool     // Whether the material cooker is unavailable, as a compiler a shipped program lacks.
     replacement: string = ""    // Test replacement before the cooker reads the source.
+    fallbackAfterReadFailure: bool
+    inputSize: u64 = Swag.U64.Max
 }
 
 impl TestAssets
@@ -84,7 +86,7 @@ impl Cook.IAssetProvider for TestAssets
             fail Errors.InvalidFormatError{"no such asset"}
         }
 
-        recipe.addInput(found.value.file)
+        recipe.addInput(found.value.file, size: .inputSize)
         for dependency in found.value.declared
         {
             recipe.addDependency(deref dependency)
@@ -115,7 +117,18 @@ impl Cook.ICooker for TestCooker
             writeCookText(context.recipe().inputs[0].path.toString(), assets.replacement)
         }
 
-        let content        = try context.read(0)
+        var content: Array!{u8}
+        if .assets?.fallbackAfterReadFailure orelse false
+        {
+            var fallback: Array!{u8}
+            fallback.add("fallback")
+            content = catch context.read(0) orelse #move fallback
+        }
+        else
+        {
+            content = try context.read(0)
+        }
+
         var result: String = cast(string, content.toSlice())
         switch .kind
         {
@@ -130,7 +143,9 @@ impl Cook.ICooker for TestCooker
             // The textures are known once the file is read.
             for line in Tokenize.splitLines(cast(string, content.toSlice()))
             {
-                let path  = try context.dependency(line)
+                let parent = Path.directoryName(context.asset) orelse ""
+                let name = parent.count ? Format.toString("%/%", parent, line) : String.from(line)
+                let path  = try context.dependency(name)
                 let index = try Streaming.Pack.Index.load(path)
                 result += Format.toString(" %:%", line, index.resourceSize(0))
             }
@@ -365,4 +380,311 @@ func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: C
     let recovered = cookAsset(ref cache, ref assets, "texture", {concurrent: false})
     Swag.require(recovered.result.state == .Done and recovered.result.cooked and recovered.result.key != original)
     Swag.require(recovered.result.key == expect cache.keyOf(recipe))
+}
+
+
+// A graph with a shared writer still publishes the same pack and manifest as a local-only graph.
+#test
+{
+    let directory = CookDirectory.create("graph-publication-tiers")
+    let input = directory.file("source.txt")
+    writeCookText(input, "texture data")
+    var assets: TestAssets
+    assets.setup()
+    assets.add("texture", .Texture, input)
+    let texture: Cook.ICooker = ref assets.cookers[0]
+    let cooker = texture.identity()
+    var local: Cook.Cache
+    local.open({tiers: [{path: directory.file("local")}], localFreeSpaceReserve: 0})
+    let first = cookAsset(ref local, ref assets, "texture")
+    Swag.require(first.result.state == .Done and first.result.cooked)
+    let expected = expect File.readAllBytes(first.result.path)
+    let manifest = local.readManifest(cooker, first.result.key)
+    Swag.require(manifest.found)
+
+    let shared = directory.file("shared")
+    var mixed: Cook.Cache
+    mixed.open({tiers: [{path: directory.file("mixed")}, {path: shared, shared: true}], localFreeSpaceReserve: 0})
+    let second = cookAsset(ref mixed, ref assets, "texture")
+    Swag.require(second.result.state == .Done and second.result.cooked and second.result.key == first.result.key)
+    Swag.require((expect File.readAllBytes(second.result.path)) == expected)
+    mixed.tiers[1].work.wait()
+
+    var reader: Cook.Cache
+    reader.open({tiers: [{path: shared, access: .Read, shared: true}], copyShared: false, sharedTimeout: PatientTimeout})
+    let remote = reader.lookup(cooker, first.result.key)
+    Swag.require(remote.isHit())
+    Swag.require((expect File.readAllBytes(remote.path)) == expected)
+    let remoteManifest = reader.readManifest(cooker, first.result.key)
+    Swag.require(remoteManifest.found and remoteManifest.manifest.encode() == manifest.manifest.encode())
+}
+
+// An index built from multiple manifests keeps first-seen order and returns each affected
+// asset once, even if stale manifests contain the same edge or close a cycle.
+#test
+{
+    var manifests: [7] Cook.Manifest
+    manifests[0].asset = "root"
+    manifests[0].inputs.add({path: "source"})
+    manifests[0].inputs.add({path: "source"})
+    manifests[1].asset = "left"
+    manifests[1].dependencies.add({name: "root"})
+    manifests[2].asset = "right"
+    manifests[2].dependencies.add({name: "root"})
+    manifests[3].asset = "sink"
+    manifests[3].dependencies.add({name: "left"})
+    manifests[3].dependencies.add({name: "right", discovered: true})
+    manifests[4].asset = "another"
+    manifests[4].inputs.add({path: "source"})
+    manifests[5].asset = "root"
+    manifests[5].dependencies.add({name: "sink"})
+    manifests[6].asset = "left"
+    manifests[6].dependencies.add({name: "root", discovered: true})
+
+    let original = Cook.ReverseIndex.build(manifests)
+    let affected = original.affectedBy("source")
+    let ordered: [5] string = ["root", "left", "sink", "right", "another"]
+    Swag.require(affected.count == ordered.count)
+    for name, index in ordered
+    {
+        Swag.require(affected[index] == name)
+    }
+
+    let ancestors = original.ancestorsOf("root")
+    Swag.require(ancestors.count == 3)
+    for index in 3
+    {
+        Swag.require(ancestors[index] == ordered[index + 1])
+    }
+
+    // Rebuilding after renaming an input and removing both versions of an edge
+    // drops that edge without changing the order of the surviving readers.
+    manifests[0].inputs.clear()
+    manifests[0].inputs.add({path: "renamed"})
+    manifests[1].dependencies.clear()
+    manifests[6].dependencies.clear()
+    let updated = Cook.ReverseIndex.build(manifests)
+    let renamed = updated.affectedBy("renamed")
+    Swag.require(renamed.count == 3 and renamed[0] == "root" and renamed[1] == "right" and renamed[2] == "sink")
+    let old = updated.affectedBy("source")
+    Swag.require(old.count == 1 and old[0] == "another")
+    Swag.require(original.affectedBy("source").count == ordered.count)
+}
+
+// Traverse a long chain and enough direct readers to take the hashed membership path for one
+// source. Duplicate readers are returned once in the same order.
+#test
+{
+    const Roots = 32_u32
+    const Depth = 24_000_u32
+    var manifests: Array!{Cook.Manifest}
+    manifests.reserve(Depth)
+    for index in Depth
+    {
+        var item = Cook.Manifest{asset: Format.toString("node-%", index)}
+        if index < Roots
+        {
+            item.inputs.add({path: "shared"})
+            item.inputs.add({path: "shared"})
+        }
+        else
+        {
+            item.dependencies.add({name: Format.toString("node-%", index - 1)})
+        }
+
+        manifests.add(#move item)
+    }
+
+    let reverse = Cook.ReverseIndex.build(manifests.toSlice())
+    let affected = reverse.affectedBy("shared")
+    Swag.require(affected.count == Depth)
+    for ref name, index in affected
+    {
+        Swag.require(deref name == manifests[index].asset)
+    }
+}
+
+// A cooker can catch a read failure to produce a fallback. Once the context has observed a
+// different revision from the recipe's key, it must discard the whole attempt, including a
+// fallback pack. A new graph can cook the current contents after reopening the cache.
+#[Swag.TestTag("cook.reject-stale-fallback")]
+#test
+{
+    for verifySources in [false, true]
+    {
+        for replacement in ["replaced", "cut"]
+        {
+            let directory = CookDirectory.create("cookgraphstalereread")
+            let cachePath = directory.file("cache")
+            let tiers: [1] Cook.Tier = [{path: cachePath}]
+            let options = Cook.CacheOptions{tiers: tiers, racyWindow: 0, verifySources: verifySources, localFreeSpaceReserve: 0}
+            let input = directory.file("source.txt")
+            writeCookText(input, "original")
+            var assets: TestAssets
+            assets.setup()
+            assets.inputSize = 8
+            assets.add("texture", .Texture, input)
+            let texture: Cook.ICooker = ref assets.cookers[0]
+            let cooker = texture.identity()
+            var recipe = Cook.Recipe.create(cooker)
+            recipe.addInput(input, size: assets.inputSize)
+            var original: Cook.Key
+            scope
+            {
+                var cache: Cook.Cache
+                cache.open(options)
+                original = expect cache.keyOf(recipe)
+                assets.replacement = replacement
+                assets.fallbackAfterReadFailure = true
+                let changed = cookAsset(ref cache, ref assets, "texture", {concurrent: false})
+                Swag.check(changed.result.state == .Failed and changed.result.path.isEmpty())
+                Swag.check(Utf8.contains(changed.result.error, "could not be verified against its key"))
+                Swag.check(Utf8.contains(changed.result.error, "source.txt"))
+                Swag.check(not cache.lookup(cooker, original).isHit())
+                Swag.check(not cache.readManifest(cooker, original).found)
+                expect cache.flush()
+            }
+
+            assets.replacement = ""
+            if replacement.count < assets.inputSize
+            {
+                writeCookText(input, "replaced")
+            }
+
+            var reopened: Cook.Cache
+            reopened.open(options)
+            let recovered = cookAsset(ref reopened, ref assets, "texture", {concurrent: false})
+            Swag.require(recovered.result.state == .Done and recovered.result.cooked and recovered.result.key != original)
+            Swag.require(recovered.result.key == expect reopened.keyOf(recipe))
+            Swag.check(not reopened.lookup(cooker, original).isHit())
+        }
+    }
+}
+
+// Two zones can share one content-keyed texture pack while reading independent
+// source files. A source edit must find just its own zone after reopening the cache.
+#test
+{
+    let directory = CookDirectory.create("cookzoneprovenance")
+    let store = directory.file("incremental")
+    let cleanStore = directory.file("clean")
+    let west = directory.file("west.txt")
+    let east = directory.file("east.txt")
+    let westMaterial = directory.file("west-material.txt")
+    let eastMaterial = directory.file("east-material.txt")
+    let zone = directory.file("zone.txt")
+    writeCookText(west, "same texture")
+    writeCookText(east, "same texture")
+    writeCookText(westMaterial, "westTexture")
+    writeCookText(eastMaterial, "eastTexture")
+    writeCookText(zone, "zone")
+    var assets: TestAssets
+    assets.setup()
+    assets.add("westTexture", .Texture, west)
+    assets.add("eastTexture", .Texture, east)
+    assets.add("westMaterial", .Material, westMaterial)
+    assets.add("eastMaterial", .Material, eastMaterial)
+    assets.add("westZone", .Scene, zone, ["westMaterial"])
+    assets.add("eastZone", .Scene, zone, ["eastMaterial"])
+
+    var oldEast, oldWest: Cook.Key
+    scope
+    {
+        var textureWrites: AtomicValue!{u64}
+        var cache: Cook.Cache
+        cache.open({tiers: [{path: store}], racyWindow: 0})
+        cache.beforeLocalWrite = func|ref textureWrites|(name: string)
+        {
+            if Utf8.startsWith(name, "texture-") and Utf8.endsWith(name, Cook.Cache.PackExtension)
+            {
+                discard textureWrites.add(1)
+            }
+        }
+
+        oldWest = cookAsset(ref cache, ref assets, "westZone").result.key
+        oldEast = cookAsset(ref cache, ref assets, "eastZone").result.key
+        Swag.require(not oldWest.isEmpty() and not oldEast.isEmpty())
+        let textures = expect cache.entries(0)
+        var count = 0_u64
+        for entry in textures where entry.cooker == "texture"
+        {
+            count += 1
+        }
+
+        Swag.require(count == 1 and textureWrites.load() == 1, "equal source bytes were published more than once")
+    }
+
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: store}], racyWindow: 0})
+    let reverse = Cook.ReverseIndex.build(cache.manifests().toSlice())
+    let left = reverse.affectedBy(west)
+    let right = reverse.affectedBy(east)
+    Swag.check(left.count == 3 and left.contains(String.from("westTexture")) and
+               left.contains(String.from("westMaterial")) and left.contains(String.from("westZone")))
+    Swag.check(right.count == 3 and right.contains(String.from("eastTexture")) and
+               right.contains(String.from("eastMaterial")) and right.contains(String.from("eastZone")),
+               Format.toString("the second texture source retained % of its 3 invalidation targets", right.count))
+    writeCookText(east, "changed texture")
+    let unchanged = cookAsset(ref cache, ref assets, "westZone")
+    let updated = cookAsset(ref cache, ref assets, "eastZone")
+    Swag.require(unchanged.result.key == oldWest and unchanged.stats.cooked == 0)
+    Swag.require(updated.result.key != oldEast and updated.stats.cooked == 3)
+    var clean: Cook.Cache
+    clean.open({tiers: [{path: cleanStore}], racyWindow: 0})
+    let rebuilt = cookAsset(ref clean, ref assets, "eastZone")
+    Swag.require(updated.result.key == rebuilt.result.key)
+    let updatedPack = expect File.readAllBytes(updated.result.path)
+    let rebuiltPack = expect File.readAllBytes(rebuilt.result.path)
+    Swag.require(updatedPack.toSlice() == rebuiltPack.toSlice())
+}
+
+// The same material recipe can discover a relative dependency under either zone.
+// Its source key alone cannot tell the lookup which named edge to follow.
+#test
+{
+    let directory = CookDirectory.create("cookzonerelative")
+    let store = directory.file("incremental")
+    let cleanStore = directory.file("clean")
+    let west = directory.file("west.txt")
+    let east = directory.file("east.txt")
+    let material = directory.file("material.txt")
+    writeCookText(west, "short")
+    writeCookText(east, "different and longer")
+    writeCookText(material, "map")
+    var assets: TestAssets
+    assets.setup()
+    assets.add("west/map", .Texture, west)
+    assets.add("east/map", .Texture, east)
+    assets.add("west/material", .Material, material)
+    assets.add("east/material", .Material, material)
+
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: store}], racyWindow: 0})
+    let left = cookAsset(ref cache, ref assets, "west/material")
+    // Simulate an existing cache whose first reader predates provenance filenames.
+    var recipe = Cook.Recipe.create({name: "material", version: 1})
+    recipe.addInput(material)
+    let source = recipe.sourceKey([Hash.Md5.compute("map")], [])
+    let scopedName = Cook.Cache.graphManifestName("west/material", ref recipe, source)
+    expect File.delete(Path.combine(store, scopedName))
+
+    let right = cookAsset(ref cache, ref assets, "east/material")
+    Swag.require(left.result.state == .Done and right.result.state == .Done)
+    Swag.require(left.result.key != right.result.key)
+    Swag.require(assets.cooked("west/map") == 1 and assets.cooked("east/map") == 1)
+
+    var reopened: Cook.Cache
+    reopened.open({tiers: [{path: store}], racyWindow: 0})
+    let leftHit = cookAsset(ref reopened, ref assets, "west/material", {cook: false})
+    let rightHit = cookAsset(ref reopened, ref assets, "east/material", {cook: false})
+    Swag.require(leftHit.result.key == left.result.key and leftHit.stats.cooked == 0)
+    Swag.require(rightHit.result.key == right.result.key and rightHit.stats.cooked == 0)
+
+    var clean: Cook.Cache
+    clean.open({tiers: [{path: cleanStore}], racyWindow: 0})
+    let rebuilt = cookAsset(ref clean, ref assets, "east/material")
+    Swag.require(rebuilt.result.key == right.result.key and rebuilt.result.key != left.result.key)
+    let warmBytes = expect File.readAllBytes(rightHit.result.path)
+    let cleanBytes = expect File.readAllBytes(rebuilt.result.path)
+    Swag.require(warmBytes.toSlice() == cleanBytes.toSlice())
 }

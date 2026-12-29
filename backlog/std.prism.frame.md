@@ -4,24 +4,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 
 [Prism backlog](std.prism.md)
 
-### std.prism.frame.001 — Let a game host submit a frame on its own device
-
-- Tags: #feature #design #concurrency #gpu #rendering #api #3d
-- Next: Specify a public submission contract around Renderer, RenderWorld and RenderView.
-  Start with one host-owned IDevice, target and presenter. Expose acceptance, render serial,
-  CPU completion, output readiness, last GPU uses and failure. Define callback thread, polling,
-  submission ordering and the result of a request replaced before acceptance.
-- Evidence: Renderer.render returns after CPU submission. The overlap callback of renderPrepared
-  is internal and may run on a later call. View.request updates the latest wanted frame.
-- Progress: Renderer.renderViews assigns a serial on acceptance and reports each draw's final
-  CPU status and issued graph tickets. The host can poll output with ViewSubmission.pollReady
-  and retire partial work with waitForUses without another render request. Tests distinguish
-  skipped, failed and submitted draws in a batch and verify typed Vulkan device loss on poll.
-- Done when: A host submits and observes a frame without a Prism-owned window or calls into
-  renderer internals. Every accepted serial has one terminal outcome even when no later frame
-  arrives. Retain the standalone and synchronous paths with matching output.
-- Related: std.prism.058, std.prism.frame.005, std.prism.frame.007
-
 ### std.prism.frame.003 — Drive visual time independently of simulation and presentation rate
 
 - Tags: #design #test #rendering #api #3d
@@ -36,6 +18,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   The functional replay matches exposure, fade progress and fog drift at 30, 60 and 120 Hz,
   including skipped views, slow simulation and a pause. Vulkan confirms that a paused view
   can adapt its exposure beside another view that holds its exposure and fog.
+- Progress: `RenderViewClockSample.elapsedSince` computes the delays from a host's display and
+  simulation samples in double precision. The fixed-step replay renders some simulation ticks
+  twice at 120 Hz, skips draws in the slower views, and derives each duration from its previous
+  submitted sample. Backward, nonfinite and overflowing durations are rejected.
 - Done when: At 30, 60 and 120 Hz, matched simulation samples agree within documented
   tolerances. Pause and slow motion preserve the chosen UI and streaming behavior. No effect
   advances twice for a second camera. Previous transforms follow each view's last valid frame.
@@ -46,17 +32,26 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Tags: #feature #design #concurrency #api #3d
 - Progress: `Renderer.scheduleViews` accepts host prerequisites, priority, a worker allowance
   and a device executor. It adds preparation, culling, recording and submission to the
-  host graph. A completion job restores the view on success, failure and cancellation.
-  The synchronous entry point uses the same jobs. Cancelling during recording drops
-  the unsubmitted virtual shadow-page capture and keeps already issued tickets.
+  host graph. The synchronous entry point uses the same jobs. Cancelling during
+  recording drops the unsubmitted virtual shadow-page capture and keeps already issued
+  tickets. A view returns its state in the successful submission job, so late cancellation
+  preserves its history and skips the next view. Batch completion restores incomplete views.
+  Scheduling rejects missing or foreign predecessor jobs before adding nodes to the host graph.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
   recording-device runs with two views, the median of run p50s was 209 to 225 microseconds
   for one instance and 1,636 to 1,625 microseconds for 8,192 instances.
-- Next: profile simulation p99, runnable delay and render tail time under simultaneous
-  animation, physics and independent work in a representative game replay. Compare
-  worker allowances and priorities with standalone execution.
+- Progress: the [host scheduling replay](../bench/render-benchmark/host/README.md) runs
+  partitioned animation and physics with independent route jobs and two view cadences.
+  It compares synchronous rendering with hosted worker allowances and background
+  priority. Each sampled tick checks simulation totals and recorded indexed instances.
+- Evidence: Eight Release rounds of the host replay on an EPYC 7763 with three pool
+  workers kept the same indexed instance and simulation totals. An allowance of two
+  reduced whole-tick p99 from 7.63 to 4.60 ms and simulation p99 from 4.70 to
+  2.10 ms compared with synchronous rendering on the shared runtime.
+- Next: measure simulation p99, runnable delay and render tail in a captured game replay
+  with those same comparisons.
 - Done when: one worker, a saturated pool and cancellation during nested recording
   complete without a circular wait, with device affinity and failures preserved. The
   game replay reports its scheduling and frame costs with the shared runtime.
@@ -93,6 +88,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   resource back through graphics, whose ViewSubmission ticket covers the release. Vulkan
   verifies two host writes and readbacks through the same buffer, and a texture overwrite that
   changes one mip while the following view still reads the other.
+  A device that forwards fallible ticket polling can validate a pending producer without the
+  separate ownership service. The graph submits a GPU wait, rejects unissued tickets, and
+  propagates other polling errors before submitting any work.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global
@@ -114,35 +112,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   owns each transition and the frame lifetime of handles given to an extension.
 - Related: std.prism.frame.005, std.prism.frame.009, std.prism.189
 
-### std.prism.frame.007 — Retire host frames through cancellation, resize and device loss
-
-- Tags: #test #robustness #memory #concurrency #gpu #rendering #3d
-- Next: Exercise ViewTargetExchange with a presenter holding a target over several paints.
-  Exhaust the slots, cancel before recording, fail after one queue submits, resize and
-  switch scenes while the old target is still borrowed. Stop requests before draining.
-- Evidence: The exchange uses a graphics ticket and a lease. An asynchronous frame can
-  finish its CPU work while external readers still hold the output.
-- Progress: A lease from another exchange cannot publish, cancel or release a slot, even when
-  both views use the same device. The native multi-view test holds both old targets across a
-  resize, observes a new target for the resized view and returns every lease before teardown.
-  The borrowed view polls the graphics timeline without blocking and propagates device loss to
-  its owner. An injected Vulkan error verifies this path, including a completed older submission
-  while the latest host submission is still pending.
-- Progress: A graph that fails during allocation or submission retires its own pooled resources
-  and the current view's history images. It reports accepted tickets and keeps their upload
-  records alive. On Lavapipe, a real accepted graphics prefix followed by an injected native
-  submission failure previously left a write-after-write hazard on retry. The retry now renders
-  with clean storage and passes synchronization validation. A recording test holds the accepted
-  queue and checks that the new frame proceeds without waiting on the CPU.
-- Check: Hold all three exchange slots with distinct graphics tickets. Return completions
-  out of publication order where allowed and verify take selects the newest completed serial.
-  Resize while an old presenter holds a lease. Reject stale generations on release.
-- Done when: Trace reservation, publication, borrowing, final use and release per generation.
-  Unsubmitted work frees its inputs, partial submissions retire against every issued ticket
-  and failed frames publish no partial history. Device loss wakes waiters with an error.
-  A stale lease cannot release a replacement target. Teardown succeeds without another draw.
-- Related: std.prism.057, std.prism.088, std.prism.frame.001, std.prism.frame.005
-
 ### std.prism.frame.008 — Extend early frame preparation to stable streamed inputs
 
 - Tags: #optim #test #memory #concurrency #rendering #3d #streaming
@@ -150,8 +119,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Cross with thin shadows and a change to an unrelated setting. Record every rejection
   of preparesEarly and each wait at handover. Version the draw tables, material bindings
   and read-only settings actually needed during preparation. Keep the serialized fallback.
-- Evidence: preparesEarly checks both streaming objects, thinShadows and a byte comparison
-  of RenderSettings. Late publication may change the inputs of a job still recording.
+- Evidence: an idle catalog can overlap preparation. Active demand or pending service blocks it
+  at the frame boundary. A byte comparison of RenderSettings and thinShadows also gate entry.
+  Late publication may change the inputs of a job still recording.
+- Measurement: on a recording-device replay with 16,385 placements, a ready visible cell
+  kept early preparation at 0 of 96 frames per run. An idle catalog admitted all 96.
+  A prototype admitted all 96 frames in a tone-mapper edit replay with streaming disabled.
+  Median p95 handover across six runs rose from 3.33 to 3.96 ms, so the prototype was discarded.
 - Done when: Show a shorter p95 handover at fixed memory allowance. Match serial output
   with a late page eviction, pipeline replacement, pose update and filtered caster resize.
   Delay a reader and prove the prior version stays valid. Report extra bytes in flight.
@@ -163,7 +137,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: An explicitly full resource write ends the need for the earlier contents. The reverse
   graph walk still visits reads in the same pass, observable earlier reads, and exported histories.
   Partial and load-preserving writes keep their earlier producers. Transient lifetimes follow the
-  live accesses even when an older version is dead.
+  live accesses even when an older version is dead. The liveness fixture covers a diagnostic
+  after a replacement and a read belonging to a discarded pass. A later diagnostic keeps the
+  replacement as its producer. An earlier live reader keeps the earlier producer.
 - Evidence: A 1920 × 1080 motion-vector debug frame with bloom kept its output but dropped three
   passes and 14.5 MiB of summed transient allocations with exposure off. With exposure on, it
   dropped three passes and 10.7 MiB while retaining global meter updates. Earlier passes still
@@ -185,8 +161,24 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   measured a median of 1,510 to 31 µs and a p95 of 1,893 to 90 µs at 1,024 passes. At 512
   passes the median fell from 363 to 14 µs. At 16 passes both medians were 0.47 µs. These
   are the medians of three runs of GraphBalance.begin and costOf, with matching cost indices.
-- Next: Measure whole-frame allocation and planning costs on an editor view family that alternates
-  lights and minimaps.
+- Evidence: Retained costs are now scanned only when the earliest possible expiry arrives.
+  In a pinned Release replay alternating 96-pass and 24-pass graphs on a recording device,
+  median per-frame compilation fell from 7.23 to 6.59 µs with 512 retained costs and from
+  9.35 to 6.81 µs with 2,048. At 64 retained costs with 32-pass and 16-pass graphs it fell
+  from 2.85 to 2.75 µs. Results cover 32 warmed batches of 300 frames per variant in interleaved
+  runs. The same pass keys select the same costs and command-list counts.
+- Progress: An interval below the clock resolution no longer initializes a pass cost to zero
+  or pulls a learned estimate toward zero. The first two measured intervals still seed the
+  cost from the faster one.
+- Progress: Each logical view keeps its own learned command density, timing and part counts.
+  A view starts with its own samples and expires them on its own graph executions. The main
+  view and minimap still use the same graph compilation workspace.
+- Evidence: Eight paired Release recording-device replays alternated groups of main and minimap
+  frames over 8,192 placements. Median error for the minimap forward pass fell from 582% to
+  zero for command counts and from 611% to 21% for recorded CPU time. The 280 sampled compiles
+  requested 6.9 KiB across five growth requests in each run, before and after the change.
+- Next: Measure absolute compile cost and retained cost storage on a live editor view family
+  that alternates its main view and minimap.
 - Done when: Publish elapsed compilation cost, allocations and lookup work. Preserve key
   identity and expiration through removal and reinsertion. Check prediction error when
   alternating a minimap and a main view. Keep the simpler path where indexing costs more.
@@ -216,7 +208,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   matched at 128, 512 and 2,048 resources for all three layouts. A graph test checks reuse
   at offset zero and two adjacent placements in the gap before a higher live range.
 - Evidence: beginExecution still compiles each execution. Existing pools and memory requirement
-  caches reuse allocations and descriptions.
+  caches reuse allocations and descriptions. The profiler measures six child phases under
+  `compile graph`, including queue selection and pruning separately from binding and barriers.
+  In the 8,192-body host recording replay with three workers, median compilation was 4.60 µs
+  for the main view and 7.03 µs for the secondary view, with p95 of 5.83 and 8.61 µs.
+  Combined binding and barrier planning took 1.12 and 2.28 µs in the median. Queue selection
+  and pruning each took less than 0.25 µs in the median for either view.
 - Done when: Publish hit rates, invalidation causes, bytes retained and p95 CPU cost for a
   stable camera, dynamic scale, camera cut, shader reload, reordered views and changed graph
   outputs. Compare against fresh compilation for hazards, live producers and pixels. Bound
@@ -233,9 +230,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Evidence: Two 12-observation epochs span 400 ms at 60 Hz with one eligible observation
   per frame. A change of load or view can span only part of that comparison.
 - Progress: GraphTuner keeps separate reference and probe samples for each effective
-  host worker allowance. Returning to an allowance resumes its measurement, and the
-  pass cost estimates stay shared. A regression changes allowances partway through an
+  host worker allowance. Returning to an allowance resumes its measurement using the same
+  view's pass cost estimates. A regression changes allowances partway through an
   epoch and preserves both the timing samples and the bounded command ordering.
+  Each logical view keeps its own reference and probe epochs, including when a minimap
+  runs at a different cadence. A host batch leaves the standalone renderer's samples intact.
 - Evidence: On a four-CPU Release recording-device replay with competing work and the
   allowance changing every five frames, the 16,384-item p99 fell from 21.67–32.65 ms to
   13.80–20.36 ms across three 320-frame paired runs. Submissions fell by 8–14 percent.
@@ -243,6 +242,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   in two runs and rose in one. A scratch hard limit on recording concurrency reduced
   competing job latency but increased the rendering p99, so the allowance sizes the
   recording pieces and the host pool continues to schedule them.
+- Progress: A recording worker claims the longest remaining piece when it starts. The
+  priority uses command density over that piece's own range, including for passes with a
+  hard maximum item count. Changes in ready-job order cannot move heavy pieces to the back.
+- Evidence: Eight paired Release task-graph replays kept identical cuts and submitted the
+  same ordered draws on a recording device with three workers. With zero to two competing
+  jobs and the allowance changing every five frames, the heaviest piece's median start
+  delay fell from 169.4 to 28.6 µs. The p99 through the end of recording fell from 2.68 to
+  2.00 ms. Without competing jobs the median stayed near 0.53 ms and p99 rose from 2.80
+  to 3.17 ms. These are medians of the eight 200-sample runs per mode.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small
@@ -265,6 +273,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with the join. The immediate case added 0.16 ms of CPU submission time in the median
   and changed from one submission to two, with similar GPU start. Use the existing join
   in production while testing when a split pays off.
+- Evidence: The [replay report](../tools/std/prism/profile/README.md#replay-a-delayed-screen-pass)
+  drains pending profiler results before capture stops. A three-worker lavapipe run retained
+  15 calibrated frames per delay. In the delayed group, the first list was ready after a
+  median of 25.6 µs and GPU work started after 21.02 ms, always after the tail completed.
+  The submitting thread recorded the delayed overlay on five of 15 frames.
 - Done when: Quantify idle time removed, extra submissions, CPU overhead and full GPU span.
   Preserve draw order, query pairing and resource lifetimes on one and multiple queues.
   Inject an error after the prefix and retire its resources without publishing incomplete
@@ -297,6 +310,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with the compact layout. Keep entity handles stable throughout the experiment.
 - Evidence: A 144-byte draw record padded to 192 bytes would grow by one third. Adjacent
   values written by different workers warrant a coherence measurement before adding space.
+- Evidence: A Release recording-device replay compared 8-byte recording times with
+  64-byte aligned entries for 32, 128 and 512 lists. Twelve paired runs used two pool
+  workers and the caller on three EPYC 7763 virtual CPUs. The recorded draw order matched.
+  At 512 lists padding added 28 KiB. Median paired changes in whole-graph process CPU
+  time were -7.2% with four uniform items per list and +15.4% with 16 uneven items
+  per list. The 32- and 128-list changes stayed within 2%. Keep recording times compact.
+  The host exposed no hardware CPU cycle event for a coherence comparison.
 - Done when: Report cycles per visible item, bandwidth, working set, available L1/L2/LLC,
   TLB and coherence counters, migrations and end-to-end frame cost. Separate cold and warm
   runs. Preserve draw identities and accept changes only with a measured benefit at a
@@ -316,6 +336,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Compare independent branches with a chain, reverse independent inputs and repeat with a
   shared overlay. Separate queue overlap from CPU submission order. Record CPU and GPU
   p50/p95/p99, descriptor churn, shadow redraws, persistent histories and transient peaks.
+- Progress: draws in one view reuse ready camera pipeline selections for the same primitive
+  and draw variant. With 16,385 placements and eight independent recording-device views,
+  two paired Release runs reduced host p50 from 15.0–15.9 ms to 7.8–8.8 ms. With alternating
+  winding it fell from 24.6–25.7 ms to 11.8–12.7 ms. The same 1 MiB transient heap served each batch.
+- Evidence: The [host preparation trace](../bench/render-benchmark/host/README.md#view-preparation-trace)
+  records camera setup, culling, view entry and submission on one clock, using each view's
+  submission serial. In the 8,192-body recording replay with three workers, the second view
+  finished culling before the first submitted on 23 or 24 of 24 two-view ticks in each mode.
+  Median cull-to-entry time for the second view ranged from 0.58 to 0.80 ms. The interval
+  includes the serialized handoff to the second view's shared renderer work.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe
@@ -325,8 +355,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.017 — Return a game pick for the requested displayed frame asynchronously
 
 - Tags: #feature #test #gpu #rendering #api #3d
-- Next: Compare retained picks after an LOD or residency change and a replacement of a pending
-  frame request. Keep synchronous renderPicking available to tools.
+- Next: Compare retained picks after an LOD or residency change. Keep synchronous
+  renderPicking available to tools.
 - Evidence: Renderer.renderPicking waits for GPU readback. The latest requested frame can
   differ from the one the player clicked.
 - Progress: A shared auto-reset event could wake a blocking caller whose pick still depended on a
@@ -343,11 +373,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   The owned worker also waits for pick copies through its existing graphics notifier. Vulkan
   tests retire consecutive queued picks with no new frame request. Each view holds at most one
   pick readback while it waits on the GPU.
+  A headless host test retains the displayed pick and its instance while it accepts the last
+  of two newer requests. The replaced serial is unavailable, and a pick on the new frame
+  uses the new placement. Taking a ready result after a scene change consumes an unavailable
+  result, as does a pick completed after its scene was replaced.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding
   readbacks and release leases during shutdown.
-- Related: std.prism.geometry.035, std.prism.frame.007
+- Related: std.prism.geometry.035, std.prism.frame.007, std.prism.088
 
 ### std.prism.frame.018 — Exercise Prism inside a minimal game loop
 
@@ -356,6 +390,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   incremental entity publication, a main view, a 10 Hz minimap and shared HUD. Stream a
   dense cell, teleport, then change scene while the presenter holds an output. Run the
   standalone renderer as a matched control with identical inputs and packs.
+- Progress: A recording-device game loop advances simulation at 60 Hz with main-view
+  presentation at 30, 60 or 120 Hz and a 10 Hz minimap. A pause in drawing fills the world
+  hand-off queue. The resumed host applies every accepted packet and checks the actor,
+  camera and origin revision against the applied tick. Each view consumes elapsed clocks
+  from its last submitted draw. The presenter observes every submission serial once its
+  ticket completes on the next host slice. The main view presents 29, 57 and 113 frames;
+  the minimap presents 10 in each run.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from
@@ -376,29 +417,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   red/green atlas fixture renders the same pixels after incremental transfer and full extraction.
 - Next: Verify resident texture demand and traced hits with the same relays on native Vulkan.
   Measure sparse versus per-record transfer overhead.
-- Related: std.prism.frame.002, std.prism.frame.020
-
-### std.prism.frame.020 — Scope game entity references to a world lifetime
-
-- Tags: #feature #test #robustness #api #3d
-- Progress: InstanceReference pairs the handle with a world lifetime that survives hand-off
-  relays and change-ring resets. Independent worlds, copies and re-extraction reject the old
-  reference even when the slot and generation match. Picking records the reference at capture,
-  and reusing a view for another world restarts its histories.
-- Next: Run the same delayed references through a host command queue and presented-frame picks.
-  Exercise CullRecord's 24-bit generation field at wrap.
-- Related: std.prism.frame.002, std.prism.frame.017, std.prism.import.033
-
-### std.prism.frame.021 — Deliver or cancel the final world update under reader pressure
-
-- Tags: #feature #test #concurrency #api #3d
-- Progress: WorldHandoff.deliver waits for the reader to apply the final state even when both
-  packets are occupied. Detaching or closing the view cancels the wait; callers can also
-  cancel a standalone reader. Concurrency fixtures check receipt after a final removal and
-  cancellation during back pressure.
-- Next: Measure receipt, rendering and presentation separately in a slow host minimap while
-  the simulation is stopped.
-- Related: std.prism.frame.001, std.prism.frame.002, std.prism.frame.007
+- Related: std.prism.frame.002
 
 ### std.prism.frame.023 — Limit deformation discovery to affected rigs
 
@@ -418,36 +437,33 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   leaves the journal, revisions and motion state intact and publishes no packet. Ten effective
   changes among a thousand slots, each repeated once, carry ten records, including mirrored
   and singular placements.
-- Next: Compare 1%, 10% and 100% real changes with a column batch that validates generations,
-  resolves duplicate edits and commits one revision after disjoint jobs finish.
+- Evidence: `RenderWorld.setTransforms` validates generations and applies the last live edit
+  per slot. Workers publish one journal range and one placement and depth revision after
+  disjoint updates finish. Tests cover stale handles, no-op duplicates, mirrored and singular
+  placements, teleports and journal wrap.
+- Evidence: In a four-CPU Release replay of 32,768 slots with two competing jobs, the dense
+  column changed p50 from 3.93 to 2.06 ms and p99 from 8.99 to 5.32 ms. With only 1% of a
+  full column changing, p50 was 0.23 to 0.31 ms and p99 was 0.59 to 0.91 ms. The replay
+  included 1%, 10% and 100% changes with and without duplicates, 384 timed frames per case.
+- Evidence: Eight paired Release runs compared full and dirty-only columns on four logical
+  CPUs. Requiring 4,096 edits before checking for parallel work, down from 32,768, moved
+  the 4,260-edit dirty column's p50 from 0.84 to 0.52 ms and p99 from 1.50 to 0.81 ms
+  with two competing jobs. An 8,192-edit dirty column moved from 1.18 to 0.75 ms p50
+  and 1.76 to 1.16 ms p99. An 8,192-row full column with 82 changes still runs serially
+  after selection, with p50 moving from 79 to 85 microseconds. The two column forms
+  preserve the same placements and publish one journal entry per effective change.
+- Progress: Very sparse unordered columns track only the live slots they mention. In eight
+  paired Release runs with 1,048,576 slots, an eight-row column with four changed slots
+  moved from 2.20 to 0.66 microseconds p50 and 4.63 to 1.12 microseconds p99. With 32
+  rows and 16 changed slots, p50 moved from 3.62 to 2.06 microseconds. The functional
+  test checks winner order, stale generations and unchanged final edits through both kinds
+  of duplicate tracking.
+- Next: Measure the cost of producing the dirty column inside a live game simulation,
+  including its frame-to-frame change density and worker contention.
 - Done when: No-op batches leave bounds, revisions, motion classification and shadow work
   unchanged. Check mirrored and singular transforms, removal races and teleport semantics.
   Report journal writes, atomics, throughput and p99 with simulation active.
-- Related: std.prism.frame.020, std.prism.frame.025, std.prism.frame.026
-
-### std.prism.frame.025 — Avoid repeated table updates from duplicate journal entries
-
-- Tags: #optim #memory #gpu #3d
-- Next: Replay five sweeps over 1,000 slots between transfers. Count log entries, unique
-  records, DrawTable.refreshChanged and TemporalState.finish visits. Compare consumer-local
-  deduplication and dense column copies.
-- Evidence: The handoff deduplicates captured records but retains the ordered log. Five sweeps
-  exceed a fresh 4,096-entry ring.
-- Progress: Readers append the retained journal in at most two contiguous runs. Wrap and duplicate
-  order are preserved for independent cursors and deltas. Three paired Release runs reduced the
-  median for 32,768 entries from 34.4 to 2.66 µs and the p95 from 62.0 to 2.77 µs. At 262,144
-  entries the median fell from 298 to 39.8 µs. The one-entry median stayed at 0.030 µs.
-  Mirror replay copies the same runs and keeps the existing full-recovery behavior when a delta
-  outgrows the mirror's ring. At 32,768 entries, the replay median fell from 20.4 to 2.93 µs
-  and the p95 from 34.7 to 2.97 µs across three paired Release runs.
-  Temporal snapshots collect large edit sets with one bit per retained slot and copy each affected
-  transform and generation in slot order. On 131,072 slots with 65,536 edits to 16,384 slots,
-  three paired Release runs measured 896 to 183 µs median and 1,145 to 260 µs p95. With 4,096
-  distinct edits, the medians were 52.9 and 53.6 µs. Draw-table refresh remains separate work.
-- Done when: Match serial results across wrap, growth, alternating mirrors and full recovery.
-  Preserve cursors for independent readers. Report bytes and p99 versus edit density including
-  repeated writes to one slot.
-- Related: std.prism.frame.002, std.prism.frame.024, std.prism.frame.029
+- Related: std.prism.frame.026
 
 ### std.prism.frame.026 — Retain valid shadow maps across unrelated world changes
 
@@ -504,7 +520,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
   sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with
   serial extraction through compaction.
-- Related: std.prism.frame.018, std.prism.frame.025, std.prism.frame.027, std.prism.frame.028,
+- Related: std.prism.frame.018, std.prism.frame.027, std.prism.frame.028,
   std.prism.streaming.166
 
 ## Large worlds, origin changes and depth precision
@@ -522,6 +538,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   both signed edges, an unaligned follower and a duplicate streamer. A rejected request preserves
   the placements, wind origin and view histories. Vulkan restores identical terrain and scatter
   pixels after shifting the shared origin while a frame is in flight.
+- Progress: `WorldHandoff.publishFrame` and `deliverFrame` carry the host's origin revision with
+  the same packet as its world, views and simulation tick. The snapshot keeps its last applied
+  revision when a full queue rejects a publication or a replacement mirror discards a delta.
+  The retry and full resend apply the newer revision with their paired inputs.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.
@@ -671,9 +691,17 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.040 — Budget secondary views by cadence and output age
 
 - Tags: #optim #memory #gpu #rendering #3d
-- Next: Replay a 60 Hz main camera, four staggered 15 Hz monitors and a 5 Hz map. Suspend
-  one feed for 120 frames, then cut to a different room. Compare full-rate rendering with
-  deadlines, visibility priorities and explicit maximum ages per consumer.
+- Progress: The [host cadence replay](../bench/render-benchmark/host/README.md#secondary-view-cadence)
+  runs a 60 Hz main view, four staggered 15 Hz monitors and a 5 Hz map for 360 ticks. Secondary
+  slots go to visible feeds in order of when their output expires. One feed pauses for 120
+  ticks and restarts its view history after a camera cut. The presenter samples its new
+  output on the following tick once the submission is ready.
+- Evidence: With one simulated tick of completion delay, cadence reduces secondary draws
+  from 1,680 to 361. The main view makes all 360 submissions and its sample age stays at
+  one tick after the first output. Across secondary feeds, six refreshes miss their intended
+  tick and nine visible samples exceed their maximum age.
+- Next: Replay actual GPU completion and measure main-view residency, retained memory and
+  probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.
 - Done when: Report missed deadlines, sampled image age, main-view residency and LOD changes,

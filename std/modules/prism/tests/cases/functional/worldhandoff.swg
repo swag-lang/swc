@@ -200,8 +200,7 @@ func requireMirror(mirror, source: *const RenderWorld)
 
 struct FinalPublication
 {
-    handoff: *WorldHandoff
-    source:  *const RenderWorld
+    deliver: func||()->WorldDelivery
     outcome: WorldDelivery
     done:    u32
 }
@@ -209,8 +208,149 @@ struct FinalPublication
 func deliverWorld(thread: *const Threading.Thread)
 {
     let run = expect cast(*FinalPublication, thread.userParam)
-    run.outcome = run.handoff.deliver(run.source)
+    run.outcome = run.deliver()
     Swag.atomicStore(ref run.done, 1)
+}
+
+func waitForWorldPacket(handoff: *WorldHandoff, ready: u32, serial: u64)
+{
+    Threading.waitUntil("the final packet is published", func|handoff, ready, serial|()->bool
+    {
+        for index in 3_u32 where Swag.atomicLoad(ref handoff.states[index]) == ready
+        {
+            if handoff.packets[index].serial == serial
+            {
+                return true
+            }
+        }
+
+        return false
+    })
+}
+
+// A replacement reader needs a full baseline before it can apply changes from the source.
+#test
+{
+    let scene = rowScene(2)
+    var source, mirror, replacement: RenderWorld
+    var handoff: WorldHandoff
+    var initial: WorldFrameSnapshot
+    Swag.require(handoff.publishFrame(ref source, [], 0))
+    Swag.require(handoff.receiveFrame(ref mirror, ref initial) == 1 and initial.hasFrame())
+
+    source.extract(ref scene)
+    replacement.extract(ref scene)
+    let original = source.referenceOf(source.instanceOf(0))
+    let local = replacement.referenceOf(replacement.instanceOf(0))
+    source.setTransform(source.instanceOf(0), Matrix4x4.createTranslation({4, 0, 0}))
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+
+    source.setTransform(source.instanceOf(1), Matrix4x4.createTranslation({7, 0, 0}))
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref replacement) == 0)
+    Swag.require(replacement.resolveInstance(local).isValid())
+    Swag.require(not replacement.resolveInstance(original).isValid())
+
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref replacement) == 1)
+    requireMirror(ref replacement, ref source)
+    Swag.require(replacement.resolveInstance(original) == source.instanceOf(0))
+    Swag.require(not replacement.resolveInstance(local).isValid())
+
+    // Returning to the earlier mirror also needs a snapshot when no changes are queued.
+    Swag.require(handoff.receive(ref mirror) == 0)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    requireMirror(ref mirror, ref source)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 0)
+}
+
+// A slow minimap receives a replacement mirror before it records or presents the final tick.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let scene           = rowScene(2)
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: 24, height: 24, sampled: true})
+    defer gpu.destroyTarget(target)
+    let view = renderer.createView()
+
+    var source, mirror, replacement: RenderWorld
+    source.extract(ref scene)
+    var handoff: WorldHandoff
+    var frame:   WorldFrameSnapshot
+    let first = handoff.writer
+    Swag.require(handoff.publishFrame(ref source, [], 0))
+    let ready = Swag.atomicLoad(ref handoff.states[first])
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1)
+
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    var views: [1] RenderView = [{view: view, target: target, camera: camera,
+                                  settings: {neutralLighting: true, samples: 1}}]
+    Swag.require(handoff.publishFrame(ref source, views, 1, originRevision: 40))
+    Swag.require(handoff.publishFrame(ref source, views, 2, originRevision: 40))
+
+    source.setTransform(source.instanceOf(1), Matrix4x4.createTranslation({5, 0, 0}))
+    views[0].camera.distance = 5
+    var run = FinalPublication{deliver: func|ref handoff, ref source, ref views|()->WorldDelivery
+                               => handoff.deliverFrame(ref source, views, 5, originRevision: 41)}
+    var writer: Threading.Thread
+    expect writer.init(ref deliverWorld, ref run)
+    expect writer.start()
+    defer
+    {
+        if writer.isValid()
+        {
+            handoff.cancelDelivery()
+            writer.wait()
+        }
+    }
+
+    Threading.waitUntil("the final minimap tick waits behind the queued updates",
+                        func|ref handoff|()->bool => Swag.atomicLoad(ref handoff.deliveryWaiting) != 0)
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 2 and frame.simulationTick() == 2)
+    waitForWorldPacket(ref handoff, ready, 3)
+    Swag.require(handoff.receiveFrame(ref replacement, ref frame) == 0)
+    Swag.require(not replacement.instanceCount() and frame.simulationTick() == 2 and frame.originRevision() == 40)
+    waitForWorldPacket(ref handoff, ready, 4)
+    Swag.require(Swag.atomicLoad(ref run.done) == 0)
+
+    let previousSubmissions = device.batches.count
+    Swag.require(handoff.receiveFrame(ref replacement, ref frame) == 1)
+    Swag.require(expect writer.waitFor(5_s))
+    Swag.require(run.outcome == .Received and
+                 frame.simulationTick() == 5 and
+                 frame.originRevision() == 41 and
+                 frame.views()[0].camera.distance == 5)
+    Swag.require(device.batches.count == previousSubmissions)
+    requireMirror(ref replacement, ref source)
+
+    var exchange: ViewTargetExchange
+    let graphics = cast(u32, QueueKind.Graphics)
+    let previousCompletion = device.queueDone[graphics]
+    let lease    = exchange.reserve(previousCompletion)
+    device.holdQueues = true
+    var reports: [1] ViewSubmission
+    expect renderer.renderViews(ref replacement, frame.views(), reports)
+    Swag.require(reports[0].status == .Submitted and not (expect reports[0].pollReady(gpu)))
+
+    var finish: CommandList
+    finish.barrier(Barrier.ofTarget(target, .Color, .ColorTarget, .ShaderRead))
+    let available = expect gpu.submit({lists: [ref finish]})
+    Swag.require(available.value > reports[0].tickets[graphics].value)
+    Swag.require(exchange.publish(lease, target, available, reports[0].serial))
+    Swag.require(not exchange.take(previousCompletion).lease.isValid())
+
+    device.completeAll()
+    Swag.require(expect reports[0].pollReady(gpu))
+    let completion = device.queueDone[graphics]
+    let presented  = exchange.take(completion)
+    Swag.require(presented.lease == lease and
+                 presented.serial == reports[0].serial and
+                 presented.ready == available)
+    Swag.require(exchange.release(presented.lease) and exchange.isDrained(completion))
+    Swag.require(not exchange.take(completion).lease.isValid())
 }
 
 // The producer can stop after its final removal while both packets are occupied. The wait
@@ -234,7 +374,7 @@ func deliverWorld(thread: *const Threading.Thread)
         source.remove(instance)
         Swag.require(not handoff.publish(ref source))
 
-        var run = FinalPublication{handoff: ref handoff, source: ref source}
+        var run = FinalPublication{deliver: func|ref handoff, ref source|()->WorldDelivery => handoff.deliver(ref source)}
         var writer: Threading.Thread
         expect writer.init(ref deliverWorld, ref run)
         expect writer.start()
@@ -251,23 +391,63 @@ func deliverWorld(thread: *const Threading.Thread)
         }
 
         Swag.require(handoff.receive(ref mirror) == 2 and mirror.contains(instance))
-        Threading.waitUntil("the final packet is published", func|ref handoff, ready|()->bool
-        {
-            for index in 3_u32 where Swag.atomicLoad(ref handoff.states[index]) == ready
-            {
-                if handoff.packets[index].serial == 2
-                {
-                    return true
-                }
-            }
-
-            return false
-        })
+        waitForWorldPacket(ref handoff, ready, 2)
         Swag.require(Swag.atomicLoad(ref run.done) == 0)
         Swag.require(handoff.receive(ref mirror) == 1 and not mirror.contains(instance))
         Swag.require(expect writer.waitFor(5_s))
         Swag.require(run.outcome == .Received)
         view.detachWorld()
+    }
+}
+
+// Pausing under back pressure keeps the final view inputs paired with the world at their tick.
+#test
+{
+    let scene = rowScene(1)
+    for cancel in [false, true]
+    {
+        var source, mirror: RenderWorld
+        var handoff: WorldHandoff
+        var frame: WorldFrameSnapshot
+        source.extract(ref scene)
+        let instance = source.instanceOf(0)
+        var views: [1] RenderView = [{camera: {distance: 1}}]
+        let first = handoff.writer
+        Swag.require(handoff.publishFrame(ref source, views, 1))
+        let ready = Swag.atomicLoad(ref handoff.states[first])
+        views[0].camera.distance = 2
+        Swag.require(handoff.publishFrame(ref source, views, 2))
+        source.setTransform(instance, Matrix4x4.createTranslation({3, 0, 0}))
+        views[0].camera.distance = 3
+
+        var run = FinalPublication{deliver: func|ref handoff, ref source, ref views|()->WorldDelivery
+            => handoff.deliverFrame(ref source, views, 3)}
+        var writer: Threading.Thread
+        expect writer.init(ref deliverWorld, ref run)
+        expect writer.start()
+        Threading.waitUntil("the final frame waits for the reader",
+                            func|ref handoff|()->bool => Swag.atomicLoad(ref handoff.deliveryWaiting) != 0)
+        Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 2)
+        Swag.require(frame.simulationTick() == 2 and frame.views()[0].camera.distance == 2)
+        Swag.require(mirror.transforms[instance.slot].m[3, 0] == 0)
+        waitForWorldPacket(ref handoff, ready, 2)
+        Swag.require(Swag.atomicLoad(ref run.done) == 0)
+
+        if cancel
+        {
+            handoff.cancelDelivery()
+            Swag.require(expect writer.waitFor(5_s))
+            Swag.require(run.outcome == .Cancelled)
+        }
+
+        Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1)
+        Swag.require(frame.simulationTick() == 3 and frame.views()[0].camera.distance == 3)
+        Swag.require(mirror.transforms[instance.slot].m[3, 0] == 3)
+        if not cancel
+        {
+            Swag.require(expect writer.waitFor(5_s))
+            Swag.require(run.outcome == .Received)
+        }
     }
 }
 
@@ -309,6 +489,117 @@ func deliverWorld(thread: *const Threading.Thread)
     Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
     Swag.require(relay.publish(ref mirror) and relay.receive(ref frame) == 1)
     Swag.require(not mirror.resolveInstance(reference).isValid() and not frame.resolveInstance(reference).isValid())
+}
+
+// Duplicate edits reduce to the last live generation before motion and bounds are updated.
+func checkDuplicateTransforms(slotCount: u32)
+{
+    let scene = rowScene(4)
+    var world, mirror: RenderWorld
+    world.extract(ref scene)
+    let identity = Matrix4x4.createIdentity()
+    for _ in 4 until slotCount
+    {
+        discard world.add(0, identity)
+    }
+
+    let first = world.instanceOf(0)
+    let stale = world.instanceOf(1)
+    let third = world.instanceOf(2)
+    let fourth = world.instanceOf(3)
+    world.remove(stale)
+    let replacement = world.add(0, Matrix4x4.createIdentity())
+    Swag.require(replacement.slot == stale.slot and replacement.generation != stale.generation)
+    let reflected = Matrix4x4.createScale({-1, 1, 1})
+    let collapsed = Matrix4x4.createScale({1, 1, 0})
+    let teleport  = Matrix4x4.createTranslation({500, 7, 0})
+    let edits: [7] InstanceTransformEdit = [{first, teleport}, {replacement, teleport}, {third, reflected},
+                                            {first, Matrix4x4.createIdentity()}, {fourth, teleport},
+                                            {replacement, collapsed}, {stale, teleport}]
+    var expected = world
+    expected.setTransform(third, reflected)
+    expected.setTransform(fourth, teleport)
+    expected.setTransform(replacement, collapsed)
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+
+    let prior = world.changeCursor()
+    let placed = world.placementRevision
+    let depth = world.depthRevision
+    let firstMoving = world.isMoving(first.slot)
+    Swag.require(world.setTransforms(edits) == 3)
+    Swag.require(world.placementRevision != placed and world.depthRevision == depth + 1)
+    Swag.require(world.isMoving(first.slot) == firstMoving and world.isMoving(third.slot) and world.isMoving(replacement.slot))
+    Swag.require(world.mirrored[third.slot] and world.singular[replacement.slot])
+    var slots: Array!{u32}
+    Swag.require(world.changedSlots(prior, ref slots) and slots.toSlice() == [third.slot, fourth.slot, replacement.slot])
+    requireMirror(ref world, ref expected)
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    requireMirror(ref mirror, ref expected)
+
+    let current = world.changeCursor()
+    let revision = world.placementRevision
+    Swag.require(world.setTransforms(edits) == 0)
+    Swag.require(world.changeCursor().serial == current.serial and world.placementRevision == revision and world.depthRevision == depth + 1)
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 0)
+}
+
+// Exercise both dense and sparse duplicate tracking with the same effective edits.
+#test
+{
+    checkDuplicateTransforms(4)
+    checkDuplicateTransforms(32768)
+}
+
+// Disjoint workers publish only changed slots in winner order, including across journal wrap.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Count = 32768_u32
+    let scene = rowScene(1)
+    let identity = Matrix4x4.createIdentity()
+    let moved = Matrix4x4.createTranslation({2, 0, 0})
+    let last = Matrix4x4.createTranslation({3, 0, 0})
+    var original: RenderWorld
+    original.extract(ref scene)
+    var edits: Array!{InstanceTransformEdit}
+    edits.add({original.instanceOf(0), moved})
+    for slot in 1 until Count
+    {
+        edits.add({original.add(0, identity), slot % 4 == 0 ? moved : identity})
+    }
+
+    for duplicates in [false, true]
+    {
+        var world = original
+        if duplicates
+        {
+            edits.add({edits[0].instance, last})
+        }
+
+        // Start just before the ring's end. The test only reads the new entries.
+        world.changeEnd = world.changeRing.count - 2
+        let prior = world.changeCursor()
+        let depth = world.depthRevision
+        Swag.require(world.setTransforms(edits.toSlice()) == Count / 4 and world.depthRevision == depth + 1)
+        var journal: Array!{u32}
+        Swag.require(world.changedSlots(prior, ref journal) and journal.count == Count / 4)
+        for slot, index in journal
+        {
+            let expected = duplicates ? cast(u32, (index + 1) % journal.count) * 4 : cast(u32, index) * 4
+            Swag.require(slot == expected)
+        }
+
+        requireMatrix(world.transforms[0], duplicates ? last : moved, 0)
+        for slot in 1 until Count
+        {
+            requireMatrix(world.transforms[slot], slot % 4 == 0 ? moved : identity, 0)
+        }
+
+        let current = world.changeCursor()
+        Swag.require(world.setTransforms(edits.toSlice()) == 0)
+        Swag.require(world.changeCursor().serial == current.serial and world.depthRevision == depth + 1)
+    }
 }
 
 // Replaying a game transform column only publishes effective changes.
@@ -1095,6 +1386,82 @@ func changeWorld(thread: *const Threading.Thread)
     Swag.require(mirror.changedSlots(after, ref slots) and slots.isEmpty())
 }
 
+// Large local draw-table journals can repeat slots while an independent reader still needs
+// the ordered edits. Compare both CPU mirrors against a full refresh through wrap and recovery.
+#test
+{
+    var device, referenceDevice: RecordingDevice
+    let gpu: IDevice = ref device
+    let referenceGpu:            IDevice = ref referenceDevice
+    var table, reference:        DrawTable
+    defer
+    {
+        table.release(gpu)
+        reference.release(referenceGpu)
+    }
+
+    const Slots = 2048_u32
+    const Moved = 1000_u32
+    let scene = rowScene(Slots)
+    var world: RenderWorld
+    world.extract(ref scene)
+    expect table.upload(gpu, ref world, true)
+    expect reference.upload(referenceGpu, ref world, true)
+    var wrapped          = false
+    var journal: Array!{u32}
+    let sweeps:  [5] u32 = [5000, 5000, 5000, 18000, 1]
+    let unique:  [5] u64 = [Moved, Moved, Moved, 0, 1]
+    for visits, step in sweeps
+    {
+        let cursor = world.changeCursor()
+        if step == 2
+        {
+            let added = world.add(0, Matrix4x4.createTranslation({3000, 0, 0}))
+            Swag.require(added.slot == Slots)
+        }
+
+        for change in visits
+        {
+            let slot     = (change % Moved * 257) % Slots
+            let position = Vector3{cast(f32, slot), cast(f32, step * 20000 + change + 1), 0}
+            world.setTransform(world.instanceOf(slot), Matrix4x4.createTranslation(position))
+        }
+
+        expect table.upload(gpu, ref world, true)
+        reference.cursor = {}
+        expect reference.upload(referenceGpu, ref world, true)
+        let end = world.changeCursor()
+        Swag.require(table.cursor == end and table.changes.count == unique[step])
+        Swag.require(table.records.count == reference.records.count and table.cullRecords.count == reference.cullRecords.count)
+        Swag.require(table.meshCounts.toSlice() == reference.meshCounts.toSlice())
+        for slot in world.slotCount()
+        {
+            Swag.require(Memory.bytesEqual(ref table.records[slot], ref reference.records[slot]))
+            Swag.require(Memory.bytesEqual(ref table.cullRecords[slot], ref reference.cullRecords[slot]))
+        }
+
+        let capacity = world.changeRing.count
+        journal.clear()
+        if world.changedSlots(cursor, ref journal)
+        {
+            Swag.require(visits < capacity and journal.count == visits + (step == 2 ? 1 : 0))
+            let first = step == 2 ? 1 : 0
+            for slot, index in journal.toSlice()[first to]
+            {
+                Swag.require(slot == (index % Moved * 257) % Slots)
+            }
+
+            wrapped = wrapped or cursor.serial / capacity != end.serial / capacity
+        }
+        else
+        {
+            Swag.require(visits > capacity and journal.isEmpty())
+        }
+    }
+
+    Swag.require(wrapped)
+}
+
 // A busy producer keeps only the two queued frames. The camera, nested
 // trail points and other view data still belong to the received world.
 #test
@@ -1124,10 +1491,10 @@ func changeWorld(thread: *const Threading.Thread)
                                   textures: textures, wetnessFields: wetness},
                                  {camera: {distance: 9}}]
 
-    Swag.require(handoff.publishFrame(ref source, views, 0))
+    Swag.require(handoff.publishFrame(ref source, views, 0, originRevision: 10))
     camera.effectsDistance = 21
     timing.simulationSeconds = 0.25
-    Swag.require(handoff.publishFrame(ref source, views, 1), "a camera-only tick was not published")
+    Swag.require(handoff.publishFrame(ref source, views, 1, originRevision: 10), "a camera-only tick was not published")
     let atTickOne = source
     source.remove(old)
     let reused = source.add(0, identity)
@@ -1152,14 +1519,16 @@ func changeWorld(thread: *const Threading.Thread)
     for index in source.changeRing.count
     {
         source.setTransform(moving, Matrix4x4.createTranslation({0, cast(f32, index + 1), 0}))
-        Swag.require(not handoff.publishFrame(ref source, views, 2))
+        Swag.require(not handoff.publishFrame(ref source, views, 2, originRevision: 11))
     }
 
     let stalled = ref handoff.packets[writeSlot].frame
     Swag.require(not stalled.hasFrame() and stalled.records.capacity == viewCapacity, "a rejected publication copied its views")
+    Swag.require(stalled.originRevision() == 0)
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 2)
     requireMirror(ref mirror, ref atTickOne)
     Swag.require(frame.hasFrame() and frame.simulationTick() == 1 and mirror.contains(old) and not mirror.contains(reused))
+    Swag.require(frame.originRevision() == 10)
     Swag.require(mirror.lights.records[light.slot].range == 2 and mirror.materials[0].value.roughness == 0.25)
     let delivered = frame.views()
     Swag.require(delivered.count == 2 and delivered[1].camera.distance == 9)
@@ -1171,15 +1540,17 @@ func changeWorld(thread: *const Threading.Thread)
     Swag.require(delivered[0].particleTrails[1].points[0].position.x == 6 and delivered[0].wetnessFields[0].elevation == 8)
 
     let writing = handoff.writer
-    Swag.require(handoff.publishFrame(ref source, views, 2))
+    Swag.require(handoff.publishFrame(ref source, views, 2, originRevision: 11))
     Swag.require(handoff.packets[writing].full, "the world changed beyond its retained log")
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1)
     requireMirror(ref mirror, ref source)
     Swag.require(frame.simulationTick() == 2 and not mirror.contains(old) and mirror.contains(reused))
+    Swag.require(frame.originRevision() == 11)
     Swag.require(mirror.lights.records[light.slot].range == 4 and mirror.materials[0].value.roughness == 0.5)
     Swag.require((unwrap frame.views()[0].explicitCamera).effectsDistance == 22 and frame.views()[1].camera.distance == 19)
     Swag.require(frame.views()[0].particleTrails[1].points[0].position.x == 16)
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 0 and frame.simulationTick() == 2)
+    Swag.require(frame.originRevision() == 11)
 
     // World-only callers keep their original idle behavior. A later world-only
     // change clears the old frame instead of pairing its camera with new placements.
@@ -1187,9 +1558,10 @@ func changeWorld(thread: *const Threading.Thread)
     source.setTransform(reused, Matrix4x4.createTranslation({1, 0, 0}))
     Swag.require(handoff.publish(ref source))
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and not frame.hasFrame() and frame.views().count == 0)
+    Swag.require(frame.originRevision() == 0)
     requireMirror(ref mirror, ref source)
 
     Swag.require(handoff.publishFrame(ref source, [], 0))
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and frame.hasFrame())
-    Swag.require(frame.simulationTick() == 0 and frame.views().count == 0)
+    Swag.require(frame.simulationTick() == 0 and frame.originRevision() == 0 and frame.views().count == 0)
 }

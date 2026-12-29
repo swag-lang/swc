@@ -60,7 +60,7 @@ impl TransparentVisibilityPass
                 pushConstantBytes: ScreenDispatch.PushConstantBytes}
     }
 
-    mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32, region: TransmissionRegion, resolution: ScreenSpaceResolution, reach: f32, frame: u32, proxyGuard, temporal: bool)
+    mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32, region: TransmissionRegion, resolution: ScreenSpaceResolution, reach: f32, frame: u32, proxyGuard, temporal: bool, viewTextures: [..] const GraphResource = [])
         where ends graph
     {
         // Full screen-space AO uses half resolution here; the reduced presets use quarter
@@ -82,6 +82,7 @@ impl TransparentVisibilityPass
         .constants.low   = cells.left | (cells.top << 16)
         .constants.high  = cells.right | (cells.bottom << 16)
         let pass = graph.addPass("transparent indirect visibility", .Compute)
+        readViewTextures(graph, pass, viewTextures)
         graph.read(pass, top)
         graph.write(pass, .output)
     }

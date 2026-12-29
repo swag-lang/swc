@@ -33,7 +33,10 @@ impl Shared
         let owner   = allocator orelse Swag.getContext().allocator
         let storage = Memory.new!{SharedStorage!{T}}(owner)
         storage.allocator = owner
-        storage.value     = #move value
+        #[Swag.Trusted("The storage was made above, and nothing else has it yet")]
+        {
+            storage.value = #move value
+        }
         return {storage}
     }
 

@@ -469,6 +469,7 @@ impl MemoryChecker
         let place   = .placeAt(address, offset, size)
         let first   = place.first
         let isExact = first != AnyOffset and .graph.isOne(region) and not .isShared(region, first, size)
+        let isWhole = .isWholeVariable(region, first, place.size)
         var next    = .graph.regions[region].firstWord
         while next != NoValue
         {
@@ -504,6 +505,12 @@ impl MemoryChecker
                         from = .flow.firstWord + held
                     }
                 }
+            }
+
+            else if isWhole and source != NoValue and .flow.fresh.numberOf[source] == OnlyFresh
+            {
+                // The constant is in each element, also in those that no number tells apart.
+                kind = .Fresh
             }
 
             .giveValue(at, .flow.firstWord + word, kind, from, isActing, region)
@@ -585,14 +592,13 @@ impl MemoryChecker
 
         let region = .graph.find(.regionOf[address])
         let first  = .shiftOf[address]
-        var word   = .graph.isOne(region) and first != AnyOffset and not .isShared(region, first, size) ? .graph.regions[region].firstWord : NoValue
+        let isWhole = .isWholeVariable(region, first, size)
+        var word    = .graph.isOne(region) and first != AnyOffset and not .isShared(region, first, size) ? .graph.regions[region].firstWord : NoValue
         while word != NoValue
         {
             let item = .graph.words[word]
             if .isFollowed(word) and
-               item.offset != AnyOffset and
-               first <= item.offset and
-               item.offset < first + #wrap size
+               (isWhole or item.offset != AnyOffset and first <= item.offset and item.offset < first + #wrap size)
             {
                 .giveValue(at, .flow.firstWord + word, .Fresh, 0, isActing, region)
             }

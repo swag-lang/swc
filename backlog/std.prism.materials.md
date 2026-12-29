@@ -611,11 +611,9 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   is a visibility buffer, as Nanite and the meshlet renderers use. Geometry rasterizes instance
   and triangle identifiers, then a compute resolve shades each pixel once per material. Shading
   cost then no longer depends on triangle count or overdraw, which is the step toward meshlets
-  and virtualized geometry. Until compute exists (OpenGL 3.3 today), the opaque path is
-  clustered forward behind a depth prepass. Both share the same pass-independent material
-  functions and the same cluster light lists (std.prism.shadows.001), so moving to the visibility buffer
-  changes the pass, not the shading. Alpha mask stays in this path, with alpha-to-coverage under
-  MSAA.
+  and virtualized geometry. The clustered forward path uses a depth prepass and shares the
+  same material functions and cluster light lists (std.prism.shadows.001). Alpha masking
+  uses alpha-to-coverage with MSAA.
 - Decision for transparent surfaces: a separate forward pass after the opaque passes, shaded
   with the same material functions and cluster lights. Draws are sorted back to front, which is
   what the glTF reference does. Sorting and compositing are separate steps, so order-independent
@@ -1288,6 +1286,15 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Evidence: the logical output of HDR capture, depth and half-resolution caustics
   totals 102.83 MiB at 4K
   before reads, multisampling and the crossing mask.
+- Evidence: Centering the shallow height differences at the vertex removes the half-cell bias
+  in water normals. On a 900 × 506 Vulkan frame of a circular impulse in a flat basin
+  (96 × 96 cells at 12.5 cm), the mean RGB difference across the vertical symmetry axis
+  falls from 16.83 to 2.38 display codes. The height field and camera are held fixed.
+  A shader test checks the slope at a symmetric crest and on both flanks. Alder Run's
+  river-contact shot uses the same solved and displayed times on both builds. In alternating
+  lavapipe runs of the held circular impulse (120 warmed frames per build, 1× MSAA), median
+  water-surface time was 34.86 to 35.74 ms, p95 was 39.93 to 43.63 ms, and median full-frame GPU
+  time was 57.22 to 58.86 ms.
 - Done when: publish reproducible commands, adapter, driver, settings and at least three
   cold and warm runs at 1080p and 4K on integrated and discrete GPUs, MSAA 1× and 4×.
   Report CPU/GPU p50/p95/p99, frame time, waits and memory. Separate solve, packing,
@@ -1352,15 +1359,26 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.024 — Preserve painted terrain features across mesh levels
 
 - Tags: #feature #test #rendering #3d #streaming
-- Next: paint a triangular weight stripe parallel to Z on a flat two-layer tile, 2 m wide
-  with peak one at X = 16 or 17 m. Sweep grid steps 1, 2, 4 and 8 m. Compare a per-node
-  paint error with independently streamed, area-filtered weight maps with shared borders.
-  Keep vertex weights as fallback. Repeat on oblique riverbanks and slope-driven paint.
+- Next: Measure the remaining blur across mixed cuts against an independent paint map. Replay
+  camera transitions across oblique banks and slope-driven paint with limited residency.
 - Evidence: a native cook of the flat stripe gives integrated weights of 1, 2, 4 and 8 m
   at 1, 2, 4 and 8 m spacing when its peak lies at X = 16 m. A peak at 17 m gives
   1, 0, 0 and 0 m at the same spacings. Elevation error stays zero in both cases.
   The alpine flight changes dominant layer at 606 of 4,096 sampled points between
   uniform 1 and 8 m cuts. [Terrain paint measurements](../bench/render-benchmark/reports/cooking.md#paint-at-forced-terrain-levels)
+- Evidence: The cook integrates the finest paint lattice around each coarse vertex, so the two
+  isolated 2 m stripes retain 1 m of integrated weight and their authored centers at 8 m spacing.
+  Shared vertices in adjacent regions use the same samples. Strong resolved paint transitions
+  retain their vertex values. The format and the vertex count are unchanged.
+- Evidence: At 960 x 540 with the same 8 m cut and camera, mean RGB error in the stripe crop
+  against the 1 m render falls from 10.84 to 4.88 codes. In a separate crop at the oblique bank it
+  remains 6.87 codes. The two 1 m renders compare pixel for pixel.
+- Cost: On lavapipe at 800 x 450, with 128 timed frames per version over eight alternating
+  runs, the forward-pass median is 23.55 to 26.43 ms and the full GPU frame is 35.14 to
+  39.53 ms (p95 45.84 to 55.79 ms) with the same coarse tile. The two restored stripes make
+  more pixels mix layers. The median cook is 77.2 to 89.9 ms for the 256 m square and 264.5
+  to 303.2 ms for the 512 m square, across eight cooks per version and size. Packed sizes
+  of about 5.32 and 21.21 MB are retained.
 - Done when: both stripe phases remain visible at 80 m depth, 1080p and 60° vertical FOV.
   Bound integrated weight loss and temporal drift against the finest reference at equal
   budgets. Check raster, traced lighting and scatter masks across page misses and rebases.

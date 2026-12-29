@@ -576,6 +576,72 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
     Swag.require(recordedDraws(device).isEmpty())
 }
 
+
+// A rejected second material texture must leave the active geometry and bindings drawable.
+// A retry installs the replacement and retires the previous scene.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = studioRenderer(gpu)
+    let target = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(target)
+    var scene = texturedSquare({magFilter: .Nearest})
+    scene.images.add(Pixel.Image.create(4, 4, .RGBA8))
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    expect renderer.upload(ref scene)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    renderer.finishFrames()
+    let before = recordedDraws(device)
+    Swag.require(before.count == 1)
+    let old = before[0]
+    let map = unit(.BaseColor)
+    let count = device.liveCount()
+    let createdTextures = device.textures.count
+    let createdSamplers = device.samplerIds.count
+
+    var replacement = texturedSquares(2, {magFilter: .Linear})
+    replacement.images.add(Pixel.Image.create(4, 4, .RGBA8))
+    replacement.images.add(Pixel.Image.create(8, 8, .RGBA8))
+    device.textureQuota = 1
+    requireError(try renderer.upload(ref replacement), message: "the recording device is out of texture memory")
+    Swag.require(device.textures.count == createdTextures + 1 and device.samplerIds.count == createdSamplers + 1)
+    let abandonedTexture = device.textures.back().id
+    let abandonedSampler = device.samplerIds.back()
+    Swag.check(not device.owns(abandonedTexture, .Texture) and not device.owns(abandonedSampler, .Sampler))
+    for entry in device.tables[cast(u32, DescriptorKind.Texture)]
+    {
+        Swag.check(entry.id != abandonedTexture, "a failed replacement kept an image descriptor")
+    }
+
+    for entry in device.tables[cast(u32, DescriptorKind.Sampler)]
+    {
+        Swag.check(entry.id != abandonedSampler, "a failed replacement kept a sampler descriptor")
+    }
+
+    Swag.check(device.liveCount() == count, "a failed replacement changed the live resources")
+    Swag.require(device.owns(old.vertices, .Buffer) and device.owns(old.textures[map], .Texture) and
+                 device.owns(old.samplers[map], .Sampler), "a failed replacement discarded the active scene")
+
+    device.textureQuota = Swag.U64.Max
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let unchanged = recordedDraws(device)
+    Swag.require(unchanged.count == 1 and unchanged[0].vertices == old.vertices and
+                 unchanged[0].textures[map] == old.textures[map] and unchanged[0].samplers[map] == old.samplers[map])
+
+    expect renderer.upload(ref replacement)
+    Swag.require(not device.owns(old.vertices, .Buffer) and not device.owns(old.textures[map], .Texture) and
+                 not device.owns(old.samplers[map], .Sampler))
+    world.extract(ref replacement)
+    camera.fit(replacement.bounds())
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let after = recordedDraws(device)
+    Swag.require(after.count == 2 and after[0].textures[map] != after[1].textures[map])
+}
+
 // A failed draw table growth preserves the live storage and retries the upload.
 #test
 {
@@ -1612,6 +1678,24 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     Swag.require(next.pixels[0] == cast(u8, copies[1].ticket.value))
 }
 
+// Readback polling uses the device's error-reporting service when it is available.
+#test
+{
+    let owner = expect Gpu.CpuDevice.open()
+    defer Gpu.CpuDevice.close(owner)
+    let other = expect Gpu.CpuDevice.open()
+    defer Gpu.CpuDevice.close(other)
+    let issued: IDevice = owner
+    let foreign: IDevice = other
+
+    let ticket = expect issued.submit({lists: []})
+    var readback: TargetReadback
+    readback.slots[0] = {ticket: ticket, pending: true}
+    Swag.require(expect readback.isReady(issued, 0))
+    requireError(try readback.isReady(foreign, 0), Errors.BadParameterError)
+    Swag.require(readback.isPending(0))
+}
+
 // Pending copies cannot replace a displayed frame. A completed prefix publishes its newest pose.
 #test
 {
@@ -1700,8 +1784,11 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     published.startReadback(ref view, gpu, target)
     published.notifier.indicateFailure(.VK_ERROR_DEVICE_LOST)
     published.publishReady(ref view, gpu, ref profiler)
-    let failure = view.status().failure
-    Swag.require(failure == "cannot render the scene: wait for frame copy returned VkResult.VK_ERROR_DEVICE_LOST", failure)
+    let status = view.status()
+    Swag.require(status.completedFrame == 1)
+    Swag.require(status.failure == "cannot render the scene: wait for frame copy returned VkResult.VK_ERROR_DEVICE_LOST", status.failure)
+    var serial = Swag.U64.Max
+    Swag.require(view.takeFrame(ref serial).pixels.isEmpty() and serial == 0)
     Swag.require(published.reserved == 0 and published.hasReadbackRoom() and device.waited == 0)
 }
 

@@ -317,14 +317,6 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   or each lead is explained.
 - Related: std.prism.shadows.006
 
-### std.prism.validation.011 — Let the shader boundary test run on Linux
-
-- Tags: #bug #test #investigate #linux #3d
-- Evidence: `boundary.swg:115` stops with an uncaught `InvalidFileNameError` in native Linux release code, and the
-  tests after it do not run. Every other functional test of the module passes when it is left out.
-- Next: find which path of the test is refused, and whether the test or `Core.Path` is wrong.
-- Done when: the test passes on Linux and the whole suite runs.
-
 ### std.prism.validation.014 — Explain a cook lookup that misses a shared result
 
 - Tags: #bug #test #flaky #investigate #windows #3d #streaming

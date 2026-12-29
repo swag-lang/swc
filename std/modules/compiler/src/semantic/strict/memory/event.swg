@@ -104,6 +104,7 @@ impl MemoryChecker
         }
 
         let steps = .graph.steps
+        .settleChoices()
         .joinGiven()
         .joinLoose()
         .tieWays()
@@ -908,7 +909,7 @@ impl MemoryChecker
             for i in .graph.regions.count where .graph.ups[i] == i and .graph.regions[i].flags & .Param
             {
                 let given = cast(u32, i)
-                if given != region and not .isCallerView(given) and .endsRegion(held, given, known.count == 0) and not .isHolderOf(given, region, 0)
+                if given != region and not .isCallerView(given) and .endsRegion(held, given, known.count == 0) and not .isHolderOf(given, region)
                 {
                     .push(given)
                 }
@@ -947,8 +948,9 @@ impl MemoryChecker
         return TypeTable.isPair(types.storageKind(types.plainOf(.program.params[info.firstParam + item.root].type)))
     }
 
-    // Returns whether a region is a part of an object, in it or behind what it owns.
-    private mtd isHolderOf(holder, region, depth: u32)->bool
+    // Returns whether a region is a part of an object, in it or behind what it owns. Each region is seen once: in a dense graph, the paths are too
+    // many to follow each one.
+    private mtd isHolderOf(holder, region: u32)->bool
     {
         const MaxDepth = 8_u32
         if region == holder
@@ -956,15 +958,43 @@ impl MemoryChecker
             return true
         }
 
-        var at = depth == MaxDepth ? NoValue : .graph.regions[region].firstLink
-        while at != NoValue
+        var found: Array!{u32}
+        found.add(region)
+        var first = 0_u64
+        for _ in MaxDepth
         {
-            let link = .graph.links[at]
-            at = link.next
-            if link.kind == .Inside and .isHolderOf(holder, .graph.find(link.region), depth + 1)
+            let last = found.count
+            if first == last
             {
-                return true
+                break
             }
+
+            for i in first until last
+            {
+                var at = .graph.regions[found[i]].firstLink
+                while at != NoValue
+                {
+                    let link = .graph.links[at]
+                    at = link.next
+                    if link.kind != .Inside
+                    {
+                        continue
+                    }
+
+                    let next = .graph.find(link.region)
+                    if next == holder
+                    {
+                        return true
+                    }
+
+                    if not found.contains(next)
+                    {
+                        found.add(next)
+                    }
+                }
+            }
+
+            first = last
         }
 
         return false
@@ -3259,7 +3289,8 @@ impl MemoryChecker
                    not .isTreeOwner(info, i)
                 {
                     let size = isOne and .types.sizeOf(target) != 0 ? .types.sizeOf(target) : WholeSize
-                    if .leadsToEnded(ref event, .graph.find(.regionOf[args[at]]), .shiftOf[args[at]], size)
+                    let need = .needsApart(ref event, i)
+                    if .leadsToEnded(ref event, .graph.find(.regionOf[args[at]]), .shiftOf[args[at]], size, need == .Views or need == .Address)
                     {
                         .canAssume = .canAssume or event.hasLost
                         let clause = .apartText(.graph.find(.regionOf[args[at]]), ref event)
@@ -3275,7 +3306,7 @@ impl MemoryChecker
                         break
                     }
 
-                    if .needsApart(ref event, i) and .canLeadToEnded(ref event, .shiftOf[args[at]], size)
+                    if need != .None and .canLeadToEnded(ref event, .shiftOf[args[at]], size, need, i)
                     {
                         .canAssume = true
                         let name = .program.names.get(.program.params[info.firstParam + i].name)
@@ -3605,7 +3636,8 @@ impl MemoryChecker
     //
     // A closure reads its captures again at each call: what a captured owner has can end between two calls, and what a captured view
     // shows cannot. The capture that the event itself ends does not count.
-    private mtd leadsToEnded(event: *const MemoryEvent, start: u32, first, size: u64)->bool
+    // With `isKept`, the object that has the place does not count: it knows its storage after the end.
+    private mtd leadsToEnded(event: *const MemoryEvent, start: u32, first, size: u64, isKept = false)->bool
     {
         // What ends every object of a type has no place.
         let goal = event.place.region != NoValue ? .graph.find(event.place.region) : NoValue
@@ -3627,6 +3659,12 @@ impl MemoryChecker
                           region == goal and
                           (at != 0 or meets(first, size, event.place.first, event.place.size))
             let isOther = goal != NoValue and .canBeSame(region, goal)
+            if isKept and (region == goal or isOther) and not .endedSeen.contains(region)
+            {
+                at += 1
+                continue
+            }
+
             if not isInside and (isPlace or isOther or .endedSeen.contains(region))
             {
                 return true

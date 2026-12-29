@@ -8,9 +8,9 @@ using Core
 // thread, and its GPU passes in the process "Prism GPU", one track per queue. The passes start
 // at [[Prism.FrameStats.gpuStart]] when the clocks are calibrated and at
 // [[Prism.FrameStats.submitNs]] otherwise. Times are microseconds from the
-// start of the first frame added. Event arguments carry the frame index, job relationships,
-// and whether the GPU clock was calibrated. A frame is added once: adding it again, or an older frame, as
-// when the latest statistics did not change between two renders, adds nothing.
+// start of the first frame added. Event arguments carry the frame index, the submission serial
+// for a view batch, job relationships, and GPU clock calibration. Each trace accepts frames with
+// increasing indices from one profiler.
 //
 // ```swag
 // var trace: Prism.FrameTrace
@@ -142,6 +142,11 @@ impl FrameTrace
                                          stats.gpuStart.isValid(),
                                          stats.gpuStart.maxDeviationNs,
                                          stats.droppedJobs)
+        if stats.submissionSerial
+        {
+            frameArgs += Format.toString(",\"submission_serial\":%", stats.submissionSerial)
+        }
+
         if shadows
         {
             frameArgs += Format.toString(",\"shadow_pages_requested\":%,\"shadow_pages_invalidated\":%,\"shadow_pages_new\":%,\"shadow_pages_redrawn\":%,\"shadow_pages_cached\":%,\"shadow_pages_waiting\":%,\"shadow_pages_waiting_stale\":%",

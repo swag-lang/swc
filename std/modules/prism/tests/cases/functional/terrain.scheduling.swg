@@ -71,8 +71,8 @@ impl IRenderOverlay for RefinementFrameGate
     mtd impl release(_: IDevice) {}
 }
 
-// A patch denied by the geometry budget leaves the reader of the coarse tile
-// in flight. Giving the same request room later still lets it refine.
+// A patch denied by the geometry budget leaves the tile's reader in flight.
+// This also applies to an upgrade of a settled patch. More room admits both.
 #test
 {
     var device: RecordingDevice
@@ -111,6 +111,7 @@ impl IRenderOverlay for RefinementFrameGate
     let near = TerrainLodView{eye: {2, 1, 2}, pixelScale: 100, orthographic: true}
     terrain.refinement.consider(ref terrain.cells, tree.value.first, tree.value.firstMesh, {}, {}, ref near, 4, 4, options)
     Swag.require(terrain.refinement.wanted.count == 1 and terrain.refinement.wanted[0].factor == 4)
+    let dense = terrain.refinement.wanted[0]
 
     var gate = RefinementFrameGate{reading: Sync.Event.create(), resume: Sync.Event.create()}
     let overlays: [1] IRenderOverlay = [ref gate]
@@ -139,6 +140,46 @@ impl IRenderOverlay for RefinementFrameGate
     expect terrain.refinement.update(ref terrain.cells, options, 0.1)
     Swag.require(not renderer.hasFrameInFlight() and terrain.refinement.ticket.isValid() and terrain.refinement.patches.count == 1)
     Swag.require(terrain.refinement.patches[0].request.factor == 2)
+
+    let coarse = terrain.refinement.patches[0].request
+    for _ in 5
+    {
+        expect terrain.refinement.begin(ref terrain.cells, options.relief)
+        terrain.refinement.wanted.add(coarse)
+        expect terrain.refinement.update(ref terrain.cells, options, 0.1)
+    }
+
+    expect terrain.refinement.begin(ref terrain.cells, options.relief)
+    Swag.require(terrain.refinement.patches[0].visible and terrain.refinement.patches[0].blend == 1)
+    renderer.setMeshMemoryBudget(renderer.meshResidentBytes())
+    gate.reading.reset()
+    gate.resume.reset()
+    expect renderer.renderPrepared(ref world, func||(_: Threading.TaskJob) fail {},
+                                   {camera: camera, target: target, settings: renderer.settings, overlays: overlays},
+                                   func||(failure: string) { Swag.require(failure == "", failure) })
+    Swag.require(expect gate.reading.waitFor(30_s))
+    terrain.refinement.wanted.add(dense)
+    timer.restart()
+    expect terrain.refinement.update(ref terrain.cells, options, 0.1)
+    let upgradeElapsed = timer.elapsedMicroseconds()
+    Console.printf("held CPU frame: budget-denied terrain upgrade returned in % us\n", upgradeElapsed)
+    Swag.require(renderer.hasFrameInFlight() and not terrain.refinement.ticket.isValid(),
+                 Format.toString("a budget-denied upgrade joined its reader after % us", upgradeElapsed))
+    Swag.require(terrain.refinement.patches[0].request.factor == 2 and terrain.refinement.patches[0].blend == 1)
+    gate.resume.signal()
+
+    renderer.setMeshMemoryBudget(baseBytes + 128 * 1024)
+    expect terrain.refinement.update(ref terrain.cells, options, 0.1)
+    Swag.require(not renderer.hasFrameInFlight() and terrain.refinement.ticket.isValid())
+    for _ in 12
+    {
+        expect terrain.refinement.begin(ref terrain.cells, options.relief)
+        terrain.refinement.wanted.add(dense)
+        expect terrain.refinement.update(ref terrain.cells, options, 0.1)
+    }
+
+    expect terrain.refinement.begin(ref terrain.cells, options.relief)
+    Swag.require(terrain.refinement.patches[0].request.factor == 4 and terrain.refinement.patches[0].blend == 1)
 }
 
 // The sampled lift follows the terrain's triangle diagonal, including its

@@ -631,6 +631,12 @@ impl SrgbCurve
 
 private var g_SrgbTransfer = #run SrgbCurve.create()
 
+// The page cooker uses the same mip filter as the resident texture cooker.
+internal func halveTextureLevel(image: *const Pixel.Image, linearLight: bool)->Pixel.Image
+{
+    return halve(image, linearLight ? ref g_SrgbTransfer : null)
+}
+
 // Returns half the size of an RGBA8 image, at least one texel. Each box covers its full
 // normalized area, including fractional edge texels on odd levels.
 // Both buffers use the same row order, top first for raw packs and bottom first for encoders.
@@ -778,7 +784,7 @@ private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve
 
 // Decodes a whole image file and cooks its levels, which it delivers largest first, as a
 // streamed range of levels; publishes them as the pack of `cook` in `cache` when it has a key.
-func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *VulkanBc7Encoder)->struct {format: TextureFormat, partial: bool} fail
+func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *VulkanBc7Encoder, verifiedDigest: maybe *const Hash.Md5.Digest = null)->struct {format: TextureFormat, partial: bool} fail
     where ends cache
 {
     if cook.enabled
@@ -856,6 +862,14 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
         }
     }
 
+    if verifiedDigest
+    {
+        // The pixels and any stored blocks now own their data. The digest already
+        // covers the exact bytes borrowed by this cook.
+        context.input = []
+        context.releaseSourceRanges()
+    }
+
     let cooked = try cook.cook(image, partial ? null : encoder, context, blocks, reducedMask: partial and adjustsMask ? ref reducedMask : null,
                                reducedColor: partial and cook.splitColor ? ref reducedColor : null)
     if context.isCancelled()
@@ -868,7 +882,7 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
     {
         // A source replaced after lookup can still be displayed from the decoded bytes.
         let key     = cook.keyOf(cooked)
-        let digests = [Hash.Md5.compute(context.input)]
+        let digests = [verifiedDigest ? deref verifiedDigest : Hash.Md5.compute(context.input)]
         let recipe  = cook.recipe("", 0, 0, vulkanBc7: cooked.vulkanBc7)
         context.sourceChanged = recipe.sourceKey(digests, []) != key
         if not context.sourceChanged and not context.isCancelled()
@@ -925,15 +939,15 @@ private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: Texture
 // Reads the representative extent and its canvas without allocating decoded pixels.
 internal func textureSourceExtent(input: [..] const u8)->(s32, s32) fail
 {
-    let header = try Pixel.ImageReader.decode("", input, {decodePixels: false, decodeMetadata: false})
-    if header.info.representativeIndex >= header.info.frames.count
+    let header = try Pixel.ImageReader.probe("", input)
+    if header.representativeIndex >= header.frames.count
     {
         fail Errors.InvalidFormatError{"the texture has no representative image"}
     }
 
-    let frame  = ref header.info.frames[header.info.representativeIndex]
-    let width  = Math.max(frame.width, header.info.canvasWidth)
-    let height = Math.max(frame.height, header.info.canvasHeight)
+    let frame  = ref header.frames[header.representativeIndex]
+    let width  = Math.max(frame.width, header.canvasWidth)
+    let height = Math.max(frame.height, header.canvasHeight)
     if width <= 0 or height <= 0
     {
         fail Errors.InvalidFormatError{"the texture has an invalid image extent"}
@@ -1096,6 +1110,7 @@ internal impl ImageStreaming
     mtd beginCooked(image: *StreamedImage, stamps: maybe *Cook.SourceStampRequests = null)
         where ends .loader
     {
+        .releaseLookupRead(image)
         if not image.cook.enabled
         {
             .requestWhole(image)
@@ -1107,8 +1122,33 @@ internal impl ImageStreaming
         image.looking     = true
         .loader.release(image.head)
         let recipe = image.cook.recipe(image.path, image.size, image.offset)
-        image.head = (unwrap .cache).requestLookup(ref .loader, .source, recipe, .headPriority(image), image.profileName, .Texture,
-                                                   includeDigests: .hasVulkanCookVariant(image), stamps: stamps, fileRanges: true, allowEncodedShared: true)
+        let cache  = unwrap .cache
+        let variant = .hasVulkanCookVariant(image)
+        let bytes = Cook.VerifiedFileRead.byteCount(image.path.count, image.size)
+        let keep = .onDemand and not image.backing and not variant and not cache.options.verifySources and
+                   image.size and bytes <= .loader.lookupStagingRoom(.lookupBytes)
+        if keep
+        {
+            image.lookupBytes = bytes
+            .lookupBytes += bytes
+        }
+
+        image.head = cache.requestLookup(ref .loader, .source, recipe, .headPriority(image), image.profileName, .Texture,
+                                         includeDigests: variant, stamps: stamps, fileRanges: true, allowEncodedShared: true,
+                                         fileRead: keep ? ref image.lookupRead : null)
+    }
+
+    mtd releaseLookupRead(image: *StreamedImage)
+        where ends .loader
+    {
+        if image.lookupRead.isValid()
+        {
+            .loader.release(image.lookupRead)
+            image.lookupRead = {}
+        }
+
+        .lookupBytes -= image.lookupBytes
+        image.lookupBytes = 0
     }
 
     mtd const hasVulkanCookVariant(image: *const StreamedImage)->bool
@@ -1190,6 +1230,7 @@ internal impl ImageStreaming
     mtd requestCookedHead(image: *StreamedImage, size: u64)
         where ends .loader
     {
+        .releaseLookupRead(image)
         .loader.release(image.head)
 
         // Taken before the read opens the file, so that a pack that replaces it never passes for the one read.
@@ -1204,9 +1245,17 @@ internal impl ImageStreaming
         where ends .loader
     {
         image.cook.enabled = image.cook.enabled and .onDemand
+        let retained = image.lookupRead
+        image.lookupRead = {}
+        defer if retained.isValid()
+        {
+            .loader.release(retained)
+        }
+
+        .releaseLookupRead(image)
         .loader.release(image.head)
         image.head = {}
-        .requestWhole(image)
+        .requestWhole(image, retained: retained)
     }
 
     // Handles the failed read of the header of an image: a missing pack is cooked, a KTX2 file

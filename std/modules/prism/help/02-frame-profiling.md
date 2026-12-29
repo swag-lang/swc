@@ -22,6 +22,16 @@ The code that drives the frame marks the rest: a [[Prism.View]] marks `extract`,
 `animation` and the wait `readback`. Jobs marked before [[Prism.Renderer.render]] belong to the frame it
 ends.
 
+For host view batches, compare `camera setup` and `cull` with `enter view` to see how much
+camera work finishes before the view takes the renderer's shared state. `camera setup` is
+recorded when the camera is prepared by a task. `prepare view batch`
+marks the shared work on the first view's report. Match each report to its
+[[Prism.ViewSubmission]] by [[Prism.FrameStats.submissionSerial]] when frames complete later.
+
+`compile graph` contains queue selection, pass pruning, transient lifetime analysis, heap
+placement when aliasing is enabled, pass binding and barrier planning, and command-list layout.
+Use its child spans to measure each phase before evaluating topology reuse.
+
 ## GPU passes
 
 The render graph writes a timestamp before the barriers of each live pass and another after the

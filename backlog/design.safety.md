@@ -98,6 +98,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`memory.apart_from.swg`, `memory.apart_call.swg`). The body of a private function says it without the clause (`memory.apart_private.swg`).
 - Decided: two parts of one object, and what each part owns, are apart for such a call (`memory.apart_parts.swg`). What a field without an owner shows is
   not: it can be anywhere.
+- Decided: a function that keeps a value of a generic type in a list that it ends says no `apart from`, and each call proves that the views of the
+  value do not lead there (`memory.apart_kept.swg`). The value itself, which a call can give by its address, is judged as before.
 - Open: an element of each of two lists is refused, since both lists can show the same one (`memory.two_lists.swg`).
 - Decided: a variable of a loop is another object at each turn. What only it had is good again at the next one, and a view kept out of the loop is not
   (`memory.loop_turns.swg`). In a source with `Swag.NeverLocks`, a function with a `parallel for` still owes `ends tls`, and this is right: such a
@@ -115,8 +117,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   shown, and the names of arguments and patterns were not seen at all (`memory.hidden_same_name.swg`).
 - Decided: when a call ends a view because its signature does not say that it ends nothing, the error proposes `never writes`
   (`memory.never_writes_said.swg`).
-- Open: right code is refused in a loop over an array of 8 elements or less: an unknown element is any part of any of them, so that a view put in one
-  field counts as what another field has (`tests/strict/open/memory.short_array.swg`). Expected: a place of its own for each field, as in a longer array.
+- Decided: an array of 5 elements or more does not tell its elements apart, nor does a shorter one of structures that hold a structure, such as a
+  list: an element with an unknown number has a place for each field (`memory.short_array.swg`). Before, only an array of more than 8 did, and an
+  unknown element of a shorter one was any part of any of them. Telling apart no element of any array of two or more refuses 8 right places of `core`
+  and changes a refusal of `memory.closure_read_first.swg` and one of `memory.loop_turns.swg`.
 - Decided: a wait on a condition ends the views of what its lock guards (`memory.guarded_wait.swg`). Before, only the lock was looked for in the
   condition itself, and a view taken before the wait was read after it.
 - Open: `old = .face`, `.face = new`, `Memory.delete(old)` owes `ends .face`, although nothing shows this private field. Expected: no clause.
@@ -128,6 +132,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Before, a view and its own picture given to a function that grows the picture, then gives the view to another one, read freed storage.
 - Open: this refuses right calls of windows whose fields lead to objects of a type that is not known, 92 in `swagvault` and 429 in `gui` with
   every source strict, and none in the strict sources.
+- Open: right code is refused when an object has a handle or an interface and also storage of its own that a function changes: what the handle or
+  the interface has behind it can show this storage (`tests/strict/open/memory.borrowed_interface.swg`). With every source strict, `gui` has 1,030
+  errors that say that a field still shows ended storage, mostly fields such as `.cursor.native`, `.wnd.itf`, `.wnd.id` and `.renderer`. A rule
+  that a handle or an interface of an object never shows what the object owns, proven at each store and assumed at the entry of a function, is a
+  decision of the language.
 - Decided: a part of a larger object is not released, nor given to an owner, also through an interface (`memory.released_part.swg`). An object that a
   `maybe IText` marked `Swag.Owns` receives new from `Memory.new` is still refused, as before: this right program needs a trusted block.
 - Evidence: a typed object made from the bytes of an owner ends with these bytes (`memory.made_of_bytes.swg`). No right place of `std` and `apps` is
@@ -924,9 +933,20 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`snappy`, `lz4/frame`, `zstd`, `deflate/parallel`), an entry given to the system that waits or takes a lock (`thread/thread.linux`, `time/timer.*`,
   `system/desktop.cursor.linux`, `system/environment.chooser.linux`), the swap of two owners (`priorityqueue`, `orderedmap`, `algorithms/generic`, `rng`, `slice/treat`,
   `slice/sort`), and a view field beside an owner field of the same object (`serialization/bytesource`, `serialization/read/json.index`).
-- Waiting files of `pixel`: the JPEG 2000 decoder is not started. `icc.swg`, `sccimage.swg`, `metafile/{wmf,plus,decoder}`, `poly/clipper`, `text/typeface`,
+- Waiting files of `pixel`: `icc.swg`, `sccimage.swg`, `metafile/{wmf,plus,decoder}`, `poly/clipper`, `text/typeface`,
   `encode/png/animation`, `encode/jpg/{progressive,sequentialsegments}` and `jbig2/huffmantext` meet refusals that the owner of the checker has. `image/decode/tiff/tiff.swg` waits
   for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The tessellator, the painter and the CPU and GPU devices belong to other sessions.
+- Waiting in the JPEG 2000 codec: `decode/jp2/{sampled,jp2packets,jp2container,jp2}.swg` and `encode/jp2/jp2writer.swg`; its other files are strict.
+  `jp2.swg` has its slices and the rectangles of its block lanes, and waits for two refusals.
+- Problem: `TileData.append` of `jp2.swg` is refused: `.first`, a view of the input, is said to show what `.parameters = #move fresh` and the `add` of
+  `.progression` and `.joined` end, and no clause says otherwise. `reconstructSycc`: after a loop that resizes `samples[channel]`, a `[4] [..] Sample`
+  made of the views of the four arrays is said to show what `resize` ended.
+- Problem: checker refusals of the JPEG 2000 codec. `jp2packets`: with `struct Bits { #[Swag.View] source: *Cursor }`, a method `readBand(bits: *Bits)` that does
+  `.pending.add(bits.source.at)`, called with `ref bits` made from `Bits{ref .body}`, gives "this argument cannot show what 'readBand' ends". `jp2writer`: tasks on
+  `Swag.lanesOf(packets[until 8], 2, workers)` that move a local into `outputs[i]` pass with `Array!{u8}` and are refused with `ConcatBuffer` (lent storage, shared
+  write, view ended by `opDrop`). `sampled`: in a loop, `views[i].samples = owned[i].toSlice()` is said to be ended by the next `owned[i] = #move fresh`.
+  `jp2container` is not reduced: its cursor over the input is said to show what `readMainHeader(ref data, ref result)` ends. The clause
+  `where result from me.quantization or me.componentQuantities or main` on `ParameterMarkers.resolve` removes its first error.
 - Problem: a view of a local array, stored in an element of an array of views inside a loop, is said to show ended storage. A view kept by an element of an owned array is
   confused with the arrays that this element owns, as in `struct Job { #[Swag.View] stream: [..] const u8; bytes: Array!{u8} }`. A slice of objects that only have
   locks and atomics cannot go to two tasks, although one such object can.
@@ -938,6 +958,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   with `strict_err_ended_view` on the device that they close, although dropping a local `Image` is all that their callee needs to do to meet it.
 - Speed against the sources before the change: most decoders keep their time or gain (JPEG 0.5 to 1.0, camera RAW 1.0). Slower: Cineon and XWD decoding (1.5 to 2),
   JPEG XR (1.1 to 1.4, to measure again), FITS (1.3), EXR RLE and PIZ (1.2 to 1.3), TIFF with short words (1.1 to 1.36), and several encoders (1.1 to 1.3).
+- `video/src/decode/reorderedstream.swg` lost its strict mark: its generic methods were never judged (C51). Judged, they give 22 errors, and their clauses
+  reach the interfaces `IPictureDecoder` and `IPictureTrack`, so every picture decoder and demultiplexer of `video` has to take them.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 
@@ -951,3 +973,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: that trusted block is removed, with a right program and a wrong one in `tests/strict/threads`.
 - Related: design.safety.004, design.safety.005
 
+### design.safety.011 — A synchronized object can be moved out while another task uses it
+
+- Tags: #safety #threads #soundness
+- Problem: `var other = #move one`, in the closure of a task, takes the whole of an object made of atomics while another task works on it, and is accepted.
+  A move reads the object with no synchronization, and can write what it leaves behind.
+- Evidence: a `Counter` holding a `Swag.AtomicValue!{u32}`, moved by `#move` in one task while the caller adds to it, gives no diagnostic. A plain copy is
+  refused by the language (`sema_err_cannot_copy_nocopy`).
+- Next: check what the move writes in the source, then treat the move of a value that holds a lock or an atomic as its assignment is treated: it needs trust.
+  A move through a pointer (`#move deref counter`) is the same case.
+- Done when: the move is refused in strict code while another task can use the object, and a test keeps the right neighbours accepted.
+- Related: design.safety.005

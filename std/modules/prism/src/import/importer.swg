@@ -325,22 +325,25 @@ public impl Scene
     // when the file is malformed or exceeds `options`. Run as a [[Swag.Task]], the load fails
     // with [[Prism.ImportCancelledError]] soon after the task is cancelled.
     //
-    // With either deferral option enabled, a GLB file is read by range. The input budget then
-    // covers the JSON and ranges needed during import. Keep the source files available and
-    // unchanged while the renderer streams the scene.
+    // A GLB is read by range with either deferral option enabled or when the root and its external
+    // inputs exceed `deferExternalAboveBytes`. The budget then covers the JSON and the ranges required
+    // for import. Keep the source files unchanged and available while the renderer streams the scene.
     func load(fileName: string, options: ImportOptions = {})->Scene fail
     {
         var located = options
         located.documentPath = fileName
         let directory = Path.directoryName(fileName) orelse "."
-        if options.deferMeshBuffers or options.deferImageFiles
+        let deferFiles = options.deferMeshBuffers or options.deferImageFiles
+        let threshold  = options.deferExternalAboveBytes
+        if deferFiles or threshold
         {
-            var stream    = try File.open(fileName, .Open, .Read, .ReadWrite | .Delete)
-            let size      = try stream.size()
+            var stream = try File.open(fileName, .Open, .Read, .ReadWrite | .Delete)
+            let size   = try stream.size()
             var head: [SignatureHeadBytes] u8
             let signature = head[until Math.min(size, head.count)]
-            if try stream.readExact(signature) and
-               Gltf.isGlb(signature) and
+            let magic     = signature[until Math.min(signature.count, #sizeof(u32))]
+            if try stream.readExact(magic) and Gltf.isGlb(magic) and
+               (try stream.readExact(signature[magic.count until signature.count])) and
                (try selectImporter(fileName, signature)).type == #typeof(Gltf.Importer)
             {
                 return try Gltf.loadGlbFile(ref stream, size, directory, located)

@@ -1,6 +1,6 @@
 #global public
 
-using Core.Math
+using Core, Core.Math
 
 // Identifies a persistent rendering view owned by a [[Prism.Renderer]].
 #[Swag.Opaque]
@@ -30,6 +30,46 @@ struct RenderViewTiming
     }
 }
 
+internal impl RenderViewTiming
+{
+    func validate(display, simulation: f64) fail
+    {
+        let maximum = cast(f64, Swag.F32.Max)
+        if not (display >= 0 and display <= maximum and simulation >= 0 and simulation <= maximum)
+        {
+            fail Errors.BadParameterError{"a view needs finite nonnegative display and simulation durations"}
+        }
+    }
+}
+
+// A host's absolute display and simulation times for a logical [[Prism.RenderView]].
+//
+// Keep the sample of each view's last submitted draw. Consecutive display samples may use
+// the same simulation time, and a view can skip several simulation ticks between draws.
+struct RenderViewClockSample
+{
+    public
+    {
+        displaySeconds:    f64     // Time on the host's monotonic display clock.
+        simulationSeconds: f64     // Time of the simulation state supplied for this draw.
+    }
+}
+
+impl RenderViewClockSample
+{
+    // Returns the elapsed clocks since the view's `previous` sample.
+    //
+    // Subtracts in double precision before converting to [[Prism.RenderViewTiming]]. Fails when
+    // either clock goes backward or a duration cannot be represented as a finite `f32`.
+    mtd const elapsedSince(previous: RenderViewClockSample)->RenderViewTiming fail
+    {
+        let display    = .displaySeconds - previous.displaySeconds
+        let simulation = .simulationSeconds - previous.simulationSeconds
+        try RenderViewTiming.validate(display, simulation)
+        return {cast(f32, display), cast(f32, simulation)}
+    }
+}
+
 // Renders one camera into a caller-owned target in [[Prism.Renderer.renderViews]].
 //
 // Reuse the handle for the same camera across frames to preserve its temporal history. The
@@ -47,7 +87,7 @@ struct RenderView
         settings:   RenderSettings                     // Rendering settings for this draw.
         background: Vector4                            // Display color under uncovered pixels.
         overlays:   [..] const IRenderOverlay = []     // Overlays borrowed for this draw.
-        textures:    [..] const ViewTexture    = []     // Sampled targets bound to raster materials in this draw.
+        textures:    [..] const ViewTexture    = []     // Sampled targets bound to materials in this draw.
         waterBodies: [..] const WaterSurface   = []     // Water surfaces borrowed for this draw in declaration order.
         particles:   [..] const ParticleSprite = [] // Sprites borrowed for the draw, in render-world coordinates.
         gpuParticles: maybe *const GpuParticleSystem  // Borrowed from this renderer's device. Requires ordered alpha at one sample and sampled pane depth when glass is present.

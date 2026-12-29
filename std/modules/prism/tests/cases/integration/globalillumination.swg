@@ -275,7 +275,12 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
         return
     }
 
-    var scene    = cornellRoom(5)
+    var scene = cornellRoom(5)
+    let glass = cast(u32, scene.materials.count)
+    scene.materials.add({baseColor: {1, 0.125, 0.25, 1}, metallic: 0, roughness: 0, transmission: 1, ior: 1})
+    var pane: Array!{Primitive}
+    pane.add(giQuad({0, 1.5, 0}, {0.5, 0, 0}, {0, 0, 0.5}, glass))
+    placeMesh(ref scene, #move pane)
     var renderer = expect giRenderer(gpu, [4, 2, 4], 1)
     renderer.settings.screenSpace.enabled       = true
     renderer.settings.tracedReflections.enabled = gpu.features().rayQuery
@@ -290,18 +295,27 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 
     Swag.require(renderer.globalIllumination.cache.buffer.isValid())
+    Swag.require(renderer.globalIllumination.rayTintOffset == 2 * renderer.globalIllumination.volume.rayCapacity())
     var cacheWriters: Array!{string}
+    var filteredBeforeBlend = false
     for pass in renderer.graph.passes where pass.live
     {
-        for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount]
+        for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount] where access.usage == .StorageWrite
         {
-            if access.usage == .StorageWrite and renderer.graph.resources[access.resource].name == "probe radiance cache"
+            let name = renderer.graph.resources[access.resource].name
+            if pass.name == "probe radiance cache" and name == "probe rays"
+            {
+                filteredBeforeBlend = true
+            }
+
+            if name == "probe radiance cache"
             {
                 cacheWriters.add(pass.name)
             }
         }
     }
 
+    Swag.require(filteredBeforeBlend, "the cache pass writes the filtered probe results before the blend")
     Swag.require(cacheWriters.contains("probe radiance cache"), "the frame graph includes the optional probe cache writer")
     if renderer.settings.tracedReflections.enabled
     {

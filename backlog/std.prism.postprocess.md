@@ -329,11 +329,21 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Evidence: The height profile attenuates incident light. The cell shader approximates a further
   isotropic bounce. Surface dimming omits the corresponding scattered return and the sky
   fallback reads the mean coefficient.
-- Next: With High and UltraHigh compare 8, 9, 16 and 17 overlapping local lights, including a
-  dominant spot moved from first to last in the input list. Match surface and shaft
-  contributions to an exhaustive reference over a lake and through foliage. Record omitted
-  energy and flicker during admission changes. Lights with positive incident energy still
-  receive the cell's budget in cluster order.
+- Evidence: In a crowded cluster, the final local-light slot goes to the strongest remaining
+  pre-shadow scattered contribution at the cell. The shadow-read budget stays the same.
+  At 960 x 540 with a limit of eight, an amber spot submitted after eight blue fills keeps its
+  beam. On 32,754 pixels where the previous render differed by more than 20 codes in any channel,
+  mean RGB error against the nine-light reference falls from 32.84 to 0.34 codes. A Vulkan
+  test checks that putting the strong light first or last yields the same contribution. The
+  three-light control is pixel-identical before and after the change.
+- Cost: At 800 x 450 on lavapipe, four alternating runs of 24 measured frames give
+  median fog injection times of 44.52 to 46.96 ms with three local lights, 58.92 to
+  62.24 ms with nine lights for eight slots, and 88.53 to 95.18 ms with seventeen lights
+  for sixteen slots. Whole-frame medians are 97.65 to 102.02, 126.50 to 126.07, and
+  181.57 to 183.78 ms respectively, with substantial run-to-run variation.
+- Next: Match surface and shaft contributions to an exhaustive reference over a lake and through
+  foliage. Measure several competing shafts, fog shadow coverage and flicker during admission
+  changes. Earlier local slots still follow cluster order.
 - Done when: Compare direct and diffuse energy against reference rays for pure absorption and
   varying albedo and anisotropy. A zero-density layer preserves the receiver. Avoid adding the
   same bounce through probes and ambient fog. Measure extra samples and cost.
@@ -530,9 +540,12 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.030 — Account for output-size work in dynamic resolution
 
 - Tags: #optim #test #gpu #rendering #3d
-- Next: Replay synthetic timings in dynamicresolution.swg and measured scale sweeps. Fit fixed plus
-  pixel-dependent cost and compare with the current square-root rule. Test delayed GPU results,
-  rapid motion, stalls, window resize and the 0.05 scale steps.
+- Progress: dynamic resolution budgets the measured graphics-queue time of temporal upscale,
+  sharpen and output separately from scene pixels. A 96-frame replay with three-frame timing
+  delay reduced missed deadlines from 28 to 7 at both 16.6 and 33.3 ms. Manual scale and the
+  timing-only controller keep their existing behavior.
+- Next: replay measured scale sweeps and compare transient workloads, render-graph changes
+  and output resizes. Measure detail during rapid motion at the same deadline.
 - Evidence: For a modeled 24 ms frame including 12 ms fixed, the continuous square-root prediction
   of 0.832 yields 20.3 ms instead of 16.6. The idealized fixed-cost model needs 0.619 before
   snapping.
@@ -665,9 +678,8 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.037 — Preserve shutter travel and opposing motion at high resolution
 
 - Tags: #feature #validate #gpu #image #rendering #3d
-- Next: Render two opposing bars, a wheel, particles and a transparent pane with independent
-  background motion. Integrate reference subframes at 0, 90, 180 and 360 degrees. Compare multiple
-  guide directions and denser sampling on long paths. Measure the 8K case on hardware.
+- Next: Compare diagonal and opposing bars, a wheel, particles and a transparent pane against
+  integrated reference subframes at other shutter angles. Measure the 8K case on hardware.
 - Evidence: The shutter radius budget grows with the long edge from 20 to 48 pixels through 4K.
   At 4K, a 180-degree shutter during a lateral camera move of five percent of the frame width
   measures a 48.4-pixel half-span against 48.0 pixels from 48 integrated Prism subframes. The
@@ -677,6 +689,16 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Evidence: On lavapipe, the combined bounds and reconstruction median changes by +6.4% at 4K
   and −7.6% at 1080p for the 180-degree shutter. At 4K with a 45-degree shutter, it changes
   by −2.7%. Each median uses ten timed frames per version over two interleaved runs.
+- Evidence: The bounds store the strongest horizontal and vertical spans in the existing tile
+  texture. At a crossing, the reconstruction samples both directions at each shutter instant
+  and lets the closer valid donor cover the farther one. In a 1920 × 1080 fixture with an amber
+  and cyan bar and a 180-degree shutter, mean linear RGB error in the central 90 × 90 region
+  falls from 3.51 to 1.44 percentage points against 48 integrated, unblurred Prism renders.
+  The short tap budget still leaves steps at the intersection.
+- Cost: On lavapipe, the median for the two blur passes is 81.00 to 86.53 ms in the
+  crossing and 77.67 to 79.06 ms with only one bar moving at 1080p (32 measured frames
+  per version and scene). A 4K camera pan measures 1576.44 to 1592.60 ms (18 frames per
+  version). The one-bar and 4K pan renders match before and after, pixel for pixel.
 - Done when: Measure path length, double edges, depth leakage and p95 at 1080p, 4K and 8K. State a
   quality budget for clipping travel. Check no-history, cut, sky rotation and invalid projection
   fallbacks.

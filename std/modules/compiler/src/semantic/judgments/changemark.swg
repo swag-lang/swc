@@ -349,3 +349,48 @@ func markCase(body: *Body, place: Operand)
         markChange(body, .Case, place, "assignment")
     }
 }
+
+// Tells that an assignment writes over a lock or an atomic. These are made once and then used by their operations, which every task
+// can do at the same time: a write around them is safe only when nothing else has the storage, which nothing proves here.
+func markOverwrite(body: *Body, place: Operand, node: NodeId)
+{
+    if body.builder.isStrict and place.kind == .Place and holdsShared(body.program, place.type, 0)
+    {
+        markRaw(body, .Overwrite, node)
+    }
+}
+
+// Returns whether a value of a type has in itself something that every task can use at the same time.
+private func holdsShared(program: *const Program, type: TypeId, depth: u32)->bool
+{
+    const MaxDepth = 8
+    let item   = program.types.plainOf(type)
+    let record = ref program.types.records[item]
+    if record.kind == .Array
+    {
+        return holdsShared(program, record.element, depth)
+    }
+
+    if record.kind != .Struct and record.kind != .Record or depth >= MaxDepth
+    {
+        return false
+    }
+
+    let layout = deref program.types.structOf(item)
+    if layout.symbol != 0 and
+       moduleOf(program, program.symbols[layout.symbol].unit) == RuntimeModule and
+       isSharedName(program.names.get(program.symbols[layout.symbol].name))
+    {
+        return true
+    }
+
+    for i in layout.fieldCount
+    {
+        if holdsShared(program, program.types.fields[layout.firstField + i].type, depth + 1)
+        {
+            return true
+        }
+    }
+
+    return false
+}

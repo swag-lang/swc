@@ -4,6 +4,7 @@ import csv
 import hashlib
 import json
 import math
+import os
 import statistics
 import subprocess
 from dataclasses import dataclass
@@ -232,14 +233,32 @@ def digest(path):
     return checksum.hexdigest()
 
 
-def capture(driver, directory, cache, view, motion):
+def input_problem(view, motion, hashes, baseline):
+    actual = hashes.get(view.file)
+    if actual is None:
+        return f"Missing file {view.file}"
+    if baseline is not None:
+        row = baseline.get((view.name, motion))
+        if row is None:
+            return f"Missing baseline for {view.name} {motion}"
+        if row["sha256"] != actual:
+            return f"Different GLB for {view.name} {motion}: {view.file} (expected {row['sha256']}, got {actual})"
+    return None
+
+
+def capture(driver, directory, cache, view, motion, timeout=900):
     directory.mkdir(parents=True)
+    cache = cache.resolve()
+    cache.mkdir(parents=True, exist_ok=True)
+    cache_variable = "LOCALAPPDATA" if os.name == "nt" else "TMPDIR"
+    environment = dict(os.environ, **{cache_variable: str(cache)})
     command = [str(driver.resolve()), str(view.file.resolve()), str(directory / "f.png"),
-               *view.arguments(motion), "-cache-directory", str(cache)]
+               *view.arguments(motion)]
     (directory / "command.json").write_text(json.dumps(command, indent=2), encoding="utf-8")
     print(directory, flush=True)
     with (directory / "log.txt").open("wb") as log:
-        subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=900)
+        subprocess.run(command, env=environment, stdout=log, stderr=subprocess.STDOUT,
+                       check=True, timeout=timeout)
     return measure(directory, view, motion)
 
 
@@ -255,7 +274,10 @@ def main():
     parser.add_argument("--scene", action="append", help="View name, repeat to select more than one")
     parser.add_argument("--motion", choices=("Turn", "Travel"))
     parser.add_argument("--repeat", type=int, default=1)
-    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--timeout", type=int, default=900, help="Seconds allowed per capture")
+    inspect = parser.add_mutually_exclusive_group()
+    inspect.add_argument("--list", action="store_true")
+    inspect.add_argument("--preflight", action="store_true", help="Check the requested GLBs without running a driver")
     args = parser.parse_args()
     jobs = [(view, motion) for view in views(args.samples, args.local)
             if not args.scene or view.name in args.scene
@@ -267,27 +289,42 @@ def main():
         for view, motion in jobs:
             print(view.name, motion, view.file, *view.arguments(motion))
         return 0
-    if not args.driver or not args.output or args.repeat < 1:
-        parser.error("Provide --driver, --output and a positive repeat count")
     drivers = {"candidate": args.driver}
     if args.reference:
         drivers["reference"] = args.reference
+    if not args.preflight:
+        if not args.driver or not args.output or args.repeat < 1 or args.timeout < 1:
+            parser.error("Provide --driver, --output, a positive repeat count and a positive timeout")
+        for path in drivers.values():
+            if not path.is_file():
+                parser.error(f"Missing file {path}")
     files = {view.file for view, _ in jobs}
-    for path in [*drivers.values(), *files]:
-        if not path.is_file():
-            parser.error(f"Missing file {path}")
-    hashes = {path: digest(path) for path in files}
-    baseline = {}
+    hashes = {path: digest(path) for path in files if path.is_file()}
+    baseline = None
     if args.baseline:
+        baseline = {}
         with args.baseline.open(encoding="utf-8-sig", newline="") as file:
             for row in csv.DictReader(file):
                 key = row["scene"], row["motion"]
                 if key in baseline:
                     parser.error(f"Duplicate baseline for {key}")
                 baseline[key] = row
+    if args.preflight:
+        available = 0
         for view, motion in jobs:
-            if baseline.get((view.name, motion), {}).get("sha256") != hashes[view.file]:
-                parser.error(f"Missing baseline or different GLB for {view.name} {motion}")
+            problem = input_problem(view, motion, hashes, baseline)
+            if problem:
+                print(f"UNAVAILABLE {view.name} {motion}: {problem}")
+            else:
+                available += 1
+                print(f"READY {view.name} {motion}: {view.file}")
+        print(f"{available}/{len(jobs)} paths ready; {len(hashes)}/{len(files)} GLBs present")
+        return int(available != len(jobs))
+
+    for view, motion in jobs:
+        problem = input_problem(view, motion, hashes, baseline)
+        if problem:
+            parser.error(problem)
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     (output / "drivers.json").write_text(json.dumps({key: digest(path) for key, path in drivers.items()}))
@@ -303,7 +340,8 @@ def main():
                 order.reverse()
             for label in order:
                 directory = output / label / view.name / motion / str(number)
-                values = capture(drivers[label], directory, output / "cache" / label, view, motion)
+                values = capture(drivers[label], directory, output / "cache" / label, view, motion,
+                                 timeout=args.timeout)
                 if number:
                     values["replay"] = replay_error(directory.parent / "0", directory, view)
                 runs[label].append(values)

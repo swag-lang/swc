@@ -19,6 +19,7 @@ struct RenderViewState
     solarColor:                 Vector3
     solarSun:                   RenderLight
     histories:                  RenderGraphHistories
+    recordingHistory:           GraphRecordingHistory  // Learned pass costs and probes for this view.
     upscaler:                   Upscaler               // Upscale and sharpening of the frame to the output size (std.prism.034).
     depthOfField:               DepthOfField           // Optical defocus of the resolved color.
     motionBlur:                 MotionBlur             // Shutter blur of the resolved color.

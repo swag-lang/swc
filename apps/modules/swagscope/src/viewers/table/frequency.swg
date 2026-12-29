@@ -98,6 +98,13 @@ impl Panel
     mtd describeFrequencyColumns(page: *OptionSheet.Page)
     {
         page.addHeading(texts().ui_ColumnFrequencies)
+        if .document.columns.count == 1
+        {
+            page.addHeading(cellLabel(.document.columns[0]))
+            .describeFrequencies(page, 0)
+            return
+        }
+
         for name, column in .document.columns
         {
             page.addLink(cellLabel(name.toString()), "", func|view = me, column|(report)

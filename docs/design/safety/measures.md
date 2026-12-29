@@ -600,3 +600,26 @@ accepts no fault, and refuses 4,513 of the right programs for 7,637 accepted, in
 **Runs of tiles of an array of the function (C45).** Same command and unit, before / after: `pixel` 10,844 / 10,843.
 
 **Every instance of a generic of the compiled module is judged (C51).** Same command and unit, before / after: `pixel` 12,109 / 12,103.
+
+**A whole write of a variable, and `apart from` behind an interface (C46, C42).** `swc sema --module <module> -bc release -j 1 --rebuild` under
+callgrind, whole command in millions of instructions, before / after: `core` 3,953.5 / 3,954.5, the compiler 12,238.2 / 12,238.3, `gui` 18,473 /
+18,476, `swagvault` 10,539 / 10,541.
+
+**No assignment over a lock or an atomic (design.safety.010, C49).** Same command and unit, before / after: `core` 3,954.5 / 3,955.7, the compiler
+12,238.7 / 12,239.1, `gui` 18,493 / 18,496, `swagvault` 10,540 / 10,541. One block of `Core` is trusted, in `Shared.create`; nothing else in std and the
+applications is refused.
+
+**A view that shows one of two storages, and a variable that is filled again (C44).** Same command and unit, before / after: `core` 3,954.5 / 3,955.5,
+the compiler 12,240.1 / 12,240.5, `gui` 18,492.9 / 18,492.8, `swagvault` 10,539.9 / 10,542.1.
+
+**The container rule.** Same command and unit, before / after: `core` 3,955.6 / 3,958.7, the compiler 12,248.9 / 12,249.7, `gui` 18,494.4 /
+18,504.6, `swagvault` 10,540.7 / 10,545.3.
+
+**The search of what an object owns sees each region once.** With every source strict, `sema` of `gui` did not end after 10 min, in `isHolderOf`; it
+takes 7 s, with 12,359 errors. Same command and unit as above on the sources as they are, before / after: `core` 3,958.7 / 3,959.8, the compiler 12,251.0 /
+12,251.4, `gui` 18,520 / 18,522, `swagvault` 10,536 / 10,537.
+
+**The elements of a short array of structures that own (C40).** An array of 5 elements or more, or of 2 or more structures that hold a structure, does
+not tell its elements apart. Same command and unit as above, before / after: `core` 3,960.3 / 3,957.8, the compiler 12,248.0 / 12,246.7, `gui` 18,611 /
+18,595, `swagvault` 10,550 / 10,549. With every source strict, the errors go from 1,524 to 1,524 in `core`, 9,642 to 9,621 in the compiler, 1,926 to 1,774
+in `swagvault` and 12,370 to 10,915 in `gui`.

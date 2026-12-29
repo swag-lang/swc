@@ -59,6 +59,7 @@ struct CookContext
     graph:      *Graph
     unreadBytes: u64          // Maximum cumulative source bytes this attempt may hold.
     inputDigests: [..] const Hash.Md5.Digest
+    unverifiedInput: u64 = Swag.U64.Max     // A source read that could not be verified against its key.
     node:       *GraphNode
     pending:    Array!{u32}     // Dependencies asked for and not cooked yet.
     missing:    bool            // Whether a dependency asked for is missing.
@@ -68,9 +69,19 @@ struct CookContext
 impl CookContext
 {
     // Returns the bytes of input `index` of the recipe. Fails if they differ from the keyed input.
+    // Once a source cannot be verified, the graph discards this attempt even if its cooker catches the error.
     mtd read(index: u64)->Array!{u8} fail
     {
-        let input  = .node.recipe.inputs[index]
+        let input = .node.recipe.inputs[index]
+        var verifyingSource = true
+        defer #fail
+        {
+            if verifyingSource
+            {
+                .unverifiedInput = index
+            }
+        }
+
         var stream = try File.openRead(input.path)
         let length = try stream.size()
         if input.offset > length or (input.size != Swag.U64.Max and input.size > length - input.offset)
@@ -80,6 +91,7 @@ impl CookContext
         let size = input.size == Swag.U64.Max ? length - input.offset : input.size
         if size > .unreadBytes
         {
+            verifyingSource = false
             fail Errors.BadParameterError{"asset input exceeds its CPU cook memory reservation"}
         }
         .unreadBytes -= size
@@ -695,7 +707,8 @@ internal impl Graph
         node.sourceKey = node.recipe.sourceKey(digests.toSlice(), declaredKeys.toSlice())
 
         // The dependencies the last cook of this recipe discovered, from its manifest.
-        let manifest = .cache.readManifest(node.recipe.cooker, node.sourceKey)
+        let manifestName = Cache.graphManifestName(node.name, ref node.recipe, node.sourceKey)
+        let manifest = .cache.readGraphManifest(node.name, ref node.recipe, node.sourceKey, manifestName)
         var known    = manifest.found
         if known
         {
@@ -749,9 +762,10 @@ internal impl Graph
                 }
             }
         }
-        else
+        else if not manifest.foreign
         {
-            // A result that discovered nothing has its source key: no manifest is needed to find it.
+            // A result that discovered nothing has its source key. Without a competing
+            // provenance record, this also serves packs published outside the graph.
             let found = .cache.lookup(node.recipe.cooker, node.sourceKey)
             if found.isHit()
             {
@@ -773,7 +787,7 @@ internal impl Graph
             return
         }
 
-        try .cook(index, digests.toSlice())
+        try .cook(index, digests.toSlice(), manifestName, manifest.foreign)
     }
 
     // Records that node `index` depends on `target`, discovered while cooking. The lock is held.
@@ -790,7 +804,7 @@ internal impl Graph
 
     // Cooks a node, publishes its result and its manifest; or waits for the dependencies the cook
     // asked for, or for another node cooking the same key.
-    mtd cook(index: u32, digests: [..] const Hash.Md5.Digest) fail
+    mtd cook(index: u32, digests: [..] const Hash.Md5.Digest, manifestName: string, foreign: bool) fail
     {
         let node    = .nodeAt(index)
         let keyName = node.sourceKey.toString()
@@ -826,7 +840,7 @@ internal impl Graph
             fail Errors.BadParameterError{"asset cooking exceeds the CPU memory budget"}
         }
         let revision = .cache.cookMemoryVersion()
-        let memory   = .cache.reserveCookMemory(working)
+        var memory   = .cache.reserveCookMemory(working)
         if not memory.hasValue()
         {
             Sync.scopedLock(ref .mutex)
@@ -864,6 +878,12 @@ internal impl Graph
             return
         }
 
+        if context.unverifiedInput != Swag.U64.Max
+        {
+            let input = ref node.recipe.inputs[context.unverifiedInput]
+            fail Errors.InvalidFormatError{Errors.mkString(Format.toString("the cook source '%' could not be verified against its key", input.path))}
+        }
+
         // The final key hashes the keys of the dependencies discovered.
         var keys: Array!{Key}
         var manifest = Manifest{asset: node.name, cooker: node.recipe.cooker.name, version: node.recipe.cooker.version, sourceKey: node.sourceKey}
@@ -884,10 +904,26 @@ internal impl Graph
         node.key         = node.recipe.finalKey(node.sourceKey, keys.toSlice())
         manifest.key     = node.key
         context.pack.key = node.key.value64()
-        var bytes = context.pack.finish()
-        context.pack = {}
-        .cache.publishGraph(node.recipe.cooker, node.key, #move bytes, manifest, memory)
-        let found = .cache.lookup(node.recipe.cooker, node.key)
+        let legacyName   = .cache.legacyGraphManifestName(node.name, ref node.recipe, node.sourceKey)
+        var found: Lookup
+        if foreign
+        {
+            found = .cache.lookup(node.recipe.cooker, node.key)
+        }
+
+        if found.isHit()
+        {
+            // Discovery is specific to the reader. Its pack may still be shared.
+            context.pack = {}
+            memory = {}
+            .cache.writeGraphManifest(manifest, manifestName, legacyName)
+        }
+        else
+        {
+            .cache.publishGraph(node.recipe.cooker, node.key, ref context.pack, manifest, manifestName, legacyName, memory)
+            found = .cache.lookup(node.recipe.cooker, node.key)
+        }
+
         if not found.isHit()
         {
             fail Errors.InvalidFormatError{"the cooked asset could not be published to its cache"}
@@ -966,8 +1002,9 @@ internal impl Graph
 // known without cooking: the readers of the file, then every asset above them.
 struct ReverseIndex
 {
-    readers: HashTable!{String, Array!{String}}     // Assets that read each source file.
-    parents: HashTable!{String, Array!{String}}     // Assets that depend on each asset.
+    names:   Array!{String}                     // Asset names, held once for both kinds of edge.
+    readers: HashTable!{String, Array!{u64}}     // Asset IDs that read each source file.
+    parents: HashTable!{String, Array!{u64}}     // Asset IDs that depend on each asset.
 }
 
 impl ReverseIndex
@@ -976,16 +1013,34 @@ impl ReverseIndex
     func build(manifests: [..] const Manifest)->ReverseIndex
     {
         var result: #returntype
-        for manifest in manifests
+        var assetIds:          HashTable!{string, u64}
+        var readerMembership: HashTable!{string, HashSet!{u64}}
+        var parentMembership: HashTable!{string, HashSet!{u64}}
+        for ref manifest in manifests
         {
-            for input in manifest.inputs
+            if manifest.inputs.isEmpty() and manifest.dependencies.isEmpty()
             {
-                addUnique(result.readers.findOrAdd(input.path), manifest.asset)
+                continue
             }
 
-            for dependency in manifest.dependencies
+            let entry = assetIds.findOrAdd(manifest.asset.toString())
+            if not entry.value
             {
-                addUnique(result.parents.findOrAdd(dependency.name), manifest.asset)
+                result.names.add(manifest.asset)
+                entry.value = result.names.count
+            }
+
+            let asset = entry.value - 1
+            for ref input in manifest.inputs
+            {
+                let readers = result.readers.findOrAdd(input.path)
+                addUnique(ref readers.value, input.path, asset, ref readerMembership)
+            }
+
+            for ref dependency in manifest.dependencies
+            {
+                let parents = result.parents.findOrAdd(dependency.name)
+                addUnique(ref parents.value, dependency.name, asset, ref parentMembership)
             }
         }
 
@@ -994,63 +1049,108 @@ impl ReverseIndex
 
     // Returns the assets whose key changes when the file `path` changes.
     //
-    // They are the assets that read it, then every asset that depends on them, each once.
+    // Each asset is returned once in depth-first order, following the first appearance of the
+    // file readers and dependency edges in the input manifests.
     mtd const affectedBy(path: string)->Array!{String}
     {
-        var result: #returntype
         if let found = .readers.tryFind(path)
         {
-            for asset in found.value
-            {
-                .collect(deref asset, ref result)
-            }
+            return .collect(found.value.toSlice())
         }
 
-        return result
+        return {}
     }
 
     // Returns the assets whose key changes when asset `name` changes, itself excluded.
+    // The order follows [[Prism.Cook.ReverseIndex.affectedBy]].
     mtd const ancestorsOf(name: string)->Array!{String}
     {
-        var result: #returntype
         if let found = .parents.tryFind(name)
         {
-            for asset in found.value
-            {
-                .collect(deref asset, ref result)
-            }
+            return .collect(found.value.toSlice(), name)
         }
 
-        return result
+        return {}
     }
 }
 
 private impl ReverseIndex
 {
-    func addUnique(names: *HashTableEntry!{String, Array!{String}}, name: string)
+    // Keep insertion order in the adjacency arrays. A bounded scan handles the usual short
+    // list of readers or parents; large lists get a temporary set while building.
+    func addUnique(assets: *Array!{u64}, key: string, asset: u64, membership: *HashTable!{string, HashSet!{u64}})
     {
-        for other in names.value where deref other == name
+        const ScanLimit = 8_u64
+        if assets.count < ScanLimit
         {
-            return
-        }
-
-        names.value.add(name)
-    }
-
-    mtd const collect(name: string, result: *Array!{String})
-    {
-        for other in deref result where deref other == name
-        {
-            return
-        }
-
-        result.add(name)
-        if let found = .parents.tryFind(name)
-        {
-            for asset in found.value
+            for other in deref assets where other == asset
             {
-                .collect(deref asset, result)
+                return
             }
         }
+        else
+        {
+            let set = ref membership.findOrAdd(key).value
+            if not set.count
+            {
+                for other in deref assets
+                {
+                    set.add(other)
+                }
+            }
+
+            let before = set.count
+            set.add(asset)
+            if set.count == before
+            {
+                return
+            }
+        }
+
+        assets.add(asset)
+    }
+
+    // The worklist holds the rest of each active adjacency list, so traversing one child
+    // before its siblings preserves the recursive preorder without consuming the call stack.
+    mtd const collect(roots: [..] const u64, excluded: maybe string = null)->Array!{String}
+    {
+        var result: #returntype
+        var visited: HashSet!{u64}
+        var pending: Array!{[..] const u64}
+        pending.add(roots)
+        while not pending.isEmpty()
+        {
+            let next = pending.backPtr()
+            let siblings = deref next
+            let asset = siblings[0]
+            if siblings.count == 1
+            {
+                pending.removeBack()
+            }
+            else
+            {
+                deref next = siblings[1 until siblings.count]
+            }
+            let before = visited.count
+            visited.add(asset)
+            if visited.count == before
+            {
+                continue
+            }
+
+            let name = ref .names[asset]
+            if excluded and deref name == excluded
+            {
+                continue
+            }
+
+            result.add(deref name)
+            if let found = .parents.tryFind(deref name)
+            {
+                pending.add(found.value.toSlice())
+            }
+        }
+
+        return result
     }
 }

@@ -205,6 +205,19 @@ internal impl StagingBudget
         return false
     }
 
+    // A speculative decode may keep extra output only if it can fit now.
+    mtd tryReserveSpare(bytes: u64)->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        if .waiters.count or .granted or bytes > .limit - Math.min(.limit, .used)
+        {
+            return false
+        }
+
+        .used += bytes
+        return true
+    }
+
     mtd peerWaiting(dispatcher: *ReadDispatcher)->bool
     {
         Sync.scopedLock(ref .mutex)
@@ -375,6 +388,7 @@ struct RequestDesc
     decodeFile:   Shared!{PrimitiveFile}   // Keeps a replaceable terrain file alive for its decode.
     meshBounds:   MeshBoundsInput
     stampFile:    bool
+    transientFile: bool     // Open the file named at read time without retaining its handle.
     serialRead:   bool      // Admit one of these reads at a time through the end of its decode.
 
     // Called once per load under the loader lock, even when several tickets share it.
@@ -399,6 +413,7 @@ struct DecodeContext
     dependencies: Array!{[..] const u8}
     loader:       maybe *Loader
     internal sourceChanged: bool     // A replacement can serve its own reader only.
+    internal sourceReadInvalid: bool // A retained source changed and must be read again.
     entry:        maybe *LoadEntry
     profile:      StreamingPhases
     publication:  Cook.Publication
@@ -424,6 +439,17 @@ impl DecodeContext
         {
             loader.releaseDecodeRanges(unwrap .entry)
         }
+    }
+
+    // Accounts for an optional result of a decode that has no input allocation.
+    internal mtd reserveSourceOutput(bytes: u64)->bool
+    {
+        if let loader = .loader
+        {
+            return loader.reserveSourceOutput(unwrap .entry, bytes)
+        }
+
+        return false
     }
 
     // Parks a raw decode without giving up its source. Call before producing output or
@@ -987,6 +1013,34 @@ impl Loader
         return {.None, ""}
     }
 
+    // Leave room for normal reads while lookups await consumption by the renderer.
+    internal mtd const lookupStagingRoom(used: u64)->u64
+    {
+        let local = .options.stagingBudget
+        let limit = Math.min(local, .sharedStaging?.limit orelse local) / 8
+        return limit - Math.min(limit, used)
+    }
+
+    internal mtd reserveSourceOutput(entry: *LoadEntry, bytes: u64)->bool
+    {
+        .lock()
+        defer .unlock()
+        let room = .options.stagingBudget - Math.min(.options.stagingBudget, .statistics.stagingBytes)
+        if entry.cancelled.isRaised() or entry.charged or not bytes or bytes > room
+        {
+            return false
+        }
+
+        let budget = .sharedStaging
+        if budget and not budget.tryReserveSpare(bytes)
+        {
+            return false
+        }
+
+        .chargeStaging(entry, bytes, reserved: budget != null)
+        return true
+    }
+
     // Returns the counters of the loader.
     mtd stats()->LoaderStats
     {
@@ -1292,6 +1346,7 @@ private impl Loader
         entry.profileStage             = desc.profileStage
         entry.read.profileType         = desc.profileType
         entry.read.stampFile           = desc.stampFile
+        entry.read.transientFile       = desc.transientFile
         entry.key                      = content ? 0 : desc.key
         entry.state                    = .Queued
         entry.priority                 = desc.priority
@@ -2631,14 +2686,16 @@ private impl Loader
 
             if entry.cancelled.isRaised()
             {
+                context.output.free()
                 .staging.give(inflated)
                 .statistics.cancelled += 1
                 .freeEntry(entry)
             }
             else if not failure.isEmpty()
             {
+                context.output.free()
                 .staging.give(inflated)
-                .finishFailed(entry, failure, .Decode)
+                .finishFailed(entry, failure, context.sourceReadInvalid ? .Read : .Decode)
             }
             else if context.retryMemory
             {

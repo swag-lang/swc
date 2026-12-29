@@ -710,7 +710,7 @@ internal impl Renderer
                 let sampleFrame        = temporalVisibility ? me.globalIllumination.volume.frame : 0
                 deref blendOcclusion = TransparentVisibilityPass{pipeline: visibilityPipeline,
                                                                  constants: {scene: me.rayScene.tables()}}
-                blendOcclusion.declare(graph, d.top, d.width, d.height, d.blendVisibility, occlusion.resolution, occlusion.radius, sampleFrame, d.streamingMeshes, temporalVisibility)
+                blendOcclusion.declare(graph, d.top, d.width, d.height, d.blendVisibility, occlusion.resolution, occlusion.radius, sampleFrame, d.streamingMeshes, temporalVisibility, d.inputs.toSlice())
                 transparentPass.frame.indirectOcclusion[2] = cast #bit (u32, occlusion.radius)
                 recorders.add(blendOcclusion)
 
@@ -754,7 +754,7 @@ internal impl Renderer
                 {
                     // Front-layer glass traces against the updated volume before camera geometry.
                     let asyncUpdate = d.screenSpace and not glass and me.device.features().asyncCompute
-                    d.probes = me.globalIllumination.declare(graph, recorders, me.rayScene.tables(), d.top, asyncUpdate)
+                    d.probes = me.globalIllumination.declare(graph, recorders, me.rayScene.tables(), d.top, asyncUpdate, d.inputs.toSlice())
                 }
                 else
                 {
@@ -778,7 +778,7 @@ internal impl Renderer
                 let viewIndex = reuseGlossy ? me.screenSpace.viewDescriptor.index : 0
                 deref glassReflections = GlassReflectionPass{pipeline: me.glassReflectionPipeline,
                                                              constants: {scene: me.rayScene.tables(), lamps: localLights, frame: sampleFrame, view: viewIndex}}
-                glassReflections.declare(graph, d.top, d.probes, volume, d.width, d.height, me.settings.tracedReflections, d.glassBounds, matrixOf(d.frame.viewProjection))
+                glassReflections.declare(graph, d.top, d.probes, volume, d.width, d.height, me.settings.tracedReflections, d.glassBounds, matrixOf(d.frame.viewProjection), d.inputs.toSlice())
                 transparentPass.reflections = glassReflections.output
                 transparentPass.frame.glassTextures[1] = cast #bit (u32, glassReflections.constants.maxRoughness)
                 transparentPass.frame.glassTextures[2] = glassReflections.grid[0]
@@ -1250,6 +1250,7 @@ internal impl Renderer
             }
 
             let sampled = .addPass("emissive samples", .Compute)
+            readViewTextures(graph, sampled, d.inputs.toSlice())
             .write(sampled, buffers[0])
             .write(sampled, buffers[8])
             .write(sampled, buffers[2])
@@ -1276,6 +1277,7 @@ internal impl Renderer
             recorders.add(ref lighting.passes[0])
 
             let shaded = .addPass("emissive shading", .Compute)
+            readViewTextures(graph, shaded, d.inputs.toSlice())
             .read(shaded, buffers[0])
             .read(shaded, buffers[8])
             .read(shaded, buffers[2])
@@ -1423,7 +1425,8 @@ internal impl Renderer
                     let inputs    = ReflectionInputs{headlight: headlight ? me.settings.headlight : 0,
                                                      probeIntensity: probed ? me.settings.globalIllumination.intensity : -1,
                                                      reach: d.reflects ? me.settings.tracedReflections.distance : 0}
-                    me.screenSpace.updateReflectionAge(d.world, ref d.frame.environment, sun, inputs)
+                    let environment = me.baker.record(unwrap me.frameEnvironment)
+                    me.screenSpace.updateReflectionAge(d.world, ref environment, sun, inputs)
                 }
 
                 me.screenSpace.probes = d.probes.irradiance.isValid() ? ScreenProbes{me.globalIllumination.probeVolumeIndex(), me.globalIllumination.probeDataIndex(), d.probes, me.globalIllumination.volume.frame, me.globalIllumination.gatherFrame, me.globalIllumination.lightingAge()} : ScreenProbes{}
@@ -1439,12 +1442,12 @@ internal impl Renderer
                              screenSettings.diffuse.enabled and
                              screenSettings.diffuse.finalGather != .Off
                 me.screenSpace.gatherTracing = gather ? ScreenTracing{true, me.rayScene.tables(), d.top} : ScreenTracing{}
-                forwardPass.screenLighting   = me.screenSpace.declare(ref me.graph, screenSettings, d.gbuffer, d.width, d.height, me.temporal.outputValid, d.reflects)
+                forwardPass.screenLighting   = me.screenSpace.declare(ref me.graph, screenSettings, d.gbuffer, d.width, d.height, me.temporal.outputValid, d.reflects, d.inputs.toSlice())
                 if d.contactDirectionalSlot != Swag.U32.Max and d.tracesShadow
                 {
                     let tracing = ScreenShadowTracing{true, me.rayScene.tables(), d.top, d.contactDirection, d.contactRadius}
                     forwardPass.screenLighting.contactLightSlot = d.contactDirectionalSlot
-                    forwardPass.screenLighting.contactShadows   = me.screenSpace.declareTracedShadow(ref me.graph, screenSettings, me.settings.shadows.traced, tracing, d.width, d.height)
+                    forwardPass.screenLighting.contactShadows   = me.screenSpace.declareTracedShadow(ref me.graph, screenSettings, me.settings.shadows.traced, tracing, d.width, d.height, d.inputs.toSlice())
                     forwardPass.screenLighting.tracedShadow     = true
                 }
                 else if d.contactDirectionalSlot != Swag.U32.Max
@@ -1463,7 +1466,8 @@ internal impl Renderer
                 {
                     // On placement edits also compare the reflected target, not just the pane.
                     // The cells of a grid of another size cover other pixels.
-                    let hasPrevious = me.temporal.valid and
+                    // A lighting edit takes effect in the current glass trace.
+                    let hasPrevious = me.temporal.valid and me.screenSpace.reflectionAge != 0 and
                                       me.glassHistoryFrame + 1 == me.temporal.frameIndex and
                                       me.glassHistoryGrid == glassReflections.grid[1]
                     let history = glassReflections.resolveHistory(graph,
@@ -1572,7 +1576,10 @@ internal impl Renderer
                                                                 me.globalIllumination.probeVolumeIndex(),
                                                                 cache,
                                                                 d.width,
-                                                                d.height)
+                                                                d.height,
+                                                                me.temporal.proxyPublication,
+                                                                me.rayScene.revision,
+                                                                d.inputs.toSlice())
                 }
 
                 recorders.add(ref me.tracedReflections.clearMisses)
@@ -2006,7 +2013,7 @@ internal impl Renderer
                     let opaqueDepth = gbufferPass.itemCount() ? d.gbuffer : GraphResource{}
                     deref glassRefraction = {pipeline: me.glassRefractionPipeline, constants: {scene: me.rayScene.tables()}, region: region,
                                              paneDepth: paneDepth, opaqueDepth: opaqueDepth, nearest: volume.nearest, sampler: me.screenSpace.nearest}
-                    glassRefraction.declare(graph, d.top, d.width, d.height)
+                    glassRefraction.declare(graph, d.top, d.width, d.height, d.inputs.toSlice())
                     transparentPass.frame.glassExit[2] = region.left | (region.top << 16)
                     transparentPass.frame.glassExit[3] = cast #bit (u32, strength)
                     recorders.add(glassRefraction)
@@ -2407,7 +2414,7 @@ internal impl Renderer
         try .declareViewVisibility(ref d)
         try .declareViewOpaqueDepth(ref d)
         let viewPasses = unwrap d.passes
-        .globalIllumination.finishAsyncUpdate(ref .graph, ref viewPasses.recorders, d.probes, d.top)
+        .globalIllumination.finishAsyncUpdate(ref .graph, ref viewPasses.recorders, d.probes, d.top, d.inputs.toSlice())
         profiler.endJob(visibility)
 
         let lighting = profiler.beginJob("Declare screen-space lighting passes", d.declaring)
@@ -2460,10 +2467,11 @@ internal impl Renderer
         let marks       = d.virtualSlot
         let keepsTemporal = d.cameraFrame.usesGBuffer()
         let tracing     = d.emissive or d.reflects or d.traces
+        let proxyPublication = d.reflects ? .rayScene.revision : 0
         if not job.current().isValid()
         {
             try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks)
-            .finishView(world, tracing, keepsTemporal, poseUpload)
+            .finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication)
             return
         }
 
@@ -2472,15 +2480,15 @@ internal impl Renderer
         let pieces   = try .beginViewExecution(recorders.toSlice(), profiler, workers)
         let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: executor ? executor : .deviceThread}
         let renderer = me
-        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, submission|(_) fail
+        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, proxyPublication, submission|(_) fail
         {
             try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission)
-            renderer.finishView(world, tracing, keepsTemporal, poseUpload)
+            renderer.finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication)
         })
         let renderGraph = ref .graph
-        for index in pieces
+        for _ in pieces
         {
-            let piece = jobs.pool(func|renderGraph, passes, index|(_) { renderGraph.recordPiece(index, passes.recorders.toSlice()) })
+            let piece = jobs.pool(func|renderGraph, passes|(_) { renderGraph.recordNextPiece(passes.recorders.toSlice()) })
             jobs.precede(piece, submit)
         }
     }

@@ -151,6 +151,29 @@ var BreadcrumbPressedCount: u32
 
     host.click(path.localToSurface(path.overflowRect.center()))
     Swag.require(opened and BreadcrumbPressedIndex == 1)
+
+    // The host can put the same menu on its own button and use the whole path for levels.
+    host.app.sigFrame.clear()
+    let home = IconButton.createQuiet(ref host.root, menu: false)
+    home.setPosition({10, 0, 28, 34})
+    path.move(38, 0)
+    path.bindOverflowButton(home)
+    path.layout()
+    Swag.require(path.overflowRect.isEmpty() and path.items.back().bodyRect.x == path.clientRect().x)
+
+    opened = false
+    host.app.sigFrame += func|host = ref host, ref opened|(_)
+    {
+        if let menu = host.capturedPopupMenu() where not opened
+        {
+            opened = true
+            Swag.require(menu.items[0]!.name.text == "Root")
+            menu.setEndModal(menu.items[0]!.id)
+        }
+    }
+
+    host.clickWnd(home)
+    Swag.require(opened and BreadcrumbPressedIndex == 0)
 }
 
 func breadcrumbPressed(_: *BreadcrumbCtrl, idx: u64)

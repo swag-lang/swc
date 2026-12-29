@@ -1054,7 +1054,7 @@ impl RenderGraph
     // [[RenderGraph.endExecution]]; zero when the frame has one list, which that call records.
     //
     // Fails as [[RenderGraph.execute]] does.
-    mtd beginExecution(device: IDevice, recorders: [..] const IRenderPass)->u64 fail
+    mtd beginExecution(device: IDevice, recorders: [..] const IRenderPass, workers = 0_u32)->u64 fail
     {
         let declared = .hostReturnPass.id ? .hostReturnPass.id - 1 : .passes.count
         Swag.assert(recorders.count == declared, "give one recorder per declared pass")
@@ -1078,7 +1078,7 @@ impl RenderGraph
         defer #fail .releaseFrameStorage(device)
         try .compile(device)
         .startTicks = Time.monotonicTicks()
-        let listCount = .layoutLists()
+        let listCount = .layoutLists(workers)
         try .reserveProfileQueries(device)
         try .records.begin(device, .passes.toSlice(), listCount)
         .endJob(compiling)
@@ -1649,7 +1649,7 @@ private impl RenderGraph
 
     // Gives each live pass its command lists, consecutive in pass order: one, or one per part of
     // a split pass, with the item bounds of its parts. Returns the number of lists.
-    mtd layoutLists()->u64
+    mtd layoutLists(workers = 0_u32)->u64
     {
         // The predicted cost of the whole frame sets the size of a balanced part.
         .balance.begin(.passes.toSlice())
@@ -1661,7 +1661,7 @@ private impl RenderGraph
             total += cost.known ? cost.predict(Math.max(passEntry.items, 1)) : 0
         }
 
-        let target = .balance.partTicks(total)
+        let target = .balance.partTicks(total, workers)
         .balanced = false
         var result = 0_u32
         .recordParts.clear()

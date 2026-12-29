@@ -93,6 +93,7 @@ struct TaskGraphNode
     completed:    bool
     held:         bool                       // Whether the hold is still counted in `pending`.
     onCaller:     bool                       // Runs in wait, on the thread that starts the graph.
+    keepOnCancel: bool                       // A cleanup job also runs after the graph has failed or been cancelled.
     successors:   Array!{*TaskGraphNode}     // Jobs that wait for this one; kept between builds.
     firstSpawned: maybe *TaskGraphNode       // Jobs spawned by this one, released when its body returns.
     nextSpawned:  maybe *TaskGraphNode
@@ -110,6 +111,9 @@ struct TaskGraphBlock
 
 impl TaskNode
 {
+    // Tells whether two handles name the same job in the current graph build.
+    mtd const opEquals(other: TaskNode)->bool => .node == other.node
+
     // Returns whether this names a job.
     mtd const isValid()->bool => .node != null
 }
@@ -264,6 +268,18 @@ impl TaskGraph
         target.priority = priority
     }
 
+    // Keeps a cleanup job runnable after a failure or cancellation.
+    //
+    // Its predecessors, including their spawned jobs, still complete first.
+    // The job can check [[Core.Threading.TaskJob.isCancelled]] before releasing
+    // resources whose preparation may have been skipped.
+    mtd keepOnCancel(node: TaskNode)
+    {
+        let target = unwrap node.node
+        Swag.assert(target.held, "a cleanup job is marked before it starts")
+        target.keepOnCancel = true
+    }
+
     // Starts the graph and returns at once. [[Core.Threading.TaskGraph.wait]] or
     // [[Core.Threading.TaskGraph.join]] waits for it and runs any caller jobs.
     //
@@ -398,8 +414,9 @@ impl TaskGraph
         try .join()
     }
 
-    // Asks every job that has not started to be skipped, and running jobs to stop through
-    // [[Core.Threading.TaskJob.isCancelled]].
+    // Asks pending jobs to be skipped and running jobs to stop through
+    // [[Core.Threading.TaskJob.isCancelled]]. Jobs marked with
+    // [[Core.Threading.TaskGraph.keepOnCancel]] still run.
     mtd cancel()
     {
         discard .cancelled.raise()
@@ -437,6 +454,7 @@ impl TaskGraph
             node.completed    = false
             node.held         = false
             node.onCaller     = false
+            node.keepOnCancel = false
             node.firstSpawned = null
             node.nextSpawned  = null
             node.successors.clear()
@@ -549,7 +567,7 @@ impl TaskGraph
 
     private mtd runNode(node: *TaskGraphNode)
     {
-        if not .cancelled.isRaised()
+        if node.keepOnCancel or not .cancelled.isRaised()
         {
             if let body = node.body
             {

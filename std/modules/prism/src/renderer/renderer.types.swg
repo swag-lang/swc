@@ -344,6 +344,17 @@ internal struct EnteredView
     request: maybe *const RenderView
 }
 
+// The state shared by the jobs of a multi-view batch until its cleanup runs.
+internal struct ViewBatch
+{
+    owner:     Threading.TaskNode
+    settings:  RenderSettings
+    features:  DeviceFeatures
+    bounds:    Bounds
+    submitted: u64
+    scheduled: bool
+}
+
 // Where the jobs of a stage of a frame go: into a graph the caller runs, or spawned by a running
 // job of the frame's graph, so that the stage needs no graph of its own.
 internal struct FrameJobs
@@ -351,6 +362,7 @@ internal struct FrameJobs
     graph:    *Threading.TaskGraph
     parent:   Threading.TaskJob        // The job that spawns the stage; names nothing for a graph of its own.
     executor: maybe *Swag.Executor     // The device thread, for spawned device jobs.
+    workers:  u32                      // The host worker allowance, or zero to size work for the whole pool.
 }
 
 internal impl FrameJobs
@@ -359,6 +371,18 @@ internal impl FrameJobs
     mtd const pool(body: func||(Threading.TaskJob) fail)->Threading.TaskNode
         where ends any TaskGraph
             => .parent.current().isValid() ? .parent.spawn(body) : .graph.add(body)
+
+    // Adds small CPU work to the caller when it is participating in this stage.
+    mtd const caller(body: func||(Threading.TaskJob) fail)->Threading.TaskNode
+        where ends any TaskGraph
+    {
+        if not .parent.current().isValid()
+        {
+            return .graph.addCaller(body)
+        }
+
+        return .executor ? .parent.spawn(body) : .parent.spawnCaller(body)
+    }
 
     // Adds a job that uses the device, which runs on the device thread: the executor the renderer
     // was given, or the thread that runs the graph.

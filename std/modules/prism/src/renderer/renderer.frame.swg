@@ -292,10 +292,11 @@ internal impl Renderer
         return {.meshBudgetSet ? .meshMemoryBudget : slot.meshBudgetSample, resident}
     }
 
-    func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, items: *Array!{DrawItem}, features: *const DeviceFeatures, lighting: bool, viewCount: u64, filter: CullFilter, cameraPrepared = false, sceneReady: Threading.TaskNode = {}, device: maybe IDevice = null)->Threading.TaskNode
-        where result from graph
+    func scheduleCamera(jobs: FrameJobs, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, items: *Array!{DrawItem}, features: *const DeviceFeatures, lighting: bool, viewCount: u64, filter: CullFilter, cameraPrepared = false, sceneReady: Threading.TaskNode = {}, device: maybe IDevice = null)->Threading.TaskNode
+        where result from jobs
         where frame.clusterSeeds keeps filter
-        where ends graph
+        where ends any Threading.TaskGraph
+        where ends any Threading.TaskGraphNode
     {
         let body = func|request, state, frame, features, lighting, device, followScene = sceneReady.isValid()|(_: Threading.TaskJob) fail
         {
@@ -311,48 +312,32 @@ internal impl Renderer
         frame.gpuCulling   = filter.active
         frame.gpuClusters  = filter.clusters
         frame.clusterSeeds = filter.seeds
-        let cull = state.culling.schedule(graph, world, ref frame.planes, items, ref state.frameProfiler, viewCount, filter)
+        let cull = state.culling.schedule(jobs, world, ref frame.planes, items, ref state.frameProfiler, viewCount, filter)
         if not cameraPrepared
         {
             let useWorkers = viewCount > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
-            let prepare    = useWorkers ? graph.add(body) : graph.addCaller(body)
+            let prepare    = useWorkers ? jobs.pool(body) : jobs.caller(body)
             if sceneReady.isValid()
             {
-                graph.precede(sceneReady, prepare)
+                jobs.precede(sceneReady, prepare)
             }
 
-            graph.precede(prepare, cull)
+            jobs.precede(prepare, cull)
         }
 
         return cull
     }
 
-    // Adds a job that uses the device to `graph`: pinned to the device thread when the renderer
-    // has one, run by the thread that runs the graph otherwise.
-    mtd addDeviceJob(graph: *Threading.TaskGraph, body: func||(Threading.TaskJob) fail)->Threading.TaskNode
-        where result from graph
-        where graph keeps me
-        where ends graph
-    {
-        if let executor = .deviceThread
-        {
-            let node = graph.add(body)
-            graph.pin(node, executor)
-            return node
-        }
-
-        return graph.addCaller(body)
-    }
-
     // The draw table contains world transforms, so one upload serves every view of the frame. The
     // frame writes table `table` of the renderer, and the frames that follow use it too. With
     // `culling`, a view of the frame culls on the GPU and the table writes what it reads.
-    mtd scheduleDrawTable(graph: *Threading.TaskGraph, world: *const RenderWorld, profiler: *FrameProfiler, table: u32, culling: bool)->Threading.TaskNode
-        where result from graph
-        where ends graph
+    mtd scheduleDrawTable(jobs: FrameJobs, world: *const RenderWorld, profiler: *FrameProfiler, table: u32, culling: bool)->Threading.TaskNode
+        where result from jobs
+        where ends any Threading.TaskGraph
+        where ends any Threading.TaskGraphNode
     {
         let renderer = me
-        return .addDeviceJob(graph, func|renderer, world, profiler, table, culling|(_) fail
+        return jobs.device(func|renderer, world, profiler, table, culling|(_) fail
         {
             let mark = profiler.beginJob("draw table upload")
             defer profiler.endJob(mark)
@@ -370,9 +355,10 @@ internal impl Renderer
 
     // Probes and shadows enclose the live instances, including moved and deformed meshes. An
     // empty world, or one whose lights the settings do not shadow, leaves `bounds` empty.
-    mtd scheduleLightingBounds(graph: *Threading.TaskGraph, world: *const RenderWorld, settings: *const RenderSettings, bounds: *Bounds, profiler: *FrameProfiler)->Threading.TaskNode
-        where result from graph
-        where ends graph
+    mtd scheduleLightingBounds(jobs: FrameJobs, world: *const RenderWorld, settings: *const RenderSettings, bounds: *Bounds, profiler: *FrameProfiler)->Threading.TaskNode
+        where result from jobs
+        where ends any Threading.TaskGraph
+        where ends any Threading.TaskGraphNode
     {
         let renderer = me
         let work     = func|renderer, world, settings, bounds, profiler|(_: Threading.TaskJob) fail
@@ -387,7 +373,7 @@ internal impl Renderer
             profiler.endJob(mark)
         }
 
-        return world.slotCount() >= RenderWorld.CullBatch ? graph.add(work) : graph.addCaller(work)
+        return world.slotCount() >= RenderWorld.CullBatch ? jobs.pool(work) : jobs.caller(work)
     }
 
     // Begins the preparation of a view: its frame record, what its probes and shadows enclose, the
@@ -620,7 +606,7 @@ internal impl Renderer
 
     // Compiles the declared graph of a view and returns the pieces of its passes to record
     // ([[RenderGraph.beginExecution]]); [[Prism.Renderer.endViewExecution]] submits them.
-    mtd beginViewExecution(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler)->u64 fail
+    mtd beginViewExecution(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler, workers = 0_u32)->u64 fail
         where .graph keeps profiler
         where ends .graph
     {
@@ -631,7 +617,7 @@ internal impl Renderer
             .graph.release(.device)
         }
 
-        return try .graph.beginExecution(.device, recorders)
+        return try .graph.beginExecution(.device, recorders, workers)
     }
 
     // Submits the recorded passes of a view, and tracks the tickets of its submissions. `marks` is
@@ -794,11 +780,11 @@ private impl Renderer
         }
 
         let filter = .cullFilter(ref input.settings, picking, world.slotCount(), seeding)
-        let cull   = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, filter, sceneReady: sceneReady, device: .device)
+        let cull   = scheduleCamera(jobs, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, filter, sceneReady: sceneReady, device: .device)
         var lightingBounds: Threading.TaskNode
         if .needsLightingBounds(ref input.settings, true)
         {
-            lightingBounds = .scheduleLightingBounds(graph, world, ref input.settings, ref slot.bounds, profiler)
+            lightingBounds = .scheduleLightingBounds(jobs, world, ref input.settings, ref slot.bounds, profiler)
         }
 
         // The preparation of the frame's draws begins once the frame before has declared its
@@ -855,7 +841,7 @@ private impl Renderer
                 try renderer.preparePickingTarget(frame.outputWidth, frame.outputHeight)
             }
         })
-        let table    = .scheduleDrawTable(graph, world, profiler, slot.table, filter.active)
+        let table    = .scheduleDrawTable(jobs, world, profiler, slot.table, filter.active)
         let prepared = .scheduleViewPreparation(jobs, world, input, frame, picking, filter.active, table)
         let view     = jobs.device(func|renderer, world, frame|(_) fail { try renderer.beginView(world, frame) })
         let uploads  = .scheduleViewUploads(jobs, world, frame, prepared, slot.early)

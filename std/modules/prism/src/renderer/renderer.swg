@@ -57,6 +57,7 @@ struct Renderer
 
     using viewState:        RenderViewState
     frameJobs:              Threading.TaskGraph      // The frame of several views drawn in turn.
+    viewBatch:              ViewBatch                // The live host or stand-alone batch of views.
     enteredView:            EnteredView              // The view of that frame whose state the renderer holds.
     frameSlots:             [2] FrameSlot            // The frames of the renderer's own view: the last one and the one before.
     frameSlot:              u32                      // Slot of the last frame.

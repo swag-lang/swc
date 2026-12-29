@@ -141,7 +141,7 @@ impl IRenderOverlay for DetailFrameGate
 
         expect renderer.renderPrepared(ref world, func||(_: Threading.TaskJob) fail {},
                                        {camera: camera, target: target, settings: renderer.settings, overlays: overlays},
-                                       func||(failure: string) { Swag.require(failure == "", failure) })
+                                       func||(failure: maybe any) { Swag.require(not failure, Errors.message(failure)) })
         Swag.require(expect gate.entered.waitFor(30_s))
         Swag.require(not cells.trySetDetail(0, [2], false) and renderer.hasFrameInFlight())
         Swag.require(not cells.isVisible(0) and cells.isVisible(2))

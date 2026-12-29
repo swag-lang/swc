@@ -1,3 +1,5 @@
+﻿#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety]
 #global namespace H264
 #global internal
 
@@ -14,6 +16,11 @@ using Core, Core.Math
 // one shared scheme: reference arrays are stored with two lead-in slots, so that index -1 is
 // the corner sample and index -2 the first sample of the opposite edge, which is exactly the
 // reach of the specification's formulas.
+//
+// A block is predicted in its `area`: the block itself with the row above it and the column left
+// of it, so that `area[0]` is the corner sample, `area[1 + x]` the sample above column `x`,
+// `area[(y + 1) * stride]` the sample left of row `y`, and the block starts at `stride + 1`.
+// A neighbor that is not available is never read.
 
 // Luma 4x4 and 8x8 prediction modes.
 const IntraVertical       = 0_u32
@@ -39,44 +46,41 @@ const IntraChromaVertical   = 2_u32
 const IntraChromaPlane      = 3_u32
 
 #[Swag.Inline]
-private func fillIntra16x16(dst: [*] u8, stride: u64, value: u8)
+private func fillIntra16x16(area: [..] u8, stride: u64, value: u8)
 {
-    let pixels = Simd.splat(value)
+    copyIntra16x16(area, stride, Simd.splat(value))
+}
+
+#[Swag.Inline]
+private func copyIntra16x16(area: [..] u8, stride: u64, pixels: Simd.U8x16)
+{
     for row in 16_u64
     {
-        Simd.store(dst + row * stride, pixels)
+        Core.Slice.storeAt(area, (row + 1) * stride + 1, pixels)
     }
 }
 
 #[Swag.Inline]
-private func copyIntra16x16(dst: [*] u8, stride: u64, pixels: Simd.U8x16)
+func storeIntra8Vertical(area: [..] u8, stride: u64, top: [..] const s32)
 {
-    for row in 16_u64
-    {
-        Simd.store(dst + row * stride, pixels)
-    }
-}
-
-#[Swag.Inline]
-func storeIntra8Vertical(dst: [*] u8, stride: u64, top: [*] const s32)
-{
+    var samples: [8] u8
     for column in 8_u64
     {
-        dst[column] = cast(u8, top[column])
+        samples[column] = cast(u8, top[column])
     }
 
-    let pixels = Simd.load(dst)
-    for row in 1_u64 until 8
+    let pixels = Core.Slice.loadAt!{u64}(samples)
+    for row in 8_u64
     {
-        Simd.storeLow8(dst + row * stride, pixels)
+        Core.Slice.storeAt(area, (row + 1) * stride + 1, pixels)
     }
 }
 
 #[Swag.Inline]
-private func storeIntra8Filtered(dst: [*] u8, low, high: Simd.S32x4)
+private func storeIntra8Filtered(area: [..] u8, offset: u64, low, high: Simd.S32x4)
 {
     let words = Simd.packUnsigned(low, high)
-    Simd.storeLow8(dst, Simd.packUnsigned(cast #bit(Simd.S16x8, words), cast #bit(Simd.S16x8, words)))
+    storeRow8(area, offset, Simd.packUnsigned(cast #bit(Simd.S16x8, words), cast #bit(Simd.S16x8, words)))
 }
 
 // Index layout of the sixteen raw references. Slots 0 through 9 are the top edge with
@@ -187,39 +191,37 @@ private func buildIntra4Directions()->[9, 3, 16] u8
 }
 
 #[Swag.Inline]
-func readIntra4Edges(dst: [*] const u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool)->Simd.U8x16
+func readIntra4Edges(area: [..] const u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool)->Simd.U8x16
 {
     var references: [16] u8
-    let above  = dst - stride
-    let left   = dst - 1
-    let corner = hasTopLeft ? (above - 1)[0] : 128_u8
-    let top    = hasTop ? cast([*] const u32, above)[0] : 0x80808080_u32
-    let far    = hasTopRight ? cast([*] const u32, above + 4)[0] : (top >> 24) * 0x01010101
-    cast([*] u32, ref references[2])[0] = top
-    cast([*] u32, ref references[6])[0] = far
-    references[12]                      = hasLeft ? left[0] : 128
-    references[13]                      = hasLeft ? left[stride] : 128
-    references[14]                      = hasLeft ? left[stride * 2] : 128
-    references[15]                      = hasLeft ? left[stride * 3] : 128
-    references[0]                       = references[12]
-    references[1]                       = corner
-    references[10]                      = references[2]
-    references[11]                      = corner
-    return Simd.load(references.buffer)
+    let corner = hasTopLeft ? area[0] : 128_u8
+    let top    = hasTop ? Core.Slice.loadAt!{u32}(area, 1) : 0x80808080_u32
+    let far    = hasTopRight ? Core.Slice.loadAt!{u32}(area, 5) : (top >> 24) * 0x01010101
+    Core.Slice.storeAt(references, 2, top)
+    Core.Slice.storeAt(references, 6, far)
+    references[12] = hasLeft ? area[stride] : 128
+    references[13] = hasLeft ? area[stride * 2] : 128
+    references[14] = hasLeft ? area[stride * 3] : 128
+    references[15] = hasLeft ? area[stride * 4] : 128
+    references[0]  = references[12]
+    references[1]  = corner
+    references[10] = references[2]
+    references[11] = corner
+    return Core.Slice.loadAt!{Simd.U8x16}(references)
 }
 
 // Predicts one 4x4 luma block, section 8.3.1.2. Missing top-right samples repeat the
 // last available top sample.
 #[Swag.Inline]
-func intraPredict4x4(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool)
+func intraPredict4x4(mode: u32, area: [..] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool)
 {
     if mode > IntraHorizontalUp
     {
         return
     }
 
-    let edges = readIntra4Edges(dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
-    storeIntra4x4(dst, stride, intra4Samples(mode, hasLeft, hasTop, edges))
+    let edges = readIntra4Edges(area, stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
+    storeIntra4x4(area, stride, intra4Samples(mode, hasLeft, hasTop, edges))
 }
 
 // Builds the sixteen prediction samples in raster order.
@@ -242,20 +244,20 @@ func intra4Samples(mode: u32, hasLeft, hasTop: bool, edges: Simd.U8x16)->Simd.U8
         return Simd.splat(cast(u8, dc))
     }
 
-    let left   = Simd.shuffle(edges, Simd.load(ref Intra4Directions[mode, 0, 0]))
-    let centre = Simd.shuffle(edges, Simd.load(ref Intra4Directions[mode, 1, 0]))
-    let right  = Simd.shuffle(edges, Simd.load(ref Intra4Directions[mode, 2, 0]))
+    let left   = Simd.shuffle(edges, Core.Slice.loadAt!{Simd.U8x16}(Intra4Directions[mode, 0]))
+    let centre = Simd.shuffle(edges, Core.Slice.loadAt!{Simd.U8x16}(Intra4Directions[mode, 1]))
+    let right  = Simd.shuffle(edges, Core.Slice.loadAt!{Simd.U8x16}(Intra4Directions[mode, 2]))
     return lowpassBytes(left, centre, right)
 }
 
 #[Swag.Inline]
-func storeIntra4x4(dst: [*] u8, stride: u64, pixels: Simd.U8x16)
+func storeIntra4x4(area: [..] u8, stride: u64, pixels: Simd.U8x16)
 {
     let rows = cast #bit(Simd.U32x4, pixels)
-    cast([*] u32, dst)[0] = rows[0]
-    cast([*] u32, dst + stride)[0]     = rows[1]
-    cast([*] u32, dst + stride * 2)[0] = rows[2]
-    cast([*] u32, dst + stride * 3)[0] = rows[3]
+    Core.Slice.storeAt(area, stride + 1, rows[0])
+    Core.Slice.storeAt(area, stride * 2 + 1, rows[1])
+    Core.Slice.storeAt(area, stride * 3 + 1, rows[2])
+    Core.Slice.storeAt(area, stride * 4 + 1, rows[3])
 }
 
 // The three-tap filter `(a + 2b + c + 2) >> 2` on bytes: the floored half-sum of the outer
@@ -289,13 +291,13 @@ private func filterIntra8Top(top, first: Simd.U8x16)->Simd.U8x16
 
 // Horizontal and vertical prediction each need just one filtered edge. A DC-only
 // inverse transform adds the same rounded sample to the entire predicted block.
-func predictIntra8AxialDc(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, dc: s16)
+func predictIntra8AxialDc(mode: u32, area: [..] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, dc: s16)
 {
-    let corner = hasTopLeft ? (dst - stride - 1)[0] : 128_u8
+    let corner = hasTopLeft ? area[0] : 128_u8
     var filtered: Simd.U8x16
     if mode == IntraVertical
     {
-        let raw   = intra8TopReferences(Simd.load(dst - stride), hasTop, hasTopRight)
+        let raw   = intra8TopReferences(Core.Slice.loadAt!{Simd.U8x16}(area, 1), hasTop, hasTopRight)
         let first = Simd.splat(hasTopLeft ? corner : raw[0])
         filtered = filterIntra8Top(raw, first)
     }
@@ -304,9 +306,8 @@ func predictIntra8AxialDc(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, 
         var raw = Simd.splat(128_u8)
         if hasLeft
         {
-            let edge = dst - 1
-            let low  = Math.make32(edge[3 * stride], edge[2 * stride], edge[stride], edge[0])
-            let high = Math.make32(edge[7 * stride], edge[6 * stride], edge[5 * stride], edge[4 * stride])
+            let low  = Math.make32(area[4 * stride], area[3 * stride], area[2 * stride], area[stride])
+            let high = Math.make32(area[8 * stride], area[7 * stride], area[6 * stride], area[5 * stride])
             raw = cast #bit(Simd.U8x16, Simd.splat(Math.make64(high, low)))
         }
 
@@ -320,55 +321,56 @@ func predictIntra8AxialDc(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, 
     {
         for row in 8_u64
         {
-            Simd.storeLow8(dst + row * stride, pixels)
+            storeRow8(area, (row + 1) * stride + 1, pixels)
         }
     }
     else
     {
         var samples: [8] u8
-        Simd.storeLow8(samples.buffer, pixels)
+        storeRow8(samples, 0, pixels)
         for row in 8_u64
         {
-            Simd.storeLow8(dst + row * stride, Simd.splat(samples[row]))
+            storeRow8(area, (row + 1) * stride + 1, Simd.splat(samples[row]))
         }
     }
 }
 
 // CABAC repeats the whole 8x8 nonzero count in each of the quadrant's four cells.
-func reconstructIntra8Cabac(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, count: u8, block: [*] s16)
+func reconstructIntra8Cabac(mode: u32, area: [..] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, count: u8, block: [..] const s16)
 {
+    let first = stride + 1
     if mode <= IntraHorizontal
     {
         let dc = count == 1 ? block[0] : 0_s16
-        predictIntra8AxialDc(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, dc)
+        predictIntra8AxialDc(mode, area, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, dc)
         if count != 0 and dc == 0
         {
-            addIdct8x8(dst[0 until blockSpan(stride, 8, 8)], stride, block[0 until 64])
+            addIdct8x8(area[first until first + blockSpan(stride, 8, 8)], stride, block)
         }
     }
     else
     {
-        intraPredict8x8(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
-        addCabacResidual8x8(dst[0 until blockSpan(stride, 8, 8)], stride, count, block[0 until 64])
+        intraPredict8x8(mode, area, stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
+        addCabacResidual8x8(area[first until first + blockSpan(stride, 8, 8)], stride, count, block)
     }
 }
 
 // Predicts one 8x8 luma block, sections 8.3.2.2.1 and 8.3.2.2.
 //
 // The references are low-pass filtered first, as every 8x8 mode requires.
-func intraPredict8x8(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool)
+func intraPredict8x8(mode: u32, area: [..] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool)
 {
     // Raw references. The top row is sixteen bytes: its upper eight repeat the eighth when
     // the top-right block is missing, and a missing side reads 128. The row above the block
     // is always inside the padded plane, so it is loaded whatever is available.
     var rawLeft: [8] s32
-    let rawCorner = hasTopLeft ? cast(s32, (dst - stride - 1)[0]) : 128
+    let rawCorner = hasTopLeft ? cast(s32, area[0]) : 128
     for row in 8_u64
     {
-        rawLeft[row] = hasLeft ? cast(s32, (dst - 1)[row * stride]) : 128
+        rawLeft[row] = hasLeft ? cast(s32, area[(row + 1) * stride]) : 128
     }
 
-    let above   = Simd.load(dst - stride)
+    let above   = Core.Slice.loadAt!{Simd.U8x16}(area, 1)
     let top     = intra8TopReferences(above, hasTop, hasTopRight)
     let rawTop0 = hasTop ? cast(s32, above[0]) : 128
 
@@ -382,10 +384,10 @@ func intraPredict8x8(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTo
     let filtered = filterIntra8Top(top, first)
     let words    = Simd.widenLow(filtered)
     let wordsHi  = Simd.widenHigh(filtered)
-    Simd.store(tp.buffer + 2, cast #bit(Simd.S32x4, Simd.widenLow(words)))
-    Simd.store(tp.buffer + 6, cast #bit(Simd.S32x4, Simd.widenHigh(words)))
-    Simd.store(tp.buffer + 10, cast #bit(Simd.S32x4, Simd.widenLow(wordsHi)))
-    Simd.store(tp.buffer + 14, cast #bit(Simd.S32x4, Simd.widenHigh(wordsHi)))
+    Core.Slice.storeAt(tp, 2, cast #bit(Simd.S32x4, Simd.widenLow(words)))
+    Core.Slice.storeAt(tp, 6, cast #bit(Simd.S32x4, Simd.widenHigh(words)))
+    Core.Slice.storeAt(tp, 10, cast #bit(Simd.S32x4, Simd.widenLow(wordsHi)))
+    Core.Slice.storeAt(tp, 14, cast #bit(Simd.S32x4, Simd.widenHigh(wordsHi)))
     tp[18] = tp[17]
 
     lp[2] = ((hasTopLeft ? rawCorner : rawLeft[0]) + 2 * rawLeft[0] + rawLeft[1] + 2) >> 2
@@ -404,12 +406,12 @@ func intraPredict8x8(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTo
     switch mode
     {
     case IntraVertical:
-        storeIntra8Vertical(dst, stride, tp.buffer + 2)
+        storeIntra8Vertical(area, stride, tp[2 until 10])
 
     case IntraHorizontal:
         for row in 8_u64
         {
-            Simd.storeLow8(dst + row * stride, Simd.splat(cast(u8, lp[2 + row])))
+            storeRow8(area, (row + 1) * stride + 1, Simd.splat(cast(u8, lp[2 + row])))
         }
 
     case IntraDc:
@@ -448,15 +450,15 @@ func intraPredict8x8(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTo
         let value = Simd.splat(cast(u8, average))
         for row in 8_u64
         {
-            Simd.storeLow8(dst + row * stride, value)
+            storeRow8(area, (row + 1) * stride + 1, value)
         }
 
     case IntraDownLeft:
         for row in 8_u64
         {
-            let low  = (Simd.load(tp.buffer + 2 + row) + Simd.load(tp.buffer + 3 + row) * 2 + Simd.load(tp.buffer + 4 + row) + Simd.splat(2_s32)) >> 2
-            let high = (Simd.load(tp.buffer + 6 + row) + Simd.load(tp.buffer + 7 + row) * 2 + Simd.load(tp.buffer + 8 + row) + Simd.splat(2_s32)) >> 2
-            storeIntra8Filtered(dst + row * stride, low, high)
+            let low  = (Core.Slice.loadAt!{Simd.S32x4}(tp, 2 + row) + Core.Slice.loadAt!{Simd.S32x4}(tp, 3 + row) * 2 + Core.Slice.loadAt!{Simd.S32x4}(tp, 4 + row) + Simd.splat(2_s32)) >> 2
+            let high = (Core.Slice.loadAt!{Simd.S32x4}(tp, 6 + row) + Core.Slice.loadAt!{Simd.S32x4}(tp, 7 + row) * 2 + Core.Slice.loadAt!{Simd.S32x4}(tp, 8 + row) + Simd.splat(2_s32)) >> 2
+            storeIntra8Filtered(area, (row + 1) * stride + 1, low, high)
         }
 
     // The three diagonal modes take each row as an eight-sample window of one short line of
@@ -487,7 +489,7 @@ func intraPredict8x8(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTo
 
         for row in 8_u64
         {
-            Memory.copy(dst + row * stride, line.buffer + 7 - row, 8)
+            Core.Slice.storeAt(area, (row + 1) * stride + 1, Core.Slice.loadAt!{u64}(line, 7 - row))
         }
 
     case IntraVerticalRight:
@@ -512,8 +514,9 @@ func intraPredict8x8(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTo
 
         for row in 8_u64
         {
-            let line = row & 1 == 0 ? even.buffer : odd.buffer
-            Memory.copy(dst + row * stride, line + 3 - (row >> 1), 8)
+            let start = 3 - (row >> 1)
+            let line  = row & 1 == 0 ? Core.Slice.loadAt!{u64}(even, start) : Core.Slice.loadAt!{u64}(odd, start)
+            Core.Slice.storeAt(area, (row + 1) * stride + 1, line)
         }
 
     case IntraHorizontalDown:
@@ -535,7 +538,7 @@ func intraPredict8x8(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTo
 
         for row in 8_u64
         {
-            Memory.copy(dst + row * stride, line.buffer + 14 - 2 * row, 8)
+            Core.Slice.storeAt(area, (row + 1) * stride + 1, Core.Slice.loadAt!{u64}(line, 14 - 2 * row))
         }
 
     case IntraVerticalLeft:
@@ -544,15 +547,15 @@ func intraPredict8x8(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTo
             let start = 2 + (row >> 1)
             if row & 1 == 0
             {
-                let low  = (Simd.load(tp.buffer + start) + Simd.load(tp.buffer + start + 1) + Simd.splat(1_s32)) >> 1
-                let high = (Simd.load(tp.buffer + start + 4) + Simd.load(tp.buffer + start + 5) + Simd.splat(1_s32)) >> 1
-                storeIntra8Filtered(dst + row * stride, low, high)
+                let low  = (Core.Slice.loadAt!{Simd.S32x4}(tp, start) + Core.Slice.loadAt!{Simd.S32x4}(tp, start + 1) + Simd.splat(1_s32)) >> 1
+                let high = (Core.Slice.loadAt!{Simd.S32x4}(tp, start + 4) + Core.Slice.loadAt!{Simd.S32x4}(tp, start + 5) + Simd.splat(1_s32)) >> 1
+                storeIntra8Filtered(area, (row + 1) * stride + 1, low, high)
             }
             else
             {
-                let low  = (Simd.load(tp.buffer + start) + Simd.load(tp.buffer + start + 1) * 2 + Simd.load(tp.buffer + start + 2) + Simd.splat(2_s32)) >> 2
-                let high = (Simd.load(tp.buffer + start + 4) + Simd.load(tp.buffer + start + 5) * 2 + Simd.load(tp.buffer + start + 6) + Simd.splat(2_s32)) >> 2
-                storeIntra8Filtered(dst + row * stride, low, high)
+                let low  = (Core.Slice.loadAt!{Simd.S32x4}(tp, start) + Core.Slice.loadAt!{Simd.S32x4}(tp, start + 1) * 2 + Core.Slice.loadAt!{Simd.S32x4}(tp, start + 2) + Simd.splat(2_s32)) >> 2
+                let high = (Core.Slice.loadAt!{Simd.S32x4}(tp, start + 4) + Core.Slice.loadAt!{Simd.S32x4}(tp, start + 5) * 2 + Core.Slice.loadAt!{Simd.S32x4}(tp, start + 6) + Simd.splat(2_s32)) >> 2
+                storeIntra8Filtered(area, (row + 1) * stride + 1, low, high)
             }
         }
 
@@ -573,23 +576,23 @@ func intraPredict8x8(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTo
 
         for row in 8_u64
         {
-            Memory.copy(dst + row * stride, predicted.buffer + 2 * row, 8)
+            Core.Slice.storeAt(area, (row + 1) * stride + 1, Core.Slice.loadAt!{u64}(predicted, 2 * row))
         }
     }
 }
 
 // Predicts one 16x16 luma macroblock, section 8.3.3.
-func intraPredict16x16(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: bool)
+func intraPredict16x16(mode: u32, area: [..] u8, stride: u64, hasLeft, hasTop: bool)
 {
     switch mode
     {
     case Intra16Vertical:
-        copyIntra16x16(dst, stride, Simd.load(dst - stride))
+        copyIntra16x16(area, stride, Core.Slice.loadAt!{Simd.U8x16}(area, 1))
 
     case Intra16Horizontal:
         for row in 16_u64
         {
-            Simd.store(dst + row * stride, Simd.splat((dst - 1)[row * stride]))
+            Core.Slice.storeAt(area, (row + 1) * stride + 1, Simd.splat(area[(row + 1) * stride]))
         }
 
     case Intra16Dc:
@@ -599,7 +602,7 @@ func intraPredict16x16(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: boo
         {
             for row in 16_u64
             {
-                sum += cast(s32, (dst - 1)[row * stride])
+                sum += cast(s32, area[(row + 1) * stride])
             }
 
             count += 16
@@ -609,7 +612,7 @@ func intraPredict16x16(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: boo
         {
             for column in 16_u64
             {
-                sum += cast(s32, (dst - stride)[column])
+                sum += cast(s32, area[1 + column])
             }
 
             count += 16
@@ -625,28 +628,28 @@ func intraPredict16x16(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: boo
             value = (sum + 8) >> 4
         }
 
-        fillIntra16x16(dst, stride, cast(u8, value))
+        fillIntra16x16(area, stride, cast(u8, value))
 
     case Intra16Plane:
         const Offsets0 = cast(Simd.S32x4, [0_s32, 1, 2, 3])
         const Offsets1 = cast(Simd.S32x4, [4_s32, 5, 6, 7])
         const Offsets2 = cast(Simd.S32x4, [8_s32, 9, 10, 11])
         const Offsets3 = cast(Simd.S32x4, [12_s32, 13, 14, 15])
-        var h = cast(s32, (dst - stride)[8]) - cast(s32, (dst - stride)[6])
-        var v = cast(s32, (dst - 1)[8 * stride]) - cast(s32, (dst - 1)[6 * stride])
+        var h = cast(s32, area[9]) - cast(s32, area[7])
+        var v = cast(s32, area[9 * stride]) - cast(s32, area[7 * stride])
         for k in 2 to 8
         {
-            let topRight = cast(s32, (dst - stride)[cast(u64, (7 + k))])
-            let topLeft  = k == 8 ? cast(s32, (dst - stride - 1)[0]) : cast(s32, (dst - stride)[cast(u64, (7 - k))])
+            let topRight = cast(s32, area[1 + cast(u64, (7 + k))])
+            let topLeft  = k == 8 ? cast(s32, area[0]) : cast(s32, area[1 + cast(u64, (7 - k))])
             h += k * (topRight - topLeft)
-            let leftDown = cast(s32, (dst - 1)[cast(u64, (7 + k)) * stride])
-            let leftUp   = k == 8 ? cast(s32, (dst - stride - 1)[0]) : cast(s32, (dst - 1)[cast(u64, (7 - k)) * stride])
+            let leftDown = cast(s32, area[cast(u64, (8 + k)) * stride])
+            let leftUp   = k == 8 ? cast(s32, area[0]) : cast(s32, area[cast(u64, (8 - k)) * stride])
             v += k * (leftDown - leftUp)
         }
 
         h = (5 * h + 32) >> 6
         v = (5 * v + 32) >> 6
-        var a = 16 * (cast(s32, (dst - 1)[15 * stride]) + cast(s32, (dst - stride)[15]) + 1) - 7 * (v + h)
+        var a = 16 * (cast(s32, area[16 * stride]) + cast(s32, area[16]) + 1) - 7 * (v + h)
         for row in 16_u64
         {
             let base = Simd.splat(a)
@@ -657,14 +660,14 @@ func intraPredict16x16(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: boo
             let values3 = Math.clamp((base + Offsets3 * h) >> 5, Simd.splat(0_s32), Simd.splat(255_s32))
             let low     = Simd.packUnsigned(values0, values1)
             let high    = Simd.packUnsigned(values2, values3)
-            Simd.store(dst + row * stride, Simd.packUnsigned(cast #bit(Simd.S16x8, low), cast #bit(Simd.S16x8, high)))
+            Core.Slice.storeAt(area, (row + 1) * stride + 1, Simd.packUnsigned(cast #bit(Simd.S16x8, low), cast #bit(Simd.S16x8, high)))
         }
     }
 }
 
 // Both 8-sample chroma widths keep the unshifted plane inside a signed word.
 #[Swag.Inline]
-private func storeChromaPlaneRows(dst: [*] u8, stride, count: u64, first, h, v: s32)
+private func storeChromaPlaneRows(area: [..] u8, stride, count: u64, first, h, v: s32)
 {
     const Offsets = cast(Simd.S16x8, [0_s16, 1, 2, 3, 4, 5, 6, 7])
     let step   = Simd.splat(cast(s16, v))
@@ -672,13 +675,13 @@ private func storeChromaPlaneRows(dst: [*] u8, stride, count: u64, first, h, v: 
     var values = Simd.splat(cast(s16, first)) + Offsets * cast(s16, h)
     for row in count
     {
-        Simd.storeLow8(dst + row * stride, Simd.packUnsigned(values >> 5, zero))
+        storeRow8(area, (row + 1) * stride + 1, Simd.packUnsigned(values >> 5, zero))
         values += step
     }
 }
 
 // Predicts the 8x16 chroma plane of a progressive 4:2:2 macroblock, section 8.3.4.
-func intraPredictChroma422(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: bool)
+func intraPredictChroma422(mode: u32, area: [..] u8, stride: u64, hasLeft, hasTop: bool)
 {
     switch mode
     {
@@ -688,8 +691,8 @@ func intraPredictChroma422(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop:
         {
             for x in 4_u64
             {
-                topLeft  += cast(s32, (dst - stride)[x])
-                topRight += cast(s32, (dst - stride)[4 + x])
+                topLeft  += cast(s32, area[1 + x])
+                topRight += cast(s32, area[5 + x])
             }
         }
 
@@ -701,7 +704,7 @@ func intraPredictChroma422(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop:
             {
                 for row in firstRow until firstRow + 4
                 {
-                    leftSum += cast(s32, (dst - 1)[row * stride])
+                    leftSum += cast(s32, area[(row + 1) * stride])
                 }
             }
 
@@ -725,51 +728,51 @@ func intraPredictChroma422(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop:
 
             for row in firstRow until firstRow + 4
             {
-                let line = dst + row * stride
-                Memory.set(line, cast(u8, dcLeft), 4)
-                Memory.set(line + 4, cast(u8, dcRight), 4)
+                let line = (row + 1) * stride + 1
+                Core.Slice.storeAt(area, line, cast(u32, dcLeft) * 0x01010101)
+                Core.Slice.storeAt(area, line + 4, cast(u32, dcRight) * 0x01010101)
             }
         }
 
     case IntraChromaHorizontal:
         for row in 16_u64
         {
-            Simd.storeLow8(dst + row * stride, Simd.splat((dst - 1)[row * stride]))
+            storeRow8(area, (row + 1) * stride + 1, Simd.splat(area[(row + 1) * stride]))
         }
 
     case IntraChromaVertical:
-        let pixels = Simd.load(dst - stride)
+        let pixels = Core.Slice.loadAt!{Simd.U8x16}(area, 1)
         for row in 16_u64
         {
-            Simd.storeLow8(dst + row * stride, pixels)
+            storeRow8(area, (row + 1) * stride + 1, pixels)
         }
 
     case IntraChromaPlane:
-        let corner = cast(s32, (dst - stride - 1)[0])
+        let corner = cast(s32, area[0])
         var h, v: s32
         for k in 1 to 4
         {
-            let high = cast(s32, (dst - stride)[cast(u64, (3 + k))])
-            let low  = k == 4 ? corner : cast(s32, (dst - stride)[cast(u64, (3 - k))])
+            let high = cast(s32, area[1 + cast(u64, (3 + k))])
+            let low  = k == 4 ? corner : cast(s32, area[1 + cast(u64, (3 - k))])
             h += k * (high - low)
         }
 
         for k in 1 to 8
         {
-            let high = cast(s32, (dst - 1)[cast(u64, (7 + k)) * stride])
-            let low  = k == 8 ? corner : cast(s32, (dst - 1)[cast(u64, (7 - k)) * stride])
+            let high = cast(s32, area[cast(u64, (8 + k)) * stride])
+            let low  = k == 8 ? corner : cast(s32, area[cast(u64, (8 - k)) * stride])
             v += k * (high - low)
         }
 
         h = (17 * h + 16) >> 5
         v = (5 * v + 32) >> 6
-        let first = 16 * (cast(s32, (dst - 1)[15 * stride]) + cast(s32, (dst - stride)[7]) + 1) - 3 * h - 7 * v
-        storeChromaPlaneRows(dst, stride, 16, first, h, v)
+        let first = 16 * (cast(s32, area[16 * stride]) + cast(s32, area[8]) + 1) - 3 * h - 7 * v
+        storeChromaPlaneRows(area, stride, 16, first, h, v)
     }
 }
 
 // Predicts one 8x8 chroma plane of a macroblock, section 8.3.4.
-func intraPredictChroma(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: bool)
+func intraPredictChroma(mode: u32, area: [..] u8, stride: u64, hasLeft, hasTop: bool)
 {
     switch mode
     {
@@ -784,14 +787,14 @@ func intraPredictChroma(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: bo
         {
             if hasTop
             {
-                sumTopLeft  += cast(s32, (dst - stride)[index])
-                sumTopRight += cast(s32, (dst - stride)[4 + index])
+                sumTopLeft  += cast(s32, area[1 + index])
+                sumTopRight += cast(s32, area[5 + index])
             }
 
             if hasLeft
             {
-                sumTopLeft    += cast(s32, (dst - 1)[index * stride])
-                sumBottomLeft += cast(s32, (dst - 1)[(4 + index) * stride])
+                sumTopLeft    += cast(s32, area[(index + 1) * stride])
+                sumBottomLeft += cast(s32, area[(5 + index) * stride])
             }
         }
 
@@ -829,43 +832,43 @@ func intraPredictChroma(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: bo
         let bottom = cast #bit(Simd.U8x16, cast(Simd.U32x4, [cast(u32, dc2) * 0x01010101, cast(u32, dc3) * 0x01010101, 0, 0]))
         for row in 4_u64
         {
-            Simd.storeLow8(dst + row * stride, top)
+            storeRow8(area, (row + 1) * stride + 1, top)
         }
 
         for row in 4_u64 until 8
         {
-            Simd.storeLow8(dst + row * stride, bottom)
+            storeRow8(area, (row + 1) * stride + 1, bottom)
         }
 
     case IntraChromaHorizontal:
         for row in 8_u64
         {
-            Simd.storeLow8(dst + row * stride, Simd.splat((dst - 1)[row * stride]))
+            storeRow8(area, (row + 1) * stride + 1, Simd.splat(area[(row + 1) * stride]))
         }
 
     case IntraChromaVertical:
-        let pixels = Simd.load(dst - stride)
+        let pixels = Core.Slice.loadAt!{Simd.U8x16}(area, 1)
         for row in 8_u64
         {
-            Simd.storeLow8(dst + row * stride, pixels)
+            storeRow8(area, (row + 1) * stride + 1, pixels)
         }
 
     case IntraChromaPlane:
-        var h = cast(s32, (dst - stride)[4]) - cast(s32, (dst - stride)[2])
-        var v = cast(s32, (dst - 1)[4 * stride]) - cast(s32, (dst - 1)[2 * stride])
+        var h = cast(s32, area[5]) - cast(s32, area[3])
+        var v = cast(s32, area[5 * stride]) - cast(s32, area[3 * stride])
         for k in 2 to 4
         {
-            let topRight = cast(s32, (dst - stride)[cast(u64, (3 + k))])
-            let topLeft  = k == 4 ? cast(s32, (dst - stride - 1)[0]) : cast(s32, (dst - stride)[cast(u64, (3 - k))])
+            let topRight = cast(s32, area[1 + cast(u64, (3 + k))])
+            let topLeft  = k == 4 ? cast(s32, area[0]) : cast(s32, area[1 + cast(u64, (3 - k))])
             h += k * (topRight - topLeft)
-            let leftDown = cast(s32, (dst - 1)[cast(u64, (3 + k)) * stride])
-            let leftUp   = k == 4 ? cast(s32, (dst - stride - 1)[0]) : cast(s32, (dst - 1)[cast(u64, (3 - k)) * stride])
+            let leftDown = cast(s32, area[cast(u64, (4 + k)) * stride])
+            let leftUp   = k == 4 ? cast(s32, area[0]) : cast(s32, area[cast(u64, (4 - k)) * stride])
             v += k * (leftDown - leftUp)
         }
 
         h = (17 * h + 16) >> 5
         v = (17 * v + 16) >> 5
-        let first = 16 * (cast(s32, (dst - 1)[7 * stride]) + cast(s32, (dst - stride)[7]) + 1) - 3 * (v + h)
-        storeChromaPlaneRows(dst, stride, 8, first, h, v)
+        let first = 16 * (cast(s32, area[8 * stride]) + cast(s32, area[8]) + 1) - 3 * (v + h)
+        storeChromaPlaneRows(area, stride, 8, first, h, v)
     }
 }

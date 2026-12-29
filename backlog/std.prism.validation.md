@@ -676,6 +676,8 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Evidence: Sponza resolves all 25 material references and 37 images after recovering the authored
   diffuse bindings and height-derived normals. The 25 reported approximations include the
   Interchange conversion and the normals derived from the connected height textures.
+  Compare from the same atrium landmarks with the imported directional light and sky. The capture
+  uses those inputs when present. Record the Prism solar rig only when it supplies fallback lighting.
   Compare the remaining normal, gloss and opacity differences with the saved Unreal reference.
 - Next: use the import report and a 640-pixel Low capture to verify visible placements and
   texture assignments. Once the scene content matches, capture High at the same camera to
@@ -695,6 +697,9 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.038 — Prove visible Unreal resources have converged before capture
 
 - Tags: #test #robustness #rendering #3d #streaming
+- Progress: Unreal screenshot tests wait for visible texture requests to settle under the
+  current memory budget. The Sponza Low replay settled all seven visible streamed images
+  with zero coarse images. Capture logs distinguish missing, settled and coarse images.
 - Next: Delay the first visibility feedback and individual mesh and image completions. A first
   frame can report zero missing resources before subsequent frames request their data. Compare a
   static view, a camera jump and a failed dependency.

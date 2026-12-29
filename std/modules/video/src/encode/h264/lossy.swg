@@ -1716,7 +1716,7 @@ impl LossyCoder
                 continue
             }
 
-            intraPredict16x16(mode, pixels, frame.strideLuma, hasLeft, hasTop)
+            intraPredict16x16(mode, H264.intraArea(pixels, frame.strideLuma, 16, 16), frame.strideLuma, hasLeft, hasTop)
             last = mode
             let distance = lossySatd!{16}(source, .lumaStride(), pixels, frame.strideLuma, 16)
             if distance < best
@@ -1728,7 +1728,7 @@ impl LossyCoder
 
         if last != deref bestMode
         {
-            intraPredict16x16(deref bestMode, pixels, frame.strideLuma, hasLeft, hasTop)
+            intraPredict16x16(deref bestMode, H264.intraArea(pixels, frame.strideLuma, 16, 16), frame.strideLuma, hasLeft, hasTop)
         }
 
         return best
@@ -1757,7 +1757,7 @@ impl LossyCoder
             for plane in 2_u32
             {
                 let pixels = frame.pixChroma(plane, cast(s32, mbX) * 8, cast(s32, mbY) * 8)
-                intraPredictChroma(mode, pixels, frame.strideChroma, hasLeft, hasTop)
+                intraPredictChroma(mode, H264.intraArea(pixels, frame.strideChroma, 8, 8), frame.strideChroma, hasLeft, hasTop)
                 distance += lossySadSmall((plane == 0 ? .sourceU.storage() : .sourceV.storage()) + offset, .chromaStride(), pixels, frame.strideChroma, 8, 8)
             }
 
@@ -1773,7 +1773,7 @@ impl LossyCoder
         {
             for plane in 2_u32
             {
-                intraPredictChroma(bestMode, frame.pixChroma(plane, cast(s32, mbX) * 8, cast(s32, mbY) * 8), frame.strideChroma, hasLeft, hasTop)
+                intraPredictChroma(bestMode, H264.intraArea(frame.pixChroma(plane, cast(s32, mbX) * 8, cast(s32, mbY) * 8), frame.strideChroma, 8, 8), frame.strideChroma, hasLeft, hasTop)
             }
         }
 
@@ -1822,7 +1822,7 @@ impl LossyCoder
             // block row can reach above-right only within its group, from an even column.
             let hasTopRight = by == 0 ? hasTop and (bx < 3 or mbX + 1 < .mbWidth) :
                               bx < 3 and (by & 1 == 0 or bx & 1 == 0)
-            let edges = readIntra4Edges(pixels, stride, hasLeft, hasTop, hasCorner, hasTopRight)
+            let edges = readIntra4Edges(H264.intraArea(pixels, stride, 4, 4), stride, hasLeft, hasTop, hasCorner, hasTopRight)
 
             let original = loadLossy4x4(from, .lumaStride())
             let expected = .predictedMode4(mbX, mbY, bx, by, firstRow)
@@ -1851,7 +1851,7 @@ impl LossyCoder
                 }
             }
 
-            storeIntra4x4(pixels, stride, bestSamples)
+            storeIntra4x4(H264.intraArea(pixels, stride, 4, 4), stride, bestSamples)
 
             mb.modes[block] = cast(u8, bestMode)
             cost += best
@@ -1904,7 +1904,7 @@ impl LossyCoder
             use16 = cost16 <= cost4
             if use16
             {
-                intraPredict16x16(mode16, pixels, frame.strideLuma, mbX > 0, mbY > firstRow)
+                intraPredict16x16(mode16, H264.intraArea(pixels, frame.strideLuma, 16, 16), frame.strideLuma, mbX > 0, mbY > firstRow)
             }
         }
 

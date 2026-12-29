@@ -68,6 +68,9 @@ impl MeshCook
     const LevelShare   = 0.85_f32
     const MinTriangles = 16_u64
 
+    // Whether the first simplification could have enough triangles for a lower level.
+    func canSimplify(indexCount: u64)->bool => indexCount / 6 >= MinTriangles
+
     // Largest error of a collapse, as a share of the radius of the primitive's box.
     const MaxRelativeError = 0.5_f32
 
@@ -231,7 +234,7 @@ impl MeshCook
         result.levels.add(#move level0)
         let originalCount = sourceIndices.count
         result.infos.add(CookedMeshLevel{result.levels[0].count, cast(u32, originalCount), 0})
-        if originalCount / 6 < MinTriangles
+        if not canSimplify(originalCount)
         {
             return result
         }

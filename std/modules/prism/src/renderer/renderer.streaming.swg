@@ -469,7 +469,7 @@ private impl Renderer
         for frame in frames
         {
             area += cast(f32, frame.outputWidth) * frame.outputHeight
-            demand.meshes = demand.meshes or (meshes and meshes.planner and frame.gpuCulling and frame.clusterSeeds)
+            demand.meshes = demand.meshes or (meshes and meshes.planner and frame.gpuCulling and (frame.clusterSeeds or .cullsFixedStreams))
         }
 
         if demand.meshes
@@ -579,11 +579,11 @@ private impl Renderer
         .applyInstanceDemand(demand.images ? images : null, demand.meshes ? meshes : null)
     }
 
-    // The CPU measures other streamed draws in [[measureMeshDemand]]. The meshes of instances
-    // seeded by this pass need classic levels for the fallback from the GPU's cluster cut.
+    // Adds GPU demand for fixed meshes and the meshes that seed a cluster cut. The CPU
+    // measures the other streamed draws in [[measureMeshDemand]].
     mtd measureCulledMeshDemand(meshes: *MeshStreaming, culling: *const GpuCulling, weight: f32)
     {
-        if not culling.seedsMeasured
+        if not culling.meshesMeasured
         {
             return
         }
@@ -634,7 +634,7 @@ private impl Renderer
             }
 
             let sampleImages = buffer.imageDemand ? images : null
-            let sampleMeshes = buffer.seedDemand ? meshes : null
+            let sampleMeshes = buffer.meshDemand ? meshes : null
             if images and not sampleImages
             {
                 .measureCulledImageDemand(images, culling, weight)
@@ -690,7 +690,7 @@ internal impl Renderer
         if culling.instanceDeclared and culling.demandBatch == demand.sequence and ticket.isValid()
         {
             let buffer = ref culling.buffers[culling.current]
-            if buffer.demandPrimitives and ((demand.images and buffer.imageDemand) or (demand.meshes and buffer.seedDemand))
+            if buffer.demandPrimitives and ((demand.images and buffer.imageDemand) or (demand.meshes and buffer.meshDemand))
             {
                 buffer.demandBatch  = demand.sequence
                 buffer.demandTicket = ticket

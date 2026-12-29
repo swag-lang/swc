@@ -2791,7 +2791,7 @@ impl Renderer
                     if resident
                     {
                         let resolve = pipelines.resolve != PipelineCache.Missing and .visibilityStorage(gpu, entry) ? pipelines.resolve : PipelineCache.Missing
-                        culling.buckets.add(CullBucket{primitive: gate.primitive, depth: pipelines.depth, shading: pipelines.shading, gbuffer: pipelines.gbuffer,
+                        culling.buckets.add(CullBucket{primitive: gate.primitive, seededClassic: true, depth: pipelines.depth, shading: pipelines.shading, gbuffer: pipelines.gbuffer,
                                                        visibility: pipelines.visibility, resolve: resolve, level: entry})
                     }
                 }

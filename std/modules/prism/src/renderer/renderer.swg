@@ -165,6 +165,7 @@ struct Renderer
     cullPrimitives:                      Array!{bool}         // Whether the instance culling pass draws each primitive ([[CullFilter]]).
     cullMeshes:                          Array!{bool}         // Whether it draws every primitive of each mesh.
     cullRevision:                        u64                  // Changes with the two lists above.
+    cullsFixedStreams:                   bool                 // The camera cull can report demand for fixed streamed primitives.
     cullInstancePrimitives:              u64                  // Most primitives the culling pass draws for one instance.
     seedCullRevision:                    u64                  // Last revision of the culling lists of a [[ClusterSeedSet]].
     seedsBefore:                         ClusterSeedSet       // The lists of a set [[Renderer.refreshClusterSeeds]] decides again, to compare.

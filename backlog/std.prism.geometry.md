@@ -1010,21 +1010,23 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.085 — Cull streamed single-level prototypes on the GPU
 
 - Tags: #optim #gpu #3d #streaming
-- Evidence: a `prismscatter` camera pass over one million placements of the deferred cube
-  draws through the classic path. `refreshCullEligibility` runs before the geometry of a
-  deferred primitive arrives, and the GPU's indexed buckets require a primitive with no
-  level table. A streamed prototype can have one fixed level and still miss that path.
-- Next: count exclusions by reason in `refreshCullEligibility` and separate classic,
-  indexed indirect and paged cluster draws. Replay the cube and a fixed-level tree through
-  load, eviction and reload. Admit resident, undeformed opaque primitives with one level to the
-  indexed indirect buckets. Refresh their eligibility when the level arrives or leaves,
-  and verify binding offsets and visibility coverage against classic draws.
-  Pair deferred and immediate loads of the same prototype. Recheck admission on
-  publication, eviction and slot reuse, including a second view and a redrawn cascade.
-  Keep a transparent primitive and a genuine multilevel prototype as controls.
+- Evidence: a `prismscatter` camera pass over deferred cubes used the classic path
+  after the mesh arrived. On Lavapipe, one million dense draw records also exceed
+  the 128 MiB storage binding limit.
+- Progress: standalone whole meshes and cooks below the first simplification
+  threshold keep their indexed camera eligibility through streaming. Cold
+  prototypes contribute GPU demand. The resident 512-instance test matches the
+  CPU's pixels for both windings, through visibility resolve, eviction and reload.
+  In two 600,000-cube replays per build on Lavapipe, CPU frame medians moved from
+  51–93 ms to 25–47 ms with identical placement hashes. GPU frame medians were
+  103–107 ms before and 106–108 ms after.
+- Next: admit larger prototypes that produce one level only after cooking.
+  Keep genuinely multilevel and transparent prototypes as controls. Compare
+  deferred and immediate loads with a redrawn cascade.
 - Done when: the same field streams in and out with the same pixels, and the CPU does
   not prepare a classic draw for each visible placement of its resident fixed level.
-- Related: std.prism.geometry.007, std.prism.streaming.001, std.prism.validation.019
+- Related: std.prism.geometry.007, std.prism.geometry.105,
+  std.prism.streaming.001, std.prism.validation.019
 
 ### std.prism.geometry.094 — Render dense grass from resident patches
 

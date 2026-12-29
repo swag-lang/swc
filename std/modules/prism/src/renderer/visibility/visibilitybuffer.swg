@@ -368,7 +368,7 @@ impl Renderer
                VisibilityRaster.rasterizes(.pipelines.key(bucket.resolve))
             {
                 let clusters = bucket.chunk != ClusterPagePool.NoChunk
-                let classic  = bucket.level != NoLevel
+                let classic  = bucket.seededClassic
                 if clusters
                 {
                     draw.triangles = cast(u32, MeshPageCook.ClusterTriangles)

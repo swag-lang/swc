@@ -46,8 +46,8 @@ impl CullRecord
 // What the camera culling of a frame leaves to the instance culling pass: the primitives that
 // the pass draws for an undeformed instance, and whether the frame culls on the GPU at all.
 //
-// The renderer decides once per upload which primitives the GPU culls: those drawn at full
-// detail by the opaque passes ([[Renderer.refreshCullEligibility]]). The camera culling of a frame
+// The renderer decides once per upload which primitives the GPU culls: opaque draws at
+// full detail or with a fixed streamed level ([[Renderer.refreshCullEligibility]]). The camera culling of a frame
 // that culls on the GPU walks only the slots that place another primitive or are deformed
 // ([[CpuCullSlots]]), and keeps only those draws.
 struct CullFilter
@@ -211,7 +211,8 @@ struct CullBucket
     entry:            u32                               // First identifier of its instances, or of its clusters, among those the visibility buffer names past the CPU draws ([[VisibilityPass]]).
     software:         bool                              // Whether the software rasterization draws its first list instead of the visibility pass ([[VisibilityRaster]]),
     secondSoftware:   bool                              // and its second list instead of the second phase of the visibility pass.
-    level:            u32 = NoLevel                     // For the camera's seeded instances that draw a classic level instead of their clusters, the entry of `Renderer.meshLevels` it draws ([[ClusterSeeding]]).
+    level:            u32 = NoLevel                     // Entry of `Renderer.meshLevels` when this bucket draws a classic level.
+    seededClassic:    bool                              // Seeded instances with one counted draw each, in the first phase alone.
 }
 
 // The draws a frame culls on the GPU, as its passes record them ([[FrameDraws]]).
@@ -372,11 +373,11 @@ struct GpuCulling
 
     // The streaming demand of each primitive the GPU culled in an earlier frame of the view, read
     // back by the current frame; `measured` is false when that frame measured none for the streamed
-    // images, `seedsMeasured` when it measured none for the meshes of the seeded instances.
+    // images and `meshesMeasured` is false when it measured none for streamed meshes.
     demand:              Array!{CullDemand}
     demandReadbackBytes: u64
     measured:            bool
-    seedsMeasured:       bool
+    meshesMeasured:       bool
 
     demandView:        StreamingDemandView
     sampledDemandView: StreamingDemandView
@@ -426,7 +427,7 @@ struct GpuCullBuffer
     demandView:         StreamingDemandView
     demandRevision:   u64      // Revision of the culling filter of that frame.
     imageDemand:      bool     // Whether that frame measured for the streamed images,
-    seedDemand:       bool     // and for the meshes of the instances it seeded the cut's views of ([[ClusterSeeding]]).
+    meshDemand:       bool     // and for fixed streamed meshes and meshes that seed cluster cuts.
     demandBatch:      u64
     demandTicket:     SubmitTicket
 }
@@ -532,7 +533,7 @@ impl GpuCulling
         if not view.matches(ref .sampledDemandView)
         {
             .measured = false
-            .seedsMeasured = false
+            .meshesMeasured = false
         }
     }
 
@@ -540,7 +541,7 @@ impl GpuCulling
     {
         .demandView.generation += 1
         .measured = false
-        .seedsMeasured = false
+        .meshesMeasured = false
         .finalDemandSample = false
     }
 
@@ -549,7 +550,7 @@ impl GpuCulling
         where ends .demand
     {
         .measured      = false
-        .seedsMeasured = false
+        .meshesMeasured = false
         .demandReadbackBytes = 0
         if slot >= .buffers.count
         {
@@ -571,7 +572,7 @@ impl GpuCulling
         .sampledDemandView = buffer.demandView
 
         .measured      = buffer.imageDemand
-        .seedsMeasured = buffer.seedDemand
+        .meshesMeasured = buffer.meshDemand
     }
 
     mtd release(device: IDevice)
@@ -589,7 +590,7 @@ impl GpuCulling
         .instanced      = false
         .instanceSecond = false
         .measured       = false
-        .seedsMeasured  = false
+        .meshesMeasured  = false
         .demand.clear()
         .imageDemandSlots.clear()
         .demandBatch       = 0
@@ -1104,7 +1105,7 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
     // none of their instances after a bucket that drew nothing.
     for round in 2
     {
-        for bucket in buckets where (round == 0) == (bucket.chunk == ClusterPagePool.NoChunk and bucket.level == NoLevel)
+        for bucket in buckets where (round == 0) == (bucket.chunk == ClusterPagePool.NoChunk and not bucket.seededClassic)
         {
             if pass == .Opaque and bucket.resolve != PipelineCache.Missing
             {
@@ -1117,7 +1118,7 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
                 continue
             }
 
-            if second and bucket.level != NoLevel
+            if second and bucket.seededClassic
             {
                 continue
             }
@@ -1161,7 +1162,7 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
             // indices each, whose first instance is its place in the slots of the bucket. They draw
             // in the first phase of occlusion alone.
             let gpu = ref renderer.primitives[bucket.primitive]
-            if bucket.level != NoLevel
+            if bucket.seededClassic
             {
                 let level = ref renderer.meshLevels[bucket.level]
                 commands.setVertexBuffer(0, level.vertices, cast(u32, #sizeof(Vertex)))
@@ -1197,13 +1198,15 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
                 continue
             }
 
-            commands.setVertexBuffer(0, gpu.vertices, cast(u32, #sizeof(Vertex)))
-            if gpu.extras.isValid()
+            let level  = bucket.level == NoLevel ? null : ref renderer.meshLevels[bucket.level]
+            let extras = level ? level.extras : gpu.extras
+            commands.setVertexBuffer(0, level ? level.vertices : gpu.vertices, cast(u32, #sizeof(Vertex)))
+            if extras.isValid()
             {
-                commands.setVertexBuffer(1, gpu.extras, gpu.extraStride)
+                commands.setVertexBuffer(1, extras, gpu.extraStride)
             }
 
-            commands.setIndexBuffer(gpu.indices, .U32)
+            commands.setIndexBuffer(level ? level.indices : gpu.indices, .U32)
             constants.draw           = second ? bucket.secondPosition : bucket.position
             constants.material       = gpu.material
             constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry + (second ? draws.culled.entries : 0)
@@ -1313,8 +1316,29 @@ impl Renderer
         return {active, .cullPrimitives.toSlice(), .cullMeshes.toSlice(), .cullRevision, clusters}
     }
 
-    // Decides which primitives keep a full-detail GPU instance bucket for this upload.
-    // Streamed primitives may replace their buffers with levels or cluster pages during a frame.
+    // A standalone deferred mesh can have one fixed stream when it will never cook a
+    // smaller level. Eligibility survives residency changes so a cold mesh can report demand.
+    mtd const cullsFixedStream(primitive: u64)->bool
+    {
+        if let streaming = .meshStreaming
+        {
+            if primitive < streaming.byPrimitive.count
+            {
+                let mesh = streaming.byPrimitive[primitive]
+                if mesh != MeshStreaming.NotStreamed
+                {
+                    let streamed = ref streaming.meshes[mesh]
+                    return streamed.file and streamed.file.indexCount and not streamed.file.terrain and
+                           not streamed.file.hlod and not streamed.backing and
+                           (not streaming.canCook(streamed) or not MeshCook.canSimplify(streamed.file.indexCount))
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Decides which primitives may use a full-detail GPU instance bucket for this upload.
     mtd refreshCullEligibility()
         where ends .cullMeshes
         where ends .cullPrimitives
@@ -1325,16 +1349,19 @@ impl Renderer
         .cullMeshes.reserve(.meshFirst.count - 1)
         .cullRevision += 1
         .cullInstancePrimitives = 0
+        .cullsFixedStreams      = false
         let streaming = .meshStreaming
         for gpu, index in .primitives
         {
             let streamed = streaming and
                            index < streaming.byPrimitive.count and
                            streaming.byPrimitive[index] != MeshStreaming.NotStreamed
-            .cullPrimitives.add(gpu.indexCount != 0 and
-                                not streamed and
-                                not gpu.levelCount and
-                                not .materials[gpu.material].transparent)
+            let fixed = streamed and .cullsFixedStream(index) and not .materials[gpu.material].transparent
+            .cullPrimitives.add(fixed or (gpu.indexCount != 0 and
+                                          not streamed and
+                                          not gpu.levelCount and
+                                          not .materials[gpu.material].transparent))
+            .cullsFixedStreams = .cullsFixedStreams or fixed
         }
 
         for mesh in .meshFirst.count - 1
@@ -1438,7 +1465,14 @@ impl Renderer
 
                 for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where .cullPrimitives[primitive]
                 {
-                    let gpu        = ref .primitives[primitive]
+                    let gpu     = ref .primitives[primitive]
+                    let level   = gpu.levelCount == 1 ? gpu.levelFirst : NoLevel
+                    let indices = level == NoLevel ? gpu.indices : .meshLevels[level].indices
+                    if not indices.isValid()
+                    {
+                        continue
+                    }
+
                     let shading    = try .pipelineFor(gpu, .Opaque, mirrored == 1, false)
                     let depth      = try .pipelineFor(gpu, .Depth, mirrored == 1, false)
                     let gbuffer    = screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored == 1, false) : PipelineCache.Missing
@@ -1453,7 +1487,7 @@ impl Renderer
                     }
 
                     // The resolve shades the bucket as it shades a CPU draw of the primitive.
-                    let candidate = visibility != PipelineCache.Missing and .visibilityStorage(gpu) ? try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false) : PipelineCache.Missing
+                    let candidate = visibility != PipelineCache.Missing and .visibilityStorage(gpu, level) ? try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false) : PipelineCache.Missing
 
                     var resolve = PipelineCache.Missing
                     if candidate != PipelineCache.Missing and try .materialPipelineReady(candidate, ref .pipelines, optional: true)
@@ -1462,6 +1496,7 @@ impl Renderer
                     }
 
                     buckets.add(CullBucket{primitive: primitive,
+                                           level: level,
                                            depth: depth,
                                            shading: shading,
                                            gbuffer: gbuffer,
@@ -1475,12 +1510,12 @@ impl Renderer
             }
         }
 
-        // While images stream, the pass measures what it keeps for their plan, even before the
-        // pipelines of a primitive are ready; it measures the seeded instances for the streaming
-        // of their meshes too, which no CPU draw measures.
+        // Measure streaming demand even before a primitive or its pipeline is resident.
+        // Fixed meshes and meshes that seed cuts both use the same GPU feedback.
         let seeding = culling.seeded
         let images  = .imageStreaming and .imageStreaming.active.items.count != 0
-        let demands = images or seeding
+        let meshes  = seeding or (.cullsFixedStreams and .meshStreaming and not .meshStreaming.active.items.isEmpty())
+        let demands = images or meshes
         if buckets.isEmpty() and not demands
         {
             return
@@ -1564,7 +1599,7 @@ impl Renderer
         let first = base + lists + demandWords
         for ref bucket, index in buckets
         {
-            let indexCount = .primitives[bucket.primitive].indexCount
+            let indexCount = bucket.level == NoLevel ? .primitives[bucket.primitive].indexCount : .meshLevels[bucket.level].indexCount
             bucket.entry     = cast(u32, clusterEntries) + bucket.position
             bucket.position  += cast(u32, first)
             bucket.arguments = cast(u32, base + index * GpuCulling.ArgumentWords)
@@ -1602,7 +1637,7 @@ impl Renderer
             // Small catalogs and mostly visible views use a single copy.
             let compactWords = 1 + .primitives.count * Shading.CompactDemandWords
             let sparse = .primitives.count >= 1024 and
-                         (not (culling.measured or culling.seedsMeasured) or buffer.measuredCount <= .primitives.count / 4) and
+                         (not (culling.measured or culling.meshesMeasured) or buffer.measuredCount <= .primitives.count / 4) and
                          compactWords * #sizeof(u32) <= .device.features().maxStorageBufferBytes
             let compact = sparse and try .prepareCompactInstanceDemand()
             try buffer.reserveReadback(.device, compact ? compactWords : demandWords, compact)
@@ -1610,7 +1645,7 @@ impl Renderer
             buffer.demandView       = culling.demandView
             buffer.demandRevision   = .cullRevision
             buffer.imageDemand      = images
-            buffer.seedDemand       = seeding
+            buffer.meshDemand       = meshes
         }
 
         // Words created anew by the reservation hold no visibility. The words of the nodes of the

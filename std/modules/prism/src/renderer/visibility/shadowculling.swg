@@ -152,7 +152,8 @@ impl ShadowCulling
             let surface = ref renderer.materials[material]
             let lit     = not surface.filtersLight and not surface.castsNoShadow and not surface.frontFaceShadow
             let seeded  = primitive < .seeds.count and .seeds[primitive].paged != PipelineCache.Missing
-            .primitives.add((eligible or seeded) and lit)
+            // Fixed streamed prototypes still contribute classic caster demand on the CPU.
+            .primitives.add(((eligible and not renderer.cullsFixedStream(primitive)) or seeded) and lit)
         }
 
         for mesh in renderer.meshFirst.count - 1

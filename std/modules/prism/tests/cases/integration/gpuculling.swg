@@ -78,7 +78,7 @@ func addCrowd(world: *Prism.RenderWorld)->Array!{Prism.InstanceHandle}
 
 // Returns the draws `renderer` culled on the GPU in its last frame, read back from its culled
 // buffer: one identifier per instance and primitive ([[Prism.DrawItem.id]]), in increasing order.
-func gpuCulled(gpu: Prism.IDevice, renderer: *Prism.Renderer)->Array!{u64}
+internal func gpuCulled(gpu: Prism.IDevice, renderer: *Prism.Renderer)->Array!{u64}
 {
     let culled   = renderer.gpuCulling.captured()
     let size     = renderer.gpuCulling.buffers[renderer.gpuCulling.current].outputCapacity * 4
@@ -142,7 +142,7 @@ func cullingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, screenSpace, gpuCu
 }
 
 // Returns how many pixels of `a` and `b` differ.
-func differingPixels(a, b: Pixel.Image)->u32
+internal func differingPixels(a, b: Pixel.Image)->u32
 {
     Swag.require(a.width == b.width and a.height == b.height)
     var result = 0_u32

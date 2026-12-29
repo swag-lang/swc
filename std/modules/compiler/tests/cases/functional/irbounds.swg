@@ -291,6 +291,12 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Unknown
         Capped
         Late
+        Grid
+        ExtraRow
+        Wider
+        Changed
+        EarlierRow
+        TooMany
     }
 
     for isSigned in [false, true]
@@ -298,16 +304,17 @@ func buildBounds(b: *IrBuilder, seed: u64)
         for kind in Addition
         {
             var module: IrModule
-            var b     = IrWriter.start(ref module, "sum", .I16, [.I64, .I64])
-            let index = b.value(.I64)
-            let sum   = b.value(.I16)
-            let loop  = b.addBlock()
-            let next  = b.addBlock()
-            let stop  = b.addBlock()
-            let done  = b.addBlock()
-            let turns = (isSigned ? 256_s64 : 257) + (kind == .Extra ? 1 : 0)
-            let seed  = kind == .Seed ? (isSigned ? -1_s64 : 1) : 0
-            var first = 0_s64
+            var b      = IrWriter.start(ref module, "sum", .I16, [.I64, .I64])
+            let index  = b.value(.I64)
+            let sum    = b.value(.I16)
+            let loop   = b.addBlock()
+            let next   = b.addBlock()
+            let stop   = b.addBlock()
+            let done   = b.addBlock()
+            let nested = kind >= .Grid
+            let turns  = nested ? 16_s64 : (isSigned ? 256_s64 : 257) + (kind == .Extra ? 1 : 0)
+            let seed   = kind == .Seed ? (isSigned ? -1_s64 : 1) : 0
+            var first  = 0_s64
             switch kind
             {
             case .StartsBelow: first = -1
@@ -317,8 +324,20 @@ func buildBounds(b: *IrBuilder, seed: u64)
             default:           break
             }
 
-            b.copy(index, b.integer(.I64, first))
+            // Sixteen rows of sixteen bytes fit. The outer loop carries
+            // the last total of each row to the start of the next one.
+            let outer    = nested ? b.addBlock() : NoValue
+            let afterRow = nested ? b.addBlock() : done
+            let row      = nested ? b.value(.I64) : NoValue
             b.copy(sum, b.integer(.I16, seed))
+            if nested
+            {
+                b.copy(row, b.integer(.I64, 0))
+                b.jump(outer)
+                b.begin(outer)
+            }
+
+            b.copy(index, b.integer(.I64, first))
             b.jump(loop)
             b.begin(loop)
             let item  = b.op(.Load, .I8, b.op(.Add, .I64, 0, index))
@@ -364,7 +383,30 @@ func buildBounds(b: *IrBuilder, seed: u64)
             let grown = b.op(.Add, .I64, index, b.integer(.I64, 1))
             let again = b.op(.LtS, .I64, kind == .OldIndex ? index : grown, limit)
             b.copy(index, grown)
-            b.branch(again, loop, done)
+            b.branch(again, loop, afterRow)
+            if nested
+            {
+                b.begin(afterRow)
+                if kind == .Changed
+                {
+                    b.copy(sum, b.op(.Add, .I16, sum, b.integer(.I16, isSigned ? -255 : 255)))
+                }
+
+                var rows = b.integer(.I64, 16)
+                switch kind
+                {
+                case .ExtraRow: rows = b.integer(.I64, 17)
+                case .Wider:    rows = 1
+                case .TooMany:  rows = b.integer(.I64, 1_s64 << 62)
+                default:        break
+                }
+
+                let y    = b.op(.Add, .I64, row, b.integer(.I64, 1))
+                let test = b.op(.LtU, .I64, kind == .EarlierRow ? row : y, rows)
+                b.copy(row, y)
+                b.branch(test, outer, done)
+            }
+
             b.begin(stop)
             b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow)})
             b.begin(done)
@@ -378,7 +420,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
             discard prover.run(code, ref graph)
             discard cfg.run(code)
             Swag.require(verifyModule(ref module).isValid())
-            let fits = kind == .Fits or kind == .Offset or kind == .Narrow or kind == .Capped
+            let fits = kind == .Fits or kind == .Offset or kind == .Narrow or kind == .Capped or kind == .Grid
             Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("% %", kind, isSigned).toString())
         }
     }

@@ -3448,6 +3448,53 @@ private impl GuardProver
         return update
     }
 
+    // A row of a rectangular traversal can start with the previous row's total.
+    // Require that the outer latch can only come from completing the inner loop,
+    // and that both back edges carry exactly the same total.
+    mtd countRows(seed, entry, input, latch: u32, initial: *Folded, count: *u64)->bool
+    {
+        if seed == NoValue or .names[seed].block != entry or .names[seed].input == NoValue
+        {
+            return false
+        }
+
+        let graph = unwrap .graph
+        let paths = graph.predecessorsOf(entry)
+        let end   = .function!.terminatorOf(latch).b
+        if paths.count != 2 or graph.predecessorsOf(end).count != 1 or not graph.dominates(entry, end)
+        {
+            return false
+        }
+
+        let back  = paths[0] == end ? 0_u32 : 1_u32
+        let first = .names[seed].input
+        if paths[back] != end or
+           graph.dominates(entry, paths[1 - back]) or
+           .beforeCopy(.inputs[first + back]) != input
+        {
+            return false
+        }
+
+        deref initial = .constantOf(.beforeCopy(.inputs[first + (1 - back)]))
+        var divisor = NoValue
+        let rows    = .backEdges(entry, end, back, ref divisor)
+        if not initial.isKnown or rows == Swag.U64.Max
+        {
+            return false
+        }
+
+        // Every completed row includes its last turn too. Only the current
+        // row's last turn is still to be checked.
+        let turns = Math.mulU64(rows + 1, deref count + 1)
+        if turns.hi != 0
+        {
+            return false
+        }
+
+        deref count = turns.lo - 1
+        return true
+    }
+
     // A sum at a loop header consists of its initial value and at most one addition per
     // completed turn. Check both ends of a signed sum: wrapping below its
     // smallest value would also invalidate the upper bound.
@@ -3479,17 +3526,30 @@ private impl GuardProver
 
         .findsSum = true
         defer .findsSum = false
-        let initial = .constantOf(.beforeCopy(.inputs[name.input + (1 - back)]))
+        let seed    = .beforeCopy(.inputs[name.input + (1 - back)])
+        var initial = .constantOf(seed)
         var divisor = NoValue
-        let count   = .backEdges(name.block, latch, back, ref divisor)
-        if not initial.isKnown or count == Swag.U64.Max
+        var count   = .backEdges(name.block, latch, back, ref divisor)
+        if count == Swag.U64.Max
         {
             return limit
         }
 
-        // An optional update need not dominate the latch. Read its operands
-        // where the addition is made, before the paths merge.
-        let moment = update == input ? Moment{latch, name.block} : Moment{.names[update].block}
+        let nested = not initial.isKnown
+        if nested
+        {
+            if not .countRows(seed, paths[1 - back], input, latch, ref initial, ref count)
+            {
+                return limit
+            }
+
+            // A division can scale one row without bounding all rows.
+            divisor = NoValue
+        }
+
+        // An optional update need not dominate the latch, and the end
+        // of a row does not take the inner back edge. Use the update site.
+        let moment = update == input and not nested ? Moment{latch, name.block} : Moment{.names[update].block}
         let part   = sum.a == value ? sum.b : sum.a
         let start  = numberOf(initial.bits, name.type, isSigned)
 

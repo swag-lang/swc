@@ -306,6 +306,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Submitting the prefix first put the median GPU start at 0.13 ms versus 20.54 ms after a join,
   with the final GPU timestamp at 20.68 versus 21.04 ms. The graphics split uses an extra batch.
   A rejected-tail control waits for the accepted prefix and submits a fresh pair on the device.
+  The native cancellation control keeps the prefix ticket and skips recording the dependent
+  tail. It verifies the prior output bytes after the prefix retires and copies different bytes
+  on a fresh pair of submissions on the same device. Four llvmpipe rounds validated 1,920
+  timed frames and four cancellation/retry pairs without Vulkan synchronization messages.
+  The new pairs added zero state mismatches on the shared queue family.
 - Evidence: A borrowed Vulkan view alternating an immediate screen pass and a 20 ms recorder
   delay is reproducible with `integration.renderer.vulkan.earlyprefix`. In five paired
   warm Lavapipe runs, the delayed case prepared its first list 25 µs after compiling and

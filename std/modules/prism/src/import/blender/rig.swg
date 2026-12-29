@@ -7,6 +7,7 @@ const ArmatureObject = 25_u64
 private const DeformVertexGroups = 1_u64
 private const DeformEnvelopes    = 2_u64
 private const PreserveVolume     = 4_u64
+private const InvertVertexGroup  = 16_u64
 private const BoneConnected      = 1_u64 << 4
 private const BoneNoDeform       = 1_u64 << 12
 private const BoneRelativeParent = 1_u64 << 23
@@ -141,13 +142,13 @@ impl ArmatureRig
                 .poses.add({channel, nodeIndex, local, connected})
                 if document.schema.find(channel.structure, "constraints") and (try document.first(channel, "constraints"))
                 {
-                    scene.noteIgnored("Blender bone constraints")
+                    scene.noteIgnored("Blender bone constraints and IK (bake the pose with Bake Action, Visual Keying)")
                 }
             }
 
             if try document.numberIf(bone, "inherit_scale_mode") or flags & ((1_u64 << 9) | (1_u64 << 15) | (1_u64 << 22))
             {
-                scene.noteIgnored("Blender alternate bone inheritance")
+                scene.noteIgnored("Blender alternate bone inheritance (bake the pose with Bake Action, Visual Keying)")
             }
 
             if not (flags & BoneNoDeform)
@@ -209,16 +210,24 @@ impl ArmatureRig
     }
 }
 
+// The armature that deforms a mesh object, and the vertex group that limits it.
+struct ArmatureBinding
+{
+    armature: u64
+    mask:     DeformMask
+}
+
 impl Document
 {
-    mtd const armatureModifier(object: Record, scene: *Scene)->u64 fail
+    mtd const armatureModifier(object: Record, scene: *Scene)->ArmatureBinding fail
     {
+        var result: ArmatureBinding
         if not .schema.find(object.structure, "modifiers")
         {
-            return 0
+            return result
         }
 
-        var armature, link: u64
+        var link: u64
         link = try .first(object, "modifiers")
         var seen: HashTable!{u64, bool}
         while link
@@ -253,7 +262,7 @@ impl Document
             let mask = try .name(modifier, try .field(modifier, "defgrp_name"))
             if flags & DeformEnvelopes
             {
-                scene.noteIgnored("Blender bone envelopes")
+                scene.noteIgnored("Blender bone envelopes (assign the weights to vertex groups before saving)")
             }
 
             if flags & PreserveVolume
@@ -261,9 +270,9 @@ impl Document
                 scene.noteIgnored("Blender armature preserve volume")
             }
 
-            if not mask.isEmpty() or armature or (try .numberIf(modifier, "multi"))
+            if result.armature or (try .numberIf(modifier, "multi"))
             {
-                scene.noteIgnored("Blender masked or stacked armature modifiers")
+                scene.noteIgnored("Blender stacked armature modifiers (apply or bake them before saving)")
                 continue
             }
 
@@ -279,12 +288,12 @@ impl Document
                     }
                     else if owner.code == #run blockCode("OB")
                     {
-                        armature = target
+                        result = {target, {mask, (flags & InvertVertexGroup) != 0}}
                     }
                 }
             }
         }
 
-        return armature
+        return result
     }
 }

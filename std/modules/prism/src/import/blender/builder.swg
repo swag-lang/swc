@@ -131,7 +131,7 @@ impl Builder
             }
         }
 
-        try .animation.publish(ref .scene)
+        try .animation.publish(ref .scene, ref .views, ref .materialStore)
         if .scene.meshes.isEmpty() and
            .scene.cameras.isEmpty() and
            .scene.lights.isEmpty() and
@@ -210,6 +210,15 @@ impl Builder
             if objectAddress and (flags & BaseVisibleInDefaultViewport)
             {
                 visible.add(objectAddress, true)
+            }
+            else if objectAddress and (try .document.numberIf(base, "flag_from_collection")) & BaseVisibleInDefaultViewport
+            {
+                // Its collections are shown, so only the object hides itself, perhaps by a keyframe.
+                let object = try .document.record(try .document.requireBlock(objectAddress, layer.owner), "Object")
+                if try .hidesByAnimation(object)
+                {
+                    visible.add(objectAddress, true)
+                }
             }
 
             address = try .document.pointerIf(base, "next")
@@ -327,8 +336,7 @@ impl Builder
         }
 
         let object = try .document.record(block, "Object")
-        if placement.parent != NoNode and
-           (try .document.numberIf(object, "visibility_flag", try .document.numberIf(object, "restrictflag"))) & HiddenInViewport
+        if placement.parent != NoNode and try .isHidden(object) and not try .hidesByAnimation(object)
         {
             return
         }
@@ -352,6 +360,24 @@ impl Builder
             placement.selected.add(address, true)
             placement.activeObjects.add(address)
         }
+    }
+
+    private mtd const isHidden(object: Record)->bool fail
+    {
+        let flags = try .document.numberIf(object, "visibility_flag", try .document.numberIf(object, "restrictflag"))
+        return (flags & HiddenInViewport) != 0
+    }
+
+    // Reports whether the object is hidden in the saved frame by its own, animated, visibility.
+    private mtd const hidesByAnimation(object: Record)->bool fail
+    {
+        if not try .isHidden(object) or not try .document.pointerIf(object, "adt")
+        {
+            return false
+        }
+
+        var notices: Scene
+        return try .animation.animatesVisibility(object, ref notices)
     }
 
     private mtd const instanceCollection(object: Record)->u64 fail
@@ -470,6 +496,7 @@ impl Builder
         }
 
         var node = Node{name: try .document.idName(object), hasMatrix: true}
+        node.visible = not try .hidesByAnimation(object)
         var adjustment = placement.adjustment
         if parent != pending
         {
@@ -585,17 +612,17 @@ impl Builder
     private mtd addMeshObject(placement: *Placement, source: PendingMesh) fail
     {
         var skin     = PendingSkin{node: source.node, rig: NoNode}
-        let armature = try .document.armatureModifier(source.object, ref .scene)
-        if armature
+        let binding  = try .document.armatureModifier(source.object, ref .scene)
+        if binding.armature
         {
-            discard try .addObject(placement, armature, 0)
-            if let entry = placement.armatures.tryFind(armature)
+            discard try .addObject(placement, binding.armature, 0)
+            if let entry = placement.armatures.tryFind(binding.armature)
             {
                 skin.rig = entry.value
             }
         }
 
-        let mesh = try .addMesh(source.data, source.object, ref skin)
+        let mesh = try .addMesh(source.data, source.object, binding.mask, ref skin)
         if mesh == NoMesh
         {
             return
@@ -620,7 +647,7 @@ impl Builder
         }
     }
 
-    private mtd addMesh(address: u64, object: Record, skin: *PendingSkin)->u32 fail
+    private mtd addMesh(address: u64, object: Record, mask: DeformMask, skin: *PendingSkin)->u32 fail
     {
         let block = try .document.requireBlock(address)
         if block.code == #run blockCode("ID")
@@ -662,7 +689,7 @@ impl Builder
         if skin.rig != NoNode
         {
             weights = try .document.rigWeights(record, object, source.vertexCount, ref .rigs[skin.rig],
-                                               ref .deformElements)
+                                               ref .deformElements, mask)
             if weights.influences.isEmpty()
             {
                 skin.rig = NoNode
@@ -674,7 +701,7 @@ impl Builder
             }
         }
 
-        let shapes = try ShapeKeys.read(.document, record, source.vertexCount, ref .scene)
+        let shapes = try ShapeKeys.read(.document, record, object, source.vertexCount, ref .deformElements, ref .scene)
         if shapes.basis.offset
         {
             source.positions = shapes.basis

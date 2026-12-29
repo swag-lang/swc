@@ -4,11 +4,19 @@ using Core, Core.Math
 
 private const ImageColor = "Color"
 
+// A scene material and the Blender data-block it comes from.
+struct MaterialSource
+{
+    index:   u32
+    address: u64
+}
+
 struct MaterialStore
 {
     document:          *const Document
     directory:         maybe string
     externalImages:    Ply.TextureLoader
+    sources:           Array!{MaterialSource}
     private materials: HashTable!{String, u32}
     private uvReads:   HashTable!{u64, Array!{String}}     // UV maps that the textures of a material name.
     private uvNames:   [..] const UvSet = []               // Maps of the mesh whose material is read.
@@ -110,6 +118,7 @@ impl MaterialStore
         scene.materials.add(#move material)
         .materials.add(materialKey(address, .named.toSlice(), uvSets), index)
         .uvReads.add(address, .named)
+        .sources.add({index, address})
         return index
     }
 

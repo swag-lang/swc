@@ -265,11 +265,10 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
     Swag.require(graphics.waits[0].queue == .Compute and graphics.waits[0].value == ready.ticket.value)
 }
 
-// Compute passes on a device with only a graphics queue share one submission with draws.
+// Reusing the graph alternates one graphics submission and two submissions joined by a wait.
 #test
 {
     var device: RecordingDevice
-    device.featureSet.asyncCompute = false
     let gpu: IDevice = ref device
     let data         = expect gpu.createBuffer(BufferDesc{size: 16, usage: .Storage}, [])
     defer gpu.destroyBuffer(data)
@@ -278,24 +277,41 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
     var graph: RenderGraph
     defer graph.release(gpu)
 
-    graph.begin()
-    let buffer  = graph.importBuffer("data", data)
-    let target  = graph.importTarget("display", display)
-    let compute = graph.addPass("prepare", .Compute, .Compute)
-    graph.write(compute, buffer)
-    let draw = graph.addPass("draw")
-    graph.read(draw, buffer)
-    graph.write(draw, target)
-    var prepare = BarrierPass{buffer, false}
-    var render  = BarrierPass{target, true}
-    let recorders: [2] IRenderPass = [ref prepare, ref render]
-    expect graph.execute(gpu, recorders)
+    for asyncCompute in [false, true, false, true]
+    {
+        device.featureSet.asyncCompute = asyncCompute
+        let first = device.batches.count
+        graph.begin()
+        let buffer  = graph.importBuffer("data", data)
+        let target  = graph.importTarget("display", display)
+        let compute = graph.addPass("prepare", .Compute, .Compute)
+        graph.write(compute, buffer)
+        let draw = graph.addPass("draw")
+        graph.read(draw, buffer)
+        graph.write(draw, target)
+        var prepare = BarrierPass{buffer, false}
+        var render  = BarrierPass{target, true}
+        let recorders: [2] IRenderPass = [ref prepare, ref render]
+        expect graph.execute(gpu, recorders)
 
-    Swag.require(device.batches.count == 1)
-    let batch = device.batches.back()
-    Swag.require(batch.queue == .Graphics and batch.count == 2 and batch.waits.isEmpty())
-    let barrier = graph.barriersBefore(draw)[0]
-    Swag.require(barrier.before == .ShaderWrite and barrier.after == .ShaderRead and not barrier.isQueueTransfer())
+        let batch = device.batches.back()
+        let barrier = graph.barriersBefore(draw)[0]
+        let tickets = graph.submissions()
+        Swag.require(batch.queue == .Graphics and tickets.count and tickets[tickets.count - 1] == batch.ticket)
+        Swag.require(barrier.before == .ShaderWrite and barrier.after == .ShaderRead)
+        if asyncCompute
+        {
+            Swag.require(device.batches.count == first + 2 and tickets.count == 2)
+            let producer = device.batches[first]
+            Swag.require(producer.queue == .Compute and producer.count == 1 and producer.waits.isEmpty())
+            Swag.require(batch.count == 1 and batch.waits.toSlice() == [producer.ticket] and barrier.isQueueTransfer())
+        }
+        else
+        {
+            Swag.require(device.batches.count == first + 1 and tickets.count == 1)
+            Swag.require(batch.count == 2 and batch.waits.isEmpty() and not barrier.isQueueTransfer())
+        }
+    }
 }
 
 // Two transient targets that share one pooled target hand it over with a barrier that waits for

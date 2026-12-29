@@ -107,6 +107,28 @@ private impl ProductScaler
                 .visitAddress(body, inst.a, isChange)
                 .visitAddress(body, inst.c, isChange)
             }
+            else if inst.op == .Add and inst.type == .I64 and inst.flags == .Zero and inst.form == .None and inst.a != inst.b
+            {
+                // A product shared by several sums can leave the power of two to each of their addresses.
+                let second = .uses[inst.b] != 0
+                let value  = second ? inst.b : inst.a
+                if .uses[value] == 0
+                {
+                    continue
+                }
+
+                if isChange
+                {
+                    inst.a    = second ? inst.a : inst.b
+                    inst.b    = value
+                    inst.imm  = Math.trailingZeros(body.definition(value).imm)
+                    inst.form = .Scaled
+                }
+                else
+                {
+                    .uses[value] += 1
+                }
+            }
             else if usesAddress(inst)
             {
                 .visitAddress(body, inst.c, isChange)

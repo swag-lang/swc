@@ -50,7 +50,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   2,445. A simulated predictor guesses 17.8 million branches wrong instead of 14.3, all the difference on the test
   `most >= least` before the second loop, which reads `least` from the stack. This was not seen with the counters of a
   processor. Moving the function by a few bytes changes the time by up to 5 percent.
-- Next: keep `least` in a register in `regex`, and measure the wrong guesses with the counters of a processor.
+- Evidence: on Linux x64, `least` now stays in a register. The extra push and pop replace two stack adjustments on
+  33.73 million calls, including those that do not use `least`. The two comparisons avoid 17.66 million reads. Times
+  remain close to the unchanged control, about 213 ms against 200 for Clang 19.1 at `-O3 -march=x86-64-v3`.
+- Next: measure the misses of both comparisons on a machine with branch counters. Check the cost of the register save
+  on the paths that skip both comparisons before changing the layout.
 - Evidence: clang wins the search by a copy of its loop body four times, which a length known at compile time allows.
   Most real searches do not know theirs, and the copies would make every program larger.
 - Evidence: the short sides of a loop, as in a decoder, all jump to the same end, where clang repeats it.

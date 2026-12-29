@@ -1097,7 +1097,8 @@ impl VulkanEncoder
             // A custom resolve of color image zero runs once the last part of the pass ends.
             if multisampled and (color != 0 or not target.desc.resolve.isValid())
             {
-                colors[color].resolveMode        = .VK_RESOLVE_MODE_AVERAGE_BIT
+                let integer = target.desc.colorFormat(color).isInteger()
+                colors[color].resolveMode        = integer ? .VK_RESOLVE_MODE_SAMPLE_ZERO_BIT : .VK_RESOLVE_MODE_AVERAGE_BIT
                 colors[color].resolveImageView   = target.colors[color].view
                 colors[color].resolveImageLayout = .VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
             }

@@ -528,8 +528,9 @@ const MaxColorImages = 4_u32
 // [[Gpu.IDevice.createTargetDescriptor]] and [[Gpu.IDevice.createTargetColorDescriptor]]. With
 // `sampledDepth`, shaders also read its depth image, in the `DepthRead` state, through
 // [[Gpu.IDevice.createTargetDepthDescriptor]]. When it has several samples per pixel, the device
-// resolves its color images to one sample when the pass that draws into it ends: the average of
-// the samples, or for color image zero, the pipeline `resolve` names.
+// resolves its color images to one sample when the pass that draws into it ends. By default,
+// integer attachments take sample zero and other color attachments average their samples.
+// The pipeline `resolve` names can override this for color image zero.
 //
 // A custom resolve draws one full-screen triangle into color image zero, in a pass of its own
 // after the pass ends. The device keeps a texture table entry of the multisampled image for it,

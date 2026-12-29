@@ -302,8 +302,8 @@ impl VisibilityRaster
     }
 
     // Reports whether the software rasterization can draw the triangles of a draw of the visibility
-    // resolve `key`: any opaque one, and a masked one whose alpha reads the first coordinate set
-    // alone, without a vertex color.
+    // resolve `key`: any opaque one, and a masked one whose alpha reads a direct texture
+    // with the first coordinate set alone, without a vertex color.
     func rasterizes(key: ShaderKey)->bool
     {
         if key.alphaMode() != .Mask
@@ -311,7 +311,7 @@ impl VisibilityRaster
             return true
         }
 
-        return not key.has(ShaderKey.VertexColorBit) and not (key.bits & (3_u64 << ShaderKey.TexCoordShift))
+        return not key.virtualBaseColor and not key.has(ShaderKey.VertexColorBit) and not (key.bits & (3_u64 << ShaderKey.TexCoordShift))
     }
 
     // Copies the chunk table and the work list to the GPU for a frame of `buckets` bucket records,

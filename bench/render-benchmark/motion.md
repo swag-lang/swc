@@ -32,7 +32,7 @@ Both optional arguments accept a scene directory and default to
 `../filesamples/samples/scene3d`. Use `--list` to see filenames, cameras, lighting and steps.
 The five Khronos comparison inputs are under `Prism/ComparisonInputs` within that directory.
 Sponza and Bistro stay local and are never required for the default tests.
-A missing requested file fails the run. No assets are downloaded.
+A missing requested file fails the run by default. No assets are downloaded.
 Run the preflight when starting a GI validation pass. It reports every missing or mismatched
 path and does not need a driver. A GLB from a separate corpus can have the same name and a
 different fingerprint. A partial selection can be replayed with `--scene`; record its coverage
@@ -58,6 +58,11 @@ against the archived run on Intel Arc graphics, whose timing is machine specific
 ```sh
 python bench/render-benchmark/motion.py --driver ../after/prismbench.exe --baseline bench/render-benchmark/reports/gi-motion.csv --output ../gi-check --scene salon-cove --repeat 3
 ```
+
+For a full campaign, use `--keep-going` to attempt the other paths when an asset is unavailable
+or a capture fails. `coverage.csv` tracks every requested path, including those still pending
+during the run. A path contributes summary metrics once all of its requested captures finish.
+An incomplete campaign exits nonzero, even when every completed path meets the thresholds.
 
 Use a live reference for performance decisions. Driver order alternates across paths and
 repetitions. Each driver gets its own Prism cache under `cache/` through `LOCALAPPDATA` on

@@ -812,7 +812,8 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   page table hold its 128 × 128 useful texel pages. The shader blends adjacent mips and
   follows resident ancestors. The mip tail stays pinned. Explicit page loads can replace an
   unpinned layer after its graphics and compute users retire. The atlas uploads both normal
-  planes before it publishes their mapping.
+  planes before it publishes their mapping. Only pipelines for bound materials compile
+  virtual sampling. Masked virtual maps use hardware coverage in software visibility frames.
 - Evidence: The 8K R8 fixture uses 208,896 bytes for its nine-layer software GPU atlas and
   page table. It loads and replaces a fine page within that allocation. Raster fixtures
   compare the coarse, fine and authored colors. A held Graphics and Compute replay checks

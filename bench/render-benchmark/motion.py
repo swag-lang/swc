@@ -282,6 +282,7 @@ def main():
     parser.add_argument("--motion", choices=("Turn", "Travel"))
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=900, help="Seconds allowed per capture")
+    parser.add_argument("--keep-going", action="store_true", help="Record unavailable or failed paths and run the rest")
     inspect = parser.add_mutually_exclusive_group()
     inspect.add_argument("--list", action="store_true")
     inspect.add_argument("--preflight", action="store_true", help="Check the requested GLBs without running a driver")
@@ -328,17 +329,25 @@ def main():
         print(f"{available}/{len(jobs)} paths ready; {len(hashes)}/{len(files)} GLBs present")
         return int(available != len(jobs))
 
+    coverage = {}
     for view, motion in jobs:
         problem = input_problem(view, motion, hashes, baseline)
-        if problem:
+        if problem and not args.keep_going:
             parser.error(problem)
+        coverage[view.name, motion] = dict(scene=view.name, motion=motion,
+                                           status="unavailable" if problem else "pending", reason=problem or "")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     (output / "drivers.json").write_text(json.dumps({key: digest(path) for key, path in drivers.items()}))
+    coverage_file = output / "coverage.csv"
+    write_csv(coverage_file, coverage.values())
     results = {label: [] for label in drivers}
     samples = []
     failures = []
     for index, (view, motion) in enumerate(jobs):
+        outcome = coverage[view.name, motion]
+        if outcome["status"] == "unavailable":
+            continue
         runs = {label: [] for label in drivers}
         info = dict(scene=view.name, motion=motion, sha256=hashes[view.file])
         for number in range(args.repeat):
@@ -347,19 +356,31 @@ def main():
                 order.reverse()
             for label in order:
                 directory = output / label / view.name / motion / str(number)
-                values = capture(drivers[label], directory, output / "cache" / label, view, motion,
-                                 timeout=args.timeout)
-                if number:
-                    values["replay"] = replay_error(directory.parent / "0", directory, view)
+                try:
+                    values = capture(drivers[label], directory, output / "cache" / label, view, motion,
+                                     timeout=args.timeout)
+                    if number:
+                        values["replay"] = replay_error(directory.parent / "0", directory, view)
+                except (subprocess.SubprocessError, OSError, ValueError) as error:
+                    if not args.keep_going:
+                        raise
+                    outcome.update(status="capture_failed", reason=f"{label} run {number}: {error}")
+                    print(f"CAPTURE FAILED {view.name} {motion}: {outcome['reason']}", flush=True)
+                    break
                 runs[label].append(values)
                 samples.append(dict(**info, driver=label, run=number, **values))
                 write_csv(output / "runs.csv", samples)
+            if outcome["status"] == "capture_failed":
+                break
             if args.reference:
                 candidate_frames = runs["candidate"][-1].get("load_frames")
                 reference_frames = runs["reference"][-1].get("load_frames")
                 if None not in (candidate_frames, reference_frames) and candidate_frames != reference_frames:
                     print(f"WARNING {view.name} {motion} run {number}: "
                           f"load_frames candidate={candidate_frames} reference={reference_frames}", flush=True)
+        if outcome["status"] == "capture_failed":
+            write_csv(coverage_file, coverage.values())
+            continue
         for label, records in runs.items():
             summary = {k: statistics.median(r[k] for r in records) for k in records[0] if k != "load_frames"}
             if len(records) > 1:
@@ -371,10 +392,13 @@ def main():
             for change in regressions(base, results["candidate"][-1]):
                 failures.append(f"{view.name} {motion} {change}")
                 print("REGRESSION", failures[-1], flush=True)
+        outcome["status"] = "complete"
+        write_csv(coverage_file, coverage.values())
 
     (output / "regressions.txt").write_text("\n".join(failures), encoding="utf-8")
-    print(f"{len(jobs)} paths, {len(samples)} runs, {len(failures)} flagged metrics")
-    return int(bool(failures))
+    complete = sum(row["status"] == "complete" for row in coverage.values())
+    print(f"{complete}/{len(jobs)} paths complete, {len(samples)} runs, {len(failures)} flagged metrics")
+    return int(complete != len(jobs) or bool(failures))
 
 
 if __name__ == "__main__":

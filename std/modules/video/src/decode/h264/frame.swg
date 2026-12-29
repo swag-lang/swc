@@ -923,3 +923,50 @@ private func extendPlaneBottom(base: [*] u8, stride: u64, height: s32)
         Memory.copy(bottom + (index + 1) * stride, bottom, stride)
     }
 }
+
+// The kernels of the decoder take slices. These make them from the address of a block of a plane or
+// of scratch.
+
+// The samples that a `width` by `height` block reaches, from its first one.
+#[Swag.Inline]
+func planeBlock!{T}(samples: [*] T, stride: u64, width, height: s32)->[..] T => samples[0 until blockSpan(stride, cast(u64, width), cast(u64, height))]
+
+// The `area` in which the intra prediction of a `width` by `height` block works: the block
+// with the row above it and the column left of it.
+#[Swag.Inline]
+func intraArea!{T}(dst: [*] T, stride, width, height: u64)->[..] T => (dst - stride - 1)[0 until blockSpan(stride, width + 1, height + 1)]
+
+// The 4x4 prediction of a plane given by address, for a picture of another format.
+#[Swag.Inline]
+func intraPredict4x4(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool)
+{
+    intraPredict4x4(mode, intraArea(dst, stride, 4, 4), stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
+}
+
+// The samples that the filter of a deep luma edge reads; `pix` is the first sample past the edge.
+#[Swag.Inline]
+func deepLumaEdge!{Vertical: bool}(pix: [*] u16, stride: u64)->[..] u16
+{
+    #static if Vertical
+    {
+        return (pix - 4)[0 until blockSpan(stride, 8, 16)]
+    }
+    else
+    {
+        return (pix - 4 * stride)[0 until blockSpan(stride, 16, 8)]
+    }
+}
+
+// The same for a subsampled colour edge of `Lines` lines. A vertical one loads eight samples a line.
+#[Swag.Inline]
+func deepChromaEdge!{Vertical: bool, Lines: u64}(pix: [*] u16, stride: u64)->[..] u16
+{
+    #static if Vertical
+    {
+        return (pix - 2)[0 until blockSpan(stride, 8, Lines)]
+    }
+    else
+    {
+        return (pix - 2 * stride)[0 until blockSpan(stride, Lines, 4)]
+    }
+}

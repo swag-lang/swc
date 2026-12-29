@@ -71,3 +71,76 @@ func apertureQuad(mesh: *Mesh, camera: OrbitCamera, depth: f32, material: u32, b
     let radius = Math.sqrt(2 * moment / energy)
     Swag.check(Math.abs(radius - 31) < 3, Format.toString("the far disk's equivalent radius is % pixels", radius))
 }
+
+// An infinitesimal focus change must not trade one sparse pattern of
+// background highlights for another as the aperture's tap count grows.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Width  = 145_u32
+    const Height = 129_u32
+    const Depth  = 30_f32
+    const Stop   = 1.4_f32
+    const Focal  = 0.05_f32
+    const Scale  = Focal * Focal * Height / (4 * 0.024 * Stop)
+    let camera   = OrbitCamera{distance: 2, sceneRadius: 40, nearClip: 0.03,
+                                verticalFov: Angle.fromDegrees(26.99147)}
+    var scene: Scene
+    var mesh:  Mesh
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, unlit: true})
+    scene.materials.add(Material{baseColor: {4, 4, 4, 1}, unlit: true})
+    apertureQuad(ref mesh, camera, Depth, 0, {0, 0, Width, Height}, Width, Height)
+    apertureQuad(ref mesh, camera, Depth - 0.01, 1, {72, 64, 74, 66}, Width, Height)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not DepthOfField.supports(gpu.features(), 1)
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 8, brdfTableSamples: 4, cook: {enabled: false}})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.exposure     = {1}
+    renderer.settings.depthOfField = {enabled: true, aperture: Stop}
+    expect renderer.upload(ref scene)
+    let display = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(display)
+
+    for transition in [3_f32, 6_f32]
+    {
+        var images: [2] Pixel.Image
+        for offset, index in [-0.025_f32, 0.025_f32]
+        {
+            let radius = transition + offset
+            renderer.settings.depthOfField.focusDistance = (Scale + radius * Focal) / (radius + Scale / Depth)
+            expect renderer.render(ref world, camera, display, {})
+            images[index] = expect Prism.readTarget(gpu, display)
+        }
+
+        var energy, change: f32
+        for y in 42 until 88
+        {
+            for x in 49 until 97
+            {
+                let before = srgbValue(images[0].pixelColor(x, y).r)
+                let after  = srgbValue(images[1].pixelColor(x, y).r)
+                energy += (before + after) * 0.5
+                change += Math.abs(after - before)
+            }
+        }
+
+        Swag.require(energy > 2, "the HDR source must contribute to both frames")
+        Swag.check(change < 0.28 * energy,
+                   Format.toString("far aperture radius % relocates % of the highlight energy", transition, change / energy))
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
+}

@@ -2164,19 +2164,24 @@ private impl Body
                 return
             }
 
-            // `x == 0` over a truth value is its opposite.
-            let isNot = def.op == .Eq and
-                        def.type == .I8 and
-                        (def.flags & .ImmB) and
-                        not (def.flags & .MemA) and
-                        not def.imm
-            if isNot and .isTruth(def.a) and .isStable(def.a, info.lastDef)
+            // A comparison with zero either keeps a truth value or inverts it.
+            let testsZero = (def.op == .Eq or def.op == .Ne) and
+                            def.type == .I8 and
+                            (def.flags & .ImmB) and
+                            not (def.flags & .MemA) and
+                            not def.imm
+            if testsZero and .isTruth(def.a) and .isStable(def.a, info.lastDef)
             {
                 let source = def.a
+                let invert = def.op == .Eq
                 .values[source].uses += 1
                 .release(value)
-                inst.c     = source
-                inst.flags ^= .Invert
+                inst.c = source
+                if invert
+                {
+                    inst.flags ^= .Invert
+                }
+
                 continue
             }
 
@@ -2207,7 +2212,7 @@ private impl Body
     mtd isTruth(value: u32)->bool
     {
         let def = .onlyDef(value)
-        return def and traits(def.op) & .Compare
+        return def and (def.op == .MemEqual or traits(def.op) & .Compare)
     }
 }
 
@@ -2854,7 +2859,7 @@ private impl Body
         switch inst.op
         {
         case .Call, .CallHost, .CallIndirect, .Truncate, .FloatToIntU, .AtomicCompare: return true
-        case .AtomicLoad: return false
+        case .AtomicLoad, .MemEqual: return false
         case .Const, .Load, .ExtendU, .ShrU, .DivU, .RemU: return false
         default: break
         }

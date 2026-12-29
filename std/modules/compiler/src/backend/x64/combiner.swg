@@ -350,7 +350,7 @@ private impl Combiner
             return false
         }
 
-        if traits(def.op) & .Compare
+        if def.op == .MemEqual or traits(def.op) & .Compare
         {
             return true
         }

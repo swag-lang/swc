@@ -17,6 +17,7 @@ enum TraceMode: u32
     Plain   = 0x100     // No material changes how the rays go.
     Behind  = 0x200     // The nearest surface of a ray is behind the blended ones. They still stop the light.
     CoverageFactors = 0x400     // Coverage uses material and vertex alpha without texture maps.
+    VirtualBaseColor = 0x800    // Reflected hits sample virtual base-color maps.
 }
 
 // A ray that goes on past this cosine between its surface and a face takes the face for that surface.

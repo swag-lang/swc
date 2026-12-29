@@ -106,6 +106,9 @@ func profiledCube()->Prism.Scene
 {
     let view = expect Prism.View.open(shaderFallbacks: false)
     defer Prism.View.close(view)
+    var settings: RenderSettings
+    settings.setQuality(.Reference)
+    view.setRenderSettings(settings)
     var scene = profiledCube()
     var camera: Prism.OrbitCamera
     camera.fit(scene.bounds())
@@ -117,6 +120,7 @@ func profiledCube()->Prism.Scene
 
     let stats = view.frameStats()
     Swag.require(stats.gpuTimed and stats.passMs("forward") > 0)
+    Swag.require(stats.frameRequest > 0 and stats.frameRequest <= view.status().completedFrame)
 
     // The passes of the compute queue overlap those of the graphics queue: their times can add up
     // to more than the frame takes.

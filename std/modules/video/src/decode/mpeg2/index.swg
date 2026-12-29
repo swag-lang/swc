@@ -3,6 +3,7 @@
 //! Not supported: Streams without an intra picture.
 //! Role: This file lists the access units of a stream that no container indexes, and times them.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mpeg2
 #global internal
 
@@ -84,7 +85,13 @@ impl PictureIndex
     // Walks every start code of the stream.
     mtd read(source: *ByteSource) fail
         where ends .captions.pairs
+        where ends .header
+        where ends .setup
         where ends .units
+        where ends source.window
+        where ends me
+        where me apart from source
+        where source.window apart from me
     {
         try source.seek(0)
         while source.remaining() >= StartCodeSize
@@ -100,7 +107,8 @@ impl PictureIndex
             }
 
             try source.skip(at)
-            try .visit(source, position + at, bytes[at + 3])
+            let code = bytes[at + 3]
+            try .visit(source, position + at, code)
             try source.seek(position + at + StartCodeSize)
         }
 
@@ -118,6 +126,7 @@ impl PictureIndex
     // The pictures stored before an intra picture are shown before the ones stored after it, so
     // what is left keeps its rank. Returns false when nothing is left.
     mtd keepWholeGroups()->bool
+        where ends .captions.pairs
         where ends .units
     {
         var count = .units.count
@@ -239,7 +248,7 @@ impl PictureIndex
         if count > StartCodeSize
         {
             let bytes = try source.peek(count)
-            Memory.copy(.header.storage(), bytes.buffer + StartCodeSize, count - StartCodeSize)
+            Slice.copy(.header.toSlice()[until count - StartCodeSize], bytes[StartCodeSize until count])
         }
 
         return BitReader.create(.header.toSlice(), 0, MaxHeaderSize)
@@ -342,6 +351,7 @@ impl PictureIndex
     // multiplex disagrees by more than its rounding.
     mtd schedule(marks: [..] const TimeMark)
         where ends .frames
+        where ends .shifts
     {
         // The last mark at or before a unit belongs to it unless an earlier unit took it.
         var markAt = 0_u64

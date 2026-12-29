@@ -1212,3 +1212,84 @@ func meanReflectionRegion(gpu: IDevice, renderer: *const Renderer, name: string,
 
     Swag.require(device.stats().stateMismatches == 0)
 }
+
+// A reflected slab outside the frame requests its fine page from the offscreen partition.
+#[Swag.TestTag("integration.renderer.vulkan.virtualreflections")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene = glossyFloorScene()
+    scene.materials[0].roughness = 0
+    scene.materials[1] = {baseColor: {1, 1, 1, 1}, unlit: true, doubleSided: true}
+    let slab = ref scene.meshes[1].primitives[0]
+    var uv: Array!{Vector2}
+    uv.resize(slab.positions.count)
+    for ref point in uv
+    {
+        deref point = {64.5 / 256, 0.5}
+    }
+
+    slab.texCoordSets.add(#move uv)
+    var source = Pixel.Image.create(256, 8, .RGBA8)
+    source.fill(Pixel.Color.fromRgb(0, 255, 0))
+    for y in 8_u64
+    {
+        let at = (y * 256 + 64) * 4
+        source.pixels[at] = 255
+        source.pixels[at + 1] = 0
+    }
+
+    var files = documentFiles()
+    let path = files.write("reflected-virtual-slab.swagpack", [])
+    expect Cook.VirtualTexture.cook(path.toString(), ref source, {usage: .Color})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.reflections.enabled = false
+    renderer.settings.tracedReflections.enabled = true
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.toneMapper = .Clamp
+    expect renderer.upload(ref scene)
+    expect renderer.bindVirtualBaseColor(1, path.toString(), capacity: 9, budget: 4 * 1024 * 1024)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let camera = glossyFloorCamera()
+    Swag.require(tracedPixelOf(camera, {0, 2.4, -2.5}, 96, 64).y < 0)
+    let eye = camera.position()
+    let mirror = Vector3{0, -3, -3.25}
+    let crossed = eye + (mirror - eye) * (eye.y / (eye.y - mirror.y))
+    let seen = tracedPixelOf(camera, crossed, 96, 64)
+    let target = expect gpu.createTarget({width: 96, height: 64})
+    defer gpu.destroyTarget(target)
+
+    for _ in 4
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let coarse = tracedMeanColor(expect Prism.readTarget(gpu, target), seen)
+    for ticket in renderer.graph.submissions()
+    {
+        expect gpu.wait(ticket)
+    }
+
+    let feedback = expect renderer.takeVirtualBaseColorFeedback()
+    Swag.require(feedback.requests.count == 1 and not feedback.offscreenOverflow)
+    let demand = feedback.requests[0]
+    Swag.require(demand.material == 1 and demand.offscreen and demand.samples > 0)
+    Swag.require(demand.page.mip == 0 and demand.page.x == 0 and demand.page.y == 0)
+    Swag.require(expect renderer.requestVirtualBaseColorPage(1, demand.page))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let fine = tracedMeanColor(expect Prism.readTarget(gpu, target), seen)
+    Console.printf("Reflected virtual pages: % offscreen samples, coarse RGB %/%/%, fine RGB %/%/%\n",
+                   demand.samples, coarse.x, coarse.y, coarse.z, fine.x, fine.y, fine.z)
+    Swag.require(coarse.y > 50 and fine.x > coarse.x + 35 and fine.y < coarse.y - 35)
+    Swag.require(device.stats().stateMismatches == 0)
+}

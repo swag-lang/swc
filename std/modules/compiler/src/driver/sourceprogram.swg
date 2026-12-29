@@ -1481,10 +1481,17 @@ impl SourceProgram
         {
             discard catch process.kill()
             discard catch process.waitForExit()
-            .writer.write(process.standardOutput())
+            let output = process.standardOutput()
+            .writer.write(output)
             .writer.write(process.standardError())
             .writer.error("cmd_err_native_artifact_failed", Format.toString("generated executable '%' did not finish within % seconds", shown, .options.runTimeout))
-            deref refused += isTest ? 1 : 0
+            if isTest
+            {
+                let tally = tallyOf(output, includeProgress: true)
+                deref passed  += tally.executed - tally.failed
+                deref refused += tally.failed + 1
+            }
+
             return
         }
 
@@ -2094,37 +2101,61 @@ func placeOfStop(sources: [..] const LoweringSource, stop: *const ProgramStop)->
     return placeOf(sources, stop.position)
 }
 
-// Holds what an executable says of its tests when it ends.
+// Counts reported by a native test executable.
 private struct TestTally
 {
     executed, failed: u32
-    isWritten:        bool     // The line is there, whole
+    isWritten:        bool     // Whether the output contains a tally.
 }
 
-// Reads the last line of the tests in what an executable printed.
-private func tallyOf(output: string)->TestTally
+// Reads the final tally, or the latest completed test if the program timed out.
+private func tallyOf(output: string, includeProgress = false)->TestTally
 {
-    const Start  = "[swag.test] executed="
+    const Markers: [3] string = ["[swag.test] executed=", "[swag.test] event=pass executed=", "[swag.test] event=fail executed="]
     const Middle = " failed="
 
-    let bytes = cast([..] const u8, output)
-    let at    = Utf8.lastIndexOf(bytes, Start)
+    var bytes = cast([..] const u8, output)
+    if includeProgress
+    {
+        // A killed process may leave a partially printed event at the end of its output.
+        let lineEnd = Utf8.lastIndexOf(bytes, "\n")
+        if lineEnd == Swag.U64.Max
+        {
+            return {}
+        }
+
+        bytes = bytes[until lineEnd]
+    }
+
+    var at = Swag.U64.Max
+    var markerBytes: u64
+    for marker in Markers[until includeProgress ? Markers.count : 1]
+    {
+        let found = Utf8.lastIndexOf(bytes, marker)
+        if found != Swag.U64.Max and (at == Swag.U64.Max or found > at)
+        {
+            at          = found
+            markerBytes = marker.count
+        }
+    }
+
     if at == Swag.U64.Max
     {
         return {}
     }
 
     var values: [2] u32
-    var place = at + Start.count
+    var place = at + markerBytes
     for i in values.count
     {
+        let first = place
         while place < bytes.count and bytes[place] >= '0'_u8 and bytes[place] <= '9'_u8
         {
             values[i] = values[i] * #wrap 10 + #wrap cast(u32, bytes[place] - '0'_u8)
             place     += 1
         }
 
-        if i == 0 and not Utf8.startsWith(bytes[place to], Middle)
+        if place == first or (i == 0 and not Utf8.startsWith(bytes[place to], Middle))
         {
             return {}
         }

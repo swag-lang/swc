@@ -3,6 +3,7 @@
 //! Not supported: Static sprites, sprite brightness, scalability, reduced resolution, new prediction, complexity estimation, and arbitrary object shapes.
 //! Role: This file owns inverse quantisation and the inverse transform.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mpeg4
 #global internal
 
@@ -67,11 +68,11 @@ func dequantisePaired(block: *[64] s16, quant: u32)
     let upper = Simd.splatWide(cast(s16, CoefficientCeil))
     for part in 4_u64
     {
-        let levels    = Simd.loadWide(ref (deref block)[part * 16])
+        let levels    = Slice.loadAt!{Simd.S16x16}(deref block, part * 16)
         let sign      = levels >> 15_u32
         let magnitude = Math.min(Math.abs(levels), limit) * Simd.splatWide(step) + bias
         let scaled    = ((magnitude ^ sign) - sign) & cast #bit(Simd.S16x16, levels != zero)
-        Simd.store(ref (deref block)[part * 16], Math.clamp(scaled, lower, upper))
+        Slice.storeAt(deref block, part * 16, Math.clamp(scaled, lower, upper))
     }
 
     (deref block)[0] = dc
@@ -98,10 +99,10 @@ func dequantiseWeightedPaired(block: *[64] s16, weights: *const ([64] u16), quan
     var parity: Simd.U16x16
     for part in 4_u64
     {
-        let levels    = Simd.loadWide(ref (deref block)[part * 16])
+        let levels    = Slice.loadAt!{Simd.S16x16}(deref block, part * 16)
         let sign      = levels >> 15_u32
         let magnitude = (cast #bit(Simd.U16x16, Math.abs(levels)) << twice) + odd
-        let scale     = Simd.loadWide(ref (deref weights)[part * 16]) * step
+        let scale     = Slice.loadAt!{Simd.U16x16}(deref weights, part * 16) * step
         let passed    = cast #bit(Simd.U16x16, Simd.mulHigh(magnitude, scale) != none)
         let value     = cast #bit(Simd.S16x16, Math.min(((magnitude * scale) >> shift) | passed, bound))
         let scaled    = ((value ^ sign) - sign) & cast #bit(Simd.S16x16, levels != zero)
@@ -109,7 +110,7 @@ func dequantiseWeightedPaired(block: *[64] s16, weights: *const ([64] u16), quan
 
         // The low bit of an XOR matches the low bit of the sum.
         parity ^= cast #bit(Simd.U16x16, result)
-        Simd.store(ref (deref block)[part * 16], result)
+        Slice.storeAt(deref block, part * 16, result)
     }
 
     if intra
@@ -173,7 +174,13 @@ func dcSample(coefficient: s32)->u8
 // pairs the first pass takes.
 func inverseTransformPaired(block: *const ([64] s16), output: *[64] s16)
 {
-    transformPairs(cast([*] const Simd.S16x16, block), output)
+    var pairs: [4] Simd.S16x16
+    for index in 4_u64
+    {
+        pairs[index] = Slice.loadAt!{Simd.S16x16}(deref block, index * 16)
+    }
+
+    transformPairs(ref pairs, output)
 }
 
 // Where a paired block keeps the coefficient of column `x` and row `y`.
@@ -185,15 +192,15 @@ func pairedPosition(x, y: u64)->u64 => (x & 3) * 16 + y * 2 + (x >> 2)
 // `pairs[k]` then holds, in lane `i`, values `k` and `k + 4` of `vectors[i]`: eight rows of a
 // block give the pairs of its columns for every row, which is what a pass takes.
 #[Swag.Inline]
-private func pairUp(vectors: [*] const Simd.S32x8, pairs: [*] Simd.S16x16)
+private func pairUp(vectors: *const ([8] Simd.S32x8), pairs: *[4] Simd.S16x16)
 {
     // Each of these holds the four pairs of two vectors, `i` in its low half and `i + 4` in
     // its high half.
     var joined: [4] Simd.U32x8
     for i in 4_u64
     {
-        let low       = Simd.packSigned(vectors[i], vectors[i])
-        let high      = Simd.packSigned(vectors[i + 4], vectors[i + 4])
+        let low       = Simd.packSigned((deref vectors)[i], (deref vectors)[i])
+        let high      = Simd.packSigned((deref vectors)[i + 4], (deref vectors)[i + 4])
         let lowPairs  = Simd.interleaveLow(cast #bit(Simd.U16x8, Simd.lowHalf(low)), cast #bit(Simd.U16x8, Simd.highHalf(low)))
         let highPairs = Simd.interleaveLow(cast #bit(Simd.U16x8, Simd.lowHalf(high)), cast #bit(Simd.U16x8, Simd.highHalf(high)))
         joined[i] = cast #bit(Simd.U32x8, Simd.join(lowPairs, highPairs))
@@ -204,10 +211,10 @@ private func pairUp(vectors: [*] const Simd.S32x8, pairs: [*] Simd.S16x16)
     let highEven = cast #bit(Simd.U64x4, Simd.interleaveHigh(joined[0], joined[1]))
     let lowOdd   = cast #bit(Simd.U64x4, Simd.interleaveLow(joined[2], joined[3]))
     let highOdd  = cast #bit(Simd.U64x4, Simd.interleaveHigh(joined[2], joined[3]))
-    pairs[0] = cast #bit(Simd.S16x16, Simd.interleaveLow(lowEven, lowOdd))
-    pairs[1] = cast #bit(Simd.S16x16, Simd.interleaveHigh(lowEven, lowOdd))
-    pairs[2] = cast #bit(Simd.S16x16, Simd.interleaveLow(highEven, highOdd))
-    pairs[3] = cast #bit(Simd.S16x16, Simd.interleaveHigh(highEven, highOdd))
+    (deref pairs)[0] = cast #bit(Simd.S16x16, Simd.interleaveLow(lowEven, lowOdd))
+    (deref pairs)[1] = cast #bit(Simd.S16x16, Simd.interleaveHigh(lowEven, lowOdd))
+    (deref pairs)[2] = cast #bit(Simd.S16x16, Simd.interleaveLow(highEven, highOdd))
+    (deref pairs)[3] = cast #bit(Simd.S16x16, Simd.interleaveHigh(highEven, highOdd))
 }
 
 // The two weights one multiply-add applies to the values of a pair.
@@ -221,32 +228,32 @@ private func weights(first, second: s32)->Simd.S16x16
 // and `even` and `odd` their first and fifth values already weighted, summed and biased, and
 // subtracted and biased. `results` takes the eight results of each lane, not yet shifted.
 #[Swag.Inline]
-private func butterfly(even, odd: Simd.S32x8, pairs: [*] const Simd.S16x16, results: [*] Simd.S32x8)
+private func butterfly(even, odd: Simd.S32x8, pairs: *const ([4] Simd.S16x16), results: *[8] Simd.S32x8)
 {
-    let outer = Simd.mulAddPairs(pairs[2], weights(IdctW2, IdctW6))
-    let inner = Simd.mulAddPairs(pairs[2], weights(IdctW6, -IdctW2))
+    let outer = Simd.mulAddPairs((deref pairs)[2], weights(IdctW2, IdctW6))
+    let inner = Simd.mulAddPairs((deref pairs)[2], weights(IdctW6, -IdctW2))
     let a0    = even + outer
     let a1    = odd + inner
     let a2    = odd - inner
     let a3    = even - outer
-    let b0    = Simd.mulAddPairs(pairs[1], weights(IdctW1, IdctW5)) + Simd.mulAddPairs(pairs[3], weights(IdctW3, IdctW7))
-    let b1    = Simd.mulAddPairs(pairs[1], weights(IdctW3, -IdctW1)) + Simd.mulAddPairs(pairs[3], weights(-IdctW7, -IdctW5))
-    let b2    = Simd.mulAddPairs(pairs[1], weights(IdctW5, IdctW7)) + Simd.mulAddPairs(pairs[3], weights(-IdctW1, IdctW3))
-    let b3    = Simd.mulAddPairs(pairs[1], weights(IdctW7, IdctW3)) + Simd.mulAddPairs(pairs[3], weights(-IdctW5, -IdctW1))
+    let b0    = Simd.mulAddPairs((deref pairs)[1], weights(IdctW1, IdctW5)) + Simd.mulAddPairs((deref pairs)[3], weights(IdctW3, IdctW7))
+    let b1    = Simd.mulAddPairs((deref pairs)[1], weights(IdctW3, -IdctW1)) + Simd.mulAddPairs((deref pairs)[3], weights(-IdctW7, -IdctW5))
+    let b2    = Simd.mulAddPairs((deref pairs)[1], weights(IdctW5, IdctW7)) + Simd.mulAddPairs((deref pairs)[3], weights(-IdctW1, IdctW3))
+    let b3    = Simd.mulAddPairs((deref pairs)[1], weights(IdctW7, IdctW3)) + Simd.mulAddPairs((deref pairs)[3], weights(-IdctW5, -IdctW1))
 
-    results[0] = a0 + b0
-    results[1] = a1 + b1
-    results[2] = a2 + b2
-    results[3] = a3 + b3
-    results[4] = a3 - b3
-    results[5] = a2 - b2
-    results[6] = a1 - b1
-    results[7] = a0 - b0
+    (deref results)[0] = a0 + b0
+    (deref results)[1] = a1 + b1
+    (deref results)[2] = a2 + b2
+    (deref results)[3] = a3 + b3
+    (deref results)[4] = a3 - b3
+    (deref results)[5] = a2 - b2
+    (deref results)[6] = a1 - b1
+    (deref results)[7] = a0 - b0
 }
 
 // Both passes over a block in pairs: `pairs[k]` holds, for every row, the coefficients of
 // columns `k` and `k + 4`.
-private func transformPairs(pairs: [*] const Simd.S16x16, output: *[64] s16)
+private func transformPairs(pairs: *const ([4] Simd.S16x16), output: *[64] s16)
 {
     let zero     = Simd.splatWide(0_s32)
     let sum      = weights(IdctW4, IdctW4)
@@ -255,16 +262,16 @@ private func transformPairs(pairs: [*] const Simd.S16x16, output: *[64] s16)
 
     // A row that holds its first coefficient alone scales it by a shift, not by the first
     // weight. The shift below leaves that value once the row shift has been taken.
-    let firstPair = cast #bit(Simd.S32x8, pairs[0])
+    let firstPair = cast #bit(Simd.S32x8, (deref pairs)[0])
     let first     = (firstPair << 16_u32) >> 16_u32
-    let rest      = (firstPair ^ (first & Simd.splatWide(0xFFFF_s32))) | cast #bit(Simd.S32x8, pairs[1] | pairs[2] | pairs[3])
+    let rest      = (firstPair ^ (first & Simd.splatWide(0xFFFF_s32))) | cast #bit(Simd.S32x8, (deref pairs)[1] | (deref pairs)[2] | (deref pairs)[3])
     let alone     = cast #bit(Simd.U32x8, rest == zero)
     let scaled    = first << (IdctRowShift + IdctDcShift)
-    let rowEven   = Simd.select(alone, scaled, Simd.mulAddPairs(pairs[0], sum) + rounding)
-    let rowOdd    = Simd.select(alone, scaled, Simd.mulAddPairs(pairs[0], diff) + rounding)
+    let rowEven   = Simd.select(alone, scaled, Simd.mulAddPairs((deref pairs)[0], sum) + rounding)
+    let rowOdd    = Simd.select(alone, scaled, Simd.mulAddPairs((deref pairs)[0], diff) + rounding)
 
     var middle: [8] Simd.S32x8
-    butterfly(rowEven, rowOdd, pairs, middle.buffer)
+    butterfly(rowEven, rowOdd, pairs, ref middle)
     for index in 8_u64
     {
         middle[index] = middle[index] >> IdctRowShift
@@ -274,11 +281,11 @@ private func transformPairs(pairs: [*] const Simd.S16x16, output: *[64] s16)
     // the rows of every column. A row result is a sixteen-bit value: the pairing saturates one
     // outside that range.
     var columns: [4] Simd.S16x16
-    pairUp(middle.buffer, columns.buffer)
+    pairUp(ref middle, ref columns)
 
     let bias = Simd.splatWide(IdctW4 * IdctColumnBias)
     var samples: [8] Simd.S32x8
-    butterfly(Simd.mulAddPairs(columns[0], sum) + bias, Simd.mulAddPairs(columns[0], diff) + bias, columns.buffer, samples.buffer)
+    butterfly(Simd.mulAddPairs(columns[0], sum) + bias, Simd.mulAddPairs(columns[0], diff) + bias, ref columns, ref samples)
 
     // Two rows a store: the pack leaves the halves of each row apart, and the permutation
     // brings them together.
@@ -286,7 +293,7 @@ private func transformPairs(pairs: [*] const Simd.S16x16, output: *[64] s16)
     {
         let packed = Simd.packSigned(samples[pair * 2] >> IdctColumnShift, samples[pair * 2 + 1] >> IdctColumnShift)
         let rows   = Simd.permute(cast #bit(Simd.U64x4, packed), RowHalves)
-        Simd.store(cast([*] u64, ref (deref output)[pair * 16]), rows)
+        Slice.storeAt(deref output, pair * 16, rows)
     }
 }
 

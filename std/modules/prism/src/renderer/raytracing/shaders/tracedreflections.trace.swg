@@ -17,6 +17,8 @@ struct ReflectionTracePush
     proxyEdits:        u32    // Whether the view has observed a new proxy publication.
     previousProxyLow:  u32
     previousProxyHigh: u32
+    virtualTextureFeedback: u32 // The producing view's missing-page table, or zero.
+    imagePublications: U32x4    // Previous and current material image revisions, low word first.
 }
 
 const NoCache = 0xFFFFFFFF_u32
@@ -86,7 +88,8 @@ private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)
     // the rest.
     let pixelAngle = 2 / (Swag.abs(view.projection.y) * view.viewport.y)
     let footprint  = (depth + hit.distance) * pixelAngle + hit.distance * Swag.min(0.1 * alpha, 0.02)
-    let s          = push.scene.surface!{.None}(hit, direction, footprint)
+    const Parts = (Mode & .VirtualBaseColor) != .None ? SurfaceParts.VirtualBaseColor : SurfaceParts.None
+    let s          = push.scene.surface!{Parts}(hit, direction, footprint, feedback: push.virtualTextureFeedback)
     var light: F32x3
     let isShaded   = s.isFront or (push.scene.materialFlags(s.material) & MaterialDoubleSided) != 0
     if isShaded and s.isUnlit
@@ -110,6 +113,16 @@ private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)
         let publication = push.scene.proxyPublication(hit)
         reactive = publication.y > push.previousProxyHigh or
                    (publication.y == push.previousProxyHigh and publication.x > push.previousProxyLow)
+    }
+
+    if not reactive and Swag.vecAny(push.imagePublications.xy != push.imagePublications.zw)
+    {
+        if let table = push.scene.frame().materialTable where table
+        {
+            let publication = bufferAt!{MaterialConstants}(table)[s.material].imagePublication
+            let previous = push.imagePublications.xy
+            reactive = publication.y > previous.y or (publication.y == previous.y and publication.x > previous.x)
+        }
     }
 
     let sent = Swag.min(light * pane, ReflectionHalfMax)

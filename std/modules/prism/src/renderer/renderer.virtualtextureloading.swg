@@ -58,7 +58,15 @@ impl Renderer
 internal impl Renderer
 {
     mtd const canStreamVirtualBaseColor()->bool
-        => not .virtualTextureMounts.isEmpty() and .device.features().fragmentStores and not Swag.jit()
+    {
+        if .virtualTextureMounts.isEmpty() or Swag.jit()
+        {
+            return false
+        }
+
+        let features = .device.features()
+        return features.fragmentStores or features.compute
+    }
 
     mtd admitVirtualBaseColorPages(views: [..] const RenderView, frames: [..] const CameraFrame) fail
     {

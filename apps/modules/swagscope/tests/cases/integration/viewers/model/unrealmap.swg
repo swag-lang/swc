@@ -152,6 +152,8 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
         let quality = not capture.isEmpty() and captureHigh ? Prism.RenderQuality.High : Prism.RenderQuality.Low
         let captureWidth = captureHigh ? 1280_u32 : 640_u32
         settings.setQuality(quality)
+        // Keep the imported light direction and panorama when comparing with Unreal.
+        settings.solarSky.enabled = scene.lights.isEmpty() and not scene.environment.isValid()
         if not capture.isEmpty()
         {
             settings.resolution.dynamic = false

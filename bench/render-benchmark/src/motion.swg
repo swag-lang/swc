@@ -182,7 +182,8 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
     let first = watch.elapsedMicroseconds()
     var quiet = 0_u32
     var loadFrames = 1_u32
-    while quiet < 8 and watch.elapsedMicroseconds() < 400_000_000
+    // The first frame can spend this long compiling shaders before residency has a chance to settle.
+    while quiet < 8 and watch.elapsedMicroseconds() - first < 400_000_000
     {
         image = try view.render(place(0), width, height, Background)
         loadFrames += 1

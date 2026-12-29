@@ -58,6 +58,53 @@ using Core, Core.Math
     }
 }
 
+// Resizing a viewport while keeping the host's lens can make a world-space error
+// project farther horizontally than vertically. Streaming must use the larger scale.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var world: RenderWorld
+    const Height = 64_u32
+    let portrait = expect gpu.createTarget({width: 48, height: Height})
+    defer gpu.destroyTarget(portrait)
+    let wide = expect gpu.createTarget({width: 192, height: Height})
+    defer gpu.destroyTarget(wide)
+    let handle = renderer.createView()
+    defer renderer.destroyView(handle)
+
+    let levels: [2] GpuMeshLevel = [{error: 0}, {error: 1}]
+    let pose = Matrix4x4.createLookAt({0, 0, 4}, {}, Vector3.UnitX)
+    for kind in [CameraKind.Perspective, .Orthographic]
+    {
+        let authored = Camera{kind: kind, aspect: 1.5, xMagnify: 3, yMagnify: 1.5, farPlane: 60,
+                              xShift: 0.42, yShift: -0.3}
+        let camera = RenderCamera{view: pose, projection: authored.projectionMatrix(1)}
+        let expected = pose.multiplied(camera.projection)
+
+        // At depth one, the rolled camera's right and up directions are -Y and +X.
+        let center = expected.transformPoint({0, 0, 3})
+        let right  = expected.transformPoint({0, -0.25, 3})
+        let above  = expected.transformPoint({0.25, 0, 3})
+        for target in [portrait, wide]
+        {
+            let width = (expect gpu.targetDesc(target)).width
+            let views = [RenderView{view: handle, target, settings: renderer.settings, explicitCamera: ref camera}]
+            expect renderer.renderViews(ref world, views)
+
+            let frame = ref renderer.cameraFrames[0]
+            requireMatrix(frame.outputProjection, expected, 0)
+            let xPixels = Math.abs(right.x - center.x) * width * 2
+            let yPixels = Math.abs(above.y - center.y) * Height * 2
+            Swag.require((xPixels > yPixels) == (deref target == wide))
+            Swag.require(Math.abs(frame.lodPixels - Math.max(xPixels, yPixels)) < 0.001)
+            let level = coarsestWithin(levels, 0, frame.lodPixels, yPixels * 1.25)
+            Swag.require(level == (deref target == wide ? 0 : 1))
+        }
+    }
+}
+
 // An infinite camera culls by its sides and near plane, and can render and pick beyond the effects range.
 #test
 {

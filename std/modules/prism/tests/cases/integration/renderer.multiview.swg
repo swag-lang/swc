@@ -60,7 +60,7 @@ using Core.Math, Core
     Swag.require(device.stats().stateMismatches == 0)
 }
 
-// Draws a rolled, off-axis camera with temporal screen lighting and picks on its output grid.
+// Draws and picks through a rolled, off-axis camera before and after a viewport resize.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -73,7 +73,8 @@ using Core.Math, Core
         return
     }
 
-    const Width  = 65_u32
+    const Width = 65_u32
+    const WideWidth = 255_u32
     const Height = 95_u32
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
     var scene = screenCube()
@@ -81,8 +82,10 @@ using Core.Math, Core
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
-    let target = expect gpu.createTarget({width: Width, height: Height})
-    defer gpu.destroyTarget(target)
+    let portrait = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(portrait)
+    let wide = expect gpu.createTarget({width: WideWidth, height: Height})
+    defer gpu.destroyTarget(wide)
     let view = renderer.createView()
     defer renderer.destroyView(view)
     renderer.settings.samples = 1
@@ -100,25 +103,35 @@ using Core.Math, Core
             settings.volumetricFog = {enabled: true, density: 0.02, ambient: 0, maxDistance: 3, horizon: 10, slices: 16}
         }
 
-        let requests: [1] RenderView = [{view: view, target: target, explicitCamera: ref host, settings: settings}]
-        for _ in 2
+        for viewport, index in [portrait, wide]
         {
-            expect renderer.renderViews(ref world, requests)
+            let target = deref viewport
+            let width = index ? WideWidth : Width
+            let requests: [1] RenderView = [{view: view, target: target, explicitCamera: ref host, settings: settings}]
+            for _ in 2
+            {
+                expect renderer.renderViews(ref world, requests)
+            }
+
+            let frame = ref renderer.cameraFrames[0]
+            Swag.require(frame.usesGBuffer() and not frame.jitter.isZero() and (unwrap renderer.stateOf(view)).temporal.valid)
+            let projection = frame.outputProjection
+            requireMatrix(projection, host.view.multiplied(host.projection), 0)
+            let optical = projection.transformPoint({0, 0, 0.5})
+            let x = cast(u32, (1 + optical.x) * width * 0.5)
+            let y = cast(u32, (1 - optical.y) * Height * 0.5)
+            let image = expect Prism.readTarget(gpu, target)
+            let color = image.pixelColor(cast(s32, x), cast(s32, y))
+            let opposite = image.pixelColor(cast(s32, x), cast(s32, Height - y - 1))
+            Swag.require(color.r > 80 and opposite.r < 20)
+
+            let picking = expect renderer.renderPicking(ref world, host, target, {})
+            let hit = picking.hit(x, y)
+            Swag.require(hit.isValid() and world.contains(hit.instance) and Math.abs(hit.position.z - 0.5) < 1e-4)
+            let picked = projection.transformPoint(hit.position)
+            Swag.require(Math.abs((1 + picked.x) * width * 0.5 - (x + 0.5)) < 0.25 and
+                         Math.abs((1 - picked.y) * Height * 0.5 - (y + 0.5)) < 0.25)
         }
-
-        let frame = ref renderer.cameraFrames[0]
-        Swag.require(frame.usesGBuffer() and not frame.jitter.isZero() and (unwrap renderer.stateOf(view)).temporal.valid)
-        let optical = frame.outputProjection.transformPoint({0, 0, 0.5})
-        let x = cast(u32, (1 + optical.x) * Width * 0.5)
-        let y = cast(u32, (1 - optical.y) * Height * 0.5)
-        let image = expect Prism.readTarget(gpu, target)
-        let color = image.pixelColor(cast(s32, x), cast(s32, y))
-        let opposite = image.pixelColor(cast(s32, x), cast(s32, Height - y - 1))
-        Swag.require(color.r > 80 and opposite.r < 20)
-
-        let picking = expect renderer.renderPicking(ref world, host, target, {})
-        let hit = picking.hit(x, y)
-        Swag.require(hit.isValid() and world.contains(hit.instance) and Math.abs(hit.position.z - 0.5) < 1e-4)
     }
 
     Swag.require(device.stats().stateMismatches == 0)

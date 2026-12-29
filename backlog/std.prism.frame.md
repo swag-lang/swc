@@ -629,8 +629,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   matrices before batch submission, and reconstructs picks from the unjittered transform.
   Release fixtures cover rolled and vertical views, portrait output, off-axis light clusters
   and shadow planning, and Vulkan perspective with jitter and fog.
-- Next: Measure corner and motion-vector accuracy during output resize with shifted lenses,
-  and exercise cluster LOD and world overlays under a rolled host camera.
+- Progress: An explicit camera bounds its projected LOD error along both viewport axes.
+  Resizing from 48 × 64 to 192 × 64 with a fixed shifted, rolled lens preserves the authored
+  transform and moves the fixture to its finer level when horizontal error exceeds the
+  threshold. Perspective and orthographic lenses both use the larger scale. The Vulkan
+  resize test preserves jittered rendering and reconstructs picks within 0.25 pixel at both
+  output sizes with finite and infinite perspective.
+- Next: Measure motion vectors during output resize with shifted lenses, and exercise
+  cluster LOD and world overlays under a rolled host camera.
 - Done when: Compare projected corners and interior points against the authored matrices
   within 0.25 pixel without jitter in a local fixture. Verify culling, picking, LOD, depth
   reconstruction, shadows, fog and motion vectors under jitter and resolution changes.

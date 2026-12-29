@@ -67,7 +67,9 @@ internal impl RenderCamera
         let output = view.multiplied(projection)
         let det    = output.determinant()
         let eye    = -right * view.m[3, 0] - up * view.m[3, 1] - back * view.m[3, 2]
-        let pixels = cast(f32, frame.outputHeight) * 0.5 * projection.m[1, 1]
+        // The viewport can resize independently of the lens. Bound projected error on both axes.
+        let pixels = Math.max(cast(f32, frame.outputWidth) * 0.5 * projection.m[0, 0],
+                              cast(f32, frame.outputHeight) * 0.5 * projection.m[1, 1])
         if not eye.isFinite() or not Math.isFinite(pixels) or not isFiniteMatrix(output) or
            not Math.isFinite(det) or det == 0 or not isFiniteMatrix(output.inverted())
         {

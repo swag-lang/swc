@@ -284,6 +284,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   reserves 26 KiB and 26 descriptors, down from 4,116 KiB and 4,116 descriptors with fixed slots.
   It writes five records per split list and flushes 23 KiB. A separate fixture keeps the first
   buffer in flight after the second queue rejects its batch, then reuses it once complete.
+- Evidence: Six paired Release replays with three workers tried reducing range metadata
+  from 24 to 16 bytes per list. At 16,384 lists with four writers, the smaller range table
+  saved 128 KiB and reduced warm initialization p95 from 11.14 to 7.26 microseconds.
+  With 512 concurrent lists writing 32 records each, recording p95 rose from 1.26 to
+  1.75 ms and the median rose from 284 to 333 microseconds. The payloads and flushes matched.
+  Keep the existing layout for now.
 - Next: Measure recording CPU cost and peak descriptors under delayed retirement on coherent and
   noncoherent devices.
 - Done when: Validate capacity before recording or provide a bounded overflow path. Report
@@ -715,6 +721,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with hysteresis. Test opposing mirrors and two visible portals per level to depth four.
 - Evidence: That binary tree has 31 views even when halving both dimensions per level keeps
   total pixels below twice the root. Same-batch consumers can only read earlier outputs.
+- Progress: Batch validation reports the consumer and producer positions for a self-read
+  or forward dependency. A three-view cycle leaves all views skipped and issues no work.
+  The same views can submit in producer order after the dependency is corrected.
 - Done when: Record peak live targets, actual view count, image age, rejected work and
   frame p99 per budget. Verify deterministic fallback on the first frame, during resize
   and after cancellation. No read-write alias or reuse before the final reader completes.

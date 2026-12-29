@@ -490,12 +490,13 @@ impl IRenderOverlay for SlotOverlay
     defer gpu.destroyTarget(first)
     let second = expect gpu.createTarget({width: 16, height: 16, sampled: true})
     defer gpu.destroyTarget(second)
-    let third = expect gpu.createTarget({width: 16, height: 16})
+    let third = expect gpu.createTarget({width: 16, height: 16, sampled: true})
     defer gpu.destroyTarget(third)
     let deadSource = expect gpu.createTarget({width: 16, height: 16, sampled: true})
     gpu.destroyTarget(deadSource)
     let inputsA:         [1] ViewTexture    = [{material: 0, target: first}]
     let inputsB:         [1] ViewTexture    = [{material: 0, target: second}]
+    let inputsC:         [1] ViewTexture    = [{material: 0, target: third}]
     let stale:           [1] ViewTexture    = [{material: 0, target: deadSource}]
     var failing = SlotOverlay{failDraw: true}
     var skipped:         SlotOverlay
@@ -510,8 +511,21 @@ impl IRenderOverlay for SlotOverlay
     let before = device.batches.count
 
     requireError(try renderer.renderViews(ref world, views, reports[until 1]), Errors.BadParameterError)
+
+    // The third output would close the two existing dependencies into a cycle.
+    views[0].textures = inputsC
+    requireError(try renderer.renderViews(ref world, views, reports), Errors.BadParameterError,
+                 message: "view 1 reads the output of view 3 before it is produced")
+    for report in reports
+    {
+        Swag.require(report.status == .Skipped and not report.serial)
+    }
+
+    Swag.require(device.batches.count == before)
+    views[0].textures = []
     views[1].textures = inputsB
-    requireError(try renderer.renderViews(ref world, views, reports), Errors.BadParameterError)
+    requireError(try renderer.renderViews(ref world, views, reports), Errors.BadParameterError,
+                 message: "view 2 reads the output of view 2 before it is produced")
     views[1].textures = stale
     requireError(try renderer.renderViews(ref world, views, reports))
     Swag.require(device.batches.count == before and reports[0].status == .Skipped)

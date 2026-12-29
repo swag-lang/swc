@@ -10,8 +10,8 @@ private struct VirtualTextureSlot
 }
 
 // Owns a fixed-size atlas and a dense page table for one mounted texture.
-// Refresh runs at an admission point between submissions. The last user on each queue is
-// recorded so a publication can decline without waiting while an older table may be read.
+// Refresh runs at an admission point between submissions. The last user on each queue orders
+// the copies on Vulkan. Other backends defer publication until earlier readers complete.
 #[Swag.NoCopy]
 struct VirtualTextureAtlas
 {
@@ -253,7 +253,7 @@ impl VirtualTextureAtlas
         return (try .publishPage(page.coord, page.bytes.toSlice())) and .wordAt(page.coord) == .wordAt(coord)
     }
 
-    // Publishes an exact page that has already been read, if the atlas is between users.
+    // Publishes an exact page that has already been read, in order between its old and new users.
     mtd publishPage(coord: Cook.VirtualTexture.Coord, bytes: [..] const u8)->bool fail
     {
         let extent = try .layout.extent(coord)
@@ -264,7 +264,17 @@ impl VirtualTextureAtlas
             return true
         }
 
-        if not .canReplace()
+        if not .fineLayers()
+        {
+            return false
+        }
+
+        let device = unwrap .device
+        if device is VulkanDevice as vk where not vk.capturesTransfers()
+        {
+            try vk.orderUploadsAfter(.users)
+        }
+        else if not .canReplace()
         {
             return false
         }

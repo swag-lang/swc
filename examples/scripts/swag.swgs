@@ -66,8 +66,9 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
         var minPos = Vector2{Swag.F32.Max, Swag.F32.Max}
         var maxPos = Vector2{-Swag.F32.Max, -Swag.F32.Max}
 
-        for path in pl.toSlice()
+        for index in pl.count()
         {
+            let path = pl.atMutable(index)
             path.flatten()
             let flattened = path.flattenedPolygon()
             flattened.subdivideEdges(10)

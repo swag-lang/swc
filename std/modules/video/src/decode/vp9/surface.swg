@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: VP9 decoded surface.
 //! Role: Stores the planes of a picture at its own chroma sampling and depth, and exports them as 8-bit planar YUV.
 //
@@ -47,6 +48,9 @@ impl Surface
 
     // Resizes the planes to tightly packed rows, keeping the storage it can.
     mtd resize(width, height: s32, format = SurfaceFormat{})
+        where ends .chromaB
+        where ends .chromaR
+        where ends .luma
     {
         .width        = width
         .height       = height
@@ -69,6 +73,8 @@ impl Surface
     // The view borrows this surface or `converted`.
     mtd const view(converted: *PlanarFrame)->YuvPlanarView
         where result from me or converted
+        where ends converted
+        where converted apart from me
     {
         if not .isPlanar()
         {
@@ -76,6 +82,13 @@ impl Surface
             return converted.view()
         }
 
+        return .planes()
+    }
+
+    // Describes the planes of a picture that needs no conversion. The view borrows this surface alone.
+    private mtd const planes()->YuvPlanarView
+        where result from me
+    {
         return {
             luma: .luma.toSlice(),
             chromaB: .chromaB.toSlice(),
@@ -93,10 +106,12 @@ impl Surface
     // Copies the picture as planar YUV. Deeper samples are rounded to eight bits, and 4:4:0 chroma is
     // interpolated to 4:4:4.
     mtd const copyTo(target: *PlanarFrame)
+        where ends target
+        where target apart from me
     {
         if .isPlanar()
         {
-            let source = .view(target)
+            let source = .planes()
             target.copyView(ref source)
             return
         }

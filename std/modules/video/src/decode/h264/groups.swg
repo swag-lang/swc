@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: H.264/AVC decoder component.
 //! Supported: The slice groups of progressive and interlaced pictures, in all seven map types.
 //! Not supported: The formats listed in `h264.swg`.
@@ -30,6 +31,7 @@ impl SliceGroups
 {
     // Reads the groups of a picture set whose pictures have `unitCount` map units.
     mtd parse(bits: *BitReader, unitCount: u32) fail
+        where ends .ids
     {
         .count     = bits.ue() + 1
         .unitCount = unitCount
@@ -116,6 +118,7 @@ impl SliceGroups
 
     // Writes the group of every map unit, section 8.2.2. The picture is `width` units wide.
     mtd const map(result: *Array!{u8}, width: u32, cycle: u32)
+        where ends result
     {
         let height = .unitCount / width
         result.resize(.unitCount)
@@ -149,7 +152,7 @@ impl SliceGroups
             }
 
         case 2:
-            Memory.set(result.storage(), cast(u8, .count - 1), .unitCount)
+            Core.Slice.fill(result.toSlice(), cast(u8, .count - 1))
             var group = .count - 1
             while group > 0
             {
@@ -161,7 +164,7 @@ impl SliceGroups
                 {
                     if left <= right
                     {
-                        Memory.set(result.storage() + row * width + left, cast(u8, group), right - left + 1)
+                        Core.Slice.fill(result.toSlice()[row * width + left until row * width + right + 1], cast(u8, group))
                     }
                 }
             }
@@ -187,14 +190,14 @@ impl SliceGroups
             }
 
         default:
-            Memory.copy(result.storage(), .ids.storage(), .unitCount)
+            Core.Slice.copy(result.toSlice(), .ids.toSlice()[0 until .unitCount])
         }
     }
 
     // Grows the first group in a spiral from the middle of the picture, section 8.2.2.4.
     private mtd const mapBox(result: *Array!{u8}, width, height: s32, grown: u32)
     {
-        Memory.set(result.storage(), 1_u8, result.count)
+        Core.Slice.fill(result.toSlice(), 1_u8)
         let turn    = cast(s32, .direction)
         var x       = (width - turn) / 2
         var y       = (height - turn) / 2

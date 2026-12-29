@@ -576,15 +576,14 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ## Importer defects
 
-### std.prism.import.049 — Reject malformed USDA and COLLADA values before indexing them
+### std.prism.import.049 — Reject non-numeric COLLADA sources before indexing them
 
 - Tags: #bug #crash #conformance #security #robustness #3d
-- Next: Make `textreader.setField` reject a list-edit keyword on a typed field that is not a list, and make
-  `collada/source.swg` reject a `Name_array`, `IDREF_array` or `bool_array` used as a numeric source.
-- Done when: Both inputs raise a located format error, for COLLADA positions, normals, texture coordinates,
-  weights and animation samplers alike, with a regression case for each.
-- Evidence: `def "a" ( kind = "x"` followed by `add kind = "y" ) {}`, and a POSITION source holding a
-  `Name_array`, both stop on `index out of range`.
+- Next: Make `collada/source.swg` reject a `Name_array`, `IDREF_array` or `bool_array` used as a
+  numeric source.
+- Done when: Such a source raises a located format error for positions, normals, texture
+  coordinates, weights and animation samplers alike, with a regression case.
+- Evidence: A POSITION source holding a `Name_array` stops on `index out of range`.
 - Related: std.prism.import.004
 
 ### std.prism.import.050 — Check declared glTF counts before allocating for them
@@ -631,16 +630,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   empty map and sizes the influences to zero. Material partitioning then indexes them out of bounds,
   or the deformation does at draw time. Read in the code, not yet reproduced with a saved file.
 - Related: std.prism.import.016, std.prism.import.021
-
-### std.prism.import.054 — Bound recursion through USD crate unregistered list operations
-
-- Tags: #bug #crash #security #robustness #3d
-- Next: Pass the current depth into the item decode of `cratefile.readListEdit` and include list
-  operations in the enclosing-cycle check.
-- Done when: A list operation that names itself raises a format error.
-- Evidence: Items are decoded with `.value(rep, 1)`, so the depth guard never fires. An item of type
-  `UnregisteredListOp` can point back at its own list. Read in the code, not yet reproduced.
-- Related: std.prism.194
 
 ### std.prism.import.055 — Share one decoded-value budget across a composed USD import
 

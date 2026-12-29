@@ -383,6 +383,33 @@ func fixture(name: string, loc = #callerlocation)->Array!{u8}
     }
 }
 
+// A list edit of a field that is not a list is refused, whatever the field already holds.
+#test
+{
+    let bodies: [?] string = [
+        "def \"A\" ( kind = \"x\"\nadd kind = \"y\" ) {}",
+        "def \"A\" ( add kind = \"x\"\nadd kind = \"y\" ) {}",
+        "def \"A\" ( prepend kind = \"x\" ) {}",
+        "def \"A\" ( customData = {}\nadd customData = {} ) {}",
+        "def \"A\" ( customData = { int a = 1 }\nadd customData = {} ) {}",
+        "def \"A\" ( \"note\"\nadd comment = \"y\" ) {}",
+        "def \"A\" { int a = 1 ( doc = \"x\"\ndelete doc = \"y\" ) }",
+        "def \"A\" ( add variants = {} ) {}",
+        "def \"A\" ( add relocates = {} ) {}",
+        "( add relocates = {} )",
+        "( add defaultPrim = \"A\" )"]
+    for body in bodies
+    {
+        let message = readFailure(body)
+        Swag.require(message.startsWith("USD") and message.contains("does not accept a list edit"), body)
+    }
+
+    // A list keeps the edits of several statements.
+    let layer = expect read("def \"A\" ( add clipSets = [\"a\"]\ndelete clipSets = [\"b\"]\nadd other = [c]\ndelete other = [d] ) {}")
+    let prim  = ref layer.prims[layer.findPrim("/A")]
+    Swag.require(prim.field("clipSets")!.entries.count == 2 and prim.field("other")!.entries.count == 2)
+}
+
 // The limits bound the prims, the properties, the values and the nesting.
 #test
 {

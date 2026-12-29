@@ -1017,8 +1017,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   notification leave that pair intact. The timestamp measures the notification made by the
   presenter, which can occur while painting before hardware display.
 - Progress: The [offline presentation report](../tools/std/prism/profile/README.md#summarize-host-presentation-latency)
-  joins per-view trace events by request. It reports median, p95 and p99 from CPU submission to
-  the host notification along with counts of missing frame timings and missing notifications.
+  joins per-view trace events by request. It reports median, p95 and p99 separately from the
+  request and CPU submission to the host notification. Each distribution counts missing events
+  independently. A completed draw can provide its request time even when its GPU timing is pending.
 - Done when: a camera moving at constant speed shows even frame intervals under load, and the
   measured input latency is reported and lower than with the default queue depth. Submission
   can continue while an older image finishes whenever a compatible slot is available.

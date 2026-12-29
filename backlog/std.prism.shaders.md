@@ -536,6 +536,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   Reload replaces editable source from disk and carries the generated fragments into each
   rebuilt stage. The Vulkan view fixture edits the shared surface source, rebuilds three
   dependent pipelines, then verifies a tone-map edit, a rejected save and the original source.
+- Progress: The Vulkan device publishes the pipeline results of one watched save together,
+  at a submission boundary. A failed stage keeps the previous pipelines for the entire batch.
+  Results from a superseded save are discarded and the affected pipelines are queued for
+  the latest save. Native tests cover a failed specialization and a save made while the
+  previous cooks are held on the queue.
 - Next: Edit a shared include used by depth, shadow and color. Fail one dependent pipeline, then
   save again while old work and two views are active. Track include dependencies and group
   publication by compatible generation at a frame boundary.

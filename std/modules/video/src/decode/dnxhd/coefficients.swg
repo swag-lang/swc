@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Avid DNxHD and DNxHR (VC-3, SMPTE ST 2019-1) decoder component.
 //! Supported: The variable-length codes of the coefficients of one block, and inverse quantization.
 //! Not supported: The lossless codes of the alpha channel of compression identifier 1270.
@@ -139,7 +140,7 @@ impl BlockReader
 
     // Decodes one block into `block`, which is zero. `previous` is the first coefficient of the
     // last block of the same component, and `scale` that of the macroblock.
-    mtd const read(bits: *ProRes.BitReader, block: [*] s16, kind: u64, scale: u32, previous: *s32) fail
+    mtd const read(bits: *ProRes.BitReader, block: *[64] s16, kind: u64, scale: u32, previous: *s32) fail
     {
         var window = bits.window()
         let size   = .differences.find(window)
@@ -154,9 +155,9 @@ impl BlockReader
             bits.bitPos    += count
         }
 
-        block[0] = cast(s16, Math.clamp(deref previous, .lowest, .highest))
+        (deref block)[0] = cast(s16, Math.clamp(deref previous, .lowest, .highest))
 
-        let weights  = .weights.buffer + kind * 64
+        let weights  = .weights[kind * 64 until kind * 64 + 64]
         let half     = 1_u32 << (.divisor - 1)
         var position = 1_u32
         for
@@ -198,7 +199,7 @@ impl BlockReader
             let rounding  = factor != 1_u32 << .divisor ? (factor >> 1) + half : factor >> 1
             let magnitude = cast(s32, (level * factor + rounding) >> .divisor)
             let value     = Math.min((magnitude ^ -sign) + sign, .highest)
-            block[Scan[position]] = cast(s16, Math.max(value, .lowest))
+            (deref block)[Scan[position]] = cast(s16, Math.max(value, .lowest))
             position += 1
         }
     }

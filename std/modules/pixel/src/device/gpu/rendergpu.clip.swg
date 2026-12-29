@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 struct GpuTargetClip
@@ -30,6 +32,7 @@ impl GpuPaintRecording
     }
 
     mtd resetMask()
+        where ends .list
     {
         if .maskWriting
         {
@@ -63,6 +66,7 @@ internal impl RenderGpu
     }
 
     mtd saveTargetClip(target: u64, clip: GpuTargetClip)
+        where ends .targetClips
     {
         if not clip.image.handle.isValid()
         {
@@ -83,7 +87,10 @@ internal impl RenderGpu
         else
         {
             .retainMask(clip.image.handle, true)
-            .targetClips.add(target, clip)
+            #[Swag.Trusted("The device is borrowed from the caller of 'create' and never lives in the storage of a table of the renderer")]
+            {
+                .targetClips.add(target, clip)
+            }
         }
     }
 }

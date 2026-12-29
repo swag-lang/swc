@@ -576,27 +576,15 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ## Importer defects
 
-### std.prism.import.049 — Reject malformed USDA and COLLADA values before indexing them
+### std.prism.import.049 — Reject non-numeric COLLADA sources before indexing them
 
 - Tags: #bug #crash #conformance #security #robustness #3d
-- Next: Make `textreader.setField` reject a list-edit keyword on a typed field that is not a list, and make
-  `collada/source.swg` reject a `Name_array`, `IDREF_array` or `bool_array` used as a numeric source.
-- Done when: Both inputs raise a located format error, for COLLADA positions, normals, texture coordinates,
-  weights and animation samplers alike, with a regression case for each.
-- Evidence: `def "a" ( kind = "x"` followed by `add kind = "y" ) {}`, and a POSITION source holding a
-  `Name_array`, both stop on `index out of range`.
+- Next: Make `collada/source.swg` reject a `Name_array`, `IDREF_array` or `bool_array` used as a
+  numeric source.
+- Done when: Such a source raises a located format error for positions, normals, texture
+  coordinates, weights and animation samplers alike, with a regression case.
+- Evidence: A POSITION source holding a `Name_array` stops on `index out of range`.
 - Related: std.prism.import.004
-
-### std.prism.import.050 — Check declared glTF counts before allocating for them
-
-- Tags: #bug #crash #security #robustness #memory #3d
-- Next: Compare accessor, instancing and meshopt view counts with the import budgets and with the source
-  length before `accessor()`, `Meshopt.decode` and the instance arrays reserve storage.
-- Done when: A small file that declares a huge count fails with a limit or format error under default and
-  bounded `ImportOptions`, without the allocation.
-- Evidence: An accessor with no buffer view and `count: 1e12` requests 12 TB in `gltf/parser.swg` and panics
-  before `countVertices` runs. Meshopt reserves in the same order (read in the code).
-- Related: std.prism.import.003
 
 ### std.prism.import.051 — Apply the import budgets to the glTF Draco decoder
 
@@ -620,28 +608,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   sampler reference copies the accessor again (`gltf/animation.swg`). Read in the code.
 - Related: std.prism.import.003, std.pixel.image.036
 
-### std.prism.import.053 — Keep skin arrays for an unsplit skinned Blender mesh
-
-- Tags: #bug #crash #conformance #3d
-- Next: Fill the source-vertex map in `blender/meshsource.swg` when corners are not split, or make skin
-  application accept the identity map as shape keys do. Cover one and two material slots.
-- Done when: A rigged, fully smooth mesh with no UV and no corner color imports with one influence per vertex
-  and draws deformed.
-- Evidence: `shapeSources` is filled only in the split-corner branch, so `JointInfluences.apply` receives an
-  empty map and sizes the influences to zero. Material partitioning then indexes them out of bounds,
-  or the deformation does at draw time. Read in the code, not yet reproduced with a saved file.
-- Related: std.prism.import.016, std.prism.import.021
-
-### std.prism.import.054 — Bound recursion through USD crate unregistered list operations
-
-- Tags: #bug #crash #security #robustness #3d
-- Next: Pass the current depth into the item decode of `cratefile.readListEdit` and include list
-  operations in the enclosing-cycle check.
-- Done when: A list operation that names itself raises a format error.
-- Evidence: Items are decoded with `.value(rep, 1)`, so the depth guard never fires. An item of type
-  `UnregisteredListOp` can point back at its own list. Read in the code, not yet reproduced.
-- Related: std.prism.194
-
 ### std.prism.import.055 — Share one decoded-value budget across a composed USD import
 
 - Tags: #bug #security #memory #archive #3d
@@ -653,15 +619,14 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   `./a.usdc` or a stripped directory give distinct keys. Read in the code.
 - Related: std.prism.import.003
 
-### std.prism.import.056 — Bound scene-graph expansion in Maya and COLLADA
+### std.prism.import.056 — Bound COLLADA node instancing
 
 - Tags: #bug #crash #security #memory #3d
-- Next: Detect an `instance_node` cycle, count pending COLLADA nodes against `maxNodes`, and cap the Maya
-  DAG paths as `MaxInstancedNodes` does for Blender.
-- Done when: Both inputs fail quickly with bounded memory under default options.
-- Evidence: A 2.5 MB COLLADA file whose node instances itself 100,000 times reaches 1.7 GB before the depth
-  error. A 2.7 KB Maya ASCII file with 20 levels of doubled parents reaches 2.25 GB.
-- Related: std.prism.import.003, std.prism.import.006
+- Next: Detect an `instance_node` cycle and count pending COLLADA nodes against `maxNodes`.
+- Done when: A self-instancing node fails quickly with bounded memory under default options.
+- Evidence: A 2.5 MB file whose node instances itself 100,000 times reaches 1.7 GB before the
+  depth error.
+- Related: std.prism.import.003
 
 ### std.prism.import.057 — Remove unbounded quadratic work from Blender and Maya parsing
 

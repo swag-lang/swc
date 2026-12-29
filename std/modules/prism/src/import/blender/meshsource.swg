@@ -316,6 +316,16 @@ impl MeshSource
         {
             result.positions = #move sourcePositions
             result.normals   = #move smoothing
+            if let sources = shapeVertices
+            {
+                // Each output vertex is its own source vertex.
+                sources.reserve(.vertexCount)
+                for vertex in .vertexCount
+                {
+                    sources.add(cast(u32, vertex))
+                }
+            }
+
             if .colors.data.offset
             {
                 for vertex in .vertexCount

@@ -130,6 +130,12 @@ impl PrimitiveRecipe
         parser.quantized             = .quantized
         parser.dracoDecoder          = .dracoDecoder
         parser.accessorStorage.resize(.accessors.count)
+        parser.accessorRead.resize(.accessors.count)
+        for range in ranges
+        {
+            parser.loadedBytes += range.count
+        }
+
         for view, index in .views
         {
             let range  = .viewRanges[index]
@@ -398,6 +404,13 @@ impl Parser
 
         if fromDraco
         {
+            // Nothing checks the count before the primitive is streamed: the compressed view, the
+            // first of the recipe, must justify it.
+            if accessor.count > .decodedByteLimit(deferral.recipe.views[0].byteLength) / size
+            {
+                return Rejected
+            }
+
             accessor.bufferView = Missing
         }
         else
@@ -416,6 +429,11 @@ impl Parser
 
             // A plain view is reduced to the bytes of this accessor.
             let stride = source.byteStride ? source.byteStride : size
+            if accessor.count - 1 > source.byteLength / stride
+            {
+                return Rejected
+            }
+
             let span   = stride * (accessor.count - 1) + size
             let view   = .deferView(accessor.bufferView, accessor.byteOffset, span, deferral)
             if view == Rejected
@@ -458,6 +476,18 @@ impl Parser
                 return cast(u32, mapped)
             }
 
+            // The view is decompressed when it is streamed: its declared size is checked now.
+            if compressed.count and compressed.byteStride > Swag.U64.Max / compressed.count
+            {
+                return Rejected
+            }
+
+            let decoded = compressed.byteStride * compressed.count
+            if decoded > .decodedByteLimit(compressed.byteLength) or view.byteLength > decoded
+            {
+                return Rejected
+            }
+
             range = .fileRange(compressed.buffer, compressed.byteOffset, compressed.byteLength)
             range.encoding = ViewEncoding.of(index, view)
         }
@@ -468,7 +498,9 @@ impl Parser
                 length = span
             }
 
-            if byteOffset > view.byteLength or length > view.byteLength - byteOffset
+            if byteOffset > view.byteLength or
+               length > view.byteLength - byteOffset or
+               view.byteOffset > Swag.U64.Max - byteOffset
             {
                 return Rejected
             }
@@ -522,7 +554,26 @@ impl Parser
             return result
         }
 
-        result.path   = catch .filePath(buffer.uri, Format.toString("buffer %", index)) { return result }
+        // A buffer file shorter than declared is not streamed: the reading path reports it.
+        let path = catch .filePath(buffer.uri, Format.toString("buffer %", index)) { return result }
+        var held: u64
+        if let known = .bufferFileSizes.tryFind(index)
+        {
+            held = known.value
+        }
+        else
+        {
+            let info = catch File.info(path) { return result }
+            held = info.size
+            .bufferFileSizes[index] = held
+        }
+
+        if buffer.byteLength > held
+        {
+            return result
+        }
+
+        result.path   = #move path
         result.offset = offset
         result.size   = length
         return result

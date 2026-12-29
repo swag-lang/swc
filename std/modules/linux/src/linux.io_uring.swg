@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux and #arch == Swag.TargetArch.X86_64
 #global export
 
@@ -155,18 +156,23 @@ struct io_uring_cqe
 // errno set on failure.
 
 // Creates a ring of at least `entries` submission entries and returns its descriptor.
+#[Swag.Trusted("The kernel reads and writes the parameters only, which this address has")]
 func io_uring_setup(entries: u32, params: *io_uring_params)->s32
 {
     return cast(s32, syscall(SYS_io_uring_setup, entries, params))
 }
 
 // Submits `to_submit` entries and waits for `min_complete` completions with IORING_ENTER_GETEVENTS.
+#[Swag.NeedsTrust("the kernel writes where the submitted entries say, and reads sigsz bytes at sig"),
+  Swag.Trusted("The caller answers for the entries of the ring and for the signal set")]
 func io_uring_enter(fd: s32, to_submit: u32, min_complete: u32, flags: u32, sig: maybe [*] const void, sigsz: u64)->s32
 {
     return cast(s32, syscall(SYS_io_uring_enter, fd, to_submit, min_complete, flags, sig, sigsz))
 }
 
 // Registers or unregisters resources of a ring.
+#[Swag.NeedsTrust("the kernel reads nr_args entries at arg, and can keep the addresses that they have"),
+  Swag.Trusted("The caller answers for the entries and for the memory that they name")]
 func io_uring_register(fd: s32, opcode: u32, arg: maybe [*] void, nr_args: u32)->s32
 {
     return cast(s32, syscall(SYS_io_uring_register, fd, opcode, arg, nr_args))

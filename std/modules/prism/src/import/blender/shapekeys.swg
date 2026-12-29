@@ -131,7 +131,7 @@ impl ShapeKeys
             target.positions.reserve(primitive.positions.count)
             for vertex in primitive.positions.count
             {
-                let source = vertices.count ? vertices[vertex] : vertex
+                let source = vertices[vertex]
                 let a      = document.reader.vectorAt(key.positions + source * 12)
                 let b      = document.reader.vectorAt(reference.positions + source * 12)
                 let delta  = a - b

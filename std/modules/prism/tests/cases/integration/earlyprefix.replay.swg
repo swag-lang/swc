@@ -123,6 +123,7 @@ func replayFrame(view: *View, camera: OrbitCamera, present = true)
     let expected = Format.toString("\"presentation_events\":%,\"skipped_presentation_events\":0", Captured + Drain - 1)
     Swag.require(metadata.contains(expected.toString()))
     let timeline = String.from(expect File.readAllText(status.timeline))
+    Swag.require(timeline.contains("\"name\":\"Host requested frame\",\"cat\":\"request\",\"ph\":\"I\""))
     for tick in [0_u64, 1, Captured - 1]
     {
         let identity = Format.toString("\"frame_request\":%,\"simulation_tick\":%", lastWarmRequest + 1 + tick, tick)

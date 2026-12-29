@@ -101,15 +101,14 @@ public impl View
             fail Errors.BadParameterError{"draw a borrowed Prism view on its device owner thread"}
         }
 
-        var failedRequest: u64
         catch
         {
-            return try borrowed.drawRequest(me, ref failedRequest)
+            return try borrowed.drawRequest(me)
         } as error
         {
             if Gpu.isDeviceLoss(error)
             {
-                .failDevice(Errors.message(error), failedRequest)
+                .failDevice(Errors.message(error))
             }
 
             fail error
@@ -165,7 +164,7 @@ internal impl BorrowedView
         .hudOverlay.release(gpu)
     }
 
-    mtd drawRequest(view: *View, failedRequest: *u64)->bool fail
+    mtd drawRequest(view: *View)->bool fail
     {
         let gpu: Gpu.IDevice = .backend
         let latest = .backend.graphicsTicket()
@@ -337,7 +336,8 @@ internal impl BorrowedView
         let slot  = ref .targets[lease.slot - 1]
         let frame = .output.hold(request, .worlds.players.toSlice(), slot.target, mirrored)
         var failure: String
-        defer .output.complete(view, ref .renderer, .backend, failure)
+        var deviceLost = false
+        defer .output.complete(view, ref .renderer, .backend, failure, deviceLost)
         catch
         {
             if changeLut
@@ -376,9 +376,9 @@ internal impl BorrowedView
         } as error
         {
             failure = Format.toString("cannot render the borrowed view: %", Errors.message(error))
-            if Gpu.isDeviceLoss(error)
+            deviceLost = Gpu.isDeviceLoss(error)
+            if deviceLost
             {
-                deref failedRequest = request.serial
                 fail error
             }
         }

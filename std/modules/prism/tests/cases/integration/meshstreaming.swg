@@ -99,7 +99,7 @@ func requireSameFrame(a, b: Pixel.Image)
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     let prepare   = func||(_: Threading.TaskJob) fail {}
-    let completed = func||(failure: string) { Swag.require(failure == "") }
+    let completed = func||(failure: maybe any) { Swag.require(not failure) }
     let request   = Prism.RenderView{camera: camera, target: target, settings: renderer.settings, background: {0, 0, 1, 1}}
     expect renderer.renderPrepared(ref world, prepare, request, completed, prepareScene: prepare)
     for _ in 20
@@ -111,7 +111,7 @@ func requireSameFrame(a, b: Pixel.Image)
     // The delivery of a slow loader arrives after the queued frames: more of them publish it.
     Threading.waitUntil("a queued frame publishes the delivery", func|renderer = ref renderer, world = ref world, request = ref request|()->bool
     {
-        expect renderer.renderPrepared(world, func||(_: Threading.TaskJob) fail {}, deref request, func||(failure: string) { Swag.require(failure == "") })
+        expect renderer.renderPrepared(world, func||(_: Threading.TaskJob) fail {}, deref request, func||(failure: maybe any) { Swag.require(not failure) })
         return renderer.meshStreamingStats().resident > 0
     })
 

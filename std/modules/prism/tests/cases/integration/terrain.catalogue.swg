@@ -80,7 +80,7 @@ func checkTerrainFrameReader(renderer: *Renderer, terrain: *TerrainStreaming, wo
 
     expect renderer.renderPrepared(world, func||(_: Threading.TaskJob) fail {},
                                    {camera: camera, target: target, settings: renderer.settings, overlays: overlays},
-                                   func||(failure: string) { Swag.require(failure == "", failure) })
+                                   func||(failure: maybe any) { Swag.require(not failure, Errors.message(failure)) })
     Swag.require(expect overlay.reading.waitFor(30_s))
     var timer: Time.Stopwatch
     timer.start()

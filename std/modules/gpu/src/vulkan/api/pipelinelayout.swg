@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Vulkan
 
@@ -122,10 +123,13 @@ impl PipelineLayout
                     updateAfterBind = true
                 }
 
-                bindings.add({binding: binding.binding,
-                              descriptorType: descriptorType(binding.kind),
-                              descriptorCount: count,
-                              stageFlags: shaderStages(binding.stages)})
+                #[Swag.Trusted("No immutable sampler is given, so the count goes with no block")]
+                {
+                    bindings.add({binding: binding.binding,
+                                  descriptorType: descriptorType(binding.kind),
+                                  descriptorCount: count,
+                                  stageFlags: shaderStages(binding.stages)})
+                }
                 flags.add(bindingFlags)
             }
 
@@ -136,32 +140,35 @@ impl PipelineLayout
                 flags[flags.count - 1] |= VkDescriptorBindingFlagBits.VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT
             }
 
-            with var flagsInfo: VkDescriptorSetLayoutBindingFlagsCreateInfo
-            {
-                .bindingCount  = cast(u32, flags.count)
-                .pBindingFlags = flags.buffer
-            }
-
-            var layoutFlags: VkDescriptorSetLayoutCreateFlags
-            if updateAfterBind
-            {
-                layoutFlags = .VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT
-            }
-            else if pushed
-            {
-                layoutFlags = .VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR
-            }
-
-            with var info: VkDescriptorSetLayoutCreateInfo
-            {
-                .pNext        = updateAfterBind ? ref flagsInfo : null
-                .flags        = layoutFlags
-                .bindingCount = cast(u32, bindings.count)
-                .pBindings    = bindings.buffer
-            }
-
             var setLayout: VkDescriptorSetLayout
-            try check(vkd.vkCreateDescriptorSetLayout(device, ref info, null, ref setLayout), "vkCreateDescriptorSetLayout")
+            #[Swag.Trusted("Each count is that of the array it goes with, which Vulkan only reads during the call")]
+            {
+                with var flagsInfo: VkDescriptorSetLayoutBindingFlagsCreateInfo
+                {
+                    .bindingCount  = cast(u32, flags.count)
+                    .pBindingFlags = flags.buffer
+                }
+
+                var layoutFlags: VkDescriptorSetLayoutCreateFlags
+                if updateAfterBind
+                {
+                    layoutFlags = .VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT
+                }
+                else if pushed
+                {
+                    layoutFlags = .VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR
+                }
+
+                with var info: VkDescriptorSetLayoutCreateInfo
+                {
+                    .pNext        = updateAfterBind ? ref flagsInfo : null
+                    .flags        = layoutFlags
+                    .bindingCount = cast(u32, bindings.count)
+                    .pBindings    = bindings.buffer
+                }
+
+                try check(vkd.vkCreateDescriptorSetLayout(device, ref info, null, ref setLayout), "vkCreateDescriptorSetLayout")
+            }
             result.setLayouts.add(setLayout)
         }
 
@@ -172,20 +179,24 @@ impl PipelineLayout
             .size       = shaders.pushConstants.size
         }
 
-        with var info: VkPipelineLayoutCreateInfo
+        #[Swag.Trusted("The set layout count is that of the array, and one range is given or none")]
         {
-            .setLayoutCount         = cast(u32, result.setLayouts.count)
-            .pSetLayouts            = result.setLayouts.buffer
-            .pushConstantRangeCount = range.size ? 1 : 0
-            .pPushConstantRanges    = ref range
-        }
+            with var info: VkPipelineLayoutCreateInfo
+            {
+                .setLayoutCount         = cast(u32, result.setLayouts.count)
+                .pSetLayouts            = result.setLayouts.buffer
+                .pushConstantRangeCount = range.size ? 1 : 0
+                .pPushConstantRanges    = ref range
+            }
 
-        try check(vkd.vkCreatePipelineLayout(device, ref info, null, ref result.layout), "vkCreatePipelineLayout")
+            try check(vkd.vkCreatePipelineLayout(device, ref info, null, ref result.layout), "vkCreatePipelineLayout")
+        }
         return result
     }
 
     // Destroys the pipeline layout and the descriptor set layouts. Repeated calls have no effect.
     mtd destroy(vkd: DeviceTable, device: VkDevice)
+        where ends .setLayouts
     {
         if .layout != cast(VkPipelineLayout, 0)
         {

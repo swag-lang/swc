@@ -39,18 +39,9 @@ impl SceneFiles
         return {path: path, size: info.size, modified: info.lastWriteTime, name: String.from(name)}
     }
 
-    mtd storeGeometry(primitive: *Prism.Primitive, scene: *const Prism.Scene) fail
+    mtd storeGeometry(primitive: *Prism.Primitive) fail
     {
         try checkCancellation()
-        if primitive.tangents.isEmpty() and primitive.material < scene.materials.count
-        {
-            let material = ref scene.materials[primitive.material]
-            if material.readsTangentFrame()
-            {
-                discard primitive.generateTangents(material.tangentTexCoord())
-            }
-        }
-
         let path = nextPath("mesh")
         let file = try Prism.PrimitiveFile.saveStatic(path, primitive)
         .paths.add(path)

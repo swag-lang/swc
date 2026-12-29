@@ -468,6 +468,28 @@ func valueAt(scene: *const Scene, path: AnimationPath, time: f32)->Array!{f32}
                  valueAt(scene, .Visibility, 1)[0] == 1)
 }
 
+// A clip starts on the pose of the first frame of its segment, whatever keys come before, and a
+// frame before zero is a negative number.
+#test
+{
+    var span, segment: Writer
+    discard span.put(100_u32).put(200_u32)
+    discard segment.chunk(0xB008, span)
+    let moves = join([track(0xB020, [KeyValue{0, [0, 0, 0]}, KeyValue{200, [20, 0, 0]}]), track(0xB029, [KeyValue{50, []}, KeyValue{150, []}])])
+    let mesh  = object("Part", meshOf(Triangle, OneFace, []))
+    let scene = expect load(fileOf(mesh, join([segment, nodeOf(0xB002, 0, "Part", 0xFFFF, moves)])))
+    let start = valueAt(scene, .Translation, 0)
+    Swag.require(Math.abs(scene.animations[0].duration() - 100.0 / 30) < 1e-4)
+    Swag.require(Math.abs(start[0] - 10) < 1e-3 and Math.abs(valueAt(scene, .Translation, 100.0 / 30)[0] - 20) < 1e-3)
+    Swag.require(valueAt(scene, .Visibility, 0)[0] == 0 and valueAt(scene, .Visibility, 50.0 / 30)[0] == 1)
+    Swag.require(Math.abs(scene.nodes[1].translation.x - start[0]) < 1e-5 and not scene.nodes[1].visible)
+
+    // Frame -30, which a node takes at no time of the clip, does not hide the keys after it.
+    let early = track(0xB020, [KeyValue{0xFFFFFFE2, [0, 0, 0]}, KeyValue{0, [5, 0, 0]}, KeyValue{30, [10, 0, 0]}])
+    let kept  = expect load(fileOf(mesh, nodeOf(0xB002, 0, "Part", 0xFFFF, early)))
+    Swag.require(Math.abs(valueAt(kept, .Translation, 0)[0] - 5) < 1e-4 and Math.abs(valueAt(kept, .Translation, 1)[0] - 10) < 1e-4)
+}
+
 // Cameras and spots look at their target, still or moving.
 #test
 {

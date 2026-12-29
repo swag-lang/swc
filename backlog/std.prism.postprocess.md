@@ -469,8 +469,9 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.026 — Reject stale translucent and emissive history without erasing fine detail
 
 - Tags: #investigate #validate #gpu #image #rendering #3d
-- Next: Compare the reactive mask in taa.swg and upscale.swg with separate composition confidence
-  and translucent motion on moving glass, particles, animated displays, water and specular flashes.
+- Next: Run the fixed-opacity animated display at reduced render scales to test the temporal
+  upscaler. Compare separate composition confidence and translucent motion on moving glass,
+  particles, animated displays, water and specular flashes.
   Move the opaque background independently and include moving layers whose masks have similar
   strength before and after the move.
 - Evidence: A relative fall in a weak mask now discounts stale history only where neighboring
@@ -491,6 +492,19 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   RMS error of 4.71 to 4.15 points. The stationary frames match their baseline pixel for pixel.
   In four alternating 28-frame lavapipe runs, the native TAA median was 39.15 to 42.78 ms,
   with the two updated run medians at 39.40 and 47.35 ms.
+- Evidence: Native TAA packs the reactive strength and signed RGB change into one four-byte
+  history texel. The chroma estimate is centered over the jittered neighborhood,
+  and a stationary display can release stale color at stable coverage. Color direction separates
+  a palette change from the strength fluctuation of a steady tint.
+- Evidence: After an orange/cyan feed inversion at fixed opacity, the first 896 × 504 frame's
+  mean RGB error against the stabilized reference falls from 52.11 to 19.83 display codes in the
+  pattern. On frame eight it falls from 19.18 to 6.08 codes. The steady control differs by less
+  than 0.25 codes on average across the full frame for the sampled jitter phases.
+- Cost: Three paired Vulkan runs on lavapipe at 896 × 504 measured 96 warmed frames per variant.
+  On the switching display, median TAA time went from 60.57 to 57.06 ms and p95 from 74.09 to
+  78.68 ms. Frame median and p95 went from 110.41 to 110.15 ms and 151.58 to 149.15 ms. On the
+  steady display, the TAA median went from 47.33 to 54.69 ms and frame median from 97.48 to
+  107.96 ms. Native mask storage is four bytes per texel.
 - Done when: Bound residual after disappearance and contrast loss while present for both paths. Test
   skipped views, camera cuts and animated materials with a stationary mesh. Report the cost and
   storage of additional inputs.

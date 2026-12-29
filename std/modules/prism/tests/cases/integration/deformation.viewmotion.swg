@@ -39,25 +39,31 @@ using Core, Core.Math
 
     func motion(gpu: IDevice, target: TargetHandle)->u8 => (expect Prism.readTarget(gpu, target)).pixelColor(32, 32).r
 
+    func publishMorph(world: *RenderWorld, scene: *Scene, weight: f32)
+    {
+        scene.meshes[0].weights[0] = weight
+        world.refresh(scene, [], [0_u32])
+    }
+
     expect renderer.renderViews(ref world, views)
     let stationary = motion(gpu, second)
     Swag.require(stationary > 50 and stationary < 205)
     for gap in [1, 3, 10]
     {
-        world.setMorphWeights(instance, [0])
+        publishMorph(ref world, ref scene, 0)
         expect renderer.renderViews(ref world, views)
-        world.setMorphWeights(instance, [0.25])
+        publishMorph(ref world, ref scene, 0.25)
         for _ in gap
         {
             expect renderer.renderViews(ref world, views[until 1])
         }
 
-        world.setMorphWeights(instance, [0.75])
+        publishMorph(ref world, ref scene, 0.75)
         expect renderer.renderViews(ref world, views)
         Swag.check(Math.abs(cast(s32, motion(gpu, first)) - stationary) > 10, "a consecutive view lost deformation motion")
         Swag.check(motion(gpu, second) == stationary, "a rejoining view used another view's last pose")
 
-        world.setMorphWeights(instance, [1])
+        publishMorph(ref world, ref scene, 1)
         expect renderer.renderViews(ref world, views)
         let resumed = motion(gpu, first)
         Swag.check(Math.abs(cast(s32, resumed) - stationary) > 5 and motion(gpu, second) == resumed,

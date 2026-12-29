@@ -223,6 +223,96 @@ individual writes, caller columns and worker columns all showed a whole-tick p50
 median whole-tick time and 1.38 ms at p99. The worker ceiling and density both affect the
 choice of where to assemble the column.
 
+## Discovering affected rigs
+
+The CPU replay drives 1,024 rigs with 32 joints each, either with one skin per rig or with
+32 rigs sharing each skin. Both layouts use the same joint transforms and limits. A host
+animation job updates the joints, the caller refreshes the render world, and two independent
+route jobs compete for the same workers. The load switches between an unrelated node, the
+last joint of one group, the last joint of every group, and the last 16, 24 or 32 joints of
+every group. The runner matches joint palettes, bounds, journal counts and route results
+between layouts for all 192 measured ticks per layout and round.
+
+```sh
+taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-host-deformation \
+  --scenario deformation --workers 3 --rounds 8
+```
+
+The report measures full extraction separately from refresh and whole-tick timing. It also
+measures extraction of 10,000 rigs sharing one 100-joint skin. Index bytes cover the allocated
+joint offsets and entries and the groups and node lists used by shared skins, excluding the
+palettes and the per-node refresh stamps common to both implementations.
+
+| Layout | Previous joint entries | Grouped joint entries | Previous index bytes | Grouped index bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 1,024 unique skins | 32,768 | 32,768 | 139,272 | 139,272 |
+| 32 shared skins | 32,768 | 1,024 | 139,272 | 16,904 |
+| One shared skin, 10,000 rigs | 1,000,000 | 100 | 4,040,408 | 80,824 |
+
+Eight paired Release rounds on an EPYC 7763 pinned to four logical CPUs with three runtime
+workers matched all 6,144 sampled ticks. Fresh extraction medians for the 1,024-rig shared
+layout were 4.77 and 3.25 ms. At 10,000 rigs they were 143.01 and 149.00 ms. The unique
+layout's extraction medians were 4.79 and 4.59 ms. Times below are milliseconds, using the
+median of round p50 and p99. Each round's p99 is its slowest tick for that load.
+
+| Skin layout | Load | Previous refresh | Grouped refresh | Previous tick | Grouped tick |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Unique | Sparse | 0.06 / 0.31 | 0.06 / 0.13 | 0.21 / 1.73 | 0.25 / 1.46 |
+| Unique | Last joint each | 1.95 / 4.60 | 2.04 / 3.93 | 2.11 / 4.78 | 2.21 / 4.19 |
+| Unique | All | 2.09 / 4.81 | 2.18 / 5.71 | 2.25 / 4.96 | 2.33 / 5.85 |
+| Shared | Sparse | 0.06 / 0.14 | 0.06 / 0.30 | 0.22 / 1.22 | 0.23 / 1.80 |
+| Shared | Last joint each | 1.99 / 3.91 | 1.98 / 5.71 | 2.17 / 4.08 | 2.15 / 6.47 |
+| Shared | All | 2.08 / 4.28 | 2.11 / 4.99 | 2.23 / 4.44 | 2.28 / 6.25 |
+
+For the crossover measurement, two scratch builds ran this same replay with either the
+per-rig scan or the joint index selected for every tick. Eight interleaved Release rounds
+matched another 6,144 samples. The table gives refresh p50 and p99 in microseconds.
+
+| Skin layout | Load | Per-rig scan | Joint index |
+| --- | --- | ---: | ---: |
+| Unique | Unrelated | 31.9 / 233.9 | 0.5 / 1.4 |
+| Unique | Sparse | 88.3 / 285.5 | 57.6 / 409.7 |
+| Unique | Half | 2,054.4 / 4,100.5 | 2,091.5 / 3,439.7 |
+| Unique | All | 2,105.5 / 3,993.0 | 2,186.4 / 7,392.1 |
+| Shared | Unrelated | 29.5 / 91.3 | 0.6 / 1.2 |
+| Shared | Sparse | 85.1 / 194.1 | 56.6 / 149.5 |
+| Shared | Half | 2,010.9 / 4,174.2 | 1,970.8 / 3,692.3 |
+| Shared | All | 2,064.2 / 4,489.0 | 2,051.1 / 4,330.3 |
+
+Sparse changes benefit from the joint index. The dense scan gives the lower tail when
+all joints change under unique skins. Results for densely shared skins are close. The
+current crossover still selects the per-rig scan beyond half the indexed dependencies.
+
+## Publishing known morph changes
+
+The replay gives 4,096 placed nodes 128 morph weights each. It compares automatic weight
+scanning with `RenderWorld.refresh(scene, nodes, morphNodes)` when the host already knows
+which nodes changed. Both paths apply the same weights and the runner matches palettes,
+bounds and journal counts on each tick. The automatic path receives the same placement input.
+
+```sh
+taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-host-morphs \
+  --scenario morphs --rounds 8
+```
+
+Each mode warms up for 20 ticks and samples 32 ticks per density. Alternate rounds reverse
+the mode order. Eight Release rounds on the same four logical CPUs matched all 2,560
+samples. Times are the median of run p50 and p99 in microseconds.
+
+| Changed nodes | Automatic scan | Explicit list |
+| ---: | ---: | ---: |
+| 0 | 472.0 / 2,004.3 | 0.4 / 1.5 |
+| 1 | 488.9 / 1,525.6 | 1.3 / 3.8 |
+| 16 | 476.3 / 2,635.7 | 10.5 / 85.4 |
+| 128 | 540.1 / 1,348.0 | 78.1 / 317.7 |
+| 4,096 | 2,044.7 / 4,079.6 | 2,713.1 / 6,465.6 |
+
+The explicit list saves the scan for sparse writes. At full density, the explicit list
+follows the host's mutation order and the automatic scan follows world order. The automatic
+scan has the lower median and tail in this replay.
+
 ## Release replay on Linux
 
 The eight-round run used an AMD EPYC 7763 cloud worker pinned to four logical CPUs. The

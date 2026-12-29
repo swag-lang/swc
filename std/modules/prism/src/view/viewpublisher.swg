@@ -518,7 +518,9 @@ internal func pickRenderedFrame(renderer: *Renderer,
         worlds.posed = false
     }
 
+    let previousSettings = renderer.settings
     renderer.settings = request.settings
+    defer renderer.settings = previousSettings
     catch renderer.beginPickPixel(unwrap world, request.camera, width, height, x, y, readback)
     {
         result.available = false

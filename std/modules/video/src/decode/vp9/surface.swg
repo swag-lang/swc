@@ -138,20 +138,20 @@ impl Surface
 
     private mtd const copyDeepPlanes!{T}(target: *DeepFrame)
     {
-        copyDeepPlane!{T}(target.luma.toSlice(), target.strideLuma, Swag.makeSlice(cast([*] const T, .luma.storage()), .strideLuma * cast(u64, .height)), .strideLuma, cast(u64, .width), cast(u64, .height))
+        copyDeepPlane!{T}(target.luma.toSlice(), target.strideLuma, samplesOf!{T}(.luma.toSlice())[until .strideLuma * cast(u64, .height)], .strideLuma, cast(u64, .width), cast(u64, .height))
         let width  = cast(u32, .chromaWidth())
         let height = cast(u32, .chromaHeight())
         for chroma in 2_u32
         {
-            let output = chroma ? target.chromaR.storage() : target.chromaB.storage()
-            let source = cast([*] const T, chroma ? .chromaR.storage() : .chromaB.storage())
+            let output = chroma ? target.chromaR.toSlice() : target.chromaB.toSlice()
+            let source = samplesOf!{T}(chroma ? .chromaR.toSlice() : .chromaB.toSlice())
             if .format.shiftY > .format.shiftX
             {
                 expandPlane!{u16, T}(output, target.strideChroma, source, .strideChroma, width, cast(u32, .height), height, 0)
             }
             else
             {
-                copyDeepPlane!{T}(Swag.makeSlice(output, target.strideChroma * height), target.strideChroma, Swag.makeSlice(source, .strideChroma * height), .strideChroma, width, height)
+                copyDeepPlane!{T}(output[until target.strideChroma * height], target.strideChroma, source[until .strideChroma * height], .strideChroma, width, height)
             }
         }
     }
@@ -162,11 +162,11 @@ impl Surface
         let width    = cast(u32, .chromaWidth())
         let height   = cast(u32, .chromaHeight())
         let expanded = .format.shiftY > .format.shiftX
-        convertPlane!{T}(target.luma.storage(), target.strideLuma, cast([*] const T, .luma.storage()), .strideLuma, cast(u32, .width), cast(u32, .height), shift)
+        convertPlane!{T}(target.luma.toSlice(), target.strideLuma, samplesOf!{T}(.luma.toSlice()), .strideLuma, cast(u32, .width), cast(u32, .height), shift)
         for chroma in 2_u32
         {
-            let output = chroma ? target.chromaR.storage() : target.chromaB.storage()
-            let source = cast([*] const T, chroma ? .chromaR.storage() : .chromaB.storage())
+            let output = chroma ? target.chromaR.toSlice() : target.chromaB.toSlice()
+            let source = samplesOf!{T}(chroma ? .chromaR.toSlice() : .chromaB.toSlice())
             if expanded
             {
                 expandPlane!{u8, T}(output, target.strideChroma, source, .strideChroma, width, cast(u32, .height), height, shift)
@@ -179,22 +179,22 @@ impl Surface
     }
 }
 
-private func convertPlane!{T}(destination: [*] u8, destinationStride: u32, source: [*] const T, sourceStride, width, height, shift: u32)
+private func convertPlane!{T}(destination: [..] u8, destinationStride: u32, source: [..] const T, sourceStride, width, height, shift: u32)
 {
     let rounding = (1_u32 << shift) >> 1
     for row in cast(u64, height)
     {
-        let output = destination + row * destinationStride
-        let input  = source + row * sourceStride
+        let output = destination[row * destinationStride until destination.count]
+        let input  = source[row * sourceStride until source.count]
         var column: u32
         #static if T == u16
         {
             let half = Simd.splat(cast(u16, rounding))
             while column + 16 <= width
             {
-                let low  = cast #bit(Simd.S16x8, (Simd.load(input + column) + half) >> shift)
-                let high = cast #bit(Simd.S16x8, (Simd.load(input + column + 8) + half) >> shift)
-                Simd.store(output + column, Simd.packUnsigned(low, high))
+                let low  = cast #bit(Simd.S16x8, (Slice.loadAt!{Simd.U16x8}(input, column) + half) >> shift)
+                let high = cast #bit(Simd.S16x8, (Slice.loadAt!{Simd.U16x8}(input, column + 8) + half) >> shift)
+                Slice.storeAt(output, column, Simd.packUnsigned(low, high))
                 column += 16
             }
         }
@@ -208,16 +208,16 @@ private func convertPlane!{T}(destination: [*] u8, destinationStride: u32, sourc
 }
 
 // Doubles the rows of a plane. Every row lies a quarter of the source spacing from its nearest source row.
-private func expandPlane!{Out, T}(destination: [*] Out, destinationStride: u32, source: [*] const T, sourceStride, width, height, sourceHeight, shift: u32)
+private func expandPlane!{Out, T}(destination: [..] Out, destinationStride: u32, source: [..] const T, sourceStride, width, height, sourceHeight, shift: u32)
 {
     let rounding = 2_u32 << shift
     for row in height
     {
         let nearest  = row / 2
         let adjacent = row & 1 ? min(nearest + 1, sourceHeight - 1) : (nearest ? nearest - 1 : 0_u32)
-        let output   = destination + cast(u64, row) * destinationStride
-        let near     = source + cast(u64, nearest) * sourceStride
-        let far      = source + cast(u64, adjacent) * sourceStride
+        let output   = destination[cast(u64, row) * destinationStride until destination.count]
+        let near     = source[cast(u64, nearest) * sourceStride until source.count]
+        let far      = source[cast(u64, adjacent) * sourceStride until source.count]
         for column in width
         {
             let sum = 3 * cast(u32, near[column]) + far[column] + rounding

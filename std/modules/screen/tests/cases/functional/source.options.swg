@@ -67,13 +67,13 @@ private func assertInvalidMonitor(monitor: Env.Monitor)
     holder.remember(ref target)
 
     Swag.require(holder.holds(ref target, 8, 4))
-    Swag.require(not holder.update(ref target, cached.pixels.storage(), 8, 4, copyHeld: false))
+    Swag.require(not holder.update(ref target, cached.pixels.toSlice(), 8, 4, copyHeld: false))
     Swag.require(Memory.compare(target.pixels.storage(), cached.pixels.storage(), target.byteCount) != 0,
                  "an unchanged reusable target should remain untouched")
 
     target.pixels.clear()
     Swag.require(not target.isValid())
-    Swag.require(holder.update(ref target, cached.pixels.storage(), 8, 4, copyHeld: false))
+    Swag.require(holder.update(ref target, cached.pixels.toSlice(), 8, 4, copyHeld: false))
     Swag.require(target.isValid() and
                  Memory.compare(target.pixels.storage(), cached.pixels.storage(), cached.byteCount) == 0,
                  "an invalid target should be rebuilt from the cached frame")
@@ -83,7 +83,7 @@ private func assertInvalidMonitor(monitor: Env.Monitor)
     var replacement = Image.create(8, 4, .BGRA8)
     Memory.set(replacement.pixels.storage(), 0xAA, replacement.byteCount)
     Swag.require(not holder.holds(ref replacement, 8, 4))
-    Swag.require(holder.update(ref replacement, cached.pixels.storage(), 8, 4, copyHeld: false))
+    Swag.require(holder.update(ref replacement, cached.pixels.toSlice(), 8, 4, copyHeld: false))
     Swag.require(Memory.compare(replacement.pixels.storage(), cached.pixels.storage(), cached.byteCount) == 0,
                  "a replacement target should receive the cached frame")
 
@@ -97,7 +97,7 @@ private func assertInvalidMonitor(monitor: Env.Monitor)
 #test
 {
     var source: Source
-    let native = Memory.new!{NativeSource}()
+    var native: NativeSource
     native.metrics = SourceMetrics{acquiredFrames: 1,
                                    unchangedFrames: 1,
                                    coalescedUpdates: 1,
@@ -114,7 +114,7 @@ private func assertInvalidMonitor(monitor: Env.Monitor)
                                    multiRectFrames: 1,
                                    copiedPixels: 1,
                                    mirroredPixels: 1}
-    source.sources.add(native)
+    source.sources.add(#move native)
     source.composeMicroseconds = 1
     source.mirroredPixels      = 1
 

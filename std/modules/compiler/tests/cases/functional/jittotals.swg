@@ -19,7 +19,7 @@ private enum Shape
     WideSum            // Bytes added to a 64-bit total
     Count              // Elements below a number
     ConditionalSum     // The elements below a number
-    NonzeroCount       // Any nonzero byte selects a one
+    TrueCount          // A boolean loaded directly selects a one
     OddSum             // A low bit selects the bytes to add
     Distance           // Absolute values
     Position           // First smallest element
@@ -47,7 +47,7 @@ private func buildShape(module: *IrModule, shape: Shape)
     var type = IrType.I32
     switch shape
     {
-    case .WideSum, .NonzeroCount, .OddSum, .NarrowSquares, .SignedByteGap, .UnsignedByteGap:
+    case .WideSum, .TrueCount, .OddSum, .NarrowSquares, .SignedByteGap, .UnsignedByteGap:
         type = .I8
     case .WideSquares, .SignedDistance, .UnsignedDistance, .MixedDistance:
         type = .I16
@@ -87,7 +87,7 @@ private func buildShape(module: *IrModule, shape: Shape)
         let next = b.op(.Add, .I64, total, b.op(.ExtendS, .I64, value))
         b.copy(total, b.op(.Select, .I64, next, total, b.op(.LtS, .I32, value, b.integer(.I32, 3))))
 
-    case .NonzeroCount:
+    case .TrueCount:
         let next = b.op(.Add, .I64, total, b.integer(.I64, 1))
         b.copy(total, b.op(.Select, .I64, next, total, value))
 
@@ -193,6 +193,14 @@ private func buildShape(module: *IrModule, shape: Shape)
         words[4] = 0xFFFF
         words[5] = 0
 
+        if shape == .TrueCount
+        {
+            for i in Count
+            {
+                bytes[i] &= 1
+            }
+        }
+
         let program = expect JitProgram.compile(ref module)
         for count in 1_u64 until Count + 1
         {
@@ -219,7 +227,7 @@ private func buildShape(module: *IrModule, shape: Shape)
                 case .ConditionalSum:
                     wanted += value < 3 ? value : 0
 
-                case .NonzeroCount:
+                case .TrueCount:
                     wanted += bytes[i] != 0 ? 1 : 0
 
                 case .OddSum:
@@ -273,7 +281,7 @@ private func buildShape(module: *IrModule, shape: Shape)
             var from = cast(*const void, ref values)
             switch shape
             {
-            case .WideSum, .NonzeroCount, .OddSum, .NarrowSquares, .SignedByteGap, .UnsignedByteGap:
+            case .WideSum, .TrueCount, .OddSum, .NarrowSquares, .SignedByteGap, .UnsignedByteGap:
                 from = cast(*const void, ref bytes)
             case .WideSquares, .SignedDistance, .UnsignedDistance, .MixedDistance:
                 from = cast(*const void, ref words)

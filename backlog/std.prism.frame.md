@@ -157,10 +157,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.011 — Evaluate reuse of compiled graph topology and transient placement
 
 - Tags: #optim #design #test #memory #gpu #rendering #3d
-- Next: Time queue selection, pruning, lifetime analysis, placeHeap, barrier generation
-  and list layout separately. Compare full compilation with cached topology and a separate
-  placement cache keyed by compatible requirements. Include formats, samples, usage,
-  device capabilities and queue constraints. Rebind handles, tickets and history each run.
+- Next: Compare a placement-only cache with fresh placement, including format, sample, usage,
+  device and queue compatibility. Rebind handles, tickets and history on each use. A
+  one-entry CPU topology cache with exact declaration validation added work even at 100%
+  hits. In a Release chain of 1,024 main passes, queue and liveness p95 rose from 19.58
+  to 70.04 µs and the cache held 149 KiB. Changed queues, output dependencies and
+  declared pass sequences missed as expected.
 - Progress: Lifetime analysis adds each transient at its first live use and subtracts it after
   its last live pass. Peak accounting follows the declared bindings and release lists, including
   lifetimes that span otherwise independent passes. It uses no extra allocation.

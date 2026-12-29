@@ -382,9 +382,10 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
     let path = Path.combine(directory, "source.png")
-    discard expect File.writeAllBytes(path.toString(), [1_u8, 2, 3])
+    let source = testNoiseBytes(512 * 1024, 137)
+    discard expect File.writeAllBytes(path.toString(), source.toSlice())
     var cache: Cook.Cache
-    cache.open({tiers: [{path: directory}]})
+    cache.open({tiers: [{path: directory}], racyWindow: 60_000})
     let streaming = ImageStreaming.create({}, ref cache, true)
     defer ImageStreaming.close(streaming)
     streaming.loader = Streaming.Loader.create({manual: true})
@@ -393,11 +394,12 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
         streaming.vulkanBc7 = Memory.new!{VulkanBc7Encoder}()
     }
 
-    streaming.images.add({path: path, size: 3, cook: TextureCook.create(true, .Bc7, linearLight: false)})
+    streaming.images.add({path: path, size: source.count, cook: TextureCook.create(true, .Bc7, linearLight: false)})
     let streamed = ref streaming.images[0]
     var keys: [2] Cook.Key
     for attempt in 2
     {
+        let initial = cache.stats().sources
         streaming.beginCooked(streamed)
         Swag.require(streamed.cook.cpuKey.isEmpty())
         streaming.loader.waitFor(streamed.head)
@@ -409,8 +411,40 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
         let found: [2] Cook.Key = [streamed.cook.key, streamed.cook.cpuKey]
         Swag.require(attempt == 0 or found == keys)
         keys = found
+        let stats = cache.stats().sources
+        Swag.require(stats.hashed == initial.hashed + 1 and stats.bytesHashed == initial.bytesHashed + source.count,
+                     Format.toString("one texture activation hashed % source bytes across the CPU and Vulkan lookups", stats.bytesHashed - initial.bytesHashed))
         streaming.stop(streamed)
     }
+
+    let beforeNormal = cache.stats()
+    streamed.cook.candidate = .Bc5
+    streaming.beginCooked(streamed)
+    streaming.loader.waitFor(streamed.head)
+    streaming.readLookup(streamed)
+    Swag.require(not streamed.looking and streamed.whole.isValid() and streamed.cook.cpuKey.isEmpty(),
+                 "a BC5 normal map tried a Vulkan BC7 lookup")
+    Swag.require(cache.stats().sources.bytesHashed == beforeNormal.sources.bytesHashed + source.count)
+    streaming.stop(streamed)
+
+    // With both packs present, the CPU hit ends the lookup on its own.
+    streamed.cook.candidate = .Rgba8
+    let pixels = Pixel.Image.create(4, 4, .RGBA8)
+    let cooked = expect streamed.cook.cook(pixels)
+    for key in keys
+    {
+        let pack = TextureCook.pack(cooked, key)
+        cache.publish(TextureCook.cooker(), key, pack.toSlice())
+    }
+
+    let beforeHit = cache.stats()
+    streaming.beginCooked(streamed)
+    streaming.loader.waitFor(streamed.head)
+    streaming.readLookup(streamed)
+    Swag.require(not streamed.looking and streamed.cook.key == keys[1] and streamed.cook.cpuKey.isEmpty())
+    let hits = cache.stats()
+    Swag.require(hits.localHits == beforeHit.localHits + 1 and hits.sources.bytesHashed == beforeHit.sources.bytesHashed + source.count)
+    streaming.stop(streamed)
 }
 
 // Without cooking on demand, a texture and a mesh that found no pack read their sources. Released and activated again, they find

@@ -47,13 +47,19 @@ internal struct SlotRecord
 
 // The changes of a world that one hand-off carries: a whole copy to start from when the reader
 // cannot follow the source's change log, or the latest records for its changed slots with the
-// original log entries in order, so that the reader continues that log.
+// original log entries in order, so that the reader continues that log. The delta also carries
+// any mesh bounds appended since the previous packet.
 internal struct WorldChanges
 {
     serial:            u64      // Order of the hand-off.
     full:              bool     // Whether `world` holds a whole copy, applied before the records.
     world:             RenderWorld
     records:           Array!{SlotRecord}
+    meshBoxes:         Array!{WorldBox}
+    primitiveBoxes:    Array!{WorldBox}
+    targetBoxes:       Array!{Bounds}
+    meshFirst:         Array!{u32}
+    targetFirst:       Array!{u32}
     deformation:       Array!{Vector4}     // Joint matrices and weights of the records, back to back.
     slotCount:         u64
     liveCount:         u64
@@ -99,12 +105,28 @@ internal impl WorldChanges
         .full      = false
         .hasLights = false
         .records.clear()
+        .meshBoxes.clear()
+        .primitiveBoxes.clear()
+        .targetBoxes.clear()
+        .meshFirst.clear()
+        .targetFirst.clear()
         .deformation.clear()
         .lights.clear()
         .lightGenerations.clear()
         .lightSlots.clear()
         .lightLog.clear()
         .log.clear()
+    }
+
+    // Takes the new bounds and offsets. The mirror's old sentinel is the first offset
+    // of the append, so only the offsets that follow it travel in the packet.
+    mtd addCatalog(source: *const RenderWorld, first: u64)
+    {
+        .meshBoxes.add(source.meshBoxes.toSlice()[first until source.meshBoxes.count])
+        .primitiveBoxes.add(source.primitiveBoxes.toSlice()[source.meshFirst[first] until source.primitiveBoxes.count])
+        .targetBoxes.add(source.targetBoxes.toSlice()[source.targetFirst[first] until source.targetBoxes.count])
+        .meshFirst.add(source.meshFirst.toSlice()[first + 1 until source.meshFirst.count])
+        .targetFirst.add(source.targetFirst.toSlice()[first + 1 until source.targetFirst.count])
     }
 
     // Appends the slot and includes its palette when it changed since the reader's previous packet.
@@ -213,6 +235,15 @@ internal impl WorldChanges
             deref target        = #move .world
             target.changeOrigin = .logOrigin
             target.changeStart  = .logStart
+        }
+        else if .meshBoxes.count
+        {
+            // New slots in this packet may already refer to the appended meshes.
+            target.meshBoxes.add(.meshBoxes.toSlice())
+            target.primitiveBoxes.add(.primitiveBoxes.toSlice())
+            target.targetBoxes.add(.targetBoxes.toSlice())
+            target.meshFirst.add(.meshFirst.toSlice())
+            target.targetFirst.add(.targetFirst.toSlice())
         }
 
         if target.deformation.count < .deformElements
@@ -456,9 +487,9 @@ internal impl RenderWorld
 //
 // The thread that updates the source world calls [[Prism.WorldHandoff.publish]] between frames.
 // The render thread calls [[Prism.WorldHandoff.receive]] before drawing its mirror. The hand-off
-// copies the current state of slots named in the source's change log. The first hand-off and
-// any hand-off that can no longer follow that log carry a whole copy. A delta carries light and
-// fog tables when their revision changes, along with animated material state.
+// copies appended mesh bounds and the current state of slots named in the source's change log.
+// The first hand-off and any hand-off that can no longer follow that log carry a whole copy.
+// A delta carries light and fog tables when their revision changes, along with animated material state.
 //
 // Three packets circulate. The writer collects changes when a packet is free, while the reader
 // applies published packets in order. When the reader holds both available packets, a later
@@ -484,6 +515,7 @@ struct WorldHandoff
     fogRevision:      u64               // Fog volumes of the source at the last publish.
     materialRevision: u64               // Animated materials of the source at the last publish.
     windRevision:     u64               // Field, origin and time of the source at the last publish.
+    catalogMeshes:    u64               // Meshes included in the last publish.
     cursor:           ChangeCursor      // Where the writer read the source's change log up to.
     captured:         HashSet!{u32}     // Slots already recorded in the packet being filled.
 }
@@ -502,6 +534,7 @@ impl WorldHandoff
         if source.lifetime == .lifetime and
            cursor.origin == .cursor.origin and
            cursor.serial == .cursor.serial and
+           source.meshBoxes.count == .catalogMeshes and
            source.placementRevision == .revision and
            source.lightingRevision == .lightingRevision and
            source.fogRevision == .fogRevision and
@@ -524,6 +557,11 @@ impl WorldHandoff
         if source.lifetime == .lifetime and source.changedSlots(.cursor, ref packet.log)
         {
             packet.logFirst = .cursor.serial
+            if source.meshBoxes.count > .catalogMeshes
+            {
+                packet.addCatalog(source, .catalogMeshes)
+            }
+
             .captured.clear()
             for slot in packet.log where slot < source.slotCount()
             {
@@ -552,6 +590,7 @@ impl WorldHandoff
 
         packet.addTotals(source, fogChanged: not packet.full and source.fogRevision != .fogRevision)
         .cursor           = cursor
+        .catalogMeshes    = source.meshBoxes.count
         .lifetime         = source.lifetime
         .lightEnd         = source.lights.changeEnd
         .revision         = source.placementRevision

@@ -383,6 +383,54 @@ func compareGrowingTree(gpu: Prism.IDevice, occlusion: bool)
     }
 }
 
+// Vulkan copies the old primitive bounds and mesh offsets when a catalog append outgrows
+// either GPU buffer. Read back the prefix and every appended row after several such mounts.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var table: Prism.DrawTable
+    defer table.release(gpu)
+    let scene = screenCube()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    expect table.upload(gpu, ref world, true)
+    let oldBoxes = table.primitiveBoxes.buffer
+    let oldMeshes = table.meshPrimitives.buffer
+    let draws = table.buffer.buffer
+    let culls = table.cullBuffer.buffer
+
+    var region = scene
+    for _ in 12
+    {
+        for ref position in region.meshes[0].primitives[0].positions
+        {
+            position.y *= 1.25
+        }
+
+        world.appendMeshCatalog(ref region)
+        expect table.upload(gpu, ref world, true)
+    }
+
+    Swag.require(table.primitiveBoxes.buffer != oldBoxes and table.meshPrimitives.buffer != oldMeshes)
+    Swag.require(table.buffer.buffer == draws and table.cullBuffer.buffer == culls)
+    let boxes = readFloats(gpu, table.primitiveBoxes.buffer, 0, world.primitiveBoxes.count * 8)
+    for box, index in world.primitiveBoxes
+    {
+        let expected: [8] f32 = [box.center.x, box.center.y, box.center.z, 0, box.extent.x, box.extent.y, box.extent.z, 0]
+        Swag.require(boxes.toSlice()[index * 8 until index * 8 + 8] == expected)
+    }
+
+    let words = readFloats(gpu, table.meshPrimitives.buffer, 0, (world.meshFirst.count + 3) & ~3_u64)
+    Swag.require(Memory.compare(words.storage(), world.meshFirst.storage(), world.meshFirst.count * #sizeof(u32)) == 0)
+    for i in world.meshFirst.count until words.count
+    {
+        Swag.require(words[i] == 0)
+    }
+}
+
 // Returns the casters of each shadow view `renderer` drew in its last frame, one identifier per
 // instance and primitive ([[Prism.DrawItem.id]]), in increasing order: those it culled on the CPU
 // and, read back from its culled shadow buffer, those it culled on the GPU.

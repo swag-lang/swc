@@ -983,38 +983,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   staging budget, and each pack still names the bytes cooked.
 - Related: std.prism.streaming.047, std.assets.001
 
-### std.prism.streaming.064 — Share source verification across texture cook variant lookups
-
-- Tags: #optim #image #3d #streaming
-- Evidence: a CPU recipe miss can trigger a separate Vulkan BC7
-  lookup after the first lookup has released its source dependencies.
-  A recently written texture cannot reuse an indexed digest and
-  may be reread just to test the second recipe. This includes
-  BC5 normal maps whose cook cannot use the Vulkan BC7 encoder.
-- Next: verify a fresh source once for the ordered CPU and Vulkan
-  lookups and skip variants that cannot supply the chosen format.
-  Measure read and hash bytes on a cold BC7 image and a BC5 control.
-- Done when: the two lookups share source verification, the CPU
-  pack remains preferred and normal maps skip the redundant lookup.
-- Related: std.prism.streaming.061
-
-### std.prism.streaming.078 — Keep existing placement deltas valid when mounting catalog entries
-
-- Tags: #optim #3d #streaming
-- Evidence: every batch of regional HLOD descriptors calls
-  `appendMeshCatalog` and restarts the world change log. Existing
-  instance slots can remain identical, yet the next handoff copies
-  the whole world and the draw tables compare every slot. A mount
-  spread across frames can repeat the work at each step.
-- Next: mount a large region in small batches beside a large
-  static world. Measure copied snapshot bytes and slot scans.
-  Carry append-only catalog changes separately from the live
-  placement journal and preserve ordering before the first placement
-  references a new entry.
-- Done when: attaching a small batch adds work proportional to
-  the new catalog rows and actual slot changes, and later handoffs
-  render the new meshes with matching bounds.
-
 ### std.prism.streaming.080 — Keep texture residency decodes moving during Vulkan BC7 cooks
 
 - Tags: #bug #optim #concurrency #gpu #image #3d #streaming

@@ -1071,7 +1071,7 @@ internal impl RenderWorld
 
     // Appends to `slots` the slots changed since `cursor`, in the order of the changes and maybe
     // several times, and returns true; or returns false when the log no longer answers for them:
-    // the cursor reads another world or a copy, the world was cleared or its catalog grew since,
+    // the cursor reads another world or a copy, the world was cleared or replaced existing bounds,
     // or more changes happened than the ring keeps. Ring growth preserves its available history.
     // A reader without usable history compares every slot. A world that never had a slot answers
     // every cursor that names no log.
@@ -1301,11 +1301,15 @@ internal impl RenderWorld
         .weightCounts.resize(count)
     }
 
-    // Adds only asset bounds, keeping existing instance slots and authored node placements.
+    // Appends asset bounds without changing existing slots, placements or their journal.
     mtd appendMeshCatalog(scene: *const Scene)
     {
-        .restartChanges()
-        if .meshFirst.count
+        if .meshFirst.isEmpty()
+        {
+            // A mirror of a cleared world does not have the initial sentinels.
+            .restartChanges()
+        }
+        else
         {
             discard .meshFirst.popBack()
             discard .targetFirst.popBack()

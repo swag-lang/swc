@@ -123,7 +123,7 @@ impl Lookup
     }
 }
 
-// The lookup of a streamed mesh also identifies each range it will read on a miss.
+// A streamed lookup that also carries the digests of the verified inputs.
 internal struct StreamedLookup
 {
     lookup:  Lookup

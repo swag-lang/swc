@@ -11,6 +11,35 @@ struct MaterialShaderInput
     texCoords: [4] F32x2
     vertexColor: F32x4
     parameters: F32x4
+    worldPositionDx, worldPositionDy: F32x3
+    texCoordDx, texCoordDy: [4] F32x2
+    textures: [ShaderTextureCount] U32x2
+    viewTextures: u32
+    textureBias: f32
+}
+
+func sampleMaterialTexture(input: *const MaterialShaderInput, map: SurfaceMap, uv, dx, dy: F32x2)->F32x4
+{
+    let slot = cast(u32, map)
+    if slot < FirstShaderTexture or slot >= MaterialTextureCount
+    {
+        return splat4(1)
+    }
+
+    let from = input.textures[slot - FirstShaderTexture]
+    if from.x == 0
+    {
+        return splat4(1)
+    }
+
+    let scale = Swag.exp2(input.textureBias)
+    let color = Swag.Shader.sampleGradient(textureAt(from.x), samplerAt(from.y), uv, dx * scale, dy * scale)
+    if map != .ShaderData0 and (input.viewTextures & (1_u32 << slot)) != 0
+    {
+        return withAlpha(decodeSrgb(color.xyz), color.w)
+    }
+
+    return color
 }
 
 struct MaterialShaderSurface
@@ -881,7 +910,23 @@ impl MaterialReader
 
         #static if HasMaterialShader
         {
-            let input = MaterialShaderInput{place, frame.normal, .texCoords, .color, .material.shaderParameters}
+            let {dx, dy} = .placeSteps(place)
+            var input = MaterialShaderInput{worldPosition: place, geometricNormal: frame.normal, texCoords: .texCoords,
+                                            vertexColor: .color, parameters: .material.shaderParameters,
+                                            worldPositionDx: dx, worldPositionDy: dy, textureBias: .bias,
+                                            viewTextures: cast(u32, .material.emissive.w)}
+            for index in 4_u32
+            {
+                let steps = .coordinateSteps(index)
+                input.texCoordDx[index] = steps.dx
+                input.texCoordDy[index] = steps.dy
+            }
+
+            for index in ShaderTextureCount
+            {
+                input.textures[index] = .material.maps[FirstShaderTexture + index]
+            }
+
             var surface = MaterialShaderSurface{result.baseColor, result.metallic, result.roughness, result.occlusion}
             shadeMaterial(ref input, ref surface)
             result.baseColor = surface.baseColor

@@ -5,7 +5,9 @@ using Core, Core.Math
 const PaintedMaterial = """
     func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)
     {
-        surface.baseColor = input.parameters.xyz
+        let uv: F32x2 = [input.parameters.x, 0.5]
+        let sample = sampleMaterialTexture(input, .ShaderColor0, uv, splat2(0), splat2(0))
+        surface.baseColor = sample.xyz * sample.a
     }
     """
 
@@ -15,7 +17,11 @@ const PaintedMaterial = """
     var scene: Scene
     let shader = scene.addMaterialShader("Paint", PaintedMaterial)
     Swag.require(scene.addMaterialShader("Paint instance", PaintedMaterial) == shader)
-    scene.materials.add({materialShader: shader, materialShaderParameters: {1, 0, 0, 0}, metallic: 0})
+    scene.images.add(Pixel.Image.create(2, 1, .RGBA8, [255_u8, 0, 0, 128, 0, 0, 255, 255]))
+    scene.textures.add({image: 0})
+    var material = Material{materialShader: shader, materialShaderParameters: {0.25, 0, 0, 0}, metallic: 0}
+    material.setTexture(.ShaderColor0, {texture: 0})
+    scene.materials.add(#move material)
     addSquare(ref scene, 1, 0, 0)
     let device = expect openCpuGoldenDevice()
     defer closeCpuTestDevice(device)
@@ -41,12 +47,13 @@ const PaintedMaterial = """
     let color = image.pixelColor(32, 32)
     Swag.require(cast(u32, color.r) > cast(u32, color.g) + 20 and cast(u32, color.r) > cast(u32, color.b) + 20)
 
-    scene.materials[0].materialShaderParameters = {0, 0, 1, 0}
+    scene.materials[0].materialShaderParameters = {0.75, 0, 0, 0}
     expect renderer.upload(ref scene)
     expect renderer.render(ref world, frontCamera(), target, {0, 0, 0, 1})
     let secondImage = expect Prism.readTarget(device, target)
     let secondColor = secondImage.pixelColor(32, 32)
     Swag.require(cast(u32, secondColor.b) > cast(u32, secondColor.r) + 20)
+    Swag.require(secondColor.b > color.r)
     Swag.require(renderer.materials[0].materialShader == registered)
 
     let directory = emptyTestDirectory("material-shader")

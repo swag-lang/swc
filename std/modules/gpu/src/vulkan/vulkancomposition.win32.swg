@@ -178,7 +178,7 @@ impl VulkanDevice
         try check(.vkd.vkAllocateMemory(.device, ref info, null, ref texture.image.allocation.memory), "vkAllocateMemory (DirectComposition buffer)")
         texture.image.allocation.size = requirements.size
         .memory.accountAllocation(ref texture.image.allocation, memoryKind)
-        .memory.usedBytes += requirements.size
+        .memory.accountRange(ref texture.image.allocation)
         try check(.vkd.vkBindImageMemory(.device, texture.image.image, texture.image.allocation.memory, 0), "vkBindImageMemory (DirectComposition buffer)")
 
         texture.image.describe(create, .VK_IMAGE_ASPECT_COLOR_BIT)

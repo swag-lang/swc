@@ -1258,6 +1258,16 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.166 — Reconcile resource lifetimes with physical memory
 
 - Tags: #feature #test #memory #gpu #3d #streaming
+- Progress: Vulkan allocation statistics reconcile committed, assigned, unassigned and
+  retiring bytes per physical heap on the device owner, without polling the driver.
+  Placed buffers and images count through their owning heap. The fixture checks that
+  two buffers at one offset add one commitment, retirement preserves the assigned bytes,
+  and collection restores the previous usage. A separate two-heap fixture verifies
+  the dedicated and pooled paths and accounts for free bytes within the host pool.
+- Validation: In the warmed fragmented-pool replay, median allocation and free cost
+  per 16 KiB pair was 35.4 ns before accounting and 35.9 ns after,
+  over 160 batches of 2,048 pairs per path. The Vulkan test retains the prior buffer
+  across a slot replacement and reconciles the readback and the retirement counters.
 - Next: Give each request generation a trace ID through read, decode, staging, destination
   reservation, submission, fence, publication, last use and destruction. Join logical mesh
   and image ownership to Vulkan block, heap, offset and size. Replay a shared source with

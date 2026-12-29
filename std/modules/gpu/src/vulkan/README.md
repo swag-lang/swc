@@ -112,7 +112,8 @@ The portable contract is described in `../../help/01-device-contract.md`.
   `HOST_CACHED`. A driver device-memory refusal of a pool block permits a dedicated commitment
   of the resource's aligned size. If that still cannot fit, the allocator checks other heaps
   whose memory types match the resource and the chosen memory flags. The configured byte limit
-  applies to every attempt.
+  applies to every attempt. `allocationStats()` reads committed, assigned, free and retiring
+  bytes per physical heap on the device owner without querying the driver.
 - Heaps: `createHeap` makes one dedicated `DEVICE_LOCAL` allocation for buffers or images.
   `bufferMemory`, `textureMemory` and `targetMemory` read requirements without creating anything
   (`vkGetDevice*MemoryRequirements`); `placeBuffer`, `placeTexture` and `placeTarget` bind at an

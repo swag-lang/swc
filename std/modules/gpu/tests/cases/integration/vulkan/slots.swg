@@ -133,10 +133,16 @@ func emptyCompute() {}
     commands.copyBuffer(prior, 0, readback, 0, 4)
     let lists: [1] *const CommandList = [ref commands]
     let ticket = expect gpu.submit({lists: lists})
+    let allocation = (expect device.buffer(prior)).allocation
+    let used = device.allocationStats().heaps[allocation.heapIndex]
     gpu.destroyBuffer(prior)
+    let retiring = device.allocationStats().heaps[allocation.heapIndex]
+    Swag.require(retiring.committedBytes == used.committedBytes and retiring.usedBytes == used.usedBytes)
+    Swag.require(retiring.retiringBytes == used.retiringBytes + allocation.size)
     let current = expect gpu.createBuffer(desc, b)
     Swag.require(resourceSlot(current.id) == resourceSlot(prior.id) and current.id != prior.id)
     expect gpu.wait(ticket)
+    Swag.require(device.allocationStats().heaps[allocation.heapIndex].retiringBytes == 0)
     expect gpu.invalidateBuffer(readback, 0, 4)
     let bytes = expect gpu.mapBuffer(readback)
     for index in 4
@@ -145,4 +151,38 @@ func emptyCompute() {}
     }
 
     Swag.require(device.stats().validationMessages == 0)
+}
+
+
+
+// Two resources placed at the same offset share one committed and assigned range.
+// Releasing the buffers leaves the placement heap live until its owner releases it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect VulkanDevice.open({validation: true, shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    expect device.finishUploads()
+    let baseline = device.allocationStats()
+
+    let desc = BufferDesc{size: 256, usage: .CopyDest}
+    let bytes = (expect gpu.bufferMemory(desc)).size
+    let heap = expect gpu.createHeap(.Buffers, bytes)
+    let heapIndex = (expect device.heap(heap, .Buffers)).allocation.heapIndex
+    let first  = expect gpu.placeBuffer(desc, heap, 0)
+    let second = expect gpu.placeBuffer(desc, heap, 0)
+    let live   = device.allocationStats().heaps[heapIndex]
+    let base   = baseline.heaps[heapIndex]
+    Swag.require(live.committedBytes == base.committedBytes + bytes and live.usedBytes == base.usedBytes + bytes)
+    gpu.destroyBuffer(first)
+    gpu.destroyBuffer(second)
+    Swag.require(device.allocationStats().heaps[heapIndex].retiringBytes == base.retiringBytes)
+    gpu.destroyHeap(heap)
+    let pending = device.allocationStats().heaps[heapIndex]
+    Swag.require(pending.retiringBytes == base.retiringBytes + bytes and pending.usedBytes == live.usedBytes)
+    device.collectCompletedResources()
+    let idle = device.allocationStats().heaps[heapIndex]
+    Swag.require(idle.committedBytes == base.committedBytes and idle.usedBytes == base.usedBytes)
+    Swag.require(idle.retiringBytes == base.retiringBytes and device.stats().validationMessages == 0)
 }

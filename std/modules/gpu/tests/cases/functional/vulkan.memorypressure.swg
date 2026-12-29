@@ -170,9 +170,14 @@ func pressureMemory(dispatch: *const DeviceTable)->VulkanMemory
     let full = device.accountHeapUsage(topology)
     Swag.require(full.heaps[0].usage == VulkanBlockSize and full.heaps[1].usage == VulkanBlockSize)
     Swag.require(full.localUsage() == VulkanBlockSize and device.memory.allocatedBytes == 2 * VulkanBlockSize)
+    let assigned = device.allocationStats()
+    Swag.require(assigned.heapCount == 2 and assigned.heaps[0].usedBytes == VulkanBlockSize)
+    Swag.require(assigned.heaps[1].usedBytes == 2 * upload.size and
+                 assigned.heaps[1].freeBytes() == VulkanBlockSize - 2 * upload.size)
 
     device.memory.free(first)
     Swag.require(device.accountHeapUsage(topology).heaps[1].usage == VulkanBlockSize)
+    Swag.require(device.allocationStats().heaps[1].usedBytes == upload.size)
     device.memory.free(local)
     let staging = device.accountHeapUsage(topology)
     Swag.require(staging.localUsage() == 0 and staging.heaps[1].usage == VulkanBlockSize)

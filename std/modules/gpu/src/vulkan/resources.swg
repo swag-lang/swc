@@ -734,7 +734,8 @@ impl VulkanDevice
 
         for allocation in item.allocations where not allocation.placed
         {
-            .counters.retiringBytes += allocation.size
+            .counters.retiringBytes                      += allocation.size
+            .memory.retiringByHeap[allocation.heapIndex] += allocation.size
         }
 
         if item.tableKind
@@ -859,7 +860,8 @@ impl VulkanDevice
     {
         for allocation in garbage.allocations where not allocation.placed
         {
-            .counters.retiringBytes -= allocation.size
+            .counters.retiringBytes                      -= allocation.size
+            .memory.retiringByHeap[allocation.heapIndex] -= allocation.size
             .memory.free(allocation)
         }
 

@@ -4,30 +4,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 
 [Prism backlog](std.prism.md)
 
-### std.prism.frame.001 — Let a game host submit a frame on its own device
-
-- Tags: #feature #design #concurrency #gpu #rendering #api #3d
-- Next: Trace an accepted request through a partial native submission when the host stops
-  sending requests, including the terminal failure and work the host can still retire.
-- Evidence: Renderer.render returns after CPU submission. The overlap callback of renderPrepared
-  is internal and may run on a later call. View.request updates the latest wanted frame.
-- Progress: Renderer.renderViews assigns a serial on acceptance and reports each draw's final
-  CPU status and issued graph tickets. The host can poll output with ViewSubmission.pollReady
-  and retire partial work with waitForUses without another render request. Tests distinguish
-  skipped, failed and submitted draws in a batch and verify typed Vulkan device loss on poll.
-  Scheduled batches initialize reports after their predecessors, including when a predecessor
-  cancels the batch. A host graph checks that reusing a slice preserves the first batch's
-  report until it is consumed and leaves the cancelled batch with no serial or GPU tickets.
-  A rejected schedule preserves the tickets the host still needs from the preceding batch.
-  A headless Vulkan host submits the latest of two queued requests and takes one borrowed
-  frame with that serial. A subsequent accepted failure reports its serial and error in
-  View.status without publishing an image. View.takeFrame returns zero for completions
-  that supply no CPU image, including a borrowed frame or a failed readback.
-- Done when: A host submits and observes a frame without a Prism-owned window or calls into
-  renderer internals. Every accepted serial has one terminal outcome even when no later frame
-  arrives. Retain the standalone and synchronous paths with matching output.
-- Related: std.prism.058, std.prism.frame.005, std.prism.frame.007
-
 ### std.prism.frame.003 — Drive visual time independently of simulation and presentation rate
 
 - Tags: #design #test #rendering #api #3d

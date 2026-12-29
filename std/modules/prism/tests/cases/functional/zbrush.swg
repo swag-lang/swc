@@ -156,6 +156,32 @@ impl Writer
     Swag.require(part.colors.isEmpty() and part.texCoords().count == 0)
 }
 
+// A quad that crosses itself is listed, and rejected by a strict import.
+#[Swag.TestTag("polygonfallback")]
+#test
+{
+    var writer: Writer
+    writer.bytes.add(Signature)
+    writer.chunk(20001, 1, 16)
+    for index in [1_u32, 2, 3, 0]
+    {
+        writer.word(index)
+    }
+
+    writer.chunk(25001, 0, 0)
+    writer.chunk(35001, 0, 0)
+    writer.chunk(40001, 0, 0)
+    writer.text(1, "GoZMesh_Bow")
+    writer.chunk(10001, 4, 48)
+    writer.floats([0, 1, 0, 0, 0, 0, 2, 2, 0, 2, 0, 0])
+    writer.end()
+
+    let scene = expect Scene.decode(writer.bytes.toSlice(), "bow.goz")
+    Swag.require(scene.ignoredExtensions.contains(String.from("approximate triangulation of GoZ mesh 'Bow'")))
+    requireError(try Scene.decode(writer.bytes.toSlice(), "bow.goz", options: {rejectPolygonFallback: true}),
+                 Errors.InvalidFormatError, "GoZ mesh 'Bow' face 0 cannot be triangulated exactly: the contour crosses itself")
+}
+
 // Named material primitives preserve the polygroup IDs and the smooth normal of their shared edge.
 #test
 {

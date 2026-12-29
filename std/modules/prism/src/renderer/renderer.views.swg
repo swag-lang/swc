@@ -107,9 +107,10 @@ impl Renderer
     // Adds a view batch to a host [[Core.Threading.TaskGraph]].
     //
     // The returned job completes after the views have issued their GPU submissions
-    // and released the renderer's CPU state. Use it as the predecessor of a host
-    // job that reads the submission reports. Wait for GPU readiness as with
-    // [[Prism.Renderer.renderViews]]. An empty batch adds only its completion job.
+    // and released the renderer's CPU state. In the same graph you can make it a
+    // predecessor of another batch on this renderer, directly or through a host
+    // job that reads the reports or updates the inputs. Wait for GPU readiness as
+    // with [[Prism.Renderer.renderViews]]. An empty batch adds only its completion job.
     //
     // The graph borrows the renderer, `world`, `views` and `submissions`
     // until the completion job. The inputs are read after the predecessors, so
@@ -131,7 +132,8 @@ impl Renderer
     // frame still owns the renderer, entry raises [[Core.Errors.BadParameterError]] and
     // keeps the reports.
     // Read the reports after the completion job and before the next batch that uses the
-    // same storage. Mark a dependent cleanup job with [[Core.Threading.TaskGraph.keepOnCancel]]
+    // same storage. Copy any reports whose tickets you need after that batch starts.
+    // Mark a dependent cleanup job with [[Core.Threading.TaskGraph.keepOnCancel]]
     // to read the reports even when the host graph is cancelled.
     // Cancellation before batch entry leaves every report skipped, with no serial or tickets.
     // Cancellation after entry skips untouched views and releases CPU ownership. Tickets issued

@@ -68,6 +68,13 @@ struct MeshPart
     origins:   Array!{u32}
 }
 
+// What the cut of one piece of a part leaves.
+private struct CutPiece
+{
+    stop:  u64              // End of the indices written.
+    issue: PolygonIssue     // First polygon cut approximately.
+}
+
 // What the meshes of a scene may still hold.
 struct MeshBudget
 {
@@ -564,7 +571,7 @@ impl GeometrySource
     // Splits the mesh into one part per material slot, for a model with `slotCount` materials.
     // Polygons outside those slots share the part of slot `slotCount`. `slots` receives the slot
     // of each part.
-    mtd const build(slotCount: u32, slots: *Array!{u32}, budget: *MeshBudget)->Array!{MeshPart} fail
+    mtd const build(slotCount: u32, slots: *Array!{u32}, budget: *MeshBudget, issue: *PolygonIssue)->Array!{MeshPart} fail
         where ends slots
     {
         // Group the polygons by slot, in file order, with a counting sort.
@@ -603,6 +610,7 @@ impl GeometrySource
         {
             // Polygons without area leave vertices and no triangle.
             var part = try builder.build(order[starts[slot] until starts[slot + 1]])
+            issue.add(builder.issue.face, builder.issue.reason)
             if part.primitive.indices.isEmpty()
             {
                 continue
@@ -798,6 +806,7 @@ private struct PartBuilder
     latest:   Array!{u32}     // Last vertex a lane made from each control point, plus one.
     vertices: Array!{u32}     // Corner that makes the vertex of each corner, then that vertex.
     made:     Array!{VertexSource}
+    issue:    PolygonIssue     // First polygon cut approximately.
 }
 
 private impl PartBuilder
@@ -973,8 +982,8 @@ private impl PartBuilder
         setSize(indices, indexCount)
         let builder = me
         let output  = indices.toSlice()
-        var stops: [MaxWorkPieces] u64
-        runPieces(starts.count, func|builder, polygons, starts, output, ref stops|(piece)
+        var pieces: [MaxWorkPieces] CutPiece
+        runPieces(starts.count, func|builder, polygons, starts, output, ref pieces|(piece)
         {
             let source = builder.source
             var cutter:    PolygonCutter
@@ -990,6 +999,7 @@ private impl PartBuilder
                 }
 
                 cutter.cut(positions.toSlice())
+                pieces[piece].issue.add(index, cutter.fallback)
                 for corner in cutter.triangles
                 {
                     output[next] = builder.vertices[polygon.first + corner]
@@ -997,13 +1007,19 @@ private impl PartBuilder
                 }
             }
 
-            stops[piece] = next
+            pieces[piece].stop = next
         })
 
-        var count = stops[0]
+        .issue = {}
+        for piece in starts.count
+        {
+            .issue.add(pieces[piece].issue.face, pieces[piece].issue.reason)
+        }
+
+        var count = pieces[0].stop
         for start, piece in starts where piece
         {
-            let size = stops[piece] - start
+            let size = pieces[piece].stop - start
             if count != start and size
             {
                 Memory.copyOverlapping(ref output[count], ref output[start], size * #sizeof(u32))

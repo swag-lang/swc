@@ -1081,6 +1081,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   limit of the checker alone. Any view field of `MainWindow` may show what a call ends in the window while its sources and `gui` are not strict: typed as a
   `String`, the same refusal moves to `.wnd`. It stays with the clauses `where waits` and `where ends` that these windows miss, so they follow `gui`.
   `driverinstall.swg` only lacks two `where waits` on Linux, and is refused on Windows by that shared refusal.
+- Files with foreign calls that trusted blocks alone do not make strict, tried on 2026-12-29: `apps/swagvault` `autounmount.win32`, whose window
+  procedure waits and cannot be given to the system, which can call it while the caller holds a lock; `audio` `driver/xaudio2`, whose callback
+  context and table are globals that every task can write; `core` `system/environment.chooser.linux`, where a call of a `libsystemd` function
+  under its lock takes any lock until the function types of `linux` say `never locks`; `core` `system/process.reaper.linux`, whose queue is
+  walked through addresses of its links between a `lock` and an `unlock` by hand, to rewrite first.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 - `gpu` (2026-12-29) waits on: provider registration of a function that says `waits` (`parallel{fill,extreme}`), a waiting `requireFreeDescriptors` interface (`vulkan/descriptortables`), a view field beside an owner (`cpu/textures`, `pipelinestore`, `ShaderSources` from a linked pair), raw texel and interpreter memory (`texel`, `cpu/softgpu`), and Vulkan structure fills.

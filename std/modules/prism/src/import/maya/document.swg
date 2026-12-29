@@ -749,6 +749,7 @@ impl Document
         }
 
         var parts = try builder.build(.geometry(node.shape), node.name, binding, skin)
+        try builder.issue.report(scene, builder.options, "Maya", node.name)
         var mesh  = NoMesh
         if not parts.isEmpty()
         {

@@ -67,6 +67,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   A nonempty batch cancelled by the host while waiting for a predecessor clears its reports
   before the host's cleanup job runs. It issues no GPU work or view serial, and a retry on
   the same executor submits the next serial.
+- Evidence: One host graph chains two batches through a simulation update on the same
+  renderer, reusing the report slice. The host saves the first report before the second
+  batch starts. Both reports retain separate GPU tickets and the simulation tick and
+  origin accepted by their batch. The recording device leaves both tickets pending.
+  A cancelled third batch clears its own report, and the host can retire the two
+  accepted reports in order after the graph joins. The tests repeat with one and three
+  workers while other work occupies the pool. The Vulkan fixture inserts a host queue
+  signal between the two rendering jobs on the shared executor. It checks ticket order
+  and each view's traced submission serial over three rounds with synchronization validation.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
@@ -902,6 +911,21 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   movement fell from 50.94 to 46.37 ms and p95 fell from 64.96 to 60.90 ms. At 100k in one
   cell p95 fell from 9.45 to 5.91 ms, and at 100k across 100 cells p95 rose from 7.83 to
   8.59 ms. The 10k median stayed near 1.16 ms.
+- Progress: Large multicell rebases use one temporary bit per candidate row to remember changed
+  placements. Full groups of 64 rows publish through a contiguous write split at ring wrap.
+  The ordered journal still skips unchanged placements and recycled handles. The per-row
+  slot array drops from 4,000,000 bytes for a million placements to 128,000 bytes of masks
+  for 100 cells, excluding the block descriptors in both versions.
+- Evidence: Four paired Release rounds with three workers matched 960 sampled shifts across
+  five dense and mixed cases. At one million placements across 100 cells, the median of run
+  p50s fell from 40.69 to 38.31 ms and p95 from 54.09 to 48.70 ms. At 100k across 100 cells,
+  dense p95 was 5.09 and 5.05 ms. With one in five placements already at the new offset,
+  p95 fell from 4.39 to 3.78 ms. The 10k control remained near 1.04 ms at p50.
+- Evidence: Routing a single large cell through that same batch was tested in isolation.
+  Across six paired Release rounds per layout, 1,440 shifts kept the exact placement data
+  and ordered journal. The 100k single-cell p95 fell from 5.32 to 5.02 ms. The unchanged
+  million-placement multicell control measured 46.54 and 53.13 ms in the two binaries.
+  Keep the existing single-cell writer pending a repeat on a quieter host.
 - Done when: Compare against an identical camera path without rebasing. Report p50/p95/p99 and
   worst shift, bytes, shader indirections and preparation work. Preserve handles, in-flight
   readers and resident pages. Confirm a static caster remains static after shifting.
@@ -949,6 +973,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   selective high and low components.
 - Evidence: WorldCell addresses X and Z only. A shared origin cannot guarantee fine local detail
   for both remote cameras.
+- Evidence: A CPU coordinate replay places two cameras 1,000 km apart and repeats them at
+  sea level and one million meters of elevation. At 1 m in UHD, 252 point pairs per axis
+  are 2 mm apart. A shared grid origin collapses 236 horizontal pairs and 122 vertical
+  pairs, with maximum errors of 18.14 and 59.62 pixels. Separate XZ origins preserve all
+  horizontal pairs and bound horizontal error to 0.006 pixel. Subtracting a host vertical
+  origin before rounding also preserves all vertical pairs, with 0.00002 pixel error.
+  Release and DevMode report the same CPU projection results.
 - Done when: Specify which catalogs, instance tables and histories can be shared. Verify
   mirrored views, minimaps, editor picking and elevation against local references. Report memory
   per view, projected error and additional shader or upload time.
@@ -1032,6 +1063,25 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   and in five or six on Vulkan. Declaration order has no fresh map sample in the
   96 remaining ticks in those runs. All four preceding recording-device replay tables
   match with the pause option off.
+- Evidence: With synchronized deadlines and a 24-tick pause, one slot per wake and two
+  slots on alternate wakes each offer 336 slots and admit 316 secondary draws. Both
+  keep all 360 main draws at one tick of maximum age on the recording device and in a
+  synchronization-validated Vulkan run. The first fresh map sample takes five ticks
+  with regular slots and six with alternate slots. The map draws fall from 28 to 26
+  and stale samples rise from 39 to 50. With seven host gaps the two budgets offer 329
+  and 330 slots, respectively. On Vulkan, the main age reaches five ticks in both cases
+  and the map still takes five or six ticks to recover. All eight preceding
+  recording-device control tables are identical with the burst option off.
+- Evidence: Putting two slots on the same wake as the synchronized secondary deadlines
+  lowers missed refreshes from 360 to 199 at the same 336 offered slots and 316 draws.
+  One slot per wake misses 281. After the pause the aligned bursts recover the map in
+  five ticks, the same as the regular schedule, while both burst schedules leave the
+  map stale for 50 ticks. The recording device and a synchronization-validated Vulkan
+  run agree on these counts. With skipped host wakes the results are 360 and 203 missed
+  refreshes at 330 and 328 offered slots for the late and aligned bursts. The Vulkan
+  map still recovers one tick sooner and both burst schedules keep main sample age
+  within five ticks. All existing recording-device table rows match, and the new
+  reports match between one and three workers.
 - Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.

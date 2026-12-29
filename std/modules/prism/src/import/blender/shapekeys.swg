@@ -9,7 +9,7 @@ private struct ShapeKey
     positions: u64
     relative:  u64
     weight:    f32
-    masked:    bool
+    mask:      Array!{f32}     // Vertex group weight of each source vertex, empty without a mask.
 }
 
 struct ShapeKeys
@@ -22,7 +22,7 @@ struct ShapeKeys
 
 impl ShapeKeys
 {
-    func read(document: *const Document, mesh: Record, vertices: u64, scene: *Scene)->ShapeKeys fail
+    func read(document: *const Document, mesh, object: Record, vertices: u64, elements: *u64, scene: *Scene)->ShapeKeys fail
     {
         var result: ShapeKeys
         let address = try document.pointerIf(mesh, "key")
@@ -59,6 +59,7 @@ impl ShapeKeys
         }
 
         result.keys.reserve(count)
+        var maskValues = 0_u64
         for index in count
         {
             let item     = try document.record(try document.requireBlock(next, key.owner), "KeyBlock")
@@ -79,22 +80,21 @@ impl ShapeKeys
             else
             {
                 let group = try document.name(item, try document.field(item, "vgroup"))
-                shape.masked = not group.isEmpty()
-                if shape.masked
+                shape.mask = try document.groupWeights(mesh, object, vertices, {group: group}, elements)
+                maskValues += shape.mask.count
+                if maskValues > MaxMorphOffsets
                 {
-                    scene.noteIgnored("Blender vertex-group-masked shape keys")
+                    fail limitError("Blender shape key masks exceed the morph offset limit")
                 }
-                else
+
+                result.targetCount += 1
+                if (try document.numberIf(item, "flag") & 1) == 0
                 {
-                    result.targetCount += 1
-                    if (try document.numberIf(item, "flag") & 1) == 0
-                    {
-                        shape.weight = try document.floatIf(item, "curval", 0)
-                    }
+                    shape.weight = try document.floatIf(item, "curval", 0)
                 }
             }
 
-            result.keys.add(shape)
+            result.keys.add(#move shape)
             next = try document.pointerIf(item, "next")
             if index % 256 == 0
             {
@@ -124,17 +124,22 @@ impl ShapeKeys
 
         primitive.targets.reserve(.targetCount)
         weights.reserve(.targetCount)
-        for key, index in .keys where index != .baseIndex and not key.masked
+        for ref key, index in .keys where index != .baseIndex
         {
-            let reference = .keys[key.relative]
+            let reference = .keys[key.relative].positions
             var target: MorphTarget
             target.positions.reserve(primitive.positions.count)
             for vertex in primitive.positions.count
             {
                 let source = vertices[vertex]
                 let a      = document.reader.vectorAt(key.positions + source * 12)
-                let b      = document.reader.vectorAt(reference.positions + source * 12)
-                let delta  = a - b
+                let b      = document.reader.vectorAt(reference + source * 12)
+                var delta  = a - b
+                if key.mask.count
+                {
+                    delta *= key.mask[source]
+                }
+
                 if not delta.isFinite()
                 {
                     fail invalidError("Blender shape key position delta is not finite")

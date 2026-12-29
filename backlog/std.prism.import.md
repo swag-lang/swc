@@ -211,18 +211,15 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   affected placements. A scene using the bake workflow opens with matching placements.
 - Related: std.prism.import.022, std.prism.import.023
 
-### std.prism.import.016 — Preserve Blender split normals and named UV sets
+### std.prism.import.016 — Verify Blender legacy normal storage
 
-- Tags: #bug #conformance #3d
-- Evidence: the mesh builder reads the render UV set and face smoothness. It does not keep
-  hard edge fans, custom corner normals or secondary UV sets. The audit grid with 263,169
-  source points emits 1,048,576 positions for its UV/material partitions.
-- Next: build normal fans from the sharp edge and custom normal data. Retain the UV sets
-  referenced by materials and reuse an output vertex when its source point, fan and attributes
-  agree.
-- Done when: authored split normals and both UV sets match Blender on a mirrored hinge.
-  The continuous grid shares vertices within genuine seams while retaining triangle counts
-  and shape and skin vertex mappings.
+- Tags: #validate #conformance #3d
+- Next: Author fixtures with Blender 3.4 (sharp edges, Auto Smooth, custom normals) and with free
+  normals.
+- Done when: Each layout matches Blender's corner normals.
+- Evidence: Edge records and corner edges of files older than 3.6, Auto Smooth of files older than
+  4.1 (checked only on a relabeled 4.2 file) and normals stored as three floats have no authored
+  fixture. The UV map named by a Normal Map node is not read.
 
 ### std.prism.import.018 — Translate Blender texture channels, mapping and samplers
 
@@ -231,7 +228,7 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   and a normal map. A linked roughness value can silently become its constant input. Sampling,
   alternate UV sources, simple Mapping graphs and color-space roles are only partly represented.
 - Next: preserve direct scalar links and channel packing, wrap and filtering, texture roles,
-  named UV inputs and representable 2D transforms. Resolve packed, external and tiled images
+  the remaining named UV inputs and representable 2D transforms. Resolve packed, external and tiled images
   with explicit notices for unsupported procedural and sequence sources.
 - Done when: the same packed and file-backed materials match sampled color, alpha, roughness
   and normals, including a named UV set and mixed repeat and clamp. Unsupported links retain
@@ -249,29 +246,26 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   match Blender at reference frames and between them, with explicit notices for drivers and
   other unsupported evaluation.
 
-### std.prism.import.020 — Animate Blender camera, light, visibility and material data
+### std.prism.import.020 — Animate the remaining Blender data-block properties
 
-- Tags: #feature #conformance #animation #3d
-- Evidence: the animation store binds Actions from Objects and shape keys and emits transform
-  and weight tracks. The representative Blender scene loses lens and light energy Actions.
-  Prism already has camera, light, visibility and material animation paths.
-- Next: route camera and light datablocks through their static unit conversions, then bind
-  supported stepped visibility and direct material properties.
-- Done when: native clips preserve lens, clipping, color, energy and visibility at sampled
-  frames, and animate an imported material property. The static scene retains its values for
-  channels with no animation.
+- Tags: #feature #conformance #3d #animation
+- Next: Follow constant source nodes, and hide instanced contents with their instancer.
+- Done when: A keyed Value or RGB node animates its material, and a hidden instancer matches
+  Blender.
+- Evidence: Sockets fed by Value or RGB nodes keep their static value with a notice, and hiding a
+  collection instancer does not hide its contents. `hide_render`, camera `angle` and light
+  temperature are reported only.
 
-### std.prism.import.021 — Preserve Blender masked shapes and armature behavior
+### std.prism.import.021 — Preserve remaining Blender armature and shape behavior
 
-- Tags: #feature #conformance #animation #3d
-- Evidence: only relative unmasked shape keys become position morphs. The armature reader
-  reports limits for envelopes, masks, stacked modifiers, inheritance and constraints.
-- Next: apply relative shape masks before corner remapping and read the authored armature
-  modes that map to Prism's skin and transform data. Specify how to sample absolute shape keys
-  and when normal offsets need to accompany the positions.
-- Done when: masked shapes and a weighted armature compose correctly through UV seams and
-  material splits at rest and at three poses. Unsupported constraint, IK or modifier results
-  have a named bake path.
+- Tags: #feature #conformance #3d #animation
+- Next: Decide how absolute shape keys are sampled and when normal offsets are recomputed per
+  shape, then which armature modes are baked at import rather than in Blender.
+- Done when: Absolute keys match Blender at sampled times, and a shape that bends a surface is lit
+  like Blender's evaluated mesh.
+- Evidence: Absolute shape keys, bone envelopes, preserve volume, stacked modifiers, alternate
+  inheritance, constraints and IK are reported only. Morph targets carry positions without normal
+  or tangent offsets.
 - Related: std.prism.import.005, std.prism.025
 
 ### std.prism.import.022 — Draw Blender non-mesh geometry and selected modifier output
@@ -391,13 +385,14 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.032 — Expose triangulation fallbacks that can change a surface
 
 - Tags: #test #conformance #robustness #3d
-- Next: Expose the source mesh and face of a fallback from FBX, USD and Blender imports.
-  Compare coverage and per-corner seams for bridged and self-intersecting contours.
-- Evidence: OBJ can report or reject a fallback with `ImportOptions.onPolygonFallback`.
-  An approximate fan can fill the exterior of a concave polygon.
-- Done when: Compare signed area, winding, per-corner seams and coverage against a trusted
-  tessellation for simple polygons. Diagnose ambiguous geometry and allow strict cooks to reject
-  lossy recovery.
+- Next: Diagnose zero-area contours, crossings through a vertex or along collinear edges and
+  wrong-winding bridged holes, and add a Blender fixture with a crossing face. Decide whether
+  `onPolygonFallback`, still OBJ only, gains the mesh and serves every importer (a signature break).
+- Done when: Signed area, winding, per-corner seams and coverage are compared with a trusted
+  tessellation for simple polygons, and every ambiguous contour is diagnosed.
+- Evidence: The cutter diagnoses crossing and folded contours, and `rejectPolygonFallback` rejects
+  them. The cases above still pass silently, and OBJ skips a face whose normal sums to zero before
+  cutting it.
 - Related: std.prism.import.001, std.prism.import.004
 
 ### std.prism.import.033 — Preserve game references when reimporting a scene

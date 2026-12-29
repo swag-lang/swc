@@ -20,6 +20,7 @@ struct MeshBuilder
     {
         primitive:      Primitive
         cutter:         PolygonCutter
+        issue:          PolygonIssue     // First face cut approximately.
         uvVertices:     HashTable!{VertexKey, u32}
         hasUv:          Array!{bool}     // Whether each source vertex already owns a texture coordinate.
         seamSources:    Array!{u32}      // The source vertex of each vertex added at a UV seam.
@@ -50,6 +51,7 @@ impl MeshBuilder
         try .finishNormals()
         var scene: Scene
         .document.noteSculptData(ref scene)
+        try .issue.report(ref scene, .options, "GoZ", .document.name)
         let material = loadMaterial(.document, ref scene, baseDirectory, inputBytes, .options)
         if material.readsTangentFrame() or material.parallaxDepthUv > 0
         {
@@ -156,6 +158,7 @@ impl MeshBuilder
         }
 
         .cutter.cut(positions[until corners])
+        .issue.add(face, .cutter.fallback)
         let triangles = .cutter.triangles.toSlice()
         if not triangles.count
         {

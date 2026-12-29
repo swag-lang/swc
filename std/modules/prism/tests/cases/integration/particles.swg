@@ -285,3 +285,63 @@ internal func particleRenderer(gpu: Prism.IDevice)->Prism.Renderer fail
     let outsideRange = (expect Prism.readTarget(gpu, target)).pixelColor(64, 64).r
     Swag.require(outsideRange <= 2)
 }
+
+// The two retained gray sprites leave two differently colored sprites in the tail.
+// Depth cues at the center must survive changing the near plane and submission order.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.AlphaResources.supports(gpu.features(), 129, 129)
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect particleRenderer(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.globalIllumination.enabled = false
+    renderer.settings.tracedReflections.enabled = false
+    let target = expect gpu.createTarget({width: 129, height: 129})
+    defer gpu.destroyTarget(target)
+    let view = renderer.createView()
+    defer renderer.destroyView(view)
+    var scene: Prism.Scene
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    expect renderer.upload(ref scene)
+
+    let gray = Vector4{0.016, 0.02, 0.028, 0.12}
+    let warm = Vector4{1, 0.115, 0.045, 0.92}
+    let cool = Vector4{0.03, 0.29, 1, 0.92}
+    var sprites: [4] Prism.ParticleSprite = [
+        {position: {0, 0, -2}, radius: 0.8, color: gray, emission: 1},
+        {position: {0, 0, -2.35}, radius: 0.87, color: gray, emission: 1},
+        {position: {0, 0, -3}, radius: 1, color: warm, emission: 1},
+        {position: {0, 0, -8}, radius: 2, color: cool, emission: 1}]
+    var request = Prism.RenderView{view: view, target: target, settings: renderer.settings, particles: sprites,
+                                    camera: {distance: 2, sceneRadius: 60}, background: {0, 0, 0, 1}}
+
+    let lenses: [3] Vector2 = [{0.05, 0}, {0.25, 0}, {0.1, 2}]
+    for lens in lenses
+    {
+        request.camera.nearClip   = lens.x
+        request.camera.halfHeight = lens.y
+        expect renderer.renderViews(ref world, [request])
+        let hot = (expect Prism.readTarget(gpu, target)).pixelColor(64, 64)
+        Swag.require(livePasses(ref renderer, "alpha resolve") == 1)
+        Swag.check(cast(s32, hot.r) > cast(s32, hot.b) + 60,
+                   Format.toString("the nearer warm sprite should dominate the tail for lens %, RGB (%, %, %)", lens, hot.r, hot.g, hot.b))
+
+        swap(ref sprites[0], ref sprites[3])
+        swap(ref sprites[1], ref sprites[2])
+        expect renderer.renderViews(ref world, [request])
+        let reordered = (expect Prism.readTarget(gpu, target)).pixelColor(64, 64)
+        Swag.require(reordered == hot)
+        swap(ref sprites[1], ref sprites[2])
+        swap(ref sprites[0], ref sprites[3])
+    }
+    Swag.require(device.stats().stateMismatches == 0)
+}

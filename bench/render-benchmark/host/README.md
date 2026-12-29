@@ -349,6 +349,20 @@ that window and measures ticks from budget restoration to the first observed sam
 new draw. A dash means no fresh sample was observed before the replay ended. The full-rate
 control continues issuing secondary draws during the same window.
 
+Add `--cadence-budget-bursts` to compare one slot per wake with two slots every other
+wake. The two-slot schedule starts on the second wake in the alternate-wake case and on the
+first wake in the aligned case. All three schedules align secondary deadlines and admit the
+feeds whose current output expires first. The budget table reports slots offered and views
+admitted. This option combines with `--cadence-budget-pause` and `--cadence-gaps`.
+
+With the 24-tick pause on the recording device, all three schedules offer 336 slots and admit
+316 secondary draws. Main submits all 360 frames and its oldest sample stays one tick old.
+Regular slots, alternate bursts and aligned bursts miss 281, 360 and 199 secondary refreshes,
+respectively. Aligning the bursts reduces map recovery from six ticks to five. Both burst
+schedules draw 26 map frames and leave the map stale for 50 ticks. Regular slots draw 28 map
+frames with 39 stale ticks and the same five-tick recovery as aligned bursts. Skipped wakes
+can remove unequal numbers of slots, and the budget table reports the slots actually offered.
+
 ## Reconciling view requests at presentation
 
 ```sh

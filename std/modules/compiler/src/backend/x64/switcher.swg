@@ -48,6 +48,8 @@ private const MinTargets     = 3_u32
 private const MaxTests       = 64_u64
 private const MaxTestSize    = 12_u32     // Instructions of a block that holds one, removed ones included
 private const MaxEntries     = 1024_u64
+private const MaxRangeTests  = 6_u64
+private const MinRangeWidth  = 4_u64
 private const EntriesPerTest = 8_u64
 private const EntriesPerRun  = 12_u64     // Entries for each run of values that leaves the main path
 
@@ -583,6 +585,7 @@ private impl Switcher
         var runs       = 0_u64
         var seen       = [other, NoValue]
         var previous   = other
+        var covered    = 0_u64
         for i in entries
         {
             let block = .follow(zeroExtend(.type, first + #wrap i), false)
@@ -599,6 +602,7 @@ private impl Switcher
             }
 
             body.tableEntries.add(block)
+            covered  += block != other ? 1 : 0
             runs     += block != other and block != previous ? 1 : 0
             previous = block
             if block != seen[0] and block != seen[1]
@@ -611,7 +615,11 @@ private impl Switcher
         first   = zeroExtend(.type, first + #wrap entries - #wrap (cast(u64, body.tableEntries.count) - #wrap firstEntry))
         entries = body.tableEntries.count - firstEntry
         let limit = Math.max(.chain.count * EntriesPerTest, runs * EntriesPerRun)
-        if targets < MinTargets or
+
+        // A short sequence of broad ranges can test the thresholds directly. Count only
+        // values covered by the cases so that gaps do not penalize sparse singletons.
+        let broad = .chain.count <= MaxRangeTests and covered >= runs * MinRangeWidth
+        if targets < MinTargets or broad or
            entries < MinTests or
            entries > limit or
            (.type == .I64 and not fits32(0 - #wrap cast #bit(s64, first)))

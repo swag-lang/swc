@@ -102,6 +102,7 @@ private enum SurfaceSetting: u8
 private struct SurfaceSettings
 {
     known:       SurfaceSetting
+    useMaterialAttributes: bool
     alphaMode:   Prism.AlphaMode
     cutoff:      f32 = 0.33333
     doubleSided: bool
@@ -222,7 +223,7 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
         let parentPath = package.importPath(parent)
         if isContentReference(parentPath)
         {
-            let loaded = catch Package.load(try projectAsset(mounts, parentPath))
+            let loaded = catch loadMountedAsset(mounts, parentPath)
             {
                 var surface: SurfaceSource
                 if not landscape and interchangeSurface(parentPath, parameters, settings, ref surface)
@@ -263,15 +264,21 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
     }
 
     var result: SurfaceSource
-    try readMaterialInputs(package, ref reader, parameters, settings, ref result)
+    var attributes: [..] const u8 = []
+    try readMaterialInputs(package, ref reader, parameters, settings, ref result, ref attributes)
 
     // Newer editor packages store material inputs in a related export.
     for editor in package.exports where package.className(editor) == "MaterialEditorOnlyData"
     {
         var properties = try package.objectData(editor)
         try package.beginObjectProperties(ref properties)
-        try readMaterialInputs(package, ref properties, parameters, settings, ref result)
+        try readMaterialInputs(package, ref properties, parameters, settings, ref result, ref attributes)
         break
+    }
+
+    if settings.useMaterialAttributes
+    {
+        result = try readMaterialAttributes(mounts, package, attributes, parameters)
     }
 
     // Disconnected graph inputs use Unreal's defaults. Look for useful texture
@@ -356,7 +363,7 @@ private func readLandscapeLayers(mounts: *ProjectMounts, package: *const Package
         {
             let slot = slots[index]
             var steps = 0_u32
-            let value = catch readLandscapeSignal(mounts, package, input, field, slot, parameters, 0, ref steps)
+            let value = catch readAttributeSignal(mounts, package, input, field, slot, parameters, 0, ref steps)
             {
                 try checkCancellation()
                 continue
@@ -520,7 +527,7 @@ private func landscapeCallInput(call: *const LandscapeCall, id: [..] const u8)->
     return []
 }
 
-private func readLandscapeSignal(mounts: *ProjectMounts, package: *const Package, input: [..] const u8, field: string,
+private func readAttributeSignal(mounts: *ProjectMounts, package: *const Package, input: [..] const u8, field: string,
                                  slot: SurfaceInput, parameters: *MaterialParameters, depth: u32, steps: *u32,
                                  call: maybe *const LandscapeCall = null)->SurfaceValue fail
 {
@@ -537,25 +544,25 @@ private func readLandscapeSignal(mounts: *ProjectMounts, package: *const Package
     {
     case "MaterialExpressionMakeMaterialAttributes":
         let source = try landscapeExpressionProperty(package, object, field)
-        return try readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
+        return try readAttributeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
 
     case "MaterialExpressionBreakMaterialAttributes":
         let source = try landscapeExpressionProperty(package, object, "MaterialAttributes")
-        return try readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
+        return try readAttributeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
 
     case "MaterialExpressionReroute", "MaterialExpressionNamedRerouteDeclaration", "MaterialExpressionNamedRerouteUsage":
         let source = try landscapeRerouteInput(package, object, kind)
-        return try readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
+        return try readAttributeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
 
     case "MaterialExpressionStaticSwitchParameter":
         let source = try landscapeSwitchInput(package, object, parameters)
-        return try readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
+        return try readAttributeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
 
     case "MaterialExpressionFunctionInput":
         if call
         {
             let source = try landscapeCallInput(call, try landscapeExpressionProperty(package, object, "Id"))
-            return try readLandscapeSignal(mounts, call.package, source, field, slot, parameters, depth + 1, steps, call.parent)
+            return try readAttributeSignal(mounts, call.package, source, field, slot, parameters, depth + 1, steps, call.parent)
         }
 
     case "MaterialExpressionTextureObject", "MaterialExpressionTextureObjectParameter":
@@ -565,7 +572,7 @@ private func readLandscapeSignal(mounts: *ProjectMounts, package: *const Package
         let path = package.importPath(try package.objectReference(object, "MaterialFunction"))
         if isContentReference(path) and not Utf8.startsWith(path, "/Engine/")
         {
-            let function = try Package.load(try projectAsset(mounts, path))
+            let function = try loadMountedAsset(mounts, path)
             let output = input.count >= 8 ? Math.readLittleEndian!{u32}(input, 4) : 0_u32
             let outputId = try landscapeFunctionOutputId(package, object, output)
             let scopeCall = LandscapeCall{package: package, object: object, parent: call}
@@ -593,7 +600,7 @@ private func readLandscapeSignal(mounts: *ProjectMounts, package: *const Package
 
             if selected.count
             {
-                let signal = try readLandscapeSignal(mounts, ref function, selected, field, slot, parameters, depth + 1, steps, ref scopeCall)
+                let signal = try readAttributeSignal(mounts, ref function, selected, field, slot, parameters, depth + 1, steps, ref scopeCall)
                 if signal.present
                 {
                     return signal
@@ -608,7 +615,7 @@ private func readLandscapeSignal(mounts: *ProjectMounts, package: *const Package
                     if name.bytes.count >= 8 and (try function.readNumberedName(ref name)) == wanted
                     {
                         let source = try landscapeCallInput(ref scopeCall, try landscapeExpressionProperty(ref function, item, "Id"))
-                        var fallback = try readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
+                        var fallback = try readAttributeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
                         if fallback.present
                         {
                             fallback.approximate = true
@@ -638,7 +645,7 @@ private func readLandscapeSignal(mounts: *ProjectMounts, package: *const Package
         for arm in ["A", "B"]
         {
             let source = try landscapeExpressionProperty(package, object, arm)
-            let branch = catch readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
+            let branch = catch readAttributeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
             {
                 try checkCancellation()
                 continue
@@ -919,7 +926,8 @@ private func readOverrides(package: *const Package, reader: *Archive, settings: 
     }
 }
 
-private func readMaterialInputs(package: *const Package, reader: *Archive, parameters: *MaterialParameters, settings: *SurfaceSettings, result: *SurfaceSource) fail
+private func readMaterialInputs(package: *const Package, reader: *Archive, parameters: *MaterialParameters,
+                                settings: *SurfaceSettings, result: *SurfaceSource, attributes: *[..] const u8) fail
 {
     var property = Property{}
     while try package.readProperty(reader, ref property)
@@ -956,9 +964,15 @@ private func readMaterialInputs(package: *const Package, reader: *Archive, param
                 settings.unlit = (try package.readNumberedName(ref value)) == "MSM_Unlit"
             }
 
+        case "bUseMaterialAttributes":
+            settings.useMaterialAttributes = property.truth
+
+        case "MaterialAttributes":
+            deref attributes = property.data
+
         default:
             let slot = surfaceInput(name)
-            if slot != .Unknown
+            if slot != .Unknown and not settings.useMaterialAttributes
             {
                 if not settings.unlit and slot == .BaseColor
                 {
@@ -979,8 +993,7 @@ private func readMaterialInputs(package: *const Package, reader: *Archive, param
                                          (not parsed.present and property.data.count >= 4 and Math.readLittleEndian!{s32}(property.data, 0) != 0)
                 }
             }
-            else if (name == "MaterialAttributes" or
-                     name == "FrontMaterial" or
+            else if (name == "FrontMaterial" or
                      name == "WorldPositionOffset" or
                      name == "PixelDepthOffset") and
                     property.data.count >= 4 and
@@ -990,6 +1003,38 @@ private func readMaterialInputs(package: *const Package, reader: *Archive, param
             }
         }
     }
+}
+
+private func readMaterialAttributes(mounts: *ProjectMounts, package: *const Package, attributes: [..] const u8,
+                                    parameters: *MaterialParameters)->SurfaceSource fail
+{
+    var result: SurfaceSource
+    if attributes.count < 4 or not Math.readLittleEndian!{s32}(attributes, 0)
+    {
+        return #move result
+    }
+
+    // The active bundle replaces the legacy pins. This projection does not
+    // evaluate all material attributes (for example world position offset).
+    result.approximate = true
+    for field in ["BaseColor", "Normal", "Roughness", "Metallic", "AmbientOcclusion", "EmissiveColor", "Opacity", "OpacityMask"]
+    {
+        let slot = surfaceInput(field)
+        var steps: u32
+        var value = catch readAttributeSignal(mounts, package, attributes, field, slot, parameters, 0, ref steps)
+        {
+            try checkCancellation()
+            continue
+        }
+        if value.vertexColor and slot != .BaseColor and slot != .Opacity and slot != .OpacityMask
+        {
+            value.vertexColor = false
+        }
+
+        result.values[cast(u32, slot)] = #move value
+    }
+
+    return #move result
 }
 
 private func surfaceInput(name: string)->SurfaceInput

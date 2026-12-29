@@ -131,6 +131,8 @@ impl CameraFrame
             .farPlane   = range.farPlane
             .lens       = camera.isOrthographic() ? {range.nearPlane, range.farPlane - range.nearPlane} : {}
             .lodPixels  = Renderer.viewPixels(camera, .outputHeight)
+
+            .outputProjection = .view.multiplied(.projection)
         }
 
         let resolution = settings.resolution.forTarget(.outputWidth, .outputHeight)
@@ -151,9 +153,8 @@ impl CameraFrame
 
         .updateScale(resolution)
         let size = renderSize(.outputWidth, .outputHeight, resolution.clampScale(.resolution.scale), Upscaler.supports(features))
-        .width            = size.width
-        .height           = size.height
-        .outputProjection = .view.multiplied(.projection)
+        .width          = size.width
+        .height         = size.height
         .viewProjection = .outputProjection
 
         // The probe diagnostics show current measurements. The temporal upscaler resolves

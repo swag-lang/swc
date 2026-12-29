@@ -925,15 +925,15 @@ private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: Texture
 // Reads the representative extent and its canvas without allocating decoded pixels.
 internal func textureSourceExtent(input: [..] const u8)->(s32, s32) fail
 {
-    let header = try Pixel.ImageReader.decode("", input, {decodePixels: false, decodeMetadata: false})
-    if header.info.representativeIndex >= header.info.frames.count
+    let header = try Pixel.ImageReader.probe("", input)
+    if header.representativeIndex >= header.frames.count
     {
         fail Errors.InvalidFormatError{"the texture has no representative image"}
     }
 
-    let frame  = ref header.info.frames[header.info.representativeIndex]
-    let width  = Math.max(frame.width, header.info.canvasWidth)
-    let height = Math.max(frame.height, header.info.canvasHeight)
+    let frame  = ref header.frames[header.representativeIndex]
+    let width  = Math.max(frame.width, header.canvasWidth)
+    let height = Math.max(frame.height, header.canvasHeight)
     if width <= 0 or height <= 0
     {
         fail Errors.InvalidFormatError{"the texture has an invalid image extent"}

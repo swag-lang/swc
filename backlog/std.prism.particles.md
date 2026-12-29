@@ -349,12 +349,20 @@ Emitters, CPU and GPU simulation, sprite and ribbon rendering, coverage budgets,
 ### std.prism.particles.026 — Keep ribbon shape stable through turns and uneven updates
 
 - Tags: #feature #test #rendering #3d
-- Next: Compare ParticleTrail.sample with arc-length resampling and adaptive subdivisions using a
-  known spline or supplied tangents. Test fast turns, reversals, duplicate points, camera alignment,
-  stationary heads, teleport and stop. Add length-based UVs and verify midpoint sorting at
-  crossings.
-- Evidence: Spacing sets a minimum distance. One head update can store at most one new sample. A
-  chord spanning 60 degrees deviates by 13.4 percent of the radius at its midpoint.
+- Evidence: ParticleTrail now retains a significant observed bend when a new head would
+  replace the pending point and cut across the path. The corner keeps its original age and
+  appearance. Straight runs use the configured spacing, with the same capacity and eviction.
+- Evidence: At 900 × 506, two angular tracks sampled at the same cadence and 0.635 m spacing
+  rose from 8.3% to 95.2% silhouette overlap (intersection over union at 80 display codes)
+  against the render retaining every supplied head. The sparse tracks used 19 and 34 points
+  together, compared with 146 points in the control.
+- Evidence: Software Vulkan at 800 x 450, with 96 warmed frames per variant, measured
+  a median GPU frame of 22.53 to 23.11 ms with two ribbons, and 37.02 to 62.11 ms
+  in a stress scene with 48 overlapping ribbons. In that scene, the transparency passes
+  rose from 26.71 to 43.67 ms as the tracks retained 456 to 816 points.
+- Next: Compare the sampled path with arc-length resampling under larger or jittered updates;
+  observed bends cannot recover motion between head updates. Exercise reversals, camera
+  alignment and discontinuities, and verify midpoint sorting and UV stretch at crossings.
 - Done when: Measure projected chord error, width, UV stretch, cracks, twist and retained lifetime
   under jittered steps. Bound inserts at 1,024 points per strip and 16,384 per view. A discontinuity
   starts a fresh strip.

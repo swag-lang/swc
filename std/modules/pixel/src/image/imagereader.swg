@@ -746,12 +746,7 @@ public impl ImageReader
     // are not included.
     func decode(fileName: string, bytes: [..] const u8, options: DecodeOptions = {})->ImageReader fail
     {
-        if options.maxInputBytes and bytes.count > options.maxInputBytes
-        {
-            fail UnsupportedFormatError{"image exceeds the encoded byte limit"}
-        }
-
-        try options.checkRetainedBytes(0, bytes.count)
+        try checkEncodedInput(bytes.count, options)
 
         let found = try Image.selectDecoder(fileName, bytes)
 
@@ -760,6 +755,32 @@ public impl ImageReader
         try options.checkRetainedBytes(result.bytes.capacity, 0)
         try result.indexImages(found.type, options)
         return result
+    }
+
+    // Indexes the images without decoding their pixels or embedded metadata.
+    //
+    // The encoded bytes are borrowed for this call. The returned index owns its frame information.
+    func probe(fileName: string, bytes: [..] const u8, options: DecodeOptions = {})->ImageSetInfo fail
+        where result from nothing
+    {
+        try checkEncodedInput(bytes.count, options)
+        let found = try Image.selectDecoder(fileName, bytes)
+        var headerOptions = options
+        headerOptions.decodePixels   = false
+        headerOptions.decodeMetadata = false
+        var reader: ImageReader
+        try reader.indexImages(found.type, headerOptions, bytes)
+        return #move reader.info
+    }
+
+    private func checkEncodedInput(size: u64, options: DecodeOptions) fail
+    {
+        if options.maxInputBytes and size > options.maxInputBytes
+        {
+            fail UnsupportedFormatError{"image exceeds the encoded byte limit"}
+        }
+
+        try options.checkRetainedBytes(0, size)
     }
 
     internal func decodeAnimationWith!{T}(bytes: [..] const u8, options: DecodeOptions)->ImageReader fail
@@ -788,7 +809,7 @@ public impl ImageReader
         return .decoder
     }
 
-    internal mtd indexImages(decoderType: *const TypeInfoStruct, options: DecodeOptions) fail
+    internal mtd indexImages(decoderType: *const TypeInfoStruct, options: DecodeOptions, borrowed: maybe [..] const u8 = null) fail
         where .decoderType keeps decoderType
     {
         let decoder = .createDecoder(decoderType, options)
@@ -798,14 +819,14 @@ public impl ImageReader
             .single = unwrap Swag.makeInterface(decoder, decoderType, IImageDecoder)
         }
 
-        try .indexImages()
+        try .indexImages(borrowed)
     }
 
-    private mtd indexImages() fail
+    private mtd indexImages(borrowed: maybe [..] const u8 = null) fail
     {
-        try .checkAdditionalRetainedBytes(0)
-
-        let bytes = .encoded()
+        let bytes      = borrowed orelse .encoded()
+        let inputBytes = borrowed != null ? bytes.count : 0_u64
+        try .checkAdditionalRetainedBytes(inputBytes)
         if .multiple
         {
             .info = try .multiple.open(bytes, .options)
@@ -841,7 +862,7 @@ public impl ImageReader
             }
         }
 
-        try .checkAdditionalRetainedBytes(0)
+        try .checkAdditionalRetainedBytes(inputBytes)
     }
 
     // Loads a file into owned storage and indexes its images using content and the filename hint.

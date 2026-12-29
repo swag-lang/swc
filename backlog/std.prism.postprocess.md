@@ -530,9 +530,12 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.030 — Account for output-size work in dynamic resolution
 
 - Tags: #optim #test #gpu #rendering #3d
-- Next: Replay synthetic timings in dynamicresolution.swg and measured scale sweeps. Fit fixed plus
-  pixel-dependent cost and compare with the current square-root rule. Test delayed GPU results,
-  rapid motion, stalls, window resize and the 0.05 scale steps.
+- Progress: dynamic resolution budgets the measured graphics-queue time of temporal upscale,
+  sharpen and output separately from scene pixels. A 96-frame replay with three-frame timing
+  delay reduced missed deadlines from 28 to 7 at both 16.6 and 33.3 ms. Manual scale and the
+  timing-only controller keep their existing behavior.
+- Next: replay measured scale sweeps and compare transient workloads, render-graph changes
+  and output resizes. Measure detail during rapid motion at the same deadline.
 - Evidence: For a modeled 24 ms frame including 12 ms fixed, the continuous square-root prediction
   of 0.832 yields 20.3 ms instead of 16.6. The idealized fixed-cost model needs 0.619 before
   snapping.

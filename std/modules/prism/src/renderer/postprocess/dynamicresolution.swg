@@ -6,7 +6,8 @@ using Core, Core.Math
 //
 // The cost of the scene passes grows with the pixels they shade, the square of the scale: a frame
 // that took `t` milliseconds at scale `s` would take the target time at about
-// `s * sqrt(target / t)`. The controller lowers the scale only after consecutive frames exceed
+// `s * sqrt(target / t)`. The renderer first deducts measured output-sized work from both
+// the target and the frame time. The controller lowers the scale only after consecutive frames exceed
 // [[Prism.ResolutionSettings.targetMs]]. The renderer allows a longer transient during fast
 // camera motion to preserve detail while temporal reconstruction has less usable history.
 // The scale rises one step at a time when the next step fits with a margin. It ignores the
@@ -25,18 +26,20 @@ struct DynamicResolution
         scale: f32 = 1     // Render scale of the frames to come.
     }
 
-    averageMs:     f32     // Smoothed frame time during recovery.
-    settle:        u32 = DynamicResolution.SettleFrames     // Frames whose time is ignored.
-    roomy:         u32     // Consecutive frames that had room for a larger scale.
-    overBudget:    u32
-    fastestOverMs: f32
-    motionFrames:  u32
-    previousEye:   Vector3
-    previousBack:  Vector3
-    previousRight: Vector3
-    previousFov:   f32
-    outputPixels:  f64     // Area of the last output used by the renderer.
-    resizePixels:  f64     // Scene pixel budget carried through consecutive resizes until timings settle.
+    averageMs           : f32     // Smoothed frame time during recovery.
+    averageOutputMs     : f32     // Smoothed output-sized work from the same frames.
+    settle              : u32 = DynamicResolution.SettleFrames     // Frames whose time is ignored.
+    roomy               : u32     // Consecutive frames that had room for a larger scale.
+    overBudget          : u32
+    fastestOverMs       : f32
+    fastestOverOutputMs : f32
+    motionFrames        : u32
+    previousEye         : Vector3
+    previousBack        : Vector3
+    previousRight       : Vector3
+    previousFov         : f32
+    outputPixels        : f64     // Area of the last output used by the renderer.
+    resizePixels        : f64     // Scene pixel budget carried through consecutive resizes until timings settle.
 }
 
 impl DynamicResolution
@@ -89,6 +92,13 @@ impl DynamicResolution
     // requires eight and limits the drop to one step. The recovery wait halves when the
     // estimated time at the next step fits within 75% of the budget.
     mtd update(frameMs: f32, settings: ResolutionSettings)->bool
+        => .updateMeasured(frameMs, 0, settings)
+}
+
+internal impl DynamicResolution
+{
+    // Updates from a timed frame whose output-sized passes retain their cost when the scale changes.
+    mtd updateMeasured(frameMs, outputMs: f32, settings: ResolutionSettings)->bool
     {
         let bounded = snapped(.scale, settings)
         if bounded != .scale
@@ -97,7 +107,7 @@ impl DynamicResolution
             return true
         }
 
-        if not settings.dynamic or frameMs <= 0 or settings.targetMs <= 0
+        if not settings.dynamic or not Math.isFinite(frameMs) or frameMs <= 0 or settings.targetMs <= 0
         {
             return false
         }
@@ -110,21 +120,35 @@ impl DynamicResolution
 
         .resizePixels = 0
         let target = settings.targetMs
+        let fixed  = Math.isFinite(outputMs) ? Math.clamp(outputMs, 0, frameMs) : 0
         if frameMs > target
         {
             // Even the fastest frame in the run must justify the drop. A single
             // upload or pipeline stall cannot determine the size of the next grid.
-            .roomy         = 0
-            .averageMs     = 0
-            .fastestOverMs = .overBudget ? Math.min(.fastestOverMs, frameMs) : frameMs
-            .overBudget    += 1
+            .roomy           = 0
+            .averageMs       = 0
+            .averageOutputMs = 0
+            if not .overBudget or frameMs < .fastestOverMs
+            {
+                .fastestOverMs       = frameMs
+                .fastestOverOutputMs = fixed
+            }
+
+            .overBudget += 1
             if .overBudget < (.motionFrames ? 8 : 3)
             {
                 return false
             }
 
             .overBudget = 0
-            var lower = stepAtMost(.scale * Math.sqrt(target / .fastestOverMs), settings)
+            let sceneMs = .fastestOverMs - .fastestOverOutputMs
+            if sceneMs <= 0
+            {
+                return false
+            }
+
+            let sceneBudget = Math.max(target - .fastestOverOutputMs, 0)
+            var lower = stepAtMost(.scale * Math.sqrt(sceneBudget / sceneMs), settings)
             if .motionFrames
             {
                 lower = Math.max(lower, snapped(.scale - Step, settings))
@@ -140,10 +164,13 @@ impl DynamicResolution
         }
 
         .overBudget = 0
-        .averageMs  = .averageMs > 0 ? Math.lerp(.averageMs, frameMs, Smoothing) : frameMs
-        let higher = snapped(.scale + Step, settings)
-        let ratio  = higher / .scale
-        let nextMs = .averageMs * ratio * ratio
+        let weight  = .averageMs > 0 ? Smoothing : 1
+        .averageMs       = Math.lerp(.averageMs, frameMs, weight)
+        .averageOutputMs = Math.lerp(.averageOutputMs, fixed, weight)
+        let higher  = snapped(.scale + Step, settings)
+        let ratio   = higher / .scale
+        let sceneMs = .averageMs - .averageOutputMs
+        let nextMs  = .averageOutputMs + sceneMs * ratio * ratio
         if higher <= .scale or nextMs > target * Headroom
         {
             .roomy = 0
@@ -172,11 +199,12 @@ private impl DynamicResolution
 
     mtd setScale(scale: f32)
     {
-        .scale        = scale
-        .averageMs    = 0
-        .settle       = SettleFrames
-        .roomy        = 0
-        .overBudget   = 0
+        .scale           = scale
+        .averageMs       = 0
+        .averageOutputMs = 0
+        .settle          = SettleFrames
+        .roomy           = 0
+        .overBudget      = 0
         .resizePixels = 0
     }
 }

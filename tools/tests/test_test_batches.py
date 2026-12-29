@@ -114,6 +114,8 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(test_batches.default_workers(20, 14 * gigabyte, 'devmode'), 5)
         self.assertEqual(test_batches.default_workers(64, None, 'devmode'), 8)
         self.assertEqual(test_batches.default_workers(2, 4 * gigabyte, 'release'), 1)
+        self.assertEqual(test_batches.default_workers(4, 16 * gigabyte, 'devmode'), 2)
+        self.assertEqual(test_batches.default_workers(4, 2 * gigabyte, 'release'), 1)
         self.assertEqual(test_batches.default_workers(20, 16 * gigabyte, 'release', vulkan=True), 5)
 
     def test_a_failed_check_is_attributed_to_its_own_test(self):
@@ -134,7 +136,8 @@ class BatchTests(unittest.TestCase):
             launches.append(files)
             return outputs[len(launches) - 1]
         runner.launch = launch
-        with redirect_stdout(io.StringIO()):
+        self.printed = io.StringIO()
+        with redirect_stdout(self.printed):
             runner.passed['std', 'm'], runner.failures['std', 'm'], runner.silent['std', 'm'] = 0, 0, []
             runner.run_batch('std', 'm', ['src/a.swg', 'src/b.swg', 'src/c.swg'])
         return launches, runner
@@ -145,6 +148,10 @@ class BatchTests(unittest.TestCase):
             (0, event('start', 'b.swg:1') + event('pass', 'b.swg:1') + event('start', 'c.swg:1') + event('pass', 'c.swg:1') + TALLY)])
         self.assertEqual(launches[1:], [['src/b.swg', 'src/c.swg']])
         self.assertEqual((runner.passed['std', 'm'], runner.failures['std', 'm']), (2, 1))
+
+    def test_each_batch_reports_its_time_and_its_log(self):
+        self.run_module([(0, event('start', 'a.swg:1') + event('pass', 'a.swg:1') + TALLY)])
+        self.assertRegex(self.printed.getvalue(), r'batch std/m files=3 tests=1 time=\d+\.\d s log=.+m-1\.log')
 
     def test_a_failure_before_any_test_is_reported_once(self):
         launches, runner = self.run_module([(1, 'message: cannot start\n')])

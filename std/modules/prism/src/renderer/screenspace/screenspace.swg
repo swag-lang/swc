@@ -1204,7 +1204,7 @@ impl ScreenSpaceLighting
         // previous mask once more, without producing a new one or copying color.
         if reactive or (valid and response > 0 and .wroteMask)
         {
-            mask = graph.createReprojectedHistory("anti-aliasing reactive mask", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
+            mask = graph.createReprojectedHistory("anti-aliasing reactive mask", {width: width, height: height, format: .Rgba8, mipmaps: false, storage: true})
             if reactive
             {
                 flags |= .Reactive

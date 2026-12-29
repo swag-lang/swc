@@ -1005,21 +1005,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: that program is refused, and a move of a variable that no task has is accepted.
 - Related: design.safety.005
 
-### design.safety.012 — A condition of an operator is not proven when a generated comparison calls it
-
-- Tags: #safety #values #soundness
-- Problem: `==` on a tuple, an array or a struct that holds a type with `opEquals` calls a generated function, and `a == b` on the type itself does too. The strict checkers skip the generated functions, so a clause `when` of `opEquals` is neither proven nor tested: the body runs with a false fact. Other clauses of `opEquals` are probably lost the same way.
-- Evidence: `struct S { v: u64 }`, `mtd opEquals(o: S)->bool when o.v < 4`, then `a == b` with `v` of 100 million is accepted and runs. `strict/threads/threads.swg` returns early for the kind `.Equal`.
-- Next: Judge the calls that a generated comparison makes, or refuse an `opEquals` with a clause that the generated code cannot prove.
-- Done when: the program above is refused.
-- Related: design.safety.007
-
 ### design.safety.013 — `never recurses` is not checked through an interface
 
 - Tags: #safety #values #soundness
 - Problem: A method that says `never recurses` can call itself through an interface value: the call takes the word of the interface method, and no circle is looked for through it.
 - Evidence: `impl I for S { mtd impl f() { let i: I = me; i.f() } }` with `mtd f() where never recurses` in `I` is accepted and overflows the stack. `strict/values/circle.swg` only follows direct calls.
-- Next: Find the circles through the implementations of an interface method that says `never recurses`, or ask an implementation to make no call through an interface that says nothing about it.
+- Next: refusing the dispatch in the implementation alone is not enough, since a function that it calls can dispatch for it, also in another module. Either a
+  signature tells that a function calls through an interface, or no implementation of such a method can do so, directly or not. Nothing in the repository uses
+  `never recurses` today: the owner can choose which.
 - Done when: the program above is refused.
 - Related: design.safety.007
 

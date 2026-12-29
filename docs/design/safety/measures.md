@@ -627,8 +627,13 @@ in `swagvault` and 12,370 to 10,915 in `gui`.
 **A read through a field that received a view.** What a call reads through such a field was not checked. Same command and unit as above, before /
 after: `core` 3,957.9 / 3,958.0, the compiler 12,246.8 / 12,246.7, `gui` 18,612.8 / 18,613.0, `swagvault` 10,555.0 / 10,556.7.
 
+**A result clause that cannot be said.** The help no longer proposes `result from any T`. Same command and unit as above, before / after: `core`
+3,972.0 / 3,972.0, the compiler 12,248.1 / 12,248.2, `gui` 18,621.2 / 18,621.2, `swagvault` 10,554.9 / 10,554.9.
+
 **Moving a lock or an atomic through a pointer or a capture needs trust.** Millions of instructions of `sema`, before / after: `core` 3,966.9 /
 3,966.8, `gui` 18,641 / 18,642.
 
 **Enumerations read from a number need trust, and a cancellable wait ends no loan.** Two rules of the typed code and of a table of the runtime,
 with no walk added: not measured.
+
+**No condition on an `opEquals` that the compiler calls.** One test by condition of a function, with no walk: not measured.

@@ -1,6 +1,7 @@
 //! Format: VP9 inter prediction.
 //! Role: Interpolates blocks out of the reference frames, at their own scale or resampled.
 //
+#global #[Swag.StrictSafety]
 #global namespace Vp9
 #global internal
 
@@ -48,7 +49,8 @@ private const Kernels: [4, 16, 8] s16 = [
 // One plane of a reference frame. Samples outside the frame repeat its nearest edge sample.
 struct ReferencePlane
 {
-    samples:  maybe [*] const u8     // Native samples, whose strides count samples.
+    #[Swag.View]
+    samples:  maybe [..] const u8     // Native samples, whose strides count samples.
     stride:   u32
     width:    s32
     height:   s32
@@ -77,7 +79,7 @@ private struct TapPairs
     fourth: Simd.S8x16
 }
 
-private func tapPairs(kernel: [*] const s16)->TapPairs
+private func tapPairs(kernel: *const ([8] s16))->TapPairs
 {
     #[Swag.Inline]
     func pair(low, high: s16)->Simd.S8x16
@@ -85,7 +87,7 @@ private func tapPairs(kernel: [*] const s16)->TapPairs
         return cast #bit(Simd.S8x16, Simd.splat(cast(u16, (cast #wrap(u32, low) & 0xFF) | ((cast #wrap(u32, high) & 0xFF) << 8))))
     }
 
-    return {pair(kernel[0], kernel[1]), pair(kernel[2], kernel[3]), pair(kernel[4], kernel[5]), pair(kernel[6], kernel[7])}
+    return {pair((deref kernel)[0], (deref kernel)[1]), pair((deref kernel)[2], (deref kernel)[3]), pair((deref kernel)[4], (deref kernel)[5]), pair((deref kernel)[6], (deref kernel)[7])}
 }
 
 // Rounds the sum of the four products to samples.
@@ -115,69 +117,71 @@ private func filterEight(source: Simd.U8x16, taps: *const TapPairs)->Simd.S16x8
 }
 
 #[Swag.Inline]
-private func storeSamples!{Count: u32, Average: bool}(destination: [*] u8, samples: Simd.U8x16)
+private func storeSamples!{Count: u32, Average: bool}(destination: [..] u8, samples: Simd.U8x16)
 {
     #static if Count == 16
     {
-        Simd.store(destination, Average ? Simd.average(Simd.load(destination), samples) : samples)
+        Slice.storeAt(destination, 0, Average ? Simd.average(Slice.loadAt!{Simd.U8x16}(destination), samples) : samples)
     }
     else if Count == 8
     {
-        let before = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, destination)[0]))
-        Simd.storeLow8(destination, Average ? Simd.average(before, samples) : samples)
+        let before = cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u64}(destination)))
+        let stored = Average ? Simd.average(before, samples) : samples
+        Slice.storeAt(destination, 0, cast #bit(Simd.U64x2, stored)[0])
     }
     else
     {
-        let before = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u32, destination)[0]))
-        Simd.storeLow4(destination, Average ? Simd.average(before, samples) : samples)
+        let before = cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u32}(destination)))
+        let stored = Average ? Simd.average(before, samples) : samples
+        Slice.storeAt(destination, 0, cast #bit(Simd.U32x4, stored)[0])
     }
 }
 
-private func copyBlock!{Average: bool}(destination: [*] u8, stride: u32, source: [*] const u8, sourceStride, width, height: u32)
+private func copyBlock!{Average: bool}(destination: [..] u8, stride: u32, source: [..] const u8, sourceStride, width, height: u32)
 {
     for row in height
     {
-        let output = destination + cast(u64, row) * stride
-        let input  = source + cast(u64, row) * sourceStride
+        let output = destination[cast(u64, row) * stride until destination.count]
+        let input  = source[cast(u64, row) * sourceStride until source.count]
         if width >= 16
         {
             for group in width / 16
             {
-                storeSamples!{16, Average}(output + group * 16, Simd.load(input + group * 16))
+                storeSamples!{16, Average}(output[group * 16 until output.count], Slice.loadAt!{Simd.U8x16}(input, group * 16))
             }
         }
         else if width == 8
         {
-            storeSamples!{8, Average}(output, cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, input)[0])))
+            storeSamples!{8, Average}(output, cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u64}(input))))
         }
         else
         {
-            storeSamples!{4, Average}(output, cast #bit(Simd.U8x16, Simd.splat(cast([*] const u32, input)[0])))
+            storeSamples!{4, Average}(output, cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u32}(input))))
         }
     }
 }
 
-private func filterRows!{Average: bool}(destination: [*] u8, stride: u32, source: [*] const u8, sourceStride, width, height: u32, kernel: [*] const s16)
+// `source` starts at the first weighted sample, three before the first predicted one.
+private func filterRows!{Average: bool}(destination: [..] u8, stride: u32, source: [..] const u8, sourceStride, width, height: u32, kernel: *const ([8] s16))
 {
     let taps = tapPairs(kernel)
     for row in height
     {
-        let output = destination + cast(u64, row) * stride
-        let input  = source + cast(u64, row) * sourceStride - 3
+        let output = destination[cast(u64, row) * stride until destination.count]
+        let input  = source[cast(u64, row) * sourceStride until source.count]
         if width >= 16
         {
             for group in width / 16
             {
-                let start = input + group * 16
-                let low   = filterEight(Simd.load(start), ref taps)
-                let high  = filterEight(Simd.load(start + 8), ref taps)
-                storeSamples!{16, Average}(output + group * 16, Simd.packUnsigned(low, high))
+                let low  = filterEight(Slice.loadAt!{Simd.U8x16}(input, group * 16), ref taps)
+                let high = filterEight(Slice.loadAt!{Simd.U8x16}(input, group * 16 + 8), ref taps)
+                storeSamples!{16, Average}(output[group * 16 until output.count], Simd.packUnsigned(low, high))
             }
 
             continue
         }
 
-        let samples = filterEight(Simd.load(input), ref taps)
+        let samples = filterEight(Slice.loadAt!{Simd.U8x16}(input), ref taps)
         let packed  = Simd.packUnsigned(samples, samples)
         if width == 8
         {
@@ -190,7 +194,8 @@ private func filterRows!{Average: bool}(destination: [*] u8, stride: u32, source
     }
 }
 
-private func filterColumns!{Average: bool}(destination: [*] u8, stride: u32, source: [*] const u8, sourceStride, width, height: u32, kernel: [*] const s16)
+// `source` starts at the first weighted sample, three rows above the first predicted one.
+private func filterColumns!{Average: bool}(destination: [..] u8, stride: u32, source: [..] const u8, sourceStride, width, height: u32, kernel: *const ([8] s16))
 {
     let taps = tapPairs(kernel)
     if width >= 16
@@ -198,18 +203,18 @@ private func filterColumns!{Average: bool}(destination: [*] u8, stride: u32, sou
         for group in width / 16
         {
             // Consecutive rows share seven of their eight inputs, so the rows slide through the loop.
-            var line = source + group * 16 - 3 * cast(s64, sourceStride)
+            var line = cast(u64, group * 16)
             var rows: [8] Simd.U8x16
             for index in 7_u32
             {
-                rows[index] = Simd.load(line)
+                rows[index] = Slice.loadAt!{Simd.U8x16}(source, line)
                 line        += sourceStride
             }
 
-            var output = destination + group * 16
+            var output = cast(u64, group * 16)
             for _ in height
             {
-                rows[7] = Simd.load(line)
+                rows[7] = Slice.loadAt!{Simd.U8x16}(source, line)
                 line    += sourceStride
                 let low = roundSamples(Simd.mulAddPairs(Simd.interleaveLow(rows[0], rows[1]), taps.first),
                                        Simd.mulAddPairs(Simd.interleaveLow(rows[2], rows[3]), taps.second),
@@ -219,7 +224,7 @@ private func filterColumns!{Average: bool}(destination: [*] u8, stride: u32, sou
                                         Simd.mulAddPairs(Simd.interleaveHigh(rows[2], rows[3]), taps.second),
                                         Simd.mulAddPairs(Simd.interleaveHigh(rows[4], rows[5]), taps.third),
                                         Simd.mulAddPairs(Simd.interleaveHigh(rows[6], rows[7]), taps.fourth))
-                storeSamples!{16, Average}(output, Simd.packUnsigned(low, high))
+                storeSamples!{16, Average}(destination[output until destination.count], Simd.packUnsigned(low, high))
                 output += stride
                 for index in 7_u32
                 {
@@ -232,25 +237,25 @@ private func filterColumns!{Average: bool}(destination: [*] u8, stride: u32, sou
     }
 
     #[Swag.Inline]
-    func loadRow(line: [*] const u8, width: u32)->Simd.U8x16
+    func loadRow(source: [..] const u8, line: u64, width: u32)->Simd.U8x16
     {
         // A narrow row reads no further than its own samples: the block may end its plane.
-        return width == 8 ? cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, line)[0])) :
-               cast #bit(Simd.U8x16, Simd.splat(cast([*] const u32, line)[0]))
+        return width == 8 ? cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u64}(source, line))) :
+               cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u32}(source, line)))
     }
 
-    var line = source - 3 * cast(s64, sourceStride)
+    var line: u64
     var rows: [8] Simd.U8x16
     for index in 7_u32
     {
-        rows[index] = loadRow(line, width)
+        rows[index] = loadRow(source, line, width)
         line        += sourceStride
     }
 
-    var output = destination
+    var output: u64
     for _ in height
     {
-        rows[7] = loadRow(line, width)
+        rows[7] = loadRow(source, line, width)
         line    += sourceStride
         let samples = roundSamples(Simd.mulAddPairs(Simd.interleaveLow(rows[0], rows[1]), taps.first),
                                    Simd.mulAddPairs(Simd.interleaveLow(rows[2], rows[3]), taps.second),
@@ -259,11 +264,11 @@ private func filterColumns!{Average: bool}(destination: [*] u8, stride: u32, sou
         let packed = Simd.packUnsigned(samples, samples)
         if width == 8
         {
-            storeSamples!{8, Average}(output, packed)
+            storeSamples!{8, Average}(destination[output until destination.count], packed)
         }
         else
         {
-            storeSamples!{4, Average}(output, packed)
+            storeSamples!{4, Average}(destination[output until destination.count], packed)
         }
 
         output += stride
@@ -275,56 +280,57 @@ private func filterColumns!{Average: bool}(destination: [*] u8, stride: u32, sou
 }
 
 // Copies a block of words.
-private func copyDeepBlock!{Average: bool}(destination: [*] u16, stride: u32, source: [*] const u16, sourceStride, width, height: u32)
+private func copyDeepBlock!{Average: bool}(destination: [..] u16, stride: u32, source: [..] const u16, sourceStride, width, height: u32)
 {
     for row in height
     {
-        let output = destination + cast(u64, row) * stride
-        let input  = source + cast(u64, row) * sourceStride
+        let output = destination[cast(u64, row) * stride until destination.count]
+        let input  = source[cast(u64, row) * sourceStride until source.count]
         if width == 4
         {
-            storeDeepSamples!{4, Average}(output, cast #bit(Simd.U16x8, Simd.splat(cast([*] const u64, input)[0])))
+            storeDeepSamples!{4, Average}(output, cast #bit(Simd.U16x8, Simd.splat(Slice.loadAt!{u64}(input))))
             continue
         }
 
         for group in width / 8
         {
-            storeDeepSamples!{8, Average}(output + group * 8, Simd.load(input + group * 8))
+            storeDeepSamples!{8, Average}(output[group * 8 until output.count], Slice.loadAt!{Simd.U16x8}(input, group * 8))
         }
     }
 }
 
 #[Swag.Inline]
-private func storeDeepSamples!{Count: u32, Average: bool}(destination: [*] u16, samples: Simd.U16x8)
+private func storeDeepSamples!{Count: u32, Average: bool}(destination: [..] u16, samples: Simd.U16x8)
 {
     #static if Count == 8
     {
-        Simd.store(destination, Average ? Simd.average(Simd.load(destination), samples) : samples)
+        Slice.storeAt(destination, 0, Average ? Simd.average(Slice.loadAt!{Simd.U16x8}(destination), samples) : samples)
     }
     else
     {
-        let before = cast #bit(Simd.U16x8, Simd.splat(cast([*] const u64, destination)[0]))
-        Simd.storeLow8(cast([*] u8, destination), cast #bit(Simd.U8x16, Average ? Simd.average(before, samples) : samples))
+        let before = cast #bit(Simd.U16x8, Simd.splat(Slice.loadAt!{u64}(destination)))
+        let stored = Average ? Simd.average(before, samples) : samples
+        Slice.storeAt(destination, 0, cast #bit(Simd.U64x2, stored)[0])
     }
 }
 
-// Filters a block of words. `source` addresses the first weighted sample and `step` leads to the next one,
+// Filters a block of words. `source` starts at the first weighted sample and `step` leads to the next one,
 // along the row or down the column.
-private func filterDeepBlock!{Average: bool}(destination: [*] u16, stride: u32, source: [*] const u16, sourceStride, step, width, height: u32, kernel: [*] const s16, bitDepth: u32)
+private func filterDeepBlock!{Average: bool}(destination: [..] u16, stride: u32, source: [..] const u16, sourceStride, step, width, height: u32, kernel: *const ([8] s16), bitDepth: u32)
 {
     let maximum = Simd.splat(cast(s16, maximumSample!{u16}(bitDepth)))
     var taps: [4] Simd.S16x8
     for ref pair, index in taps
     {
         deref pair = cast #bit(Simd.S16x8,
-                               Simd.interleaveLow(cast #bit(Simd.U16x8, Simd.splat(kernel[2 * index])),
-                                                  cast #bit(Simd.U16x8, Simd.splat(kernel[2 * index + 1]))))
+                               Simd.interleaveLow(cast #bit(Simd.U16x8, Simd.splat((deref kernel)[2 * index])),
+                                                  cast #bit(Simd.U16x8, Simd.splat((deref kernel)[2 * index + 1]))))
     }
 
     for row in height
     {
-        let output = destination + cast(u64, row) * stride
-        let input  = source + cast(u64, row) * sourceStride
+        let output = destination[cast(u64, row) * stride until destination.count]
+        let input  = source[cast(u64, row) * sourceStride until source.count]
 
         // A block of four computes eight samples and keeps the first half.
         for group in (width + 7) / 8
@@ -333,9 +339,9 @@ private func filterDeepBlock!{Average: bool}(destination: [*] u16, stride: u32, 
             var high = low
             for pair in 4_u32
             {
-                let start  = input + group * 8 + cast(u64, 2 * pair) * step
-                let first  = Simd.load(start)
-                let second = Simd.load(start + step)
+                let start  = group * 8 + cast(u64, 2 * pair) * step
+                let first  = Slice.loadAt!{Simd.U16x8}(input, start)
+                let second = Slice.loadAt!{Simd.U16x8}(input, start + step)
                 low  += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(first, second)), taps[pair])
                 high += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveHigh(first, second)), taps[pair])
             }
@@ -347,14 +353,14 @@ private func filterDeepBlock!{Average: bool}(destination: [*] u16, stride: u32, 
             }
             else
             {
-                storeDeepSamples!{8, Average}(output + group * 8, cast #bit(Simd.U16x8, samples))
+                storeDeepSamples!{8, Average}(output[group * 8 until output.count], cast #bit(Simd.U16x8, samples))
             }
         }
     }
 }
 
 #[Swag.Inline]
-private func copySamples!{T, Average: bool}(destination: [*] T, stride: u32, source: [*] const T, sourceStride, width, height: u32)
+private func copySamples!{T, Average: bool}(destination: [..] T, stride: u32, source: [..] const T, sourceStride, width, height: u32)
 {
     #static if T == u8
     {
@@ -367,7 +373,7 @@ private func copySamples!{T, Average: bool}(destination: [*] T, stride: u32, sou
 }
 
 #[Swag.Inline]
-private func filterAlongRows!{T, Average: bool}(destination: [*] T, stride: u32, source: [*] const T, sourceStride, width, height: u32, kernel: [*] const s16, bitDepth: u32)
+private func filterAlongRows!{T, Average: bool}(destination: [..] T, stride: u32, source: [..] const T, sourceStride, width, height: u32, kernel: *const ([8] s16), bitDepth: u32)
 {
     #static if T == u8
     {
@@ -375,12 +381,12 @@ private func filterAlongRows!{T, Average: bool}(destination: [*] T, stride: u32,
     }
     else
     {
-        filterDeepBlock!{Average}(destination, stride, source - 3, sourceStride, 1, width, height, kernel, bitDepth)
+        filterDeepBlock!{Average}(destination, stride, source, sourceStride, 1, width, height, kernel, bitDepth)
     }
 }
 
 #[Swag.Inline]
-private func filterAlongColumns!{T, Average: bool}(destination: [*] T, stride: u32, source: [*] const T, sourceStride, width, height: u32, kernel: [*] const s16, bitDepth: u32)
+private func filterAlongColumns!{T, Average: bool}(destination: [..] T, stride: u32, source: [..] const T, sourceStride, width, height: u32, kernel: *const ([8] s16), bitDepth: u32)
 {
     #static if T == u8
     {
@@ -388,19 +394,19 @@ private func filterAlongColumns!{T, Average: bool}(destination: [*] T, stride: u
     }
     else
     {
-        filterDeepBlock!{Average}(destination, stride, source - 3 * cast(s64, sourceStride), sourceStride, sourceStride, width, height, kernel, bitDepth)
+        filterDeepBlock!{Average}(destination, stride, source, sourceStride, sourceStride, width, height, kernel, bitDepth)
     }
 }
 
 // Copies a window of the reference whose position may leave the frame on any side.
-private func buildWindow!{T}(window: [*] T, reference: *const ReferencePlane, column, row: s32, width, height: u32)
+private func buildWindow!{T}(window: [..] T, reference: *const ReferencePlane, column, row: s32, width, height: u32)
 {
     let last = reference.width - 1
     for index in height
     {
         let y      = clamp(row + cast(s32, index), 0, reference.height - 1)
-        let source = cast([*] const T, unwrap reference.samples) + cast(u64, y) * reference.stride
-        let output = window + index * WindowStride
+        let source = samplesOf!{T}(unwrap reference.samples)[cast(u64, y) * reference.stride until cast(u64, y) * reference.stride + cast(u64, reference.width)]
+        let output = window[index * WindowStride until (index + 1) * WindowStride]
         let before = cast(u32, clamp(-column, 0, cast(s32, width)))
         let inside = cast(u32, clamp(last + 1 - column, 0, cast(s32, width)))
         if before
@@ -410,28 +416,30 @@ private func buildWindow!{T}(window: [*] T, reference: *const ReferencePlane, co
 
         if inside > before
         {
-            Memory.copy(output + before, source + (column + cast(s32, before)), (inside - before) * #sizeof(T))
+            let start = cast(u64, column + cast(s32, before))
+            Slice.copy(output[before until inside], source[start until start + inside - before])
         }
 
         if inside < width
         {
             // A window wholly left of the frame never gets here: all its samples are inside.
-            fillSamples!{T}(output + max(inside, before), source[last], width - max(inside, before))
+            fillSamples!{T}(output[max(inside, before) until output.count], source[last], width - max(inside, before))
         }
     }
 }
 
 // Predicts a block from a reference of its own size. The position is in sixteenths of a sample, and
 // `Average` blends the result with the first prediction of a compound block.
-func predictUnscaled!{T, Average: bool}(destination: [*] T, stride: u32, reference: *const ReferencePlane, x, y: s32, width, height: u32, filter: Interpolation, scratch: *PredictionScratch)
+func predictUnscaled!{T, Average: bool}(destination: [..] T, stride: u32, reference: *const ReferencePlane, x, y: s32, width, height: u32, filter: Interpolation, scratch: *PredictionScratch)
 {
     let fractionX    = cast(u32, x & 15)
     let fractionY    = cast(u32, y & 15)
     let column       = x >> 4
     let row          = y >> 4
     let bitDepth     = reference.bitDepth
-    var source       = cast([*] const T, unwrap reference.samples)
+    var source       = samplesOf!{T}(unwrap reference.samples)
     var sourceStride = reference.stride
+    var at:          u64     // The first sample of the block in `source`.
 
     // The narrowest filters load the samples of an eight wide block.
     let reach = cast(s32, max(width, 8_u32))
@@ -440,50 +448,51 @@ func predictUnscaled!{T, Average: bool}(destination: [*] T, stride: u32, referen
        column + reach + 4 > reference.width or
        row + cast(s32, height) + 4 > reference.height
     {
-        let window = cast([*] T, scratch.window.buffer)
+        let window = mutableSamplesOf!{T}(Slice.asMutableBytes(scratch.window[0 until scratch.window.count]))
         buildWindow!{T}(window, reference, column - 3, row - 3, cast(u32, reach) + 7, height + 7)
-        source       = window + 3 * WindowStride + 3
+        source       = window
         sourceStride = WindowStride
+        at           = 3 * WindowStride + 3
     }
     else
     {
-        source += cast(s64, row) * sourceStride + column
+        at = cast(u64, cast(s64, row) * sourceStride + column)
     }
 
-    let kernels = cast([*] const s16, Kernels.buffer) + cast(u32, filter) * 128
+    let kernelSet = cast(u32, filter)
     if not fractionX and not fractionY
     {
-        copySamples!{T, Average}(destination, stride, source, sourceStride, width, height)
+        copySamples!{T, Average}(destination, stride, source[at until source.count], sourceStride, width, height)
     }
     else if not fractionY
     {
-        filterAlongRows!{T, Average}(destination, stride, source, sourceStride, width, height, kernels + fractionX * 8, bitDepth)
+        filterAlongRows!{T, Average}(destination, stride, source[at - 3 until source.count], sourceStride, width, height, ref Kernels[kernelSet, fractionX], bitDepth)
     }
     else if not fractionX
     {
-        filterAlongColumns!{T, Average}(destination, stride, source, sourceStride, width, height, kernels + fractionY * 8, bitDepth)
+        filterAlongColumns!{T, Average}(destination, stride, source[at - 3 * cast(u64, sourceStride) until source.count], sourceStride, width, height, ref Kernels[kernelSet, fractionY], bitDepth)
     }
     else
     {
-        let columns = cast([*] T, scratch.columns.buffer)
-        filterAlongRows!{T, false}(columns, MaxBlock, source - 3 * cast(s64, sourceStride), sourceStride, width, height + 7, kernels + fractionX * 8, bitDepth)
-        filterAlongColumns!{T, Average}(destination, stride, columns + 3 * MaxBlock, MaxBlock, width, height, kernels + fractionY * 8, bitDepth)
+        let columns = mutableSamplesOf!{T}(Slice.asMutableBytes(scratch.columns[0 until scratch.columns.count]))
+        filterAlongRows!{T, false}(columns, MaxBlock, source[at - 3 * cast(u64, sourceStride) - 3 until source.count], sourceStride, width, height + 7, ref Kernels[kernelSet, fractionX], bitDepth)
+        filterAlongColumns!{T, Average}(destination, stride, columns, MaxBlock, width, height, ref Kernels[kernelSet, fractionY], bitDepth)
     }
 }
 
 // Predicts a block from a reference of another size. The position and the distance between two
 // predicted samples are in sixteenths of a reference sample.
-func predictScaled!{T, Average: bool}(destination: [*] T, stride: u32, reference: *const ReferencePlane, x, y: s64, stepX, stepY: s32, width, height: u32, filter: Interpolation, scratch: *PredictionScratch)
+func predictScaled!{T, Average: bool}(destination: [..] T, stride: u32, reference: *const ReferencePlane, x, y: s64, stepX, stepY: s32, width, height: u32, filter: Interpolation, scratch: *PredictionScratch)
 {
-    let kernels = cast([*] const s16, Kernels.buffer) + cast(u32, filter) * 128
+    let kernelSet = cast(u32, filter)
 
     #[Swag.Inline]
-    func filterSample(samples: *const ([8] T), kernel: [*] const s16, maximum: s32)->T
+    func filterSample(samples: *const ([8] T), kernel: *const ([8] s16), maximum: s32)->T
     {
         var sum = 64_s32
         for index in 8_u32
         {
-            sum += cast(s32, (deref samples)[index]) * kernel[index]
+            sum += cast(s32, (deref samples)[index]) * (deref kernel)[index]
         }
 
         return cast(T, clamp(sum >> 7, 0, maximum))
@@ -494,13 +503,14 @@ func predictScaled!{T, Average: bool}(destination: [*] T, stride: u32, reference
     // Steps never exceed two samples, which bounds the rows the vertical filter reads.
     let fractionY = cast(s32, y & 15)
     let rows      = cast(u32, (cast(s32, height - 1) * stepY + fractionY) >> 4) + 8
-    let columns   = cast([*] T, scratch.columns.buffer)
+    let columns   = mutableSamplesOf!{T}(Slice.asMutableBytes(scratch.columns[0 until scratch.columns.count]))
+    let samples   = samplesOf!{T}(unwrap reference.samples)
     let lastX     = cast(s64, reference.width - 1)
     let lastY     = cast(s64, reference.height - 1)
     var taps: [8] T
     for row in rows
     {
-        let line   = cast([*] const T, unwrap reference.samples) + cast(u64, clamp((y >> 4) - 3 + cast(s64, row), 0, lastY)) * reference.stride
+        let line   = samples[cast(u64, clamp((y >> 4) - 3 + cast(s64, row), 0, lastY)) * reference.stride until samples.count]
         var at     = (x & 15)
         let origin = (x >> 4) - 3
         for column in width
@@ -511,7 +521,7 @@ func predictScaled!{T, Average: bool}(destination: [*] T, stride: u32, reference
                 taps[index] = line[cast(u64, clamp(first + cast(s64, index), 0, lastX))]
             }
 
-            columns[row * MaxBlock + column] = filterSample(ref taps, kernels + cast(u32, at & 15) * 8, maximum)
+            columns[row * MaxBlock + column] = filterSample(ref taps, ref Kernels[kernelSet, cast(u32, at & 15)], maximum)
             at += stepX
         }
     }
@@ -521,15 +531,15 @@ func predictScaled!{T, Average: bool}(destination: [*] T, stride: u32, reference
         var at = fractionY
         for row in height
         {
-            let first = columns + cast(u32, at >> 4) * MaxBlock + column
+            let first = columns[cast(u32, at >> 4) * MaxBlock + column until columns.count]
             for index in 8_u32
             {
                 taps[index] = first[index * MaxBlock]
             }
 
-            let sample = filterSample(ref taps, kernels + cast(u32, at & 15) * 8, maximum)
-            let output = destination + cast(u64, row) * stride + column
-            output[0] = Average ? cast(T, (cast(u32, output[0]) + sample + 1) >> 1) : sample
+            let sample = filterSample(ref taps, ref Kernels[kernelSet, cast(u32, at & 15)], maximum)
+            let output = cast(u64, row) * stride + column
+            destination[output] = Average ? cast(T, (cast(u32, destination[output]) + sample + 1) >> 1) : sample
             at        += stepY
         }
     }

@@ -36,9 +36,9 @@ func frameReference(frame: *const Surface, width, height: u32)->FrameReference
     let bitDepth     = frame.format.bitDepth
     return {
         planes: [
-            {frame.luma.storage(),    frame.strideLuma,   frame.width, frame.height, bitDepth},
-            {frame.chromaB.storage(), frame.strideChroma, chromaWidth, chromaHeight, bitDepth},
-            {frame.chromaR.storage(), frame.strideChroma, chromaWidth, chromaHeight, bitDepth}],
+            {frame.luma.toSlice(),    frame.strideLuma,   frame.width, frame.height, bitDepth},
+            {frame.chromaB.toSlice(), frame.strideChroma, chromaWidth, chromaHeight, bitDepth},
+            {frame.chromaR.toSlice(), frame.strideChroma, chromaWidth, chromaHeight, bitDepth}],
         scaleX: cast(s32, (sourceWidth << ScaleShift) / width),
         scaleY: cast(s32, (sourceHeight << ScaleShift) / height),
         valid: 2 * width >= sourceWidth and
@@ -51,7 +51,8 @@ func frameReference(frame: *const Surface, width, height: u32)->FrameReference
 // One plane of the frame being decoded.
 struct FramePlane
 {
-    samples: [*] u8     // Native samples. The stride counts samples.
+    #[Swag.View]
+    samples: [..] u8     // Native samples. The stride counts samples.
     stride:  u32
     shiftX:  u32     // How the plane divides the luma sides.
     shiftY:  u32
@@ -96,9 +97,9 @@ func framePlanes(frame: *Surface)->[3] FramePlane
     let shiftY = format.shiftY
     let unitsX = 2_u32 >> shiftX
     let unitsY = 2_u32 >> shiftY
-    return [{frame.luma.storage(), frame.strideLuma, 0, 0, 2, 2},
-            {frame.chromaB.storage(), frame.strideChroma, shiftX, shiftY, unitsX, unitsY},
-            {frame.chromaR.storage(), frame.strideChroma, shiftX, shiftY, unitsX, unitsY}]
+    return [{frame.luma.toSlice(), frame.strideLuma, 0, 0, 2, 2},
+            {frame.chromaB.toSlice(), frame.strideChroma, shiftX, shiftY, unitsX, unitsY},
+            {frame.chromaR.toSlice(), frame.strideChroma, shiftX, shiftY, unitsX, unitsY}]
 }
 
 impl FrameState
@@ -132,7 +133,7 @@ impl FrameState
         // Superblocks at the right edge record their whole width.
         let cells = cast(u64, .columns + 7) / 8 * 8
         .abovePartitions.resize(cells)
-        Memory.set(.abovePartitions.storage(), 6, cells)
+        Slice.fill(.abovePartitions.toSlice(), 6)
         for ref plane, index in .aboveResiduals
         {
             plane.resize(cells * .planes[index].unitsX)

@@ -282,9 +282,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.015 — Measure data locality and false sharing in frame jobs
 
 - Tags: #optim #validate #memory #concurrency #3d
-- Next: Compare random and cell-ordered placement access at identical visibility and dirty
-  counts. Profile RenderWorld bounds, DrawTable refresh and sorted draw lookup while keeping
-  entity handles stable.
+- Next: Repeat the placement and record cursor replays on hardware with cache, TLB and
+  coherence counters. Keep the same placement handles, visible draws and edited slots.
+- Progress: Large scattered draw-table journals collect retained slots in order using one
+  bit per slot. With 8,192 edits, warm CPU refresh p95 fell from 4.37 to 2.44 ms at 131,072
+  slots and from 4.05 to 3.44 ms at 524,288 slots. A regression verifies the ordered log
+  and both CPU mirrors against the final world state. The placement replay kept the same
+  visible draw identities for random and cell-ordered bounds access and canonical lookup.
 - Evidence: A 144-byte draw record padded to 192 bytes would grow by one third. Adjacent
   values written by different workers warrant a coherence measurement before adding space.
 - Evidence: A Release recording-device replay compared 8-byte recording times with
@@ -366,6 +370,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   of two newer requests. The replaced serial is unavailable, and a pick on the new frame
   uses the new placement. Taking a ready result after a scene change consumes an unavailable
   result, as does a pick completed after its scene was replaced.
+  A retained pick restores the renderer settings after recording, even when it submits
+  no work or when the submission fails. The readback remains asynchronous.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding
@@ -407,17 +413,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Next: Verify resident texture demand and traced hits with the same relays on native Vulkan.
   Measure sparse versus per-record transfer overhead.
 - Related: std.prism.frame.002
-
-### std.prism.frame.023 — Limit deformation discovery to affected rigs
-
-- Tags: #optim #memory #3d
-- Progress: A reverse joint index selects affected rigs. Dense edits retain the scan that
-  stops at the first changed joint. A 10,000-rig fixture with one million joint dependencies
-  leaves every rig untouched on an unrelated refresh and matches the expected shared pose
-  after sparse and dense joint edits. Hidden rigs and independent morph edits remain covered.
-- Next: Measure the index memory and the crossover between sparse and dense animation on the
-  game replay. Compare explicit morph dirtiness on scenes with many animated weights.
-- Related: std.prism.frame.027
 
 ### std.prism.frame.026 — Retain valid shadow maps across unrelated world changes
 

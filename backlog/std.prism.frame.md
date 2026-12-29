@@ -381,6 +381,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   p95 was 19.0 µs for the main view and 2.2 µs for the map. On validation-enabled Lavapipe,
   720 output lists kept a zero estimate even though their recorded and translated work took
   a pooled median of 68.8 µs and p95 of 150.4 µs.
+- Evidence: A scratch trial used the training model's one-unit cost to rank itemless passes.
+  Across four paired Lavapipe rounds using one executable, all 2,880 output lists received a
+  positive estimate and 125 ranked earlier. Standalone render-tail p95 was 16.24 and
+  16.20 ms. Shared-background p95 improved from 18.22 to 16.34 ms. With the two-worker
+  allowance, render-tail p95 rose from 15.58 to 16.18 ms and map recording dispatch p95
+  rose from 57.8 to 85.0 µs. Simulation and draw totals matched in every mode.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small

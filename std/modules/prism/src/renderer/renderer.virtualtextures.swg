@@ -7,6 +7,8 @@ internal struct VirtualTextureMount
 {
     source: Streaming.Pack.Source
     atlas:  Streaming.VirtualTextureAtlas
+    first:  u32
+    failed: BitArray
 }
 
 impl Renderer
@@ -58,6 +60,8 @@ impl Renderer
 
         try mount.atlas.setFeedbackPageBase(first)
         .unbindVirtualBaseColor(material)
+        .stopVirtualTextureLoads()
+        mount.first = first
         discard .virtualTextureMounts.add(material, mount)
         .virtualTextureRanges.add({first, count, material})
         .nextVirtualTexturePage += count
@@ -73,6 +77,7 @@ impl Renderer
         {
             .materialTable[material].virtualBaseColor = 0
             .markVirtualBaseColorChanged(material)
+            .stopVirtualTextureLoads()
             .dropVirtualTexture(found.value)
             .virtualTextureMounts.remove(material)
             for range, index in .virtualTextureRanges where range.material == material
@@ -95,10 +100,7 @@ impl Renderer
         if let found = .virtualTextureMounts.tryFind(material)
         {
             let atlas = ref found.value.atlas
-            for ticket in .virtualTextureUsers
-            {
-                atlas.noteUse(ticket)
-            }
+            .noteVirtualTextureUsers(atlas)
 
             let before = atlas.revision()
             defer
@@ -129,6 +131,7 @@ impl Renderer
 
     internal mtd releaseVirtualTextures()
     {
+        .stopVirtualTextureLoads()
         for _, mount in .virtualTextureMounts
         {
             .dropVirtualTexture(mount)
@@ -144,7 +147,15 @@ impl Renderer
         }
     }
 
-    private mtd markVirtualBaseColorChanged(material: u32)
+    internal mtd const noteVirtualTextureUsers(atlas: *Streaming.VirtualTextureAtlas)
+    {
+        for ticket in .virtualTextureUsers
+        {
+            atlas.noteUse(ticket)
+        }
+    }
+
+    internal mtd markVirtualBaseColorChanged(material: u32)
     {
         .imagePublication += 1
         .materialTable[material].imagePublication = imagePublicationWords(.imagePublication)
@@ -154,10 +165,7 @@ impl Renderer
 
     private mtd const dropVirtualTexture(mount: *VirtualTextureMount)
     {
-        for ticket in .virtualTextureUsers
-        {
-            mount.atlas.noteUse(ticket)
-        }
+        .noteVirtualTextureUsers(ref mount.atlas)
 
         Memory.delete(mount)
     }

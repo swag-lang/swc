@@ -1170,3 +1170,14 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: reduce it to one file, then decide between accepting a hook that the same function removes on every path, and a help that names the block of its own as the fix.
 - Done when: the reduced case is accepted, or its message says what to write.
 - Related: design.safety.008
+
+### std.compiler.137 — Explain an intermittent refusal of a test build over an address
+
+- Tags: #bug #compiler #test
+- Evidence: on 2a893112de, a devmode Windows batch of 32 `swagscope` test files (`swagscope-12` of the watch pass of
+  2026-12-29) failed to build once with `cmd_err_native_artifact_refused`: `expression needs a compile-time value, but its
+  result is a number made from an address, which is only known when the program runs`. No file or line is given.
+- Evidence: the same files built and passed (191 tests) twice on the same commit and once on aea99edfca.
+- Next: give the refusal the location of the expression, then repeat the batch until it fails again.
+- Done when: the cause is fixed, or the message names the expression that it refuses.
+- Related: std.compiler.121

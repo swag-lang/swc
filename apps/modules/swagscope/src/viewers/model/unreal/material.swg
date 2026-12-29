@@ -37,7 +37,8 @@ struct MaterialLibrary
     materials:    HashTable!{String, u32}
     textures:     HashTable!{String, MaterialTextureLoad}
     incomplete:   HashSet!{String}
-    missing:      HashSet!{String}
+    missingMaterials: HashSet!{String}
+    missingTextures:  HashSet!{String}
     report:       ImportReport
     textureBytes: u64
     files:        SceneFiles
@@ -108,7 +109,7 @@ impl MaterialLibrary
 
         if index == Prism.NoMaterial
         {
-            .missing.add(path)
+            .missingMaterials.add(path)
             .report.add(path, .Material, .Unavailable, problem)
         }
 
@@ -175,14 +176,7 @@ impl MaterialLibrary
                                        baseColor: {color.factor.x, color.factor.y, color.factor.z, 1}}
             var colorFailure: String
             var albedo = .texture(scene, mounts, color, .Color, ref colorFailure)
-            if not color.texture.isEmpty() and not albedo.isPresent()
-            {
-                let reason = Format.toString("Layer '%' of landscape material '%' needs its base color texture. %",
-                                             name, source, colorFailure)
-                .landscapeFailures[key] = reason
-                fail UnsupportedFormatError{Errors.mkString(reason)}
-            }
-
+            let missingColor = not color.texture.isEmpty() and not albedo.isPresent()
             var normals = .texture(scene, mounts, normal, .Normal)
             var approximate = authored.value.approximate or albedo.texCoord != 0 or normals.texCoord != 0
             albedo.texCoord = 0
@@ -211,7 +205,12 @@ impl MaterialLibrary
                 entry.setTexture(.MetallicRoughness, packed.image)
             }
 
-            if approximate
+            if missingColor
+            {
+                let detail = Format.toString("The landscape layer uses its saved color factor. %", colorFailure)
+                .report.add(materialKey, .Material, .Approximate, detail)
+            }
+            else if approximate
             {
                 .report.add(materialKey, .Material, .Approximate, "Used the supported Unreal landscape layer inputs.")
             }
@@ -392,6 +391,11 @@ impl MaterialLibrary
             key += Format.toString("/%,%,%,%,%", cast(u32, operation.kind), cast #bit (u32, p.x), cast #bit (u32, p.y), cast #bit (u32, p.z), cast #bit (u32, p.w))
         }
 
+        if usage == .Normal and value.heightNormal
+        {
+            key += "/heightNormal"
+        }
+
         if usage == .Normal and value.flatten != 0
         {
             key += Format.toString("/normal%", cast #bit (u32, value.flatten))
@@ -441,9 +445,9 @@ impl MaterialLibrary
         var loaded = MaterialTextureLoad{index: index}
         if index == Prism.NoTexture
         {
-            if not .missing.contains(value.texture)
+            if not .missingTextures.contains(value.texture)
             {
-                .missing.add(value.texture)
+                .missingTextures.add(value.texture)
                 .report.add(value.texture, .Texture, .Unavailable, problem)
             }
 
@@ -589,6 +593,12 @@ private func prepareTexture(texture: *SourceTexture, usage: ImageUsage, input: *
         texture.image = texture.image.convertedSamplesTo(.RGBA8)
     }
 
+    if usage == .Normal and input.heightNormal
+    {
+        texture.image = try normalFromHeight(ref texture.image, texture.srgb)
+        return
+    }
+
     if input.operations.isEmpty() and usage == .Data
     {
         return
@@ -657,6 +667,43 @@ private func prepareTexture(texture: *SourceTexture, usage: ImageUsage, input: *
             texture.image.pixels[pixel + 2] = byteSample(n.z * 0.5 + 0.5)
         }
     }
+}
+
+// Converts a repeating red-channel height image into Prism's top-origin tangent frame.
+func normalFromHeight(image: *const Pixel.Image, srgb: bool)->Pixel.Image fail
+{
+    let width  = cast(u64, image.width)
+    let height = cast(u64, image.height)
+    var result = Pixel.Image.create(image.width, image.height, .RGBA8)
+    var samples: [256] f32
+    for value in samples.count
+    {
+        let red = cast(u8, value)
+        samples[value] = srgb ? Pixel.Color{r: red}.toLinear().x : red / 255.0
+    }
+
+    for y in height
+    {
+        try checkCancellation()
+        let above = (y == 0 ? height - 1 : y - 1) * width
+        let below = (y + 1 == height ? 0 : y + 1) * width
+        let row   = y * width
+        for x in width
+        {
+            let at = (row + x) * 4
+            let left  = x == 0 ? width - 1 : x - 1
+            let right = x + 1 == width ? 0 : x + 1
+            let du = samples[image.pixels[(row + left) * 4]] - samples[image.pixels[(row + right) * 4]]
+            let dv = samples[image.pixels[(above + x) * 4]] - samples[image.pixels[(below + x) * 4]]
+            let n  = Vector3{du * 0.5, dv * 0.5, 1}.normalized()
+            result.pixels[at]     = byteSample(n.x * 0.5 + 0.5)
+            result.pixels[at + 1] = byteSample(n.y * 0.5 + 0.5)
+            result.pixels[at + 2] = byteSample(n.z * 0.5 + 0.5)
+            result.pixels[at + 3] = 255
+        }
+    }
+
+    return #move result
 }
 
 private func byteSample(value: f32)->u8 => cast(u8, Math.saturate(value) * 255 + 0.5)

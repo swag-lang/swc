@@ -334,8 +334,10 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
 
     const Small = 2 * GraphBalance.MinItems - 1
     const Large = Small + 1
-    let sizes:        [9] u32 = [Small, Small, Small, Small, Large, Small, Small, Small, Large]
-    let observations: [9] u32 = [0, 0, 0, 0, 1, 1, 1, 1, 2]
+    const Cap   = GraphBalance.MinItems
+    let sizes:        [9] u32 = [Small, Large, Large, Small, Large, Small, Large, Large, Large]
+    let limits:       [9] u32 = [0, Cap, Cap / 2, 0, 0, 0, Cap, 0, 0]
+    let observations: [9] u32 = [0, 0, 0, 0, 1, 1, 1, 2, 3]
     for items, frame in sizes
     {
         device.submissions.clear()
@@ -343,7 +345,8 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
         let shown = graph.importTarget("display", display)
         let pass  = graph.addPass("host view")
         graph.write(pass, shown)
-        graph.splitPass(pass, items)
+        let limit = limits[frame]
+        graph.splitPass(pass, items, maxItems: limit)
         var draw   = UnevenPass{shown, items / 2}
         let recorders: [1] IRenderPass = [ref draw]
         let pieces = expect graph.beginExecution(gpu, recorders, workers: 1)
@@ -359,6 +362,14 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
 
         let result = submittedDraws(ref device)
         Swag.require(result.draws.count == items)
+        if limit
+        {
+            Swag.require(result.perList.count == items / limit)
+            for count in result.perList
+            {
+                Swag.require(count == limit)
+            }
+        }
         for value, item in result.draws
         {
             Swag.require(value == item)

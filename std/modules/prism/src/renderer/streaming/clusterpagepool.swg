@@ -159,7 +159,7 @@ impl ClusterPagePool
     // Writes the page with 16-bit indices. Existing free runs need no new allocation.
     // Returns NoChunk when a new buffer would exceed `room` bytes of additional commitment.
     mtd place(device: IDevice, source: [..] const u8, room = Swag.U64.Max,
-              loader: maybe *Streaming.Loader = null, request: Streaming.Request = {})->ClusterPagePlace fail
+              loader: maybe *Streaming.Loader = null, request: Streaming.Request = {}, mapped: maybe *MappedUpload = null)->ClusterPagePlace fail
         where device keeps loader
         where ends loader
     {
@@ -216,10 +216,19 @@ impl ClusterPagePool
             }
         }
 
-        try device.writeBuffer(chunk.words, cast(u64, result.words.first) * 4, page)
-        if capture and not widened.isEmpty()
+        let offset = cast(u64, result.words.first) * 4
+        if capture and mapped
         {
-            capture.holdTransferBytes(#move widened)
+            Swag.assert(loader and widened.isEmpty() and page.buffer == mapped.bytes.buffer)
+            try capture.writeBufferFromUpload(chunk.words, mapped.buffer, offset, 0, page.count)
+        }
+        else
+        {
+            try device.writeBuffer(chunk.words, offset, page)
+            if capture and not widened.isEmpty()
+            {
+                capture.holdTransferBytes(#move widened)
+            }
         }
 
         chunk.pages   += 1

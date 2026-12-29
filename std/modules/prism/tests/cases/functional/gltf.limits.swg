@@ -172,3 +172,159 @@ func compressedDocument(count: u64, bytes: u64)->String
     discard catch Scene.load(path, {deferMeshBuffers: true}) into error
     Swag.require(Utf8.startsWith(Errors.message(error.value()), "glTF decoded data exceeds the limit of "))
 }
+
+// Returns the header of a sequential Draco mesh that claims `faces` triangles over `points`
+// points, followed by the bytes those faces need at least.
+func claimingDracoStream(faces, points: u32)->Array!{u8}
+{
+    var result: #returntype
+    result.add([68_u8, 82, 65, 67, 79, 2, 2, 1, 0, 0, 0])
+    for value in [faces, points]
+    {
+        var rest = value
+        while rest >= 128
+        {
+            result.add(cast(u8, rest & 127) | 128)
+            rest >>= 7
+        }
+
+        result.add(cast(u8, rest))
+    }
+
+    for _ in cast(u64, faces) * 3 + 1
+    {
+        result.add(1)
+    }
+
+    return result
+}
+
+// Returns a document of one Draco primitive of 3 vertices and 1 triangle over `stream`.
+func claimingDracoDocument(stream: Array!{u8})->String
+{
+    var result: String = #raw """
+        {"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_draco_mesh_compression"], "extensionsRequired": ["KHR_draco_mesh_compression"],
+        "buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": SIZE}],
+        "bufferViews": [{"buffer": 0, "byteLength": SIZE}],
+        "accessors": [{"componentType": 5126, "count": 3, "type": "VEC3"}, {"componentType": 5123, "count": 3, "type": "SCALAR"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1,
+        "extensions": {"KHR_draco_mesh_compression": {"bufferView": 0, "attributes": {"POSITION": 0}}}}]}],
+        "nodes": [{"mesh": 0}]}
+        """
+    result.replace("BUFFER", Base64.encode(stream.toSlice()))
+    result.replace("SIZE", Format.toString("%", stream.count))
+    return result
+}
+
+// A Draco stream is compared with the limits of the import and with its accessors before the
+// decode allocates.
+#[Swag.TestTag("gltf.draco-limits")]
+#test
+{
+    const Failure = "glTF mesh 0 primitive 0 cannot be decompressed: Draco mesh is larger than its limits allow"
+
+    // More points than the accessors justify, or than the host allows.
+    Swag.require(Utf8.startsWith(exceedsLimit(claimingDracoDocument(claimingDracoStream(1, 16_000_000))), Failure))
+    Swag.require(Utf8.startsWith(exceedsLimit(claimingDracoDocument(claimingDracoStream(1, 70_000)), {maxVertices: 100}), Failure))
+
+    // More triangles.
+    Swag.require(Utf8.startsWith(exceedsLimit(claimingDracoDocument(claimingDracoStream(70_000, 3))), Failure))
+    Swag.require(Utf8.startsWith(exceedsLimit(claimingDracoDocument(claimingDracoStream(70_000, 3)), {maxIndices: 30}), Failure))
+
+    // More bytes: the triangles alone need more than the input limit leaves.
+    let large = claimingDracoDocument(claimingDracoStream(1000, 3))
+    Swag.require(Utf8.contains(exceedsLimit(large, {maxInputBytes: large.count + 4000}), "Draco mesh needs more memory than its limits allow"))
+}
+
+// Returns the members of the root that hold `bytes` in one buffer, view 0 of which covers it.
+func embeddedBuffer(bytes: [..] const u8)->String
+{
+    return Format.toString(#raw """, "buffers": [{"uri": "data:application/octet-stream;base64,%", "byteLength": %}], "bufferViews": [{"buffer": 0, "byteLength": %}]""",
+                           Base64.encode(bytes), bytes.count, bytes.count)
+}
+
+// Returns a document whose `count` images all read the one PNG of `side` by `side` black pixels.
+func repeatedImages(side: s32, count: u64)->String
+{
+    var black: Array!{u8}
+    black.resize(cast(u64, side * side * 4))
+    black.fill(0)
+    let png = expect Pixel.Image.create(side, side, .RGBA8, black.toSlice()).encodeToBytes("black.png")
+    var list: String
+    for index in count
+    {
+        list += index ? ", " : ""
+        list += #raw """{"bufferView": 0}"""
+    }
+
+    return Format.toString(#raw """{"asset": {"version": "2.0"}%, "images": [%]}""", embeddedBuffer(png.toSlice()), list)
+}
+
+// An image source named many times is decoded once, and its copies count against the total of
+// what the scene holds.
+#[Swag.TestTag("gltf.repeated-references")]
+#test
+{
+    let few = expect Scene.decode(repeatedImages(8, 3), "")
+    Swag.require(few.images.count == 3)
+    for image in few.images
+    {
+        Swag.require(image.width == 8 and image.pixels.toSlice() == few.images[0].pixels.toSlice())
+    }
+
+    // 100 copies of 2048 by 2048 pixels weigh 1.6 GB, from a few kilobytes.
+    Swag.require(Utf8.startsWith(exceedsLimit(repeatedImages(2048, 100)), "glTF images, morph targets and keyframes exceed the limit of "))
+}
+
+// An accessor that many morph targets or samplers name is copied by each, and each copy counts.
+#[Swag.TestTag("gltf.repeated-references", "stress")]
+#test
+{
+    const Failure = "glTF images, morph targets and keyframes exceed the limit of "
+    var zeros: Array!{u8}
+    zeros.resize(240_000)
+    zeros.fill(0)
+
+    // 4000 targets of the same 20000 vertices: 960 MB.
+    var targets: String
+    for index in 4000
+    {
+        targets += index ? ", " : ""
+        targets += #raw """{"POSITION": 0}"""
+    }
+
+    var morphed: String = #raw """
+        {"asset": {"version": "2.0"}BUFFER,
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 20000, "type": "VEC3"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "mode": 4, "indices": 1, "targets": [TARGETS]}]}],
+        "nodes": [{"mesh": 0}]}
+        """
+    morphed.replace("\"type\": \"VEC3\"}]", "\"type\": \"VEC3\"}, {\"componentType\": 5125, \"count\": 3, \"type\": \"SCALAR\"}]")
+    morphed.replace("BUFFER", embeddedBuffer(zeros.toSlice()))
+    morphed.replace("TARGETS", targets)
+    Swag.require(Utf8.startsWith(exceedsLimit(morphed), Failure))
+
+    // 3000 samplers of the same 20000 keys, rotations stored in bytes: 1.2 GB.
+    var samplers: String
+    var channels: String
+    for index in 3000
+    {
+        samplers += index ? ", " : ""
+        samplers += #raw """{"input": 1, "output": 2}"""
+        channels += index ? ", " : ""
+        channels += Format.toString(#raw """{"sampler": %, "target": {"node": 0, "path": "rotation"}}""", index)
+    }
+
+    var animated: String = #raw """
+        {"asset": {"version": "2.0"}BUFFER,
+        "accessors": [{"componentType": 5126, "count": 3, "type": "VEC3"},
+        {"bufferView": 0, "componentType": 5126, "count": 20000, "type": "SCALAR"},
+        {"bufferView": 0, "byteOffset": 80000, "componentType": 5120, "normalized": true, "count": 20000, "type": "VEC4"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}], "nodes": [{"mesh": 0}],
+        "animations": [{"samplers": [SAMPLERS], "channels": [CHANNELS]}]}
+        """
+    animated.replace("BUFFER", embeddedBuffer(zeros[0 until 160_000]))
+    animated.replace("SAMPLERS", samplers)
+    animated.replace("CHANNELS", channels)
+    Swag.require(Utf8.startsWith(exceedsLimit(animated), Failure))
+}

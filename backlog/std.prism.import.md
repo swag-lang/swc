@@ -576,28 +576,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ## Importer defects
 
-### std.prism.import.051 — Apply the import budgets to the glTF Draco decoder
-
-- Tags: #bug #security #robustness #memory #3d
-- Next: Derive `Draco.Limits` from `ImportOptions` and from the primitive's accessors, and pass them to
-  `decode` in the registered glTF decoder.
-- Done when: A stream that claims more faces, points or bytes than the host allows is rejected before the
-  decode allocates.
-- Evidence: `gltf/draco/draco.swg` calls `decode(source)` with the default limits (16M faces, 16M points,
-  2 GiB), so `maxVertices` and `maxInputBytes` do not apply. Read in the code.
-- Related: std.prism.import.003
-
-### std.prism.import.052 — Bound the total cost of repeated glTF references
-
-- Tags: #bug #security #memory #3d
-- Next: Charge images, morph targets and animation sampler outputs to one import total, decode an image
-  source once, and skip or defer images that no texture names.
-- Done when: Many `images[]` entries on one buffer view, one accessor listed by many morph targets and many
-  samplers reusing one output stay inside the import budget or fail with a limit error.
-- Evidence: `startImages` decodes every entry and `maxImageBytes` applies to each one alone. Every morph or
-  sampler reference copies the accessor again (`gltf/animation.swg`). Read in the code.
-- Related: std.prism.import.003, std.pixel.image.036
-
 ### std.prism.import.060 — Skin USD curves, points, patches and solids
 
 - Tags: #feature #conformance #3d #animation
@@ -615,34 +593,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Evidence: `LookAtProperty` is never read. Geometric transforms of cameras and lights have not
   been checked against a saved file.
 - Related: std.prism.193, std.prism.import.001
-
-### std.prism.import.069 — Import glTF points and lines that declare morph weights
-
-- Tags: #bug #conformance #3d
-- Next: Let morph weights of a mesh or node whose primitives are all marks be validated against the
-  source target count and then ignored with a notice.
-- Done when: The file imports with its marks at rest, with default weights, node weights and a weight clip.
-- Evidence: A point primitive with one target and `weights: [0]` rejects the whole file with `has 1 default
-  weights for 0 morph targets`.
-- Related: std.prism.import.001
-
-### std.prism.import.070 — Validate deferred glTF primitives as the eager path does
-
-- Tags: #bug #conformance #robustness #3d #streaming
-- Next: Check accessor shape, encoding and attribute counts in `deferPrimitive`, or leave the primitive
-  to the reading path when they disagree.
-- Done when: A file rejected by an eager load is rejected by `deferMeshBuffers` at load time too.
-- Evidence: A NORMAL accessor of 3 elements beside 1000 positions loads deferred and fails only on the
-  streaming worker. Read in the code.
-- Related: std.prism.import.029, std.prism.import.034
-
-### std.prism.import.071 — Decide how a glTF Draco primitive without indices is read
-
-- Tags: #investigate #conformance #3d
-- Next: Check `KHR_draco_mesh_compression` for an omitted `indices` accessor, then either keep the
-  decoded connectivity or reject the primitive.
-- Done when: Such a primitive never draws its points in storage order.
-- Evidence: `gltf/parser.swg` keeps decoded indices only when the primitive declares some. Read in the code.
 
 ### std.prism.import.075 — Index Maya partial-path lookups
 

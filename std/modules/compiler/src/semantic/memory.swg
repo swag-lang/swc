@@ -227,10 +227,15 @@ const MemoryText = #raw """
     if count >= 8 { return compareEnds!{u64}(left, right, count, 8) }
     if count >= 4 { return compareEnds!{u32}(left, right, count, 4) }
 
-    while at < count
+    if count
     {
-    if left[at] != right[at] { return cast(s32, left[at]) - cast(s32, right[at]) }
-    at += 1
+    // At most three bytes remain. The middle may be the first or the last.
+    let middle = count >> 1
+    let last   = count - 1
+    let first  = cast(s32, left[0]) - cast(s32, right[0])
+    let next   = cast(s32, left[middle]) - cast(s32, right[middle])
+    let tail   = cast(s32, left[last]) - cast(s32, right[last])
+    return first ? first : next ? next : tail
     }
 
     return 0

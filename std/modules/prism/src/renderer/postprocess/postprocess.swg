@@ -383,7 +383,7 @@ impl PostProcess
     // output pass, fills what `output` reads of them, and adds their recorders to `recorders`.
     //
     // `manualScale` is the exposure the forward pass applied.
-    mtd declare(graph: *RenderGraph, sceneColor: GraphResource, settings: RenderSettings, output: *ToneMapPass, recorders: *Array!{IRenderPass})
+    mtd declare(graph: *RenderGraph, sceneColor: GraphResource, settings: RenderSettings, output: *ToneMapPass, recorders: *Array!{IRenderPass}, cut: GraphResource = {})
         where recorders keeps me
         where ends graph
         where ends recorders
@@ -463,7 +463,7 @@ impl PostProcess
         {
             let histogram = graph.importBuffer("exposure histogram", .histogram)
             let pipeline = .directMeter ? .sceneHistogramPipeline : .histogramPipeline
-            .exposurePass = {histogramPipeline: pipeline, resolvePipeline: .resolvePipeline, histogram: histogram, source: source}
+            .exposurePass = {histogramPipeline: pipeline, resolvePipeline: .resolvePipeline, histogram: histogram, source: source, cut: cut}
             let fractionScale              = histogramFractionScale(level.width, level.height)
             .exposurePass.counting.tables   = [.histogramEntry.index, 0, .samplerEntry.index, fractionScale]
             .exposurePass.counting.size     = [cast(s32, level.width), cast(s32, level.height), cast(s32, HistogramStripes), 0]
@@ -472,6 +472,11 @@ impl PostProcess
             .exposurePass.resolving.extra.y = fractionScale > 0 ? 1 / cast(f32, fractionScale) : 0
             let metered = graph.addPass("exposure", .Compute)
             graph.read(metered, source)
+            if cut.isValid()
+            {
+                graph.read(metered, cut)
+            }
+
             graph.write(metered, histogram)
             graph.write(metered, output.exposure)
             recorders.add(ref .exposurePass)
@@ -538,7 +543,7 @@ private impl PostProcess
         result.tables  = [.histogramEntry.index, .exposureEntry.index, .meteredFrames == 0 ? 1 : 0, HistogramStripes]
         result.range   = [MinLog2, RangeLog2, settings.exposure.scale, auto.compensation]
         result.limits  = [auto.minEv100, auto.maxEv100, adaptation(seconds, auto.adaptationSpeed), auto.lowPercentile]
-        result.extra   = [auto.highPercentile, 0, 0, 0]
+        result.extra   = [auto.highPercentile, 0]
         .meteredFrames = Math.min(.meteredFrames, Swag.U32.Max - 1) + 1
         return result
     }
@@ -652,6 +657,7 @@ struct ExposurePass
     resolvePipeline:   PipelineHandle
     histogram:         GraphResource
     source:            GraphResource
+    cut:               GraphResource
     counting:          Shading.HistogramPush
     resolving:         Shading.ExposurePush
 }
@@ -672,7 +678,13 @@ impl IRenderPass for ExposurePass
         commands.barrier(barrier)
 
         commands.setPipeline(.resolvePipeline)
-        commands.setPushConstants(.resolving)
+        var resolving = .resolving
+        if .cut.isValid()
+        {
+            resolving.cut = {graph.textureDescriptor(.cut).index}
+        }
+
+        commands.setPushConstants(resolving)
         commands.dispatch(1)
     }
 }

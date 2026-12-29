@@ -655,6 +655,18 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Evidence: At speed 2 the reference takes 1.151 and 1.498 seconds respectively. Manual exposure
   preserves global color and shadow grading and the film curve at the same exposure value. Local
   exposure is driven by metering.
+- The exposure resolve now meters immediately when the existing screen-space camera cut
+  detector signals a cut. The next continuous frame resumes timed adaptation, and views that
+  have no cut flag continue to use their existing exposure timing.
+- Evidence: In a fixed 720 by 405 Vulkan replay, a bright-to-dark cut first differed from
+  a fresh dark view by 73.73 mean RGB8 codes, and the reverse cut by 158.15 codes. Both
+  now match pixel for pixel. A 42-frame control without cut detection also matches its
+  previous output pixel for pixel. The native regression checks both directions, the first
+  subsequent adaptation step and the independently metered control view.
+- Cost: On lavapipe, two pairs of 60-frame cut replays measure a median exposure pass of
+  3.13 to 3.06 ms and a median frame time of 264.42 to 270.83 ms. A stationary replay
+  measures 3.12 to 3.17 ms for exposure and 274.60 to 272.44 ms for the frame. The resolve
+  reads the existing one-texel cut flag in the existing dispatch.
 - Done when: Verify independent EV states, percentile limits, black-frame hold and first-frame
   initialization. Define reset versus adaptation on cuts. Check time to 90 and 95 percent against
   the exponential reference, including speed zero.

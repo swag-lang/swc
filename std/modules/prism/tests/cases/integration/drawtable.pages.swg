@@ -80,7 +80,7 @@ using Core, Core.Math
     Gpu.Diagnostics.setStorageBufferLimit(device, Limit)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let paged = expect Prism.readTarget(gpu, target)
-    Swag.require(renderer.drawTable().pages.count >= 2)
+    Swag.require(renderer.drawTable().drawPages.entries.count >= 2)
     Swag.require(renderer.gpuCulling.instanced and differingPixels(paged, plain) == 0)
     let buffer = renderer.drawTable().buffer.buffer
     let index  = renderer.drawTable().binding()
@@ -116,7 +116,7 @@ using Core, Core.Math
         Gpu.Diagnostics.setStorageBufferLimit(device, Limit)
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         discard requireVisibilityPath(ref renderer, false, true)
-        Swag.require(renderer.drawTable().pages.count >= 2)
+        Swag.require(renderer.drawTable().drawPages.entries.count >= 2)
         let pagedVisibility = expect Prism.readTarget(gpu, target)
         Swag.require(differingPixels(visibility, pagedVisibility) == 0)
     }

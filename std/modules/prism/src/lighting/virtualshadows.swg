@@ -566,7 +566,7 @@ impl VirtualShadowMaps
 
     private func swagMode(entry: string)->string
     {
-        return kept(swagStage(entry, [SwagCommon, ClusterPagePool.SwagFile, SwagState, swagFile("virtualpages.swg", #include("shaders/virtualpages.swg"))]))
+        return kept(swagStage(entry, [SwagCommon, SwagCullRecords, ClusterPagePool.SwagFile, SwagState, swagFile("virtualpages.swg", #include("shaders/virtualpages.swg"))]))
     }
 
     private func swagCopy(entry: string, args: [..] const u64 = [])->string

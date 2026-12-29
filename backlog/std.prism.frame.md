@@ -902,6 +902,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   movement fell from 50.94 to 46.37 ms and p95 fell from 64.96 to 60.90 ms. At 100k in one
   cell p95 fell from 9.45 to 5.91 ms, and at 100k across 100 cells p95 rose from 7.83 to
   8.59 ms. The 10k median stayed near 1.16 ms.
+- Progress: Large multicell rebases use one temporary bit per candidate row to remember changed
+  placements. Full groups of 64 rows publish through a contiguous write split at ring wrap.
+  The ordered journal still skips unchanged placements and recycled handles. The per-row
+  slot array drops from 4,000,000 bytes for a million placements to 128,000 bytes of masks
+  for 100 cells, excluding the block descriptors in both versions.
+- Evidence: Four paired Release rounds with three workers matched 960 sampled shifts across
+  five dense and mixed cases. At one million placements across 100 cells, the median of run
+  p50s fell from 40.69 to 38.31 ms and p95 from 54.09 to 48.70 ms. At 100k across 100 cells,
+  dense p95 was 5.09 and 5.05 ms. With one in five placements already at the new offset,
+  p95 fell from 4.39 to 3.78 ms. The 10k control remained near 1.04 ms at p50.
 - Done when: Compare against an identical camera path without rebasing. Report p50/p95/p99 and
   worst shift, bytes, shader indirections and preparation work. Preserve handles, in-flight
   readers and resident pages. Confirm a static caster remains static after shifting.

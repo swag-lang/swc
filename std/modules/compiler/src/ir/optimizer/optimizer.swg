@@ -854,6 +854,11 @@ internal impl Optimizer
             .graph.forgetValues()
             discard .convertBranches(function, isLate: true)
             .graph.build(function)
+
+            // The copy of the bit test on the failure edge must not keep the selection
+            // from using the flags of its own test.
+            .webs.run(function, ref .graph)
+            .graph.forgetValues()
             .graph.findLoops()
         }
 

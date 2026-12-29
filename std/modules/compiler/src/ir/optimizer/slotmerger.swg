@@ -164,14 +164,23 @@ private impl SlotMerger
                 continue
             }
 
-            let offset = cast #bit(s64, inst.imm)
-            if inst.op != .SlotAddress or place.isKnown and (place.slot != inst.a or place.offset != offset)
+            var address: MergedPlace
+            if inst.op == .SlotAddress
+            {
+                address = {slot: inst.a, offset: cast #bit(s64, inst.imm), isKnown: true}
+            }
+            else if inst.op == .Copy and inst.a == 0
+            {
+                address = .places[0]
+            }
+
+            if not address.isKnown or place.isKnown and not .isSamePlace(deref place, address)
             {
                 deref place = {isMixed: true}
             }
             else
             {
-                deref place = {slot: inst.a, offset: offset, isKnown: true}
+                deref place = address
             }
         }
     }
@@ -479,9 +488,23 @@ private impl SlotMerger
                 }
             }
 
-            if isAfter and function.code[block.first + block.count - 1].op != .Return
+            if isAfter
             {
-                return false
+                let last = function.code[block.first + block.count - 1]
+                if last.op == .Jump
+                {
+                    // The arms may share their final return, with no intervening access.
+                    let exit = function.blocks[last.a]
+                    if exit.count == 1 and function.code[exit.first].op == .Return
+                    {
+                        continue
+                    }
+                }
+
+                if last.op != .Return
+                {
+                    return false
+                }
             }
         }
 

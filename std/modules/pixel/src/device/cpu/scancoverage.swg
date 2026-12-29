@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Math
 
 internal const VerticalSamples = 4
@@ -35,6 +37,7 @@ internal impl ScanScratch
 {
     // Reuses the crossing buffers of the preceding shape or tile.
     mtd startRows(height: s32)->[..] ScanSample
+        where ends .order
         where ends .rows
     {
         .order.clear()
@@ -63,6 +66,7 @@ internal impl ScanScratch
     // The same set of edges usually crosses multiple nearby samples. Reusing the
     // previous permutation often leaves only local exchanges. The repair has a
     // fixed budget, so a different set of edges falls back to a full sort.
+    #[Swag.Trusted("Each of the two scratch blocks has the count of the line, and 'order' only holds indices below the count that it has")]
     mtd reorderLine(line: *Array!{Crossing})->bool
         where ends .reordered
     {
@@ -103,13 +107,14 @@ internal impl ScanScratch
         return true
     }
 
+    #[Swag.Trusted("Each block has at least the count of the line, and each index comes from a loop below it, from the counts of the keys, or from a key that holds it")]
     mtd sortLine(line: *Array!{Crossing})
         where ends .keys
         where ends .order
         where ends .reordered
         where ends .sorted
     {
-        #[Swag.Inline]
+        #[Swag.Inline, Swag.Trusted("The only caller passes the block of a line with its count, and each index stays below it")]
         func insertWithGap(points: [*] Crossing, count, gap: u64)
         {
             for index in gap until count
@@ -215,9 +220,12 @@ internal impl ScanScratch
 
     // Opposite crossings make one interval. When all pairs have the same
     // winding inside, the nonzero rule is the union of those intervals.
-    mtd prepareIntervals(line: *const Array!{Crossing}, target: *Array!{ScanInterval})->struct {valid: bool, left, right: f32}
-        where ends target
+    #[Swag.Trusted("Both indices of a pair are below the count of the line")]
+    func prepareIntervals(line: *const Array!{Crossing}, intervals: *[VerticalSamples] Array!{ScanInterval}, row: u64)->struct {valid: bool, left, right: f32}
+        where ends intervals
+        where intervals apart from line
     {
+        let target = ref (deref intervals)[row]
         target.clear()
         let points   = line.storage()
         var direction: s32
@@ -269,7 +277,7 @@ internal impl ScanScratch
         return {true, low, high}
     }
 
-    #[Swag.Inline]
+    #[Swag.Inline, Swag.Trusted("The callers give a row with a value for each column up to 'right', which is above 'left', which is not negative")]
     func addCoverageSpan(coverage: [*] f32, left, right: f32)
     {
         let start = cast(u64, Math.floor(left))
@@ -299,14 +307,21 @@ internal impl ScanScratch
     }
 
     // Integrates horizontal coverage at four vertical sample positions per device row.
+    #[Swag.Trusted("'coverage' has 'width' values, and the crossings are clamped between bounds that the callers keep within this width")]
     mtd resolveRow(crossings: [..] ScanSample, row, width: s32, evenOdd, fullRow: bool, sortedRows = false)->struct {values: [*] f32, first, end: u64}
+        where ends .coverage
+        where ends .intervals
+        where ends .keys
+        where ends .order
+        where ends .reordered
+        where ends .sorted
+        where .intervals apart from crossings
     {
         if .coverage.count < cast(u64, width)
         {
             .coverage.resize(cast(u64, width))
         }
 
-        let coverage = .coverage.storage()
         let rowStart = cast(u64, row) * VerticalSamples
         let samples  = crossings[rowStart until rowStart + VerticalSamples]
 
@@ -320,7 +335,7 @@ internal impl ScanScratch
             {
                 if line.count >= 16 and not (line.count & 1) and not evenOdd and not fullRow
                 {
-                    let {valid, left, right} = .prepareIntervals(line, ref .intervals[index])
+                    let {valid, left, right} = prepareIntervals(line, ref .intervals, index)
                     if valid
                     {
                         unionRows[index] = true
@@ -341,6 +356,7 @@ internal impl ScanScratch
         // A texture mask still needs initialized zeros outside the covered interval.
         let first = fullRow ? 0_u64 : cast(u64, Math.floor(low))
         let end   = fullRow ? cast(u64, width) : cast(u64, Math.ceil(high))
+        let coverage = .coverage.storage()
         if first >= end
         {
             return {coverage, 0, 0}
@@ -440,6 +456,7 @@ internal func snapScanPoint(point: Vector2, transform: *const Transform2, densit
 }
 
 internal func addScanContour(crossings: [..] ScanSample, points: [..] const Vector2, transform: *const Transform2, density: f32, origin: Vector2, uniform: bool, width: f32, minimumX = 0.0_f32, firstRow = 0_s32, snapToGrid = false)
+    where ends crossings
 {
     #[Swag.Inline]
     func project(point: Vector2, transform: *const Transform2, density: f32, origin: Vector2, uniform, snapToGrid: bool)->Vector2

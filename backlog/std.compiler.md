@@ -75,9 +75,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   changes are now written in the destination. A loop on `deref p = T{...}` takes 0.48 instead of 2.05 s. When `swc`
   builds `std/modules/net` on one thread, 100,403 wide loads read what narrower stores just wrote, instead of 289,160.
   One start of `swagvault` has 69,262 of them for 438 million instructions: little is left to gain there.
-- Next: when a call fills `a` before `return a.isSet ? a : T{...}`, the selected value now goes straight into
-  the result but the first call still fills a separate slot. Check whether it can fill the result instead, with no
-  read of the previous result and no use of `a` after the choice. Keep the case where a caller observes a write.
 - Next: raise `MaxOnlySize` of the inliner from 400 to 1000. It removes 0.7% of these instructions and adds 0.15% to the
   size of `swc`. Times, applications and suites were not checked.
 - Next: take the largest gap first, and add the transformation that closes it. Measure with the runs of the compilers

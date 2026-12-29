@@ -1161,10 +1161,12 @@ impl VulkanDevice
             waitInfos.add(VkSemaphoreSubmitInfo{semaphore: acquire, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
         }
 
-        let submitted = queue.submitted + 1
+        var submitted: u64
         scope
         {
             Sync.scopedLock(ref .submitLock)
+            // Reserve the timeline value in the same critical section as the native submit.
+            submitted = queue.submitted + 1
             if let failure = .streamFailure.value()
             {
                 fail Swag.SystemError{Errors.mkString(Errors.message(failure))}

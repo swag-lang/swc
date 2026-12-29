@@ -40,6 +40,8 @@ struct ViewStatus
         lastSkippedReadbackFrame: u64        // Latest frame serial counted in `skippedReadbacks`, or zero before a skip.
         replacedUnreadFrames: u64            // Published CPU images replaced before [[Prism.View.takeFrame]].
         lastReplacedUnreadFrame: u64         // Latest serial counted in `replacedUnreadFrames`, or zero before a replacement.
+        skippedBorrowedFrames: u64           // Borrowed frame offers superseded by a frame taken by the presenter.
+        lastSkippedBorrowedFrame: u64        // Highest serial counted in `skippedBorrowedFrames`, or zero before a skip.
     }
 }
 

@@ -838,12 +838,14 @@ impl View
     mtd status()->ViewStatus
     {
         Sync.scopedLock(ref .mutex)
+        let skipped = .borrowed ? .borrowed.exchange.skippedFrames() : {count: 0_u64, lastSerial: 0_u64}
         return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
                 resolution: .resolution, completedTiming: .completedTiming, deviceLost: .deviceFailed.isRaised(),
                 replacedRequests: .replacedRequests, lastReplacedFrame: .lastReplacedFrame,
                 skippedReadbacks: .skippedReadbacks, lastSkippedReadbackFrame: .lastSkippedReadbackFrame,
-                replacedUnreadFrames: .replacedUnreadFrames, lastReplacedUnreadFrame: .lastReplacedUnreadFrame}
+                replacedUnreadFrames: .replacedUnreadFrames, lastReplacedUnreadFrame: .lastReplacedUnreadFrame,
+                skippedBorrowedFrames: skipped.count, lastSkippedBorrowedFrame: skipped.lastSerial}
     }
 
     // Reads resource preparation counters without clearing [[Prism.View.takeActivity]].

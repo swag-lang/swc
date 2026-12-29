@@ -111,8 +111,9 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Next: Give the game a shared IDevice with a single submission owner or an explicit delegation
   per native queue. Define who may enqueue, transition, wait, signal, present, drain and
   destroy. Route streaming, GUI and host calls through the same ordering mechanism.
-- Evidence: Private Vulkan locks cannot serialize independent external queue calls. Sharing an
-  IDevice does not imply support for adopting arbitrary native handles.
+- Evidence: Vulkan allocates each timeline signal under the same lock as its native
+  submission. The shared IDevice path uses a submission owner. Native handles
+  owned outside that path still need an explicit delegation contract.
 - Progress: A headless host uses one executor for transfer and compute submissions, two Prism
   views and the host's final graphics submission. Three rounds check monotone tickets and
   wait for completion without another view. Lavapipe exposes one native queue for the

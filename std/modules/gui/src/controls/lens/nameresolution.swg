@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Lens
 
@@ -76,7 +77,7 @@ impl NameResolution
                 break
             }
 
-            words.add(Swag.makeString(line.buffer + at, end - at))
+            words.add(line[at until end])
             ends.add(end)
             at = end
         }
@@ -133,7 +134,7 @@ impl NameResolution
 
                 result.status = .Found
                 result.name   = bestName
-                result.rest   = Swag.makeString(line.buffer + rest, line.count - rest)
+                result.rest   = line[rest to]
                 return result
             }
 

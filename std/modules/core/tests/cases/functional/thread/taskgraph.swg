@@ -350,7 +350,9 @@ struct JobFailure
     }
 
     Swag.require(code == 9 and not called)
+    Swag.require(graph.contains(failing) and graph.contains(skipped))
     graph.reset()
+    Swag.require(not graph.contains(failing) and not graph.contains(skipped))
     discard graph.addCaller(func|ref called|(_) { called = true })
     expect graph.run()
     Swag.require(called)

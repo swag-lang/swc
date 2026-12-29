@@ -123,6 +123,7 @@ impl Renderer
     // submitted views keep their frame histories. Supply no reports or one per view.
     // A report count mismatch raises [[Core.Errors.BadParameterError]] before the graph
     // borrows the slice, so the host can still use any earlier tickets stored there.
+    // An empty or foreign predecessor also raises that error before adding any jobs.
     //
     // For a prepared scene and view batch, schedule world extraction before
     // rendering and inspection of the reports after it.
@@ -152,6 +153,11 @@ impl Renderer
         if submissions.count and submissions.count != views.count
         {
             fail Errors.BadParameterError{"a view submission report needs one entry per requested view"}
+        }
+
+        for predecessor in predecessors where not graph.contains(predecessor)
+        {
+            fail Errors.BadParameterError{"a view batch predecessor needs a job in the host task graph"}
         }
 
         let renderer = me

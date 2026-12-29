@@ -115,7 +115,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   pass writes that input. Excess record writes identify the pass, reservation and list before
   any record flush or GPU submission.
   An overlay that declares an access after adding another pass now fails before recording.
-  The named error applies across scene, output and screen stages. The next valid frame can draw.
+  The named error applies across scene, output and screen stages. A pass that uses an undeclared
+  buffer or texture also fails before recording. The same renderer can draw the next valid frame.
 - Done when: Reject undeclared writes, reads before production and dependency cycles with
   pass and resource names. Preserve external side effects through pruning, isolate bindings
   and produce the same composed pixels as explicit sequential passes. Document which graph

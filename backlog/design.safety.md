@@ -937,8 +937,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: a function that forwards an address and a count of its caller to the system is not trusted: a strict caller would pass any count without
   a word. `win32/src/{kernel32,shell32,user32}.swg`, `win32/src/apis/gdi32.swg` and `linux/src/linux.io_uring.swg` stay out of the strict files until a
   mark makes a strict caller write a trusted block. `Array.emplaceSlice` and `resizeUninitialized`, whose values nobody wrote, need the same mark.
-- Problem: the strict call of a foreign function without `callconv:` is accepted outside of trusted code, as in
-  `#[Swag.Foreign("libc.so.6")] func rawWrite(fd: s32, data: *const void, count: u64)->s64`. With `callconv: Swag.CallConv.C`, it is refused.
 - Next: the memory functions of `core/src/memory` (`alloc`, `free`, `new`, `delete`) say `never writes` and what they end, since each container calls them
   from its `opDrop`.
 - Open decisions of the owner, from `audio`: a release method in the public interfaces `ICodec` and `IPacketCodec` (the readers and writers of `video` need the same), and

@@ -1036,9 +1036,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `allocator` is captured by value and `packed` by reference. The read of `allocator` at the next turn is refused as a view that `add` ended. Accepted: the
   same loop in a function that has the two as parameters, a copy `let own = allocator` before the loop, and `withAllocator` around the whole loop. A
   `parallel for` has no place before its loop for the last two.
-- Waiting files of `pixel`: `sccimage.swg`, `metafile/{wmf,plus,decoder}`, `text/typeface`,
-  `encode/png/animation`, `encode/jpg/{progressive,sequentialsegments}`  meet refusals that the owner of the checker has. `image/decode/tiff/tiff.swg` waits
-  for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The tessellator, the painter and the CPU and GPU devices belong to other sessions.
+- Waiting files of `pixel`: `sccimage.swg` and `metafile/{wmf,plus,decoder}` meet refusals that the owner of the checker has.
+  `image/decode/tiff/tiff.swg` waits for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The painter, the
+  GPU devices and `device/cpu/rendercpu.swg` are not converted.
+- Waiting in `pixel` for a choice or a rule: `text/typeface.swg` needs `ends .work` on methods that are `const`, since the callee ends the
+  glyph slot of the face under its mutex, and `Swag.Trusted` does not remove a clause that is missing: the methods cannot stay `const` without a
+  rule for what only a lock reaches. `encode/jpg/sequentialsegments.swg`: the writers of the parts view the pixels of `me`, and the append of a
+  part ends the stream of `me`, which no clause can set apart from these pixels.
+- Problem: in a method, `where ends .lists` does not cover `.lists[index].clear()` on a fixed array of owners
+  (`tests/strict/open/memory.fixed_array_element_end.swg`); a function that takes the array as `*[4] Array!{u32}` is accepted, which
+  `device/cpu/scancoverage.swg` uses. The `help` of a missing clause also proposes `where ends rows.overflow` for a slice `rows`, which
+  is refused: the clause that is accepted is `where ends rows`.
 - Waiting in the JPEG 2000 codec: `decode/jp2/{sampled,jp2packets,jp2container,jp2}.swg` and `encode/jp2/jp2writer.swg`; its other files are strict.
   `jp2.swg` has its slices and the rectangles of its block lanes, and waits for two refusals.
 - Problem: `TileData.append` of `jp2.swg` is refused: `.first`, a view of the input, is said to show what `.parameters = #move fresh` and the `add` of

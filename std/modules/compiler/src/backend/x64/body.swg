@@ -135,6 +135,7 @@ enum InstForm: u8
     Packed          // `Packed`: `a`, `b` and `c` are vector values, or `NoValue` when it does not read them
     Scaled          // `Add`: `a + (b << imm)`
     SwapBytes       // `Load` and `Store`: the first byte is the highest one
+    CheckedDiv      // Trap at position `imm` if signed division overflows
     Checked         // `Add`, `Sub` and `Mul`: a test after it reads its flags
     Overflow        // `Eq` and `Ne`: compares with zero what a signed `Checked` operation lost; `Carry` does it for an unsigned one
     Update          // `Store`: does operation `width`, an [[Compiler.IrOp]], between the integer there and `b`
@@ -2048,6 +2049,13 @@ private impl Body
 
         if not .foldImmediate(inst)
         {
+            if (inst.op == .DivS or inst.op == .RemS) and
+               (inst.type == .I32 or inst.type == .I64) and
+               inst == ref .insts[.first]
+            {
+                .foldDivisionGuard(inst, block)
+            }
+
             if .isCheckedDivisor(inst.b, block)
             {
                 inst.flags |= .NonZero
@@ -2082,6 +2090,88 @@ private impl Body
                 }
             }
         }
+    }
+
+    // Division by -1 already negates the dividend. Test overflow on that negation.
+    // The only predecessor checks these same operands immediately before the division.
+    mtd foldDivisionGuard(inst: *Inst, block: u32)
+    {
+        let info = .blocks[block]
+        if info.predecessors != 1 or info.from >= block
+        {
+            return
+        }
+
+        let from = .blocks[info.from]
+        let last = ref .insts[from.end - 1]
+        if last.op != .Branch or
+           last.b != block or
+           last.a == block or
+           last.flags != .Zero or
+           last.form != .None
+        {
+            return
+        }
+
+        let stop = .blocks[last.a]
+        if stop.end != stop.first + 1
+        {
+            return
+        }
+
+        let trap = .insts[stop.first]
+        if trap.op != .Trap or trap.imm != cast(u8, IrTrap.Overflow)
+        {
+            return
+        }
+
+        let both = .onlyDef(last.c)
+        if not both or
+           both.op != .And or
+           both.type != .I8 or
+           both.flags != .Zero or
+           both.form != .None or
+           .values[last.c].lastDef <= from.first
+        {
+            return
+        }
+
+        let mask    = maskOf(inst.type)
+        let minimum = (mask >> 1) + 1
+        for side in 2
+        {
+            if .testsDivisionOperand(side == 0 ? both.a : both.b, inst.a, inst.type, minimum, from.first) and
+               .testsDivisionOperand(side == 0 ? both.b : both.a, inst.b, inst.type, mask, from.first)
+            {
+                inst.form = .CheckedDiv
+                inst.imm  = trap.position
+                .release(last.c)
+                deref last = Inst{op: .Jump, dst: NoValue, a: block, b: NoValue, position: last.position}
+                return
+            }
+        }
+    }
+
+    mtd testsDivisionOperand(condition, value: u32, type: IrType, bits: u64, first: u32)->bool
+    {
+        let test = .onlyDef(condition)
+        let at   = .values[condition].lastDef
+        if not test or
+           test.op != .Eq or
+           test.type != type or
+           test.a != value or
+           test.form != .None or
+           at <= first or
+           .values[value].lastDef >= at
+        {
+            return false
+        }
+
+        var other: u64
+        return test.flags == .ImmB ? zeroExtend(type, test.imm) == bits :
+               test.flags == .Zero and
+               .constantOf(test.b, ref other) and
+               zeroExtend(type, other) == bits
     }
 
     // Returns whether every way to `block` found that `value` is not zero.

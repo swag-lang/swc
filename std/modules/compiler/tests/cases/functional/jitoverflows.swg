@@ -373,3 +373,73 @@ alias SampleProduct = func(s64, s64)->s64
         Swag.require(checkModule(ref module))
     }
 }
+
+// A signed division can detect overflow when it negates the minimum.
+// It must report the original trap, even when operands live on the stack.
+#test
+{
+    enum Guard
+    {
+        Direct
+        WrongDivisor
+        Changed
+        DifferentTrap
+        EarlierDivision
+    }
+
+    for kind in Guard
+    {
+        for type in [IrType.I32, .I64]
+        {
+            for op in [IrOp.DivS, .RemS]
+            {
+                var module: IrModule
+                var b       = IrWriter.start(ref module, "divide", type, [type, type, type, type])
+                let stop    = b.addBlock()
+                let next    = b.addBlock()
+                let mask    = maskOf(type)
+                let minimum = (mask >> 1) + 1
+                let first   = b.op(.Eq, type, 0, b.op(.Const, type, imm: minimum))
+                let last    = b.op(.Eq, type, kind == .WrongDivisor ? 2 : 1, b.integer(type, -1))
+                if kind == .Changed
+                {
+                    b.copy(1, 2)
+                }
+
+                b.branch(b.op(.And, .I8, last, first), stop, next)
+                b.begin(stop)
+                let reason = kind == .DifferentTrap ? IrTrap.Assert : IrTrap.Overflow
+                b.trap(reason)
+                b.function().code.backPtr().position = 171
+                b.begin(next)
+                if kind == .EarlierDivision
+                {
+                    discard b.op(.DivU, type, 0, 3)
+                }
+
+                b.ret(b.op(op, type, 0, 1))
+                Swag.require(verifyModule(ref module).isValid())
+                var body: X64.Body
+                body.build(ref module, 0)
+                var found = false
+                for ref inst in body.insts where inst.form == .CheckedDiv
+                {
+                    found = true
+                }
+
+                Swag.require(found == (kind == .Direct))
+                for i in VariantCount
+                {
+                    let variant = compileVariant(ref module, i)
+                    discard variant.call(0, minimum, mask, mask, 0)
+                    let trap = variant.program.trap()
+                    Swag.require(trap.reason == .Trap and trap.code == reason and trap.position == 171)
+                    let value = variant.call(0, minimum + 1, mask, mask, 1)
+                    Swag.require(variant.program.trap().reason == .None and (value & mask) == (op == .DivS ? minimum - 1 : 0))
+                    discard variant.call(0, minimum, 0, 0, 1)
+                    Swag.require(variant.program.trap().code == .DivideByZero)
+                }
+            }
+        }
+    }
+}

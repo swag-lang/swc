@@ -2910,7 +2910,7 @@ impl MemoryChecker
         .climbResult(store.source, store.first, store.size, places.toSlice(), #move said, store.base)
         for ref root in .climbed where root.flags & .Param or root.flags == .Global and root.index != 0
         {
-            .reportShownResult(store.at, .shownText(root))
+            .reportShownResult(store.at, .shownText(root), store.behind != .Nothing)
             return
         }
     }

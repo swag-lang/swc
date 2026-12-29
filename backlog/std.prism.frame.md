@@ -484,6 +484,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   separately from this count. A separate count identifies published CPU images replaced before
   the host takes them. The owned Vulkan fixture holds one published image through another frame
   request and confirms that the host takes the newer serial.
+- Evidence: The [view retirement replay](../bench/render-benchmark/host/README.md#reconciling-view-requests-at-presentation)
+  reconciles all 3,750 sampled request serials across steady and burst inputs at 30, 60 and
+  120 Hz. Each burst run replaces 50 pending requests and skips 50 completed copies. At
+  30 Hz, 250 published images are superseded before the presenter reads them, and all 300
+  presenter wakes deliver an image. The maximum simulated request delay grows from one to
+  three half-ticks. At 60 and 120 Hz the burst runs present 550 distinct images, with no
+  unread image replacements. The recording device drives the copy timeline without waits.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from

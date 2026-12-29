@@ -253,16 +253,22 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   237.2 to 227.5 ns. Controls with 64 live passes went from 3.28 to 3.42 µs, and 128 split
   passes went from 19.03 to 18.84 µs. Deferring the first entry until a second pass needed it
   raised p95 in the 128-pass control from 19.23 to 24.80 µs.
-- Progress: Graph submission allocates and writes per-pass tickets only when the graph has
-  queue waits. Wait reduction runs at the passes that have wait entries. Consecutive lists
-  still form the same batches. A fixture alternates graphics-only and cross-queue execution
-  on one graph and checks the corresponding tickets and barriers.
+- Progress: Graph submission allocates and writes per-pass tickets for waits on its own
+  producers. External waits carry their issued tickets. Wait reduction runs at the passes
+  that have wait entries. A fixture alternates graphics-only and cross-queue execution on one
+  graph. A host transfer still splits the independent prefix from its consumer and creates no
+  per-pass ticket storage.
 - Evidence: Eight paired Release rounds on one pinned CPU matched batch boundaries, list ranges
   and waits across 614,400 runs of the submission planner per version, timed in blocks of 32. Without
   waits, the graphics-only p95 fell from 421 to 192 ns at 64 passes and from 2.41 to 0.80 µs
   at 256. At 64 passes on independent queues it fell from 510 to 331 ns. At 256 passes mixing
   internal and external waits, the p50 fell from 4.25 to 4.18 µs and the median paired p95
   rose 5.6%.
+- Evidence: Eight paired Release rounds matched the same queue, list and wait sequences in
+  737,280 planner runs per version. At 256 graphics passes with one external wait p95 fell
+  from 1.93 to 0.87 µs. With an external wait every 16 passes it fell from 2.82 to 2.25 µs.
+  The sparse wait-free control stayed near 313 ns. The flag set during barrier compilation
+  kept the graph at 2,056 bytes on Linux x64.
 - Done when: Publish hit rates, invalidation causes, bytes retained and p95 CPU cost for a
   stable camera, dynamic scale, camera cut, shader reload, reordered views and changed graph
   outputs. Compare against fresh compilation for hazards, live producers and pixels. Bound

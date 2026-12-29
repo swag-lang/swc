@@ -1771,8 +1771,8 @@ impl Parser
     }
 
     // Decodes a compressed primitive with its registered decoder, makes its attribute accessors
-    // read the decoded arrays, and moves the decoded triangles to `indices` when the primitive has
-    // an index accessor. Returns false when it is not compressed or no decoder is registered: the
+    // read the decoded arrays, and moves the decoded triangles to `indices`: they are the
+    // connectivity of the primitive, with or without an index accessor. Returns false when it is not compressed or no decoder is registered: the
     // accessors' own data, if any, is then read.
     mtd decompressPrimitive(primitive: PrimitiveEntry, user: string, indices: *Array!{u32})->bool fail
     {
@@ -1908,10 +1908,10 @@ impl Parser
                 fail invalidError("glTF % decompresses to % triangles, more than a strip of % vertices holds", user, triangleCount, count)
             }
 
-            try .countDecodedBytes(decoded.indices.count * #sizeof(u32))
-            deref indices = #move decoded.indices
         }
 
+        try .countDecodedBytes(decoded.indices.count * #sizeof(u32))
+        deref indices = #move decoded.indices
         return true
     }
 
@@ -2102,6 +2102,22 @@ impl Parser
 
         try .importDeformation(primitive, user, result)
 
+        // Reports the first of the indices beyond the vertices.
+        func checkIndices(indices: [..] const u32, source: string, vertexCount: u64, user: string) fail
+        {
+            for index in indices where index >= vertexCount
+            {
+                fail invalidError("glTF % holds the index % beyond the % vertices of %", source, index, vertexCount, user)
+            }
+        }
+
+        if isDecompressed
+        {
+            discard try .countIndices(TrianglesMode, result.indices.count, user)
+            try checkIndices(result.indices.toSlice(), "compressed data", vertexCount, user)
+            return
+        }
+
         // The vertices of the topology, in order for a primitive without an index accessor.
         if primitive.indices == Missing
         {
@@ -2113,22 +2129,6 @@ impl Parser
             }
 
             result.indices = listIndices(primitive.mode, #move result.indices)
-            return
-        }
-
-        // Reports the first of the indices beyond the vertices.
-        func checkIndices(indices: [..] const u32, accessor: u32, vertexCount: u64, user: string) fail
-        {
-            for index in indices where index >= vertexCount
-            {
-                fail invalidError("glTF accessor % holds the index % beyond the % vertices of %", accessor, index, vertexCount, user)
-            }
-        }
-
-        if isDecompressed
-        {
-            discard try .countIndices(TrianglesMode, result.indices.count, user)
-            try checkIndices(result.indices.toSlice(), primitive.indices, vertexCount, user)
             return
         }
 
@@ -2173,7 +2173,7 @@ impl Parser
 
         if largest >= vertexCount
         {
-            try checkIndices(result.indices.toSlice(), primitive.indices, vertexCount, user)
+            try checkIndices(result.indices.toSlice(), Format.toString("accessor %", primitive.indices), vertexCount, user)
         }
 
         result.indices = listIndices(primitive.mode, #move result.indices)

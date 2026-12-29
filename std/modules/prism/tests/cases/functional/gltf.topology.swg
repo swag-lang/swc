@@ -597,3 +597,19 @@ func morphedPoint(meshWeights, nodeWeights: string, keys: u32 = 2)->String
     Swag.require(decodeFailure(morphedPoint("", #raw """, "weights": [0, 0]""")) == "glTF node 0 has 2 morph weights for 1 morph targets")
     Swag.require(decodeFailure(morphedPoint("", "", 1)) == "glTF animation 0 channel 0 has 1 output values for 2 keyframes")
 }
+
+// A Draco primitive without an index accessor keeps the connectivity of its compressed mesh, never
+// its points in storage order, and is read at import.
+#[Swag.TestTag("gltf.draco-unindexed")]
+#test
+{
+    var files    = documentFiles()
+    let expected = dracoDocument(5, 18).imported(dracoPrimitive(4))
+    for mode in [4_u32, 5]
+    {
+        var primitive: String = dracoPrimitive(mode)
+        primitive.replace(#raw """ "indices": 1,""", "")
+        requireEqual(dracoDocument(5, 18).imported(primitive).indices, expected.indices)
+        Swag.require(requireDeferredLoad(writeDocument(ref files, dracoDocument(5, 18), primitive)) == 0)
+    }
+}

@@ -268,7 +268,7 @@ impl Parser
     // `result.deferred` the ranges it reads and how they become its arrays, counts its vertices
     // and indices against the limits, and returns true. Returns false, changing nothing, for a
     // primitive the importer must read now: deformed, with a sparse accessor, a buffer that is
-    // not a file, positions without their box, or a compressed strip. Anything malformed that
+    // not a file, positions without their box, or a compressed strip or primitive without indices. Anything malformed that
     // the document alone shows is also left to the reading path, which reports it.
     mtd deferPrimitive(primitive: PrimitiveEntry, user: string, texCoordSets: u32, result: *Primitive)->bool fail
         where ends result.deferred.ranges
@@ -316,8 +316,9 @@ impl Parser
         // A Draco primitive reads its compressed view; its attributes come from the decoder.
         if isDraco
         {
-            // Only the decoded bytes tell how many triangles a compressed strip has.
-            if primitive.mode != TrianglesMode
+            // Only the decoded bytes tell how many triangles a compressed strip has, or a
+            // compressed primitive without an index accessor.
+            if primitive.mode != TrianglesMode or primitive.indices == Missing
             {
                 return false
             }

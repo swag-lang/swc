@@ -103,7 +103,8 @@ public struct ImportOptions
         // [[Prism.Renderer.upload]] streams it: such a primitive keeps its material and the box
         // the file gives, and [[Prism.Primitive.deferred]] says where its arrays are read. A file
         // is a buffer file next to the document, or the binary chunk of a GLB file read by
-        // [[Prism.Scene.load]]. Skinned and morphed primitives, Draco strips, sparse accessors,
+        // [[Prism.Scene.load]]. Skinned and morphed primitives, Draco strips and Draco primitives
+        // without indices, sparse accessors,
         // buffers held in data URIs and positions without the box the glTF specification requires are still read.
         deferMeshBuffers: bool
 

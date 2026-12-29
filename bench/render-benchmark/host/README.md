@@ -41,6 +41,40 @@ ceiling limits the runtime pool. The report gives the observed worker count. The
 one, two and the default, with a second default run at background priority. This workload
 makes scheduling effects repeatable and has no GPU or presentation timings.
 
+## Occupied host workers
+
+Use an extended scheduling replay to hold a fixed number of pool workers while the
+simulation, route jobs and rendering share the remaining workers.
+
+```sh
+for share in 0 50 90; do
+  taskset -c 0-10 python3 bench/render-benchmark/host/run.py \
+    tools/compiler/swc/.output/release/swc "/tmp/prism-occupancy-$share" \
+    --workers 10 --rounds 4 --worker-occupancy "$share"
+done
+```
+
+The held jobs wait on an event for the whole replay. The remaining workers run the same
+route work on each tick. The example uses eleven logical CPUs. The held share is rounded
+down to whole workers, and the report gives the observed count. Each mode discards 120
+warm-up ticks and measures 600 ticks per round. The report gives the median of run p50,
+p95 and p99 for each delay. The replay compares simulation and recorded draw totals on
+every measured tick.
+
+On an EPYC 7763 cloud worker with four pool workers and a four-CPU quota, four Release
+rounds per share matched 36,000 measured ticks across the five scheduling modes. The
+90% setting held three of four workers. Times below are in milliseconds. Simulation
+and render tail use p99. Whole tick gives p50, p95 and p99.
+
+| Held workers | Mode | Simulation p99 | Render tail p99 | Whole tick |
+| ---: | --- | ---: | ---: | ---: |
+| 0/4 | Standalone | 1.44 | 2.95 | 1.43 / 1.92 / 4.06 |
+| 0/4 | Shared default | 2.45 | 5.21 | 1.41 / 2.11 / 6.41 |
+| 2/4 | Standalone | 2.15 | 5.32 | 1.68 / 3.01 / 6.93 |
+| 2/4 | Shared default | 1.22 | 1.43 | 1.54 / 1.86 / 3.18 |
+| 3/4 | Standalone | 2.24 | 3.03 | 1.80 / 3.22 / 5.08 |
+| 3/4 | Shared default | 1.50 | 1.52 | 2.13 / 2.38 / 3.51 |
+
 ## View preparation trace
 
 Run a scheduling round with `--trace-views` to include phase times for each sampled tick

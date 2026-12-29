@@ -704,8 +704,18 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   steps. In an alternating lavapipe run, the bloom pass median went from 21.1 to 19.8 ms at 1080p
   and from 98.5 to 79.5 ms at 2160p, with substantial run-to-run variation (12 frames per build
   at each height).
+- Evidence: Below 1080 lines, the same weighted passes transfer part of the coarsest level to
+  the finest one. The adjustment fades as the coarsest level approaches thumbnail size. At
+  540p, the mean linear RGB error of the orange sign's halo against the reduced 1080p view
+  falls from 0.305 to 0.152 percentage points in the crop, with the no-bloom views subtracted
+  at each resolution. The 1080p render matches pixel for pixel. Painted impulses at 540p and 720p
+  preserve energy and keep the angular tail within the existing resolution tolerances.
+- Cost: At 960 by 540, six paired Lavapipe replays with 144 warmed frames per version measure
+  a bloom median of 13.81 to 13.93 ms and p95 of 23.14 to 22.48 ms. The reduced spread uses
+  the existing number of levels, dispatches and images.
 - Next: Measure peak flicker and dark-field lift on moving emitters crossing the image edge.
-  Compare different fields of view and reproduce the timing on hardware.
+  A wider replay isolates halo radiance from emitters outside the narrow bloom source.
+  Compare fields of view and reproduce the timing on hardware.
 - Done when: Moving emitters retain a stable angular halo through resizes and camera motion, and
   measurements bound energy near the edges at every preset.
 - Related: std.prism.postprocess.022, std.prism.postprocess.035

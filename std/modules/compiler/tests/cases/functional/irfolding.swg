@@ -382,3 +382,58 @@ private func isRewritten(op: IrOp, type: IrType, constant: u64, isFirst = false)
         Swag.require(run.run(0, [77, value]) == (value < 9 ? 5 : 77))
     }
 }
+
+// A nested choice can prove an entry test or leave one limit on the other side of it.
+#test
+{
+    for last in [4_u64, 0xFFFF_FFFF]
+    {
+        for isLeft in [false, true]
+        {
+            var module: IrModule
+            var b      = IrWriter.start(ref module, "limit", .I8, [.I8, .I8])
+            let other  = b.op(.Select, .I32, b.integer(.I32, 3), b.integer(.I32, last), 1)
+            let limit  = b.op(.Select, .I32, b.integer(.I32, 2), other, 0)
+            let one    = b.integer(.I32, 1)
+            b.ret(b.op(.LtS, .I32, isLeft ? one : limit, isLeft ? limit : one))
+            optimizeModule(ref module, .Full)
+            if last == 4
+            {
+                Swag.require(countOf(ref module, 0, .Select) == 0 and countOf(ref module, 0, .LtS) == 0)
+            }
+
+            for x in 2_u64
+            {
+                for y in 2_u64
+                {
+                    var run = IrInterpreter{module: ref module}
+                    let positive = x != 0 or y != 0 or last == 4
+                    Swag.require(run.run(0, [x, y]) == (isLeft == positive ? 1_u64 : 0))
+                }
+            }
+        }
+    }
+}
+
+// A threshold between two sets of choices recovers the first condition or its opposite.
+#test
+{
+    for inverted in [false, true]
+    {
+        var module: IrModule
+        var b      = IrWriter.start(ref module, "threshold", .I8, [.I8])
+        let first  = b.op(.LtU, .I8, 0, b.integer(.I8, 128))
+        let second = b.op(.LtU, .I8, 0, b.integer(.I8, 224))
+        let two    = b.integer(.I32, 2)
+        let other  = b.op(.Select, .I32, b.integer(.I32, 3), b.integer(.I32, 4), second)
+        let size   = b.op(.Select, .I32, two, other, first)
+        b.ret(inverted ? b.op(.LtS, .I32, two, size) : b.op(.LeS, .I32, size, two))
+        optimizeModule(ref module, .Full)
+        Swag.require(countOf(ref module, 0, .Select) == 0, printModule(ref module).toString())
+        for value in 256_u64
+        {
+            var run = IrInterpreter{module: ref module}
+            Swag.require(run.run(0, [value]) == ((value < 128) != inverted ? 1_u64 : 0))
+        }
+    }
+}

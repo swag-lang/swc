@@ -190,3 +190,38 @@ func writeChoices(module: *IrModule, shape: ChoiceShape, choices: u32)
         Swag.require(inst.op != .Select, printModule(ref module).toString())
     }
 }
+
+// A choice of two positive limits always admits the first turn. A negative limit distinguishes signed and unsigned tests.
+#test
+{
+    #[Swag.CallingConvention(.C)]
+    alias Test = func(u64)->u8
+
+    for other in [1000_s64, -1_s64]
+    {
+        for op in [IrOp.LtS, IrOp.LtU]
+        {
+            for reverse in [false, true]
+            {
+                var module: IrModule
+                var b      = IrWriter.start(ref module, "limit", .I8, [.I64])
+                let zero   = b.integer(.I64, 0)
+                let test   = b.op(.Eq, .I64, 0, zero)
+                let limit  = b.op(.Select, .I64, b.integer(.I64, 1), b.integer(.I64, other), test)
+                b.ret(b.op(op, .I64, reverse ? limit : zero, reverse ? zero : limit))
+                optimizeModule(ref module, .Full)
+                Swag.require(verifyModule(ref module).isValid())
+                let differs = other < 0 and op == .LtS
+                for ref inst in module.functions[0].code where not differs or not reverse
+                {
+                    Swag.require(inst.op != .Select and inst.op != op, printModule(ref module).toString())
+                }
+
+                let code = expect JitProgram.compile(ref module)
+                let run  = cast(Test, code.address(0))
+                Swag.require(run(0) == (reverse ? 0 : 1))
+                Swag.require(run(1) == (reverse == differs ? 1 : 0))
+            }
+        }
+    }
+}

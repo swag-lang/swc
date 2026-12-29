@@ -781,7 +781,7 @@ impl Decoder
             fail InvalidFormatError{"HEVC slice segment substream is empty"}
         }
 
-        try .cabac.start(.rbsp.storage() + first, last - first)
+        try .cabac.start(.rbsp.toSlice()[first until last])
     }
 
     // Decodes a full-picture wavefront slice using one private scratch decoder per row.
@@ -949,7 +949,7 @@ impl Decoder
         .isCuQpDeltaCoded = false
         let first = job.bounds![row]
         let last  = job.bounds[row + 1]
-        try .cabac.start(job.owner!.rbsp.storage() + first, last - first)
+        try .cabac.start(job.owner!.rbsp.toSlice()[first until last])
 
         if row
         {

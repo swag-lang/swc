@@ -603,6 +603,16 @@ func give(body: *Body, target, value: Operand, node: NodeId)->bool
         return true
     }
 
+    // The copy of a lock that a task holds stays held.
+    if body.builder.isStrict and
+       value.kind == .Place and
+       not (value.flags & .Moved) and
+       not isFresh(value) and
+       holdsShared(body.program, target.type, 0)
+    {
+        markRaw(body, .CopyLock, node)
+    }
+
     if flags == .Zero or isFresh(value)
     {
         var source = value
@@ -1009,6 +1019,11 @@ func evaluateMove(body: *Body, node: NodeId, expected: TypeId, isWhole = false)-
     if value.local == 0 or value.flags & .Parameter or body.locals[value.local - 1].isCapture or body.locals[value.local - 1].isOuter
     {
         markOverwrite(body, value, node)
+    }
+
+    if body.builder.isStrict and not body.builder.isDead and holdsShared(body.program, value.type, 0)
+    {
+        body.builder.marks.syncMoves.add({cast(u32, body.builder.target.code.count), value.first, value.bits, cast(u32, body.sizeOf(value.type))})
     }
 
     value.flags &= ~OperandFlags.Mutable

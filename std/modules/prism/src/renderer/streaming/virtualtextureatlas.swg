@@ -10,8 +10,8 @@ private struct VirtualTextureSlot
 }
 
 // Owns a fixed-size atlas and a dense page table for one mounted texture.
-// Refresh runs at an admission point between submissions. The last user on each queue is
-// recorded so a publication can decline without waiting while an older table may be read.
+// Refresh runs at an admission point between submissions. The last user on each queue orders
+// the copies on Vulkan. Other backends defer publication until earlier readers complete.
 #[Swag.NoCopy]
 struct VirtualTextureAtlas
 {
@@ -180,12 +180,6 @@ impl VirtualTextureAtlas
     mtd const revision()->u64 => .publication
     mtd const feedbackPageCount()->u32 => cast(u32, .words.count) - Shading.VirtualTextureFirstPageWord
 
-    // Installs this mount's range of page IDs before any draw can sample it.
-    mtd setFeedbackPageBase(base: u32) fail
-    {
-        try .writeWord(Shading.VirtualTextureFeedbackBaseWord, base)
-    }
-
     mtd const feedbackCoord(offset: u32)->Cook.VirtualTexture.Coord
     {
         let word = offset + Shading.VirtualTextureFirstPageWord
@@ -220,8 +214,8 @@ impl VirtualTextureAtlas
         }
     }
 
-    mtd const feedbackId(coord: Cook.VirtualTexture.Coord)->u32
-        => .words[Shading.VirtualTextureFeedbackBaseWord] + (.wordAt(coord) - Shading.VirtualTextureFirstPageWord)
+    mtd const feedbackOffset(coord: Cook.VirtualTexture.Coord)->u32
+        => .wordAt(coord) - Shading.VirtualTextureFirstPageWord
 
     mtd const fineLayers()->u64 => .slots.count - .tailCount
 
@@ -253,7 +247,7 @@ impl VirtualTextureAtlas
         return (try .publishPage(page.coord, page.bytes.toSlice())) and .wordAt(page.coord) == .wordAt(coord)
     }
 
-    // Publishes an exact page that has already been read, if the atlas is between users.
+    // Publishes an exact page that has already been read, in order between its old and new users.
     mtd publishPage(coord: Cook.VirtualTexture.Coord, bytes: [..] const u8)->bool fail
     {
         let extent = try .layout.extent(coord)
@@ -264,7 +258,17 @@ impl VirtualTextureAtlas
             return true
         }
 
-        if not .canReplace()
+        if not .fineLayers()
+        {
+            return false
+        }
+
+        let device = unwrap .device
+        if device is VulkanDevice as vk where not vk.capturesTransfers()
+        {
+            try vk.orderUploadsAfter(.users)
+        }
+        else if not .canReplace()
         {
             return false
         }

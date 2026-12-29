@@ -14,6 +14,7 @@ internal struct FrameRequest
     picking:       bool
     waterTime:     f64
     sceneRevision: u64     // Scene selected when the rendering thread takes the request.
+    requestedAt:   u64     // Monotonic tick when the owner handed over this request.
 }
 
 // Software Vulkan performs both the shader JIT and rendering on the host. For an
@@ -142,6 +143,7 @@ struct View
     pickSerial:       u64
     picks:            Array!{PendingViewPick}
     frameSerial:      u64
+    completedTiming:  ViewCompletionTiming
     framePending:     bool
     deviceFailed:     bool
     drawnMeshRegions: u32
@@ -330,11 +332,13 @@ impl View
         .serial += 1
         if .deviceFailed
         {
-            .frameSerial = .serial
+            .frameSerial     = .serial
+            .completedTiming = {}
             return .serial
         }
 
-        .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime}
+        .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime,
+                   requestedAt: Time.monotonicTicks()}
         let metering = .settings.autoExposure.enabled
         if .sceneMetering.enabled or not .sceneVolumes.isEmpty() or
            (metering and (camera.metering.overrideRange or camera.metering.compensation != 0))
@@ -714,7 +718,7 @@ impl View
         return #move .picking
     }
 
-    // Returns a copy of the measures of the last frame whose GPU results came back.
+    // Returns a copy of the latest published frame timings.
     //
     // Callable from the thread that owns the view while frames render, for a user interface or a
     // benchmark. Besides the renderer's jobs, the view's thread marks `extract` and `upload` when
@@ -738,7 +742,7 @@ impl View
         Sync.scopedLock(ref .mutex)
         return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
-                resolution: .resolution}
+                resolution: .resolution, completedTiming: .completedTiming}
     }
 
     // Reads resource preparation counters without clearing [[Prism.View.takeActivity]].
@@ -934,6 +938,7 @@ internal impl View
         .failure          = #move message
         .requested        = false
         .frameSerial      = .serial
+        .completedTiming  = {}
         .framePending     = false
         .drawnMeshRegions = 0
 
@@ -1556,7 +1561,8 @@ internal impl View
                             background: request.background,
                             waterBodies: scene.waterSurfaces.toSlice(),
                             waterTime: request.waterTime,
-                            overlays: drawn.toSlice()}
+                            overlays: drawn.toSlice(),
+                            frameRequest: request.serial}
                         try paneDevice.render(ref renderer, device, world, panes.toSlice(), paneWireframes.toSlice(), draw, width, height, panePivot)
                     }
                     else

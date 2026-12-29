@@ -139,7 +139,7 @@ func readPictureSize(bytes: [..] const u8)->PictureGeometry fail
                 break
             }
 
-            let header = try readFrameHeader(ref bits, ref sequence, ref slots[0], unit.layers)
+            let header = try readFrameHeader(ref bits, ref sequence, slots, unit.layers)
             return {cast(s32, header.upscaledWidth), cast(s32, header.height)}
         }
     }

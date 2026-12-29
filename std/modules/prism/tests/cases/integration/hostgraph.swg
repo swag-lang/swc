@@ -49,8 +49,10 @@ using Core, Core.Math, Core.Threading
     let physics = graph.add(func|ref world, offset|(_) { world.setTransform(world.instanceOf(0), Matrix4x4.createTranslation(offset)) })
     graph.precede(animation, physics)
     let hosted: [2] RenderView = [
-        {view: renderer.createView(), target: actual, camera: camera, settings: settings},
-        {view: renderer.createView(), target: actualSide, camera: side, settings: settings}]
+        {view: renderer.createView(), target: actual, camera: camera, settings: settings,
+         simulationTick: {value: 0, known: true}},
+        {view: renderer.createView(), target: actualSide, camera: side, settings: settings,
+         simulationTick: {value: 8, known: true}}]
     var reports: [2] ViewSubmission
     let completed = expect renderer.scheduleViews(ref graph, ref world, hosted, reports, [physics], workers: 1, executor: ref executor)
     var consumed = false
@@ -63,10 +65,20 @@ using Core, Core.Math, Core.Threading
     expect graph.run()
     Swag.require(consumed)
 
-    for ref report in reports
+    for ref report, index in reports
     {
         expect report.waitForUses(gpu)
         Swag.require(expect report.pollReady(gpu))
+        let state = unwrap renderer.stateOf(hosted[index].view)
+        state.frameProfiler.collect(gpu)
+        let profile = unwrap renderer.frameStats(hosted[index].view)
+        Swag.require(profile.submissionSerial == report.serial and profile.simulationTick.known)
+        Swag.require(report.simulationTick.known and report.simulationTick.value == hosted[index].simulationTick.value)
+        Swag.require(profile.simulationTick.value == report.simulationTick.value)
+        for ticket, queue in profile.tickets
+        {
+            Swag.require(ticket == report.tickets[queue])
+        }
     }
 
     Swag.require(countDifferent(expect readTarget(gpu, actual), expect readTarget(gpu, expected)) == 0)

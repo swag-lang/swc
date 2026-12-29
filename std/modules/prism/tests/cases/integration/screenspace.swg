@@ -1575,26 +1575,15 @@ func linearContrast(image: Pixel.Image, low, high: struct {x: s32, y: s32})->f32
     }
 }
 
-// A transparent screen swaps the colors of narrow bars at fixed opacity.
-#[Swag.TestTag("integration.renderer.vulkan")]
-#test
+// Compare a display's first changed frame against the same display held at that palette.
+private func checkTransparentDisplay!{Bars: u32}(gpu: Prism.IDevice, scale: f32, verifySwitch: bool = true)
 {
-    let device = openTestDevice()
-    defer closeTestDevice(device)
-    let gpu: Prism.IDevice = device
-    if not ScreenSpaceLighting.supports(gpu.features())
-    {
-        reportSkippedCase()
-        return
-    }
-
     var scene: Prism.Scene
     scene.materials.add(Prism.Material{baseColor: {0.023, 0.037, 0.054, 1}, unlit: true})
     scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 0.74}, unlit: true, alphaMode: .Blend})
     scene.samplers.add(Prism.Sampler{magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
     addSquare(ref scene, 1.1, 0, 0)
     addSquare(ref scene, 1, 0.04, 1)
-    const Bars = 54_u32
     for pattern in 2_u32
     {
         var texels: [4 * Bars] u8
@@ -1645,20 +1634,23 @@ func linearContrast(image: Pixel.Image, low, high: struct {x: s32, y: s32})->f32
 
     var liveBinding:    [1] Prism.ViewTexture = [{material: 1, target: oldFeed}]
     let controlBinding: [1] Prism.ViewTexture = [{material: 1, target: newFeed}]
-    let requests:       [2] Prism.RenderView  = [
-        {view: renderer.createView(), camera, target: live,    settings: renderer.settings, textures: liveBinding},
-        {view: renderer.createView(), camera, target: control, settings: renderer.settings, textures: controlBinding}]
+    var settings = renderer.settings
+    settings.resolution.maxScale = scale
+    let requests: [2] Prism.RenderView = [
+        {view: renderer.createView(), camera, target: live,    settings: settings, textures: liveBinding},
+        {view: renderer.createView(), camera, target: control, settings: settings, textures: controlBinding}]
     for _ in 24
     {
         expect renderer.renderViews(ref world, requests)
     }
 
+    let stale  = expect Prism.readTarget(gpu, live)
     let steady = expect Prism.readTarget(gpu, control)
     liveBinding[0].target = newFeed
     expect renderer.renderViews(ref world, requests)
     let changed   = expect Prism.readTarget(gpu, live)
     let reference = expect Prism.readTarget(gpu, control)
-    var switchedError, steadyError: u32
+    var switchedError, steadyError, staleError: u32
     for y in 35_s32 until 72
     {
         for x in 55_s32 until 136
@@ -1666,14 +1658,42 @@ func linearContrast(image: Pixel.Image, low, high: struct {x: s32, y: s32})->f32
             let a = changed.pixelColor(x, y)
             let b = reference.pixelColor(x, y)
             let c = steady.pixelColor(x, y)
+            let d = stale.pixelColor(x, y)
             switchedError += cast(u32, Math.abs(cast(s32, a.r) - b.r) + Math.abs(cast(s32, a.b) - b.b))
             steadyError   += cast(u32, Math.abs(cast(s32, c.r) - b.r) + Math.abs(cast(s32, c.b) - b.b))
+            staleError    += cast(u32, Math.abs(cast(s32, d.r) - b.r) + Math.abs(cast(s32, d.b) - b.b))
         }
     }
 
     const Samples = 2 * 37 * 81
     let meanError = cast(f32, switchedError) / Samples
-    Swag.require(meanError < 50, Format.toString("stale color in the display after changing the feed, mean red and blue code error %", meanError))
-    Swag.require(cast(f32, steadyError) / Samples < 5, "a steady display should keep its fine color pattern across jitter phases")
+    let meanStale = cast(f32, staleError) / Samples
+    let limit     = scale < 1 ? meanStale * 0.78 : 50.0_f32
+    if verifySwitch
+    {
+        Swag.require(meanStale > 50 and meanError < limit,
+                     Format.toString("display at scale % retains stale color: mean red and blue error % of % display codes", scale, meanError, meanStale))
+    }
+
+    let steadyMean = cast(f32, steadyError) / Samples
+    Swag.require(steadyMean < 5, Format.toString("steady display at scale %, % bars: mean jitter error % display codes", scale, Bars, steadyMean))
+}
+
+// A transparent screen swaps the colors of narrow bars at fixed opacity.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    checkTransparentDisplay!{54}(gpu, 1)
+    checkTransparentDisplay!{41}(gpu, 0.75)
+    checkTransparentDisplay!{54}(gpu, 0.75, verifySwitch: false)
     Swag.require(device.stats().stateMismatches == 0)
 }

@@ -989,20 +989,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Problem: a function says `where packets apart from raster`, and the call `lane(part, raster)` inside the closure of a task is refused with
   `strict_err_shared_argument`: the checker reads no `apart from` clause in the body of a closure. The same call outside the closure passes.
 - Evidence: `encodeFitsBatch` in `std/modules/pixel/src/image/encode/fits/fitswriter.swg` has a trusted block for this call.
-- Next: give the body of a closure what the clauses of its function say of the captured parameters.
+- Next: the body of a closure cannot take the clause as it is, since its function can store a view of one of the two into the other before the
+  closure runs (`tests/strict/open/memory.closure_apart.swg` has the right program). The body has to record the pairs of captures that it takes
+  to be apart, and the function that makes the closure has to prove each pair where it makes it, with its own graph, or refuse. It also has to
+  say what a closure that stays after the call can still rely on. Today a proof at a call names parameters by their number, and a closure has one
+  parameter for all that it captured.
 - Done when: that trusted block is removed, with a right program and a wrong one in `tests/strict/threads`.
 - Related: design.safety.004, design.safety.005
-
-### design.safety.011 — A function can move a synchronized object that it lent to a task
-
-- Tags: #safety #threads #soundness
-- Problem: a function that lends to a task a local variable made of atomics or locks can move that variable while the task runs, and is accepted. Moving reads
-  the object with no synchronization and writes what it leaves behind. A move through a pointer or of a captured variable needs trust, as an assignment does.
-- Evidence: `group.spawn(func|ref one|() { bump(ref one) })` followed, before `join`, by `var other = #move one` gives no diagnostic.
-- Next: in the threads checker, make a move of a lent variable a write that meets the loan, also when the loan is shared. Assigning over it is refused today
-  wherever the storage is.
-- Done when: that program is refused, and a move of a variable that no task has is accepted.
-- Related: design.safety.005
 
 ### design.safety.013 — `never recurses` is not checked through an interface
 

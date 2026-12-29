@@ -170,10 +170,18 @@ func pressureMemory(dispatch: *const DeviceTable)->VulkanMemory
     let full = device.accountHeapUsage(topology)
     Swag.require(full.heaps[0].usage == VulkanBlockSize and full.heaps[1].usage == VulkanBlockSize)
     Swag.require(full.localUsage() == VulkanBlockSize and device.memory.allocatedBytes == 2 * VulkanBlockSize)
+    device.streamChunks.add({{allocation: first}, sequence: 1})
+    device.streamChunks.add({{allocation: second}, sequence: 2})
+    device.streamSubmitted = 1
+    device.streamRetired   = 1
     let assigned = device.allocationStats()
     Swag.require(assigned.heapCount == 2 and assigned.heaps[0].usedBytes == VulkanBlockSize)
     Swag.require(assigned.heaps[1].usedBytes == 2 * upload.size and
                  assigned.heaps[1].freeBytes() == VulkanBlockSize - 2 * upload.size)
+    Swag.require(not assigned.heaps[0].streamStagingQueuedBytes and not assigned.heaps[0].streamStagingReusableBytes)
+    Swag.require(assigned.heaps[1].streamStagingQueuedBytes == upload.size and
+                 assigned.heaps[1].streamStagingReusableBytes == upload.size and not assigned.heaps[1].streamStagingSubmittedBytes)
+    device.streamChunks.clear()
 
     device.memory.free(first)
     Swag.require(device.accountHeapUsage(topology).heaps[1].usage == VulkanBlockSize)

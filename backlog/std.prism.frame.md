@@ -284,6 +284,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   reserves 26 KiB and 26 descriptors, down from 4,116 KiB and 4,116 descriptors with fixed slots.
   It writes five records per split list and flushes 23 KiB. A separate fixture keeps the first
   buffer in flight after the second queue rejects its batch, then reuses it once complete.
+- Evidence: Six paired Release replays with three workers tried reducing range metadata
+  from 24 to 16 bytes per list. At 16,384 lists with four writers, the smaller range table
+  saved 128 KiB and reduced warm initialization p95 from 11.14 to 7.26 microseconds.
+  With 512 concurrent lists writing 32 records each, recording p95 rose from 1.26 to
+  1.75 ms and the median rose from 284 to 333 microseconds. The payloads and flushes matched.
+  Keep the existing layout for now.
 - Next: Measure recording CPU cost and peak descriptors under delayed retirement on coherent and
   noncoherent devices.
 - Done when: Validate capacity before recording or provide a bounded overflow path. Report
@@ -351,6 +357,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   each batch's maximum cull-to-entry interval was 4.09 to 4.25 ms across the three modes,
   with 0.16 to 0.18 ms from the preceding submission to the next entry. The 1 MiB peak
   transient heap held across the sweep.
+- Evidence: A single culling range can run inside its parent job. Five paired 32,768-slot
+  Release replays preserved the same ordered draws and cut a one-worker, one-view case
+  from three jobs to one (culling p95 315 to 231 microseconds). With eight views and a
+  three-worker allowance, applying it across views raised culling p95 from 671 to 959
+  microseconds. Four paired full-render runs restricted to a single view traded p95
+  across the two viewport layouts (2.44 to 2.91 ms and 2.84 to 2.55 ms) at equal draws
+  and transient heap size. Keep the existing scheduling path.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe
@@ -464,6 +477,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Cold snapshots for four views took 2.73 ms versus 43.97 ms in the median. Four one-slot
   updates took 140 ns versus 90 ns. The Vulkan motion test reads the same moving cube and
   still-floor colors with dense slots and with the cube at a sparse high slot.
+- Progress: A CPU world mirror grows its columns once for each received delta. Three paired
+  Release runs adding 8,192 slots to four warm 131,072-slot mirrors reduced apply p95 from
+  6.47 to 1.30 ms. At one million existing slots in a single warm mirror p95 fell from
+  1.76 to 0.45 ms. The resulting slots, generations, transforms and ordered journals matched.
 - Done when: Report allocated versus live slots, per-stage copied bytes, simultaneous CPU and
   GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
   sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with
@@ -629,6 +646,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   threshold. Perspective and orthographic lenses both use the larger scale. The Vulkan
   resize test preserves jittered rendering and reconstructs picks within 0.25 pixel at both
   output sizes with finite and infinite perspective.
+- Progress: CPU frustum extraction normalizes in wider precision when a finite camera
+  matrix would overflow or underflow the intermediate single-precision plane. The
+  accepted host projection stays unchanged and the narrow lens rejects off-axis boxes.
 - Next: Measure motion vectors during output resize with shifted lenses, and exercise
   cluster LOD and world overlays under a rolled host camera.
 - Done when: Compare projected corners and interior points against the authored matrices
@@ -663,8 +683,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   from 1,680 to 361. The main view makes all 360 submissions and its sample age stays at
   one tick after the first output. Across secondary feeds, six refreshes miss their intended
   tick and nine visible samples exceed their maximum age.
-- Next: Replay actual GPU completion and measure main-view residency, retained memory and
-  probe recovery around pause and resume.
+- Progress: The native cadence replay polls Vulkan tickets and uses their accepted simulation
+  ticks for sample age. Three 60 Hz Lavapipe runs drew 361 secondary views, down from
+  1,512 to 1,625 at full rate. The budgeted main view submitted 357 to 360 times and was
+  at most two ticks old. Secondary feeds exceeded their age limits on 29 to 42 samples.
+  The recording-device control kept its exact original counts.
+- Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.
 - Done when: Report missed deadlines, sampled image age, main-view residency and LOD changes,
@@ -715,6 +739,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with hysteresis. Test opposing mirrors and two visible portals per level to depth four.
 - Evidence: That binary tree has 31 views even when halving both dimensions per level keeps
   total pixels below twice the root. Same-batch consumers can only read earlier outputs.
+- Progress: Batch validation reports the consumer and producer positions for a self-read
+  or forward dependency. A three-view cycle leaves all views skipped and issues no work.
+  The same views can submit in producer order after the dependency is corrected.
 - Done when: Record peak live targets, actual view count, image age, rejected work and
   frame p99 per budget. Verify deterministic fallback on the first frame, during resize
   and after cancellation. No read-write alias or reuse before the final reader completes.

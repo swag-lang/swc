@@ -237,3 +237,60 @@ using Core, Core.Math, Core.Errors
     Swag.require(not pack.scene.meshes[0].primitives[0].deferred.isEmpty())
     Swag.require(pack.scene.imageFiles.count == 1 and pack.scene.imageFiles[0].path == installed)
 }
+
+// An inline image used only by a variant still has to stream from the installed pack.
+#test
+{
+    var files = documentFiles()
+    let installed = writeWorldPack(ref files, "installed-inline.swagpack", 4, 90)
+    let before = expect File.readAllBytes(installed)
+    let rawPath = Path.combine(files.directory, "raw-inline.swagpack")
+    defer catch File.delete(rawPath)
+    let data: [9] f32 = [0, 0, 0, 1, 0, 0, 0, 1, 0]
+    let pixels = Pixel.Image.create(4, 4, .RGBA8)
+    let png = expect pixels.encode("variant.png")
+    let uri = Base64.encode(unwrap png.toSlice())
+    const Alternate = #raw """{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}"""
+    let json = Format.toString(#raw """
+        {"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+        "extensionsUsed":["KHR_materials_variants"],
+        "extensions":{"KHR_materials_variants":{"variants":[{"name":"Alternate"}]}},
+        "nodes":[{"mesh":0}],"buffers":[{"byteLength":36}],
+        "bufferViews":[{"buffer":0,"byteLength":36}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],
+        "images":[{"uri":"data:image/png;base64,%"}],"textures":[{"source":0}],
+        "materials":[{},%],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0,
+        "extensions":{"KHR_materials_variants":{"mappings":[{"material":1,"variants":[0]}]}}}]}]}
+        """, uri, Alternate)
+    let glb = binaryGlb(json, bytesOf(data))
+    let source = expect Scene.decode(glb.toSlice(), "source.glb")
+    Swag.require(source.variants[0] == "Alternate" and source.images[0].width == 4)
+
+    var raw = Streaming.Pack.Writer.create(WorldPack.Producer, 1)
+    raw.add(0, WorldPack.Resource, [glb.toSlice()])
+    expect raw.save(rawPath)
+    const ImageError = "world pack catalog image 0 cannot be streamed by range"
+    requireError(try WorldPack.open(rawPath), UnsupportedFormatError, message: ImageError)
+    requireError(try WorldPack.write(installed, glb.toSlice()), UnsupportedFormatError, message: ImageError)
+    requireError(try WorldPackWriter.create(installed, glb.toSlice()), UnsupportedFormatError, message: ImageError)
+
+    // The same inline image can remain in the catalog when no material reads it.
+    var unusedJson = json
+    unusedJson.replace(Alternate, "{}")
+    let unused = binaryGlb(unusedJson, bytesOf(data))
+    var writer = expect WorldPackWriter.create(rawPath, unused.toSlice())
+    expect writer.publish()
+    let pack = expect WorldPack.open(rawPath)
+    Swag.require(pack.scene.variants[0] == "Alternate" and not pack.scene.meshes[0].primitives[0].deferred.isEmpty())
+
+    // The same preflight rejects a primitive that would need its vertices decoded at open.
+    let inlineBuffer = Format.toString(#raw """{"byteLength":36,"uri":"data:application/octet-stream;base64,%"}""",
+                                       Base64.encode(bytesOf(data)))
+    unusedJson.replace(#raw """{"byteLength":36}""", inlineBuffer)
+    let eager = binaryGlb(unusedJson, bytesOf(data))
+    const GeometryError = "world pack catalog mesh 0 primitive 0 cannot be streamed by range"
+    requireError(try WorldPack.write(installed, eager.toSlice()), UnsupportedFormatError, message: GeometryError)
+    requireError(try WorldPackWriter.create(installed, eager.toSlice()), UnsupportedFormatError, message: GeometryError)
+    Swag.require((expect File.readAllBytes(installed)).toSlice() == before.toSlice())
+}

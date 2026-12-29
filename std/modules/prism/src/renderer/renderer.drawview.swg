@@ -114,7 +114,7 @@ internal impl Renderer
         d.upscaling    = d.width != d.outputWidth or d.height != d.outputHeight
 
         d.frame                = prepared.frame
-        if not .virtualTextureMounts.isEmpty() and .device.features().fragmentStores
+        if not .virtualTextureMounts.isEmpty() and (.device.features().fragmentStores or prepared.reflects)
         {
             .viewState.virtualTextureFeedback.observe(virtualTextureDemandView(d.request, d.cameraFrame))
             d.virtualTextureSlot = try .viewState.virtualTextureFeedback.capture(.device, .virtualTextureEpoch)
@@ -202,7 +202,9 @@ internal impl Renderer
                        .settings.screenSpace.antiAliasing.transparencyResponse > 0
         if d.screenSpace
         {
-            try .screenSpace.prepareEffects(.device, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy, .rayScene.frame.hasTop() or .awaitsTopLevel(), .rayScene.traceMaterials, .deferredPipelines)
+            let hardware = .rayScene.frame.hasTop() or .awaitsTopLevel()
+            try .screenSpace.prepareEffects(.device, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy,
+                                            hardware, .rayScene.traceMaterials, .pipelineAdoption)
         }
 
         // Sharpening and output overlays run at the resolved size.
@@ -1450,7 +1452,7 @@ internal impl Renderer
                                       screenSettings.occlusion.enabled and
                                       screenSettings.occlusion.traced and
                                       (d.emissive or d.reflects or d.traces) and
-                                      try me.screenSpace.prepareTracedOcclusion(me.device, me.deferredPipelines)
+                                      try me.screenSpace.prepareTracedOcclusion(me.device, me.pipelineAdoption)
                 me.screenSpace.occlusionTracing = tracesOcclusion ? ScreenTracing{true, me.rayScene.tables(), d.top} : ScreenTracing{}
                 let gather = d.traces and
                              screenSettings.diffuse.enabled and
@@ -1593,7 +1595,10 @@ internal impl Renderer
                                                                 d.height,
                                                                 me.temporal.proxyPublication,
                                                                 me.rayScene.revision,
-                                                                d.inputs.toSlice())
+                                                                d.inputs.toSlice(),
+                                                                me.virtualTextureFeedbackResource(d),
+                                                                d.frame.virtualTextureFeedback,
+                                                                d.frame.imagePublications)
                 }
 
                 recorders.add(ref me.tracedReflections.clearMisses)
@@ -2488,6 +2493,8 @@ internal impl Renderer
         let poseUpload = .deformation.frameArray().serial
 
         let passes      = unwrap d.passes
+        passes.simulationTick = request.simulationTick
+        passes.frameRequest   = request.frameRequest
         let recorders   = ref passes.recorders
         let depthSlot   = d.depthSlot
         let virtualFeedback = d.virtualTextureSlot
@@ -2498,7 +2505,7 @@ internal impl Renderer
         if not job.current().isValid()
         {
             try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks, virtualFeedback)
-            .finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication)
+            .finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication, passes.simulationTick, passes.frameRequest)
             return
         }
 
@@ -2510,7 +2517,7 @@ internal impl Renderer
         let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, proxyPublication, submission|(_) fail
         {
             try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission, passes.virtualTextureReadback.slot)
-            renderer.finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication)
+            renderer.finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication, passes.simulationTick, passes.frameRequest)
         })
         let renderGraph = ref .graph
         for _ in pieces
@@ -2523,17 +2530,24 @@ internal impl Renderer
 
 internal impl Renderer
 {
+    mtd virtualTextureFeedbackResource(draw: *ViewDraw)->GraphResource
+        where ends .graph
+    {
+        if let slot = draw.virtualTextureSlot where not draw.virtualTextureRequests.isValid()
+        {
+            draw.virtualTextureRequests = .graph.importBuffer("virtual texture requests", slot.output)
+        }
+
+        return draw.virtualTextureRequests
+    }
+
     mtd useVirtualTextureFeedback(draw: *ViewDraw, pass: GraphPass)
         where ends .graph
     {
-        if let slot = draw.virtualTextureSlot
+        let requests = .virtualTextureFeedbackResource(draw)
+        if requests.isValid()
         {
-            if not draw.virtualTextureRequests.isValid()
-            {
-                draw.virtualTextureRequests = .graph.importBuffer("virtual texture requests", slot.output)
-            }
-
-            .graph.use(pass, draw.virtualTextureRequests, .StorageWrite)
+            .graph.use(pass, requests, .StorageWrite)
         }
     }
 

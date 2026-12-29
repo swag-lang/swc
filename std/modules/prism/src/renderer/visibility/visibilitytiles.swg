@@ -139,11 +139,11 @@ impl VisibilityTiles
         }
     }
 
-    mtd adoptPipelines(device: *VulkanDevice)
+    mtd adoptPipelines(adoption: Gpu.IPipelineAdoption)
     {
         for index in 3 where not .pipelines[index].isValid()
         {
-            .pipelines[index] = device.adoptCompute(desc(cast(u32, index)))
+            .pipelines[index] = adoption.adoptComputePipeline(desc(cast(u32, index)))
             if not .pipelines[index].isValid()
             {
                 return

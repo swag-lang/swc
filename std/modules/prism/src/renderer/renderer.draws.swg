@@ -307,28 +307,28 @@ internal impl Renderer
                                .settings.screenSpace.enabled and
                                .visibilityFrame and
                                .device.features().maxColorImages >= 4
-        if let device = .deferredPipelines where .visibilityFrame
+        if .deferredPipelines and .visibilityFrame and not try .visibilityDrawsReady(world, frame)
         {
-            if not try .visibilityDrawsReady(world, frame)
+            .visibilityFrame     = false
+            .visibilityInGBuffer = false
+        }
+
+        if let adoption = .pipelineAdoption where .visibilityFrame
+        {
+            let features = .device.features()
+            if features.compute and not .visibilityTiles.ready()
             {
-                .visibilityFrame     = false
-                .visibilityInGBuffer = false
+                .visibilityTiles.adoptPipelines(adoption)
             }
 
-            if .visibilityFrame and device.features().compute and not .visibilityTiles.ready()
-            {
-                .visibilityTiles.adoptPipelines(device)
-            }
-
-            if .visibilityFrame and
-               not .visibilityInGBuffer and
+            if not .visibilityInGBuffer and
                .settings.softwareRaster and
-               device.features().compute and
-               device.features().indirect and
-               device.features().fragmentInt64Atomics and
+               features.compute and
+               features.indirect and
+               features.fragmentInt64Atomics and
                not .visibilityRaster.ready()
             {
-                .visibilityRaster.adoptPipelines(device)
+                .visibilityRaster.adoptPipelines(adoption)
             }
         }
 

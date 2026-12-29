@@ -71,8 +71,8 @@ private func padStripe!{T}(stripe: *const RestorationStripe, scratch: *Restorati
 
         let line = origin + index * PaddedStride - 3 * PaddedStride
         Memory.copy(line - before, source - before, (before + stripe.width + after) * #sizeof(T))
-        fillSamples!{T}(line - 3, (line - before)[0], 3 - before)
-        fillSamples!{T}(line + stripe.width + after, line[stripe.width + after - 1], 3 - after)
+        fillSamples!{T}(Swag.makeSlice(line - 3, 3 - before), (line - before)[0])
+        fillSamples!{T}(Swag.makeSlice(line + stripe.width + after, 3 - after), line[stripe.width + after - 1])
     }
 
     return origin

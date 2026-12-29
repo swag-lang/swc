@@ -8,8 +8,9 @@ using Core
 // thread, and its GPU passes in the process "Prism GPU", one track per queue. The passes start
 // at [[Prism.FrameStats.gpuStart]] when the clocks are calibrated and at
 // [[Prism.FrameStats.submitNs]] otherwise. Times are microseconds from the
-// start of the first frame added. Event arguments carry the frame index, the submission serial
-// for a view batch, job relationships, and GPU clock calibration. Each trace accepts frames with
+// start of the first frame added. Frame events carry the batch submission serial, the view
+// request serial, the simulation tick, and the queue tickets when available. Other arguments
+// describe job relationships and GPU clock calibration. Each trace accepts frames with
 // increasing indices from one profiler.
 //
 // ```swag
@@ -59,26 +60,44 @@ impl FrameTrace
         }
 
         let bytes = span.transfer ? "transfer_bytes" : "read_bytes"
-        if span.asset.isEmpty()
+        let kind  = cast(string, span.assetType)
+        let asset = not span.asset.isEmpty()
+        var label: String
+        var args = String.from("{")
+        if asset
         {
-            let args = span.bytes ? Format.toString("{\"%\":%}", bytes, span.bytes) : String.from("{}")
-            .event(span.name, "streaming", 1, span.thread, start, end - start, args)
-            return
+            label = kind.count ? Format.toString("% · %: %", span.name, kind, span.asset) : Format.toString("% · %", span.name, span.asset)
+            args += "\"asset\":"
+            appendQuoted(ref args, span.asset)
+            args += Format.toString(",\"%\":%", bytes, span.bytes)
+            if kind.count
+            {
+                args += ",\"asset_type\":"
+                appendQuoted(ref args, kind)
+            }
+        }
+        else if span.bytes
+        {
+            args += Format.toString("\"%\":%", bytes, span.bytes)
         }
 
-        let kind  = cast(string, span.assetType)
-        let label = kind.count ? Format.toString("% · %: %", span.name, kind, span.asset) : Format.toString("% · %", span.name, span.asset)
-        var args  = String.from("{\"asset\":")
-        appendQuoted(ref args, span.asset)
-        args += Format.toString(",\"%\":%", bytes, span.bytes)
-        if kind.count
+        if span.loadId
         {
-            args += ",\"asset_type\":"
-            appendQuoted(ref args, kind)
+            if args.length > 1
+            {
+                args += ","
+            }
+
+            args += Format.toString("\"load_id\":\"%\"", span.loadId)
         }
 
         args += "}"
-        .event(label, "streaming", 1, span.thread, start, end - start, args)
+        .event(asset ? label.toString() : span.name, "streaming", 1, span.thread, start, end - start, args)
+        if not asset
+        {
+            return
+        }
+
         for phase in span.phases
         {
             let phaseStart = .microseconds(phase.interval.start)
@@ -145,6 +164,22 @@ impl FrameTrace
         if stats.submissionSerial
         {
             frameArgs += Format.toString(",\"submission_serial\":%", stats.submissionSerial)
+        }
+
+        if stats.frameRequest
+        {
+            frameArgs += Format.toString(",\"frame_request\":%", stats.frameRequest)
+        }
+
+        if stats.simulationTick.known
+        {
+            frameArgs += Format.toString(",\"simulation_tick\":%", stats.simulationTick.value)
+        }
+
+        const TicketNames = ["graphics_ticket", "compute_ticket", "transfer_ticket"]
+        for ticket, queue in stats.tickets where ticket.isValid()
+        {
+            frameArgs += Format.toString(",\"%\":%", TicketNames[queue], ticket.value)
         }
 
         if shadows

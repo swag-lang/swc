@@ -162,3 +162,140 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
     Swag.require(library.report.issues.count == 1)
     Swag.require(library.report.issues[0].resource == .Texture)
 }
+
+#test
+{
+    var package: Package
+    for name in ["None", "Parent", "ObjectProperty", "MaterialInstanceConstant",
+                 "/Interchange/gltf/MaterialInstances/MI_Default_Blend_DS"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    package.imports.add(ObjectImport{nameIndex: 3})
+    package.imports.add(ObjectImport{nameIndex: 4})
+    for word in [1_u32, 0, 2, 0, 4, 0]
+    {
+        package.data.addLittleEndian(word)
+    }
+
+    package.data.add(0)
+    package.data.addLittleEndian(-2_s32)
+    package.data.addLittleEndian(0_u64)
+
+    var mounts: ProjectMounts
+    let surface = expect readSurface(ref mounts, ref package, {classIndex: -1, size: package.data.count})
+    Swag.require(surface.alphaMode == .Blend and surface.doubleSided)
+    Swag.require(surface.unavailableParent == "/Interchange/gltf/MaterialInstances/MI_Default_Blend_DS")
+    Swag.require(surface.values[cast(u32, SurfaceInput.Roughness)].channel == 1)
+    Swag.require(surface.values[cast(u32, SurfaceInput.Metallic)].channel == 2)
+}
+
+// An older material can hide its diffuse color behind an unsupported function.
+// Its imported texture name is still sufficient to recover a preview albedo.
+#test
+{
+    var package: Package
+    for name in ["None", "BaseColor", "StructProperty", "ColorMaterialInput", "Texture", "ObjectProperty",
+                 "Material", "MaterialExpressionMaterialFunctionCall", "MaterialExpressionTextureSample",
+                 "/Game/Textures/stone_diff", "/Game/Textures/stone_spec"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    for name in [6_u32, 7, 8, 9, 10]
+    {
+        package.imports.add(ObjectImport{nameIndex: name})
+    }
+
+    for word in [1_u32, 0, 2, 0, 4, 0, 3, 0, 0, 0, 0, 0]
+    {
+        package.data.addLittleEndian(word)
+    }
+
+    package.data.add(0)
+    package.data.addLittleEndian(2_s32)
+    package.data.addLittleEndian(0_u64)
+    package.exports.add({classIndex: -1, nameIndex: 6, size: package.data.count})
+    let function = package.data.count
+    package.data.addLittleEndian(0_u64)
+    package.exports.add({classIndex: -2, nameIndex: 7, offset: function, size: 8})
+    for texture in [-5_s32, -4]
+    {
+        let offset = package.data.count
+        for word in [4_u32, 0, 5, 0, 4, 0]
+        {
+            package.data.addLittleEndian(word)
+        }
+
+        package.data.add(0)
+        package.data.addLittleEndian(texture)
+        package.data.addLittleEndian(0_u64)
+        package.exports.add({classIndex: -3, nameIndex: 8, offset: offset, size: package.data.count - offset})
+    }
+
+    var mounts: ProjectMounts
+    let material = expect readSurface(ref mounts, ref package, package.exports[0])
+    Swag.require(material.approximate)
+    Swag.require(material.values[cast(u32, SurfaceInput.BaseColor)].texture == "/Game/Textures/stone_diff")
+}
+
+#test
+{
+    var package: Package
+    for name in ["None", "Settings", "StructProperty", "PostProcessSettings", "AutoExposureMethod",
+                 "ByteProperty", "EAutoExposureMethod", "AEM_Manual", "bOverride_AutoExposureMethod",
+                 "BoolProperty", "bUnbound", "bOverride_AutoExposureBias", "AutoExposureBias", "FloatProperty"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    var settings: Array!{u8}
+    for field in [8_u32, 11]
+    {
+        for word in [field, 0, 9, 0, 0, 0]
+        {
+            settings.addLittleEndian(word)
+        }
+
+        settings.add([1_u8, 0])
+    }
+
+    for word in [4_u32, 0, 5, 0, 8, 0, 6, 0]
+    {
+        settings.addLittleEndian(word)
+    }
+
+    settings.add(0)
+    settings.addLittleEndian(7_u64)
+    for word in [12_u32, 0, 13, 0, 4, 0]
+    {
+        settings.addLittleEndian(word)
+    }
+
+    settings.add(0)
+    settings.addLittleEndian(cast #bit(u32, 10.5_f32))
+    settings.addLittleEndian(0_u64)
+
+    for word in [10_u32, 0, 9, 0, 0, 0]
+    {
+        package.data.addLittleEndian(word)
+    }
+
+    package.data.add([1_u8, 0])
+    for word in [1_u32, 0, 2, 0, cast(u32, settings.count), 0, 3, 0, 0, 0, 0, 0]
+    {
+        package.data.addLittleEndian(word)
+    }
+
+    package.data.add(0)
+    package.data.add(settings.toSlice())
+    package.data.addLittleEndian(0_u64)
+
+    var scene: Prism.Scene
+    var lighting: LightingReader
+    expect lighting.readSceneLighting(ref scene, ref package, {size: package.data.count}, "PostProcessVolume")
+    let meter = scene.metering
+    Swag.require(meter.enabled and meter.minEv100 == meter.maxEv100 and meter.compensation == 10.5)
+    Swag.require(Math.abs(meter.minEv100 - Math.log2(960_f32)) < 1e-5)
+}

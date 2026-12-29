@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
 //! Not supported: Bit depths above 10, planes of different depths, SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
@@ -131,14 +132,14 @@ private const LongRuns         = #run buildVlcLookup!{1, 11}(RunBeforeLen[96 unt
 
 // Returns the sixteen bits at bit `position` of a payload near its end, zeros past it.
 #[Swag.NoInline]
-private func peekTail(data: [*] const u8, size, position: u64)->u32
+private func peekTail(data: [..] const u8, position: u64)->u32
 {
     let byteIndex = position >> 3
     var result    = 0_u32
     for offset in 3_u64
     {
         result <<= 8
-        if byteIndex + offset < size
+        if byteIndex + offset < data.count
         {
             result |= cast(u32, data[byteIndex + offset])
         }
@@ -149,16 +150,16 @@ private func peekTail(data: [*] const u8, size, position: u64)->u32
 
 // Returns the sixteen bits at bit `position` of a payload of `size` bytes, zeros past its end.
 #[Swag.Inline]
-private func peekAt(data: [*] const u8, size, position: u64)->u32
+private func peekAt(data: [..] const u8, position: u64)->u32
 {
     let byteIndex = position >> 3
-    if byteIndex + 4 <= size
+    if byteIndex + 4 <= data.count
     {
-        let packed = Math.bigEndianToNative(cast([*] const u32, data + byteIndex)[0])
+        let packed = Math.bigEndianToNative(Core.Slice.loadAt!{u32}(data, byteIndex))
         return (packed >> cast(u32, (16 - (position & 7)))) & 0xFFFF
     }
 
-    return peekTail(data, size, position)
+    return peekTail(data, position)
 }
 
 // Returns the coefficient token leaf of syntax table `table` for the lookahead `peek`.
@@ -244,13 +245,12 @@ private func readLongLevelCode(bits: *BitReader, startPrefix, suffixLength: u32)
 //
 // `nC` is the predicted nonzero count of section 9.2.1. The chroma DC tables use -1 for
 // 4:2:0 and -2 for 4:2:2. Returns the number of nonzero coefficients.
-func residualCavlc!{MaxCoeffs: u32, C}(bits: *BitReader, nC: s32, coeffs: [*] C)->u32 fail
+func residualCavlc!{MaxCoeffs: u32, C}(bits: *BitReader, nC: s32, coeffs: [..] C)->u32 fail
 {
-    Swag.memset(coeffs, 0, cast(u64, MaxCoeffs) * #sizeof(C))
+    Core.Slice.clear(coeffs[0 until MaxCoeffs])
 
     // The position is written back on every way out, a failure included.
-    let data = bits.data.buffer
-    let size = bits.data.count
+    let data = bits.data
     var pos  = bits.bitPos
 
     // coeff_token: total coefficients and trailing ones. A leaf packs the consumed bit count
@@ -258,11 +258,11 @@ func residualCavlc!{MaxCoeffs: u32, C}(bits: *BitReader, nC: s32, coeffs: [*] C)
     var leaf: u16
     if MaxCoeffs == 8
     {
-        leaf = Chroma422Tokens[peekAt(data, size, pos) >> 3]
+        leaf = Chroma422Tokens[peekAt(data, pos) >> 3]
     }
     else if nC == -1
     {
-        leaf = ChromaTokens[peekAt(data, size, pos) >> 8]
+        leaf = ChromaTokens[peekAt(data, pos) >> 8]
     }
     else
     {
@@ -280,7 +280,7 @@ func residualCavlc!{MaxCoeffs: u32, C}(bits: *BitReader, nC: s32, coeffs: [*] C)
             table = 2
         }
 
-        leaf = coeffTokenLeaf(table, peekAt(data, size, pos))
+        leaf = coeffTokenLeaf(table, peekAt(data, pos))
     }
 
     if not leaf
@@ -308,7 +308,7 @@ func residualCavlc!{MaxCoeffs: u32, C}(bits: *BitReader, nC: s32, coeffs: [*] C)
     // Levels, most significant coefficient first. The signs of the trailing ones come out of
     // one lookahead.
     var levels: [16] s32
-    let signs = peekAt(data, size, pos)
+    let signs = peekAt(data, pos)
     for index in cast(u64, trailingOnes)
     {
         levels[index] = 1 - cast(s32, ((signs >> (14 - cast(u32, index))) & 2))
@@ -319,7 +319,7 @@ func residualCavlc!{MaxCoeffs: u32, C}(bits: *BitReader, nC: s32, coeffs: [*] C)
     var suffixLength = totalCoeff > 10 and trailingOnes < 3 ? 1_u32 : 0_u32
     for index in cast(u64, trailingOnes) until cast(u64, totalCoeff)
     {
-        let peek   = peekAt(data, size, pos)
+        let peek   = peekAt(data, pos)
         let prefix = Swag.leadingZeros(peek) - 16
         var levelCode: s32
         if prefix < 10
@@ -360,7 +360,7 @@ func residualCavlc!{MaxCoeffs: u32, C}(bits: *BitReader, nC: s32, coeffs: [*] C)
     var totalZeros = 0_u32
     if totalCoeff < MaxCoeffs
     {
-        let peek = peekAt(data, size, pos)
+        let peek = peekAt(data, pos)
         if MaxCoeffs == 8
         {
             leaf = Chroma422Zeros[(totalCoeff - 1) * 32 + (peek >> 11)]
@@ -407,7 +407,7 @@ func residualCavlc!{MaxCoeffs: u32, C}(bits: *BitReader, nC: s32, coeffs: [*] C)
         var run = 0_u32
         if zerosLeft > 0
         {
-            let peek = peekAt(data, size, pos)
+            let peek = peekAt(data, pos)
             leaf = zerosLeft <= 6 ? ShortRuns[(zerosLeft - 1) * 8 + (peek >> 13)] :
                    LongRuns[peek >> 5]
             if not leaf

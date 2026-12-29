@@ -22,7 +22,8 @@ impl IRenderPass for ClearingPass
 
 // Declares and runs one frame of a draw pass, an orphan pass and a present pass on `graph`,
 // measured by `profiler` in frame slot `slot`.
-func runFrame(gpu: IDevice, graph: *RenderGraph, profiler: *FrameProfiler, display: TargetHandle, slot: u32, submissionSerial = 0_u64)
+func runFrame(gpu: IDevice, graph: *RenderGraph, profiler: *FrameProfiler, display: TargetHandle, slot: u32,
+              submissionSerial = 0_u64, frameRequest = 0_u64)
 {
     profiler.beginFrame(gpu, slot)
     graph.profiler = profiler
@@ -41,7 +42,7 @@ func runFrame(gpu: IDevice, graph: *RenderGraph, profiler: *FrameProfiler, displ
 
     let recorders: [3] IRenderPass = [ref draw, ref orphan, ref present]
     expect graph.execute(gpu, recorders)
-    profiler.endFrame(gpu, graph.submissions(), submissionSerial)
+    profiler.endFrame(gpu, graph.submissions(), submissionSerial, frameRequest: frameRequest)
 }
 
 // Returns a scene of one triangle facing the camera.
@@ -109,10 +110,17 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     let last = profiler.beginJob("last")
     now = 9 * Millisecond
     profiler.endJob(last)
+    let graphics = expect gpu.submit({queue: .Graphics, lists: []})
+    let compute = expect gpu.submit({queue: .Compute, lists: []})
+    let latestGraphics = expect gpu.submit({queue: .Graphics, lists: []})
     profiler.beginFrame(gpu, 0)
-    profiler.endFrame(gpu, [])
+    profiler.endFrame(gpu, [latestGraphics, compute, graphics], submissionSerial: 9, simulationTick: {value: 0, known: true})
 
     let stats = profiler.frameStats()
+    Swag.require(stats.submissionSerial == 9 and stats.simulationTick.known and stats.simulationTick.value == 0)
+    Swag.require(stats.tickets[cast(u32, QueueKind.Graphics)] == latestGraphics)
+    Swag.require(stats.tickets[cast(u32, QueueKind.Compute)] == compute)
+    Swag.require(not stats.tickets[cast(u32, QueueKind.Transfer)].isValid())
     Swag.require(stats.jobsMs == 9 and stats.waitMs == 2 and stats.cpuMs == 9)
     Swag.require(stats.criticalPathMs == 7)
     Swag.require(observed.count == 1 and observed[0] == 0)
@@ -120,6 +128,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     profiler.beginFrame(gpu, 0)
     profiler.endFrame(gpu, [])
     Swag.require(observed.count == 1)
+    Swag.require(not profiler.frameStats().simulationTick.known and not profiler.frameStats().tickets[0].isValid())
 }
 
 // Converting individual nanosecond intervals to milliseconds before summing can
@@ -311,14 +320,19 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
 // Trace events use the calibrated GPU origin and fall back to submission when no sample exists.
 #test
 {
-    var stats = FrameStats{submissionSerial: 43, startNs: 1_000_000, submitNs: 2_000_000,
-                           gpuStart: {monotonicNs: 3_000_000, maxDeviationNs: 50}}
+    var stats = FrameStats{submissionSerial: 43, frameRequest: 19, startNs: 1_000_000, submitNs: 2_000_000,
+                           gpuStart: {monotonicNs: 3_000_000, maxDeviationNs: 50}, simulationTick: {known: true}}
+    stats.tickets[cast(u32, QueueKind.Graphics)] = {queue: .Graphics, value: 32}
+    stats.tickets[cast(u32, QueueKind.Transfer)] = {queue: .Transfer, value: 51}
     stats.passes.add(PassTiming{name: "aligned", startMs: 0.125, gpuMs: 0.25})
     var trace: FrameTrace
     trace.add(ref stats)
 
     stats.frameIndex       = 1
     stats.submissionSerial = 0
+    stats.frameRequest     = 0
+    stats.simulationTick   = {value: 99}
+    Swag.init(ref stats.tickets, 1)
     stats.submitNs         = 4_000_000
     stats.gpuStart         = {}
     stats.passes[0].name   = "estimated"
@@ -329,6 +343,11 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     Swag.require(Utf8.contains(json, #raw """"name":"estimated","cat":"gpu","ph":"X","pid":2,"tid":1,"ts":3125.000"""))
     Swag.require(Utf8.contains(json, #raw """"submission_serial":43"""))
     Swag.require(not Utf8.contains(json, #raw """"submission_serial":0"""))
+    Swag.require(Utf8.contains(json, #raw """"frame_request":19,"simulation_tick":0,"graphics_ticket":32,"transfer_ticket":51"""))
+    Swag.require(not Utf8.contains(json, #raw """"frame_request":0"""))
+    Swag.require(not Utf8.contains(json, #raw """"simulation_tick":99"""))
+    Swag.require(not Utf8.contains(json, #raw """"compute_ticket":"""))
+    Swag.require(not Utf8.contains(json, #raw """"graphics_ticket":0"""))
 }
 
 // Results come back only once the GPU completed the frame, without the profiler waiting for it,
@@ -563,4 +582,41 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
         Swag.require(stats.jobs[stats.jobs.count - 1].name == "next" and stats.jobMs("next") == 1)
         Swag.require(stats.jobs[0].name == "record" and stats.frameIndex == cast(u64, frame))
     }
+}
+
+// A timed submission may finish while the next frame records CPU work. Publish its
+// measurements before the CPU-only frame can become the latest observation.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let display = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(display)
+    var observed: Array!{struct {serial: u64, request: u64, timed: bool, graphics: SubmitTicket, tick: SimulationTick}}
+    var profiler = FrameProfiler.create()
+    defer profiler.release(gpu)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    profiler.setFrameObserver(func|ref observed|(stats: *const FrameStats)
+    {
+        observed.add({stats.submissionSerial, stats.frameRequest, stats.gpuTimed,
+                      stats.tickets[cast(u32, QueueKind.Graphics)], stats.simulationTick})
+    })
+
+    device.holdQueues = true
+    runFrame(gpu, ref graph, ref profiler, display, 0, submissionSerial: 17, frameRequest: 72)
+    Swag.require(not profiler.hasFrameStats() and observed.isEmpty())
+    let issued = graph.submissions()[0]
+
+    profiler.beginFrame(gpu, 1)
+    Swag.require(observed.isEmpty())
+    device.completeAll()
+    profiler.endFrame(gpu, [], submissionSerial: 18, simulationTick: {known: true, value: 34}, frameRequest: 73)
+    Swag.require(observed.count == 2, "the CPU-only sample displaced a completed GPU sample")
+    Swag.require(observed[0].serial == 17 and observed[0].request == 72 and observed[0].timed)
+    Swag.require(observed[0].graphics == issued)
+    Swag.require(observed[1].serial == 18 and observed[1].request == 73 and not observed[1].timed)
+    Swag.require(observed[1].tick.known and observed[1].tick.value == 34)
+    let stats = profiler.frameStats()
+    Swag.require(stats.submissionSerial == 18 and stats.frameRequest == 73 and stats.recentGpu.samples == 1)
 }

@@ -112,6 +112,10 @@ struct FrameStats
         recentCpu:          TimingStats     // `cpuMs` over the recent frames.
         recentGpu:          TimingStats     // `gpuMs` over the recent frames.
         recentCriticalPath: TimingStats     // `criticalPathMs` over the recent frames.
+
+        simulationTick: SimulationTick     // Host tick of the measured inputs, when supplied.
+        tickets:        [3] SubmitTicket    // Latest ticket per [[Prism.QueueKind]] for this frame.
+        frameRequest:   u64                 // Serial of the [[Prism.View]] request measured, zero for direct renderer calls.
     }
 }
 
@@ -152,6 +156,9 @@ impl FrameStats
         .passes.add(other.passes.toSlice())
         .frameIndex         = other.frameIndex
         .submissionSerial   = other.submissionSerial
+        .simulationTick     = other.simulationTick
+        .tickets            = other.tickets
+        .frameRequest       = other.frameRequest
         .frameMs            = other.frameMs
         .cpuMs              = other.cpuMs
         .jobsMs             = other.jobsMs

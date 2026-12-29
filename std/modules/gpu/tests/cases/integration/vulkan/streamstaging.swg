@@ -14,6 +14,23 @@ func streamStagingSize(device: *const VulkanDevice)->u64
     return result
 }
 
+func streamStagingTotals(device: *const VulkanDevice)->struct {queued, submitted, reusable: u64}
+{
+    let stats = device.allocationStats()
+    var result: #returntype
+    for heap in stats.heaps[until stats.heapCount]
+    {
+        let staging = heap.streamStagingQueuedBytes + heap.streamStagingSubmittedBytes + heap.streamStagingReusableBytes
+        Swag.require(staging <= heap.usedBytes)
+        result.queued    += heap.streamStagingQueuedBytes
+        result.submitted += heap.streamStagingSubmittedBytes
+        result.reusable  += heap.streamStagingReusableBytes
+    }
+
+    Swag.require(result.queued + result.submitted + result.reusable == streamStagingSize(device))
+    return result
+}
+
 // Retiring a burst releases excess staging, leaving a reusable block for small steady uploads.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -64,6 +81,8 @@ func streamStagingSize(device: *const VulkanDevice)->u64
         let last = device.latestTransferSequence()
         let fenced = streamStagingSize(device)
         Swag.require(not device.canQueueStreamTransfer() and fenced >= Burst * destinations.count)
+        let queued = streamStagingTotals(device)
+        Swag.require(queued.queued == fenced and not queued.submitted and not queued.reusable)
         Threading.Thread.sleep(300_ms)
         device.collectStreamTransfers()
         Swag.require(not device.streamDone(last) and streamStagingSize(device) == fenced)
@@ -88,6 +107,8 @@ func streamStagingSize(device: *const VulkanDevice)->u64
         }
         let trimmed = streamStagingSize(device)
         let after = device.stats()
+        let idle = streamStagingTotals(device)
+        Swag.require(idle.reusable == trimmed and not idle.queued and not idle.submitted)
         Console.printf("stream staging: cap %, fenced %, retained %, used % to %, allocated % to %, elapsed % ms\n",
                        memoryBudget, fenced, trimmed, before.usedBytes, after.usedBytes,
                        before.allocatedBytes, after.allocatedBytes, timer.elapsedMilliseconds())
@@ -280,6 +301,8 @@ impl DeviceTable
     var actual: u64
     expect check(device.vkd.vkGetSemaphoreCounterValue(device.device, device.streamTimeline, ref actual))
     Swag.require(pending.submitted and actual < sequence and not device.streamDone(sequence))
+    let submitted = streamStagingTotals(device)
+    Swag.require(submitted.submitted > 0 and not submitted.queued and not submitted.reusable)
     scope
     {
         g_BlockedStreamTimeline = device.streamTimeline
@@ -299,6 +322,8 @@ impl DeviceTable
         return device.streamDone(sequence)
     })
     Swag.require(device.streamRetired == sequence and not device.streamRecordingsBusy)
+    let reusable = streamStagingTotals(device)
+    Swag.require(reusable.reusable == submitted.submitted and not reusable.queued and not reusable.submitted)
 
     let readback = expect gpu.createBuffer({size: 4, usage: .CopyDest, memory: .Readback}, [])
     defer gpu.destroyBuffer(readback)
@@ -309,4 +334,45 @@ impl DeviceTable
     expect gpu.invalidateBuffer(readback, 0, 4)
     Swag.require((expect gpu.mapBuffer(readback))[until 4] == payload[0 to])
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+// A single-queue adapter can still exercise an implicit write waiting on a second timeline.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect VulkanDevice.open({validation: Env.variable("SWAG_GPU_VALIDATION") == "1"})
+    defer VulkanDevice.close(device)
+    if device.queues.count != 1
+    {
+        return
+    }
+
+    let gpu: IDevice = device
+    let target = expect gpu.createBuffer({size: 4, usage: .Storage}, [])
+    defer gpu.destroyBuffer(target)
+    let timeline = VkSemaphoreTypeCreateInfo{semaphoreType: .VK_SEMAPHORE_TYPE_TIMELINE}
+    let create = VkSemaphoreCreateInfo{pNext: ref timeline}
+    var reader: VkSemaphore
+    expect check(device.vkd.vkCreateSemaphore(device.device, ref create, null, ref reader))
+    defer device.vkd.vkDestroySemaphore(device.device, reader, null)
+    let previous = device.kindQueue[1]
+    device.kindQueue[1] = 1
+    device.queues.add({timeline: reader, submitted: 1})
+    defer
+    {
+        device.queues.resize(1)
+        device.kindQueue[1] = previous
+    }
+
+    let readers: [1] SubmitTicket = [{.Compute, 1, device.ticketIssuer}]
+    expect device.orderUploadsAfter(readers)
+    let bytes: [4] u8 = [17, 18, 19, 20]
+    expect gpu.writeBuffer(target, 0, bytes)
+    expect device.flushUploads()
+    let upload = device.graphicsTicket()
+    let completedEarly = expect device.waitQueueFor(0, upload.value, 20_000_000)
+    let signal = VkSemaphoreSignalInfo{semaphore: reader, value: 1}
+    expect check(device.vkd.vkSignalSemaphore(device.device, ref signal))
+    expect gpu.wait(upload)
+    Swag.require(not completedEarly and not device.uploadWaits[1].isValid())
 }

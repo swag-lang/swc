@@ -2,6 +2,21 @@
 
 using Core, Core.Math
 
+// CPU timestamps for the result identified by [[Prism.ViewStatus.completedFrame]].
+//
+// Both are ticks from [[Core.Time.monotonicTicks]]. A zero pair means a frame result has yet
+// to be published for that serial, for example when device loss retires an unstarted request.
+// In a borrowed view the publication hands off a graphics ticket. The presenter observes
+// readiness through [[Prism.View.takeBorrowedFrame]].
+struct ViewCompletionTiming
+{
+    public
+    {
+        requestedAt: u64     // When the view accepted the request from its owner.
+        publishedAt: u64     // When the worker published the result to the owner.
+    }
+}
+
 // Reports the render worker's progress and its latest error.
 struct ViewStatus
 {
@@ -14,6 +29,7 @@ struct ViewStatus
         drawnMeshRegions: u32                // Cluster draws of dense primitives in the completed frame, zero before a frame or on failure.
         worldHandoffs:    u64                // Hand-offs from attached [[Prism.WorldHandoff]] values applied up to the completed frame.
         resolution:       ViewResolution     // Sizes of the completed frame, zero before a frame.
+        completedTiming:  ViewCompletionTiming    // Host timestamps for the same completed request.
     }
 }
 

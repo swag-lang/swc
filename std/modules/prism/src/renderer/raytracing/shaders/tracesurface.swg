@@ -10,6 +10,7 @@ enum SurfaceParts: u32
     SharedEmission = 0x02     // Without the emission that only an image can see, for a light that several frames keep.
     FrontOnly      = 0x04     // Nothing but the place, for the back of a surface with one side. See [[TraceSurface.isRejected]].
     MaterialFactors = 0x08    // The scene has only unmapped, nontransmitting surfaces and no baked irradiance.
+    VirtualBaseColor = 0x10   // Read virtual pages for base color where the raster material has a binding.
 }
 
 // A point of a surface, with its material.
@@ -138,7 +139,7 @@ impl TraceScene
     // Returns the surface at a hit of a ray, whose maps are averaged over the patch that `footprint` covers across the ray.
     //
     // `isPlace` asks for the place of the hit alone. The normal of its triangle is then the authored one, on either side.
-    mtd const surface!{Parts: SurfaceParts}(hit: TraceHit, direction: F32x3, footprint = 0.0_f32, isPlace = false)->TraceSurface
+    mtd const surface!{Parts: SurfaceParts}(hit: TraceHit, direction: F32x3, footprint = 0.0_f32, isPlace = false, feedback = 0_u32)->TraceSurface
     {
         let record    = .instance(hit.instance)
         let toWorld   = record.toWorld
@@ -211,7 +212,8 @@ impl TraceScene
         var base     = material.base * ((flags & MaterialIgnoresVertexRgb) == 0 ? withAlpha(paint.xyz, 1) : splat4(1))
         if HasMaps
         {
-            base *= .hitColor(primitive.z, flags, ref at, .BaseColor, MapBaseColor, textures.x, samplers.x, viewMaps)
+            base *= .hitColor!{(Parts & .VirtualBaseColor) != .None}(primitive.z, flags, ref at, .BaseColor,
+                                                                  MapBaseColor, textures.x, samplers.x, viewMaps, feedback)
         }
 
         if HasMaps and (Parts & .Transmission) != .None and (flags & MaterialDiffuseTransmission) != 0
@@ -319,7 +321,8 @@ impl TraceScene
 
     // A view attachment is display-encoded. Read it with the current view's raster mapping
     // and sampler, leaving the authored ray material table shared by all views.
-    mtd const hitColor(index, flags: u32, at: *const TraceCoordinates, slot: SurfaceMap, map, texture, sampler, viewMaps: u32)->F32x4
+    mtd const hitColor!{Virtual: bool = false}(index, flags: u32, at: *const TraceCoordinates, slot: SurfaceMap,
+                                              map, texture, sampler, viewMaps: u32, feedback = 0_u32)->F32x4
     {
         let raster = cast(u32, slot)
         if (viewMaps & (1_u32 << raster)) != 0
@@ -329,6 +332,22 @@ impl TraceScene
             let place   = .mappedPlace(at, record.mappings[raster * 2], record.mappings[raster * 2 + 1].xyz)
             let color   = sampleHitPlace(binding.x, binding.y, place)
             return withAlpha(decodeSrgb(color.xyz), color.w)
+        }
+
+        #static if Virtual
+        {
+            let table = .frame().materialTable
+            if slot == .BaseColor and table
+            {
+                let record = ref bufferAt!{MaterialConstants}(table)[index]
+                if record.virtualBaseColor
+                {
+                    let pageMap = VirtualTextureBinding.fromTable(record.virtualBaseColor)
+                    let place = .mapPlace(at, index, flags, map)
+                    let size = cast(F32x2, pageMap.image.xy)
+                    return pageMap.sample!{true}(place.uv, place.mip(size), feedback, partition: 1, pageBase: record.virtualFeedbackBase)
+                }
+            }
         }
 
         return texture != 0 ? .sampleHitMap(texture, sampler, at, index, flags, map) : splat4(1)

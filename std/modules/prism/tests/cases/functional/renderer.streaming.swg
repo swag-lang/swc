@@ -337,12 +337,12 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
         }
 
         let file    = storedBlocksFile(normal ? Bc5Code : Bc1Code, width, height, blocks.toSlice())
-        let decoded = expect Pixel.Image.decode(file.toSlice())
         let source  = expect readStoredBlocks(file.toSlice())
         Swag.require(source.data() == blocks.toSlice())
 
         var cook = TextureCook.create(true, .Bc7, linearLight: not normal)
         cook.candidate = normal ? .Bc5 : .Bc1
+        let decoded  = expect cook.decodePixels(file.toSlice())
         let kept     = expect cook.cook(decoded, blocks: ref source)
         let expected = expect cook.cook(decoded)
         Swag.require(kept.format == (variant == 2 ? TextureFormat.Bc7 : cook.candidate))
@@ -356,7 +356,7 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
                 continue
             }
 
-            // The Z of a file without one encodes to the same blocks as its zero blue.
+            // Stored XY and reconstructed Z agree with their respective sources.
             Swag.require(bytes[0 until blocks.count] == blocks.toSlice())
             Swag.require(bytes[blocks.count to ] == expected.levels[level].toSlice()[blocks.count to])
         }
@@ -592,6 +592,37 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
     let last = cooked.levels[1].toSlice()
     Swag.require(last.count == 24)
     Swag.require(last[0] == 128 and last[8] == 128 and last[16] == 230 and last[17] == 230)
+}
+
+// A BC5 source has only XY. Extend it before downsampling so opposite slopes
+// still widen the specular lobe when their filtered XY is neutral.
+#test
+{
+    var image = Pixel.Image.create(4, 4, .RGBA8)
+    for i in 16
+    {
+        image.pixels[4 * i]     = i % 2 == 0 ? 51 : 204
+        image.pixels[4 * i + 1] = 128
+        image.pixels[4 * i + 3] = 255
+    }
+
+    let blocks = expect Pixel.CompressedTextureSource.encode(image, .BC5)
+    let file   = storedBlocksFile(0x32495441, 4, 4, blocks.data())
+    var context = Streaming.DecodeContext{input: file.toSlice()}
+    var cook = TextureCook.create(false, .Bc7, linearLight: false)
+    cook.candidate = .Bc5
+    var cache: Cook.Cache
+    let decoded = expect decodeCooked(ref context, cook, ref cache, null)
+    let data = context.output.toSlice()[#sizeof(StreamedLevels) to]
+    Swag.require(decoded.format == .Bc5 and data.count == 3 * 24)
+    Swag.require(data[0 until 16] == blocks.data())
+    for level in 3
+    {
+        let plane = data[level * 24 + 16 until (level + 1) * 24]
+        Swag.require(plane[0] == plane[1] and plane[0] >= 229 and plane[0] <= 230)
+    }
+
+    Swag.require(data[48] == 128 and data[56] == 128)
 }
 
 // A failed Vulkan initialization leaves a normal CPU pack that a CPU renderer can read.
@@ -1602,4 +1633,96 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     expect renderer.pumpImages()
     Swag.require(large.stage == .Complete and images.changes == 2,
                  "the first successful upload may still exceed its allowance")
+}
+
+// Two views need different mip tails. If the device refuses the second tail,
+// idle service keeps the first bound and reuses the already read second tail.
+#test
+{
+    var scene = texturedSquares(2, {})
+    for tint in [0_u32, 1]
+    {
+        let path = writeLevelsFile(tint)
+        addImageFile(ref scene, path)
+    }
+
+    defer
+    {
+        for file in scene.imageFiles
+        {
+            catch File.delete(file.path.toString())
+        }
+    }
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    renderer.settings.shadows.enabled = false
+    renderer.setImageMemoryBudget(TailBytes)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var views: [2] RenderView
+    for ref view, index in views
+    {
+        view.view = renderer.createView()
+        view.target = expect gpu.createTarget({width: 32, height: 32})
+        view.camera.fit(squareBounds(cast(u32, index)))
+        view.settings = renderer.settings
+    }
+
+    defer
+    {
+        for view in views
+        {
+            gpu.destroyTarget(view.target)
+        }
+    }
+
+    renderer.setImageStreamingActive(0, true)
+    expect renderer.renderViews(ref world, views)
+    let first  = streamed(ref renderer, 0)
+    let second = streamed(ref renderer, 1)
+    Threading.waitUntil("the first camera receives its tail", func|renderer = ref renderer, first|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return first.residentBytes == TailBytes
+    })
+    let original = renderer.colorTextures[0]
+
+    renderer.setImageStreamingActive(1, true)
+    device.textureDenials = 64
+    expect renderer.renderViews(ref world, views)
+    Swag.require(first.demand != UnseenDemand and second.demand != UnseenDemand)
+    let images = unwrap renderer.imageStreaming
+    Threading.waitUntil("the second camera's tail is ready for upload", func|renderer = ref renderer, images, second, device = ref device|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return device.textureDenials < 64 and second.tailFirst < second.requests.count and
+               images.loader.state(second.requests[second.tailFirst]) == .Ready
+    })
+
+    let remaining = device.textureDenials
+    let read = images.loader.stats().bytesRead
+    for _ in 24
+    {
+        Swag.require(expect renderer.serviceStreaming(), "the pending base still needs service")
+    }
+
+    let denied = remaining - device.textureDenials
+    Console.printf("impossible tail floor: % denials in 24 service passes, % repeated read bytes\n", denied, images.loader.stats().bytesRead - read)
+    Swag.require(denied > 0 and denied <= 6, "a refused tail retries with intervening service passes")
+    Swag.require(not renderer.isStreamingSettled() and images.loader.stats().bytesRead == read)
+    Swag.require(renderer.colorTextures[0].id == original.id and first.residentBytes == TailBytes and second.residentBytes == 0)
+    Swag.require(renderer.imageStreamingStats().budgetDeficit == TailBytes)
+
+    device.textureDenials = 0
+    for _ in 4 where not second.residentBytes
+    {
+        discard expect renderer.serviceStreaming()
+    }
+
+    Swag.require(second.residentBytes == TailBytes)
+    Swag.require(images.loader.stats().bytesRead == read)
+    Swag.require(renderer.colorTextures[0].id == original.id and renderer.imageStreamingStats().resident == 2 * TailBytes)
 }

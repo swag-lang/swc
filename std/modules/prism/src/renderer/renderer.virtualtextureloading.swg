@@ -36,7 +36,8 @@ impl Renderer
     // [[Prism.Renderer.takeVirtualBaseColorFeedback]]. Reads run on a worker and camera demand
     // takes priority over offscreen demand. One renderer holds at most 32 outstanding requests,
     // including two offscreen requests. A call publishes up to four pages, across all views,
-    // only when the atlas can be overwritten safely. Busy GPU or loader work is deferred.
+    // only when the atlas can be overwritten safely. Vulkan queues copies behind the atlas's
+    // earlier users. Devices without queue ordering defer writes while readers are in flight.
     //
     // Call on the renderer's thread between draws in a native executable. For automatic service at
     // admission, enable [[Prism.RenderSettings.virtualTextureStreaming]] in the view. Repeated
@@ -57,7 +58,15 @@ impl Renderer
 internal impl Renderer
 {
     mtd const canStreamVirtualBaseColor()->bool
-        => not .virtualTextureMounts.isEmpty() and .device.features().fragmentStores and not Swag.jit()
+    {
+        if .virtualTextureMounts.isEmpty() or Swag.jit()
+        {
+            return false
+        }
+
+        let features = .device.features()
+        return features.fragmentStores or features.compute
+    }
 
     mtd admitVirtualBaseColorPages(views: [..] const RenderView, frames: [..] const CameraFrame) fail
     {
@@ -132,7 +141,7 @@ internal impl Renderer
     mtd publishVirtualTextureLoads(loader: *Streaming.Loader, result: *VirtualBaseColorStreaming) fail
     {
         .virtualTextureLoads.sort(ref compareVirtualTextureLoads)
-        var materials: Array!{u32}
+        var written: Array!{*VirtualTextureMount}
         var index = 0_u64
         while index < .virtualTextureLoads.count
         {
@@ -152,7 +161,7 @@ internal impl Renderer
                     if not mount.atlas.isResident(request.page)
                     {
                         var published = 0_u32
-                        for material in materials where material == request.material
+                        for prior in written where prior == mount
                         {
                             published += 1
                         }
@@ -165,7 +174,7 @@ internal impl Renderer
                             continue
                         }
 
-                        materials.add(request.material)
+                        written.add(mount)
                         result.published += 1
                     }
 
@@ -206,7 +215,7 @@ internal impl Renderer
                 continue
             }
 
-            let id = mount.atlas.feedbackId(demand.page)
+            let id = mount.first + mount.atlas.feedbackOffset(demand.page)
             if mount.failed.count and mount.failed[id - mount.first]
             {
                 continue
@@ -268,7 +277,7 @@ internal impl Renderer
         {
             if mount.atlas.revision() != before
             {
-                .markVirtualBaseColorChanged(demand.material)
+                .markVirtualTextureContentsChanged(mount)
             }
         }
 

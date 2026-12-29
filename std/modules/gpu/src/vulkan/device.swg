@@ -83,9 +83,12 @@ struct VulkanHeapAllocationStats
 {
     public readonly
     {
-        committedBytes: u64     // Bytes committed in native device-memory blocks.
-        usedBytes:      u64     // Bytes assigned to resources and placement heaps, including ranges awaiting reclamation.
-        retiringBytes:  u64     // Part of usedBytes awaiting GPU work or native destruction.
+        committedBytes:              u64     // Bytes committed in native device-memory blocks.
+        usedBytes:                   u64     // Bytes assigned to resources and placement heaps, including ranges awaiting reclamation.
+        retiringBytes:               u64     // Part of usedBytes awaiting GPU work or native destruction.
+        streamStagingQueuedBytes:    u64     // Of usedBytes, stream staging awaiting submission or cleanup after a failure.
+        streamStagingSubmittedBytes: u64    // Of usedBytes, submitted stream staging awaiting collection.
+        streamStagingReusableBytes:  u64     // Of usedBytes, cached stream staging available for the next transfer.
     }
 }
 
@@ -329,6 +332,7 @@ struct VulkanDevice
     uploadsClosed:          bool       // A close was attempted; retry only the queue submission.
     uploadsCloseResult:     VkResult
     uploadsSubmitted:       u64     // Value of the graphics timeline once the last ones complete.
+    uploadWaits:            [3] SubmitTicket // Most recent users on each queue that the pending copies must follow.
     captureTransfers:       bool
     streamSequence:         u64
     streamCompleted:        u64            // Last successful transfer the owner can publish.
@@ -395,6 +399,30 @@ impl VulkanDevice
 
     // Reports and controls whether new uploads enter the asynchronous transfer batch.
     mtd const capturesTransfers()->bool => .captureTransfers
+
+    // Orders the pending implicit uploads after these submissions without waiting on the CPU.
+    //
+    // Call before recording writes to resources previously used on another queue. Implicit uploads
+    // run on the graphics queue and later submissions wait for their copies. Multiple calls retain
+    // the latest ticket of each queue until the next nonempty upload batch is submitted. The graphics
+    // queue already orders its own copies. Call on the submission owner with transfer capture off.
+    mtd orderUploadsAfter(waits: [..] const SubmitTicket) fail
+    {
+        if .captureTransfers
+        {
+            fail Errors.BadParameterError{"implicit upload waits need transfer capture to be disabled"}
+        }
+
+        try .checkWaits(waits)
+        for ticket in waits where ticket.isValid()
+        {
+            let queue = .kindQueue[cast(u32, ticket.queue)]
+            if queue and ticket.value > .uploadWaits[queue].value
+            {
+                .uploadWaits[queue] = ticket
+            }
+        }
+    }
 
     mtd setTransferCapture(enabled: bool)
     {
@@ -629,6 +657,25 @@ impl VulkanDevice
         for index in result.heapCount
         {
             result.heaps[index] = {.memory.committedByHeap[index], .memory.usedByHeap[index], .memory.retiringByHeap[index]}
+        }
+
+        let submitted = Swag.atomicLoad(cast #unconst (*u64, ref .streamSubmitted))
+        for ref block in .streamChunks
+        {
+            let allocation = ref block.data.allocation
+            let heap = ref result.heaps[allocation.heapIndex]
+            if block.sequence <= .streamRetired
+            {
+                heap.streamStagingReusableBytes += allocation.size
+            }
+            else if block.sequence <= submitted
+            {
+                heap.streamStagingSubmittedBytes += allocation.size
+            }
+            else
+            {
+                heap.streamStagingQueuedBytes += allocation.size
+            }
         }
 
         return result

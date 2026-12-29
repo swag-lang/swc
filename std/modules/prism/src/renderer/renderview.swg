@@ -98,6 +98,19 @@ struct RenderView
         wetnessFields: [..] const SurfaceWetnessField = []  // Extra wetness fields borrowed for this draw on the renderer's device.
         explicitCamera: maybe *const RenderCamera         // Host camera borrowed for this draw. Null uses `camera`.
         timing:      maybe *const RenderViewTiming         // Borrowed clocks for this draw. Null follows [[Prism.FramePacing]].
+        simulationTick: SimulationTick                   // Host tick of the view inputs, when supplied.
+    }
+
+    internal frameRequest: u64     // Serial of the owning View's request, when used by a View.
+}
+
+// Identifies the host simulation tick that supplied a render request.
+struct SimulationTick
+{
+    public
+    {
+        value: u64     // Tick supplied by the host. Zero can identify a tick.
+        known: bool     // Whether the request carried a simulation tick.
     }
 }
 
@@ -118,6 +131,7 @@ struct ViewSubmission
         tickets:        [3] SubmitTicket         // Latest ticket per [[Prism.QueueKind]], indexed by queue. Zero means no work on that queue.
         serial:         u64                     // Acceptance order within this renderer's view batches. Zero for a skipped draw.
         originRevision: u64                     // Coordinate-origin revision of the accepted world. Zero when unspecified or skipped.
+        simulationTick: SimulationTick         // Host tick of the accepted inputs, when supplied.
     }
 }
 

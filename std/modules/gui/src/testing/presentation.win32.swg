@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Testing
 #global if #os == Swag.TargetOs.Windows
@@ -27,5 +28,8 @@ func verifyNativePresentation(surface: *Surface)->bool fail
         return false
     }
 
-    return DwmFlush() >= 0
+    #[Swag.Trusted("The call takes nothing, and only waits for the next composition of the desktop")]
+    {
+        return DwmFlush() >= 0
+    }
 }

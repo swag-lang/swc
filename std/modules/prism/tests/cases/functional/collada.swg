@@ -279,7 +279,7 @@ func areaOf(primitive: *const Primitive)->Vector3
     requireFailure!{Errors.OverflowError}(good, "0 nodes", {maxNodes: 0})
 
     let missing = expect load(document("<library_visual_scenes><visual_scene><node><instance_geometry url=\"#none\"/><instance_node url=\"other.dae#x\"/></node></visual_scene></library_visual_scenes>"))
-    Swag.require(missing.nodes.count == 1 and missing.ignoredExtensions.count == 1)
+    Swag.require(missing.nodes.count == 1 and missing.ignoredExtensions.count == 2)
 }
 
 // A source of names is refused wherever numbers are read.

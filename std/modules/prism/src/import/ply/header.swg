@@ -116,6 +116,8 @@ struct Element
     rowValues:  u64     // Fewest values of a row, those of a row whose lists are empty.
     rowBytes:   u64     // Fewest binary bytes of a row.
     bodyStart:  u64     // First byte of the rows, set for faces stored before the vertices.
+    name:       String     // As the header declares it.
+    skipped:    Array!{String}     // Vertex properties that are not read but change the look.
 }
 
 struct Header
@@ -276,6 +278,16 @@ impl Element
         {
             .types[cast(u32, property.role)] = type
         }
+        else if .kind == .Vertex
+        {
+            switch name
+            {
+            case "intensity", "scalar_intensity", "scalar_Intensity", "opacity", "scale_0", "rot_0", "f_rest_0":
+                .skipped.add(String.from(name))
+            default:
+                break
+            }
+        }
 
         if not .properties.isEmpty()
         {
@@ -411,7 +423,7 @@ private impl Header
             fail limitError("PLY header exceeds the limit of % materials", MaxMaterials)
         }
 
-        .elements.add({kind: kind, count: parsed.value})
+        .elements.add({kind: kind, count: parsed.value, name: String.from(name)})
     }
 
     mtd readProperty(words: *Words) fail

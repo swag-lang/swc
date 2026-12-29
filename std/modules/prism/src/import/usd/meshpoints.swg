@@ -180,6 +180,57 @@ func targetTo(positions, normals, goalPositions, goalNormals: [..] const Vector3
     return result
 }
 
+// Returns the frames that the blend shapes of the gprim `prim` make over its control points at
+// `points`, for one that builds its triangles anew around them: one per morph target, holding the
+// offset of every point, without a clip, since the weights animate the node. Each target takes
+// `vertexCount` vertices. Empty when the prim has no blend shape, or when they are too large to keep.
+//
+// `turnsNormals` tells that the gprim is drawn along authored normals, which the offsets of the
+// normals do not reach.
+func readShapeFrames(builder: *SceneBuilder, prim: u32, points: [..] const Vector3, vertexCount: u64, turnsNormals: bool = false)->PointFrames fail
+    where ends builder.scene.ignoredExtensions
+{
+    var result: #returntype
+    var shapes = try readBlendShapes(builder, prim, points.count)
+    if shapes.isEmpty()
+    {
+        return result
+    }
+
+    let limit = builder.options.maxVertices
+    let held  = morphedVertices(ref builder.scene)
+    if held > limit or shapes.count > (limit - held) / Math.max(vertexCount, 1_u64)
+    {
+        return result
+    }
+
+    reportAnimatedPoints(builder, prim)
+    for ref shape in shapes
+    {
+        if turnsNormals and not shape.normals.isEmpty()
+        {
+            builder.ignore(Format.toString("UsdSkelBlendShape.normalOffsets of UsdGeom%", builder.stage.prims[prim].typeName))
+        }
+
+        var offsets = shape.positions
+        offsets.resize(points.count)
+        result.offsets.add(#move offsets)
+        result.codes.add(builder.timeStart)
+    }
+
+    return result
+}
+
+// Lists the animated points of a gprim that has blend shapes: its targets are those of the shapes.
+func reportAnimatedPoints(builder: *SceneBuilder, prim: u32)
+    where ends builder.scene.ignoredExtensions
+{
+    if let points = builder.stage.prims[prim].property("points") where points.varies()
+    {
+        builder.ignore(AnimatedPointsFeature)
+    }
+}
+
 // Returns the blend shapes of the mesh `prim` over its `pointCount` control points.
 func readBlendShapes(builder: *SceneBuilder, prim: u32, pointCount: u64)->Array!{MorphTarget} fail
 {

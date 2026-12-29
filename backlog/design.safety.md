@@ -156,6 +156,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the three GPU files of `pixel` go from 52 errors to 39, the 12 on `.device` gone, and its 7 trusted blocks on the device are not needed.
   An interface that shows an element of an own list, or a local, is still refused. The half that proves is not written: without it
   `memory.interface_after_end.swg` with the mark loses one of its two errors. Next: check the types that implement a marked interface.
+  Written on 2026-12-29, on the owner's request (`memory.sealed_interface.swg`): the check is on the types, a strict struct that implements a
+  marked interface owns all that it has. No interface of the workspaces is marked yet, so `rendergpu` waits. `Gpu.IDevice` cannot be: with
+  its two devices made strict, the check refuses 32 of their fields, mostly for `string` values and callbacks in what they own, which the
+  types do not tell from a view of a caller. Next: judge what each such field receives, where it is stored, as a view of a field of its own
+  object is judged, or make these devices own their texts.
 - Open: writing the missing clauses of `gui` does not lower its count of errors. With every source strict it has 10,910 errors, 3,349 of them
   missing clauses. Inserting the clauses that the compiler proposes, in rounds until no new place is found, gives 15,499 errors after twelve
   rounds and 7,914 clauses: `drops` and `ends` clauses reach the lists of the whole application (`Application.timersToDelete`,
@@ -1091,6 +1096,22 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   context and table are globals that every task can write; `core` `system/environment.chooser.linux`, where a call of a `libsystemd` function
   under its lock takes any lock until the function types of `linux` say `never locks`; `core` `system/process.reaper.linux`, whose queue is
   walked through addresses of its links between a `lock` and an `unlock` by hand, to rewrite first.
+- Measured on `gui` with its 281 files marked (2026-12-29): 10,484 errors, 3,407 missing clauses, 3,188 ended views, 1,473 shared arguments,
+  1,260 operations that need trust. The first root is a view field that an object of `gui` keeps: `Wnd.id` (its own `idStorage`), the interface
+  `Wnd.itf` (the window itself), the renderers and painters of the application, `focusDelegate`, `returnFocus`. After a call that ends something in
+  the object, each may show what ended. One field is named at each place, so that removing one root alone changes no count: the linux cursor kept as
+  a value instead of a view into a table removed 518 messages and left the total. It takes a fact that says that a view field never shows storage
+  that its object ends, which is a choice of the owner, or owners in place of these views.
+- `swc fix --clauses` writes 439 clauses in 92 files of `gui`, without errors in `std` and `apps`, and the count of the marked module rises to 11,614,
+  since each clause asks its callers to answer. Apply it once the first root is gone.
+- Studied on 2026-12-29, not implemented: a mark on a view field, "this view never shows storage that its object ends", chosen by the owner
+  to be checked at each write of the field. Checking these writes proves nothing. In `memory.interface_after_end.swg`, the write of the field
+  (`link`) is right when it runs, and `fill`, which never names the field, gives the viewer a view of the list later: a function that trusted
+  the mark would then read ended storage, with a pointer as with an interface. Proving it takes a rule on each write of a view into every type
+  that the field can reach, which in `gui` is every widget. It is also false for some of the roots: `focusDelegate` shows a child of its own
+  window. The choice of the owner: (1) a mark that is trusted, with its reason, counted by `swc audit`; (2) no mark, and the sources of `gui`
+  keep handles or owned values where they keep views; (3) only a field that shows the object that has it, as `Wnd.itf`, which is checked at
+  each write and is sound.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 - `gpu` (2026-12-29) waits on: provider registration of a function that says `waits` (`parallel{fill,extreme}`), a waiting `requireFreeDescriptors` interface (`vulkan/descriptortables`), a view field beside an owner (`cpu/textures`, `pipelinestore`, `ShaderSources` from a linked pair), raw texel and interpreter memory (`texel`, `cpu/softgpu`), and Vulkan structure fills.

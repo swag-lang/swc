@@ -144,3 +144,82 @@ func apertureQuad(mesh: *Mesh, camera: OrbitCamera, depth: f32, material: u32, b
 
     Swag.require(device.stats().stateMismatches == 0)
 }
+
+// Sharpen the detail on the focus plane without restoring contrast to aperture edges.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Width  = 321_u32
+    const Height = 181_u32
+    let camera   = OrbitCamera{distance: 1.15, sceneRadius: 40, nearClip: 0.03, verticalFov: Angle.fromDegrees(26.99147)}
+    var scene: Scene
+    var mesh:  Mesh
+    scene.materials.add(Material{baseColor: {0.016, 0.027, 0.04, 1}, unlit: true})
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, emissive: {28, 8, 2}, visibleEmissionOnly: true})
+    scene.materials.add(Material{baseColor: {0.62, 0.49, 0.22, 1}, unlit: true})
+    apertureQuad(ref mesh, camera, 33, 0, {0, 0, Width, Height}, Width, Height)
+    apertureQuad(ref mesh, camera, 31, 1, {56, 70, 61, 110}, Width, Height)
+    apertureQuad(ref mesh, camera, 1.15, 0, {161, 24, 305, 155}, Width, Height)
+    for stripe in 16
+    {
+        let x = cast(f32, 170 + stripe * 8)
+        apertureQuad(ref mesh, camera, 1.15, 2, {x, 45, x + 3, 130}, Width, Height)
+    }
+
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not DepthOfField.supports(gpu.features(), 1) or not Upscaler.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 8, brdfTableSamples: 4, cook: {enabled: false}})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.exposure     = {1}
+    renderer.settings.depthOfField = {enabled: true, aperture: 1.35, focusDistance: 1.15}
+    renderer.settings.resolution   = {maxScale: 0.8, upscaling: .Spatial}
+    expect renderer.upload(ref scene)
+    let display = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(display)
+
+    expect renderer.render(ref world, camera, display, {})
+    let unsharpened = expect Prism.readTarget(gpu, display)
+
+    renderer.settings.resolution.sharpness = 0.75
+    expect renderer.render(ref world, camera, display, {})
+    let sharpened = expect Prism.readTarget(gpu, display)
+
+    // The light must produce a visible aperture, and none of its interior or falloff may change.
+    Swag.require(unsharpened.pixelColor(58, 90).r > 155)
+    var defocusChanges, detailChanges: u32
+    for y in 45 until 130
+    {
+        for x in 30 until 95
+        {
+            if sharpened.pixelColor(x, y) != unsharpened.pixelColor(x, y)
+            {
+                defocusChanges += 1
+            }
+        }
+
+        for x in 168 until 297
+        {
+            if sharpened.pixelColor(x, y) != unsharpened.pixelColor(x, y)
+            {
+                detailChanges += 1
+            }
+        }
+    }
+
+    Swag.check(defocusChanges == 0, Format.toString("sharpening changed % defocused pixels", defocusChanges))
+    Swag.require(detailChanges > 100, "sharpening still restores contrast on the focus plane")
+    Swag.require(device.stats().stateMismatches == 0)
+}

@@ -225,7 +225,7 @@ func addBlendShapes(builder: *SceneBuilder, prim: u32, primitive: *Primitive, po
 }
 
 // Returns how many morphed vertices the meshes of `scene` hold.
-private func morphedVertices(scene: *const Scene)->u64
+func morphedVertices(scene: *const Scene)->u64
 {
     var result = 0_u64
     for ref mesh in scene.meshes

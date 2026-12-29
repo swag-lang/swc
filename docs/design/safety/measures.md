@@ -689,3 +689,7 @@ that have a view and a number. `sema`, release, millions of instructions: `core`
 **An offset before a value is not inside it.** The test added 8 to an offset that had wrapped, which stopped a `devmode` compiler on `sema` of
 `prism`. `sema`, release, millions of instructions: `core` 3,980.0 to 3,980.0, `compiler` 12,335.2 to 12,335.1, `gui` 18,783.2 to 18,783.3,
 `swagvault` 10,706.5 to 10,706.3.
+
+**A sealed interface.** `Swag.SelfContained` on an interface, and the check of the strict types that implement it. No source of the workspaces
+marks one yet. `sema`, release, millions of instructions: `core` 3,980.2 to 3,979.4, `compiler` 12,337.5 to 12,338.7, `gui` 18,784.7 to
+18,786.6, `swagvault` 10,712.7 to 10,713.9.

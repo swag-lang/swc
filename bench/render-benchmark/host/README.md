@@ -72,6 +72,29 @@ ticks and recorded no validation failures. These are medians of run p99s, in mil
 | Shared automatic | 4.51 | 1.28 | 26.40 | 25.59 | 72.73 |
 | Shared background | 7.21 | 1.41 | 57.64 | 40.90 | 67.05 |
 
+## Paired submission comparison
+
+```sh
+python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-submit-pairs \
+  --compare-submission-executors --workers 3 --worker-occupancy 50
+```
+
+A block runs caller, executor, executor and caller controls in that order. The first pair
+runs the scheduling modes forward and the second reverses them. Each run warms for 120 ticks
+and measures 600 ticks per mode. The comparison defaults to one block and zero held workers.
+Add `--native-scheduling` for headless Vulkan or `--changing-allowance` for the varying quota.
+Every run has its own `compare-*.log` file.
+
+The report matches simulation totals and indexed instance counts at each mode and tick. It
+also counts differences in submission counts. The host tick ends at the task-graph join.
+Whole-tick differences subtract the caller measurement from its paired executor measurement
+before calculating percentiles. The native table measures time from simulation commit to
+Prism closing its recording scope and to the caller observing the GPU tickets. The recording
+scope closes in the submission job. The view tables separate ready-to-start delay from CPU
+submission work. Standalone frames control for timing variation because they use the same path
+in both runs.
+
 ## Occupied host workers
 
 Use an extended scheduling replay to hold a fixed number of pool workers while the
@@ -285,7 +308,16 @@ taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
   --scenario family --workers 3 --rounds 4
 ```
 
-Each round discards 12 warm-up frames and records 100 samples for each case. Alternate
+Add `--native-family` to replay the same camera sets and workloads on headless Vulkan.
+Set `SWAG_PRISM_VALIDATION=1` and `VK_LAYER_VALIDATE_SYNC=1` to check synchronization with
+Khronos validation. The native replay collects 60 samples per case after the same warm-up.
+It waits on each view report after timing CPU submission, then checks the corresponding
+profiler samples. **Tickets observed** measures from batch start until the host has observed
+all those tickets, including CPU submission and the waits. **Parallel list translations**
+is the native encoder's count of lists translated in parallel. Native comparisons check the
+device's direct draw instance count within each view count and viewport layout.
+
+Each recording-device round discards 12 warm-up frames and records 100 samples for each case. Alternate
 rounds reverse the case order. The table gives the median of the runs' p50, p95 and p99
 in microseconds, the median list count and the maximum transient heap size reported by
 the recording device.

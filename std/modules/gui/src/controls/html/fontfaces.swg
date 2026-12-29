@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Pixel
@@ -50,6 +51,7 @@ impl HtmlFontFaces
     // leaves the document's fonts unchanged.
     mtd add(body: string, media: u32, origin: HtmlStyleSource)
         where ends .faces
+        where .faces keeps origin.remote
     {
         const FaceLimit = 256_u64
         if .faces.count >= FaceLimit
@@ -97,6 +99,8 @@ impl HtmlFontFaces
     // Returns the first usable face of a family, which names that family in a computed style, or
     // `HtmlNoNode` when the document provides none that loads.
     mtd familyIndex(name: string)->u32
+        where waits
+        where ends .faces
     {
         for index in .faces.count
         {
@@ -111,6 +115,8 @@ impl HtmlFontFaces
 
     // Chooses the closest face of a family by the CSS font matching order: style, then weight.
     mtd choose(family, weight: u32, italic: bool)->HtmlFontChoice
+        where waits
+        where ends .faces
     {
         let name     = String.from(.faces[family].family.toString())
         var best     = HtmlNoNode

@@ -79,6 +79,9 @@ private func addTangents(scene: *Scene, options: ImportOptions) fail
 }
 
 // Imports Wavefront OBJ geometry and its MTL materials.
+//
+// [[Prism.Scene.ignoredExtensions]] names each material library and texture that cannot be read, each
+// material that no library describes, and the texture statements no material holds, such as `disp`.
 struct Importer {}
 
 impl ISceneImporter for Importer

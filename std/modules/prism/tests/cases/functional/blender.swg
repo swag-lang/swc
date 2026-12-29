@@ -137,8 +137,9 @@ using Core, Core.Math
 #test
 {
     let model = expect Scene.load(testFixturePath("materials-5.3.blend"))
-    requireCounts(model, 2, 2, 3, 1, 8)
-    Swag.require(model.textures.count == 1 and model.textures[0].image == 0)
+    // The image is tagged sRGB, so Blender reads the normal map decoded: it is a converted copy.
+    requireCounts(model, 2, 2, 3, 2, 8)
+    Swag.require(model.textures.count == 2 and model.textures[0].image == 0 and model.textures[1].image == 1)
     Swag.require(model.images[0].width == 2 and model.images[0].height == 1)
     for ref node in model.nodes
     {
@@ -160,7 +161,7 @@ using Core, Core.Math
         Swag.require(Math.abs(paint.clearcoat.factor - 0.35) < 1e-5)
         Swag.require(Math.abs(paint.clearcoat.roughness - 0.2) < 1e-5)
         Swag.require(Math.abs(paint.normalScale - 0.7) < 1e-5)
-        Swag.require(paint.texture(.BaseColor).texture == 0 and paint.texture(.Normal).texture == 0)
+        Swag.require(paint.texture(.BaseColor).texture == 0 and paint.texture(.Normal).texture == 1)
         Swag.require(paint.alphaMode == .Blend and not paint.doubleSided)
         let backing = ref model.materials[mesh.primitives[1].material]
         if node.name == "Panel"
@@ -206,11 +207,12 @@ using Core, Core.Math
     let imagePath = testFixturePath("blender-checker.png")
     let directory = Path.directoryName(imagePath) orelse ""
     let model     = expect Scene.decode(bytes.toSlice(), "external.blend", directory)
-    requireCounts(model, 2, 2, 3, 1, 8)
+    // The second image is the decoded normal map, which the file tags sRGB.
+    requireCounts(model, 2, 2, 3, 2, 8)
     Swag.require(model.images[0].width == 2)
 
     let deferred = expect Scene.decode(bytes.toSlice(), "external.blend", directory, {deferImageFiles: true})
-    Swag.require(deferred.textures.count == 1 and deferred.images[0].width == 0)
+    Swag.require(deferred.textures.count == 2 and deferred.images[0].width == 0 and deferred.images[1].width == 2)
     Swag.require(deferred.imageFiles.count == 1 and deferred.imageFiles[0].size > 0)
 
     let limited = expect Scene.decode(bytes.toSlice(), "external.blend", directory, {maxImagePixels: 1})
@@ -275,7 +277,7 @@ using Core, Core.Math
 #test
 {
     let model = expect Scene.load(testFixturePath("shapes-5.3.blend"))
-    requireCounts(model, 3, 3, 3, 1, 9)
+    requireCounts(model, 3, 3, 3, 2, 9)
     var absolute: bool
     for note in model.ignoredExtensions
     {

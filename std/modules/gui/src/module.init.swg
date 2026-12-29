@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global using Core
 
 using Pixel

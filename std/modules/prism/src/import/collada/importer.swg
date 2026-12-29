@@ -37,7 +37,8 @@ distance takes the intensity it has at one meter; the others keep the brightness
 An index out of range, a malformed number or a morph target that does not exist reports
 `InvalidFormatError`; a file beyond an [[Prism.ImportOptions]] limit reports `OverflowError`. A
 reference to an element the document does not hold is ignored, and a texture that is missing,
-unreadable or outside the directory of the document leaves the material its scalar values.
+unreadable or outside the directory of the document leaves the material its scalar values. Each is
+named in [[Prism.Scene.ignoredExtensions]], as is an effect without a common profile.
 */
 struct Importer {}
 

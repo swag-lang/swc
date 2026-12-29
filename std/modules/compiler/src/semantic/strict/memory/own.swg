@@ -231,7 +231,8 @@ impl MemoryChecker
         for i in placed >> 32 until (placed >> 32) + (placed & 0xFFFFFFFF)
         {
             let word = .types.wordOf(i)
-            if not canShowItself(word.use) or word.offset == AnyOffset
+            // A sealed interface shows nothing that its holder owns: the views of what implements it are checked where it is made.
+            if not canShowItself(word.use) or word.offset == AnyOffset or .types.isSealed(word.type)
             {
                 continue
             }

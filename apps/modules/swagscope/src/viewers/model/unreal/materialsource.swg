@@ -2344,10 +2344,30 @@ func rotateTextureCoordinates(transform: *Prism.TextureTransform, center: Vector
     transform.rotation = transform.rotation + rotation
 }
 
-// These stock Interchange templates implement the glTF metallic-roughness material.
-// Recover their bindings when the engine plugin is absent from an installed project.
+// Recover the saved inputs to stock Interchange templates when the engine plugin is absent.
 private func interchangeSurface(path: string, parameters: *const MaterialParameters, settings: *SurfaceSettings, result: *SurfaceSource)->bool
 {
+    if path == "/InterchangeAssets/Materials/PhongSurfaceMaterial"
+    {
+        if let diffuse = findParameter(parameters.colors.toSlice(), "diffusecolor")
+        {
+            result.values[cast(u32, SurfaceInput.BaseColor)] = diffuse.value
+            result.approximate = true
+            if let specular = findParameter(parameters.colors.toSlice(), "specularcolor")
+            {
+                if let shininess = findParameter(parameters.scalars.toSlice(), "shininess")
+                {
+                    let color = specular.value.factor
+                    result.phong = {{color.x, color.y, color.z}, Math.max(shininess.value.factor.x, 0), true}
+                }
+            }
+
+            return true
+        }
+
+        return false
+    }
+
     const Prefix = "/Interchange/gltf/MaterialInstances/"
     if not Utf8.startsWith(path, Prefix)
     {

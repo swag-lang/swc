@@ -350,11 +350,8 @@ def gpu_summary(events):
     }
 
 
-def cpu_summary(events):
-    """Report scoped CPU job durations and opt-in task dispatch delays."""
-    duration = collections.defaultdict(list)
-    dispatch = collections.defaultdict(list)
-    inverted = collections.Counter()
+def cpu_jobs(events):
+    """Yield the original name and kind of each recorded CPU job."""
     for event in events:
         category = event.get("cat")
         if event.get("ph") != "X" or category not in ("cpu", "wait"):
@@ -364,10 +361,18 @@ def cpu_summary(events):
             continue
         name = args.get("job_name", event["name"])
         kind = "wait" if category == "wait" or args.get("waits") else "work"
-        key = (name, kind)
+        yield (name, kind), event
+
+
+def cpu_summary(events):
+    """Report scoped CPU job durations and opt-in task dispatch delays."""
+    duration = collections.defaultdict(list)
+    dispatch = collections.defaultdict(list)
+    inverted = collections.Counter()
+    for key, event in cpu_jobs(events):
         duration[key].append(event["dur"])
 
-        ready = args.get("ready_us")
+        ready = event["args"].get("ready_us")
         if ready is not None:
             delay = event["ts"] - ready
             # A ready time and start time can round to opposite sides of the same instant.
@@ -385,6 +390,54 @@ def cpu_summary(events):
              "ready_after_start": inverted[name, kind]}
             for (name, kind), samples in sorted(duration.items())
         ],
+    }
+
+
+def cpu_frame_totals(events):
+    """Sum recorded job spans within each frame with a complete, unambiguous marker."""
+    markers = collections.Counter()
+    dropped = set()
+    for event in events:
+        if event.get("ph") != "X" or event.get("cat") != "frame":
+            continue
+        args = event.get("args", {})
+        index = args.get("frame_index")
+        if type(index) is not int or index < 0:
+            continue
+        markers[index] += 1
+        if args.get("dropped_jobs", 0):
+            dropped.add(index)
+
+    ambiguous = {index for index, count in markers.items() if count > 1}
+    complete = markers.keys() - dropped - ambiguous
+    frame_jobs = collections.defaultdict(dict)
+    for key, event in cpu_jobs(events):
+        args = event["args"]
+        index, job = args.get("frame_index"), args["job"]
+        duration = event["dur"]
+        if (type(index) is int and index in complete and type(job) is int and job > 0
+                and type(duration) in (int, float) and 0 <= duration and isfinite(duration)):
+            frame_jobs[index].setdefault(job, (key, args.get("parent"), duration))
+
+    totals = collections.defaultdict(collections.Counter)
+    roots = collections.defaultdict(collections.Counter)
+    for index, jobs in frame_jobs.items():
+        for key, parent, duration in jobs.values():
+            totals[key][index] += duration
+            if type(parent) is not int or parent not in jobs:
+                roots[key[1]][index] += duration
+
+    return {
+        "frames": len(markers),
+        "complete_frames": len(complete),
+        "frames_with_dropped_jobs": len(dropped),
+        "frames_with_ambiguous_index": len(ambiguous),
+        "root_scopes": {kind: {"sampled_frames": len(roots[kind]),
+                               "duration": timing_distribution([round(total, 3) for total in roots[kind].values()], (95, 99))}
+                        for kind in ("work", "wait")},
+        "jobs": [{"name": name, "kind": kind, "sampled_frames": len(samples),
+                  "duration": timing_distribution([round(total, 3) for total in samples.values()], (95, 99))}
+                 for (name, kind), samples in sorted(totals.items())],
     }
 
 
@@ -715,6 +768,7 @@ def main():
     gpu.add_argument("timeline", type=Path)
     cpu = commands.add_parser("cpu-summary", help="summarize the duration and dispatch delay of Prism CPU jobs")
     cpu.add_argument("timeline", type=Path)
+    cpu.add_argument("--frame-totals", action="store_true", help="also sum job durations by frame")
     presentation = commands.add_parser("presentation-summary", help="summarize latency from request and CPU submission to host presentation notifications")
     presentation.add_argument("timeline", type=Path)
     args = parser.parse_args()
@@ -728,7 +782,11 @@ def main():
         elif args.action == "gpu-summary":
             print(json.dumps(gpu_summary(read_trace_events(args.timeline)), indent=2))
         elif args.action == "cpu-summary":
-            print(json.dumps(cpu_summary(read_trace_events(args.timeline)), indent=2))
+            events = read_trace_events(args.timeline)
+            summary = cpu_summary(events)
+            if args.frame_totals:
+                summary["frame_totals"] = cpu_frame_totals(events)
+            print(json.dumps(summary, indent=2))
         else:
             print(json.dumps(presentation_summary(read_trace_events(args.timeline)), indent=2))
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:

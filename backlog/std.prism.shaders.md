@@ -541,6 +541,15 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 - Progress: The Vulkan fixture also withholds the resolve once capture is ready. Both
   standalone and G-buffer capture keep rendering through the forward pass with identical
   pixels, no blocking shader compile and no pipeline wait, with CPU or GPU culling.
+- Progress: Interactive frames request contact-shadow pipelines through background adoption.
+  While the first variant is pending they keep the existing image. A ready fast trace remains
+  active while the refined variant cooks. A paused-lane Vulkan replay reproduces the old
+  synchronous creation and verifies both transitions with identical fallback pixels and no
+  blocking stage compile or pipeline wait.
+- Progress: A device exposing `Gpu.IPipelineReadiness` distinguishes unavailable, pending,
+  ready and failed graphics or compute preparations. Polling can queue work and leaves the
+  result available for adoption. Vulkan tests exercise paused lanes, a running worker,
+  failed stage loads and completed attachment variants without waiting in the query.
 - Next: Add a host request for a zone or view with explicit ready, safe fallback, pending,
   unsupported and failed outcomes. Allow explicit loading waits. Trace takePrepared, first
   native format creation and lockedVariant during an interactive replay.
@@ -561,6 +570,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   their own workspace. Device prerequisites can still use the full remaining budget
   when it is below the estimate. Two probe stages took a median 562 ms before and 347 ms
   after over six paired runs, with identical SPIR-V digests and 277 MiB peak reservations.
+- Progress: Raising a paused lane limit now admits queued preparations and essential material
+  cooks. Reducing the limit counts all running builds until they finish, including lanes
+  outside the new limit. Vulkan fixtures reproduce both scheduler faults and exercise
+  pause, resume and adoption over ten repeated runs.
 - Next: Share admission limits with simulation and streaming through the host scheduler. Compare
   current essential, prepared and exact priorities with per-view deadlines and aging. Exercise
   pause, resume, zone replacement, camera cuts and shutdown during a driver call.
@@ -834,6 +847,15 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   seconds and completed all 35 captures after nine loading frames, with no Vulkan validation
   errors. At three common poses the mean absolute RGB difference is 0.56–0.64 levels out of 255.
   The full image metrics stay within the thresholds against the `b1dff56996` Lavapipe replay.
+- Progress: The mesh-emitter variants also shade diffuse sheets whose transmission and surface
+  data come from constants. The probe traces still follow diffuse transmission, and the general
+  shaders serve mapped sheets and scenes with panes. In an instrumented Shade Cool cold replay
+  on Lavapipe 26.1.6, the map-capable sheet trace, adaptive gather and cell refresh took 267.1,
+  105.8 and 124.8 seconds. Their factor variants took 28.9, 22.0 and 14.4 seconds. The stock
+  960 × 540 High Travel with an empty Mesa cache now reads back its first frame at 272.3 seconds
+  and records all 35 captures after nine loading frames, with no Vulkan validation errors.
+  Both paired reduced replays pass the image thresholds. The native fixtures compare the
+  probe rays, gather atlas and refreshed cells with both traversals and check mapped fallback.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

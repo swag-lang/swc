@@ -2,8 +2,6 @@
 
 using Core, Core.Math
 
-private const ImageColor = "Color"
-
 // A scene material and the Blender data-block it comes from.
 struct MaterialSource
 {
@@ -22,6 +20,7 @@ struct MaterialStore
     private uvNames:   [..] const UvSet = []               // Maps of the mesh whose material is read.
     private named:     Array!{String}
     private textures:  HashTable!{u64, u32}
+    private derived:   HashTable!{String, u32}     // Textures made from others, by how they were.
 }
 
 impl MaterialStore
@@ -93,13 +92,18 @@ impl MaterialStore
                     material.baseColor        = {color.x, color.y, color.z, 1}
                     material.emissive         = color.xyz()
                     material.emissiveStrength = Math.max(0, try graph.scalar(shader, "Strength", 1))
-                    let texture = try .inputTexture(ref graph, shader, "Color", ImageColor, scene)
-                    if texture.texture != NoTexture
+                    let input = try .imageInput(ref graph, shader, "Color", scene)
+                    if input.valid and input.channel == .Default
                     {
-                        material.setTexture(.BaseColor, {texture: texture.texture, texCoord: texture.texCoord})
-                        material.setTexture(.Emissive, {texture: texture.texture, texCoord: texture.texCoord})
+                        let reference = .converted(input, false, scene)
+                        material.setTexture(.BaseColor, reference)
+                        material.setTexture(.Emissive, reference)
                         material.baseColor = {1, 1, 1, 1}
                         material.emissive  = {1, 1, 1}
+                    }
+                    else if input.linked
+                    {
+                        scene.noteIgnored("Blender linked Color input")
                     }
                 }
                 else
@@ -144,84 +148,178 @@ impl MaterialStore
         material.emissive         = emission.xyz()
         material.emissiveStrength = Math.max(0, try graph.scalar(shader, "Emission Strength", 1))
 
-        let base = try .inputTexture(graph, shader, "Base Color", ImageColor, scene)
-        if base.texture != NoTexture
-        {
-            material.setTexture(.BaseColor, {texture: base.texture, texCoord: base.texCoord})
-            material.baseColor.x = 1
-            material.baseColor.y = 1
-            material.baseColor.z = 1
+        try .principledTextures(material, graph, shader, emissionName, scene)
+    }
 
-            let alphaLink = try graph.link(try graph.input(shader, "Alpha"))
-            if alphaLink.node == base.node and try graph.socketName(alphaLink.socket) == "Alpha"
+    // Binds the images that drive the surface. A link that no image reads directly keeps the
+    // socket value and is reported with the name of its input.
+    private mtd principledTextures(material: *Material, graph: *const ShaderGraph, shader: Record,
+                                   emissionName: string, scene: *Scene) fail
+    {
+        for name in ["IOR", "Emission Strength", "Specular IOR Level", "Specular", "Transmission Weight", "Transmission",
+                     "Coat Weight", "Clearcoat", "Coat Roughness", "Clearcoat Roughness"]
+        {
+            if (try .imageInput(graph, shader, name, scene)).linked
             {
-                material.baseColor.w = 1
-                if material.alphaMode == .Opaque
-                {
-                    material.alphaMode = .Blend
-                }
+                scene.noteIgnored(Format.toString("Blender linked % input", name).toString())
             }
         }
 
-        let emissive = try .inputTexture(graph, shader, emissionName, ImageColor, scene)
-        if emissive.texture != NoTexture
+        let base = try .imageInput(graph, shader, "Base Color", scene)
+        if base.valid and base.channel == .Default
         {
-            material.setTexture(.Emissive, {texture: emissive.texture, texCoord: emissive.texCoord})
+            material.setTexture(.BaseColor, .converted(base, false, scene))
+            material.baseColor.x = 1
+            material.baseColor.y = 1
+            material.baseColor.z = 1
+        }
+        else if base.linked
+        {
+            scene.noteIgnored("Blender linked Base Color input")
+        }
+
+        let alpha = try .imageInput(graph, shader, "Alpha", scene)
+        if alpha.valid
+        {
+            // The alpha of the base color image needs no copy of its own.
+            if base.valid and alpha.node == base.node and alpha.channel == .Alpha
+            {
+                material.baseColor.w = 1
+            }
+            else
+            {
+                let key = Format.toString("channel %:%", alpha.texture, cast(u32, alpha.channel))
+                var values: Pixel.Image
+                if not .derived.contains(key)
+                {
+                    values = .channelImage(alpha, scene)
+                }
+
+                if values.isValid() or .derived.contains(key)
+                {
+                    var reference = alpha.reference()
+                    reference.texture = .derivedTexture(key, #move values, alpha.texture, scene)
+                    material.setTexture(.Opacity, reference)
+                    material.baseColor.w = 1
+                }
+                else
+                {
+                    scene.noteIgnored("Blender linked Alpha input")
+                }
+            }
+
+            if material.alphaMode == .Opaque
+            {
+                material.alphaMode = .Blend
+            }
+        }
+        else if alpha.linked
+        {
+            scene.noteIgnored("Blender linked Alpha input")
+        }
+
+        try .metallicRoughnessTexture(material, graph, shader, scene)
+        let emissive = try .imageInput(graph, shader, emissionName, scene)
+        if emissive.valid and emissive.channel == .Default
+        {
+            material.setTexture(.Emissive, .converted(emissive, false, scene))
             material.emissive = {1, 1, 1}
+        }
+        else if emissive.linked
+        {
+            scene.noteIgnored("Blender linked Emission Color input")
         }
 
         let normal = try graph.link(try graph.input(shader, "Normal"))
         if normal.node
         {
+            var mapped = false
             let normalNode = try graph.record(normal.node, "bNode")
             if try graph.nodeType(normalNode) == "ShaderNodeNormalMap" and
                try .document.numberIf(normalNode, "custom1") == 0
             {
-                let map = try .inputTexture(graph, normalNode, "Color", ImageColor, scene)
-                if map.texture != NoTexture
+                let map = try .imageInput(graph, normalNode, "Color", scene)
+                if map.valid and map.channel == .Default
                 {
-                    material.setTexture(.Normal, {texture: map.texture, texCoord: map.texCoord})
+                    material.setTexture(.Normal, .converted(map, true, scene))
                     material.normalScale = Math.max(0, try graph.scalar(normalNode, "Strength", 1))
+                    mapped = true
                 }
+            }
+
+            if not mapped
+            {
+                scene.noteIgnored("Blender linked Normal input")
             }
         }
     }
 
-    private mtd inputTexture(graph: *const ShaderGraph, node: Record, input, output: string, scene: *Scene)->struct {texture: u32, node: u64, texCoord: u32} fail
+    // Binds roughness and metalness to the channels the scene reads, sharing the image when its
+    // layout already matches and packing a new one when not.
+    private mtd metallicRoughnessTexture(material: *Material, graph: *const ShaderGraph, shader: Record, scene: *Scene) fail
     {
-        let link = try graph.link(try graph.input(node, input))
-        if not link.node
+        var rough = try .imageInput(graph, shader, "Roughness", scene)
+        var metal = try .imageInput(graph, shader, "Metallic", scene)
+        if rough.linked and not rough.valid
         {
-            return {NoTexture, 0, 0}
+            scene.noteIgnored("Blender linked Roughness input")
         }
 
-        let imageNode = try graph.record(link.node, "bNode")
-        if try graph.nodeType(imageNode) != "ShaderNodeTexImage" or try graph.socketName(link.socket) != output
+        if metal.linked and not metal.valid
         {
-            return {NoTexture, 0, 0}
+            scene.noteIgnored("Blender linked Metallic input")
         }
 
-        var texCoord = 0_u32
-        let vector   = try graph.link(try graph.input(imageNode, "Vector"))
-        if vector.node
+        if not rough.valid and not metal.valid
         {
-            // A linked Vector socket may select generated coordinates or transform a UV set.
-            // Only the nodes that name a UV map unchanged are representable.
-            let selector = try graph.record(vector.node, "bNode")
-            let kind     = try graph.nodeType(selector)
-            if kind == "ShaderNodeUVMap"
+            return
+        }
+
+        if rough.valid and metal.valid and
+           (rough.texCoord != metal.texCoord or rough.transform.offset != metal.transform.offset or
+            rough.transform.scale != metal.transform.scale or rough.transform.rotation != metal.transform.rotation)
+        {
+            scene.noteIgnored("Blender roughness and metallic with different texture coordinates")
+            metal.valid = false
+        }
+
+        let shared = (rough.valid ? rough.channel == .Green and rough.isData : material.roughness == 0) and
+                     (metal.valid ? metal.channel == .Blue and metal.isData : material.metallic == 0) and
+                     (not rough.valid or not metal.valid or rough.sameRead(metal))
+        var reference = rough.valid ? rough.reference() : metal.reference()
+        let key = Format.toString("pack %:%:%:%", rough.valid ? rough.texture : NoTexture, cast(u32, rough.channel),
+                                  metal.valid ? metal.texture : NoTexture, cast(u32, metal.channel))
+        if not shared and .derived.contains(key)
+        {
+            reference.texture = (unwrap .derived.tryFind(key)).value
+        }
+        else if not shared
+        {
+            let roughValues = rough.valid ? .channelImage(rough, scene) : Pixel.Image{}
+            let metalValues = metal.valid ? .channelImage(metal, scene) : Pixel.Image{}
+            let options     = .externalImages.options
+            let limits      = Pixel.DecodeOptions{maxPixels: options.maxImagePixels, maxDecodedBytes: options.maxImageBytes}
+            var packed      = packMetallicRoughness({image: ref metalValues, channel: .Red},
+                                                    {image: ref roughValues, channel: .Red}, limits)
+            if not packed.isValid()
             {
-                texCoord = try .namedUvSet(selector, scene)
+                scene.noteIgnored("Blender unreadable roughness or metallic images")
+                return
             }
-            else if kind != "ShaderNodeTexCoord" or try graph.socketName(vector.socket) != "UV"
-            {
-                scene.noteIgnored("Blender texture coordinate graphs")
-                return {NoTexture, 0, 0}
-            }
+
+            reference.texture = .derivedTexture(key, #move packed, rough.valid ? rough.texture : metal.texture, scene)
         }
 
-        let image = try .document.pointerIf(imageNode, "id")
-        return {try .imageTexture(image, scene), link.node, texCoord}
+        material.setTexture(.MetallicRoughness, reference)
+        if rough.valid
+        {
+            material.roughness = 1
+        }
+
+        if metal.valid
+        {
+            material.metallic = 1
+        }
     }
 
     // The index, among the maps of the mesh, of the one a UV Map node names. An empty name
@@ -272,7 +370,22 @@ impl MaterialStore
 
         let record = try .document.record(block, "Image")
         let field  = try .document.fieldAny(record, "filepath", "name")
-        let path   = try .document.name(record, field)
+        var path   = try .document.name(record, field)
+        let origin = try .document.numberIf(record, "source")
+        if origin == SequenceImageSource or origin == MovieImageSource
+        {
+            scene.noteIgnored("Blender image sequences and movies")
+            .textures.add(address, NoTexture)
+            return NoTexture
+        }
+
+        if origin == TiledImageSource
+        {
+            scene.noteIgnored("Blender tiled images beyond the first tile")
+            var first = String.from(path.toString())
+            first.replace("<UDIM>", "1001")
+            path = #move first
+        }
         var packed = try .document.pointerIf(record, "packedfile")
         if .document.schema.find(record.structure, "packedfiles")
         {
@@ -304,7 +417,8 @@ impl MaterialStore
 
         if texture == NoTexture
         {
-            scene.noteIgnored("Blender unavailable images")
+            scene.noteIgnored(origin == GeneratedImageSource ? "Blender generated images that are not packed"
+                                                              : "Blender unavailable images")
         }
 
         .textures.add(address, texture)

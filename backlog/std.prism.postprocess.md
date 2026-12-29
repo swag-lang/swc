@@ -624,16 +624,17 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.029 — Reduce sharpening traffic without sharpening away camera blur
 
 - Tags: #optim #validate #gpu #image #rendering #3d
-- Next: Measure the five-tap RCAS pass in sharpen.swg with sharpness zero and 0.25, including the
-  output-overlay copy. Compare fusion where bloom and metering inputs permit it. Test confidence-,
-  shutter- and focus-dependent strength after reconstruction.
-- Evidence: Five RGBA16F reads and one write imply 23.89 GB/s of logical accesses at 4K60 before
-  caching. Sharpening follows motion blur and defocus. The filter compares neighbors at the
-  center's coverage, which keeps a uniformly colored translucent edge free of false fringes
-  while preserving alpha.
-- Done when: Report actual traffic and frame span on two GPU classes. Keep flat HDR fields and alpha
-  exact. Bound ringing, shadow noise and change in bokeh radius. Preserve overlay order and the
-  signal consumed by the histogram and bloom.
+- Next: Measure the standalone RCAS and output-overlay copy on integrated and discrete GPUs.
+  For shutter blur, use the surviving stationary contribution to control sharpening in both the
+  shutter-only path and when shutter blur and aperture are combined. Check temporal confidence
+  after reconstruction and consider fusion on paths that share bloom and metering inputs.
+- Evidence: The standalone pass can read five RGBA16F texels and write one per output pixel,
+  or 23.89 GB/s at 4K60 before caching. The aperture composite already has sharp and blurred
+  contributions separately, so a view with depth of field alone needs no standalone filter.
+  Output overlays still need a writable target.
+- Done when: Report hardware traffic and frame span on both GPU classes. Keep flat HDR fields
+  and alpha exact. Bound ringing, shadow noise and change in the shutter profile. Preserve
+  overlay order and the signal consumed by the histogram and bloom.
 - Related: std.prism.postprocess.021, std.prism.postprocess.022, std.prism.postprocess.037,
   std.prism.postprocess.038
 

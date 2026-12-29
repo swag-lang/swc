@@ -526,6 +526,19 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     Swag.require(passIndex(ref renderer, "sharpen") < passIndex(ref renderer, "output marker"))
     Swag.require(passIndex(ref renderer, "output marker") < passIndex(ref renderer, "output"))
     Swag.require(passIndex(ref renderer, "output") < passIndex(ref renderer, "hud"))
+
+    renderer.settings.depthOfField = {enabled: true, aperture: 1.4, focusDistance: camera.distance}
+    renderer.settings.resolution.sharpness = 0.75
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+
+    let composite = passIndex(ref renderer, "depth of field composite")
+    let copy      = passIndex(ref renderer, "sharpen")
+    Swag.require(composite < copy and copy < passIndex(ref renderer, "output marker"))
+    Swag.require(renderer.upscaler.sharpen.strength == 0, "the overlay copy leaves the lens composite intact")
+    Swag.require(accessOf(ref renderer, "sharpen", "defocused scene", .Sampled) != null)
+    Swag.require(accessOf(ref renderer, "output marker", "output color", .ColorTarget) != null)
+    Swag.require(passIndex(ref renderer, "output marker") < passIndex(ref renderer, "output"))
+    Swag.require(passIndex(ref renderer, "output") < passIndex(ref renderer, "hud"))
 }
 
 // Temporal upscaling biases the levels of the material maps by the logarithm of the render

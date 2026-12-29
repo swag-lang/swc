@@ -1,9 +1,11 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Print
 
 using Core, Pixel
 
 func writePdf(layout: *const Layout, options: JobOptions, fileName: string) fail
+    where waits
 {
     if options.first >= options.end or options.end > layout.pageCount
     {
@@ -24,6 +26,7 @@ func writePdf(layout: *const Layout, options: JobOptions, fileName: string) fail
 }
 
 func savePdf(layout: *const Layout, options: JobOptions, target: string) fail
+    where waits
 {
     var staged = File.stage(target)
     try writePdf(layout, options, staged.path.toString())

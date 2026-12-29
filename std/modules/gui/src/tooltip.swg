@@ -30,6 +30,7 @@ public struct State
 {
     public sigLinkActivated: SigArray!{func||(*Wnd, string)}     // Emitted when the reader activates a link inside the visible tip.
 
+    #[Swag.Owns]
     pending:       maybe *Request      // Request still counting down.
     #[Swag.View]
     current:       maybe *FrameWnd     // Tip on screen.

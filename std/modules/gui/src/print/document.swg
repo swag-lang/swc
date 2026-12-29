@@ -109,6 +109,7 @@ struct Layout
     rowHeight:     f32
     rowsPerPage:   u64
     pageCount:     u64
+    #[Swag.Owns]
     html: maybe *HtmlPrintLayout
 }
 

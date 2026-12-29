@@ -511,13 +511,13 @@ impl GlobalIllumination
 
     // Starts building the probe passes that every scene uses. Only the scene can select the
     // trace pipeline, so its native compilation is requested when that variant is needed.
-    internal func preparePipelines(device: *VulkanDevice)
+    internal func preparePipelines(device: Gpu.IPipelinePreparation)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
         for stage in [ProbeStage.Schedule, .Cache, .Relocate, .Irradiance, .Visibility]
         {
-            device.prepareComputePipeline({shaders: passShaders(stage)})
+            device.prepareCompute({shaders: passShaders(stage)})
         }
     }
 

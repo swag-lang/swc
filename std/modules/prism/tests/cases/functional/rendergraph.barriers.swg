@@ -706,6 +706,93 @@ impl IRenderPass for TextureDrawPass
     Swag.require(device.batches.count == beforeInvalid)
 }
 
+// A device intermediary can expose the polling service without exposing the separate
+// ownership check.
+struct PollingDeviceProxy
+{
+    using base: DeviceProxy
+    pollFails:  bool
+}
+
+impl IDevice for PollingDeviceProxy {}
+
+impl Gpu.ISubmissionTicketPolling for PollingDeviceProxy
+{
+    mtd impl pollSubmissionTicket(ticket: SubmitTicket)->bool fail
+    {
+        if .pollFails
+        {
+            fail Swag.SystemError{"the host timeline cannot be queried"}
+        }
+
+        let validation = expect cast(Gpu.ISubmissionTicketValidation, .device)
+        if not validation.ownsSubmissionTicket(ticket)
+        {
+            fail Errors.BadParameterError{"the producer was never submitted"}
+        }
+
+        return .device.isComplete(ticket)
+    }
+}
+
+// The graph can validate a pending producer without a CPU wait even when its device only
+// forwards the fallible polling service.
+#test
+{
+    var device: RecordingDevice
+    device.holdQueues = true
+    let direct: IDevice = ref device
+    var wrapped         = PollingDeviceProxy{base: {device: direct}}
+    let gpu:    IDevice = ref wrapped
+    Swag.require(gpu is Gpu.ISubmissionTicketPolling)
+    Swag.require(not (gpu is Gpu.ISubmissionTicketValidation))
+
+    let buffer = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    let output = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(output)
+    defer gpu.destroyBuffer(buffer)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    var recorder:  BarrierPass
+    let recorders: [1] IRenderPass = [ref recorder]
+
+    var release = Barrier.ofBuffer(buffer, .AnyRead, .AnyRead)
+    release.fromQueue = .Transfer
+    release.toQueue   = .Graphics
+    var producer: CommandList
+    producer.barrier(release)
+    let ready = expect direct.submit({queue: .Transfer, lists: [ref producer]})
+    Swag.require(not gpu.isComplete(ready))
+    let tickets:  [3] SubmitTicket = [ready, {.Transfer, ready.value + 1}, ready]
+    for ticket, run in tickets
+    {
+        graph.begin()
+        let input = graph.importBuffer("host data", buffer, ready: ticket)
+        let pass  = graph.addPass("reads host data", .Compute)
+        graph.read(pass, input)
+        graph.write(pass, graph.importBuffer("result", output))
+
+        let before = device.batches.count
+        switch run
+        {
+        case 0:
+            expect graph.execute(gpu, recorders)
+            Swag.require(device.batches.count == before + 1)
+            Swag.require(device.batches.back().waits.toSlice() == [ready])
+            Swag.require(device.waited == 0)
+
+        case 1:
+            requireError(try graph.execute(gpu, recorders), message: "the producer ticket of 'host data' names no usable submission on this device")
+            Swag.require(device.batches.count == before)
+
+        default:
+            wrapped.pollFails = true
+            requireError(try graph.execute(gpu, recorders), message: "the host timeline cannot be queried")
+            Swag.require(device.batches.count == before)
+        }
+    }
+}
+
 // An explicitly returned buffer makes the round trip even if the only consumer was
 // pruned. A live compute reader gives the buffer back to graphics before the host release.
 #test

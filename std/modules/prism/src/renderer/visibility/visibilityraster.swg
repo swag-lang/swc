@@ -413,11 +413,10 @@ impl VisibilityRaster
 
     // Starts building the pipelines on the shared task pool of `device`, when it can rasterize in
     // software, so that the first frame that does takes them built.
-    func queuePipelines(device: *VulkanDevice)
+    func queuePipelines(device: Gpu.IPipelinePreparation, features: DeviceFeatures)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let features = device.features()
         if not features.primitiveIds or
            not features.storageBuffers or
            not features.compute or
@@ -429,15 +428,15 @@ impl VisibilityRaster
 
         for index in 4
         {
-            device.prepareComputePipeline(computeDesc(cast(u32, index)))
+            device.prepareCompute(computeDesc(cast(u32, index)))
         }
 
         for index in 2
         {
-            device.preparePipeline(tailDesc(cast(u32, index)))
+            device.prepareGraphics(tailDesc(cast(u32, index)))
         }
 
-        device.preparePipeline(depthDesc())
+        device.prepareGraphics(depthDesc())
     }
 
     // Hardware rasterization remains available while these variants cook.

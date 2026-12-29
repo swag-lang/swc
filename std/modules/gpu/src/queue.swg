@@ -57,8 +57,10 @@ interface ISubmissionTicketValidation
 // Optional nonblocking ticket polling that reports device errors.
 interface ISubmissionTicketPolling
 {
-    // Reports whether `ticket` is complete. Rejects a ticket from a different device and fails
-    // when the device reports an error while the submission is still pending.
+    // Reports whether `ticket` is complete.
+    //
+    // Fails with [[Core.Errors.BadParameterError]] for a nonzero ticket that this device never
+    // issued. Also fails when the device reports an error while the submission is pending.
     mtd pollSubmissionTicket(ticket: SubmitTicket)->bool fail
 }
 

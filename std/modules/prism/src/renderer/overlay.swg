@@ -153,8 +153,9 @@ impl OverlayGraph
     // A producer on another queue must release the whole buffer to graphics with `state` on
     // both sides of the release barrier. The graph waits on `ready` and acquires the buffer
     // in `state` before the first live use.
-    // A zero ticket adds no dependency. A backend without
-    // [[Gpu.ISubmissionTicketValidation]] accepts tickets it already reports complete.
+    // A zero ticket adds no dependency. To accept a pending ticket, the device must offer
+    // [[Gpu.ISubmissionTicketValidation]] or [[Gpu.ISubmissionTicketPolling]]. A device that
+    // only reports completion accepts tickets it already reports complete.
     // Keep the buffer alive until the frame's last use on graphics.
     //
     // With `returnToProducer`, give a nonzero producer ticket and a defined state. After
@@ -178,8 +179,8 @@ impl OverlayGraph
     // A producer on another queue must release the whole texture to graphics, with `state`
     // on both sides of the release barrier. The first live graphics use waits on `ready`
     // and acquires the texture before sampling. A zero ticket describes a texture already
-    // available on the first consuming queue. A backend without
-    // [[Gpu.ISubmissionTicketValidation]] accepts tickets it already reports complete.
+    // available on the first consuming queue. The device verifies pending tickets as described
+    // by [[Prism.OverlayGraph.importBufferAfter]].
     //
     // With `returnToProducer`, graphics releases every mip and layer to `ready.queue`
     // in `state`. Use the graphics ticket and the matching whole-texture acquire as

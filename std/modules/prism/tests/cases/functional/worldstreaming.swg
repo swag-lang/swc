@@ -533,11 +533,9 @@ impl Streaming.ISource for CatalogReadSource
     requireMatrix(world.transform(replacement), local, 0)
 }
 
-// A dense cell rewrites disjoint slots and appends its moved handles in placement order
-// through the journal wrap. A reused slot and a transform that rounds unchanged stay put.
-#test
+// A rebase journals changed slots in cell and placement order, even during a wrap.
+func checkGridRebaseJournal(cellCount, placementsPerCell: u32)
 {
-    const Count = 65_536_u32
     const Stationary = 1_u32
     const Removed = 17_u32
     var scene = texturedSquares(1, {})
@@ -554,7 +552,7 @@ impl Streaming.ISource for CatalogReadSource
     expect cells.setGridOrigin(home, 128)
 
     var placements: Array!{StreamCellPlacement}
-    placements.resize(Count)
+    placements.resize(placementsPerCell)
     for ref placement, index in placements
     {
         let scale = (index % 3 == 0 ? -1 : index % 3 == 1 ? 1 : 0)
@@ -563,10 +561,15 @@ impl Streaming.ISource for CatalogReadSource
         deref placement = {0, model}
     }
 
-    expect cells.prefetchCell(home, placements.toSlice())
-    Swag.require(cells.setVisible(home.id(), true))
-    let handles = (unwrap cells.cells.tryFind(home.id())).value.instances.toSlice()
-    let removed = handles[Removed]
+    for index in cellCount
+    {
+        let cell = WorldCell{home.x + cast(s32, index), home.z + cast(s32, index % 2)}
+        expect cells.prefetchCell(cell, placements.toSlice())
+        Swag.require(cells.setVisible(cell.id(), true))
+    }
+
+    let homeInstances = (unwrap cells.cells.tryFind(home.id())).value.instances.toSlice()
+    let removed = homeInstances[Removed]
     world.remove(removed)
     let fixed = Matrix4x4.createTranslation({2, 3, 5})
     let replacement = world.add(0, fixed)
@@ -583,22 +586,41 @@ impl Streaming.ISource for CatalogReadSource
     expect cells.setGridOrigin(next, 128)
     Swag.require(world.depthRevision == depth + 1)
     requireMatrix(world.transform(replacement), fixed, 0)
-    requireMatrix(world.transform(handles[Stationary]), placements[Stationary].transform, 0)
+    requireMatrix(world.transform(homeInstances[Stationary]), placements[Stationary].transform, 0)
 
     var journal: Array!{u32}
-    Swag.require(world.changedSlots(before, ref journal) and journal.count == Count - 2)
+    let expectedChanges = cast(u64, cellCount) * (placementsPerCell - 1) - 1
+    Swag.require(world.changedSlots(before, ref journal) and journal.count == expectedChanges)
     var change = 0_u64
-    let offset = Vector3{-128, 0, 0}
-    for instance, index in handles where index != Stationary and index != Removed
+    for ref key, cell in cells.cells
     {
-        Swag.require(journal[change] == instance.slot)
-        change += 1
-        let expected = world.prepareStreamPlacement(ref placements[index], offset)
-        requireMatrix(world.transform(instance), placements[index].translated(offset), 0)
-        requireMatrix(world.normalMatrices[instance.slot], expected.normalMatrix, 0)
-        Swag.require(world.boxes[instance.slot].center == expected.box.center and world.boxes[instance.slot].extent == expected.box.extent)
-        Swag.require(world.mirrored[instance.slot] == expected.mirrored and world.singular[instance.slot] == expected.singular)
+        discard deref key
+        let dx = cast(s64, cell.coordinate.x) - next.x
+        let dz = cast(s64, cell.coordinate.z) - next.z
+        let offset = Vector3{cast(f32, dx) * 128, 0, cast(f32, dz) * 128}
+        let instances = cell.instances.toSlice()
+        for instance, index in instances where index != Stationary and world.contains(instance)
+        {
+            Swag.require(journal[change] == instance.slot)
+            change += 1
+            let expected = world.prepareStreamPlacement(ref placements[index], offset)
+            requireMatrix(world.transform(instance), placements[index].translated(offset), 0)
+            requireMatrix(world.normalMatrices[instance.slot], expected.normalMatrix, 0)
+            Swag.require(world.boxes[instance.slot].center == expected.box.center and world.boxes[instance.slot].extent == expected.box.extent)
+            Swag.require(world.mirrored[instance.slot] == expected.mirrored and world.singular[instance.slot] == expected.singular)
+        }
     }
+
+    Swag.require(change == journal.count)
+}
+
+// A dense grid can contain one large cell or several smaller cells. A reused slot and
+// placements whose translations round to their earlier values stay put in either layout.
+#test
+{
+    checkGridRebaseJournal(3, 73)
+    checkGridRebaseJournal(1, 65_536)
+    checkGridRebaseJournal(5, 13_111)
 }
 
 // A resident sibling cannot replace half a proxy while the other sibling loads.

@@ -1415,6 +1415,38 @@ private impl RenderGraph
         }
     }
 
+    // Checks whether the device issued the ticket, independently of whether it has completed.
+    // Backends that only report completion can accept a producer after it completes.
+    func issuedProducerTicket(device: IDevice, ticket: SubmitTicket)->bool fail
+    {
+        if cast(u32, ticket.queue) > cast(u32, QueueKind.Transfer)
+        {
+            return false
+        }
+
+        if device is Gpu.ISubmissionTicketValidation as validation
+        {
+            return validation.ownsSubmissionTicket(ticket)
+        }
+
+        if device is Gpu.ISubmissionTicketPolling as polling
+        {
+            discard catch polling.pollSubmissionTicket(ticket) as error
+            {
+                if error is Errors.BadParameterError
+                {
+                    return false
+                }
+
+                fail error
+            }
+
+            return true
+        }
+
+        return device.isComplete(ticket)
+    }
+
     // Appends the barriers that move every resource of pass `pass` into the states it needs.
     mtd passBarriers(device: IDevice, pass: u32) fail
     {
@@ -1443,21 +1475,7 @@ private impl RenderGraph
                     fail Errors.BadParameterError{Errors.mkString(Format.toString("the producer of '%' released it to graphics", resource.name))}
                 }
 
-                let ready = resource.producerTicket
-                var issued: bool
-                if cast(u32, ready.queue) <= cast(u32, QueueKind.Transfer)
-                {
-                    if device is Gpu.ISubmissionTicketValidation as validation
-                    {
-                        issued = validation.ownsSubmissionTicket(ready)
-                    }
-                    else
-                    {
-                        issued = device.isComplete(ready)
-                    }
-                }
-
-                if not issued
+                if not (try issuedProducerTicket(device, resource.producerTicket))
                 {
                     fail Errors.BadParameterError{Errors.mkString(Format.toString("the producer ticket of '%' names no usable submission on this device", resource.name))}
                 }

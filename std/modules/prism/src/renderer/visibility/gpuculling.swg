@@ -1286,11 +1286,10 @@ impl Renderer
         return {compute: InstanceCullSwag[mode], name: "instancecull.comp"}
     }
 
-    func prepareVisibilityPipelines(device: *VulkanDevice)
+    func prepareVisibilityPipelines(device: Gpu.IPipelinePreparation, features: DeviceFeatures)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let features = device.features()
         if not supportsInstanceCulling(features)
         {
             return
@@ -1299,12 +1298,12 @@ impl Renderer
         ClusterCutTables.queuePipelines(device)
         for index in InstanceCullModes
         {
-            device.prepareComputePipeline({shaders: instanceCullShaders(index), pushConstantBytes: cast(u32, #sizeof(Shading.InstanceCullPush))})
+            device.prepareCompute({shaders: instanceCullShaders(index), pushConstantBytes: cast(u32, #sizeof(Shading.InstanceCullPush))})
         }
 
         if features.storageTextures and features.sampledDepth
         {
-            device.prepareComputePipeline({shaders: OcclusionPyramidShaders, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            device.prepareCompute({shaders: OcclusionPyramidShaders, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
     }
 

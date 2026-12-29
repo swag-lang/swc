@@ -24,11 +24,20 @@ private struct ShapeTarget
     muted: bool
 }
 
+// A curve of one action bound to a data-block, with the clip of that action.
+private struct BoundCurve
+{
+    clip:  u64
+    curve: FCurve
+}
+
 private struct ActionClip
 {
     name: String
     motions: Array!{NodeMotion}
     motionOf: HashTable!{u64, u64}
+    datablocks: Array!{DatablockMotion}
+    datablockOf: HashTable!{u64, u64}
     start: f64 = Swag.F64.Inf
     stop:  f64 = -Swag.F64.Inf
 }
@@ -73,6 +82,32 @@ impl AnimationStore
         }
     }
 
+    // Reports whether an action of the object keys its viewport visibility.
+    mtd const animatesVisibility(object: Record, scene: *Scene)->bool fail
+    {
+        let reader = ActionReader{document: .document}
+        for bind in try reader.bindings(object, scene)
+        {
+            let block = try .document.requireBlock(bind.address)
+            if block.code == #run blockCode("ID")
+            {
+                continue
+            }
+
+            let action = try .document.record(block, "bAction")
+            for record in try reader.curves(action, bind.slot, scene)
+            {
+                let curve = try FCurve.read(.document, record)
+                if curve.path == "hide_viewport" and not curve.keys.isEmpty()
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
     mtd addBone(armature, node: u32, channel: Record, restLocal: Matrix4x4, connected: bool) fail
     {
         let name = try .document.name(channel, try .document.field(channel, "name"))
@@ -80,8 +115,10 @@ impl AnimationStore
         .transforms.add(node, {try .document.poseValues(channel, connected), restLocal, connected})
     }
 
-    mtd publish(scene: *Scene) fail
+    mtd publish(scene: *Scene, views: *const ViewObjects, materials: *const MaterialStore) fail
     {
+        try .collectViews(scene, views)
+        try .collectMaterials(scene, materials)
         for ref object in .objects
         {
             try .collect(deref object, object.record, [], scene)
@@ -114,6 +151,7 @@ impl AnimationStore
             return
         }
 
+
         .parents.resize(scene.nodes.count)
         .parents.fill(NoNode)
         for ref node, index in scene.nodes
@@ -127,12 +165,17 @@ impl AnimationStore
         var budget = MaxBakedValues
         for ref source in .clips
         {
-            if source.motions.isEmpty()
+            if source.motions.isEmpty() and source.datablocks.isEmpty()
             {
                 continue
             }
 
             var clip = Animation{name: source.name}
+            for ref motion in source.datablocks
+            {
+                try motion.bake(views, scene, ref clip, source.start, source.stop, .secondsPerFrame, ref budget)
+            }
+
             for ref motion in source.motions
             {
                 var values: TransformValues
@@ -157,10 +200,76 @@ impl AnimationStore
                 scene.animations.add(#move clip)
             }
         }
+
+        try .separateHiddenSubtrees(scene)
     }
 
-    private mtd collect(object: AnimatedObject, source: Record, shapes: [..] const ShapeTarget, scene: *Scene) fail
+    // Prism hides a node together with its children, Blender only the object itself. Move what
+    // an animated visibility hides to a leaf of its own when the node has children.
+    private mtd separateHiddenSubtrees(scene: *Scene) fail
     {
+        var leaves: HashTable!{u32, u32}
+        for ref animation in scene.animations
+        {
+            for ref channel in animation.channels where channel.path == .Visibility
+            {
+                let index = channel.target
+                if let leaf = leaves.tryFind(index)
+                {
+                    channel.target = leaf.value
+                    continue
+                }
+
+                if scene.nodes[index].children.isEmpty()
+                {
+                    continue
+                }
+
+                if scene.nodes.count >= Math.min(.options.maxNodes, cast(u64, Swag.U32.Max))
+                {
+                    fail limitError("Blender animated visibility exceeds the output node limit")
+                }
+
+                let leaf = cast(u32, scene.nodes.count)
+                var node: Node
+                node.name    = scene.nodes[index].name
+                node.mesh    = scene.nodes[index].mesh
+                node.camera  = scene.nodes[index].camera
+                node.light   = scene.nodes[index].light
+                node.skin    = scene.nodes[index].skin
+                node.weights = scene.nodes[index].weights
+                node.visible = scene.nodes[index].visible
+
+                let owner = ref scene.nodes[index]
+                owner.mesh    = NoMesh
+                owner.camera  = NoCamera
+                owner.light   = NoLight
+                owner.skin    = NoSkin
+                owner.visible = true
+                owner.weights.clear()
+                owner.children.add(leaf)
+                scene.nodes.add(#move node)
+                leaves.add(index, leaf)
+                channel.target = leaf
+            }
+        }
+
+        for ref animation in scene.animations
+        {
+            for ref channel in animation.channels where channel.path == .Weights
+            {
+                if let leaf = leaves.tryFind(channel.target)
+                {
+                    channel.target = leaf.value
+                }
+            }
+        }
+    }
+
+    // Reads the curves of every action that animates `source`, in binding order.
+    private mtd curvesOf(source: Record, scene: *Scene)->Array!{BoundCurve} fail
+    {
+        var result: #returntype
         let reader = ActionReader{document: .document}
         let bindings = try reader.bindings(source, scene)
         var used: HashTable!{ActionBinding, bool}
@@ -213,9 +322,128 @@ impl AnimationStore
                     scene.noteIgnored("Blender F-Curve easing and modifiers")
                 }
 
-                try .bindCurve(clip, object, shapes, ref curve, scene)
+                result.add({clip, #move curve})
             }
         }
+
+        return result
+    }
+
+    private mtd collect(object: AnimatedObject, source: Record, shapes: [..] const ShapeTarget, scene: *Scene) fail
+    {
+        var curves = try .curvesOf(source, scene)
+        for ref bound in curves
+        {
+            try .bindCurve(bound.clip, object, shapes, ref bound.curve, scene)
+        }
+    }
+
+    private mtd collectViews(scene: *Scene, views: *const ViewObjects) fail
+    {
+        for ref source, index in views.cameraSources
+        {
+            try .collectView(scene, source.address, "Camera", .Camera, cast(u32, index), source)
+        }
+
+        for ref source, index in views.lightSources
+        {
+            try .collectView(scene, source.address, "Lamp", .Light, cast(u32, index), source)
+        }
+    }
+
+    private mtd collectView(scene: *Scene, address: u64, type: string, kind: DatablockKind, target: u32,
+                           source: *const ViewSource) fail
+    {
+        let record = try .document.record(try .document.requireBlock(address), type)
+        var curves = try .curvesOf(record, scene)
+        for ref bound in curves
+        {
+            let path  = bound.curve.path.toString()
+            let route = kind == .Camera ? cameraRoute(path, deref source)
+                        : lightRoute(path, bound.curve.component, deref source)
+            .bindDatablock(bound.clip, kind, target, route, ref bound.curve, scene)
+        }
+    }
+
+    private mtd collectMaterials(scene: *Scene, materials: *const MaterialStore) fail
+    {
+        for source in materials.sources
+        {
+            let record = try .document.record(try .document.requireBlock(source.address), "Material")
+            try .collectMaterial(scene, materials, source, record, false)
+            let tree = try .document.pointerIf(record, "nodetree")
+            if tree
+            {
+                let treeRecord = try .document.record(try .document.requireBlock(tree, record.owner), "bNodeTree")
+                try .collectMaterial(scene, materials, source, treeRecord, true)
+            }
+
+            try checkImportCancellation("Blender")
+        }
+    }
+
+    private mtd collectMaterial(scene: *Scene, materials: *const MaterialStore, source: MaterialSource,
+                               record: Record, inTree: bool) fail
+    {
+        var curves = try .curvesOf(record, scene)
+        for ref bound in curves
+        {
+            let route = try materials.animationRoute(source.address, bound.curve.path.toString(),
+                                                     bound.curve.component, inTree, scene)
+
+            // An opaque material would hide the animation of its alpha.
+            let alpha = route.isValid and route.param == cast(u32, MaterialParam.Alpha)
+            if alpha and scene.materials[source.index].alphaMode == .Opaque
+            {
+                scene.materials[source.index].alphaMode = .Blend
+            }
+
+            .bindDatablock(bound.clip, .Material, source.index, route, ref bound.curve, scene)
+        }
+    }
+
+    private mtd bindDatablock(clip: u64, kind: DatablockKind, target: u32, route: DatablockRoute,
+                             curve: *FCurve, scene: *Scene)
+    {
+        if not route.isValid
+        {
+            scene.noteIgnored("Blender unsupported animation properties")
+            return
+        }
+
+        if route.paths.isEmpty()
+        {
+            return
+        }
+
+        let entry = ref .clips[clip]
+        let key   = cast(u64, target) << 8 | cast(u64, kind)
+        var motion: u64
+        if let existing = entry.datablockOf.tryFind(key)
+        {
+            motion = existing.value
+        }
+        else
+        {
+            motion = entry.datablocks.count
+            entry.datablockOf.add(key, motion)
+            entry.datablocks.add({kind: kind, target: target})
+        }
+
+        let data = ref entry.datablocks[motion]
+        for ref track in data.tracks where track.param == route.param
+        {
+            return
+        }
+
+        for path in route.paths
+        {
+            data.addPath(path)
+        }
+
+        entry.start = Math.min(entry.start, curve.keys[0].point.frame)
+        entry.stop  = Math.max(entry.stop, curve.keys.back().point.frame)
+        data.tracks.add({param: route.param, curve: #move deref curve})
     }
 
     private mtd bindCurve(clip: u64, object: AnimatedObject, shapes: [..] const ShapeTarget, curve: *FCurve, scene: *Scene) fail
@@ -239,6 +467,18 @@ impl AnimationStore
                     break
                 }
             }
+        }
+        else if path == "hide_viewport"
+        {
+            var visibility = DatablockRoute{isValid: true}
+            visibility.paths.add(.Visibility)
+            .bindDatablock(clip, .Visibility, node, visibility, curve, scene)
+            return
+        }
+        else if path == "hide_render"
+        {
+            scene.noteIgnored("Blender render visibility animation")
+            return
         }
         else
         {

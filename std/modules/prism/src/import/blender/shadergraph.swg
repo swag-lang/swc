@@ -120,6 +120,24 @@ impl ShaderGraph
         return 0
     }
 
+    // Returns input `index` of a node in the order Blender names them, 0 when it has fewer.
+    mtd const inputAt(node: Record, index: u64)->u64 fail
+    {
+        var address = try .document.first(node, "inputs")
+        var count   = 0_u64
+        while address and count < index
+        {
+            address = try .document.pointerIf(try .record(address, "bNodeSocket"), "next")
+            count   += 1
+            if count > .document.blocks.count
+            {
+                fail invalidError("Blender shader input sockets contain a cycle")
+            }
+        }
+
+        return address
+    }
+
     mtd const link(input: u64)->ShaderLink fail
     {
         if let entry = .incoming.tryFind(input)

@@ -6,11 +6,52 @@ using Core, Core.Math
 // 555 nm reference. Blender light colors are still kept independently as linear RGB.
 private const LumensPerWatt = 683_f32
 
+// The stored values of a camera or light data-block that its conversion reads. Animation
+// overwrites some of them and converts again, so both follow the same rules.
+enum ViewParam
+{
+    Lens
+    SensorWidth
+    SensorHeight
+    ShiftX
+    ShiftY
+    ClipStart
+    ClipEnd
+    OrthoScale
+    Red
+    Green
+    Blue
+    Energy
+    Exposure
+    Radius
+    SpotSize
+    SpotBlend
+    AreaSize
+    AreaSizeY
+    SunAngle
+    Cutoff
+}
+
+const ViewParamCount = 20_u64
+
+struct ViewSource
+{
+    address:   u64
+    values:    [ViewParamCount] f32
+    kind:      u64
+    sensorFit: u64
+    areaShape: u64
+    mode:      u64
+    name:      String
+}
+
 struct ViewObjects
 {
     document:        *const Document
     unit:            f32 = 1
     aspect:          f32 = 1
+    cameraSources:   Array!{ViewSource}     // One per camera of the scene, in its order.
+    lightSources:    Array!{ViewSource}
     private cameras: HashTable!{u64, u32}
     private lights:  HashTable!{u64, u32}
 }
@@ -56,23 +97,48 @@ impl ViewObjects
             return NoCamera
         }
 
-        let fit        = try .document.numberIf(data, "sensor_fit")
+        var source = ViewSource{address: address,
+                                kind: kind,
+                                sensorFit: try .document.numberIf(data, "sensor_fit"),
+                                name: try .document.idName(data)}
+        try .readParam(ref source, data, .Lens, "lens", 50)
+        try .readParam(ref source, data, .SensorWidth, "sensor_x", 36)
+        try .readParam(ref source, data, .SensorHeight, "sensor_y", 24)
+        try .readParam(ref source, data, .ShiftX, "shiftx", 0)
+        try .readParam(ref source, data, .ShiftY, "shifty", 0)
+        try .readParam(ref source, data, .ClipStart, "clipsta", 0.1)
+        try .readParam(ref source, data, .ClipEnd, "clipend", 1000)
+        try .readParam(ref source, data, .OrthoScale, "ortho_scale", 6)
+
+        let camera = try .convertCamera(source)
+        let index  = cast(u32, scene.cameras.count)
+        scene.cameras.add(camera)
+        .cameras.add(address, index)
+        .cameraSources.add(#move source)
+        return index
+    }
+
+    mtd const convertCamera(source: ViewSource)->Camera fail
+    {
+        func value(source: ViewSource, param: ViewParam)->f32 => source.values[cast(u64, param)]
+
+        let fit        = source.sensorFit
         let horizontal = fit == 1 or (fit == 0 and .aspect >= 1)
         let xFit       = horizontal ? 1_f32 : 1 / .aspect
         let yFit       = horizontal ? .aspect : 1_f32
-        var camera     = Camera{name: try .document.idName(data), aspect: .aspect}
-        camera.nearPlane = try .document.floatIf(data, "clipsta", 0.1) * .unit
-        camera.farPlane  = try .document.floatIf(data, "clipend", 1000) * .unit
+        var camera     = Camera{name: source.name, aspect: .aspect}
+        camera.nearPlane = value(source, .ClipStart) * .unit
+        camera.farPlane  = value(source, .ClipEnd) * .unit
         if camera.nearPlane <= 0 or camera.farPlane <= camera.nearPlane
         {
             fail invalidError("Blender camera has invalid clipping planes")
         }
 
-        camera.xShift = try .document.floatIf(data, "shiftx", 0) * 2 * xFit
-        camera.yShift = try .document.floatIf(data, "shifty", 0) * 2 * yFit
-        if kind == 1
+        camera.xShift = value(source, .ShiftX) * 2 * xFit
+        camera.yShift = value(source, .ShiftY) * 2 * yFit
+        if source.kind == 1
         {
-            let scale = try .document.floatIf(data, "ortho_scale", 6) * .unit / 2
+            let scale = value(source, .OrthoScale) * .unit / 2
             if scale <= 0
             {
                 fail invalidError("Blender orthographic camera has an invalid scale")
@@ -84,9 +150,8 @@ impl ViewObjects
         }
         else
         {
-            let lens   = try .document.floatIf(data, "lens", 50)
-            let sensor = fit == 2 ? try .document.floatIf(data, "sensor_y", 24)
-                         : try .document.floatIf(data, "sensor_x", 36)
+            let lens   = value(source, .Lens)
+            let sensor = fit == 2 ? value(source, .SensorHeight) : value(source, .SensorWidth)
             if lens <= 0 or sensor <= 0
             {
                 fail invalidError("Blender perspective camera has an invalid lens or sensor")
@@ -95,10 +160,7 @@ impl ViewObjects
             camera.verticalFov = Angle.fromRadians(2 * Math.atan(sensor / (2 * lens * yFit)))
         }
 
-        let index = cast(u32, scene.cameras.count)
-        scene.cameras.add(#move camera)
-        .cameras.add(address, index)
-        return index
+        return camera
     }
 
     mtd light(address: u64, scene: *Scene)->u32 fail
@@ -115,28 +177,61 @@ impl ViewObjects
             return NoLight
         }
 
-        let data  = try .document.record(block, "Lamp")
-        let kind  = try .document.numberIf(data, "type")
-        let mode  = try .document.numberIf(data, "mode")
-        var light = Light{name: try .document.idName(data)}
-        light.color = {Math.max(0, try .document.floatIf(data, "r", 1)),
-                       Math.max(0, try .document.floatIf(data, "g", 1)),
-                       Math.max(0, try .document.floatIf(data, "b", 1))}
-        let storedEnergy = try .document.floatIf(data, "energy_new", try .document.floatIf(data, "energy", 10))
-        let exposure     = Math.clamp(try .document.floatIf(data, "exposure", 0), -32, 32)
-        let power        = Math.max(0, storedEnergy) * Math.pow(2_f32, exposure) * LumensPerWatt
+        let data = try .document.record(block, "Lamp")
+        var source = ViewSource{address: address,
+                                kind: try .document.numberIf(data, "type"),
+                                mode: try .document.numberIf(data, "mode"),
+                                areaShape: try .document.numberIf(data, "area_shape"),
+                                name: try .document.idName(data)}
+        try .readParam(ref source, data, .Red, "r", 1)
+        try .readParam(ref source, data, .Green, "g", 1)
+        try .readParam(ref source, data, .Blue, "b", 1)
+        try .readParam(ref source, data, .Energy, "energy_new", try .document.floatIf(data, "energy", 10))
+        try .readParam(ref source, data, .Exposure, "exposure", 0)
+        try .readParam(ref source, data, .Radius, "radius", 0)
+        try .readParam(ref source, data, .SpotSize, "spotsize", Math.ConstF32.Pi / 4)
+        try .readParam(ref source, data, .SpotBlend, "spotblend", 0.15)
+        try .readParam(ref source, data, .AreaSize, "area_size", 0.25)
+        try .readParam(ref source, data, .AreaSizeY, "area_sizey", 0.25)
+        try .readParam(ref source, data, .SunAngle, "sun_angle", 0)
+        try .readParam(ref source, data, .Cutoff, "att_dist", try .document.floatIf(data, "dist", 0))
+
+        if source.kind != 0 and source.kind != 1 and source.kind != 2 and source.kind != 4
+        {
+            scene.noteIgnored("Blender legacy light types")
+            return NoLight
+        }
+
+        let light = try .convertLight(source)
+        let index = cast(u32, scene.lights.count)
+        scene.lights.add(light)
+        .lights.add(address, index)
+        .lightSources.add(#move source)
+        return index
+    }
+
+    mtd const convertLight(source: ViewSource)->Light fail
+    {
+        func value(source: ViewSource, param: ViewParam)->f32 => source.values[cast(u64, param)]
+
+        var light = Light{name: source.name}
+        light.color = {Math.max(0, value(source, .Red)),
+                       Math.max(0, value(source, .Green)),
+                       Math.max(0, value(source, .Blue))}
+        let exposure = Math.clamp(value(source, .Exposure), -32, 32)
+        let power    = Math.max(0, value(source, .Energy)) * Math.pow(2_f32, exposure) * LumensPerWatt
         if not Math.isFinite(power)
         {
             fail invalidError("Blender light power is not finite")
         }
 
-        if mode & (1 << 20)
+        if source.mode & (1 << 20)
         {
-            light.range = Math.max(0, try .document.floatIf(data, "att_dist", try .document.floatIf(data, "dist", 0))) * .unit
+            light.range = Math.max(0, value(source, .Cutoff)) * .unit
         }
 
-        let radius = Math.max(0, try .document.floatIf(data, "radius", 0)) * .unit
-        switch kind
+        let radius = Math.max(0, value(source, .Radius)) * .unit
+        switch source.kind
         {
         case 0:
             light.radius = radius
@@ -144,23 +239,20 @@ impl ViewObjects
         case 1:
             light.kind            = .Directional
             light.intensity       = power
-            light.angularDiameter = Angle.fromRadians(Math.max(0, try .document.floatIf(data, "sun_angle", 0)))
+            light.angularDiameter = Angle.fromRadians(Math.max(0, value(source, .SunAngle)))
 
         case 2:
             light.kind   = .Spot
             light.radius = radius
-            let outer = Math.clamp(try .document.floatIf(data, "spotsize", Math.ConstF32.Pi / 4) / 2,
-                                   1e-4,
-                                   Math.ConstF32.Pi / 2)
-            let blend = Math.clamp(try .document.floatIf(data, "spotblend", 0.15), 0, 1)
+            let outer = Math.clamp(value(source, .SpotSize) / 2, 1e-4, Math.ConstF32.Pi / 2)
+            let blend = Math.clamp(value(source, .SpotBlend), 0, 1)
             light.outerConeAngle = Angle.fromRadians(outer)
             light.innerConeAngle = Angle.fromRadians(outer * (1 - blend))
 
-        case 4:
-            let shape  = try .document.numberIf(data, "area_shape")
-            let width  = Math.max(0, try .document.floatIf(data, "area_size", 0.25)) * .unit
-            let height = shape == 1 or shape == 5 ?
-                         Math.max(0, try .document.floatIf(data, "area_sizey", 0.25)) * .unit : width
+        default:
+            let shape  = source.areaShape
+            let width  = Math.max(0, value(source, .AreaSize)) * .unit
+            let height = shape == 1 or shape == 5 ? Math.max(0, value(source, .AreaSizeY)) * .unit : width
             if shape == 4 or shape == 5
             {
                 light.kind   = .Disk
@@ -172,10 +264,6 @@ impl ViewObjects
                 light.width  = width
                 light.height = height
             }
-
-        default:
-            scene.noteIgnored("Blender legacy light types")
-            return NoLight
         }
 
         // Blender renders in its own units whatever the scene's unit scale says. Lengths are
@@ -196,9 +284,11 @@ impl ViewObjects
             fail invalidError("Blender light intensity is not finite")
         }
 
-        let index = cast(u32, scene.lights.count)
-        scene.lights.add(#move light)
-        .lights.add(address, index)
-        return index
+        return light
+    }
+
+    private mtd const readParam(source: *ViewSource, data: Record, param: ViewParam, field: string, fallback: f32) fail
+    {
+        source.values[cast(u64, param)] = try .document.floatIf(data, field, fallback)
     }
 }

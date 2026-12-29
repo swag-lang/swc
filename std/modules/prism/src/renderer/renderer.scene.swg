@@ -908,6 +908,15 @@ private impl Renderer
     mtd addMaterial(scene: *const Scene, material: Material, imageFirst: u32 = 0, samplerFirst: u32 = 0, materialFirst: u32 = 0)
     {
         var gpu = .gpuMaterial(scene, material, imageFirst, samplerFirst)
+        if material.materialShader < scene.materialShaders.count and not material.unlit
+        {
+            let source = scene.materialShaders[material.materialShader].source.toString()
+            if source.count
+            {
+                gpu.materialShader = .registerMaterialShader(source)
+            }
+        }
+
         .thinShadows = .thinShadows or gpu.filtersLight
         var record = Shading.MaterialConstants.from(material)
         for entry, layer in material.terrain.layers where entry != NoMaterial

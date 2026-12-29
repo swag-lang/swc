@@ -326,6 +326,12 @@ impl TaskGraph
         }
     }
 
+    // Returns whether the graph was started since its last reset.
+    //
+    // Once started, the graph accepts new jobs only through [[Core.Threading.TaskJob.spawn]]
+    // until the host resets it.
+    mtd const isStarted()->bool => .started
+
     // Returns whether every job of a started graph has completed.
     mtd const isDone()->bool => .started and .remaining.load() == 0
 

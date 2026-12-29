@@ -186,6 +186,11 @@ internal impl Renderer
                      pass == .Transparent or
                      pass == .AlphaCapture or
                      pass == .VisibilityResolve
+        if shades or pass == .GBuffer
+        {
+            key.materialShader = .materials[gpu.material].materialShader
+        }
+
         if textures and shades
         {
             key.bits |= ShaderKey.ViewTexturesBit
@@ -265,7 +270,7 @@ internal impl Renderer
         if key.has(ShaderKey.MirroredBit) and .device.features().dynamicFrontFace
         {
             // Use the canonical material and its fallback readiness. The draw index still encodes winding.
-            let normal   = ShaderKey{key.bits & ~ShaderKey.MirroredBit, key.drawPages, key.virtualBaseColor}
+            let normal   = ShaderKey{key.bits & ~ShaderKey.MirroredBit, key.drawPages, key.virtualBaseColor, key.materialShader}
             let original = exact == missing ? cache.find(normal) : cache.canonicalIndex(exact)
             let drawable = try .drawableMaterial(cache, normal, original, baseOnly)
             return exact != missing and drawable == original ? exact : cache.mirroredIndex(drawable)
@@ -298,7 +303,7 @@ internal impl Renderer
             fallback = cache.add(neutral, try .compile(pipeline, essential: true))
         }
 
-        if neutral.bits == key.bits
+        if neutral.matches(key)
         {
             return fallback
         }
@@ -324,10 +329,10 @@ internal impl Renderer
     // can draw from a baked neutral shader pair ([[ShaderKey.fallback]]).
     mtd compile(pipelineKey: ShaderKey, mesh = false, essential = false)->PipelineHandle fail
     {
-        let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask, pipelineKey.drawPages, pipelineKey.virtualBaseColor}
+        let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask, pipelineKey.drawPages, pipelineKey.virtualBaseColor, pipelineKey.materialShader}
         let deferredSamples = ShaderKey.samplesOf(pipelineKey.bits)
         let pass            = key.pass()
-        let neutralLayout   = (key.bits & ~(ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit)) == key.fallback().bits
+        let neutralLayout   = not key.materialShader and (key.bits & ~(ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit)) == key.fallback().bits
         let fallbackOnly    = key.has(ShaderKey.NeutralBit) or
                               (mesh and
                                neutralLayout and
@@ -335,7 +340,7 @@ internal impl Renderer
         let queue   = deferredSamples != 0
         let shaders = .forwardShaders(fallbackOnly ? key.fallback() : key, mesh, doubleSidedTask: fallbackOnly and key.has(ShaderKey.DoubleSidedBit))
         var neutral: ShaderTexts
-        if not mesh and not fallbackOnly and key.fallback().bits != key.bits
+        if not mesh and not fallbackOnly and not key.fallback().matches(key)
         {
             neutral = .forwardShaders(key.fallback())
         }
@@ -546,7 +551,13 @@ internal impl Renderer
                       pass == .Transparent or
                       pass == .AlphaCapture or
                       pass == .VisibilityResolve)
-        return surfaceStages(key, .device.features().maxColorImages >= 3, lights, .device.features().fragmentStores, mesh, doubleSidedTask or key.has(ShaderKey.DoubleSidedBit))
+        var stages = surfaceStages(key, .device.features().maxColorImages >= 3, lights, .device.features().fragmentStores, mesh, doubleSidedTask or key.has(ShaderKey.DoubleSidedBit))
+        if key.materialShader and not stages.fragment.isEmpty()
+        {
+            linkMaterialShader(ref stages.fragment, .materialShaderSources[key.materialShader - 1].toString())
+        }
+
+        return #move stages
     }
 }
 

@@ -370,3 +370,132 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     Swag.require(layer != null)
     Swag.require(layer.value.values[cast(u32, SurfaceInput.BaseColor)].texture == "/Game/Terrain/Grass")
 }
+
+// A linked Unreal graph becomes a Swag shader asset. Vertex colors drive the blend after import.
+#test
+{
+    var package = Package{version: 1012}
+    for name in ["None", "Material", "MaterialExpressionLinearInterpolate", "MaterialExpressionVertexColor",
+                 "MaterialExpressionConstant3Vector", "BaseColor", "A", "B", "Alpha",
+                 "R", "StructProperty", "FloatProperty"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    for nameIndex in [1_u32, 2, 3, 4]
+    {
+        package.imports.add(ObjectImport{nameIndex: nameIndex})
+    }
+
+    for index in 5_u32
+    {
+        let start = package.data.count
+        package.data.add(0)
+        switch index
+        {
+        case 0:
+            graphProperty(ref package.data, 5, 10, [2_u8, 0, 0, 0, 0, 0, 0, 0])
+        case 1:
+            graphProperty(ref package.data, 6, 10, [4_u8, 0, 0, 0, 0, 0, 0, 0])
+            graphProperty(ref package.data, 7, 10, [5_u8, 0, 0, 0, 0, 0, 0, 0])
+            graphProperty(ref package.data, 8, 10, [3_u8, 0, 0, 0, 1, 0, 0, 0])
+        case 3, 4:
+            graphProperty(ref package.data, index == 3 ? 9 : 7, 11, [0_u8, 0, 128, 63])
+        default: break
+        }
+
+        package.data.addLittleEndian(0_u64)
+        let classIndex = -cast(s32, Math.min(index + 1, 4))
+        package.exports.add({classIndex: classIndex, nameIndex: 1, offset: start, size: package.data.count - start})
+    }
+
+    var scene: Prism.Scene
+    var library: MaterialLibrary
+    var mounts: ProjectMounts
+    let material = library.material(ref scene, ref mounts, ref package, 1)
+    Swag.require(material == 0 and scene.materialShaders.count == 1)
+    Swag.require(scene.materials[material].materialShader == 0)
+    let shader = scene.materialShaders[0].source.toString()
+    Swag.require(Utf8.contains(shader, "splat4(input.vertexColor[0])"))
+    Swag.require(Utf8.contains(shader, "surface.baseColor = v"))
+    Swag.require(library.report.issues.isEmpty())
+
+    var mesh: Prism.Mesh
+    var part = Prism.Primitive{material: material}
+    part.positions.add([Vector3{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}])
+    part.normals.add([Vector3.UnitZ, Vector3.UnitZ, Vector3.UnitZ, Vector3.UnitZ])
+    part.colors.add([Vector4{0, 1, 1, 1}, {1, 1, 1, 1}, {1, 1, 1, 1}, {0, 1, 1, 1}])
+    part.indices.add([0_u32, 1, 2, 0, 2, 3])
+    mesh.primitives.add(#move part)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add({mesh: 0})
+    scene.roots.add(0)
+
+    let device = expect Prism.openCpuDevice()
+    defer Gpu.CpuDevice.close(device)
+    var renderer = expect Prism.Renderer.create(device, {quality: .Low, cook: {enabled: false}})
+    renderer.settings.neutralLighting = true
+    expect renderer.upload(ref scene)
+    let gpu: Prism.IDevice = device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    expect renderer.render(ref world, {distance: 3, sceneRadius: 2}, target, {0, 0, 0, 1})
+    let image = expect Prism.readTarget(device, target)
+    let left  = image.pixelColor(19, 32)
+    let right = image.pixelColor(44, 32)
+    Swag.require(left.r > left.b and right.b > right.r)
+}
+
+// The Interchange function input stores the pin name as well as the expression.
+#test
+{
+    var package = Package{version: 1012}
+    for name in ["None", "Material", "MaterialExpressionMaterialFunctionCall", "MaterialExpressionConstant3Vector",
+                 "/Interchange/Functions/MF_PhongToMetalRoughness", "BaseColor", "MaterialFunction",
+                 "FunctionInputs", "Input", "DiffuseColor", "AmbientColor", "R", "B",
+                 "StructProperty", "ObjectProperty", "ArrayProperty", "FloatProperty"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    for index in 1_u32 to 4
+    {
+        package.imports.add(ObjectImport{nameIndex: index})
+    }
+
+    var pins: Array!{u8}
+    pins.addLittleEndian(2_u32)
+    for name, index in [10_u32, 9]
+    {
+        let input: [16] u8 = [cast(u8, index + 3), 0, 0, 0, 0, 0, 0, 0, cast(u8, name), 0, 0, 0, 0, 0, 0, 0]
+        graphProperty(ref pins, 8, 13, input)
+        pins.addLittleEndian(0_u64)
+    }
+
+    for index in 4_u32
+    {
+        let start = package.data.count
+        package.data.add(0)
+        switch index
+        {
+        case 0:
+            graphProperty(ref package.data, 5, 13, [2_u8, 0, 0, 0, 0, 0, 0, 0])
+        case 1:
+            graphProperty(ref package.data, 6, 14, [252_u8, 255, 255, 255])
+            graphProperty(ref package.data, 7, 15, pins.toSlice())
+        case 2, 3:
+            graphProperty(ref package.data, index == 2 ? 11 : 12, 16, [0_u8, 0, 128, 63])
+        }
+        package.data.addLittleEndian(0_u64)
+        let classIndex = -cast(s32, Math.min(index + 1, 3))
+        package.exports.add({classIndex: classIndex, nameIndex: 1, offset: start, size: package.data.count - start})
+    }
+
+    var mounts: ProjectMounts
+    let material = expect readSurface(ref mounts, ref package, package.exports[0])
+    let base = ref material.values[cast(u32, SurfaceInput.BaseColor)]
+    Swag.require(base.present and base.factor == Vector4{0, 0, 1, 1})
+    Swag.require(material.approximate)
+}

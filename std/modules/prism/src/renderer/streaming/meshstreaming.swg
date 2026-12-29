@@ -793,7 +793,7 @@ internal impl MeshStreaming
         .releaseLookupRead(streamed)
         let source: Streaming.ISource = streamed.backing orelse .source
         let resource = streamed.backing ? WorldPack.Resource : ""
-        let recipe   = MeshCook.recipe(unwrap streamed.file, streamed.cook.paged)
+        let recipe   = MeshCook.recipe(unwrap streamed.file, streamed.cook.paged, streamed.cook.rawPages)
         var retain = false
         if let backing = streamed.backing where .onDemand and not streamed.reopen
         {
@@ -2941,7 +2941,7 @@ internal impl Renderer
                         name += Format.toString(" · Part %", part + 1)
                     }
 
-                    streaming.meshes.add(StreamedMesh{profileName: #move name, primitive: index, file: file, terrainFile: #move terrainFile, backing: backing, proxyBound: proxyBound, cook: {paged: paged}})
+                    streaming.meshes.add(StreamedMesh{profileName: #move name, primitive: index, file: file, terrainFile: #move terrainFile, backing: backing, proxyBound: proxyBound, cook: {paged: paged, rawPages: paged and .cooking.rawMeshPages}})
                 }
 
                 index += 1

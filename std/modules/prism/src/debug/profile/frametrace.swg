@@ -9,9 +9,9 @@ using Core
 // at [[Prism.FrameStats.gpuStart]] when the clocks are calibrated and at
 // [[Prism.FrameStats.submitNs]] otherwise. Times are microseconds from the
 // start of the first frame added. Frame events carry the batch submission serial, the view
-// request serial, the simulation tick, and the queue tickets when available. Other arguments
-// describe job relationships and GPU clock calibration. Each trace accepts frames with
-// increasing indices from one profiler.
+// request serial, the simulation tick, the coordinate-origin revision, and the queue tickets
+// when available. Other arguments describe job relationships and GPU clock calibration.
+// Each trace accepts frames with increasing indices from one profiler.
 //
 // ```swag
 // var trace: Prism.FrameTrace
@@ -174,6 +174,11 @@ impl FrameTrace
         if stats.simulationTick.known
         {
             frameArgs += Format.toString(",\"simulation_tick\":%", stats.simulationTick.value)
+        }
+
+        if stats.originRevision
+        {
+            frameArgs += Format.toString(",\"origin_revision\":%", stats.originRevision)
         }
 
         const TicketNames = ["graphics_ticket", "compute_ticket", "transfer_ticket"]

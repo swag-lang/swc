@@ -935,6 +935,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   at 4.995 ms. The last native batch completed within 20 ms of the streaming milestone in the
   earlier completed captures. The first batch's recording can still dominate this path
   (std.prism.021).
+- CPU proxy compaction: reserve storage from the live spans and copy each geometry block
+  before rebasing its indices. In a paired CPU replay of 1,600 proxies and 1,411,200
+  triangles, retiring half the proxies takes a median 7.17–7.42 ms across two runs, down
+  from 17.27–25.20 ms. The append batches still have spikes when resident arrays grow.
+  The replay isolates CPU array work. Focus queries are checked through a pending Vulkan
+  publication as well as an out-of-order proxy compaction.
 - Next: measure between-graph publication on a hardware device, isolate the worst driver calls,
   and move dedicated allocation retirement off that path while keeping it charged through
   completion. Write mesh deliveries into mapped buffers from the loader and lend the source
@@ -1140,11 +1146,10 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.153 — Read cooked mesh cluster pages into mapped upload buffers
 
 - Tags: #feature #optim #memory #gpu #image #archive #3d #streaming
-- Next: cook quantized cluster pages into raw pack chunks and prototype the
-  texture upload path for them. Lend mapped upload ranges to
-  `Streaming.Loader.requestInto`, validate the pages in place, and record
-  Vulkan buffer copies into `ClusterPagePool`. Keep each upload range alive
-  through transfer completion and account for it in the staging budget.
+- Next: Lend mapped upload ranges to `Streaming.Loader.requestInto` for the
+  upload-ready cluster resources. Validate the pages in place and record Vulkan
+  buffer copies into `ClusterPagePool`. Keep each range alive through transfer
+  completion and account for it in the staging budget.
   Compare raw mapped reads with CPU Zstd and ordinary staged copies at equal
   page coverage. Count storage amplification, CPU bytes copied, mapped padding and
   p99 submission delay. Delay a transfer while reusing its source pack and test
@@ -1153,9 +1158,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   draw results, with no CPU decompression or intermediate CPU copy into
   upload memory. Compare time to the first drawable cut, CPU streaming time
   and bytes read against the Zstd path with cold and warm file caches.
-- Evidence: the pool already consumes the cooked page layout. Vulkan
-  currently copies loader output into mapped upload memory, while cooked
-  textures can read directly into that memory.
+- Evidence: `CookOptions.rawMeshPages` stores the pool's final 16-bit-index
+  pages as independently verified raw chunks under a separate recipe key.
+  The mapped texture path already borrows upload memory for reads.
 - Related: std.prism.streaming.040, std.prism.streaming.083
 
 ### std.prism.streaming.154 — Stream cooked mesh cluster pages into device memory
@@ -1422,13 +1427,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.172 — Scale publication work with the remaining frame time
 
 - Tags: #optim #validate #concurrency #gpu #rendering #3d #streaming
-- Next: Instrument advanceStreaming from enqueue through publishing.wait. Separate time
-  queued behind presentation, CPU admission, driver calls, transfer execution and proxy
+- Next: Match the device queue and caller wait spans to presentation. Split publication
+  into admission and driver work, then correlate it with transfer completion and proxy
   builds. Compare the current window with one based on frame slack and outstanding bytes
-  at 30, 60 and 120 Hz. Exercise interactive, fixed-step and service-only paths separately.
-- Evidence: StreamingFrameBudget.hasRoom checks 3 ms between publications when limited.
-  That represents 9%, 18% and 36% of those frame intervals. The proxy GPU allowance does
-  not bound general uploads or the duration of a single driver call.
+  at 30, 60 and 120 Hz. Measure interactive, fixed-step and service-only paths separately.
+- Evidence: A capture records the caller wait, the device queue interval and worker
+  publication independently, including polls between frames. The 3 ms limit is checked
+  between publications and covers 9%, 18% and 36% of those frame intervals.
 - Done when: Report p50/p95/p99 wait and frame times, missed presentations, bytes admitted
   and oldest visible base age. Lower tail latency without permanent starvation or longer
   time to useful detail. Preserve deterministic fixed-step output under repeated replays.

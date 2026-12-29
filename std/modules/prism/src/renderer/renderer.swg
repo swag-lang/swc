@@ -128,6 +128,8 @@ struct Renderer
     explicitImageStreams:                HashSet!{u32}                // Images active through the renderer independently of cells.
     meshFirst:                           Array!{u32}                  // First primitive of each mesh in `primitives`, then their count.
     materials:                           Array!{GpuMaterial}          // Each scene material, then the default material.
+    materialShaderSources:               Array!{String}               // Shader code owned for the lifetime of the pipeline keys.
+    materialShaderIndices:               HashTable!{String, u32}      // One-based pipeline shader index by source.
     materialTable:                       Array!{Shading.MaterialConstants}     // Shader parameters of each material, indexed like `materials`.
     marks:                               SceneMarks                   // Points and lines of the scene, drawn apart from its triangles.
     animatedMaterials:                   Array!{AnimatedMaterial}     // Materials the clips of the uploaded scene change.
@@ -321,7 +323,7 @@ impl Renderer
         }
 
         let cooking = CookChoices{options.cook.enabled and options.cook.textures and not thumbnail, options.cook.meshes and not thumbnail,
-                                  options.cook.onDemand, options.cook.vulkanBc7 and not thumbnail}
+                                  options.cook.onDemand, options.cook.vulkanBc7 and not thumbnail, options.cook.rawMeshPages}
         var result = Renderer{device: device,
                               baker: try EnvironmentBaker.create(device, bakerOptions(device, options, cookCache), allowApproximation: not thumbnail),
                               lightingFallbacks: not thumbnail,

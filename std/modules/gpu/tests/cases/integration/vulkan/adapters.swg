@@ -49,10 +49,31 @@ using Core
         Swag.require(discovered.timestampValidBits == family.timestampValidBits)
     }
 
-    for queue in device.queues
+    let graphics = device.queueFamily(.Graphics)
+    let compute  = device.queueFamily(.Compute)
+    let transfer = device.queueFamily(.Transfer)
+    let enabled  = device.features()
+    Swag.require(enabled.asyncCompute == (graphics != compute))
+    Swag.require(enabled.transferQueue == (graphics != transfer))
+    let requirements: [3] VkQueueFlagBits = [
+        .VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT, .VK_QUEUE_COMPUTE_BIT, .VK_QUEUE_TRANSFER_BIT]
+    for kind in [Gpu.QueueKind.Graphics, .Compute, .Transfer]
     {
-        Swag.require(queue.family < adapter.queueFamilies.count)
-        Swag.require(adapter.queueFamilies[queue.family].queueCount != 0)
+        let family = device.queueFamily(kind)
+        let index  = cast(u32, kind)
+        Swag.require(family < adapter.queueFamilies.count)
+        let props = ref adapter.queueFamilies[family]
+        Swag.require(props.queueCount != 0)
+
+        // Vulkan allows transfers implicitly in the graphics and compute families.
+        if kind != .Transfer or family != graphics
+        {
+            Swag.require((props.queueFlags & requirements[index]) == requirements[index])
+        }
+
+        var nativeQueue: VkQueue
+        device.vkd.vkGetDeviceQueue(device.device, family, 0, ref nativeQueue)
+        Swag.require(nativeQueue == device.queues[device.kindQueue[index]].queue)
     }
 
     var reason: Gpu.VulkanStartupFailure

@@ -53,6 +53,7 @@ struct SurfaceOperation
 struct SurfaceSource
 {
     values:      [SurfaceInputCount] SurfaceValue
+    baseColorShader: String
     alphaMode:   Prism.AlphaMode
     cutoff:      f32 = 0.33333
     doubleSided: bool
@@ -968,16 +969,22 @@ private func readMaterialInputs(package: *const Package, reader: *Archive, param
             let slot = surfaceInput(name)
             if slot != .Unknown
             {
+                if not settings.unlit and slot == .BaseColor
+                {
+                    result.baseColorShader = catch translateBaseColor(package, property.data, parameters) orelse String{}
+                }
+
                 let parsed = catch readMaterialInput(package, property.data, parameters, slot) { result.approximate = true
                     continue }
                 if parsed.present
                 {
                     result.values[cast(u32, slot)] = parsed
-                    result.approximate = result.approximate or parsed.approximate
                 }
-                else if property.data.count >= 4 and Math.readLittleEndian!{s32}(property.data, 0) != 0
+
+                if slot != .BaseColor or result.baseColorShader.isEmpty()
                 {
-                    result.approximate = true
+                    result.approximate = result.approximate or parsed.approximate or
+                                         (not parsed.present and property.data.count >= 4 and Math.readLittleEndian!{s32}(property.data, 0) != 0)
                 }
             }
             else if (name == "MaterialAttributes" or
@@ -1022,6 +1029,179 @@ private func readBlendMode(package: *const Package, reader: *Archive)->Prism.Alp
 
     default: return .Opaque
     }
+}
+
+// Values are SSA temporaries in generated Swag. Zero is an unsupported expression.
+private struct MaterialColorGraph
+{
+    code:     String
+    values:   HashTable!{u64, u32}
+    count:    u32
+    visits:   u32
+    dynamic:  bool
+}
+
+impl MaterialColorGraph
+{
+    mtd emit(expression: string)->u32
+    {
+        .count += 1
+        .code += Format.toString("    let v%: F32x4 = %\n", .count, expression)
+        return .count
+    }
+
+    mtd constant(value: Vector4)->u32
+    {
+        // Preserve the saved parameter's f32 bits without converting through decimal.
+        let text = Format.toString("[cast #bit (f32, %_u32), cast #bit (f32, %_u32), cast #bit (f32, %_u32), cast #bit (f32, %_u32)]",
+                                   cast #bit (u32, value.x), cast #bit (u32, value.y), cast #bit (u32, value.z), cast #bit (u32, value.w))
+        return .emit(text)
+    }
+
+    mtd operand(package: *const Package, input: [..] const u8, constant: f32, parameters: *MaterialParameters, depth: u32)->u32 fail
+    {
+        if input.count < 4 or Math.readLittleEndian!{s32}(input, 0) == 0
+        {
+            return .constant({constant, constant, constant, constant})
+        }
+
+        return try .lower(package, input, parameters, depth + 1)
+    }
+
+    mtd lower(package: *const Package, input: [..] const u8, parameters: *MaterialParameters, depth: u32)->u32 fail
+    {
+        if depth >= 32 or .visits >= 128 or input.count < 8
+        {
+            return 0
+        }
+
+        let expression = landscapeExpression(package, input)
+        let output = Math.readLittleEndian!{u32}(input, 4)
+        if not expression
+        {
+            return 0
+        }
+
+        let key = (cast(u64, expression) << 32) | output
+        if let prior = .values.tryFind(key)
+        {
+            return prior.value
+        }
+
+        .visits += 1
+        let object = package.exports[expression - 1]
+        let kind   = package.className(object)
+        if kind == "MaterialExpressionVertexColor"
+        {
+            if output > 5
+            {
+                return 0
+            }
+
+            .dynamic = true
+            let written = output >= 1 and output <= 4 ?
+                          .emit(Format.toString("splat4(input.vertexColor[%])", output - 1)) :
+                          .emit("input.vertexColor")
+            discard .values.add(key, written)
+            return written
+        }
+
+        if output != 0
+        {
+            return 0
+        }
+
+        if kind == "MaterialExpressionConstant" or kind == "MaterialExpressionConstant3Vector" or
+           kind == "MaterialExpressionConstant4Vector" or kind == "MaterialExpressionScalarParameter" or
+           kind == "MaterialExpressionVectorParameter"
+        {
+            var steps: u32
+            let value = try readSignal(package, input, parameters, 0, ref steps)
+            if value.present and not value.approximate and value.texture.isEmpty()
+            {
+                let written = .constant(value.factor)
+                discard .values.add(key, written)
+                return written
+            }
+
+            return 0
+        }
+
+        let lerp = kind == "MaterialExpressionLinearInterpolate"
+        let multiply = kind == "MaterialExpressionMultiply"
+        let add = kind == "MaterialExpressionAdd"
+        let subtract = kind == "MaterialExpressionSubtract"
+        if not lerp and not multiply and not add and not subtract
+        {
+            return 0
+        }
+
+        var a, b, alpha: [..] const u8 = []
+        var constA = 0_f32
+        var constB = multiply ? 1_f32 : 0_f32
+        var constAlpha = 0.5_f32
+        var reader = try package.objectData(object)
+        try package.beginObjectProperties(ref reader)
+        var property: Property
+        while try package.readProperty(ref reader, ref property)
+        {
+            var value = Archive{bytes: property.data}
+            switch package.name(property.nameIndex)
+            {
+            case "A": a = property.data
+            case "B": b = property.data
+            case "Alpha": alpha = property.data
+            case "ConstA": constA = try finiteFloat(ref value)
+            case "ConstB": constB = try finiteFloat(ref value)
+            case "ConstAlpha": constAlpha = try finiteFloat(ref value)
+            default: break
+            }
+        }
+
+        let left  = try .operand(package, a, constA, parameters, depth)
+        let right = try .operand(package, b, constB, parameters, depth)
+        if not left or not right
+        {
+            return 0
+        }
+
+        var text: String
+        if lerp
+        {
+            let weight = try .operand(package, alpha, constAlpha, parameters, depth)
+            if not weight
+            {
+                return 0
+            }
+
+            text = Format.toString("v% + (v% - v%) * v%", left, right, left, weight)
+        }
+        else
+        {
+            let op = multiply ? "*" : add ? "+" : "-"
+            text = Format.toString("v% % v%", left, op, right)
+        }
+
+        let written = .emit(text)
+        discard .values.add(key, written)
+        return written
+    }
+}
+
+// Translates a connected Unreal color graph into the raster shader asset's Swag function.
+private func translateBaseColor(package: *const Package, input: [..] const u8, parameters: *MaterialParameters)->String fail
+{
+    var graph: MaterialColorGraph
+    let color = try graph.lower(package, input, parameters, 0)
+    if not color or not graph.dynamic
+    {
+        return {}
+    }
+
+    var shader = String.from("func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)\n{\n")
+    shader += graph.code
+    shader += Format.toString("    surface.baseColor = v%.xyz\n}\n", color)
+    return #move shader
 }
 
 private func readMaterialInput(package: *const Package, bytes: [..] const u8, parameters: *MaterialParameters, slot: SurfaceInput)->SurfaceValue fail
@@ -1598,6 +1778,17 @@ private func readOperand(package: *const Package, bytes: [..] const u8, defaultV
 private func readFunctionSignal(package: *const Package, functionRef: s32, bytes: [..] const u8, output: u32, parameters: *MaterialParameters, depth: u32, steps: *u32)->SurfaceValue fail
 {
     let path = package.importPath(functionRef)
+    if path == "/Interchange/Functions/MF_PhongToMetalRoughness" and output == 0 and bytes.count
+    {
+        // Base color can retain the connected diffuse input when the Interchange function is missing.
+        // The Phong conversion still has to evaluate the other inputs for a faithful result.
+        var inputs: [1] [..] const u8 = [[]]
+        try readFunctionInputs(package, bytes, inputs, ["DiffuseColor"])
+        var diffuse = try readSignal(package, inputs[0], parameters, depth, steps)
+        diffuse.approximate = true
+        return #move diffuse
+    }
+
     if not Utf8.startsWith(path, "/Engine/Functions/") or not bytes.count
     {
         return {}
@@ -1672,18 +1863,38 @@ private func readFunctionSignal(package: *const Package, functionRef: s32, bytes
     return #move base
 }
 
-private func readFunctionInputs(package: *const Package, bytes: [..] const u8, inputs: [..] [..] const u8) fail
+private func readFunctionInputs(package: *const Package, bytes: [..] const u8, inputs: [..] [..] const u8,
+                                names: [..] const string = []) fail
 {
     var reader = Archive{bytes: bytes}
     let count  = try package.beginStructArray(ref reader, 64)
     for i in count
     {
-        var property = Property{}
+        var property: Property
         while try package.readProperty(ref reader, ref property)
         {
-            if i < inputs.count and package.name(property.nameIndex) == "Input"
+            if package.name(property.nameIndex) != "Input"
             {
-                inputs[i] = property.data
+                continue
+            }
+
+            if not names.count
+            {
+                if i < inputs.count
+                {
+                    inputs[i] = property.data
+                }
+            }
+            else if property.data.count >= 16
+            {
+                // A saved FExpressionInput has the expression and output index before the pin name.
+                var pin = Archive{bytes: property.data, offset: 8}
+                let name = try package.readNumberedName(ref pin)
+                for wanted, index in names where name == wanted
+                {
+                    inputs[index] = property.data
+                    break
+                }
             }
         }
     }

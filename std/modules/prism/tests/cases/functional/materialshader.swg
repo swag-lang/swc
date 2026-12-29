@@ -1,0 +1,60 @@
+#global private
+
+using Core, Core.Math
+
+const PaintedMaterial = """
+    func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)
+    {
+        surface.baseColor = [1, input.texCoords[0].x * 0.1_f32, 0]
+    }
+    """
+
+// The codec's source changes a real raster draw, and the same source hits the ordinary cook cache.
+#test
+{
+    var scene: Scene
+    let shader = scene.addMaterialShader("Paint", PaintedMaterial)
+    Swag.require(scene.addMaterialShader("Paint instance", PaintedMaterial) == shader)
+    scene.materials.add({materialShader: shader, metallic: 0})
+    addSquare(ref scene, 1, 0, 0)
+    let device = expect openCpuGoldenDevice()
+    defer closeCpuTestDevice(device)
+    var renderer = expect Renderer.create(device, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.neutralLighting = true
+    expect renderer.upload(ref scene)
+
+    let registered = renderer.materials[0].materialShader
+    Swag.require(registered != 0)
+    let primitive = ref renderer.primitives[0]
+    let pipeline = expect renderer.pipelineFor(primitive, .Opaque, false, false)
+    let key = renderer.pipelines.key(pipeline)
+    Swag.require(key.materialShader == registered and renderer.pipelines.find(key.fallback()) != pipeline)
+
+    let gpu: Prism.IDevice = device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
+    expect renderer.render(ref world, frontCamera(), target, {0, 0, 0, 1})
+    let image = expect Prism.readTarget(device, target)
+    let color = image.pixelColor(32, 32)
+    Swag.require(cast(u32, color.r) > cast(u32, color.g) + 20 and cast(u32, color.r) > cast(u32, color.b) + 20)
+
+    let directory = emptyTestDirectory("material-shader")
+    defer discard catch Directory.delete(directory, recurse: true)
+    let tiers: [1] Cook.Tier = [{path: directory}]
+    var cache: ShaderCache
+    cache.open({cook: {tiers: tiers}})
+    for pass in [ShadingPass.GBuffer, .VisibilityResolve]
+    {
+        var variant = ShaderKey.forPass(primitive.key, pass, false, false)
+        variant.materialShader = registered
+        let stages = renderer.forwardShaders(variant)
+        let source = Gpu.ShaderTextSource{text: stages.fragment, stage: .Fragment}
+        Swag.require(cache.find(source).origin == .Missing)
+        let words = expect cache.load(source)
+        Swag.require(words[0] == Gpu.ShaderSpirvMagic)
+        Swag.require(cache.find(source).origin == .Found)
+    }
+}

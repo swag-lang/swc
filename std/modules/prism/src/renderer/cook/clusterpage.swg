@@ -507,9 +507,9 @@ impl ClusterGrid
 // the same bytes.
 //
 // A page is a [[ClusterPageHead]], then its indices, then its vertices, then its second stream,
-// each starting on a word. An index is a byte when the cluster has at most 256 vertices, 16 bits
-// otherwise. A vertex is a run of `vertexBits` bits, the first at bit zero of the vertices'
-// first word, each field from its low bit on, a field crossing a word continuing in the next:
+// each starting on a word. A compact page with at most 256 vertices can use byte indices.
+// An upload-ready page uses 16-bit indices. A vertex is a run of `vertexBits` bits, starting
+// at bit zero of the vertices' first word. Each field starts at its low bit and can cross words.
 //
 // - the position on each axis, the grid position less `positionMin`, in the bits of its axis;
 // - the normal, octahedral, two coordinates of `normalBits` each;
@@ -599,7 +599,7 @@ namespace ClusterPage
 
     // Appends to `output` the page of the cluster drawn by `view.indices` over the local vertices
     // `vertexOf` of `view`, under `head`, on `grid`.
-    func encode(output: *Array!{u8}, head: StreamedGeometry, view: GeometryView, vertexOf: [..] const u32, grid: ClusterGrid)
+    func encode(output: *Array!{u8}, head: StreamedGeometry, view: GeometryView, vertexOf: [..] const u32, grid: ClusterGrid, forceWideIndices = false)
     {
         let count     = vertexOf.count
         let triangles = view.indices.count / 3
@@ -672,7 +672,7 @@ namespace ClusterPage
             layout |= Tangents
         }
 
-        if count > 256
+        if forceWideIndices or count > 256
         {
             layout |= WideIndices
         }
@@ -894,7 +894,7 @@ namespace ClusterPage
         let texCoords   = Shading.signedByte(result.exponents, 8)
         let densityWords = result.flags & HasExtraDensities != 0 ? 2_u32 : 0_u32
         if count > MaxVertices or
-           (count > 256) != wide or
+           (count > 256 and not wide) or
            result.words * 4 != data.count or
            result.indexStart != HeadWords or
            result.vertexStart != HeadWords + indexWords or

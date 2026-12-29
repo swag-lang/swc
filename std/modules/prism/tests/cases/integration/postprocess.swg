@@ -542,7 +542,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     Swag.require(Math.abs(cast(s32, kept.pixelColor(32, 32).r) - srgbCode(0.8 * 0.96 + 0.04 * srgbValue(image.pixelColor(32, 32).r))) <= 2)
 }
 
-// The tail of a fixed angular light stays at the same distance at 1080p and at 2160p.
+// The tail of a fixed angular light keeps its spread through changes in view height.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -555,8 +555,8 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     const Levels = 6_u32
     let settings = RenderSettings{bloom: {intensity: 1, levels: Levels}}
 
-    var tails: [3] f64
-    for size, index in [1080_u32, 1440, 2160]
+    var tails: [5] f64
+    for size, index in [540_u32, 720, 1080, 1440, 2160]
     {
         let display = expect gpu.createTarget({width: size, height: size})
         defer gpu.destroyTarget(display)
@@ -592,10 +592,14 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         tails[index] = tail / total
     }
 
-    Swag.check(Math.abs(tails[2] - tails[0]) < tails[0] * 0.12,
-               Format.toString("the angular bloom tail at 2160p differs from 1080p: % and %", tails[2], tails[0]))
-    Swag.check(Math.abs(tails[1] - tails[0]) < tails[0] * 0.20,
-               Format.toString("the angular bloom tail at 1440p differs from 1080p: % and %", tails[1], tails[0]))
+    Swag.check(Math.abs(tails[0] - tails[2]) < tails[2] * 0.12,
+               Format.toString("the angular bloom tail at 540p differs from 1080p: % and %", tails[0], tails[2]))
+    Swag.check(Math.abs(tails[1] - tails[2]) < tails[2] * 0.20,
+               Format.toString("the angular bloom tail at 720p differs from 1080p: % and %", tails[1], tails[2]))
+    Swag.check(Math.abs(tails[3] - tails[2]) < tails[2] * 0.20,
+               Format.toString("the angular bloom tail at 1440p differs from 1080p: % and %", tails[3], tails[2]))
+    Swag.check(Math.abs(tails[4] - tails[2]) < tails[2] * 0.12,
+               Format.toString("the angular bloom tail at 2160p differs from 1080p: % and %", tails[4], tails[2]))
 }
 
 // Metered exposure weights the half-resolution source into the histogram as

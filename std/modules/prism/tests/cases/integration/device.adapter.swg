@@ -19,15 +19,42 @@ using Core
     }
 
     Swag.require(not selected.isNull())
+    var borrowedProfile: Prism.ViewDeviceProfile
     scope
     {
         let device = expect Prism.openDevice({adapterId: selected})
         defer Prism.closeDevice(device)
         let vulkan = expect cast(*Gpu.VulkanDevice, device)
         Swag.require(vulkan.adapterId() == selected)
+        let borrowed = expect Prism.View.openBorrowed(vulkan)
+        defer Prism.View.close(borrowed)
+        borrowedProfile = borrowed.deviceProfile()
+        Swag.require(borrowedProfile.opened and borrowedProfile.adapterId == selected)
+        Swag.require(borrowedProfile.queueFamilies == [vulkan.queueFamily(.Graphics), vulkan.queueFamily(.Compute),
+                                                       vulkan.queueFamily(.Transfer)])
+        let names = vulkan.enabledDeviceExtensions()
+        Swag.require(names.count == borrowedProfile.enabledExtensions.count and names.count > 0)
+        for name, index in names
+        {
+            Swag.require(borrowedProfile.enabledExtensions[index] == name)
+        }
     }
 
-    Prism.View.close(expect Prism.View.open(adapterId: selected))
+    scope
+    {
+        let owned = expect Prism.View.open(adapterId: selected)
+        defer Prism.View.close(owned)
+        let profile = owned.deviceProfile()
+        Swag.require(profile.opened and profile.adapterId == selected)
+        Swag.require(profile.queueFamilies == borrowedProfile.queueFamilies)
+        Swag.require(profile.features.pipelineStatistics == borrowedProfile.features.pipelineStatistics)
+        Swag.require(profile.features.timestamps == borrowedProfile.features.timestamps)
+        Swag.require(profile.enabledExtensions.count == borrowedProfile.enabledExtensions.count)
+        for ref name, index in profile.enabledExtensions
+        {
+            Swag.require(name == borrowedProfile.enabledExtensions[index].toString())
+        }
+    }
 
     var message: String
     catch
@@ -54,4 +81,6 @@ using Core
 
     Swag.require(Utf8.contains(message, "Vulkan found no adapter with UUID"))
     Swag.require(view.frameFailure() == message)
+    let unavailable = view.deviceProfile()
+    Swag.require(not unavailable.opened and unavailable.adapterId.isNull() and unavailable.enabledExtensions.isEmpty())
 }

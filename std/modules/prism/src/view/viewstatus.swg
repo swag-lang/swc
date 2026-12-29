@@ -17,6 +17,35 @@ struct ViewCompletionTiming
     }
 }
 
+// The Vulkan profile captured when an owned or borrowed view opens.
+struct ViewDeviceProfile
+{
+    public readonly
+    {
+        opened:            bool                 // Whether the view completed startup and captured its device profile.
+        adapterId:         Guid128              // UUID of the selected physical adapter.
+        features:          Gpu.DeviceFeatures   // Capabilities enabled on the logical device.
+        queueFamilies:     [3] u32              // Family indices in [[Gpu.QueueKind]] order. Equal indices share a native queue.
+        enabledExtensions: Array!{String}       // Owned names of the extensions enabled at logical device creation.
+    }
+}
+
+internal impl ViewDeviceProfile
+{
+    func capture(device: *const Gpu.VulkanDevice)->ViewDeviceProfile
+    {
+        var result = ViewDeviceProfile{opened: true, adapterId: device.adapterId(), features: device.features(),
+                                       queueFamilies: [device.queueFamily(.Graphics), device.queueFamily(.Compute),
+                                                       device.queueFamily(.Transfer)]}
+        for name in device.enabledDeviceExtensions()
+        {
+            result.enabledExtensions.add(String.from(name))
+        }
+
+        return result
+    }
+}
+
 // Reports the render worker's progress and its latest error.
 //
 // `deviceLost` identifies a terminal graphics-device failure. Subsequent requests complete

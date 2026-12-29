@@ -2,6 +2,46 @@
 
 using Core, Core.Math
 
+// Host camera recording must not use the renderer's standalone probe samples.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let mainTarget = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(mainTarget)
+    let mapTarget = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(mapTarget)
+    let settings = RenderSettings{neutralLighting: true, samples: 1, drawsPerList: 1}
+    let views: [2] RenderView = [
+        {view: renderer.createView(), camera: camera, target: mainTarget, settings: settings},
+        {view: renderer.createView(), camera: camera, target: mapTarget, settings: settings}]
+    let standaloneFrames = renderer.graph.balance.tuner.frames
+
+    for _ in 4
+    {
+        expect renderer.renderViews(ref world, views[until 1])
+    }
+
+    let main = unwrap renderer.stateOf(views[0].view)
+    let map  = unwrap renderer.stateOf(views[1].view)
+    let mainFrames = main.recordingTuning.tuner.frames
+    Swag.require(mainFrames != 0 and map.recordingTuning.tuner.frames == 0)
+    for _ in 4
+    {
+        expect renderer.renderViews(ref world, views[1 until])
+    }
+
+    Swag.require(main.recordingTuning.tuner.frames == mainFrames and map.recordingTuning.tuner.frames != 0)
+    Swag.require(renderer.graph.balance.tuner.frames == standaloneFrames)
+}
+
 // Reuses the input-target set between views and imports each sampled target only once.
 #test
 {

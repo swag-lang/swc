@@ -246,6 +246,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   host worker allowance. Returning to an allowance resumes its measurement, and the
   pass cost estimates stay shared. A regression changes allowances partway through an
   epoch and preserves both the timing samples and the bounded command ordering.
+  Each logical view keeps its own reference and probe epochs, including when a minimap
+  runs at a different cadence. A host batch leaves the standalone renderer's samples intact.
 - Evidence: On a four-CPU Release recording-device replay with competing work and the
   allowance changing every five frames, the 16,384-item p99 fell from 21.67–32.65 ms to
   13.80–20.36 ms across three 320-frame paired runs. Submissions fell by 8–14 percent.

@@ -98,9 +98,10 @@ using Core, Core.Math
         Swag.require(count == 8 and requests[0].serial == 2 and requests[7].serial == 9)
     }
 
+    view.cancelPick(9)
     view.cancelPick(10)
     let later = view.requestPick(2, 3, 1)
-    Swag.require(later > through)
+    Swag.require(later > through and view.picks.count == 12)
     scope
     {
         Sync.scopedLock(ref view.mutex)
@@ -168,22 +169,24 @@ private func waitForViewPick(thread: *const Threading.Thread)
     Threading.waitUntil("the earlier blocking pick is queued", func|ref view|()->bool
     {
         Sync.scopedLock(ref view.mutex)
-        return view.picks.count == 1
+        return view.pickSlots.count == 1
     })
     expect later.start()
     Threading.waitUntil("both blocking picks are queued", func|ref view|()->bool
     {
         Sync.scopedLock(ref view.mutex)
-        return view.picks.count == 2
+        return view.pickSlots.count == 2
     })
 
     var serials: [2] u64
     scope
     {
         Sync.scopedLock(ref view.mutex)
-        for pending in view.picks
+        var pending: [2] PickRequest
+        Swag.require(view.collectPendingPicks(0, view.pickSerial, pending) == pending.count)
+        for request in pending
         {
-            serials[pending.request.frame - 1] = pending.request.serial
+            serials[request.frame - 1] = request.serial
         }
     }
 
@@ -213,7 +216,7 @@ private func waitForViewPick(thread: *const Threading.Thread)
     Threading.waitUntil("the blocking pick is queued", func|ref view|()->bool
     {
         Sync.scopedLock(ref view.mutex)
-        return view.picks.count == 3
+        return view.pickSlots.count == 3
     })
 
     view.failDevice(String.from("device lost"))
@@ -233,7 +236,7 @@ private func waitForViewPick(thread: *const Threading.Thread)
     Swag.check(view.takePick(laterPick, ref result) and result.frameRequest == 3 and not result.available)
     let latestPick = view.requestPick(4, 5)
     Swag.check(view.takePick(latestPick, ref result) and result.frameRequest == pendingFrame and not result.available)
-    Swag.check(view.picks.isEmpty())
+    Swag.check(view.picks.isEmpty() and view.pickSlots.isEmpty() and view.pickResults.isEmpty())
 }
 
 // Cancelling a submitted pick leaves its copy on the GPU and skips reading the discarded pixel.

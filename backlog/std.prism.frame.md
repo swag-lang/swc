@@ -533,6 +533,17 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   later request's frame and result.
   The cancellation call tells the host whether it removed a pending or completed request.
   Cancelling twice or after taking the result returns false.
+- Progress: Pending picks use indexed slots linked in submission order. A removal reuses
+  its slot without moving other requests. Completed replies stay available by serial and
+  no longer pass through pending scans. The refill test cancels its previous boundary
+  and reuses a slot while preserving the original request limit.
+- Evidence: Six paired Release rounds matched the remaining order and results in 2,304
+  removal batches and 576 steady queue windows. With 8,192 requests, scattered cancellation
+  p95 per request fell from 13.58 to 0.039 microseconds and head cancellation fell from
+  27.16 to 0.022 microseconds. Each value is the median run p95 for elapsed batch time
+  divided by requests processed.
+  At eight requests, steady cancel-and-replace p95 stayed near 0.07 microseconds while the
+  combined collect, publish and take p95 rose from 0.048 to 0.063 microseconds in the scattered case.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

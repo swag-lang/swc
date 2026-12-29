@@ -1091,6 +1091,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   context and table are globals that every task can write; `core` `system/environment.chooser.linux`, where a call of a `libsystemd` function
   under its lock takes any lock until the function types of `linux` say `never locks`; `core` `system/process.reaper.linux`, whose queue is
   walked through addresses of its links between a `lock` and an `unlock` by hand, to rewrite first.
+- Measured on `gui` with its 281 files marked (2026-12-29): 10,484 errors, 3,407 missing clauses, 3,188 ended views, 1,473 shared arguments,
+  1,260 operations that need trust. The first root is a view field that an object of `gui` keeps: `Wnd.id` (its own `idStorage`), the interface
+  `Wnd.itf` (the window itself), the renderers and painters of the application, `focusDelegate`, `returnFocus`. After a call that ends something in
+  the object, each may show what ended. One field is named at each place, so that removing one root alone changes no count: the linux cursor kept as
+  a value instead of a view into a table removed 518 messages and left the total. It takes a fact that says that a view field never shows storage
+  that its object ends, which is a choice of the owner, or owners in place of these views.
+- `swc fix --clauses` writes 439 clauses in 92 files of `gui`, without errors in `std` and `apps`, and the count of the marked module rises to 11,614,
+  since each clause asks its callers to answer. Apply it once the first root is gone.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 - `gpu` (2026-12-29) waits on: provider registration of a function that says `waits` (`parallel{fill,extreme}`), a waiting `requireFreeDescriptors` interface (`vulkan/descriptortables`), a view field beside an owner (`cpu/textures`, `pipelinestore`, `ShaderSources` from a linked pair), raw texel and interpreter memory (`texel`, `cpu/softgpu`), and Vulkan structure fills.

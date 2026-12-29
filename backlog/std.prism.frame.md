@@ -537,6 +537,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   each batch's maximum cull-to-entry interval was 4.09 to 4.25 ms across the three modes,
   with 0.16 to 0.18 ms from the preceding submission to the next entry. The 1 MiB peak
   transient heap held across the sweep.
+- Evidence: The native view-family replay matched 3,120 Lavapipe batches across both layouts
+  and both case orders with three workers and synchronization validation. At eight views and
+  fixed total pixels, all secondary culls finished before the preceding submission. Median
+  batch time through CPU submission was 8.26 ms for independent views, 9.38 ms for a producer
+  chain and 62.67 ms for a shared overlay. The corresponding ticket observation times were
+  84.87, 81.85 and 82.16 ms. The immediately preceding submit-to-entry interval remained near
+  20 to 28 microseconds in all three modes. Medians are taken across the two rounds.
 - Evidence: A single culling range can run inside its parent job. Five paired 32,768-slot
   Release replays preserved the same ordered draws and cut a one-worker, one-view case
   from three jobs to one (culling p95 315 to 231 microseconds). With eight views and a

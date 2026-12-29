@@ -77,7 +77,7 @@ def build(compiler, output, scenario):
 def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_cadence=False,
                worker_occupancy=None, cadence_gaps=False, cadence_contention=False, changing_allowance=False,
                cadence_budget_pause=False, native_scheduling=False, retirement_stalls=False,
-               cadence_budget_bursts=False, submission_executor=False):
+               cadence_budget_bursts=False, submission_executor=False, native_family=False):
     env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)),
                PRISM_HOST_TRACE_VIEWS=str(int(trace_views)), PRISM_HOST_NATIVE_CADENCE=str(int(native_cadence)),
                PRISM_HOST_WORKER_OCCUPANCY='' if worker_occupancy is None else str(worker_occupancy),
@@ -86,12 +86,13 @@ def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_
                PRISM_HOST_CADENCE_BUDGET_PAUSE=str(int(cadence_budget_pause)),
                PRISM_HOST_CADENCE_BUDGET_BURSTS=str(int(cadence_budget_bursts)),
                PRISM_HOST_CHANGING_ALLOWANCE=str(int(changing_allowance)),
-               PRISM_HOST_NATIVE_SCHEDULING=str(int(native_scheduling)),
+               PRISM_HOST_NATIVE_SCHEDULING=str(int(native_scheduling)), PRISM_HOST_NATIVE_FAMILY=str(int(native_family)),
                PRISM_HOST_SUBMISSION_EXECUTOR=str(int(submission_executor)),
                PRISM_HOST_RETIREMENT_STALLS=str(int(retirement_stalls)))
+    timeout = 300 if native_family else 120
     with log.open('w', encoding='utf-8') as stream:
         subprocess.run([str(artifact), 'swag.test'], cwd=log.parent, env=env, stdout=stream,
-                       stderr=subprocess.STDOUT, timeout=120, check=True)
+                       stderr=subprocess.STDOUT, timeout=timeout, check=True)
 
 
 def scheduled_allowance(tick):
@@ -381,31 +382,33 @@ def sparse_world_samples(log):
     return frequency, cold, deltas
 
 
-def family_samples(log):
+def family_samples(log, native=False):
     groups = {shape: {} for shape in FAMILY_SHAPES}
     frequency = 0
     workers = 0
+    tail_fields = 1 if native else 0
     for line in log.read_text(encoding='utf-8').splitlines():
         if line.startswith('family clock '):
             _, _, clock, _, count = line.split()
             frequency, workers = int(clock), int(count)
         elif line.startswith('family '):
-            count, size, mode, tick, elapsed, overlap, cull_wait, submit_gap, lists, heap, indexed = line.split()[1:]
+            count, size, mode, tick, elapsed, overlap, cull_wait, submit_gap, lists, heap, instances, *tail = line.split()[1:]
             shape = int(size), int(count), int(mode)
             group = groups[shape]
             sample = int(tick)
-            if sample in group or not 0 <= int(overlap) < int(count):
+            if (sample in group or not 0 <= int(overlap) < int(count)
+                    or len(tail) != tail_fields or (tail and int(tail[0]) < int(elapsed))):
                 raise ValueError(f'{log}: invalid view family sample at tick {tick}')
             group[sample] = (int(elapsed), int(overlap), float(cull_wait), float(submit_gap),
-                             int(lists), int(heap), int(indexed))
+                             int(lists), int(heap), int(instances), *map(int, tail))
 
-    expected = set(range(100))
+    expected = set(range(60 if native else 100))
     if frequency <= 0 or any(samples.keys() != expected for samples in groups.values()):
         raise ValueError(f'{log}: missing clock frequency or view family samples')
     for (size, count, mode), samples in groups.items():
         independent = groups[size, count, 0]
         if any(sample[6] != independent[tick][6] for tick, sample in samples.items()):
-            raise ValueError(f'{log}: {FAMILY_MODES[mode]} changed indexed work for {count} views')
+            raise ValueError(f'{log}: {FAMILY_MODES[mode]} changed drawn instance counts for {count} views')
     return frequency, groups, workers
 
 
@@ -727,13 +730,15 @@ def report_sparse_world(replays):
         print(f'| {slots:,} | {mirrors} | {edits} | {sizes.pop():,} | {timing} |')
 
 
-def report_family(replays):
+def report_family(replays, native=False):
     counts = {workers for _, _, workers in replays}
     if len(counts) != 1:
         raise ValueError('worker count changed across replay rounds')
     print(f'{counts.pop()} runtime workers, {len(replays)} rounds. Median of run p50 / p95 / p99 in microseconds.')
-    print('| Layout | Viewport | Views | Mode | Batch | Cull to entry | Submit to next entry | Early culls | Lists | Peak heap KiB |')
-    print('| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |')
+    lists_label = 'Parallel list translations' if native else 'Lists'
+    tickets_label = ' Tickets observed |' if native else ''
+    print(f'| Layout | Viewport | Views | Mode | Batch | Cull to entry | Submit to next entry | Early culls | {lists_label} | Peak heap KiB |{tickets_label}')
+    print('| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |' + (' ---: |' if native else ''))
     for shape in FAMILY_SHAPES:
         size, count, mode = shape
         layout = 'Fixed per view' if size else 'Fixed total'
@@ -750,7 +755,12 @@ def report_family(replays):
             early = f'{100 * sum(row[1] for run in runs for row in run) / (samples * (count - 1)):.1f}%'
         lists = median([median([row[4] for row in run]) for run in runs])
         heap = max(row[5] for run in runs for row in run) // 1024
-        print(f'| {layout} | 128 × {height} | {count} | {FAMILY_MODES[mode]} | {batch} | {waits} | {gaps} | {early} | {lists:g} | {heap} |')
+        observed = ''
+        if native:
+            samples = [[row[7] * 1_000_000 / frequency for row in groups[shape].values()]
+                       for frequency, groups, _ in replays]
+            observed = f' {duration_summary(samples, (0.5, 0.95, 0.99))} |'
+        print(f'| {layout} | 128 × {height} | {count} | {FAMILY_MODES[mode]} | {batch} | {waits} | {gaps} | {early} | {lists:g} | {heap} |{observed}')
 
 
 def report(replays, modes=MODES, metrics=TIMINGS, percentiles=(0.5, 0.99)):
@@ -888,6 +898,7 @@ def main():
     parser.add_argument('--native-scheduling', action='store_true',
                         help='trace render recording and ticket completion on headless Vulkan')
     parser.add_argument('--native-cadence', action='store_true', help='pace cadence at 60 Hz and poll native Vulkan tickets')
+    parser.add_argument('--native-family', action='store_true', help='replay the view families and observe tickets on headless Vulkan')
     parser.add_argument('--cadence-gaps', action='store_true', help='skip two groups of host wakes during the cadence replay')
     parser.add_argument('--cadence-contention', action='store_true',
                         help='compare secondary view ordering with aligned refreshes and one available slot')
@@ -917,6 +928,8 @@ def main():
         parser.error('--native-scheduling requires the scheduling scenario')
     if args.native_cadence and args.scenario != 'cadence':
         parser.error('--native-cadence requires the cadence scenario')
+    if args.native_family and args.scenario != 'family':
+        parser.error('--native-family requires the family scenario')
     if args.cadence_gaps and args.scenario != 'cadence':
         parser.error('--cadence-gaps requires the cadence scenario')
     if args.cadence_contention and args.scenario != 'cadence':
@@ -954,13 +967,14 @@ def main():
         log = output / f'replay-{round_index + 1:02}.log'
         run_replay(artifact, log, args.workers, reverse=round_index % 2, trace_views=trace_views,
                    worker_occupancy=args.worker_occupancy, changing_allowance=args.changing_allowance,
-                   native_scheduling=args.native_scheduling, submission_executor=args.submission_executor)
+                   native_scheduling=args.native_scheduling, submission_executor=args.submission_executor,
+                   native_family=args.native_family)
         if args.scenario == 'handoff':
             replays.append(handoff_samples(log))
         elif args.scenario == 'sparse-world':
             replays.append(sparse_world_samples(log))
         elif args.scenario == 'family':
-            replays.append(family_samples(log))
+            replays.append(family_samples(log, args.native_family))
         elif args.scenario == 'transforms':
             replays.append(transform_samples(log))
         elif args.scenario == 'deformation':
@@ -996,7 +1010,7 @@ def main():
         return
 
     if args.scenario == 'family':
-        report_family(replays)
+        report_family(replays, args.native_family)
         return
     if args.scenario == 'transforms':
         report_transforms(replays)

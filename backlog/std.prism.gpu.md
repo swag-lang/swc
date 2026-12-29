@@ -89,10 +89,13 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   per-type limit leaves the rest of its share to the other tables. With aggregate 65,536 and five
   tables capped at 16,384, limiting samplers to 1,024 raises each other table from 13,107 to 16,128
   entries. The lavapipe test fills 4,096 buffer indices, observes the retired index while its reader
-  is held, and reuses it with a new identity after completion.
-- Next: Compare with quotas derived from declared graph, material and host needs. Preflight
-  complete batches before allocating a buffer or writing its descriptors. Four simultaneous
-  sets of 1,024 parts at four descriptors per part need 16,384 usable entries in one table.
+  is held, and reuses it with a new identity after completion. A graph record batch now reports the
+  descriptor shortage before allocating its buffer. A two-slot request with one free index keeps
+  that index free and the peak at 16,382. The next one-slot request succeeds. A batch that would
+  exceed the free and retiring entries together makes no timeline query.
+- Next: Compare with quotas derived from declared graph, material and host needs. Extend batch
+  admission to material bindings and exercise a host reserve. Four simultaneous sets of 1,024
+  parts at four descriptors per part need 16,384 usable entries in one table.
 - Done when: Test three to five tables with tiny and real limits and delayed readers. At
   capacity and one past it, admission either succeeds completely or returns a specific pressure
   result without partial publication, overwriting live entries or consuming the host reserve.

@@ -181,6 +181,7 @@ impl GraphRecordBuffer
     mtd create(device: IDevice, slots: u64) fail
         where ends .entries
     {
+        try Gpu.requireFreeDescriptors(device, .Buffer, slots)
         let size = slots * GraphRecords.RecordBytes
         .buffer = try device.createBuffer(BufferDesc{size: size, usage: .Storage, memory: .Upload}, [])
         defer #fail .release(device)

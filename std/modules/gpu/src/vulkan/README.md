@@ -174,6 +174,9 @@ The portable contract is described in `../../help/01-device-contract.md`.
   entries. A table with a tighter limit gives its unused share to the other tables.
   `descriptorStats()` reports the limits, reserved index zero, live, retiring and free entries,
   and peak occupancy from the device owner's thread, without polling the GPU.
+  `Gpu.requireFreeDescriptors` checks a batch on that thread before allocation. It polls only
+  when completed retirements could make the entire batch fit and reports descriptor pressure
+  with requested, available and retiring counts.
 - One push constant range of 128 bytes for every stage. With `meshShaders` the bindings and the
   range also name the task and mesh stages.
 - Index 0 of each table holds a null entry: an opaque black 2D texture, a repeat sampler and a

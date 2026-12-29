@@ -104,8 +104,18 @@ impl DeviceTable
     Swag.require(held.live == full.live - 1 and held.retiring == 1 and not held.free and held.peakOccupied == full.peakOccupied)
     Swag.require(g_DescriptorPolls == device.queues.count)
 
+    // A batch larger than all potential free indices can be rejected without a poll.
+    g_DescriptorPolls = 0
+    requireError(try requireFreeDescriptors(gpu, .Buffer, 2), DescriptorCapacityError)
+    Swag.require(g_DescriptorPolls == 0)
+    requireError(try requireFreeDescriptors(gpu, .Buffer, 1), DescriptorCapacityError)
+    Swag.require(g_DescriptorPolls == device.queues.count)
+
     g_DescriptorLimit = Swag.U64.Max
     expect device.waitQueue(0, ticket.value)
+    expect requireFreeDescriptors(gpu, .Buffer, 1)
+    let reclaimed = device.descriptorStats().tables[table]
+    Swag.require(reclaimed.free == 1 and not reclaimed.retiring and reclaimed.live == held.live)
     device.tableSizes[table] = limit
     let reused = expect gpu.createBufferDescriptor(buffer, 0, 0)
     defer gpu.destroyDescriptor(reused)

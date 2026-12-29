@@ -43,10 +43,45 @@ impl VulkanDevice
             let occupied   = .tableNext[index] - 1 - cast(u32, .tableFree[index].count)
             table.retiring = .tableRetiring[index]
             table.live     = occupied - table.retiring
-            table.free     = table.capacity - table.reserved - occupied
+            table.free     = .freeDescriptorCount(cast(u32, index))
         }
 
         return result
+    }
+}
+
+internal impl VulkanDevice
+{
+    mtd const freeDescriptorCount(table: u32)->u32
+    {
+        let next = .tableNext[table]
+        return Math.max(.tableSizes[table], next) - next + cast(u32, .tableFree[table].count)
+    }
+}
+
+impl IDescriptorAdmission for VulkanDevice
+{
+    mtd impl requireFreeDescriptors(kind: DescriptorKind, count: u64) fail
+    {
+        let table = cast(u32, kind)
+        var free = .freeDescriptorCount(table)
+        if count <= free
+        {
+            return
+        }
+
+        // Only poll when the entries held by this table could let the batch succeed.
+        if count - free <= .tableRetiring[table]
+        {
+            .collect(false)
+            free = .freeDescriptorCount(table)
+        }
+
+        if count > free
+        {
+            let message = Errors.mkString(Format.toString("the bindless table % needs % free entries but has %", kind, count, free))
+            fail DescriptorCapacityError{message, kind: kind, requested: count, available: free, retiring: .tableRetiring[table]}
+        }
     }
 }
 

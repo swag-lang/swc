@@ -208,20 +208,25 @@ private func importDocument(parser: *Parser, json: [..] const u8)->Scene fail
         return entry.asset.version
     }
 
-    var decoder: Serialization.Decoder!{Serialization.Read.Json}
-    let decoded = catch decoder.readAll!{Document}(json) as e
+    // Release the JSON reader and its indexes before constructing the scene.
+    scope
     {
-        // glTF 1.0 names its objects where 2.0 lists them.
-        let version = versionOf(json)
-        if not version.isEmpty() and not Utf8.startsWith(version, "2.")
+        var decoder: Serialization.Decoder!{Serialization.Read.Json}
+        let decoded = catch decoder.readAll!{Document}(json) as e
         {
-            fail unsupportedError("glTF version % is not supported", version)
+            // glTF 1.0 names its objects where 2.0 lists them.
+            let version = versionOf(json)
+            if not version.isEmpty() and not Utf8.startsWith(version, "2.")
+            {
+                fail unsupportedError("glTF version % is not supported", version)
+            }
+
+            fail invalidError("glTF JSON is malformed: %", Errors.message(e))
         }
 
-        fail invalidError("glTF JSON is malformed: %", Errors.message(e))
+        parser.document = #move deref decoded
+        Memory.delete(decoded)
     }
 
-    parser.document = #move deref decoded
-    Memory.delete(decoded)
     return try parser.run()
 }

@@ -154,8 +154,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Cross with thin shadows and a change to an unrelated setting. Record every rejection
   of preparesEarly and each wait at handover. Version the draw tables, material bindings
   and read-only settings actually needed during preparation. Keep the serialized fallback.
-- Evidence: preparesEarly checks both streaming objects, thinShadows and a byte comparison
-  of RenderSettings. Late publication may change the inputs of a job still recording.
+- Evidence: an idle catalog can overlap preparation. Active demand or pending service blocks it
+  at the frame boundary. A byte comparison of RenderSettings and thinShadows also gate entry.
+  Late publication may change the inputs of a job still recording.
+- Measurement: on a recording-device replay with 16,385 placements, a ready visible cell
+  kept early preparation at 0 of 96 frames per run. An idle catalog admitted all 96.
+  A prototype admitted all 96 frames in a tone-mapper edit replay with streaming disabled.
+  Median p95 handover across six runs rose from 3.33 to 3.96 ms, so the prototype was discarded.
 - Done when: Show a shorter p95 handover at fixed memory allowance. Match serial output
   with a late page eviction, pipeline replacement, pose update and filtered caster resize.
   Delay a reader and prove the prior version stays valid. Report extra bytes in flight.

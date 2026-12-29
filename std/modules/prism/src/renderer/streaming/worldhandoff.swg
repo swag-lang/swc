@@ -278,10 +278,9 @@ internal impl WorldChanges
             let lights = ref target.lights
             if .fullLights
             {
-                lights.records.clear()
-                lights.records.add(.lights.toSlice())
-                lights.generations.clear()
-                lights.generations.add(.lightGenerations.toSlice())
+                // Give the mirror the packet's table and leave its previous storage for reuse.
+                swap(ref lights.records, ref .lights)
+                swap(ref lights.generations, ref .lightGenerations)
             }
             else
             {

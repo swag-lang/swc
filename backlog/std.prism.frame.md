@@ -503,7 +503,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   copy no light records in a 10,000-light fixture across two relays. Two edits to one light
   copy one record and generation per hop. The bounded light journal recovers with a light
   table after wrap and resumes incremental transfer on the next edit.
-- Next: Measure copied bytes and p99 with four relays under sustained sparse and dense edits.
+- Progress: A complete direct-light packet swaps its tables into the mirror. The packet
+  retains the previous mirror allocation for reuse. Recovery followed by a delta preserves
+  the light generations and journal across both hops of a stress test.
+- Evidence: In 16 paired Release runs over four CPU relays, eight sparse edits sent 3,584
+  bytes of light payload and kept the 1.70 µs median. Fog edits sent no light payload. The
+  10,000-light full-table control removed 4.16 MB of mirror-install copies per tick while
+  its end-to-end p99 fell from 1.84 to 0.58 ms. Dense deltas of 4,096 edits sent 1.84 MB
+  and took 0.40 ms in the median, with most of that time in publication.
+- Next: Bound duplicate lookup work in dense light deltas and isolate it from the placement
+  journal's retained scratch.
 - Done when: Fog-only edits carry no light records, sparse light edits carry work proportional
   to the changes, and full copies recover after dropped publications. Compare bytes and p99
   against full snapshots and check removals and first use of every packet.

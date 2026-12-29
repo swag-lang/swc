@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: AV1 frame headers.
 //! Supported: Every frame kind, scaled references, super-resolution and film grain.
 //! Role: Parses the choices of one frame and resolves the ones it takes from its references.
@@ -9,9 +10,12 @@ using Core, Core.Errors, Core.Math
 
 private struct FrameHeaderReader
 {
+    #[Swag.View]
     bits:         *BitReader
+    #[Swag.View]
     sequence:     *const SequenceHeader
-    slots:        [*] ReferenceSlot
+    slots:        [..] ReferenceSlot
+    #[Swag.View]
     header:       *FrameHeader
     sizeOverride: bool
 }
@@ -430,22 +434,22 @@ impl FrameHeaderReader
                 tiles.columnBits += 1
             }
 
-            tiles.columnCount = splitEvenly(ref tiles.columns[0], columns, tiles.columnBits, shift)
+            tiles.columnCount = splitEvenly(tiles.columns, columns, tiles.columnBits, shift)
             tiles.rowBits     = minBits > tiles.columnBits ? minBits - tiles.columnBits : 0
             while tiles.rowBits < maxRowBits and try bits.flag()
             {
                 tiles.rowBits += 1
             }
 
-            tiles.rowCount = splitEvenly(ref tiles.rows[0], rows, tiles.rowBits, shift)
+            tiles.rowCount = splitEvenly(tiles.rows, rows, tiles.rowBits, shift)
         }
         else
         {
             var largest: u32
-            tiles.columnCount = try .readTileStarts(ref tiles.columns[0], columns, widest, shift, ref largest)
+            tiles.columnCount = try .readTileStarts(tiles.columns, columns, widest, shift, ref largest)
             tiles.columnBits  = ceilingLog2(1, tiles.columnCount)
             let area = minBits ? (rows * columns) >> (minBits + 1) : rows * columns
-            tiles.rowCount = try .readTileStarts(ref tiles.rows[0], rows, max(area / largest, 1_u32), shift, ref largest)
+            tiles.rowCount = try .readTileStarts(tiles.rows, rows, max(area / largest, 1_u32), shift, ref largest)
             tiles.rowBits  = ceilingLog2(1, tiles.rowCount)
         }
 
@@ -463,7 +467,7 @@ impl FrameHeaderReader
     }
 
     // Reads the sides of tiles along one direction and returns their count.
-    private mtd readTileStarts(starts: [*] u32, total, limit, shift: u32, largest: *u32)->u32 fail
+    private mtd readTileStarts(starts: [..] u32, total, limit, shift: u32, largest: *u32)->u32 fail
     {
         var count:    u32
         var position: u32
@@ -792,19 +796,18 @@ impl FrameHeaderReader
             }
 
             let motion = ref header.globalMotion[reference]
-            let values: [*] s32 = ref motion.parameters[0]
             let before = previous[reference].parameters
             motion.kind = try bits.flag() ? .RotationZoom : (try bits.flag() ? .Translation : .Affine)
             if motion.kind != .Translation
             {
-                values[2] = try .readGlobalParameter(motion.kind, before[2], 2)
-                values[3] = try .readGlobalParameter(motion.kind, before[3], 3)
-                values[4] = motion.kind == .Affine ? try .readGlobalParameter(motion.kind, before[4], 4) : -values[3]
-                values[5] = motion.kind == .Affine ? try .readGlobalParameter(motion.kind, before[5], 5) : values[2]
+                motion.parameters[2] = try .readGlobalParameter(motion.kind, before[2], 2)
+                motion.parameters[3] = try .readGlobalParameter(motion.kind, before[3], 3)
+                motion.parameters[4] = motion.kind == .Affine ? try .readGlobalParameter(motion.kind, before[4], 4) : -motion.parameters[3]
+                motion.parameters[5] = motion.kind == .Affine ? try .readGlobalParameter(motion.kind, before[5], 5) : motion.parameters[2]
             }
 
-            values[0] = try .readGlobalParameter(motion.kind, before[0], 0)
-            values[1] = try .readGlobalParameter(motion.kind, before[1], 1)
+            motion.parameters[0] = try .readGlobalParameter(motion.kind, before[0], 0)
+            motion.parameters[1] = try .readGlobalParameter(motion.kind, before[1], 1)
         }
     }
 
@@ -881,7 +884,7 @@ impl FrameHeaderReader
         header.addsGrain     = true
         grain.seed           = seed
         grain.identityMatrix = not sequence.matrix
-        grain.lumaPointCount = try .readGrainPoints(ref grain.lumaPoints[0], 14)
+        grain.lumaPointCount = try .readGrainPoints(grain.lumaPoints, 14)
         grain.chromaFromLuma = not sequence.monochrome and try bits.flag()
         let noChroma = sequence.monochrome or
                        grain.chromaFromLuma or
@@ -890,7 +893,7 @@ impl FrameHeaderReader
         {
             for ref plane in grain.chroma
             {
-                plane.pointCount = try .readGrainPoints(ref plane.points[0], 10)
+                plane.pointCount = try .readGrainPoints(plane.points, 10)
             }
 
             if sequence.shiftX and
@@ -947,7 +950,7 @@ impl FrameHeaderReader
         fail InvalidFormatError{"AV1 film grain continues from a frame that is not a reference"}
     }
 
-    private mtd readGrainPoints(points: [*] GrainPoint, limit: u32)->u32 fail
+    private mtd readGrainPoints(points: [..] GrainPoint, limit: u32)->u32 fail
     {
         let count = try .bits.read(4)
         if count > limit
@@ -992,7 +995,7 @@ private func ceilingLog2(value, target: u32)->u32
     return shift
 }
 
-private func splitEvenly(starts: [*] u32, total, countLog2, shift: u32)->u32
+private func splitEvenly(starts: [..] u32, total, countLog2, shift: u32)->u32
 {
     let size = (total + (1_u32 << countLog2) - 1) >> countLog2
     var count:    u32
@@ -1008,7 +1011,7 @@ private func splitEvenly(starts: [*] u32, total, countLog2, shift: u32)->u32
 }
 
 // Parses a frame header. It may invalidate `slots`, which the caller publishes once the frame decodes.
-func readFrameHeader(bits: *BitReader, sequence: *const SequenceHeader, slots: [*] ReferenceSlot, layers: LayerIds)->FrameHeader fail
+func readFrameHeader(bits: *BitReader, sequence: *const SequenceHeader, slots: [..] ReferenceSlot, layers: LayerIds)->FrameHeader fail
 {
     var header: FrameHeader
     var reader = FrameHeaderReader{bits: bits, sequence: sequence, slots: slots, header: ref header}

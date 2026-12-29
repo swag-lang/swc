@@ -32,6 +32,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     camera.fit(scene.bounds())
     view.setScene(#move scene)
     let replaced = view.request(camera, 24, 16, {0, 0, 0, 1})
+    let postedAt = Time.monotonicTicks()
     let wanted   = view.request(camera, 32, 24, {0, 0, 0, 1})
     let pending  = view.status()
     Swag.require(wanted == replaced + 1 and pending.requestedFrame == wanted and pending.completedFrame == 0)
@@ -41,6 +42,8 @@ impl IRenderOverlay for UnrenderableHostOverlay
     let submitted = device.graphicsTicket()
     let completed = view.status()
     Swag.require(completed.completedFrame == wanted and completed.failure.isEmpty())
+    Swag.require(completed.completedTiming.requestedAt >= postedAt and
+                 completed.completedTiming.publishedAt >= completed.completedTiming.requestedAt)
     Swag.require(completed.resolution.outputWidth == 32 and completed.resolution.outputHeight == 24)
     Swag.require(submitted.value > previous.value)
 
@@ -63,6 +66,8 @@ impl IRenderOverlay for UnrenderableHostOverlay
     let terminal = view.status()
     Swag.require(terminal.requestedFrame == failed and terminal.completedFrame == failed)
     Swag.require(terminal.failure.contains("host overlay rejected the frame"))
+    Swag.require(terminal.completedTiming.requestedAt >= completed.completedTiming.publishedAt and
+                 terminal.completedTiming.publishedAt >= terminal.completedTiming.requestedAt)
     copiedSerial = Swag.U64.Max
     Swag.require(view.takeFrame(ref copiedSerial).pixels.isEmpty() and copiedSerial == 0)
     Swag.require(not view.takeBorrowedFrame().lease.isValid())

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
 //! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
@@ -31,9 +32,9 @@ struct CabacState
 // offset and its input in one shift. Refilling is needed only when the marker reaches bit 32.
 struct CabacReader
 {
-    data:     maybe [*] const u8     // Substream bytes, with emulation prevention already removed.
-    size:     u64
-    position: u64     // Next byte to load, including synthetic zero bytes beyond size.
+    #[Swag.View]
+    data:     [..] const u8 = []     // Substream bytes, with emulation prevention already removed.
+    position: u64     // Next byte to load, including synthetic zero bytes beyond the data.
     low:      u64     // ivlOffset << 33, then look-ahead bits and the marker.
     range:    u32     // ivlCurrRange.
     contexts: [ContextCount] u8     // Packed state: `(pStateIdx << 1) | valMps`.
@@ -100,11 +101,10 @@ impl CabacReader
     }
 
     // Starts the arithmetic engine on byte-aligned substream data, clause 9.3.2.5.
-    mtd start(data: [*] const u8, size: u64) fail
+    mtd start(data: [..] const u8) fail
         where .data keeps data
     {
         .data     = data
-        .size     = size
         .position = 5
         .range    = 510
         let head = .lookAhead(0)
@@ -113,7 +113,7 @@ impl CabacReader
             fail InvalidFormatError{"HEVC CABAC initial offset is outside the range 0 through 509"}
         }
 
-        let tail = size > 4 ? cast(u64, data[4]) : 0_u64
+        let tail = data.count > 4 ? cast(u64, data[4]) : 0_u64
         .low = (cast(u64, head) << 10) | (tail << 2) | 2
     }
 
@@ -121,21 +121,21 @@ impl CabacReader
     // bin that announces them from there.
     mtd const unreadBytes()->[..] const u8
     {
-        let consumed = Math.min((.consumedBits() + 7) >> 3, .size)
-        return Swag.makeSlice(unwrap .data + consumed, .size - consumed)
+        let consumed = Math.min((.consumedBits() + 7) >> 3, .data.count)
+        return .data[consumed until .data.count]
     }
 
     // Restarts the engine `count` bytes after the ones [[unreadBytes]] returns, keeping the contexts,
     // clause 9.3.2.5.
     mtd resume(count: u64) fail
     {
-        let bytes = .unreadBytes()
-        if count > bytes.count
+        let consumed = Math.min((.consumedBits() + 7) >> 3, .data.count)
+        if count > .data.count - consumed
         {
             fail InvalidFormatError{"HEVC raw block runs past the end of its slice segment"}
         }
 
-        try .start(bytes.buffer + count, bytes.count - count)
+        try .start(.data[consumed + count until .data.count])
     }
 
     #[Swag.Inline]
@@ -144,35 +144,33 @@ impl CabacReader
     // The marker starts at bit one with 31 unread bits. Its position and the loaded byte
     // count record consumption even after the substream supplies only synthetic zeros.
     #[Swag.Inline]
-    mtd const hasOverrun()->bool => .consumedBits() > .size * 8
+    mtd const hasOverrun()->bool => .consumedBits() > .data.count * 8
 
     // A WPP row or tile ends inside the RBSP. Its look-ahead zero-pads at that boundary.
     #[Swag.Inline]
     private mtd const lookAhead(offset: u64)->u32
     {
-        if offset >= .size
+        if offset >= .data.count
         {
             return 0
         }
 
-        let remaining = .size - offset
-        let data      = unwrap .data + offset
-        if remaining >= 4
+        if .data.count - offset >= 4
         {
-            return Swag.byteSwap(cast([*] const u32, data)[0])
+            return Swag.byteSwap(Slice.loadAt!{u32}(.data, offset))
         }
 
-        return readTail(data, remaining)
+        return readTail(.data[offset until .data.count])
     }
 
     // The last one to three bytes may be followed by another substream in the same buffer.
     #[Swag.NoInline]
-    private func readTail(data: [*] const u8, count: u64)->u32
+    private func readTail(data: [..] const u8)->u32
     {
         var result = 0_u32
-        for index in count
+        for byte, index in data
         {
-            result |= cast(u32, data[index]) << (24 - cast(u32, index) * 8)
+            result |= cast(u32, byte) << (24 - cast(u32, index) * 8)
         }
 
         return result
@@ -225,22 +223,21 @@ impl CabacReader
 
     // Decodes a run of bins and appends them to `bins`, the first one highest.
     //
-    // `offsets` states the context of each bin relative to `contextBase`, from entry `count - 1`
+    // `offsets` states the context of each bin relative to `contextBase`, from its last entry
     // down to entry zero. The arithmetic registers stay in locals for the whole run: each bin
     // waits for the ones the previous bin left, so a trip through memory would delay them all.
     #[Swag.Inline]
-    mtd decisionRun(contextBase: u32, offsets: [*] const u8, count: u32, bins: u32)->u32
+    mtd decisionRun(contextBase: u32, offsets: [..] const u8, bins: u32)->u32
     {
-        let contexts = cast([*] u8, ref .contexts[contextBase])
         var range    = .range
         var low      = .low
         var result   = bins
-        var left     = cast(u64, count)
+        var left     = offsets.count
         while left
         {
             left -= 1
-            let context = contexts + offsets[left]
-            let state   = cast(s64, context[0])
+            let context = contextBase + offsets[left]
+            let state   = cast(s64, .contexts[context])
             let lps     = cast(u32, CabacDecisionTables[CabacLpsAt + cast(u64, (2 * (range & 0xC0))) + cast(u64, state)])
             range -= lps
 
@@ -250,7 +247,7 @@ impl CabacReader
             low   = isLps ? offset : low
             range = isLps ? lps : range
             let symbol = isLps ? ~state : state
-            context[0] = CabacDecisionTables[CabacStateAt + cast(u64, (128 + symbol))]
+            .contexts[context] = CabacDecisionTables[CabacStateAt + cast(u64, (128 + symbol))]
             result     = (result << 1) | cast(u32, (symbol & 1))
 
             let shift = Swag.leadingZeros(range) - 23

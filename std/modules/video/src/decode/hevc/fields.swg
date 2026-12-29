@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: H.265/HEVC field pictures.
 //! Supported: The two fields of a frame, each coded as a picture, found from the picture timing messages and paired in display order.
 //! Not supported: Interlaced frames coded whole, which are shown as they are.
@@ -139,6 +140,8 @@ impl FieldReader
     // Reads the parameter sets of a track. One that cannot be read has no fields: opening its
     // pictures states what is wrong.
     mtd configure(config, prefix: [..] const u8)
+        where ends .prefix
+        where waits
     {
         var probe: Decoder
         .codesFields = false
@@ -157,6 +160,9 @@ impl FieldReader
 
     // Returns the `pic_struct` of a sample, or zero when it does not say which field it is.
     mtd readSample(source: *ByteSource, sample: SampleEntry)->u8
+        where ends .head
+        where ends .rbsp
+        where ends source.window
     {
         // Parameter sets and messages precede the picture. Its own bytes are not read.
         const MaxHeadBytes = 16 * 1024_u64

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) prefix recognition.
 //! Supported: A complete file-type box and an in-prefix movie with a supported video track.
 //! Role: This file identifies video tracks from the registry's bounded memory prefix.
@@ -8,6 +9,7 @@ using Core, Core.Errors, Audio, Audio.Mp4
 
 // Finds one child without inspecting unrelated box payloads.
 func findSignatureChild(source: *ByteSource, parent: Box, kind: u32)->Box fail
+    where ends source.window
 {
     var result: #returntype
     if not parent.kind

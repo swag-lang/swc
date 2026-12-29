@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: VC-1 (SMPTE ST 421) decoder component.
 //! Supported: The motion vectors of progressive pictures, of fields and of interlaced frames: their codes, their prediction and their reconstruction.
 //! Not supported: This file does not read samples.

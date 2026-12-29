@@ -23,6 +23,7 @@ struct GuardProver
         writes:      Array!{TableWrite}
         missedWrite: bool
         readsOffset: bool
+        readsChoice: bool
         finder:      PlaceFinder
         graph:       maybe *FlowGraph
         definitions: maybe *Definitions
@@ -2763,9 +2764,9 @@ private impl GuardProver
         return true
     }
 
-    // Multiplying a quotient by its divisor rounds the dividend towards zero.
-    // A wrapped signed division of the minimum by -1 is the only exception.
-    mtd roundedDividend(def: *const IrInst, isSigned: bool, moment: Moment)->bool
+    // Return the dividend when the product rounds it towards zero.
+    // A signed division of the minimum by -1 must have been ruled out.
+    mtd roundedDividend(def: *const IrInst, isSigned: bool, moment: Moment)->u32
     {
         let narrow = def.op == .Truncate
         var product: maybe *const IrInst = def
@@ -2776,7 +2777,7 @@ private impl GuardProver
 
         if not product or product.op != .Mul
         {
-            return false
+            return NoValue
         }
 
         var first = product.a
@@ -2788,7 +2789,7 @@ private impl GuardProver
             let extend = isSigned ? IrOp.ExtendS : IrOp.ExtendU
             if not left or not right or left.op != extend or right.op != extend
             {
-                return false
+                return NoValue
             }
 
             first = left.a
@@ -2806,11 +2807,11 @@ private impl GuardProver
                quotient.a != NoValue and
                (not isSigned or .hasFact(quotient.a, .FitsDivision, moment, quotient.b))
             {
-                return true
+                return quotient.a
             }
         }
 
-        return false
+        return NoValue
     }
 
     // Returns whether a sum, a difference, a product or a truncation is the number that it would be with more bits.
@@ -2824,7 +2825,7 @@ private impl GuardProver
 
         if .hasFact(value, isSigned ? .ExactS : .ExactU, moment) or
            (def.op == .Mul or def.op == .Truncate) and
-           .roundedDividend(def, isSigned, moment)
+           .roundedDividend(def, isSigned, moment) != NoValue
         {
             return true
         }
@@ -3158,6 +3159,18 @@ private impl GuardProver
             return isDifference ? first.minus(second) : first.plus(second)
 
         case .Mul:
+
+            // Rounding towards zero never increases the magnitude.
+            if isSigned
+            {
+                let source = .roundedDividend(def, true, moment)
+                if source != NoValue
+                {
+                    let end = .rangeOf(source, true, isLeast, moment, depth - 1)
+                    return end.isNegative() == isLeast ? end : Wide{}
+                }
+            }
+
             var product = .rangeOfProduct(def, isSigned, moment, depth)
             if not isSigned and
                def.a == def.b and
@@ -3771,10 +3784,24 @@ private impl GuardProver
             return limit
         }
 
-        let base = .definitionOf(address.a)
+        var base = .definitionOf(address.a)
         if base and base.op == .SlotAddress
         {
             return .localBound(load, address, base, isSigned, isLeast)
+        }
+
+        // A row at a fixed offset can be selected before the column.
+        var displacement = load.imm
+        if base and base.op == .Add
+        {
+            let row = .constantOf(base.b)
+            if not row.isKnown or row.bits > Swag.U64.Max - displacement
+            {
+                return limit
+            }
+
+            displacement += row.bits
+            base = .definitionOf(base.a)
         }
 
         // markConstants gives 1 only to data that has no addresses to fill in.
@@ -3798,8 +3825,8 @@ private impl GuardProver
         let width  = sizeOf(load.type)
         if size > .data.count or
            base.imm > .data.count - size or
-           load.imm >= size or
-           width > size - load.imm
+           displacement >= size or
+           width > size - displacement
         {
             return limit
         }
@@ -3827,7 +3854,7 @@ private impl GuardProver
                base.imm == 0 or
                not isInteger(load.type) or
                stride < width or
-               (offset + load.imm) % width != 0 or
+               (offset + displacement) % width != 0 or
                bytes > TableWords * width or
                bytes % width != 0 or
                .code.count > MaxTableCode
@@ -3852,7 +3879,7 @@ private impl GuardProver
         }
 
         let last = .rangeOf(address.b, false, false, moment, depth - 1)
-        if last.high != 0 or last.low > size - load.imm - width
+        if last.high != 0 or last.low > size - displacement - width
         {
             return limit
         }
@@ -3868,7 +3895,7 @@ private impl GuardProver
         for i in count
         {
             var bits = 0_u64
-            let at   = base.imm + load.imm + i * stride
+            let at   = base.imm + displacement + i * stride
             if written != NoValue
             {
                 let index = cast(u32, (at - .places[place].offset) / width)
@@ -4322,6 +4349,24 @@ private impl GuardProver
 
             let moment = Moment{source, name.block}
             var found  = .rangeOfInput(input, isSigned, isLeast, false, moment, depth - 1)
+
+            // Follow a sum or difference on the incoming edge of a choice.
+            // Skip back edges and limit the search to one choice at a time.
+            if isSigned and
+               depth > 1 and
+               not .readsChoice and
+               not .graph.dominates(name.block, source)
+            {
+                let part = .beforeCopy(input)
+                let def  = .definitionOf(part)
+                if def and (def.op == .Add or def.op == .Sub)
+                {
+                    .readsChoice = true
+                    found = nearest(found, .rangeOf(part, true, isLeast, moment, depth - 1), isLeast)
+                    .readsChoice = false
+                }
+            }
+
             if isSame(found, limit)
             {
                 isSure = false

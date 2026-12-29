@@ -350,43 +350,58 @@ def gpu_summary(events):
     }
 
 
-def presentation_summary(events):
-    """Match one view's notifications to its CPU submission timestamps."""
-    submissions, notifications = {}, []
-    for event in events:
-        request = event.get("args", {}).get("frame_request")
-        if not request:
-            continue
-        if event.get("cat") == "frame" and event.get("ph") == "X":
-            submissions[request] = event_end(event)
-        elif event.get("cat") == "presentation" and event.get("ph") == "I":
-            notifications.append((request, event["ts"]))
-
+def notification_timing(notifications, timestamps):
     samples = []
     unmatched = inconsistent = 0
     for request, timestamp in notifications:
-        if request not in submissions:
+        if request not in timestamps:
             unmatched += 1
             continue
-        delay = timestamp - submissions[request]
+        delay = timestamp - timestamps[request]
         # Trace timestamps and durations are rounded independently to nanoseconds.
         if delay < -0.002:
             inconsistent += 1
             continue
         samples.append(round(max(delay, 0), 3))
 
-    notified = {request for request, _ in notifications}
     timings = timing_distribution(samples, (95, 99))
     if timings is not None:
         timings["median_us"] = round(timings["median_us"], 4)
+    return len(samples), unmatched, inconsistent, timings
+
+
+def presentation_summary(events):
+    """Match one view's notifications to its request and CPU submission timestamps."""
+    requests, submissions, notifications = {}, {}, []
+    for event in events:
+        request = event.get("args", {}).get("frame_request")
+        if not request:
+            continue
+        kind = event.get("cat"), event.get("ph")
+        if kind == ("frame", "X"):
+            submissions[request] = event_end(event)
+        elif kind == ("request", "I"):
+            requests[request] = event["ts"]
+        elif kind == ("presentation", "I"):
+            notifications.append((request, event["ts"]))
+
+    notified = {request for request, _ in notifications}
+    measured, unmatched, inconsistent, timings = notification_timing(notifications, submissions)
+    requested, missing_request, before_request, request_timings = notification_timing(notifications, requests)
     return {
         "timed_requests": len(submissions),
         "presentation_events": len(notifications),
         "timed_requests_without_presentation": len(submissions.keys() - notified),
         "unmatched_presentations": unmatched,
         "presentations_before_submission": inconsistent,
-        "measured_presentations": len(samples),
+        "measured_presentations": measured,
         "submit_to_host_notification": timings,
+        "recorded_host_requests": len(requests),
+        "host_requests_without_presentation": len(requests.keys() - notified),
+        "presentations_without_host_request": missing_request,
+        "presentations_before_host_request": before_request,
+        "presentations_timed_from_request": requested,
+        "request_to_host_notification": request_timings,
     }
 
 
@@ -623,7 +638,7 @@ def main():
     prefix.add_argument("timeline", type=Path)
     gpu = commands.add_parser("gpu-summary", help="summarize the measured GPU passes in a Prism trace")
     gpu.add_argument("timeline", type=Path)
-    presentation = commands.add_parser("presentation-summary", help="summarize CPU submission to host presentation notifications")
+    presentation = commands.add_parser("presentation-summary", help="summarize latency from request and CPU submission to host presentation notifications")
     presentation.add_argument("timeline", type=Path)
     args = parser.parse_args()
     try:

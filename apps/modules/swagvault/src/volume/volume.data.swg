@@ -6,12 +6,14 @@ impl Volume
 {
     // Reads the data block stored at block `physical`.
     mtd readPhysical(physical: u64, destination: [..] u8) fail
+        where lends destination
     {
         try .readRecord(physical, DataKind, destination)
     }
 
     // Reads the logical block `logical` of a node; a block never written reads as zeros.
     mtd readBlock(node: *Node, logical: u64, destination: [..] u8) fail
+        where lends destination
     {
         Slice.clear(destination)
         let search = node.blockSearch(logical)

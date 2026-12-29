@@ -82,6 +82,7 @@ internal struct ProfileRecord
     parent: u64      // One more than the serial of the job it belongs to.
     waits:  bool     // Whether the job waits rather than works.
     thread: u64
+    ready:  u64     // Monotonic nanoseconds, or zero when no readiness sample was taken.
     start:  u64
     end:    u64     // Zero while the job runs.
 }
@@ -284,7 +285,7 @@ impl FrameProfiler
 private impl FrameProfiler
 {
     // Records the start of a job of the open frame.
-    mtd begin(name: string, parent: ProfileJob, waits: bool)->ProfileJob
+    mtd begin(name: string, parent: ProfileJob, waits: bool, readyTicks = 0_u64)->ProfileJob
     {
         // A profiler not made by `create` has no records, and measures nothing.
         if not .enabled or .records.isEmpty()
@@ -308,6 +309,7 @@ private impl FrameProfiler
             .thread = Env.Process.currentThreadId()
             .end    = 0
             .start  = me.now()
+            .ready  = readyTicks ? Gpu.monotonicTicksToNanoseconds(readyTicks) : 0
         }
 
         Swag.atomicStore(ref record.serial, index + 1)
@@ -317,6 +319,10 @@ private impl FrameProfiler
 
 internal impl FrameProfiler
 {
+    // Starts measuring a job with its optional TaskGraph readiness sample.
+    mtd beginScheduledJob(name: string, parent: ProfileJob, readyTicks: u64)->ProfileJob
+        where .records keeps name => .begin(name, parent, false, readyTicks)
+
     // Starts the GPU timing of the open frame in slot `slot` of the frame ring.
     //
     // The frame ring waited for the frame that last used the slot, so its results are read
@@ -689,6 +695,7 @@ internal impl FrameProfiler
                                      thread: record.thread,
                                      parent: parent,
                                      waits: record.waits,
+                                     readyNs: record.ready,
                                      startMs: milliseconds(.frameStart, record.start),
                                      endMs: milliseconds(.frameStart, finish),
                                      cpuMs: elapsed,

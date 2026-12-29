@@ -61,6 +61,38 @@ func traceViewStages(renderer: *const Renderer, mode: ReplayMode, tick: u32, vie
     }
 }
 
+func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, views: [..] const RenderView, reports: [..] const ViewSubmission)
+{
+    for request, index in views
+    {
+        let stats = unwrap renderer.frameStats(request.view)
+        Swag.require(stats.submissionSerial == reports[index].serial)
+        let origin = cast(f64, stats.startNs) / 1000
+        var pieces: u32
+        var maxDelay, recording: f64
+        for job in stats.jobs where job.readyNs
+        {
+            let ready = cast(f64, job.readyNs) / 1000
+            let start = origin + job.startMs * 1000
+            Swag.require(job.parent and not job.waits and start >= ready)
+            maxDelay  = max(maxDelay, start - ready)
+            recording += job.cpuMs * 1000
+            pieces    += 1
+        }
+
+        Swag.require(mode != .Standalone or not pieces)
+        Console.printf("host recording % % % % % % % %\n",
+                       cast(u32, mode),
+                       tick,
+                       index,
+                       stats.submissionSerial,
+                       pieces,
+                       stats.droppedJobs,
+                       maxDelay,
+                       recording)
+    }
+}
+
 func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
 {
     var device:   RecordingDevice
@@ -284,6 +316,7 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
                                    partition.physicsEnd)
                 }
 
+                traceRecording(ref renderer, mode, tick, tickViews, tickReports)
                 if tickViews.count > 1
                 {
                     traceViewStages(ref renderer, mode, tick, tickViews, tickReports)

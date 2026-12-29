@@ -314,6 +314,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   matched 28,800 samples on a three-worker pool. Whole-tick p99 for the changing mode was
   5.76 ms without held workers and 3.73 ms with one held worker. The fixed allowance of two
   recorded 3.47 and 2.33 ms under those conditions.
+- Progress: An opt-in host graph records the runnable time of each scheduled command-list
+  piece. The replay separates the largest dispatch interval from summed recording CPU time for
+  each view. Two Release rounds with one of three workers held matched all 7,200 simulation
+  ticks and timed 21,000 lists across 7,000 hosted views, with no dropped profiler jobs.
+  For the changing allowance, the median run p95/p99 of the per-view maximum dispatch
+  interval was 65.0/89.4 microseconds. The median run p95 for the summed recording
+  time was 45.3 microseconds. The standalone control has no host dispatch samples.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small

@@ -384,3 +384,25 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     const Earlier = "func run(x: u64)->u64 => x * 5 + 6"
     expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5 - 1)) }", Earlier), .Overflow, 1, 32)
 }
+
+// The scale is checked only when the bit selects it, including on the slow path.
+#test
+{
+    const Walk = """
+        func run(x, count: u64)->u64
+        {
+        var t = x
+        for _ in count
+        {
+        if t & 2 == 2 { t = t * 5 + 2 }
+        else { t = t >> 1 }
+        }
+        return t
+        }
+        """
+    let program = optimized(Walk, #curlocation)
+    Swag.require(countOf(ref program.module, program.run, .Select) != 0, printFunction(ref program.module, program.run).toString())
+    expectOutput(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5 + 1, 1)) }", Walk), "1844674407370955162")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5, 1)) }", Walk), .Overflow, 6, 27)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5 + 3, 1)) }", Walk), .Overflow, 6, 23)
+}

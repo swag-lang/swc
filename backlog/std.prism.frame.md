@@ -630,6 +630,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   one million slots and from 5.13 to 4.35 ms at 131,072 slots. A 128-slot sparse edit at
   one million slots took 43.54 to 43.70 µs at p50 and 81.47 to 95.12 µs at p95 across 1,584
   warm observations per mode. The packet carried identical slot data.
+- Progress: Ordered journals of up to eight entries and ordered dense journals group adjacent
+  duplicates before copying each slot. Both mirrors receive the original journal, including
+  removed tail slots.
+- Evidence: Eight paired Release rounds matched the record and journal order in 23,040 packet
+  captures. At one million slots, publication p95 for 8,192 ordered edits fell from 392 to
+  260 µs. Four ordered edits fell from 0.23 to 0.18 µs. The scattered controls at that size
+  took 3.97 to 4.31 µs for 128 edits and 625 to 688 µs for 8,192 edits.
 - Done when: Report allocated versus live slots, per-stage copied bytes, simultaneous CPU and
   GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
   sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with

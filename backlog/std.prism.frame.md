@@ -361,7 +361,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   and draw variant. With 16,385 placements and eight independent recording-device views,
   two paired Release runs reduced host p50 from 15.0–15.9 ms to 7.8–8.8 ms. With alternating
   winding it fell from 24.6–25.7 ms to 11.8–12.7 ms. The same 1 MiB transient heap served each batch.
-  Overlapping view preparation is still open.
+- Evidence: The [host preparation trace](../bench/render-benchmark/host/README.md#view-preparation-trace)
+  records camera setup, culling, view entry and submission on one clock, using each view's
+  submission serial. In the 8,192-body recording replay with three workers, the second view
+  finished culling before the first submitted on 23 or 24 of 24 two-view ticks in each mode.
+  Median cull-to-entry time for the second view ranged from 0.58 to 0.80 ms. The interval
+  includes the serialized handoff to the second view's shared renderer work.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe

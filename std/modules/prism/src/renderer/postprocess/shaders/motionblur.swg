@@ -69,9 +69,12 @@ private func rankedMotion(radius: f32, index: u32)->u32
     return radius >= MinMotionRadius ? (cast(u32, radius * 256) << 6) | index : 0
 }
 
-private groupshared var TileMotionWinner: u32
+private groupshared var TileHorizontalWinner: u32
+private groupshared var TileVerticalWinner:   u32
+private groupshared var TileMotion:           [64] F32x4
 
-// Finds the fastest projected shutter span in every output tile.
+// Keep one span in each of two screen-axis sectors. A faster perpendicular
+// object should not erase a slower object's motion from the tile.
 #[Swag.Shader.Compute(8, 8)]
 func boundMotion(push: MotionBlurPush)
 {
@@ -89,14 +92,15 @@ func boundMotion(push: MotionBlurPush)
 
     if lane == 0
     {
-        TileMotionWinner = 0
+        TileHorizontalWinner = 0
+        TileVerticalWinner   = 0
     }
 
     Swag.Shader.workgroupBarrier()
     let view  = screenView(push.view)
     let first = tile * MotionTileSize + cast(S32x2, Swag.Shader.localInvocationId().xy) * 2
-    var travel: F32x2
-    var radius: f32
+    var horizontal, vertical: F32x2
+    var horizontalSquare, verticalSquare: f32
     for i in 4_s32
     {
         let cell = first + cast(S32x2, [i & 1, i / 2])
@@ -106,29 +110,64 @@ func boundMotion(push: MotionBlurPush)
         }
 
         let candidate = shutterTravel(ref push, ref view, motionSurface(ref push, cast(F32x2, cell) + 0.5))
-        let reach     = Swag.vecLength(candidate)
-        if reach > radius
+        let square    = Swag.vecDot(candidate, candidate)
+        if Swag.abs(candidate.x) >= Swag.abs(candidate.y)
         {
-            travel = candidate
-            radius = reach
+            if square > horizontalSquare
+            {
+                horizontal       = candidate
+                horizontalSquare = square
+            }
+        }
+        else if square > verticalSquare
+        {
+            vertical       = candidate
+            verticalSquare = square
         }
     }
 
-    let rank = rankedMotion(radius, lane)
-    if rank != 0
+    let horizontalRank = rankedMotion(Swag.sqrt(horizontalSquare), lane)
+    let verticalRank   = rankedMotion(Swag.sqrt(verticalSquare), lane)
+    if horizontalRank != 0 or verticalRank != 0
     {
-        discard Swag.Shader.atomicMax(ref TileMotionWinner, rank)
+        TileMotion[lane] = [horizontal.x, horizontal.y, vertical.x, vertical.y]
+        if horizontalRank != 0
+        {
+            discard Swag.Shader.atomicMax(ref TileHorizontalWinner, horizontalRank)
+        }
+
+        if verticalRank != 0
+        {
+            discard Swag.Shader.atomicMax(ref TileVerticalWinner, verticalRank)
+        }
     }
 
     Swag.Shader.workgroupBarrier()
-    if TileMotionWinner == rank and (rank != 0 or lane == 0)
+    if lane == 0
     {
-        Swag.Shader.store(imageAt!{.Rgba16F}(push.tiles), tile, [travel.x, travel.y, rank != 0 ? radius : 0, 0])
+        let across = TileHorizontalWinner != 0 ? TileMotion[TileHorizontalWinner & 63].xy : [0, 0]
+        let along  = TileVerticalWinner != 0 ? TileMotion[TileVerticalWinner & 63].zw : [0, 0]
+        Swag.Shader.store(imageAt!{.Rgba16F}(push.tiles), tile, [across.x, across.y, along.x, along.y])
     }
 }
 
-private groupshared var NeighborhoodMotionWinner: u32
-private groupshared var NeighborhoodMotion:       [49] F32x3
+private groupshared var NeighborhoodHorizontalWinner: u32
+private groupshared var NeighborhoodVerticalWinner:   u32
+private groupshared var NeighborhoodMotion:           [49] F32x4
+
+// The sweep cannot reach a group beyond the tile plus the travel and filter support.
+private func reachableMotion(travel, separation: F32x2, lane: u32)->u32
+{
+    let square = Swag.vecDot(travel, travel)
+    if square < MinMotionRadius * MinMotionRadius or Swag.vecAny(Swag.abs(travel) + 2 < separation)
+    {
+        return 0
+    }
+
+    let radius = Swag.sqrt(square)
+    let reach  = radius + 1
+    return reach * reach >= Swag.vecDot(separation, separation) ? rankedMotion(radius, lane) : 0
+}
 
 // Coverage of the receiving pixel by the moving donor's swept line segment.
 private func shutterCoverage(offset, travel: F32x2)->f32
@@ -147,7 +186,141 @@ private func sceneDepth(view: *const ScreenView, stored: f32)->f32
     return stored < 1 ? view.linearDepth(stored) : 1e9
 }
 
-// Reconstructs motion from the winning local span and rejects unrelated foreground samples.
+private func integrateMotion(push: *const MotionBlurPush, view: *const ScreenView, pixel: F32x2, center: MotionSurface, source: F32x4, guide: F32x2, count: s32, moving: bool)->F32x4
+{
+    let centerDepth = sceneDepth(view, center.stored)
+    let inverse     = 1.0_f32 / cast(f32, count)
+    var change: F32x4
+    for i in count
+    {
+        let offset = guide * ((cast(f32, i) + 0.5) * (2 * inverse) - 1)
+        let donor  = motionSurface(push, pixel + offset)
+        var weight = 1.0_f32
+        if moving and donor.stored < center.stored
+        {
+            // A moving surface can expose its background. A closer surface contributes
+            // only where its own motion reaches the receiver.
+            let depth = sceneDepth(view, donor.stored)
+            let front = clamp((centerDepth - depth) / Swag.max(depth * 0.025, 0.001), 0.0_f32, 1.0_f32)
+            weight = mix(1.0_f32, shutterCoverage(offset, shutterTravel(push, view, donor)), front)
+        }
+        else if not moving
+        {
+            // A stationary receiver keeps its color except where a nearer donor sweeps
+            // over it. Coplanar donors can also move across the receiver.
+            if donor.stored > center.stored
+            {
+                weight -= clamp((sceneDepth(view, donor.stored) - centerDepth) / Swag.max(centerDepth * 0.025, 0.001), 0.0_f32, 1.0_f32)
+            }
+
+            if weight > 0
+            {
+                weight *= shutterCoverage(offset, shutterTravel(push, view, donor))
+            }
+        }
+
+        if weight > 0
+        {
+            let tap = Swag.min(push.color.sample(push.linearSampler, (pixel + offset) * push.mapping.xy), 65504)
+            change += (tap - source) * weight
+        }
+    }
+
+    return change * inverse
+}
+
+private struct ShutterDonor
+{
+    offset:     F32x2
+    stored:     f32
+    weight:     f32
+    stationary: bool
+}
+
+private func timeDonor(push: *const MotionBlurPush, view: *const ScreenView, pixel, guide: F32x2, time: f32)->ShutterDonor
+{
+    let offset  = guide * time
+    let donor   = motionSurface(push, pixel + offset)
+    let travel  = shutterTravel(push, view, donor)
+    let outside = offset - travel * time
+    let still   = Swag.vecDot(travel, travel) < MinMotionRadius * MinMotionRadius
+    let weight  = still ? 0.0_f32 : 1 - smoothstep(0.25, 2.25, Swag.vecDot(outside, outside))
+    return {offset, donor.stored, weight, still}
+}
+
+private func shutterColor(push: *const MotionBlurPush, pixel: F32x2)->F32x4
+{
+    return Swag.min(push.color.sample(push.linearSampler, pixel * push.mapping.xy), 65504)
+}
+
+// Both spans sample the same shutter time, so depth can decide which swept
+// surface is visible where the two paths cross. Keep at most two guided taps
+// per instant. A moving receiver can use a revealed background between them.
+private func crossingMotion(push: *const MotionBlurPush, view: *const ScreenView, pixel, first, second: F32x2, center: MotionSurface, source: F32x4, count: s32, moving: bool)->F32x4
+{
+    let inverse = 1.0_f32 / cast(f32, count)
+    let depth   = sceneDepth(view, center.stored)
+    let width   = Swag.max(depth * 0.025, 0.001)
+    var result: F32x4
+    for i in count
+    {
+        let time = (cast(f32, i) + 0.5) * (2 * inverse) - 1
+        var a    = timeDonor(push, view, pixel, first, time)
+        var b    = timeDonor(push, view, pixel, second, time)
+        if a.stored < b.stored
+        {
+            let farther = b
+            b = a
+            a = farther
+        }
+
+        var color = source
+        if moving
+        {
+            if a.weight < 1 and b.weight < 1
+            {
+                if b.stationary and b.stored >= center.stored
+                {
+                    color = shutterColor(push, pixel + b.offset)
+                }
+                else if a.stationary and a.stored >= center.stored
+                {
+                    color = shutterColor(push, pixel + a.offset)
+                }
+                else
+                {
+                    let gap = timeDonor(push, view, pixel, first + second, time)
+                    if gap.stationary and gap.stored >= center.stored
+                    {
+                        color = shutterColor(push, pixel + gap.offset)
+                    }
+                }
+            }
+        }
+        else
+        {
+            a.weight *= 1 - clamp((sceneDepth(view, a.stored) - depth) / width, 0.0_f32, 1.0_f32)
+            b.weight *= 1 - clamp((sceneDepth(view, b.stored) - depth) / width, 0.0_f32, 1.0_f32)
+        }
+
+        if a.weight > 0 and b.weight < 1
+        {
+            color = mix(color, shutterColor(push, pixel + a.offset), a.weight)
+        }
+
+        if b.weight > 0
+        {
+            color = mix(color, shutterColor(push, pixel + b.offset), b.weight)
+        }
+
+        result += color
+    }
+
+    return result * inverse
+}
+
+// Reconstruct from the local span and admit a second direction where the two
+// are distinct enough to cross. Keep the guided tap budget for the two paths.
 #[Swag.Shader.Compute(8, 8)]
 func resolveMotion(push: MotionBlurPush)
 {
@@ -155,12 +328,12 @@ func resolveMotion(push: MotionBlurPush)
     let first = cast(S32x2, Swag.Shader.workgroupId().xy) * 8
     if lane == 0
     {
-        NeighborhoodMotionWinner = 0
+        NeighborhoodHorizontalWinner = 0
+        NeighborhoodVerticalWinner   = 0
     }
 
     Swag.Shader.workgroupBarrier()
 
-    // Share a directional bound. Tiles whose motion cannot reach this group need no samples.
     let wide = push.tileRings == 3
     if lane < (wide ? 49_u32 : 25_u32)
     {
@@ -169,17 +342,22 @@ func resolveMotion(push: MotionBlurPush)
         let tile  = first / MotionTileSize + cast(S32x2, [tileX, tileY]) - push.tileRings
         if Swag.vecAll(tile >= 0) and Swag.vecAll(tile < (push.size.xy + MotionTileSize - 1) / MotionTileSize)
         {
-            let candidate  = fetchTexel(push.tiles, tile).xyz
+            let spans      = fetchTexel(push.tiles, tile)
             let tileFirst  = tile * MotionTileSize
             let separation = cast(F32x2, Swag.max(Swag.max(tileFirst - first - 7, first - tileFirst - (MotionTileSize - 1)), 0))
-            let reach      = candidate.z + 1
-            if reach * reach >= Swag.vecDot(separation, separation)
+            let horizontal = reachableMotion(spans.xy, separation, lane)
+            let vertical   = reachableMotion(spans.zw, separation, lane)
+            if horizontal != 0 or vertical != 0
             {
-                let rank = rankedMotion(candidate.z, lane)
-                if rank != 0
+                NeighborhoodMotion[lane] = spans
+                if horizontal != 0
                 {
-                    NeighborhoodMotion[lane] = candidate
-                    discard Swag.Shader.atomicMax(ref NeighborhoodMotionWinner, rank)
+                    discard Swag.Shader.atomicMax(ref NeighborhoodHorizontalWinner, horizontal)
+                }
+
+                if vertical != 0
+                {
+                    discard Swag.Shader.atomicMax(ref NeighborhoodVerticalWinner, vertical)
                 }
             }
         }
@@ -192,61 +370,48 @@ func resolveMotion(push: MotionBlurPush)
         return
     }
 
-    let source = Swag.min(push.color.fetch(cell), 65504)
-    var result = source
-    if NeighborhoodMotionWinner != 0
+    let source         = Swag.min(push.color.fetch(cell), 65504)
+    var result         = source
+    let horizontalRank = NeighborhoodHorizontalWinner
+    let verticalRank   = NeighborhoodVerticalWinner
+    if horizontalRank != 0 or verticalRank != 0
     {
         let view        = screenView(push.view)
         let pixel       = cast(F32x2, cell) + 0.5
         let center      = motionSurface(ref push, pixel)
         let localTravel = shutterTravel(ref push, ref view, center)
         let localRadius = Swag.vecLength(localTravel)
-        let centerDepth = sceneDepth(ref view, center.stored)
         let moving      = localRadius >= MinMotionRadius
-        let neighbor    = NeighborhoodMotion[NeighborhoodMotionWinner & 63]
-        let guide       = moving ? localTravel : neighbor.xy
-        let radius      = moving ? localRadius : neighbor.z
-        let count       = clamp(cast(s32, Swag.ceil(radius * 2)), 3, 24)
-        let inverse     = 1.0_f32 / cast(f32, count)
-        var change: F32x4
-        for i in count
+        var guide       = localTravel
+        var radius      = localRadius
+        if not moving
         {
-            let offset = guide * ((cast(f32, i) + 0.5) * (2 * inverse) - 1)
-            let donor  = motionSurface(ref push, pixel + offset)
-            var weight = 1.0_f32
-            if moving and donor.stored < center.stored
-            {
-                // A moving surface can expose its background. A closer surface contributes
-                // only where its own motion reaches the receiver.
-                let depth = sceneDepth(ref view, donor.stored)
-                let front = clamp((centerDepth - depth) / Swag.max(depth * 0.025, 0.001), 0.0_f32, 1.0_f32)
-                weight = mix(1.0_f32, shutterCoverage(offset, shutterTravel(ref push, ref view, donor)), front)
-            }
-            else if not moving
-            {
-                // A stationary receiver keeps its color except where a nearer donor sweeps
-                // over it. Coplanar donors can also move across the receiver.
-                if donor.stored > center.stored
-                {
-                    weight -= clamp((sceneDepth(ref view, donor.stored) - centerDepth) / Swag.max(centerDepth * 0.025, 0.001), 0.0_f32, 1.0_f32)
-                }
+            guide = horizontalRank >= verticalRank ? NeighborhoodMotion[horizontalRank & 63].xy
+                    : NeighborhoodMotion[verticalRank & 63].zw
+            radius = Swag.vecLength(guide)
+        }
 
-                if weight > 0
-                {
-                    weight *= shutterCoverage(offset, shutterTravel(ref push, ref view, donor))
-                }
-            }
-
-            if weight > 0
+        if horizontalRank != 0 and verticalRank != 0 and radius > 1.25
+        {
+            let alongX = moving ? Swag.abs(guide.x) >= Swag.abs(guide.y) : horizontalRank >= verticalRank
+            let second = alongX ? NeighborhoodMotion[verticalRank & 63].zw
+                         : NeighborhoodMotion[horizontalRank & 63].xy
+            let secondSize = Swag.vecLength(second)
+            if secondSize > 1.25 and Swag.abs(Swag.vecDot(guide, second)) < 0.85 * radius * secondSize
             {
-                let tap = Swag.min(push.color.sample(push.linearSampler, (pixel + offset) * push.mapping.xy), 65504)
-                change += (tap - source) * weight
+                let steps = clamp(cast(s32, Swag.ceil(Swag.max(radius, secondSize))), 3, 12)
+                let mixed = crossingMotion(ref push, ref view, pixel, guide, second, center, source, steps, moving)
+                Swag.Shader.store(push.destination.image(), cell, mixed)
+                return
             }
         }
 
+        let count  = clamp(cast(s32, Swag.ceil(radius * 2)), 3, 24)
+        let change = integrateMotion(ref push, ref view, pixel, center, source, guide, count, moving)
+
         // At the minimum radius, avoid a visible switch between no blur and reconstruction.
         let strength = moving ? smoothstep(MinMotionRadius, 1.25, radius) : 1
-        result += change * (inverse * strength)
+        result += change * strength
     }
 
     Swag.Shader.store(push.destination.image(), cell, result)

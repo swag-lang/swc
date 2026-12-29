@@ -1075,7 +1075,8 @@ internal impl MeshStreaming
                                              priority: streamed.requested,
                                              key: key,
                                              decode: decode, decodeFile: streamed.terrainFile,
-                                             profileAsset: streamed.profileName, profileType: .Mesh, cookMemory: cookMemory}
+                                             profileAsset: streamed.profileName, profileType: .Mesh, cookMemory: cookMemory,
+                                             transientFile: verify and not backing}
             if retry and not backing
             {
                 .source.reopen(range.path.toString())

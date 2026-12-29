@@ -117,18 +117,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   shown, and the names of arguments and patterns were not seen at all (`memory.hidden_same_name.swg`).
 - Decided: when a call ends a view because its signature does not say that it ends nothing, the error proposes `never writes`
   (`memory.never_writes_said.swg`).
-- Open: right code is refused in a loop over an array of 8 elements or less: an unknown element is any part of any of them, so that a view put in one
-  field counts as what another field has (`tests/strict/open/memory.short_array.swg`). Expected: a place of its own for each field, as in a longer array.
-  Tried on 2026-12-29: telling apart no element of any array of two or more accepts the open case, but refuses 8 right places of `core` (`stagedfile`,
-  `sandbox`, `process.owner.linux`) and changes a refusal of `memory.closure_read_first.swg` and one of `memory.loop_turns.swg`. The threshold alone is not the
-  fix: an element with an unknown index of a short array needs a place for each field, without joining the elements that constant indexes name.
-- Open: right code is refused when a list has elements with a view of numbers and numbers of their own: the view of one element can show what another
-  one owns, which the list ends when it grows, and no clause tells the callers otherwise (`tests/strict/open/memory.list_own_bytes.swg`). A way to
-  say that a field never shows the storage of its own object is a decision of the language.
-- Decided: a variable that shows one of two storages, as `blob = isTwice ? unwrapped.toSlice() : source`, is a place inside each of them, and no longer
-  makes one storage of both (`memory.one_of_two.swg`). This counts for what has no address inside; who deletes or moves it does it to each one.
-- Decided: a variable that is filled as a whole keeps nothing of what it had, even when the code indexes it (`memory.variable_filled.swg`), and the clause
-  `apart from` counts for an object behind an interface too (`memory.apart_interface.swg`).
+- Decided: an array of 5 elements or more does not tell its elements apart, nor does a shorter one of structures that hold a structure, such as a
+  list: an element with an unknown number has a place for each field (`memory.short_array.swg`). Before, only an array of more than 8 did, and an
+  unknown element of a shorter one was any part of any of them. Telling apart no element of any array of two or more refuses 8 right places of `core`
+  and changes a refusal of `memory.closure_read_first.swg` and one of `memory.loop_turns.swg`.
 - Decided: a wait on a condition ends the views of what its lock guards (`memory.guarded_wait.swg`). Before, only the lock was looked for in the
   condition itself, and a view taken before the wait was read after it.
 - Open: `old = .face`, `.face = new`, `Memory.delete(old)` owes `ends .face`, although nothing shows this private field. Expected: no clause.
@@ -140,6 +132,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Before, a view and its own picture given to a function that grows the picture, then gives the view to another one, read freed storage.
 - Open: this refuses right calls of windows whose fields lead to objects of a type that is not known, 92 in `swagvault` and 429 in `gui` with
   every source strict, and none in the strict sources.
+- Open: right code is refused when an object has a handle or an interface and also storage of its own that a function changes: what the handle or
+  the interface has behind it can show this storage (`tests/strict/open/memory.borrowed_interface.swg`). With every source strict, `gui` has 1,030
+  errors that say that a field still shows ended storage, mostly fields such as `.cursor.native`, `.wnd.itf`, `.wnd.id` and `.renderer`. A rule
+  that a handle or an interface of an object never shows what the object owns, proven at each store and assumed at the entry of a function, is a
+  decision of the language.
 - Decided: a part of a larger object is not released, nor given to an owner, also through an interface (`memory.released_part.swg`). An object that a
   `maybe IText` marked `Swag.Owns` receives new from `Memory.new` is still refused, as before: this right program needs a trusted block.
 - Evidence: a typed object made from the bytes of an owner ends with these bytes (`memory.made_of_bytes.swg`). No right place of `std` and `apps` is

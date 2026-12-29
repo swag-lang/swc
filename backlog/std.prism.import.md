@@ -446,19 +446,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   assets with distinct provenance. Preserve both readers after deduplication.
 - Related: std.prism.import.034, std.prism.shaders.094
 
-### std.prism.import.038 — Keep source revisions consistent through publication
-
-- Tags: #test #robustness #concurrency #3d #streaming
-- Progress: Graph cooks discard an attempt when a source read cannot be verified against its
-  key, even when a cooker catches the error and prepares a fallback. Same-length replacements
-  and truncated ranges leave neither a pack nor a manifest. A reopened cache cooks the new revision.
-- Next: Exercise concurrent source edits with preserved modification times, and check mesh and
-  texture publication with verified sources and independent clean builds.
-- Done when: A published key always corresponds to the consumed revision. Retry or abandon stale
-  work without exposing partial results. Confirm recovery after restart and concurrent edits on
-  another worker.
-- Related: std.prism.import.034, std.prism.import.037, std.prism.streaming.061
-
 ### std.prism.import.039 — Reproduce cooked outputs across build workers
 
 - Tags: #test #validate #build #3d #streaming
@@ -470,7 +457,7 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Done when: Report the changed key component and byte differences per product. Require
   identical artifacts within a declared compatibility class or isolate incompatible outputs.
   Measure unnecessary rebuilds and verify two publishers converge after a worker stops.
-- Related: std.prism.import.038, std.assets.015
+- Related: std.assets.015
 
 ### std.prism.import.040 — Bound pack construction and measure incremental patch cost
 
@@ -503,6 +490,10 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.042 — Publish reimported resources as a coherent game revision
 
 - Tags: #feature #test #concurrency #gpu #api #3d #streaming
+- Progress: Renderer upload prepares authored images and samplers while the current scene
+  remains available. A preparation failure retires the temporary GPU resources before
+  returning. The Vulkan replay keeps both views pixel-identical after the second authored
+  texture is refused, then displays the retry.
 - Next: Replace a mesh, skeleton and material together while two views draw and a cell streams.
   Cancel during decode, cache publication and upload. Save again while old work is pending.
 - Evidence: Independent asynchronous completions can belong to different project revisions.

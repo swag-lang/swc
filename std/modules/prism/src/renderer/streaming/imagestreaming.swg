@@ -659,6 +659,9 @@ internal impl ImageStreaming
             let generation = .cookGeneration
             trackViewCook(ref desc, activity, .Textures, retry, generation)
             desc.serialRead = not image.cook.cpuKey.isEmpty() and .vulkanBc7 != null
+            // The key describes the current path, which can have replaced a file
+            // whose handle the streaming source still holds open.
+            desc.transientFile = not image.backing
             let reuse = retained.isValid() and .loader.data(retained).count > #sizeof(Cook.VerifiedFileRead)
             if reuse
             {

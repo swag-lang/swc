@@ -109,38 +109,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   owns each transition and the frame lifetime of handles given to an extension.
 - Related: std.prism.frame.005, std.prism.frame.009, std.prism.189
 
-### std.prism.frame.007 — Retire host frames through cancellation, resize and device loss
-
-- Tags: #test #robustness #memory #concurrency #gpu #rendering #3d
-- Next: Exercise ViewTargetExchange with a presenter holding a target over several paints.
-  Exhaust the slots, cancel before recording, fail after one queue submits, resize and
-  switch scenes while the old target is still borrowed. Stop requests before draining.
-- Evidence: The exchange uses a graphics ticket and a lease. An asynchronous frame can
-  finish its CPU work while external readers still hold the output.
-- Progress: A lease from another exchange cannot publish, cancel or release a slot, even when
-  both views use the same device. The native multi-view test holds both old targets across a
-  resize, observes a new target for the resized view and returns every lease before teardown.
-  The borrowed view polls the graphics timeline without blocking and propagates device loss to
-  its owner. An injected Vulkan error verifies this path, including a completed older submission
-  while the latest host submission is still pending. On device loss the borrowed view
-  completes queued frame requests with the failure, resolves pending picks as unavailable
-  and retires later requests immediately. The native fixture checks both queued and later
-  requests. A functional worker test verifies that a blocking pick wakes before teardown.
-- Progress: A graph that fails during allocation or submission retires its own pooled resources
-  and the current view's history images. It reports accepted tickets and keeps their upload
-  records alive. On Lavapipe, a real accepted graphics prefix followed by an injected native
-  submission failure previously left a write-after-write hazard on retry. The retry now renders
-  with clean storage and passes synchronization validation. A recording test holds the accepted
-  queue and checks that the new frame proceeds without waiting on the CPU.
-- Check: Hold all three exchange slots with distinct graphics tickets. Return completions
-  out of publication order where allowed and verify take selects the newest completed serial.
-  Resize while an old presenter holds a lease. Reject stale generations on release.
-- Done when: Trace reservation, publication, borrowing, final use and release per generation.
-  Unsubmitted work frees its inputs, partial submissions retire against every issued ticket
-  and failed frames publish no partial history. Device loss wakes waiters with an error.
-  A stale lease cannot release a replacement target. Teardown succeeds without another draw.
-- Related: std.prism.057, std.prism.088, std.prism.frame.001, std.prism.frame.005
-
 ### std.prism.frame.008 — Extend early frame preparation to stable streamed inputs
 
 - Tags: #optim #test #memory #concurrency #rendering #3d #streaming
@@ -271,6 +239,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   in two runs and rose in one. A scratch hard limit on recording concurrency reduced
   competing job latency but increased the rendering p99, so the allowance sizes the
   recording pieces and the host pool continues to schedule them.
+- Progress: A recording worker claims the longest remaining piece when it starts. The
+  priority uses command density over that piece's own range, including for passes with a
+  hard maximum item count. Changes in ready-job order cannot move heavy pieces to the back.
+- Evidence: Eight paired Release task-graph replays kept identical cuts and submitted the
+  same ordered draws on a recording device with three workers. With zero to two competing
+  jobs and the allowance changing every five frames, the heaviest piece's median start
+  delay fell from 169.4 to 28.6 µs. The p99 through the end of recording fell from 2.68 to
+  2.00 ms. Without competing jobs the median stayed near 0.53 ms and p99 rose from 2.80
+  to 3.17 ms. These are medians of the eight 200-sample runs per mode.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small
@@ -410,6 +387,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   incremental entity publication, a main view, a 10 Hz minimap and shared HUD. Stream a
   dense cell, teleport, then change scene while the presenter holds an output. Run the
   standalone renderer as a matched control with identical inputs and packs.
+- Progress: A recording-device game loop advances simulation at 60 Hz with main-view
+  presentation at 30, 60 or 120 Hz and a 10 Hz minimap. A pause in drawing fills the world
+  hand-off queue. The resumed host applies every accepted packet and checks the actor,
+  camera and origin revision against the applied tick. Each view consumes elapsed clocks
+  from its last submitted draw. The presenter observes every submission serial once its
+  ticket completes on the next host slice. The main view presents 29, 57 and 113 frames;
+  the minimap presents 10 in each run.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from
@@ -476,31 +460,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Done when: No-op batches leave bounds, revisions, motion classification and shadow work
   unchanged. Check mirrored and singular transforms, removal races and teleport semantics.
   Report journal writes, atomics, throughput and p99 with simulation active.
-- Related: std.prism.frame.025, std.prism.frame.026
-
-### std.prism.frame.025 — Avoid repeated table updates from duplicate journal entries
-
-- Tags: #optim #memory #gpu #3d
-- Next: Replay five sweeps over 1,000 slots between transfers. Count log entries, unique
-  records, DrawTable.refreshChanged and TemporalState.finish visits. Compare consumer-local
-  deduplication and dense column copies.
-- Evidence: The handoff deduplicates captured records but retains the ordered log. Five sweeps
-  exceed a fresh 4,096-entry ring.
-- Progress: Readers append the retained journal in at most two contiguous runs. Wrap and duplicate
-  order are preserved for independent cursors and deltas. Three paired Release runs reduced the
-  median for 32,768 entries from 34.4 to 2.66 µs and the p95 from 62.0 to 2.77 µs. At 262,144
-  entries the median fell from 298 to 39.8 µs. The one-entry median stayed at 0.030 µs.
-  Mirror replay copies the same runs and keeps the existing full-recovery behavior when a delta
-  outgrows the mirror's ring. At 32,768 entries, the replay median fell from 20.4 to 2.93 µs
-  and the p95 from 34.7 to 2.97 µs across three paired Release runs.
-  Temporal snapshots collect large edit sets with one bit per retained slot and copy each affected
-  transform and generation in slot order. On 131,072 slots with 65,536 edits to 16,384 slots,
-  three paired Release runs measured 896 to 183 µs median and 1,145 to 260 µs p95. With 4,096
-  distinct edits, the medians were 52.9 and 53.6 µs. Draw-table refresh remains separate work.
-- Done when: Match serial results across wrap, growth, alternating mirrors and full recovery.
-  Preserve cursors for independent readers. Report bytes and p99 versus edit density including
-  repeated writes to one slot.
-- Related: std.prism.frame.002, std.prism.frame.024, std.prism.frame.029
+- Related: std.prism.frame.026
 
 ### std.prism.frame.026 — Retain valid shadow maps across unrelated world changes
 
@@ -557,7 +517,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
   sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with
   serial extraction through compaction.
-- Related: std.prism.frame.018, std.prism.frame.025, std.prism.frame.027, std.prism.frame.028,
+- Related: std.prism.frame.018, std.prism.frame.027, std.prism.frame.028,
   std.prism.streaming.166
 
 ## Large worlds, origin changes and depth precision

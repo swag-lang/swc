@@ -318,7 +318,6 @@ func checkStrict(program: *Program, workers = 0_u32)
     checkGlobals(program, ref signatures, ref effects, ref findings)
     checkDataFunctions(program, ref signatures, ref findings)
     checkFields(program, ref signatures.structs, ref findings)
-    checkSealed(program, ref signatures.structs, ref findings)
     checkLostTests(program, ref findings)
     nameGroups(program, ref findings)
     let errors = program.errors

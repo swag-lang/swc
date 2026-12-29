@@ -253,3 +253,34 @@ func lookupOf(loader: *Streaming.Loader, files: *Streaming.FileSource, cache: *C
         Swag.require(retried.key == expect verify.keyOf(recipe))
     }
 }
+
+// Equal ranges in separate pack mounts can contain different bytes. Only work for
+// the same backing source can share a digest request.
+#test
+{
+    const Resource = "catalog.glb"
+    var first, second: Streaming.MemorySource
+    first.add(Resource, "alpha")
+    second.add(Resource, "bravo")
+    var loader = Streaming.Loader.create({manual: true})
+    var cache: Cook.Cache
+    cache.open({})
+    var recipe = Cook.Recipe.create(Upper)
+    recipe.addInput(Resource, 0, 5)
+
+    let a = cache.requestLookup(ref loader, ref first, recipe, 1, "first", .Mesh, packedResource: Resource)
+    let b = cache.requestLookup(ref loader, ref second, recipe, 1, "second", .Mesh, packedResource: Resource)
+    let c = cache.requestLookup(ref loader, ref first, recipe, 1, "also first", .Mesh, packedResource: Resource)
+    loader.waitFor(a)
+    loader.waitFor(b)
+    loader.waitFor(c)
+    let keyA = (expect Cook.Lookup.decode(loader.data(a))).key
+    let keyB = (expect Cook.Lookup.decode(loader.data(b))).key
+    let keyC = (expect Cook.Lookup.decode(loader.data(c))).key
+    Swag.require(keyA == recipe.sourceKey([Hash.Md5.compute("alpha")], []))
+    Swag.require(keyB == recipe.sourceKey([Hash.Md5.compute("bravo")], []), "a pack lookup used another mount's bytes")
+    Swag.require(keyC == keyA and loader.stats().coalesced == 1)
+    loader.release(a)
+    loader.release(b)
+    loader.release(c)
+}

@@ -978,7 +978,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   that range again for cooking and verifies it before publishing.
 - Progress: Graph cooks also verify source bytes against the digest used to build their key.
   A source replaced between keying and reading fails the cook before any pack is written.
-  The next cook can publish the replacement under its own key.
+  The next cook can publish the replacement under its own key. Packed lookups share digest work
+  within the same mounted source. Two mounts with the same resource name and range can produce
+  different cook keys, while duplicate requests within either mount still share their read.
 - Next: count repeated logical reads for cold mesh and texture
   cooks. Reuse unchanged input data from the lookup under a
   bounded lease, and test replacement while a cook is queued.

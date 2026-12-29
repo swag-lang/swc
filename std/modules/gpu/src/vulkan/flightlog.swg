@@ -115,6 +115,52 @@ impl VulkanFlightLog
     }
 }
 
+private func appendLossValidation(report: *String, validation: *const VulkanValidationReport)
+{
+    if not validation.layerVersion and not validation.received
+    {
+        return
+    }
+
+    let version = validation.layerVersion
+    report.appendFormat("\nVulkan validation layer %.%.% implementation % received % waived % retained %\n",
+                        apiVersionMajor(version),
+                        apiVersionMinor(version),
+                        apiVersionPatch(version),
+                        validation.layerImplementation,
+                        validation.received,
+                        validation.waived,
+                        validation.messages.count)
+    for ref message in validation.messages
+    {
+        report.appendFormat("diagnostic % number % severity % types % waived % truncated % host tick % thread %\n",
+                            message.id,
+                            message.number,
+                            message.severity,
+                            message.types,
+                            message.waived,
+                            message.truncated,
+                            message.observedAt,
+                            message.thread)
+        for ref object in message.objects
+        {
+            report.appendFormat("  object % handle % name %\n", object.type, object.handle, object.name)
+        }
+
+        for ref label in message.queueLabels
+        {
+            report.appendFormat("  queue label % color %\n", label.name, label.color)
+        }
+
+        for ref label in message.commandBufferLabels
+        {
+            report.appendFormat("  command buffer label % color %\n", label.name, label.color)
+        }
+
+        report.appendFormat("%\n", message.text)
+    }
+}
+
 private func saveLossReport(path, text: string, replace: bool)->bool
 {
     catch File.writeAllTextAtomic(path, text, replace) as error
@@ -154,6 +200,9 @@ impl VulkanDevice
         report.appendFormat("stream submitted % last known complete %\n", Swag.atomicLoad(ref .streamSubmitted), Swag.atomicLoad(ref .streamCompleted))
         report.append("Recent queue submissions in host order (the GPU may execute queues concurrently)\n")
         .flightLog.appendTo(ref report)
+        let validation = .validationReport()
+        appendLossValidation(ref report, ref validation)
+
         let name   = Format.toString("vulkan-device-lost-%-%-%.txt", process, .ticketIssuer, observedAt)
         let path   = Path.combine(.cacheDirectory, name)
         let latest = Path.combine(.cacheDirectory, "vulkan-device-lost.txt")

@@ -93,7 +93,7 @@ struct CrateFile
     limits:    ReadLimits
     version:   u32             // Minor version.
     charged:   u64             // Bytes decoded so far.
-    enclosing: Array!{u64}     // Offsets of the dictionaries around the value being decoded.
+    enclosing: Array!{u64}     // Offsets of the dictionaries and lists around the value being decoded.
     tokenText: Array!{u8}
     tokens:    Array!{string}     // Slices of `tokenText`.
     strings:   Array!{u32}        // Tokens.
@@ -689,12 +689,12 @@ impl CrateFile
     // Decodes the value `rep` stands for.
     //
     // The types this module has no use for, and those of later versions, give an invalid value.
-    // `depth` counts the dictionaries around the value.
+    // `depth` counts the values around this one: dictionaries, lists and references to a value.
     mtd value(rep: CrateRep, depth: u32 = 0)->Value fail
     {
         if depth > .limits.maxDepth
         {
-            fail limitError("USD crate exceeds the limit of % nested dictionaries", .limits.maxDepth)
+            fail limitError("USD crate exceeds the limit of % nested values", .limits.maxDepth)
         }
 
         try .charge(#sizeof(Value))
@@ -765,19 +765,14 @@ impl CrateFile
             if not rep.isInlined()
             {
                 var cursor = try .cursorAt(rep)
-                if Slice.findLinear(.enclosing.toSlice(), cursor.at) < .enclosing.count
-                {
-                    fail invalidError("USD crate dictionary at offset % contains itself", cursor.at)
-                }
-
-                .enclosing.add(cursor.at)
+                try .enter(cursor.at, "dictionary")
                 result.entries = try .dictionary(ref cursor, depth)
                 .enclosing.removeBack()
             }
 
         case .TokenListOp, .StringListOp, .PathListOp, .IntListOp,
              .UIntListOp, .Int64ListOp, .UInt64ListOp, .UnregisteredListOp:
-            try .readListEdit(ref result, rep)
+            try .readListEdit(ref result, rep, depth)
 
         // The value is in another value, which is stored after the offset of its reference.
         case .Value, .Unregistered:
@@ -810,6 +805,18 @@ impl CrateFile
         }
 
         return result
+    }
+
+    // Records that the value at `offset` is being decoded, and fails when it is inside itself. The
+    // caller removes it from `enclosing` once it is read.
+    private mtd enter(offset: u64, what: string) fail
+    {
+        if Slice.findLinear(.enclosing.toSlice(), offset) < .enclosing.count
+        {
+            fail invalidError("USD crate % at offset % contains itself", what, offset)
+        }
+
+        .enclosing.add(offset)
     }
 
     // Reads an edit of an array: the references to its literals and to its instructions.
@@ -1119,9 +1126,10 @@ impl CrateFile
     }
 
     // Reads the list edits of a metadata field, each list an entry of the value.
-    private mtd readListEdit(result: *Value, rep: CrateRep) fail
+    private mtd readListEdit(result: *Value, rep: CrateRep, depth: u32) fail
     {
         var cursor = try .cursorAt(rep)
+        try .enter(cursor.at, "list operation")
         let bits   = cast(CrateListBits, try cursor.read!{u8}())
         let lists: [6] struct { bit: CrateListBits, name: string } = [{.HasExplicit, "explicit"},
                                                                {.HasAdded, "add"},
@@ -1161,7 +1169,7 @@ impl CrateFile
                     for _ in try cursor.count(16)
                     {
                         try cursor.follow()
-                        let item = try .value({try cursor.read!{u64}()}, 1)
+                        let item = try .value({try cursor.read!{u64}()}, depth + 1)
                         try .charge(#sizeof(String))
                         entry.value.strings.add(item.text())
                     }
@@ -1183,6 +1191,8 @@ impl CrateFile
 
             result.entries.add(#move entry)
         }
+
+        .enclosing.removeBack()
     }
 }
 

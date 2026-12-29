@@ -34,6 +34,12 @@ struct MeshSource
     triangleCorners:  Array!{u32}
     triangleMaterial: Array!{u32}
     triangleSharp:    Array!{bool}
+
+    // Values that subdivision computed, which replace those of the file. The faces are then those of
+    // the arrays above.
+    positionValues: Array!{Vector3}
+    uvValues:       Array!{Array!{Vector2}}     // Per corner, with V as the file stores it.
+    colorValues:    Array!{Vector4}             // Per corner or per vertex, as `colors.isCorner` tells.
 }
 
 impl MeshSource
@@ -306,7 +312,7 @@ impl MeshSource
         sourcePositions.reserve(.vertexCount)
         for index in .vertexCount
         {
-            let position = document.reader.vectorAt(.positions.at(index))
+            let position = .positionValues.isEmpty() ? document.reader.vectorAt(.positions.at(index)) : .positionValues[index]
             if not position.isFinite()
             {
                 fail invalidError("Blender vertex position is not finite")
@@ -398,11 +404,11 @@ impl MeshSource
                 }
             }
 
-            if .colors.data.offset
+            if .hasColors()
             {
                 for vertex in .vertexCount
                 {
-                    result.colors.add(try .colors.read(ref document.reader, vertex, 0))
+                    result.colors.add(try .color(document, vertex, 0))
                 }
             }
         }
@@ -433,22 +439,7 @@ impl MeshSource
         var previousEnd = 0_u64
         for face in .faceCount
         {
-            var start, end: u64
-            if not .triangleStarts.isEmpty()
-            {
-                start = .triangleStarts[face]
-                end   = .triangleStarts[face + 1]
-            }
-            else if .faceOffsets
-            {
-                start = document.reader.number(.faceOffsets + face * 4, 4)
-                end   = document.reader.number(.faceOffsets + (face + 1) * 4, 4)
-            }
-            else
-            {
-                start = document.reader.number(.legacyStartOffset + face * .legacyStride, 4)
-                end   = start + document.reader.number(.legacyCountOffset + face * .legacyStride, 4)
-            }
+            let (start, end) = .faceRange(document, face)
 
             if start != previousEnd or end < start or end > .cornerCount or end - start < 3
             {
@@ -639,9 +630,19 @@ impl MeshSource
             hash = mix(hash, normal)
             for set, index in .uvSets
             {
-                let offset = set.corners.isEmpty() ? set.data.at(corner) : set.corners[corner]
-                let u      = document.reader.floatAt(offset)
-                let v      = 1 - document.reader.floatAt(offset + 4)
+                var stored: Vector2
+                if .uvValues.isEmpty()
+                {
+                    let offset = set.corners.isEmpty() ? set.data.at(corner) : set.corners[corner]
+                    stored = {document.reader.floatAt(offset), document.reader.floatAt(offset + 4)}
+                }
+                else
+                {
+                    stored = .uvValues[index][corner]
+                }
+
+                let u = stored.x
+                let v = 1 - stored.y
                 if not Math.isFinite(u) or not Math.isFinite(v)
                 {
                     fail invalidError("Blender UV coordinate is not finite")
@@ -652,9 +653,9 @@ impl MeshSource
             }
 
             var color: Vector4
-            if .colors.data.offset
+            if .hasColors()
             {
-                color = try .colors.read(ref document.reader, vertex, corner)
+                color = try .color(document, vertex, corner)
                 hash  = mix(mix(mix(mix(hash, color.x), color.y), color.z), color.w)
             }
 
@@ -663,7 +664,7 @@ impl MeshSource
             while found != Swag.U32.Max
             {
                 var same = source[found] == vertex and result.normals[found] == normal
-                same = same and (not .colors.data.offset or result.colors[found] == color)
+                same = same and (not .hasColors() or result.colors[found] == color)
                 for index in coords.count where same
                 {
                     same = uvs[index][found] == coords[index]
@@ -695,7 +696,7 @@ impl MeshSource
                     uvs[index].add(coords[index])
                 }
 
-                if .colors.data.offset
+                if .hasColors()
                 {
                     result.colors.add(color)
                 }
@@ -722,6 +723,35 @@ impl MeshSource
         {
             result.texCoordSets.add(#move set)
         }
+    }
+
+    mtd const hasColors()->bool => .colors.data.offset != 0 or not .colorValues.isEmpty()
+
+    mtd const color(document: *const Document, vertex, corner: u64)->Vector4 fail
+    {
+        if not .colorValues.isEmpty()
+        {
+            return .colorValues[.colors.isCorner ? corner : vertex]
+        }
+
+        return try .colors.read(ref document.reader, vertex, corner)
+    }
+
+    // The corners of face `face`, from the first until the one past the last.
+    mtd const faceRange(document: *const Document, face: u64)->(u64, u64)
+    {
+        if not .triangleStarts.isEmpty()
+        {
+            return (.triangleStarts[face], .triangleStarts[face + 1])
+        }
+
+        if .faceOffsets
+        {
+            return (document.reader.number(.faceOffsets + face * 4, 4), document.reader.number(.faceOffsets + (face + 1) * 4, 4))
+        }
+
+        let start = document.reader.number(.legacyStartOffset + face * .legacyStride, 4)
+        return (start, start + document.reader.number(.legacyCountOffset + face * .legacyStride, 4))
     }
 
     private mtd const faceMaterial(document: *const Document, face: u64)->u64

@@ -28,6 +28,9 @@ enum AttributeKind
     MaterialIndex
     SharpEdge
     CornerEdge
+    EdgeVertices
+    EdgeCrease
+    VertexCrease
 }
 
 enum AttributeDomain
@@ -101,7 +104,10 @@ private const AttributeSpecs = [AttributeSpec{"position", 12, .Point, 7, 48},
                                 AttributeSpec{"sharp_face", 1, .Face, 0, 50},
                                 AttributeSpec{"material_index", 4, .Face, 3, 11},
                                 AttributeSpec{"sharp_edge", 1, .Edge, 0, 50},
-                                AttributeSpec{".corner_edge", 4, .Corner, 3, 11}]
+                                AttributeSpec{".corner_edge", 4, .Corner, 3, 11},
+                                AttributeSpec{".edge_verts", 8, .Edge, 4, 46},
+                                AttributeSpec{"crease_edge", 4, .Edge, 5, 10},
+                                AttributeSpec{"crease_vert", 4, .Point, 5, 10}]
 private const ColorSpecs = [AttributeSpec{"", 16, .Point, 10, 47},
                             AttributeSpec{"", 16, .Corner, 10, 47},
                             AttributeSpec{"", 4, .Point, 9, 17},

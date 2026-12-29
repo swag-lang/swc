@@ -47,8 +47,10 @@ private func requireShape(fileName: string, triangles: u64, low, high: Vector3)-
 
 #test
 {
-    let scene = requireShape("assimp-suzanne-252.blend", 968, {-1.815, -0.286, -0.854}, {0.919, 1.417, 1.115})
-    Swag.require(scene.ignoredExtensions.isEmpty())
+    // Its Subdivision Surface modifier splits its 500 faces four levels down.
+    let scene = requireShape("assimp-suzanne-252.blend", 251890, {-1.806, -0.269, -0.809}, {0.91, 1.413, 1.109})
+    Swag.require(scene.ignoredExtensions.count == 1)
+    Swag.require(scene.ignoredExtensions[0] == "approximate triangulation of Blender mesh 'Monkey'")
 }
 
 // Blender 2.69 area lamps: an energy of 1 is 25 pi watts, emitted by a square of side 1.

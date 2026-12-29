@@ -138,6 +138,12 @@ impl FrameTrace
     internal mtd addNamedOpeningMark(name: string, time: u64)
         => .event(name, "opening", 4, 0, .microseconds(time), 0, "{}", instant: true)
 
+    internal mtd addPresentation(request, nanoseconds: u64)
+    {
+        let args = Format.toString("{\"frame_request\":%}", request)
+        .event("Host presented frame", "presentation", 3, 1, .microseconds(nanoseconds), 0, args, instant: true)
+    }
+
     private mtd addFrame(stats: *const FrameStats, timeline: bool, shadows: maybe *const VirtualShadowStats = null)
     {
         if not .frames
@@ -279,6 +285,8 @@ impl FrameTrace
             result += metadata("process_name", 3, 0, "Frames")
             result += ",\n"
             result += metadata("thread_name", 3, 0, "Frames")
+            result += ",\n"
+            result += metadata("thread_name", 3, 1, "Host presentation")
             result += ",\n"
             result += metadata("process_name", 4, 0, "Opening")
             result += ",\n"

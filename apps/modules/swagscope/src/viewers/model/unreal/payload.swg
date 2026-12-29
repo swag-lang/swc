@@ -10,15 +10,26 @@ private const EditorBulkInTrailer   = 1 << 9
 private const MaximumPayloadBytes   = 128 * 1024 * 1024_u64
 
 // Reads one editor bulk payload by the ID stored in its owning export.
-func readEditorPayload(package: *const Package, reader: *Archive, maximumSize = MaximumPayloadBytes)->Array!{u8} fail
+func readEditorPayload(package: *const Package, reader: *Archive, maximumSize = MaximumPayloadBytes, allowEmpty = false)->Array!{u8} fail
 {
     let flags = try reader.number!{u32}()
     try reader.skip(16)     // Bulk data ID.
     let identifier = try reader.read(20)
     let rawSize    = try reader.number!{u64}()
-    if not rawSize or rawSize > maximumSize
+    if not rawSize
     {
-        fail UnsupportedFormatError{"Unreal bulk payload is missing or exceeds the preview limit."}
+        if allowEmpty
+        {
+            return {}
+        }
+
+        fail UnsupportedFormatError{"This Unreal bulk export has no payload bytes."}
+    }
+
+    if rawSize > maximumSize
+    {
+        let detail = Format.toString("The Unreal bulk payload has % bytes, above the % byte import limit.", rawSize, maximumSize)
+        fail UnsupportedFormatError{Errors.mkString(detail)}
     }
 
     if flags & EditorBulkInTrailer

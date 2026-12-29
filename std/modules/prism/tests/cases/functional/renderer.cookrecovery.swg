@@ -653,3 +653,18 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
     Swag.require(streaming.loader.state(texture.whole) == .Ready)
     Swag.require(streaming.loader.stats().bytesRead == before + bytes.count() and cache.stats().sources.bytesHashed == bytes.count())
 }
+
+// Static sources can generate tangents while decoding, even when backed by the HLOD format.
+#test
+{
+    var source = PrimitiveFile{vertexCount: 4096, indexCount: 6144, hlod: true}
+    let decode = MeshCook.decodeBytes(ref source)
+    let cook   = MeshCook.workingBytes(ref source, true)
+    source.recipe.tangentSet = 0
+    Swag.require(MeshCook.decodeBytes(ref source) > decode)
+    Swag.require(MeshCook.workingBytes(ref source, true) > cook)
+
+    source.hlodFlags = 2
+    Swag.require(MeshCook.decodeBytes(ref source) == decode)
+    Swag.require(MeshCook.workingBytes(ref source, true) == cook)
+}

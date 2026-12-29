@@ -37,7 +37,7 @@ using Core
     terrain.morph.ticket = morph
 
     let camera = OrbitCamera{target: {2, 0, 2}, distance: 4, sceneRadius: 8}
-    let finish = func||(failure: string) { Swag.require(failure == "") }
+    let finish = func||(failure: maybe any) { Swag.require(not failure) }
     expect renderer.renderPrepared(ref world, func||(_: Threading.TaskJob) fail {},
                                    {camera: camera, target: target, settings: renderer.settings}, finish)
     Swag.require(renderer.hasFrameInFlight())
@@ -125,7 +125,7 @@ impl IRenderOverlay for RefinementFrameGate
 
     expect renderer.renderPrepared(ref world, func||(_: Threading.TaskJob) fail {},
                                    {camera: camera, target: target, settings: renderer.settings, overlays: overlays},
-                                   func||(failure: string) { Swag.require(failure == "", failure) })
+                                   func||(failure: maybe any) { Swag.require(not failure, Errors.message(failure)) })
     Swag.require(expect gate.reading.waitFor(30_s))
     var timer: Time.Stopwatch
     timer.start()
@@ -156,7 +156,7 @@ impl IRenderOverlay for RefinementFrameGate
     gate.resume.reset()
     expect renderer.renderPrepared(ref world, func||(_: Threading.TaskJob) fail {},
                                    {camera: camera, target: target, settings: renderer.settings, overlays: overlays},
-                                   func||(failure: string) { Swag.require(failure == "", failure) })
+                                   func||(failure: maybe any) { Swag.require(not failure, Errors.message(failure)) })
     Swag.require(expect gate.reading.waitFor(30_s))
     terrain.refinement.wanted.add(dense)
     timer.restart()

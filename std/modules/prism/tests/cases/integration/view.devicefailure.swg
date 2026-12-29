@@ -229,3 +229,44 @@ func failSecondViewSubmit(queue: VkQueue, count: u32, infos: maybe [*] const VkS
     Swag.require(latest.completedFrame == retired and not view.hasRequest())
     Swag.require(latest.failure == terminal.failure and not latest.completedTiming.publishedAt)
 }
+
+struct OwnedDeviceLossOverlay {}
+
+impl IRenderOverlay for OwnedDeviceLossOverlay
+{
+    mtd impl declare(_: IDevice, _: *const OverlayContext, _: *OverlayGraph) fail
+    {
+        try Gpu.Vulkan.check(.VK_ERROR_DEVICE_LOST, "injected loss while declaring an owned frame")
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+// Both overlapped rendering and synchronous picking retire an owned view on device loss.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    for picking in [false, true]
+    {
+        var overlay: OwnedDeviceLossOverlay
+        let overlays: [1] IRenderOverlay = [ref overlay]
+        let view = expect View.open(shaderFallbacks: false)
+        defer View.close(view)
+        view.setProfiling(false)
+        view.setRenderSettings(cpuRenderSettings())
+        view.setOverlays(overlays)
+
+        let failed = view.request({}, 24, 16, {}, picking)
+        Threading.waitUntil("the owned frame publishes its submission failure", func|view, failed|()->bool
+                            => view.status().completedFrame == failed)
+        let status = view.status()
+        Swag.require(status.failure.contains("injected loss while declaring an owned frame"))
+        Swag.require(status.completedTiming.requestedAt and status.completedTiming.publishedAt >= status.completedTiming.requestedAt)
+
+        let later = view.request({}, 24, 16, {})
+        let retired = view.status()
+        Swag.require(retired.completedFrame == later and not retired.completedTiming.publishedAt and not view.hasRequest(),
+                     "the owned view accepted another frame after its render job reported device loss")
+        Swag.require(retired.failure == status.failure and view.takeFrame().pixels.isEmpty())
+    }
+}

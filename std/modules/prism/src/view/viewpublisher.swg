@@ -233,14 +233,9 @@ internal impl ViewPublisher
 
     private mtd publishReadbackFailure(view: *View, record: *ViewFrameRecord, error: any)
     {
-        var message = Format.toString("cannot render the scene: %", Errors.message(error))
-        record.failure = message
+        record.failure = Format.toString("cannot render the scene: %", Errors.message(error))
         record.drawnMeshRegions = 0
-        .publish(view, record)
-        if Gpu.isDeviceLoss(error)
-        {
-            view.failDevice(#move message, record.request.serial)
-        }
+        .publish(view, record, Gpu.isDeviceLoss(error))
     }
 
     // Finds the retained frame of a pick in the scene revision the caller requested.
@@ -257,9 +252,23 @@ internal impl ViewPublisher
     }
 
     // Hands the frame of `record` to the owner of `view`, and keeps its request and pose for picks.
-    mtd publish(view: *View, record: *ViewFrameRecord)
+    mtd publish(view: *View, record: *ViewFrameRecord, deviceLost = false)
     {
         Sync.scopedLock(ref view.mutex)
+        var terminal: String
+        if deviceLost
+        {
+            terminal = record.failure
+        }
+
+        defer
+        {
+            if deviceLost
+            {
+                view.retireDeviceFailure(#move terminal, record.request.serial)
+            }
+        }
+
         if record.request.serial <= view.frameSerial
         {
             return
@@ -302,7 +311,10 @@ internal impl ViewPublisher
             view.stats.copyFrom(ref record.stats)
         }
 
-        view.ready.signal()
+        if not deviceLost
+        {
+            view.ready.signal()
+        }
     }
 }
 
@@ -363,7 +375,7 @@ internal impl ViewOutput
     // Completes the oldest frame held, which rendered with `failure`, or with an empty string.
     // The renderer is done with that frame: capture what it publishes before the jobs of a later
     // frame change it, and hand it to the device thread.
-    mtd complete(view: *View, renderer: *Renderer, vulkan: *VulkanDevice, failure: string)
+    mtd complete(view: *View, renderer: *Renderer, vulkan: *VulkanDevice, failure: string, deviceLost: bool)
     {
         Swag.assert(.completed < .held, "a view completes a frame it did not hold")
         let frame = ref .frames[.completed % cast(u64, .frames.count)]
@@ -397,6 +409,17 @@ internal impl ViewOutput
             {
                 .stats.copyFrom(renderer.frameStats())
             }
+        }
+
+        if deviceLost
+        {
+            .published.publish(view, record, deviceLost: true)
+            if frame.readback
+            {
+                .published.releaseReadbacks(view, 1)
+            }
+
+            return
         }
 
         let memory = renderer.memoryReport()
@@ -558,7 +581,7 @@ internal func renderViewRequest(renderer: *Renderer,
                                 water: [..] const WaterSurface,
                                 overlays: [..] const IRenderOverlay,
                                 picking: *PickingBuffer,
-                                completed: maybe func||(string),
+                                completed: maybe func||(maybe any),
                                 work: *ViewSceneWork,
                                 vulkan: *VulkanDevice,
                                 output: *ViewOutput) fail
@@ -601,6 +624,6 @@ internal func renderViewRequest(renderer: *Renderer,
     }
     else
     {
-        try renderer.renderPrepared(world, prepare, frame, completed, prepareScene, viewDemandOnly: true)
+        try renderer.renderPrepared(world, prepare, frame, onComplete: completed, prepareScene: prepareScene, viewDemandOnly: true)
     }
 }

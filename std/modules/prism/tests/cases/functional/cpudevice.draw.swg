@@ -226,7 +226,7 @@ struct QuadPush
 // operation and the invocation, and the next submission starts again.
 #test
 {
-    let device = expect openCpuTestDevice()
+    let device = expect openCpuTestDevice(requireChecks: true)
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
 

@@ -147,6 +147,8 @@ struct View
     picks:            Array!{PendingViewPick}
     frameSerial:      u64
     completedTiming:  ViewCompletionTiming
+    skippedReadbacks: u64
+    lastSkippedReadbackFrame: u64
     framePending:     bool
     deviceFailed:     Swag.AtomicFlag       // Terminal loss observed by the view or its device executor.
     drawnMeshRegions: u32
@@ -824,7 +826,8 @@ impl View
         return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
                 resolution: .resolution, completedTiming: .completedTiming, deviceLost: .deviceFailed.isRaised(),
-                replacedRequests: .replacedRequests, lastReplacedFrame: .lastReplacedFrame}
+                replacedRequests: .replacedRequests, lastReplacedFrame: .lastReplacedFrame,
+                skippedReadbacks: .skippedReadbacks, lastSkippedReadbackFrame: .lastSkippedReadbackFrame}
     }
 
     // Reads resource preparation counters without clearing [[Prism.View.takeActivity]].

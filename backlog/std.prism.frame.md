@@ -460,7 +460,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   It reports CPU p50/p95/p99 after 120 warm-up ticks and 600 measured ticks per mode.
 - Progress: `ViewStatus` counts requests replaced before rendering and reports the latest
   replaced serial. The borrowed-view fixture checks the count while the owner holds all frame
-  slots and after a rendered request fails.
+  slots and after a rendered request fails. An owned view also reports rendered frame copies
+  skipped when a newer copy completes in the same poll. Scene changes expire old copies
+  separately from this count.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from

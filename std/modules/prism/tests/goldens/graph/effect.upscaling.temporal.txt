@@ -1,5 +1,5 @@
 # graph/effect.upscaling.temporal
-graph: 27 resources, 16 passes (16 live, 0 dropped)
+graph: 29 resources, 16 passes (16 live, 0 dropped)
   transient: 10 resources, 10 placed, 71680 bytes alone, peak 60416, taken 60416
 resources
   scene color target 32x32 Rgba16Float s1 sampled, transient
@@ -27,8 +27,10 @@ resources
   reflection history length#2 texture 32x32 Rg32Float storage, history previous
   upscaled scene texture 64x64 Rgba16Float storage, history
   upscaled scene#2 texture 64x64 Rgba16Float storage, history previous
-  upscale weights texture 64x64 Rgba16Float storage, history
-  upscale weights#2 texture 64x64 Rgba16Float storage, history previous
+  upscale weights texture 64x64 Rgba8 storage, history
+  upscale weights#2 texture 64x64 Rgba8 storage, history previous
+  upscale lock luminance texture 64x64 R16Float storage, history
+  upscale lock luminance#2 texture 64x64 R16Float storage, history previous
 passes
   pass 0 "g-buffer" Graphics, queue Graphics, split 10
     uses g-buffer:ColorTarget
@@ -164,16 +166,18 @@ passes
       lit scene ColorTarget->CopyDest
       lit scene CopyDest->ColorTarget
   pass 14 "temporal upscale" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, scene color:Sampled, upscaled scene#2:Sampled, upscale weights#2:Sampled, linear depth#2:Sampled, camera cut:Sampled, upscaled scene:StorageWrite, upscale weights:StorageWrite
+    uses g-buffer:Sampled, g-buffer:DepthRead, scene color:Sampled, upscaled scene#2:Sampled, upscale weights#2:Sampled, upscale lock luminance#2:Sampled, linear depth#2:Sampled, camera cut:Sampled, upscaled scene:StorageWrite, upscale weights:StorageWrite, upscale lock luminance:StorageWrite
     dispatches 1 (groups 64), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P15: 1 dispatches
-    barriers 5
+    barriers 7
       scene color ShaderRead->ShaderRead stages Vertex | Fragment->Compute
       upscaled scene#2 ShaderRead->ShaderRead stages Vertex | Fragment->Compute
       upscale weights#2 ShaderWrite->ShaderRead stages Compute->Compute
+      upscale lock luminance#2 ShaderWrite->ShaderRead stages Compute->Compute
       upscaled scene ShaderRead->ShaderWrite stages Vertex | Fragment | Compute->Compute discard
       upscale weights ShaderRead->ShaderWrite stages Compute->Compute discard
+      upscale lock luminance ShaderRead->ShaderWrite stages Compute->Compute discard
   pass 15 "output" Graphics, queue Graphics
     uses upscaled scene:Sampled, display:ColorTarget
     pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000

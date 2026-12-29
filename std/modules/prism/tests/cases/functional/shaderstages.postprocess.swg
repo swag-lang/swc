@@ -111,13 +111,22 @@ func sceneTexels()->Array!{Shading.F32x4}
     const SceneHeight  = ScreenScene.Height
     const OutputWidth  = 144_u32
     const OutputHeight = 96_u32
+
+    // A linear sample may straddle a carry into the high byte.
+    let left  = Upscaler.MaxWeight * 255 / 65535
+    let right = Upscaler.MaxWeight * 256 / 65535
+    let mixed = (Shading.packUpscaleWeight(left, Upscaler.MaxWeight) + Shading.packUpscaleWeight(right, Upscaler.MaxWeight)) * 0.5
+    Swag.require(Core.Math.abs(Shading.unpackUpscaleWeight(mixed, Upscaler.MaxWeight) - (left + right) * 0.5) < 1e-6)
+
     for kind in 13_u32
     {
         let scene = ScreenScene.create(kind == 11, kind % 4 == 1 ? SceneCamera.Moved : kind % 4 == 2 ? .Turned : kind % 4 == 3 ? .Still : .Moved)
         let views:  [1] Shading.ScreenView = [scene.view]
         var random: Random.Generator
         random.seedU32(kind + 5)
-        var colors, opaques, history, weights: Array!{Shading.F32x4}
+        var colors, opaques, history: Array!{Shading.F32x4}
+        var weights: Array!{[4] u8}
+        var locks: Array!{u16}
         for normal, i in scene.normals
         {
             // Thin bright lines, on a picture that has some noise.
@@ -134,7 +143,11 @@ func sceneTexels()->Array!{Shading.F32x4}
             {
                 let color = colors[cast(u64, y * 2 / 3) * SceneWidth + x * 2 / 3]
                 history.add(color * random.nextF32(0.8, 1.2))
-                weights.add([random.nextF32(0, 16), x % 3 == 0 ? random.nextF32() : 0, color.y * 0.05, x % 6 == 0 ? 1.0_f32 : 0])
+                let packed   = Shading.packUpscaleWeight(random.nextF32(0, Upscaler.MaxWeight), Upscaler.MaxWeight)
+                let lifetime = cast(u8, x % 3 == 0 ? random.nextF32() * 255 + 0.5 : 0)
+                let reactive = cast(u8, x % 6 == 0 ? 255 : 0)
+                weights.add([cast(u8, packed.x * 255 + 0.5), lifetime, cast(u8, packed.y * 255 + 0.5), reactive])
+                locks.add(Gpu.CpuTexel.floatToHalf(color.y * 0.05 * lifetime / 255))
             }
         }
 
@@ -146,16 +159,18 @@ func sceneTexels()->Array!{Shading.F32x4}
         trial.addTexture(SceneWidth, SceneHeight, .R32Float, scene.depth.toSlice())
         trial.addTexture(SceneWidth, SceneHeight, .Rgba32Float, scene.motion.toSlice())
         trial.addTexture(OutputWidth, OutputHeight, .Rgba32Float, history.toSlice())
-        trial.addTexture(OutputWidth, OutputHeight, .Rgba32Float, weights.toSlice())
+        trial.addTexture(OutputWidth, OutputHeight, Upscaler.WeightFormat, weights.toSlice())
         trial.addTexture(SceneWidth, SceneHeight, .R32Float, scene.previous.toSlice())
         trial.addTexture(1, 1, .R32Float, isCut)
         trial.addTexture(SceneWidth, SceneHeight, .Rgba32Float, opaques.toSlice())
-        trial.addImage(OutputWidth, OutputHeight, .Rgba16Float)
-        trial.addImage(OutputWidth, OutputHeight, .Rgba16Float)
+        trial.addTexture(OutputWidth, OutputHeight, Upscaler.LockFormat, locks.toSlice())
+        trial.addImage(OutputWidth, OutputHeight, Upscaler.OutputFormat)
+        trial.addImage(OutputWidth, OutputHeight, Upscaler.WeightFormat)
+        trial.addImage(OutputWidth, OutputHeight, Upscaler.LockFormat)
         let push = Shading.UpscalePush{
             hasHistory: isTemporal and kind != 12 ? 1 : 0,
             width: OutputWidth, height: OutputHeight,
-            clipGamma: 1.2, maxWeight: 16, lockDecay: 0.125, depthTolerance: 0.05,
+            clipGamma: 1.2, maxWeight: Upscaler.MaxWeight, lockDecay: 0.125, depthTolerance: 0.05,
             opaque: kind > 4 and kind < 9 ? 1 : 0, response: 2}
         trial.run!{Shading.UpscalePush}(Upscaler.shaders(isTemporal), push, func(push: *Shading.UpscalePush, tables: [..] const u32)
         {
@@ -168,16 +183,20 @@ func sceneTexels()->Array!{Shading.F32x4}
             push.previousDepth     = tables[6]
             push.cut               = tables[7]
             push.opaque            = push.opaque.exists() ? tables[8] : 0
-            push.destination       = tables[9]
-            push.weightDestination = tables[10]
+            push.lockLuminance     = tables[9]
+            push.destination       = tables[10]
+            push.weightDestination = tables[11]
+            push.lockDestination   = tables[12]
         }, [18, 12, 1])
 
         // The frames before it change what is written, except after a cut.
-        let written = cast([*] const f32, trial.results[2].toSlice().buffer)
+        let written = trial.results[2].toSlice()
         var kept: u32
         for i in cast(u64, OutputWidth * OutputHeight)
         {
-            kept += written[i * 4] > 1 ? 1 : 0
+            let bytes = Gpu.readTexel(Upscaler.WeightFormat, written.buffer, i)
+            let confidence = Shading.unpackUpscaleWeight([bytes[0], bytes[2]], Upscaler.MaxWeight)
+            kept += confidence > 1 ? 1 : 0
         }
 
         Swag.require((kept > OutputWidth * OutputHeight / 2) == (isTemporal and kind != 12 and kind != 10), Format.toString("% texels of kind % have a history", kept, kind))

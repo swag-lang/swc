@@ -16,8 +16,8 @@ private func waitForFrames(host: *Testing.HeadlessHost, window: *ViewerWindow, v
     host.paint(window)
 }
 
-// Returns a point of `view` where the HUD reports a target of `kind` named `key`.
-private func findHudTarget(view: *ModelView, kind: Prism.DebugDraw.HudTargetKind, key = "")->Math.Point
+// Returns a point of `view` where the HUD reports a target of `kind` named `key`, or `{-1, -1}`.
+private func hudTargetPoint(view: *ModelView, kind: Prism.DebugDraw.HudTargetKind, key: string)->Math.Point
 {
     let rect = view.clientRect()
     for row in cast(u32, rect.height / 2)
@@ -33,8 +33,28 @@ private func findHudTarget(view: *ModelView, kind: Prism.DebugDraw.HudTargetKind
         }
     }
 
-    Swag.require(false, Format.toString("no HUD target % '%'", kind, key))
-    return {}
+    return {-1, -1}
+}
+
+private func findHudTarget(view: *ModelView, kind: Prism.DebugDraw.HudTargetKind, key = "")->Math.Point
+{
+    let point = hudTargetPoint(view, kind, key)
+    Swag.require(point.x >= 0, Format.toString("no HUD target % '%'", kind, key))
+    return point
+}
+
+// Runs frames until the HUD shows the badge of `key`, then returns a point of it. Frames already
+// in flight still draw the former badges, and their number depends on the render thread.
+private func waitForHudBadge(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *ModelView, key: string)->Math.Point
+{
+    Threading.waitUntil("the HUD to show the badge", func|host, window, view, key|()->bool
+    {
+        host.runFrames(1)
+        host.paint(window)
+        return hudTargetPoint(view, .Badge, key).x >= 0
+    })
+
+    return findHudTarget(view, .Badge, key)
 }
 
 // Each way the picture differs from the factory settings is a badge over the model, which
@@ -107,8 +127,7 @@ private func findHudTarget(view: *ModelView, kind: Prism.DebugDraw.HudTargetKind
     waitForFrames(ref host, window, view, 1)
     view.setSwitch(.Wireframe, true)
     view.stepExposure(2)
-    waitForFrames(ref host, window, view, view.framesShown + 2)
-    let mark = findHudTarget(view, .Badge, "wireframe")
+    let mark = waitForHudBadge(ref host, window, view, "wireframe")
     view.pointHud(mark)
     Swag.require(view.hudHover.kind == .Badge)
     Swag.require(view.clickHud(mark))
@@ -116,8 +135,7 @@ private func findHudTarget(view: *ModelView, kind: Prism.DebugDraw.HudTargetKind
     Swag.require(not view.settings.wireframeVisible and view.settings.exposureStops != 0)
 
     view.setSwitch(.Normals, true)
-    waitForFrames(ref host, window, view, view.framesShown + 2)
-    Swag.require(view.clickHud(findHudTarget(view, .Badge, "normals")))
+    Swag.require(view.clickHud(waitForHudBadge(ref host, window, view, "normals")))
     host.runFrames(1)
     Swag.require(view.settings.exposureStops != 0 and not view.settings.normalsVisible)
 }

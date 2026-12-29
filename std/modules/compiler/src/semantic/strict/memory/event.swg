@@ -909,7 +909,7 @@ impl MemoryChecker
             for i in .graph.regions.count where .graph.ups[i] == i and .graph.regions[i].flags & .Param
             {
                 let given = cast(u32, i)
-                if given != region and not .isCallerView(given) and .endsRegion(held, given, known.count == 0) and not .isHolderOf(given, region, 0)
+                if given != region and not .isCallerView(given) and .endsRegion(held, given, known.count == 0) and not .isHolderOf(given, region)
                 {
                     .push(given)
                 }
@@ -948,8 +948,9 @@ impl MemoryChecker
         return TypeTable.isPair(types.storageKind(types.plainOf(.program.params[info.firstParam + item.root].type)))
     }
 
-    // Returns whether a region is a part of an object, in it or behind what it owns.
-    private mtd isHolderOf(holder, region, depth: u32)->bool
+    // Returns whether a region is a part of an object, in it or behind what it owns. Each region is seen once: in a dense graph, the paths are too
+    // many to follow each one.
+    private mtd isHolderOf(holder, region: u32)->bool
     {
         const MaxDepth = 8_u32
         if region == holder
@@ -957,15 +958,43 @@ impl MemoryChecker
             return true
         }
 
-        var at = depth == MaxDepth ? NoValue : .graph.regions[region].firstLink
-        while at != NoValue
+        var found: Array!{u32}
+        found.add(region)
+        var first = 0_u64
+        for _ in MaxDepth
         {
-            let link = .graph.links[at]
-            at = link.next
-            if link.kind == .Inside and .isHolderOf(holder, .graph.find(link.region), depth + 1)
+            let last = found.count
+            if first == last
             {
-                return true
+                break
             }
+
+            for i in first until last
+            {
+                var at = .graph.regions[found[i]].firstLink
+                while at != NoValue
+                {
+                    let link = .graph.links[at]
+                    at = link.next
+                    if link.kind != .Inside
+                    {
+                        continue
+                    }
+
+                    let next = .graph.find(link.region)
+                    if next == holder
+                    {
+                        return true
+                    }
+
+                    if not found.contains(next)
+                    {
+                        found.add(next)
+                    }
+                }
+            }
+
+            first = last
         }
 
         return false

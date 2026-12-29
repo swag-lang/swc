@@ -681,9 +681,10 @@ internal impl ImageStreaming
     }
 
     // Records which streamed images each material of `scene` reads, and how many texture units
-    // a local unit of each primitive spans in its first two coordinate sets, for the demand of
-    // each frame. Primitives are listed mesh by mesh, as the renderer uploads them.
-    mtd describeScene(scene: *const Scene, imageFirst: u32 = 0, materialFirst: u32 = 0, primitiveFirst: u32 = 0)
+    // a local unit of each primitive spans in its coordinate sets, for the demand of each frame.
+    // Primitives and any supplied densities are listed in the renderer's mesh order.
+    mtd describeScene(scene: *const Scene, imageFirst: u32 = 0, materialFirst: u32 = 0, primitiveFirst: u32 = 0,
+                      texelScales: [..] const ([4] f32) = [])
     {
         while .bindingFirst.count <= imageFirst
         {
@@ -747,6 +748,12 @@ internal impl ImageStreaming
         }
 
         .texelScales.resize(primitiveFirst)
+        if texelScales.count
+        {
+            .texelScales.add(texelScales)
+            return
+        }
+
         for mesh in scene.meshes
         {
             for primitive in mesh.primitives

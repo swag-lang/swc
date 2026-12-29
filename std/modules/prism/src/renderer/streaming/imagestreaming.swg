@@ -1492,7 +1492,8 @@ internal impl Renderer
     // Starts streaming the images the importer left in their files and gives each a one-texel
     // neutral texture. The materials can read the placeholder from their first frame without
     // changing shader key when the image arrives.
-    mtd startStreaming(scene: *const Scene, uses: [..] const ImageUsage, imageFirst: u32 = 0, materialFirst: u32 = 0, primitiveFirst: u32 = 0, backing: maybe Streaming.ISource = null) fail
+    mtd startStreaming(scene: *const Scene, uses: [..] const ImageUsage, imageFirst: u32 = 0, materialFirst: u32 = 0, primitiveFirst: u32 = 0,
+                       backing: maybe Streaming.ISource = null, texelScales: [..] const ([4] f32) = []) fail
     {
         .imageStreaming?.invalidatePlan()
         var stamps: Cook.SourceStampRequests
@@ -1522,7 +1523,7 @@ internal impl Renderer
         }
 
         streaming.images.resize(imageFirst + scene.images.count)
-        streaming.describeScene(scene, imageFirst, materialFirst, primitiveFirst)
+        streaming.describeScene(scene, imageFirst, materialFirst, primitiveFirst, texelScales)
         for index in imageFirst until streaming.images.count where streaming.images[index].stage != .Idle
         {
             let image = ref streaming.images[index]

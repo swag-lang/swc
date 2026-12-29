@@ -135,3 +135,71 @@ func replaceableImage(files: *DocumentFiles, name: string, color: Pixel.Color)->
     Swag.require(afterFront.pixelColor(16, 16).b > 240 and afterSide.pixelColor(16, 16).b > 240)
     renderer.finishFrames()
 }
+
+// A replacement whose second geometry exceeds the allocation budget keeps
+// both views on the prepared scene. Releasing pressure permits the same upload.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const MiB    = 1024 * 1024_u64
+    const Budget = 64 * MiB
+    let device = openTestDevice({validation: true, memoryBudget: Budget, renderMemoryReserve: 4 * MiB})
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let front = expect gpu.createTarget({width: 32, height: 32})
+    let side  = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(front)
+    defer gpu.destroyTarget(side)
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    var scene = texturedSquare({magFilter: .Nearest})
+    var red = Pixel.Image.create(4, 4, .RGBA8)
+    red.fill(Pixel.Color.fromRgb(255, 0, 0))
+    scene.images.add(#move red)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let settings = RenderSettings{neutralLighting: true, samples: 1, toneMapper: .Clamp}
+    let views: [2] RenderView = [
+        {view: renderer.createView(), camera: camera, target: front, settings: settings},
+        {view: renderer.createView(), camera: camera, target: side, settings: settings}]
+    expect renderer.renderViews(ref world, views)
+    let beforeFront = expect Prism.readTarget(gpu, front)
+    let beforeSide  = expect Prism.readTarget(gpu, side)
+    Swag.require(beforeFront.pixelColor(16, 16).r > 240 and beforeSide.pixelColor(16, 16).r > 240)
+
+    var replacement = texturedSquares(2, {magFilter: .Nearest})
+    var blue = Pixel.Image.create(4, 4, .RGBA8)
+    blue.fill(Pixel.Color.fromRgb(0, 0, 255))
+    replacement.images.add(blue)
+    replacement.images.add(#move blue)
+    replacement.meshes[1].primitives[0].positions.resize(128 * 1024)
+
+    let committed = device.stats().allocatedBytes
+    Swag.require(committed + 2 * MiB < Budget)
+    scope
+    {
+        let pressure = expect gpu.createBuffer({size: Budget - committed - 2 * MiB, usage: .Storage}, [])
+        defer gpu.destroyBuffer(pressure)
+        let before = device.stats()
+        requireError(try renderer.upload(ref replacement), GpuMemoryBudgetError)
+        let failed = device.stats()
+        Swag.require(failed.budgetDenials > before.budgetDenials and failed.retiringBytes <= before.retiringBytes)
+    }
+
+    expect renderer.renderViews(ref world, views)
+    let unchangedFront = expect Prism.readTarget(gpu, front)
+    let unchangedSide  = expect Prism.readTarget(gpu, side)
+    Swag.require(unchangedFront.pixels.toSlice() == beforeFront.pixels.toSlice() and
+                 unchangedSide.pixels.toSlice() == beforeSide.pixels.toSlice())
+
+    expect renderer.upload(ref replacement)
+    world.extract(ref replacement)
+    expect renderer.renderViews(ref world, views)
+    let afterFront = expect Prism.readTarget(gpu, front)
+    let afterSide  = expect Prism.readTarget(gpu, side)
+    Swag.require(afterFront.pixelColor(16, 16).b > 240 and afterSide.pixelColor(16, 16).b > 240)
+    renderer.finishFrames()
+}

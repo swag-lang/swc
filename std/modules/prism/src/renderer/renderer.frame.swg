@@ -77,7 +77,8 @@ impl Renderer
         let projection = .frameSlots[.frameSlot].camera.outputProjection
         var readback   = try .device.readTargetTexels(.pickingTarget)
         return PickingBuffer{width: desc.width, height: desc.height, texels: #move readback.bytes,
-                             generations: world.generations, lifetime: world.lifetime, inverseViewProjection: projection.inverted()}
+                             generations: world.generations, lifetime: world.lifetime, originRevision: world.originRevision,
+                             inverseViewProjection: projection.inverted()}
     }
 
     // Crops the unjittered view to the tile containing one output pixel. The tile origin

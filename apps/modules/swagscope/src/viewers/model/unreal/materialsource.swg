@@ -208,7 +208,16 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
         let parentPath = package.importPath(parent)
         if isContentReference(parentPath)
         {
-            let loaded = catch Package.load(try projectAsset(mounts, parentPath)) { return fallbackSurface(parameters) }
+            let loaded = catch Package.load(try projectAsset(mounts, parentPath))
+            {
+                var surface: SurfaceSource
+                if not landscape and interchangeSurface(parentPath, parameters, settings, ref surface)
+                {
+                    return #move surface
+                }
+
+                return fallbackSurface(parameters)
+            }
             for item in loaded.exports where isSurfaceClass(loaded.className(item))
             {
                 return try readSurfaceObject(mounts, ref loaded, item, parameters, settings, depth + 1, landscape)
@@ -1732,6 +1741,91 @@ func rotateTextureCoordinates(transform: *Prism.TextureTransform, center: Vector
     transform.rotation = transform.rotation + rotation
 }
 
+// These stock Interchange templates implement the glTF metallic-roughness material.
+// Recover their bindings when the engine plugin is absent from an installed project.
+private func interchangeSurface(path: string, parameters: *const MaterialParameters, settings: *SurfaceSettings, result: *SurfaceSource)->bool
+{
+    const Prefix = "/Interchange/gltf/MaterialInstances/"
+    if not Utf8.startsWith(path, Prefix)
+    {
+        return false
+    }
+
+    let name = path[Prefix.count to]
+    var mode: Prism.AlphaMode
+    var twoSided = false
+    switch name
+    {
+    case "MI_Default_Opaque", "MI_Default_Opaque_DS":
+        mode = .Opaque
+        twoSided = name == "MI_Default_Opaque_DS"
+    case "MI_Default_Mask", "MI_Default_Mask_DS":
+        mode = .Mask
+        twoSided = name == "MI_Default_Mask_DS"
+    case "MI_Default_Blend", "MI_Default_Blend_DS":
+        mode = .Blend
+        twoSided = name == "MI_Default_Blend_DS"
+    default:
+        return false
+    }
+
+    if not settings.known.has(.Blend)
+    {
+        settings.alphaMode = mode
+    }
+
+    if not settings.known.has(.TwoSided)
+    {
+        settings.doubleSided = twoSided
+    }
+
+    if not settings.known.has(.Cutoff)
+    {
+        settings.cutoff = 0.5
+        if let cutoff = findParameter(parameters.scalars.toSlice(), "alphacutoff")
+        {
+            settings.cutoff = Math.saturate(cutoff.value.factor.x)
+        }
+    }
+
+    let inputs = [SurfaceInput.BaseColor, .Normal, .Occlusion, .Roughness, .Metallic, .Emissive]
+    let textures = ["basecolortexture", "normaltexture", "occlusiontexture",
+                    "metallicroughnesstexture", "metallicroughnesstexture", "emissivetexture"]
+    let factors = ["basecolorfactor", "normalscale", "occlusionstrength",
+                   "roughnessfactor", "metallicfactor", "emissivefactor"]
+    for input, index in inputs
+    {
+        let value = ref result.values[cast(u32, input)]
+        if let sample = findParameter(parameters.samples.toSlice(), textures[index])
+        {
+            deref value = sample.value
+        }
+
+        if let factor = findParameter(parameters.scalars.toSlice(), factors[index])
+        {
+            value.factor = factor.value.factor
+            value.present = true
+        }
+        else if let factor = findParameter(parameters.colors.toSlice(), factors[index])
+        {
+            value.factor = factor.value.factor
+            value.present = true
+        }
+
+        // The glTF defaults for scalar metallic and roughness are both one.
+        if input == .Roughness or input == .Metallic
+        {
+            value.present = true
+            value.channel = input == .Roughness ? 1 : 2
+            value.singleChannel = true
+        }
+    }
+
+    // Only the serialized overrides and documented core glTF inputs are covered.
+    result.approximate = true
+    return true
+}
+
 private func fallbackSurface(parameters: *const MaterialParameters)->SurfaceSource
 {
     var result: SurfaceSource
@@ -1874,7 +1968,7 @@ private func samplePriority(slot: u32, name, path: string)->u32
         }
 
     case cast(u32, SurfaceInput.Occlusion):
-        if name == "ambientocclusion" or name == "aotexture"
+        if name == "ambientocclusion" or name == "aotexture" or name == "occlusiontexture"
         {
             return 100
         }

@@ -187,11 +187,12 @@ private struct Neighborhood
     low, high:         F32x4
     nearLow, nearHigh: F32x4     // Of the four texels around the center.
     change:            f32       // Largest change that the transparent draws made.
+    opaqueSum:         F32x3     // Jitter-centered sum of the opaque backdrop.
 }
 
 private impl Neighborhood
 {
-    mtd add(push: *const UpscalePush, start, last: S32x2, offset: F32x2)->ColorRow
+    mtd add(push: *const UpscalePush, start, last: S32x2, offset: F32x2, wx: F32x3, wy: f32)->ColorRow
     {
         let l   = clampTexel(start - cast(S32x2, [1, 0]), last)
         let m   = clampTexel(start, last)
@@ -199,10 +200,14 @@ private impl Neighborhood
         let row = ColorRow{push.color.fetch(l), push.color.fetch(m), push.color.fetch(r)}
         if push.opaque.exists()
         {
-            let a = transparencyChange(row.left, push.opaque.fetch(l))
-            let b = transparencyChange(row.middle, push.opaque.fetch(m))
-            let c = transparencyChange(row.right, push.opaque.fetch(r))
-            .change = Swag.max(.change, Swag.max(a, Swag.max(b, c)))
+            let left   = push.opaque.fetch(l)
+            let middle = push.opaque.fetch(m)
+            let right  = push.opaque.fetch(r)
+            let a      = transparencyChange(row.left, left)
+            let b      = transparencyChange(row.middle, middle)
+            let c      = transparencyChange(row.right, right)
+            .change    = Swag.max(.change, Swag.max(a, Swag.max(b, c)))
+            .opaqueSum += (left.xyz * wx.x + middle.xyz * wx.y + right.xyz * wx.z) * wy
         }
 
         if Swag.abs(offset.y) < 1
@@ -351,6 +356,19 @@ impl UpscalePush
     }
 }
 
+// Compare the current tint with nearby resolved history over a similar footprint.
+// On a stationary backdrop, the current opaque color also estimates the previous one.
+private func changedUpscaleTint(push: *const UpscalePush, view: *const ScreenView, opaque, tint: F32x3, previous: F32x2, coverage: f32)->f32
+{
+    let reach = 0.75 * view.viewport.zw
+    let a     = push.history.sample(view.linear(), previous - reach).xyz
+    let b     = push.history.sample(view.linear(), previous + cast(F32x2, [reach.x, -reach.y])).xyz
+    let c     = push.history.sample(view.linear(), previous + cast(F32x2, [-reach.x, reach.y])).xyz
+    let d     = push.history.sample(view.linear(), previous + reach).xyz
+    let old   = (a + b + c + d) * (0.25 * view.exposure.z)
+    return transparencyTintRejection(tint, transparentTint(old, opaque), coverage)
+}
+
 // Brings a frame to the size of the output with the samples of the frames before.
 #[Swag.Shader.Compute(8, 8)]
 func upscaleTemporal(push: UpscalePush)
@@ -375,11 +393,20 @@ func upscaleTemporal(push: UpscalePush)
     let center   = cast(S32x2, base)
     let offset   = base + 0.5 - position
 
+    var wx, wy: F32x3
+    if push.opaque.exists()
+    {
+        // Center the tint estimate over the output texel between render samples.
+        let alignment = 1.5 * offset
+        wx = [1 + alignment.x, 1, 1 - alignment.x]
+        wy = [1 + alignment.y, 1, 1 - alignment.y]
+    }
+
     var n = Neighborhood{low: splat4(1e30), high: splat4(-1e30), nearLow: splat4(1e30), nearHigh: splat4(-1e30)}
     let rows: [3] ColorRow = [
-        n.add(ref push, center - cast(S32x2, [0, 1]), last, offset - cast(F32x2, [0, 1])),
-        n.add(ref push, center, last, offset),
-        n.add(ref push, center + cast(S32x2, [0, 1]), last, offset + cast(F32x2, [0, 1]))]
+        n.add(ref push, center - cast(S32x2, [0, 1]), last, offset - cast(F32x2, [0, 1]), wx, wy.x),
+        n.add(ref push, center, last, offset, wx, wy.y),
+        n.add(ref push, center + cast(S32x2, [0, 1]), last, offset + cast(F32x2, [0, 1]), wx, wy.z)]
     let top    = rows[0].lumas()
     let middle = rows[1].lumas()
     let bottom = rows[2].lumas()
@@ -441,12 +468,41 @@ func upscaleTemporal(push: UpscalePush)
             lockedAt = locked
         }
 
-        // The transparent draws have no motion. Their mask is in the free channel of the weights, so that a surface that leaves also
-        // frees its history. One that stays in place over a pixel at rest leaves the history right: it only frees it as it moves with
-        // the pixel, or where its mask changed.
-        let speed    = Swag.vecLength(m.motion * size)
-        let settling = smoothstep(0.0, 0.25, speed)
-        let reject   = transparencyHistoryRejection!{3_u32, true}(reactive, lock.w, settling, push.weights, view.nearest(), m.previous, 0.5 / output)
+        // The scalar mask in the weights tracks movement and changes in coverage.
+        // On a still backdrop, even a stable mask can cover a new palette.
+        let speed         = Swag.vecLength(m.motion * size)
+        let settling      = smoothstep(0.0, 0.25, speed)
+        var reject        = transparencyHistoryRejection!{3_u32, true}(reactive, lock.w, settling, push.weights, view.nearest(), m.previous, 0.5 / output)
+        let coverage      = Swag.min(reactive, lock.w)
+        let exposureShift = Swag.abs(view.exposure.z - 1)
+        if coverage > 0.12 and
+           speed < 0.16 and
+           exposureShift < 0.07 and
+           push.opaque.exists() and
+           view.isEyeStill()
+        {
+            let sum    = rows[0].filtered(wx) * wy.x + rows[1].filtered(wx) + rows[2].filtered(wx) * wy.z
+            let opaque = n.opaqueSum / 9
+            let tint   = transparentTint(sum.xyz / 9, opaque)
+            let box    = transparentTint(fromYCoCg(n.m1 / 9).xyz, opaque)
+            let chroma = tint - splat3(Swag.vecReduceAdd(tint) / 3)
+            let boxHue = box - splat3(Swag.vecReduceAdd(box) / 3)
+
+            // Near the sampling limit, shifting the kernel can invent a tint that
+            // the full raster footprint does not support. Keep the history there.
+            let agreement = Swag.vecDot(chroma, boxHue) / Swag.max(Swag.vecDot(chroma, chroma), 1e-4)
+            let resolved  = smoothstep(0.35, 0.85, agreement)
+            if resolved > 0
+            {
+                let change = changedUpscaleTint(ref push, ref view, opaque, tint, m.previous, coverage)
+                let stable = (1 - smoothstep(0.03, 0.16, speed)) * (1 - smoothstep(0.015, 0.07, exposureShift))
+
+                // A strong tint reversal can outweigh the offset from the jittered sample.
+                let evidence = Swag.max(smoothstep(0.08, 0.47, confidence), smoothstep(0.45, 0.86, change))
+                reject = Swag.max(reject, smoothstep(0.02, 0.72, change) * stable * evidence * resolved)
+            }
+        }
+
         keep = 1 - Swag.max(m.mask, reject)
 
         // Free the pixels that are really uncovered, and keep part of the evidence where the jitter only moved an edge.

@@ -59,23 +59,6 @@ private func isGap(depth: Sampled, p, last, axis: S32x2)->bool
     return depth.fetch(Swag.max(p - axis, 0)).x < 1 and depth.fetch(Swag.min(p + axis, last)).x < 1
 }
 
-// A signed color change retains the palette that produced a stable scalar mask.
-// Normalize both changes before comparing them so that the jitter of a steady
-// tinted edge, which usually changes only the strength of the tint, can settle.
-private func changedTint(current, previous: F32x3, coverage: f32)->f32
-{
-    let strength = Swag.vecReduceMax(Swag.abs(current))
-    let old      = Swag.vecReduceMax(Swag.abs(previous))
-    if coverage <= 0.12 or Swag.min(strength, old) <= 0.025
-    {
-        return 0
-    }
-
-    let delta = Swag.vecReduceMax(Swag.abs(current - previous))
-    let hue   = Swag.vecReduceMax(Swag.abs(current / strength - previous / old))
-    return smoothstep(0.028, 0.115, delta) * smoothstep(0.20, 0.70, hue) * smoothstep(0.12, 0.28, coverage)
-}
-
 // Resolves the sub-pixel jitter of the projection over frames, after lighting and before post-processing (Karis 2014, with the
 // variance clipping of Salvi 2016).
 //
@@ -262,7 +245,7 @@ func antiAlias(push: AntiAliasingPush)
 
         let color  = centeredSum / 9
         let opaque = centeredOpaque / 9
-        tint     = (color - opaque) / ((1 + color) * (1 + opaque))
+        tint     = transparentTint(color, opaque)
         reactive = clamp(transparencyChange(colorSum / 9, opaqueSum / 9) * push.response, 0.0_f32, 1.0_f32)
         Swag.Shader.store(push.reactiveOut.image(), p, withAlpha(tint * 0.5 + 0.5, reactive).wxyz)
     }
@@ -332,7 +315,7 @@ func antiAlias(push: AntiAliasingPush)
             let exposureShift = Swag.abs(exposure - 1)
             if travelled < 0.16 and exposureShift < 0.07
             {
-                let tintRejection = changedTint(tint, previousMask.yzw * 2 - 1, Swag.min(reactive, wasShown))
+                let tintRejection = transparencyTintRejection(tint, previousMask.yzw * 2 - 1, Swag.min(reactive, wasShown))
                 let stable        = (1 - smoothstep(0.03, 0.16, travelled)) * (1 - smoothstep(0.015, 0.07, exposureShift))
                 reject = Swag.max(reject, tintRejection * stable)
             }

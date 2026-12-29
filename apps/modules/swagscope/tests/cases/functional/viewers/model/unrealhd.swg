@@ -31,14 +31,13 @@ using Core, Core.Math, Viewers.Model.Unreal
     var path: String
     scope
     {
-        var scene: Prism.Scene
         var files: SceneFiles
         var part = Prism.Primitive{material: 7}
         part.positions.add([Vector3{}, {1, 0, 0}, {0, 1, 0}])
         part.indices.add([0_u32, 1, 2])
         part.texCoordSets.resize(1)
         part.texCoordSets[0].add([Vector2{}, {1, 0}, {0, 1}])
-        expect files.storeGeometry(ref part, ref scene)
+        expect files.storeGeometry(ref part)
         Swag.require(part.positions.isEmpty() and part.material == 7)
         Swag.require(part.deferred.vertexCount == 3 and part.deferred.indexCount == 3)
         path = part.deferred.ranges[0].path

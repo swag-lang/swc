@@ -34,6 +34,15 @@ struct MoveMark
     name:           u32     // Name of the variable in the table of the program
 }
 
+// Holds a lock or an atomic, or what has one, that the source moves away with `#move`: a task can still have it.
+struct SyncMoveMark
+{
+    at:      u32     // Index of the instruction that follows
+    address: IrValue
+    offset:  u64
+    size:    u32
+}
+
 // Holds a variable that can point to another one.
 struct ViewMark
 {
@@ -261,6 +270,7 @@ struct FunctionMarks
     fields:         Array!{FieldMark}         // In the order of the instructions, for a strict source only
     methods:        Array!{MethodMark}        // The same
     conditions:     Array!{ConditionMark}     // The same
+    syncMoves:      Array!{SyncMoveMark}      // In the order of the instructions, for a strict source only
     failures:       Array!{u32}               // Returns of a call that failed, whose result nobody reads, by index
     counts:         Array!{IrValue}           // Words that are numbers for the program, and never addresses
     numbers:        Array!{u32}               // Stores in the place of a number, by index: nobody reads an address there
@@ -299,6 +309,7 @@ impl FunctionMarks
         .fields.clear()
         .methods.clear()
         .conditions.clear()
+        .syncMoves.clear()
         .digits.clear()
         .raws.clear()
         .allocators.clear()
@@ -378,6 +389,11 @@ impl FunctionMarks
         while .methods.count != 0 and .methods.back().at >= count
         {
             .methods.removeBack()
+        }
+
+        while .syncMoves.count != 0 and .syncMoves.back().at >= count
+        {
+            .syncMoves.removeBack()
         }
 
         while .conditions.count != 0 and .conditions.back().at >= count
@@ -472,6 +488,11 @@ impl FunctionMarks
         }
 
         .changes.moveTo(places)
+
+        for ref item in .syncMoves
+        {
+            item.at = places[item.at]
+        }
 
         for ref item in .places
         {

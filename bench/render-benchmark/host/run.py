@@ -23,11 +23,22 @@ PREFIX_MODES = ('Graphics join', 'Graphics early', 'Queue join', 'Queue early',
 FAMILY_MODES = ('Independent', 'Producer chain', 'Shared overlay')
 FAMILY_SHAPES = tuple((size, count, mode) for size in range(2) for count in (1, 2, 4, 8)
                       for mode in range(1 if count == 1 else len(FAMILY_MODES)))
+RECORD_LAYOUT_CASES = {
+    ('table', 16_384, 0, 0): 512,
+    ('table', 16_384, 4, 6): 512,
+    ('table', 512, 4, 32): 512,
+    ('table', 512, 256, 8): 512,
+    ('table', 512, 512, 32): 512,
+    ('graph', 4_097, 0, 0): 96,
+    ('graph', 4_096, 4, 6): 96,
+    ('graph', 512, 256, 8): 96,
+    ('graph', 513, 512, 32): 96,
+}
 
 
 def build(compiler, output, scenario):
     module = REPO / 'std/modules/prism'
-    if scenario in ('handoff', 'family', 'transforms', 'deformation', 'morphs', 'queue-boundary'):
+    if scenario in ('handoff', 'family', 'transforms', 'deformation', 'morphs', 'queue-boundary', 'record-layout'):
         command = [str(compiler), 'build', '--artifact-kind', 'test']
     else:
         command = [str(compiler), 'test', '--engine', 'native', '--artifact-kind', 'executable']
@@ -328,6 +339,48 @@ def report_prefix(replays):
                   f' | {caller}/{count} | {ahead}/{count} | {missed_on_caller}/{missed} |')
 
 
+def record_layout_samples(log):
+    groups = {shape: {} for shape in RECORD_LAYOUT_CASES}
+    frequency = workers = 0
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if line.startswith('record clock '):
+            _, _, clock, _, count = line.split()
+            frequency, workers = int(clock), int(count)
+        elif line.startswith('record '):
+            _, stage, *fields = line.split()
+            lists, writers, per_list, sample, setup, recording, finish, capacity, checksum, flushed = map(int, fields)
+            group = groups[stage, lists, writers, per_list]
+            expected_checksum = writers * (32 * (writers - 1) + per_list + 1)
+            if (sample in group or checksum != expected_checksum
+                    or flushed != writers * per_list * 1024 or min(setup, recording, finish, capacity) < 0):
+                raise ValueError(f'{log}: invalid recording sample for {stage}, {lists} lists, tick {sample}')
+            group[sample] = (setup, recording, finish, capacity, flushed)
+
+    if frequency <= 0 or any(group.keys() != set(range(RECORD_LAYOUT_CASES[shape])) for shape, group in groups.items()):
+        raise ValueError(f'{log}: missing clock frequency or recording samples')
+    return frequency, groups, workers
+
+
+def report_record_layout(replays):
+    counts = {workers for _, _, workers in replays}
+    if len(counts) != 1:
+        raise ValueError('worker count changed across replay rounds')
+    print(f'{counts.pop()} runtime workers, {len(replays)} rounds. Median of run p50 / p95 in microseconds.')
+    print('| Case | Lists | Writers | Records per writer | Range bytes | Flushed bytes | Setup | Recording | Finish |')
+    print('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |')
+    for stage, lists, writers, per_list in RECORD_LAYOUT_CASES:
+        shape = stage, lists, writers, per_list
+        # The table measures its flush alone. The graph also submits the recorded commands.
+        runs = [(groups[shape].values(), 1_000_000 / clock) for clock, groups, _ in replays]
+        sizes = {(row[3], row[4]) for run, _ in runs for row in run}
+        if len(sizes) != 1:
+            raise ValueError(f'record storage changed across replay rounds for {shape}')
+        capacity, flushed = sizes.pop()
+        timing = ' | '.join(duration_summary([[row[metric] * scale for row in run] for run, scale in runs],
+                                             (0.5, 0.95)) for metric in range(3))
+        print(f'| {stage} | {lists:,} | {writers:,} | {per_list} | {capacity:,} | {flushed:,} | {timing} |')
+
+
 def duration_summary(runs, percentiles):
     ordered = [sorted(run) for run in runs]
     values = [median([median(run) if percentile == 0.5 else run[math.ceil(percentile * len(run)) - 1]
@@ -377,7 +430,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family', 'transforms', 'deformation', 'morphs', 'queue-boundary'), default='scheduling')
+    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family', 'transforms', 'deformation', 'morphs', 'queue-boundary', 'record-layout'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
     parser.add_argument('--trace-views', action='store_true', help='record view stages in scheduling replay logs')
     parser.add_argument('--native-cadence', action='store_true', help='pace cadence at 60 Hz and poll native Vulkan tickets')
@@ -418,6 +471,8 @@ def main():
             replays.append(morph_samples(log))
         elif args.scenario == 'queue-boundary':
             replays.append(prefix_samples(log))
+        elif args.scenario == 'record-layout':
+            replays.append(record_layout_samples(log))
         else:
             replay, workers = samples(log)
             replays.append(replay)
@@ -442,6 +497,9 @@ def main():
         return
     if args.scenario == 'queue-boundary':
         report_prefix(replays)
+        return
+    if args.scenario == 'record-layout':
+        report_record_layout(replays)
         return
 
     if len(counts) != 1:

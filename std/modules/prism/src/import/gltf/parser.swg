@@ -101,7 +101,7 @@ struct Parser
 
 impl Parser
 {
-    mtd run(glbBytes: u64 = 0)->Scene fail
+    mtd run(glbBytes: u64 = 0, stampImages = true)->Scene fail
     {
         if glbBytes
         {
@@ -126,7 +126,7 @@ impl Parser
 
         result.samplers = try .importSamplers()
         try .selectImageSources()
-        try .startImages()
+        try .startImages(stampImages)
         result.textures  = try .importTextures()
         result.materials = try .importMaterials()
         result.textures.add(.addedTextures.toSlice())
@@ -904,7 +904,7 @@ impl Parser
 
     // Finds the bytes of every image, then starts reading and decoding them as jobs of
     // `imageDecodes`.
-    mtd startImages() fail
+    mtd startImages(stampImages: bool) fail
     {
         with var imageOptions: Pixel.DecodeOptions
         {
@@ -916,7 +916,7 @@ impl Parser
         .imageDecodes.setup(.document.images.count, imageOptions, me.options.textureCompression)
         .imageFiles.resize(.document.images.count)
         var glbModified: Time.DateTime
-        if .options.deferImageFiles and .glbRead
+        if stampImages and .options.deferImageFiles and .glbRead
         {
             glbModified = (try File.info(.options.documentPath)).lastWriteTime
         }

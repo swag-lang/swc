@@ -1005,3 +1005,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   enum does not promise that it holds one of its values, and then `cast #bit` needs no trust either.
 - Done when: the reference says what a closed enum can hold, and the checker agrees.
 - Related: design.safety.005
+
+### design.safety.019 — Two right programs that the threads checker refuses
+
+- Tags: #safety #threads #false-refusal
+- Problem: Two forms that lose nothing are refused, and each has a way around.
+- Evidence: (1) `return cell` of a local that holds a `Swag.Mutex` is a copy, so that it needs trust: `return #move cell` says the same without it. No
+  source of the workspaces has the first form. (2) A group cannot receive on loan a field of its own variable, also when the data is declared before the
+  group in one struct, where the end of the group comes first. A rule by positions was wrong for arrays, whose elements end in the order of their
+  declaration, so that a narrower rule has to follow the types: the two places part at fields of a struct, never at elements, the field of the data
+  comes first, and no struct on the way has an `opDrop` of its own.
+- Next: nothing until a source needs one of the two.
+- Done when: the form that a source needs is accepted, and the same with an array, an `opDrop` or a group declared first is refused.
+- Related: design.safety.005

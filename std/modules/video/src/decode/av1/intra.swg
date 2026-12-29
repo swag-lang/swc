@@ -76,11 +76,11 @@ private func prepareEdges!{T}(above, left: [*] T, plane: [*] const T, stride: u3
         let inFrame  = block.lastColumn >= block.column ? block.lastColumn - block.column + 1 : 1_u32
         let readable = min(reach, inFrame)
         Memory.copy(above, before, readable * #sizeof(T))
-        fillSamples!{T}(above + readable, before[readable - 1], count - readable)
+        fillSamples!{T}(Swag.makeSlice(above + readable, count - readable), before[readable - 1])
     }
     else
     {
-        fillSamples!{T}(above, block.haveLeft ? (origin - 1)[0] : cast(T, middle - 1), count)
+        fillSamples!{T}(Swag.makeSlice(above, count), block.haveLeft ? (origin - 1)[0] : cast(T, middle - 1))
     }
 
     if block.haveLeft
@@ -95,11 +95,11 @@ private func prepareEdges!{T}(above, left: [*] T, plane: [*] const T, stride: u3
             source      += stride
         }
 
-        fillSamples!{T}(left + readable, left[readable - 1], count - readable)
+        fillSamples!{T}(Swag.makeSlice(left + readable, count - readable), left[readable - 1])
     }
     else
     {
-        fillSamples!{T}(left, block.haveAbove ? before[0] : cast(T, middle + 1), count)
+        fillSamples!{T}(Swag.makeSlice(left, count), block.haveAbove ? before[0] : cast(T, middle + 1))
     }
 
     var corner = cast(T, middle)
@@ -145,7 +145,7 @@ private func predictDc!{T}(destination: [*] T, stride: u32, above, left: [*] con
     let value = count ? (sum + (count >> 1)) / count : 1_u32 << (block.bitDepth - 1)
     for row in height
     {
-        fillSamples!{T}(destination + cast(u64, row) * stride, cast(T, value), width)
+        fillSamples!{T}(Swag.makeSlice(destination + cast(u64, row) * stride, width), cast(T, value))
     }
 }
 
@@ -373,7 +373,7 @@ private func predictDirectional!{T}(destination: [*] T, stride: u32, above, left
     {
         for row in height
         {
-            fillSamples!{T}(destination + cast(u64, row) * stride, left[row], width)
+            fillSamples!{T}(Swag.makeSlice(destination + cast(u64, row) * stride, width), left[row])
         }
 
         return
@@ -497,7 +497,7 @@ private func betweenSamples!{T}(edge: [*] const T, position: s32, upsampled: boo
 // Predicts the rows of a block that follow one edge, which goes on past its entry `last` with that value.
 private func predictPastEdge!{T}(destination: [*] T, stride: u32, edge: [*] T, slope, last, width, height, upsample: u32)
 {
-    fillSamples!{T}(edge + last + 1, edge[last], 82)
+    fillSamples!{T}(Swag.makeSlice(edge + last + 1, 82), edge[last])
     let count = min(width, 16_u32)
     for row in height
     {
@@ -506,7 +506,7 @@ private func predictPastEdge!{T}(destination: [*] T, stride: u32, edge: [*] T, s
         let base     = position >> (6 - upsample)
         if base >= last
         {
-            fillSamples!{T}(line, edge[last], width)
+            fillSamples!{T}(Swag.makeSlice(line, width), edge[last])
             continue
         }
 

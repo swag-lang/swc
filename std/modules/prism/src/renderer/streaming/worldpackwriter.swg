@@ -25,8 +25,8 @@ impl WorldPackWriter
     // A compact cell requires positive uniform scale, a proper rotation, horizontal coordinates
     // within the cell and mesh indices up to 65,535. Other cells store full affine transforms.
     // Compact cells quantize X, Z and rotation and preserve elevation and scale as floats.
-    // Fails when `glb` has an invalid mesh table or references an external buffer or image.
-    // Also fails if the spool cannot be created or written.
+    // Fails when `glb` has an invalid mesh table, references external files, or uses inline data
+    // that requires eager meshes or images. Also fails if the spool cannot be created or written.
     func create(path: string, glb: [..] const u8, compactCellSize: f32 = 0)->WorldPackWriter fail
     {
         if not Gltf.isGlb(glb)

@@ -290,6 +290,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   With 512 concurrent lists writing 32 records each, recording p95 rose from 1.26 to
   1.75 ms and the median rose from 284 to 333 microseconds. The payloads and flushes matched.
   Keep the existing layout for now.
+- Evidence: The [record-layout replay](../bench/render-benchmark/host/README.md#sizing-cpu-graph-record-ranges)
+  measures CPU metadata, payloads, flushes and frame timings. For four writers across 16,384
+  lists, a compact range array with a list index used 65,632 bytes instead of 393,216 and
+  reduced isolated setup p95 from 9.74 to 1.49 microseconds. Across 512 concurrent writers the
+  full-graph recording p95 rose from 243.06 to 288.09 microseconds. Skipping ranges only when
+  there were no writers also raised the recording tail of the dense control.
 - Next: Measure recording CPU cost and peak descriptors under delayed retirement on coherent and
   noncoherent devices.
 - Done when: Validate capacity before recording or provide a bounded overflow path. Report
@@ -397,6 +403,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   result, as does a pick completed after its scene was replaced.
   A retained pick restores the renderer settings after recording, even when it submits
   no work or when the submission fails. The readback remains asynchronous.
+- Progress: The owned worker stages at most eight picks at a time and drains unavailable
+  requests within the original request limit before continuing. Publishing a result looks
+  up its serial in the ordered queue. With 8,192 pending picks, five CPU replay rounds
+  reduced initial staging p95 from 44.93 to 0.06 microseconds and scratch space from
+  256 KiB to 256 bytes. A native replay completes a retained pick after twelve unavailable
+  requests without a new frame request.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding
@@ -646,6 +658,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   threshold. Perspective and orthographic lenses both use the larger scale. The Vulkan
   resize test preserves jittered rendering and reconstructs picks within 0.25 pixel at both
   output sizes with finite and infinite perspective.
+- Progress: CPU frustum extraction normalizes in wider precision when a finite camera
+  matrix would overflow or underflow the intermediate single-precision plane. The
+  accepted host projection stays unchanged and the narrow lens rejects off-axis boxes.
 - Next: Measure motion vectors during output resize with shifted lenses, and exercise
   cluster LOD and world overlays under a rolled host camera.
 - Done when: Compare projected corners and interior points against the authored matrices

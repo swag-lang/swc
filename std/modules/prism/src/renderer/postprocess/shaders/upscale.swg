@@ -29,7 +29,8 @@
 // linear radiance with the exposure, multiplied by its coverage, and the history follows a change of exposure by its ratio. The texels
 // of the background, which have no motion in the G-buffer, move with the camera at the far plane.
 //
-// The spatial pass is a separable Lanczos-2 filter of the sixteen texels around the center, held within the four nearest, on one frame.
+// The spatial pass follows continuous diagonal edges within the nearest four texels. Elsewhere it filters sixteen texels with
+// separable Lanczos-2 weights, held within the four nearest, on one frame.
 
 // Encodes one weight in two UNORM channels. Their linear combination also decodes
 // the bilinear interpolation of the weights across texels.
@@ -90,6 +91,8 @@ private func spatialWeights(place: f32)->F32x4
     return place < 0.5 ? weights : weights.wzyx
 }
 
+private func spatialContrast(a, b: F32x4)->f32 => Swag.vecReduceMax(Swag.abs(a - b))
+
 // Brings one frame to the size of the output.
 #[Swag.Shader.Compute(8, 8)]
 func upscaleFrame(push: UpscalePush)
@@ -123,7 +126,33 @@ func upscaleFrame(push: UpscalePush)
         return
     }
 
-    let part = position - Swag.floor(position)
+    let part   = position - Swag.floor(position)
+    let ad     = spatialContrast(a, d)
+    let bc     = spatialContrast(b, c)
+    let across = Swag.max(ad, bc)
+    if across > 1e-4 and Swag.min(ad, bc) < across * 0.22
+    {
+        // Orient the cell so its closer colors lie on the a-d diagonal. A
+        // continuation on each side distinguishes an edge from a bright dot.
+        let mirror = ad > bc
+        let xx     = mirror ? x.wzyx : x
+        let bSide  = mirror ? a : b
+        let cSide  = mirror ? d : c
+        let above  = Swag.min(spatialContrast(bSide, color.fetch([xx.y, y.x])), spatialContrast(bSide, color.fetch([xx.w, y.z])))
+        let below  = Swag.min(spatialContrast(cSide, color.fetch([xx.x, y.y])), spatialContrast(cSide, color.fetch([xx.z, y.w])))
+        if Swag.max(above, below) < across * 0.30
+        {
+            let u        = mirror ? 1 - part.x : part.x
+            let v        = part.y
+            let first    = mirror ? b : a
+            let end      = mirror ? c : d
+            let diagonal = first * (1 - Swag.max(u, v)) + end * Swag.min(u, v)
+            let sides    = bSide * Swag.max(u - v, 0) + cSide * Swag.max(v - u, 0)
+            Swag.Shader.store(output, p, diagonal + sides)
+            return
+        }
+    }
+
     let wx   = spatialWeights(part.x)
     let wy   = spatialWeights(part.y)
     var sum  = (color.fetch([x.x, y.x]) * wx.x + color.fetch([x.y, y.x]) * wx.y + color.fetch([x.z, y.x]) * wx.z + color.fetch([x.w, y.x]) * wx.w) * wy.x

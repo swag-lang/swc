@@ -167,7 +167,7 @@ internal func loadGlbFile(stream: *File.FileStream, size: u64, directory: string
     })
 }
 
-internal func loadGlbRanges(size: u64, directory: maybe string, options: ImportOptions, read: func||(u64, [..] u8)->bool fail)->Scene fail
+internal func loadGlbRanges(size: u64, directory: maybe string, options: ImportOptions, read: func||(u64, [..] u8)->bool fail, stampImages = true)->Scene fail
 {
     let threshold = options.deferExternalAboveBytes
     let forceRanges = options.deferMeshBuffers or options.deferImageFiles or (directory != null and threshold != 0 and size > threshold)
@@ -192,7 +192,7 @@ internal func loadGlbRanges(size: u64, directory: maybe string, options: ImportO
         .loadedBytes   = glb.layout.json.size
     }
 
-    var scene = try parser.run(size)
+    var scene = try parser.run(size, stampImages)
     scene.limitDeferredImages(options)
     return #move scene
 }

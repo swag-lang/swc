@@ -34,10 +34,10 @@ private struct GatherInputs
 
 impl GatherInputs
 {
-    private func create(device: *CpuDevice, layers: TracedLayers, materialFactors = false, studio = false)->GatherInputs
+    private func create(device: *CpuDevice, layers: TracedLayers, materialFactors = false, studio = false, emitters = false)->GatherInputs
     {
         const CellBytes = (Shading.GatherCells + 1 + 2 * Shading.GatherClaims) * 16_u64
-        var result = GatherInputs{gather: GatherScene.create(), probes: ProbeScene.create(false, isCentered: true), traced: TracedTrial.create(device, layers, materialFactors, studio: studio)}
+        var result = GatherInputs{gather: GatherScene.create(), probes: ProbeScene.create(false, isCentered: true), traced: TracedTrial.create(device, layers, materialFactors, studio: studio, emitters: emitters)}
         var random: Random.Generator
         for _ in result.gather.scene.depth.count
         {
@@ -203,19 +203,22 @@ private func countCells(bytes: [..] const u8)->CellCount
     }
 }
 
-// A factor-only scene keeps the same samples and refreshed cells with either shader, including in studio light.
+// A factor-only scene keeps its samples and refreshed cells with either shader, including studio light and mesh emitters.
 #test
 {
-    for kind in 4_u32
+    for kind in 8_u32
     {
         let hasTop = (kind & 1) != 0
-        let studio = kind >= 2
+        let studio = (kind & 2) != 0
+        let emitters = kind >= 4
         let device = TracedTrial.open(hasTop)
         defer CpuDevice.close(device)
         device.useThreadPool(false)
-        var inputs = GatherInputs.create(device, .Opaque, materialFactors: true, studio: studio)
+        var inputs = GatherInputs.create(device, .Opaque, materialFactors: true, studio: studio, emitters: emitters)
         let scene = ref inputs.traced.renderer.rayScene
-        Swag.require(scene.frame.environment.x == (studio ? 1 : 0) and GlobalIllumination.factorTrace(scene))
+        Swag.require(scene.frame.environment.x == (studio ? 1 : 0))
+        Swag.require((scene.frame.counts.x != 0) == emitters)
+        Swag.require(emitters ? GlobalIllumination.emitterFactorTrace(scene) : GlobalIllumination.factorTrace(scene))
         inputs.placeReceivers()
         var referenceImage, referenceCells: Array!{u8}
         for factors in [false, true]
@@ -224,7 +227,7 @@ private func countCells(bytes: [..] const u8)->CellCount
             var gather: StageTrial
             inputs.addTo(ref gather)
             gather.addImage(GatherScene.Width, GatherScene.Height, .Rgba32Float)
-            let trace = ScreenSpaceLighting.gatherStage(false, hasTop, scene.traceMaterials, factors)
+            let trace = ScreenSpaceLighting.gatherStage(false, hasTop, scene.traceMaterials, factors: factors and not emitters, emitterFactors: factors and emitters)
             gather.run!{Shading.GatherPush}(trace.sources(), inputs.push(10, 0), func(push, tables) => GatherInputs.fill(push, tables),
                                           [GatherScene.TilesX, GatherScene.TilesY, 1])
 
@@ -233,7 +236,7 @@ private func countCells(bytes: [..] const u8)->CellCount
             var refresh: StageTrial
             inputs.addTo(ref refresh)
             refresh.addImage(GatherScene.Width, GatherScene.Height, .Rgba32Float)
-            let light = ScreenSpaceLighting.gatherStage(true, hasTop, scene.traceMaterials, factors)
+            let light = ScreenSpaceLighting.gatherStage(true, hasTop, scene.traceMaterials, factors: factors and not emitters, emitterFactors: factors and emitters)
             refresh.run!{Shading.GatherPush}(light.sources(), inputs.push(10, 0), func(push, tables) => GatherInputs.fill(push, tables),
                                             [Shading.GatherClaims / 64, 1, 1])
 

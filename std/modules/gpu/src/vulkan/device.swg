@@ -58,6 +58,33 @@ struct VulkanDeviceOptions
     }
 }
 
+// Bytes this Vulkan allocator holds on one physical heap.
+struct VulkanHeapAllocationStats
+{
+    public readonly
+    {
+        committedBytes: u64     // Bytes committed in native device-memory blocks.
+        usedBytes:      u64     // Bytes assigned to resources and placement heaps, including ranges awaiting reclamation.
+        retiringBytes:  u64     // Part of usedBytes awaiting GPU work or native destruction.
+    }
+}
+
+public impl VulkanHeapAllocationStats
+{
+    // Returns the unassigned bytes within committed blocks, including alignment gaps.
+    mtd const freeBytes()->u64 => .committedBytes - .usedBytes
+}
+
+// The allocator's usage on each physical heap, in the order of [[Gpu.DeviceMemory]].
+struct VulkanAllocationStats
+{
+    public readonly
+    {
+        heapCount: u32
+        heaps:     [MaxDeviceMemoryHeaps] VulkanHeapAllocationStats
+    }
+}
+
 // Counters a [[Gpu.VulkanDevice]] keeps for tests and diagnostics.
 struct VulkanDeviceStats
 {
@@ -534,6 +561,19 @@ impl VulkanDevice
         result.shaderCompiles   = shaders.compiled
         result.shadersFound     = shaders.found
         result.pendingPipelines = cast(u32, .cookJobs.count)
+        return result
+    }
+
+    // Snapshots allocation counters on the device owner without polling queues or the driver.
+    mtd const allocationStats()->VulkanAllocationStats
+    {
+        var result: #returntype
+        result.heapCount = .memory.properties.memoryHeapCount
+        for index in result.heapCount
+        {
+            result.heaps[index] = {.memory.committedByHeap[index], .memory.usedByHeap[index], .memory.retiringByHeap[index]}
+        }
+
         return result
     }
 

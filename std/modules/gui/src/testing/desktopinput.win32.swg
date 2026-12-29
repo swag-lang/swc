@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Testing
 #global if #os == Swag.TargetOs.Windows
@@ -24,6 +25,62 @@ private func SendInput(count: u32, packets: *const DesktopInputPacket, size: s32
 #[Foreign("user32", callconv: Swag.CallConv.C)]
 private func AttachThreadInput(attachThread, otherThread: u32, attach: BOOL)->BOOL
 
+// Returns whether Windows took the packet.
+#[Swag.Trusted("'DesktopInputPacket' has the layout and the size of INPUT, and the system reads the one that the count says")]
+private func sendPacket(packet: DesktopInputPacket)->bool
+{
+    var sent = packet
+    return SendInput(1, ref sent, #sizeof(DesktopInputPacket)) == 1
+}
+
+#[Swag.Trusted("The system only gives the number of a window")]
+private func foregroundWindow()->HWND => GetForegroundWindow()
+
+#[Swag.Trusted("The system only reads the number of the window, and refuses one that is wrong")]
+private func activateWindow(window: HWND)->bool => SetForegroundWindow(window) != FALSE
+
+// Returns whether the window shown at a point of the screen is this one.
+#[Swag.Trusted("Both calls only take and give numbers, and the number of no window is refused")]
+private func isShownAt(window: HWND, x, y: s32)->bool
+{
+    let top = GetAncestor(WindowFromPoint(POINT{x, y}), GA_ROOT)
+    return top != null and top == window
+}
+
+// Returns whether the window shown at a point is the overflow of the notification area.
+#[Swag.Trusted("The system writes at most 'className.count' characters, and returns how many it wrote before the zero")]
+private func isOverflowAt(x, y: s32)->bool
+{
+    var className: [128] CHAR
+    let window = GetAncestor(WindowFromPoint(POINT{x, y}), GA_ROOT)
+    let length = GetClassNameA(window, ref className[0], cast(s32, className.count))
+    let name   = Swag.makeString(ref className[0], length)
+    return name == "TopLevelWindowForOverflowXamlIsland" or name == "NotifyIconOverflowWindow"
+}
+
+// Gives the foreground to a window, through the input queue of the thread that has it.
+#[Swag.Trusted("The calls only take and give numbers, the address of 'processId' is used during the call, and the queues are detached on each way out")]
+private func takeForeground(window: HWND)
+{
+    let foreground       = GetForegroundWindow()
+    var processId: DWORD
+    let foregroundThread = GetWindowThreadProcessId(foreground, ref processId)
+    let currentThread    = GetCurrentThreadId()
+    if foregroundThread != currentThread
+    {
+        Swag.require(AttachThreadInput(currentThread, foregroundThread, TRUE),
+                     "Windows could not attach the foreground input queue")
+        defer discard AttachThreadInput(currentThread, foregroundThread, FALSE)
+        Swag.require(SetForegroundWindow(window),
+                     "Windows did not activate the test window")
+    }
+    else
+    {
+        Swag.require(SetForegroundWindow(window),
+                     "Windows did not activate the test window")
+    }
+}
+
 // Reports whether the Shell currently shows this icon in its notification overflow flyout.
 // It lets an interactive test open the chevron only when that flyout is closed.
 func isTrayIconInOverflow(surface: *Surface)->bool
@@ -34,18 +91,13 @@ func isTrayIconInOverflow(surface: *Surface)->bool
         return false
     }
 
-    let point  = POINT{(bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2}
-    let window = GetAncestor(WindowFromPoint(point), GA_ROOT)
-    var className: [128] CHAR
-    let length = GetClassNameA(window, ref className[0], cast(s32, className.count))
-    let name   = String.from(Swag.makeString(ref className[0], length))
-    return name == "TopLevelWindowForOverflowXamlIsland" or name == "NotifyIconOverflowWindow"
+    return isOverflowAt((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2)
 }
 
 // Clicks a notification-area icon through Windows input, restoring the pointer after the gesture.
 // An icon in the closed overflow area first yields the chevron's bounds: click once to open the
 // overflow, let it settle, then call again. Run only on an interactive desktop.
-func clickTrayIcon(app: *Application, surface: *Surface, button: Input.MouseButton, count = 1_u32)
+func clickTrayIcon(app: *Application, surface: *Surface, button: Input.MouseButton, count = 1_u32) where waits
 {
     Swag.require(count > 0 and (button == .Left or button == .Right))
     var bounds: RECT
@@ -60,19 +112,16 @@ func clickTrayIcon(app: *Application, surface: *Surface, button: Input.MouseButt
     let up   = button == .Right ? 0x0010_u32 : 0x0004_u32
     for _ in count
     {
-        var press = DesktopInputPacket{kind: 0, flags: down}
-        Swag.require(SendInput(1, ref press, #sizeof(DesktopInputPacket)) == 1,
+        Swag.require(sendPacket(DesktopInputPacket{kind: 0, flags: down}),
                      "Windows could not press the notification icon")
         var held = true
         defer if held
         {
-            var release = DesktopInputPacket{kind: 0, flags: up}
-            discard SendInput(1, ref release, #sizeof(DesktopInputPacket))
+            discard sendPacket(DesktopInputPacket{kind: 0, flags: up})
         }
 
         app.runFrame()
-        var release = DesktopInputPacket{kind: 0, flags: up}
-        Swag.require(SendInput(1, ref release, #sizeof(DesktopInputPacket)) == 1,
+        Swag.require(sendPacket(DesktopInputPacket{kind: 0, flags: up}),
                      "Windows could not release the notification icon")
         held = false
         app.runFrame()
@@ -91,7 +140,7 @@ impl DesktopInput
 {
     internal mtd openNative()
     {
-        .priorForeground = GetForegroundWindow()
+        .priorForeground = foregroundWindow()
         Swag.require(.priorForeground != null, "the desktop has no foreground window")
     }
 
@@ -119,35 +168,18 @@ impl DesktopInput
 
         if .mousePressed
         {
-            var mouseUp = DesktopInputPacket{kind: 0, flags: 0x0004}
-            discard SendInput(1, ref mouseUp, #sizeof(DesktopInputPacket))
+            discard sendPacket(DesktopInputPacket{kind: 0, flags: 0x0004})
         }
 
-        discard SetForegroundWindow(.priorForeground)
+        discard activateWindow(.priorForeground)
     }
 
     internal mtd focusNative()
     {
-        let foreground       = GetForegroundWindow()
-        var processId: DWORD
-        let foregroundThread = GetWindowThreadProcessId(foreground, ref processId)
-        let currentThread    = GetCurrentThreadId()
-        if foregroundThread != currentThread
-        {
-            Swag.require(AttachThreadInput(currentThread, foregroundThread, TRUE),
-                         "Windows could not attach the foreground input queue")
-            defer discard AttachThreadInput(currentThread, foregroundThread, FALSE)
-            Swag.require(SetForegroundWindow(.surface.win32Handle()),
-                         "Windows did not activate the test window")
-        }
-        else
-        {
-            Swag.require(SetForegroundWindow(.surface.win32Handle()),
-                         "Windows did not activate the test window")
-        }
+        takeForeground(.surface.win32Handle())
     }
 
-    internal mtd hasNativeFocus()->bool => GetForegroundWindow() == .surface.win32Handle()
+    internal mtd hasNativeFocus()->bool => foregroundWindow() == .surface.win32Handle()
 
     internal mtd requireNativeFocus()
     {
@@ -156,8 +188,7 @@ impl DesktopInput
 
     internal mtd hasNativePointerAt(screen: Math.Point)->bool
     {
-        let underPointer = WindowFromPoint(POINT{cast(s32, screen.x), cast(s32, screen.y)})
-        return underPointer != null and GetAncestor(underPointer, GA_ROOT) == .surface.win32Handle()
+        return isShownAt(.surface.win32Handle(), cast(s32, screen.x), cast(s32, screen.y))
     }
 
     internal mtd sendNativeMotion(screen: Math.Point)
@@ -167,8 +198,7 @@ impl DesktopInput
 
     internal mtd sendNativeButton(pressed: bool)
     {
-        var packet = DesktopInputPacket{kind: 0, flags: pressed ? 0x0002 : 0x0004}
-        Swag.require(SendInput(1, ref packet, #sizeof(DesktopInputPacket)) == 1,
+        Swag.require(sendPacket(DesktopInputPacket{kind: 0, flags: pressed ? 0x0002 : 0x0004}),
                      "Windows could not send the mouse button")
         .mousePressed = pressed
     }
@@ -203,14 +233,12 @@ impl DesktopInput
 
     private mtd sendRawKey(code: u32, pressed: bool)
     {
-        var packet = DesktopInputPacket{kind: 1, x: cast(s32, code), y: pressed ? 0 : 0x0002}
-        Swag.require(SendInput(1, ref packet, #sizeof(DesktopInputPacket)) == 1,
+        Swag.require(sendPacket(DesktopInputPacket{kind: 1, x: cast(s32, code), y: pressed ? 0 : 0x0002}),
                      "Windows could not send the keyboard key")
     }
 
     private mtd releaseRawKey(code: u32)
     {
-        var packet = DesktopInputPacket{kind: 1, x: cast(s32, code), y: 0x0002}
-        discard SendInput(1, ref packet, #sizeof(DesktopInputPacket))
+        discard sendPacket(DesktopInputPacket{kind: 1, x: cast(s32, code), y: 0x0002})
     }
 }

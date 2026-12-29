@@ -159,6 +159,12 @@ impl MaterialReader
         let source = binding.find()
         if source == NoPrim
         {
+            let path = binding.boundPath()
+            if path.count
+            {
+                .builder.ignore(Format.toString("USD material '%' that the stage does not define", path))
+            }
+
             return {}
         }
 

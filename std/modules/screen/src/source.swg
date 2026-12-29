@@ -1,3 +1,5 @@
+﻿#global #[Swag.StrictSafety]
+
 #global public
 
 using Core, Core.Errors, Pixel
@@ -31,21 +33,26 @@ internal func frameAgeAt(now, capturedAt: u64)->u64
     return now - capturedAt
 }
 
+// Copies `source` to `destination`, which has as many bytes.
 #[Swag.Inline]
-internal func copyFrameBytes(destination: [*] u8, source: [*] const u8, byteCount: u64)
+internal func copyFrameBytes(destination: [..] u8, source: [..] const u8)
+    where lends destination
+    where lends source
 {
-    if byteCount < 8 * 1_048_576
+    if destination.count < 8 * 1_048_576
     {
-        Memory.copy(destination, source, byteCount)
+        Slice.copy(destination, source)
         return
     }
 
-    let chunkSize  = 1_048_576_u64
-    let chunkCount = (byteCount + chunkSize - 1) / chunkSize
-    parallel for |destination, source, byteCount, chunkSize| chunk in chunkCount
+    const ChunkSize = 1_048_576_u64
+    let chunkCount = (destination.count + ChunkSize - 1) / ChunkSize
+    var lanes      = Swag.lanesOf(destination, ChunkSize, chunkCount)
+    parallel for |lanes, source| chunk in lanes.count()
     {
-        let offset = chunk * chunkSize
-        Memory.copy(destination + offset, source + offset, Math.min(chunkSize, byteCount - offset))
+        let part  = lanes[chunk]
+        let start = lanes.firstRow(chunk) * ChunkSize
+        Slice.copy(part, source[start until start + part.count])
     }
 }
 
@@ -73,21 +80,24 @@ impl FrameTarget
     {
         return hasCaptureLayout(target, width, height) and
                cast(u64, target) == .image and
-               cast(u64, target.pixels.storage()) == .storage
+               cast(u64, target.pixels.toSlice().buffer) == .storage
     }
 
     // Records that `target` now holds the retained frame.
     internal mtd remember(target: *const Image)
     {
         .image   = cast(u64, target)
-        .storage = cast(u64, target.pixels.storage())
+        .storage = cast(u64, target.pixels.toSlice().buffer)
     }
 
     internal mtd forget() { .image = 0 }
 
     // Copies the retained frame `pixels` to `target` and remembers it. An image that already
     // holds the frame is copied to only when `copyHeld` asks for it. Returns whether it copied.
-    internal mtd update(target: *Image, pixels: [*] const u8, width, height: s32, copyHeld: bool)->bool
+    internal mtd update(target: *Image, pixels: [..] const u8, width, height: s32, copyHeld: bool)->bool
+        where ends target
+        where lends target
+        where lends pixels
     {
         if not copyHeld and .holds(target, width, height)
         {
@@ -99,7 +109,7 @@ impl FrameTarget
             deref target = Image.create(width, height, .BGRA8)
         }
 
-        copyFrameBytes(target.pixels.storage(), pixels, target.byteCount)
+        copyFrameBytes(target.pixels.toSlice()[until target.byteCount], pixels[until target.byteCount])
         .remember(target)
         return true
     }
@@ -173,9 +183,10 @@ struct Source
     internal
     {
         options:                   SourceOptions
-        sources:                   Array!{*NativeSource}
+        sources:                   Array!{NativeSource}
         composed:                  Image           // The frame under construction.
         output:                    FrameTarget     // The caller's image that holds the last frame.
+        last:                      Image           // Linux: the last frame that differed from the one before.
         composeMicroseconds:       u64
         lastFrameCaptureTime:      u64
         lastFramePresentationTime: u64
@@ -191,11 +202,6 @@ struct Source
             cursorRenderedPixels:                      Array!{u8}
             cursorRenderedLeft, cursorRenderedTop:     s32
             cursorRenderedRight, cursorRenderedBottom: s32
-        }
-
-        #static if #os == Swag.TargetOs.Linux
-        {
-            last: Image     // The last frame that differed from the one before.
         }
     }
 }
@@ -323,25 +329,23 @@ impl Source
 
     private mtd addPart(options: SourceOptions) fail
     {
-        let native = Memory.new!{NativeSource}()
-        catch
+        #static if #os == Swag.TargetOs.Windows
         {
-            #static if #os == Swag.TargetOs.Windows
+            // The other outputs use the graphics device of the first one.
+            var shared: DeviceReferences
+            if .sources.count
             {
-                deref native = try NativeSource.open(options,
-                                                     .sources.count ? .sources[0] : null)
+                shared = .sources[0].retainDevice()
             }
-            else
-            {
-                deref native = try NativeSource.open(options)
-            }
-        } as e
-        {
-            Memory.delete(native)
-            fail e
-        }
 
-        .sources.add(native)
+            var native = try NativeSource.open(options, shared)
+            .sources.add(#move native)
+        }
+        else
+        {
+            var native = try NativeSource.open(options)
+            .sources.add(#move native)
+        }
     }
 
     // Writes a bottom-up BGRA8 image; true means a fresh backend capture or changed composed cursor.
@@ -358,6 +362,10 @@ impl Source
     // The target remains owned by the caller.
     mtd grabInto(target: *Image, copyUnchanged: bool = true, updateChangedOnly: bool = false)->bool fail
         where ends target
+        where ends .composed
+        where ends .last
+        where ends .sources
+        where lends target
     {
         #static if #os == Swag.TargetOs.Windows
         {
@@ -412,7 +420,7 @@ impl Source
     {
         .composeMicroseconds = 0
         .mirroredPixels      = 0
-        for source in .sources
+        for ref source in .sources
         {
             source.metrics = SourceMetrics{}
         }
@@ -423,17 +431,25 @@ impl Source
 
     // Reopens a source after a display change or native access loss.
     mtd reopen() fail
+        where ends .last
+        where ends .sources
     {
         #static if #os == Swag.TargetOs.Windows
         {
             for index in .sources.count
             {
-                try .sources[index].reopen(index ? .sources[0] : null)
+                var shared: DeviceReferences
+                if index
+                {
+                    shared = .sources[0].retainDevice()
+                }
+
+                try .sources[index].reopen(shared)
             }
         }
         else
         {
-            for source in .sources
+            for ref source in .sources
             {
                 try source.reopen()
             }
@@ -460,11 +476,6 @@ impl Source
         #static if #os == Swag.TargetOs.Windows
         {
             .closeCursorOverlay()
-        }
-
-        for source in .sources
-        {
-            Memory.delete(source)
         }
     }
 }

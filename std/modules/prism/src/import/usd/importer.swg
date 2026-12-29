@@ -81,7 +81,8 @@ their authored selections, relocates, and instances, which share their meshes. A
 variant selections can be expressions of the `expressionVariables`, and value clips give their
 samples to the attributes. The files it refers to must be
 inside the base directory. One that cannot be read leaves its prims out and a message in
-[[Prism.Scene.ignoredExtensions]].
+[[Prism.Scene.ignoredExtensions]], which also names each texture that cannot be read and each bound
+material the stage does not define.
 
 The scene then holds the stage at its `startTimeCode`:
 
@@ -107,6 +108,8 @@ The scene then holds the stage at its `startTimeCode`:
 - Skinning moves every gprim: a sample of curves or patches mixes the joints of the points it mixes. A
   solid has no point, so only joints that hold it whole move it; influences for each vertex leave it in
   its rest pose, and are listed.
+- Blend shapes move meshes, point clouds, curves and patches, which keep their normal offsets only for
+  meshes. The animated points of a gprim with blend shapes are listed, as are the shapes of a solid.
 - Skeletons, blend shapes with their inbetweens, and materials with their UDIM tiles. The
   `UsdPreviewSurface` network of a material is read, unless its MaterialX network says more, at any
   time, and holds only known nodes.

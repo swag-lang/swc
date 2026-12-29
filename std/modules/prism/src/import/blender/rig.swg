@@ -250,7 +250,7 @@ impl Document
 
             if type == "NodesModifierData" or type == "ParticleSystemModifierData"
             {
-                scene.noteIgnored("Blender evaluated geometry and instances")
+                scene.noteIgnored("Blender evaluated geometry and instances (apply the modifier or make the instances real before saving)")
             }
 
             if type != "ArmatureModifierData"

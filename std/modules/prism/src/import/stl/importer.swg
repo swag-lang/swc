@@ -67,7 +67,8 @@ private func parse(bytes: [..] const u8, options: ImportOptions)->Scene fail
 //
 // Every facet gives three vertices of its own that share the facet normal. Each `solid` of a text
 // file becomes one mesh placed by one node, both named after it. The facet colors that VisCAM,
-// SolidView and Magics store in binary files become vertex colors.
+// SolidView and Magics store in binary files become vertex colors. The `color` lines some exporters
+// write in text files are not read, and [[Prism.Scene.ignoredExtensions]] says so.
 struct Importer {}
 
 impl ISceneImporter for Importer

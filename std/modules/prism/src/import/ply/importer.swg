@@ -939,11 +939,56 @@ private impl Builder
         return result
     }
 
+    // Says which values of the file change its look and are left out.
+    mtd const noteSkipped(scene: *Scene)
+        where ends scene.ignoredExtensions
+    {
+        for ref element in .header.elements where element.count
+        {
+            if element.kind == .Other
+            {
+                scene.noteIgnored(Format.toString("PLY element '%'", element.name))
+                continue
+            }
+
+            if element.kind != .Vertex
+            {
+                continue
+            }
+
+            let isSplat = not element.hasColors() and element.has(.SplatRed)
+            for name in element.skipped
+            {
+                switch name.toString()
+                {
+                case "opacity", "scale_0", "rot_0":
+                    if isSplat
+                    {
+                        scene.noteIgnored("PLY Gaussian splat opacities, sizes and orientations")
+                    }
+
+                case "f_rest_0":
+                    if isSplat
+                    {
+                        scene.noteIgnored("PLY Gaussian splat view-dependent colors")
+                    }
+
+                default:
+                    if not element.hasColors()
+                    {
+                        scene.noteIgnored("PLY vertex intensity")
+                    }
+                }
+            }
+        }
+    }
+
     mtd build(baseDirectory: maybe string)->Scene fail
     {
         var scene: #returntype
         var mesh:  Mesh
         try .issue.report(ref scene, .options, "PLY", "")
+        .noteSkipped(ref scene)
         if .missingCount
         {
             .dropMissing()
@@ -975,9 +1020,27 @@ private impl Builder
                     part.material = cast(u32, scene.materials.count)
                     scene.materials.add(#move deref material)
                 }
-                else if index < .header.textures.count and hasTexCoords and baseDirectory
+                else if index < .header.textures.count
                 {
-                    let texture = loader.load(ref scene, baseDirectory, .header.textures[index])
+                    let name    = .header.textures[index]
+                    var texture = NoTexture
+                    if not hasTexCoords
+                    {
+                        scene.noteIgnored(Format.toString("PLY texture '%' of faces without texture coordinates", name))
+                    }
+                    else
+                    {
+                        if baseDirectory
+                        {
+                            texture = loader.load(ref scene, baseDirectory, name)
+                        }
+
+                        if texture == NoTexture
+                        {
+                            scene.noteIgnored(Format.toString("PLY texture '%' that cannot be read", name))
+                        }
+                    }
+
                     if texture != NoTexture
                     {
                         // The colors of a textured scan are a copy of its texture, not a tint.
@@ -1055,6 +1118,10 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
 // select one of the Phong materials of a file that names no image. Colors and texture coordinates can belong to vertices or to faces, and `comment TextureFile`
 // lines name the images. Colored and textured faces get a material that is no metal, blended when
 // a color has an alpha below one. A texture replaces the colors of the faces it covers.
+//
+// [[Prism.Scene.ignoredExtensions]] names the elements the importer does not read, such as `edge`,
+// vertex intensities without colors, the shapes, opacities and view-dependent colors of Gaussian
+// splats, and each texture that cannot be read or has no coordinates.
 struct Importer {}
 
 impl ISceneImporter for Importer

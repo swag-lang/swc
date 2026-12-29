@@ -103,6 +103,21 @@ impl MaterialBinding
         return NoPrim
     }
 
+    // Returns the path the winning binding names, empty when the prim binds no material.
+    mtd const boundPath()->string
+    {
+        for purpose in BindingPurposes
+        {
+            let path = .findForPurpose(purpose)
+            if path.count
+            {
+                return path
+            }
+        }
+
+        return ""
+    }
+
     private mtd const findForPurpose(purpose: string)->string
     {
         var directName = String.from(BindingPrefix)

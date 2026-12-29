@@ -10,19 +10,17 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.001 — Describe visible omissions after a successful import
 
 - Tags: #conformance #diagnostics #3d
-- Evidence: a Blender comparison scene loses collection placements, a curve, an evaluated
-  subdivision surface, animated camera and light properties, and a linked roughness value with an
-  empty `ignoredExtensions` list. Maya skips many unrecognized DAG and DG forms. GoZ reports
-  masks, creases and levels that cannot be read from its mesh transfer.
-- Evidence: Scope exposes a structured Unreal report for dependencies, approximations and
-  substitutes. Unhandled visible classes, some failed component reads and an empty scene still
-  need attributed reasons. [Unreal reporting work](app.scope.model.md#appscopemodel017--report-visible-omissions-and-their-causes-in-unreal-previews)
-- Next: mark each of those supported fallbacks or rejected features at the point that detects it,
-  distinguish visible omissions from irrelevant editor metadata, and keep the remaining scene.
-  Expose severity, source location, replacement and visible effect through a shared host report.
-  Compare permissive preview and strict build policies on missing rigs and materials.
-- Done when: fixtures exercise one unsupported feature and one missing dependency per codec.
-  Each retained scene has an actionable report identifying the source object or resource.
+- Next: Design a shared report that carries severity, source object, replacement and visible effect,
+  which needs a public API beyond the strings of `Scene.ignoredExtensions`. Then decide how a
+  permissive preview and a strict build treat missing rigs and materials.
+- Done when: Fixtures exercise one unsupported feature and one missing dependency per codec that can
+  keep its scene without it, and each report identifies the source object or resource.
+- Evidence: The USD, FBX, glTF, OBJ, COLLADA, STL and PLY importers list unreadable files and dropped
+  features, often without the object that uses them. Still silent: OBJ textures on faces without
+  texture coordinates and FBX deformers of line geometry. 3DS and ZBrush are not audited.
+- Evidence: Scope exposes a structured Unreal report. Unhandled visible classes, some failed
+  component reads and an empty scene still need attributed reasons.
+  [Unreal reporting work](app.scope.model.md#appscopemodel017--report-visible-omissions-and-their-causes-in-unreal-previews)
 - Related: app.scope.model.003, app.scope.model.017, std.prism.193, std.prism.194
 
 ### std.prism.import.002 — Calibrate the workspace estimates for streamed image decode
@@ -196,16 +194,13 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.015 — Preserve Blender evaluated instance placements
 
 - Tags: #feature #conformance #3d
-- Evidence: vertex, face and particle duplication and Geometry Nodes can produce mesh
-  placements absent from stored collection membership. The importer reports these
-  evaluated instances as ignored.
-- Next: compare saved files and their Blender dependency graphs to identify authored
-  placements that can be reconstructed without simulation. Preserve geometry sharing
-  and cap the number of placements. Specify a bake workflow for procedural placements
-  that require Blender evaluation.
-- Done when: a vertex or face duplicator matches the Blender dependency graph for mesh
-  identity, placement count and world matrices. An animated example updates the
-  affected placements. A scene using the bake workflow opens with matching placements.
+- Next: Apply shape-key animation to instanced children, and state the bake step of plain geometry
+  instances (Realize Instances, then apply the modifier) in the notice.
+- Done when: An instanced child's animated shape keys match Blender, and each reported case names a
+  bake step that works.
+- Evidence: Vertex and face instancing of unmodified meshes is rebuilt. Particle instances,
+  duplicators with modifiers or shape keys, skinned children and nested duplicators are reported
+  only, and an instanced child keeps its saved shape weights with no notice.
 - Related: std.prism.import.022, std.prism.import.023
 
 ### std.prism.import.016 — Verify Blender legacy normal storage
@@ -221,27 +216,24 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.018 — Translate Blender texture channels, mapping and samplers
 
 - Tags: #feature #conformance #materials #3d
-- Evidence: the importer reads constant Principled properties, base and emission image links
-  and a normal map. A linked roughness value can silently become its constant input. Sampling,
-  alternate UV sources, simple Mapping graphs and color-space roles are only partly represented.
-- Next: preserve direct scalar links and channel packing, wrap and filtering, texture roles,
-  the remaining named UV inputs and representable 2D transforms. Resolve packed, external and tiled images
-  with explicit notices for unsupported procedural and sequence sources.
-- Done when: the same packed and file-backed materials match sampled color, alpha, roughness
-  and normals, including a named UV set and mixed repeat and clamp. Unsupported links retain
-  a documented fallback and identify the affected channel.
+- Next: Support a constant multiply of an image through Mix and Math nodes, and report a linked
+  Strength of an Emission shader, which keeps the constant silently.
+- Done when: A tinted base color and a scaled roughness map match Blender, and every unused link
+  names its input.
+- Evidence: Clip extension, tiles beyond the first, sequences, movies, Texture and Normal mappings,
+  X and Y rotation, procedural, Mix, Math and Bump nodes, and roughness and metalness read with
+  different coordinates fall back with a notice.
 
 ### std.prism.import.019 — Compose Blender layered Actions and NLA strips
 
-- Tags: #feature #conformance #animation #3d
-- Evidence: the reader keeps source Actions as clips and selects the first layer and strip of a
-  layered Action. It omits NLA trim, time mapping, repeat, extrapolation and blending.
-  F-Curve easing and modifiers outside the current subset use an approximate fallback.
-- Next: preserve Action boundaries and add a documented timeline composition for keyframe
-  strips, including common easing and extrapolation. Bound baked samples for long sparse takes.
-- Done when: independent Actions remain selectable, and offset, repeated and layered strips
-  match Blender at reference frames and between them, with explicit notices for drivers and
-  other unsupported evaluation.
+- Tags: #feature #conformance #3d #animation
+- Next: Compose camera, light and material properties with their default values as the base, then
+  transition strips.
+- Done when: A transition between two strips and a material or light value driven through NLA match
+  Blender at and between reference frames.
+- Evidence: The `NLA Timeline` clip composes clip strips of object, bone and shape-key channels.
+  Transition and meta strips, strip modifiers, NLA on data-block properties and F-Curve modifiers
+  other than a first unrestricted Cycles are reported only.
 
 ### std.prism.import.020 — Animate the remaining Blender data-block properties
 
@@ -576,14 +568,5 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Done when: A targeted camera or light matches the source or is reported.
 - Evidence: `LookAtProperty` is never read. Geometric transforms of cameras and lights have not
   been checked against a saved file.
+- Evidence: `LookAtProperty` targets are now listed in `ignoredExtensions`; following them is open.
 - Related: std.prism.193, std.prism.import.001
-
-### std.prism.import.076 — Apply or report USD blend shapes on curves, points and patches
-
-- Tags: #bug #validate #conformance #3d #animation
-- Next: Bind `skel:blendShapes` on a `Points` and a `BasisCurves` prim, then carry the offsets to
-  the generated triangles or list them in `ignoredExtensions`.
-- Done when: A blend-shaped groom and point cloud match the source at two weights, or are reported.
-- Evidence: Only `readMesh` calls `readBlendShapes`; the other gprim readers never read the shapes
-  and nothing lists them. Read in the code, not reproduced.
-- Related: std.prism.import.005

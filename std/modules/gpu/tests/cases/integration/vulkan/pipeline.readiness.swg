@@ -97,3 +97,167 @@ func preparedCompute() {}
         Swag.require(readiness.computePipelineStatus(running) == .Ready)
     }
 }
+
+func preparationStarted(device: *VulkanDevice)->bool
+{
+    Sync.scopedLock(ref device.pipelineLock)
+    return device.preparedJobs.count == 1 and device.preparedJobs[0].started
+}
+
+// Raising a paused limit starts admitted jobs without another enqueue or explicit cook wait.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect VulkanDevice.open({validation: true, shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    let readiness = expect cast(IPipelineReadiness, gpu)
+    let compute   = ComputePipelineDesc{shaders: {compute: Swag.shaderOf(preparedCompute)}}
+    device.setPipelineConcurrency(0)
+    Swag.require(readiness.computePipelineStatus(compute) == .Pending and not preparationStarted(device))
+
+    device.setPipelineConcurrency(1)
+    Swag.require(preparationStarted(device), "resuming admission left queued preparation without a worker")
+    Threading.waitUntil("the queued compute stage becomes ready", func|readiness, compute = ref compute|()->bool
+    {
+        return readiness.computePipelineStatus(deref compute) == .Ready
+    })
+
+    let graphics = PipelineDesc{shaders: {vertex: Swag.shaderOf(preparedVertex), fragment: Swag.shaderOf(preparedFragment)},
+                                depthTest: false, depthWrite: false, attachments: {samples: 1, depth: false}}
+    device.setPipelineConcurrency(0)
+    let material = expect device.queueMaterialPipeline(graphics, essential: true)
+    defer gpu.destroyPipeline(material)
+    Swag.require(not expect device.materialPipelineReady(material))
+
+    device.setPipelineConcurrency(1)
+    Threading.waitUntil("the queued base material becomes drawable", func|device, material|()->bool
+    {
+        device.publishCompletedPipelines()
+        return expect device.materialPipelineReady(material)
+    })
+
+    Swag.require(device.stats().validationMessages == 0)
+}
+
+// A lane still active above a reduced limit counts against further admission.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect VulkanDevice.open({validation: true, shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    let readiness = expect cast(IPipelineReadiness, gpu)
+    let compute   = ComputePipelineDesc{shaders: {compute: Swag.shaderOf(preparedCompute)}}
+    device.setPipelineConcurrency(2)
+    var occupied: VulkanPreparedPipeline
+    var started: bool
+    scope
+    {
+        scope
+        {
+            Sync.scopedLock(ref device.pipelineLock)
+            device.pipelineLanes[1].prepared = ref occupied
+        }
+
+        defer
+        {
+            Sync.scopedLock(ref device.pipelineLock)
+            device.pipelineLanes[1].prepared = null
+        }
+
+        device.setPipelineConcurrency(1)
+        discard readiness.computePipelineStatus(compute)
+        started = preparationStarted(device)
+    }
+
+    Swag.require(not started, "the running lane outside the new limit was not counted")
+    device.setPipelineConcurrency(2)
+    Swag.require(preparationStarted(device))
+    device.waitForShaderCooks()
+    Swag.require(readiness.computePipelineStatus(compute) == .Ready)
+    Swag.require(device.stats().validationMessages == 0)
+}
+
+struct PipelineAdmissionOrder
+{
+    rank: u32
+    baseRank: u32
+    oldestRank: u32
+    exactRank: u32
+    laterRank: u32
+}
+
+impl Gpu.IPipelineObserver for PipelineAdmissionOrder
+{
+    mtd impl begin(name: string, queued: bool)->u64
+    {
+        if queued
+        {
+            .rank += 1
+            switch name
+            {
+            case "base": .baseRank = .rank
+            case "oldest": .oldestRank = .rank
+            case "exact": .exactRank = .rank
+            case "later": .laterRank = .rank
+            }
+        }
+
+        return 0
+    }
+
+    mtd impl finish(_: u64, _: bool) {}
+    mtd impl queue(_: PipelineQueueEvent) {}
+}
+
+// A base material bypasses the queue. An exact material waits for earlier preparations while
+// later preparations stay behind it, even when a completed prepared job is adopted meanwhile.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var order: PipelineAdmissionOrder
+    let device = expect VulkanDevice.open({validation: true, shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    let readiness = expect cast(IPipelineReadiness, gpu)
+    let adoption  = expect cast(IPipelineAdoption, gpu)
+    device.setPipelineConcurrency(0)
+
+    let prebuilt = ComputePipelineDesc{shaders: {compute: Swag.shaderOf(preparedCompute), name: "prebuilt"}}
+    device.prepareComputePipeline(prebuilt)
+    device.waitForShaderCooks()
+    device.observePipelines(ref order)
+
+    var pending = prebuilt
+    pending.shaders.name = "oldest"
+    device.prepareComputePipeline(pending)
+    pending.shaders.name = "older"
+    device.prepareComputePipeline(pending)
+
+    var graphics = PipelineDesc{shaders: {vertex: Swag.shaderOf(preparedVertex), fragment: Swag.shaderOf(preparedFragment), name: "exact"},
+                                depthTest: false, depthWrite: false, attachments: {samples: 1, depth: false}}
+    let exact = expect device.queueMaterialPipeline(graphics)
+    defer gpu.destroyPipeline(exact)
+    pending.shaders.name = "later"
+    device.prepareComputePipeline(pending)
+    graphics.shaders.name = "base"
+    let base = expect device.queueMaterialPipeline(graphics, essential: true)
+    defer gpu.destroyPipeline(base)
+
+    let adopted = adoption.adoptComputePipeline(prebuilt)
+    Swag.require(adopted.isValid())
+    defer gpu.destroyPipeline(adopted)
+    device.setPipelineConcurrency(1)
+    Threading.waitUntil("the ordered queue finishes on the pipeline lane", func|readiness, device, exact, base, later = ref pending|()->bool
+    {
+        device.publishCompletedPipelines()
+        return (expect device.materialPipelineReady(exact)) and
+               (expect device.materialPipelineReady(base)) and
+               readiness.computePipelineStatus(deref later) == .Ready
+    })
+
+    Swag.require(order.baseRank == 1 and order.oldestRank == 2 and order.exactRank == 4 and order.laterRank == 5,
+                 "newer preparation overtook an earlier pipeline request")
+    Swag.require(device.stats().validationMessages == 0)
+}

@@ -55,22 +55,46 @@ taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
   --native-scheduling --workers 3 --rounds 4
 ```
 
-The native table measures time from the simulation commit to the last view's command-list
-recording completion and to the caller observing all view tickets. Ticket observation includes
-the host graph join and any remaining GPU work. The logs keep both intervals for every sample.
-Set `SWAG_PRISM_VALIDATION=1` to also check for validation messages.
+The native table measures time from the simulation commit to three events. The last list
+recorded is the latest end of a command-list recording job across the batch. The recording
+scope closes in the submission job, after any delay dispatching that job. Ticket observation
+includes the host graph join and any remaining GPU work. The logs keep all three intervals
+for each sample. Earlier traces include the scope end and ticket observation. Set
+`SWAG_PRISM_VALIDATION=1` to also check for validation messages.
 
 Two Release rounds on Lavapipe with validation enabled used four pinned EPYC 7763 logical CPUs,
 three runtime workers and two software raster workers. The two mode orders matched 1,440 measured
 ticks and recorded no validation failures. These are medians of run p99s, in milliseconds.
 
-| Mode | Simulation | Animation dispatch | Render tail | Recording complete | Tickets observed |
+| Mode | Simulation | Animation dispatch | Render tail | Recording scope end | Tickets observed |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Standalone | 2.58 | 1.06 | 23.68 | 23.08 | 44.66 |
 | Shared one | 5.72 | 1.22 | 32.65 | 24.51 | 45.17 |
 | Shared two | 7.70 | 1.73 | 30.37 | 26.76 | 64.99 |
 | Shared automatic | 4.51 | 1.28 | 26.40 | 25.59 | 72.73 |
 | Shared background | 7.21 | 1.41 | 57.64 | 40.90 | 67.05 |
+
+## Paired submission comparison
+
+```sh
+python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-submit-pairs \
+  --compare-submission-executors --workers 3 --worker-occupancy 50
+```
+
+A block runs caller, executor, executor and caller controls in that order. The first pair
+runs the scheduling modes forward and the second reverses them. Each run warms for 120 ticks
+and measures 600 ticks per mode. The comparison defaults to one block and zero held workers.
+Add `--native-scheduling` for headless Vulkan or `--changing-allowance` for the varying quota.
+Every run has its own `compare-*.log` file.
+
+The report matches simulation totals and indexed instance counts at each mode and tick. It
+also counts differences in submission counts. The host tick ends at the task-graph join.
+Whole-tick differences subtract the caller measurement from its paired executor measurement
+before calculating percentiles. The native table shows the last list recorded, the later
+recording scope end and GPU ticket observation. The view tables separate ready-to-start delay
+from CPU submission work. Standalone frames control for timing variation because they use
+the same path in both runs.
 
 ## Occupied host workers
 
@@ -267,6 +291,39 @@ in the measured columns and ring. Warm timings below use the 128-edit frames.
 
 The one-edit frames carried 244 bytes per mirror. At 131,072 slots, a mirror held
 28.38 MiB in the same columns and ring. The four-mirror cold publish median was 40.60 ms.
+
+### Sparse mirror reader cadence
+
+Add `--sparse-reader-cadence` to poll four CPU mirrors every 1, 2, 4 and 8 source
+ticks in the same replay. The source alternates between one edit and 128 scattered
+edits. It attempts publication to all four mirrors before any reader polls. Each
+handoff can retain two unread packets. When both are pending, the next successful
+publication carries the edits since the previous accepted packet.
+
+The replay skips eight warm ticks and measures 128 more per world size. For every
+accepted packet it checks the ordered journal and current records. On every poll
+it checks the received tick, cursor, journal and transforms. After the last tick
+it publishes once more to each mirror that still trails the source and checks that
+all four mirrors match, including the live handles at high slots.
+
+Peak age is the largest difference between the source tick and the latest applied
+tick after the scheduled polls. Publish timings distinguish accepted packets from
+full queues. Receive timings include all packets drained on that poll. Recovery
+measures one extra publication and receipt with no new edits.
+
+Four Release rounds on one AMD EPYC 7763 logical CPU verified 4,096 measured
+publication attempts and 16 final catch-ups. At one million slots:
+
+| Reader period (ticks) | Accepted | Full | Peak age (ticks) | Peak delta (bytes) | Publish p95 µs | Receive p95 µs |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 128 | 0 | 0 | 31,232 | 4.1 | 2.9 |
+| 2 | 128 | 0 | 1 | 31,232 | 4.0 | 3.9 |
+| 4 | 64 | 64 | 5 | 31,240 | 4.5 | 6.8 |
+| 8 | 32 | 96 | 13 | 32,272 | 12.4 | 7.6 |
+
+Counts are per round. Timings are the median of run p95 for accepted publications
+and scheduled receipts. The two lagging mirrors were two and six ticks behind
+after the last poll. Their final catch-up copied 31,236 and 32,268 bytes.
 
 ## View families
 

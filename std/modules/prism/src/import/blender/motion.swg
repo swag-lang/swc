@@ -178,6 +178,7 @@ impl SampleSchedule
         var holds, varies, hasBezier: bool
         for curve in curves
         {
+            try curve.addCycledFrames(ref frames, start, stop, limit)
             for ref key, index in curve.keys
             {
                 frames.add(key.point.frame)
@@ -190,7 +191,7 @@ impl SampleSchedule
                     else
                     {
                         varies = true
-                        hasBezier = hasBezier or key.interpolation == BezierInterpolation
+                        hasBezier = hasBezier or key.interpolation >= BezierInterpolation
                     }
                 }
             }

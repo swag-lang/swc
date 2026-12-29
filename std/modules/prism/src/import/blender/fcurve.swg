@@ -15,6 +15,20 @@ struct CurveKey
 {
     point, before, after: CurvePoint
     interpolation: u64 = LinearInterpolation
+    easing: u64
+    back, amplitude, period: f64
+}
+
+// What a Cycles modifier does with the frames on one side of the keys.
+const NoCycle     = 0_u64
+const RepeatCycle = 1_u64
+const OffsetCycle = 2_u64
+const MirrorCycle = 3_u64
+
+struct CurveCycles
+{
+    before, after:           u64     // A [[NoCycle]] mode or another of its family.
+    countBefore, countAfter: u64     // Zero repeats without end.
 }
 
 struct FCurve
@@ -23,6 +37,7 @@ struct FCurve
     component: u64
     keys: Array!{CurveKey}
     hasUnsupportedFeature: bool
+    cycles: CurveCycles
     private extrapolate: bool
 }
 
@@ -48,7 +63,7 @@ impl FCurve
         result.path = document.reader.name(path.offset, path.size)
         result.component = try document.numberIf(record, "array_index")
         result.extrapolate = (try document.numberIf(record, "extend")) == 1
-        result.hasUnsupportedFeature = (try document.first(record, "modifiers")) != 0
+        try result.readModifiers(document, record)
 
         let count = try document.count(record, "totvert", "totvert")
         if not count or result.path.isEmpty()
@@ -76,6 +91,19 @@ impl FCurve
             fail invalidError("Blender animation interpolation has an unexpected size")
         }
 
+        var easing, back, amplitude, period: Field
+        if bezier
+        {
+            easing    = try document.field(first, "easing")
+            back      = try document.field(first, "back")
+            amplitude = try document.field(first, "amplitude")
+            period    = try document.field(first, "period")
+            if easing.size != 1 or back.size != 4 or amplitude.size != 4 or period.size != 4
+            {
+                fail invalidError("Blender animation easing has an unexpected size")
+            }
+        }
+
         func point(reader: *const ByteReader, offset: u64)->CurvePoint fail
         {
             let frame = reader.floatAt(offset)
@@ -99,10 +127,21 @@ impl FCurve
                 key.point  = try point(ref document.reader, start + offset + 12)
                 key.after  = try point(ref document.reader, start + offset + 24)
                 key.interpolation = document.reader.number(first.offset + offset + mode.offset, 1)
-                if key.interpolation > BezierInterpolation
+                if key.interpolation > SineInterpolation
                 {
                     key.interpolation = LinearInterpolation
                     result.hasUnsupportedFeature = true
+                }
+                else if key.interpolation > BezierInterpolation
+                {
+                    key.easing    = document.reader.number(first.offset + offset + easing.offset, 1)
+                    key.back      = document.reader.floatAt(first.offset + offset + back.offset)
+                    key.amplitude = document.reader.floatAt(first.offset + offset + amplitude.offset)
+                    key.period    = document.reader.floatAt(first.offset + offset + period.offset)
+                    if not Math.isFinite(key.back) or not Math.isFinite(key.amplitude) or not Math.isFinite(key.period)
+                    {
+                        fail invalidError("Blender animation easing is not finite")
+                    }
                 }
             }
             else
@@ -135,7 +174,152 @@ impl FCurve
         return result
     }
 
+    // Only a Cycles modifier changes which frame a curve reads. Other modifiers are reported.
+    private mtd readModifiers(document: *const Document, record: Record) fail
+    {
+        var address = try document.first(record, "modifiers")
+        var index   = 0_u64
+        while address
+        {
+            let modifier = try document.record(try document.requireBlock(address, record.owner), "FModifier")
+            let type     = try document.numberIf(modifier, "type")
+            let flag     = try document.numberIf(modifier, "flag")
+            // Muted and disabled modifiers do nothing.
+            if not (flag & ((1 << 0) | (1 << 3)))
+            {
+                // Blender cycles only through the first modifier, over its whole range and fully.
+                if type == 4 and not index and not (flag & ((1 << 4) | (1 << 5)))
+                {
+                    let data = try document.pointerIf(modifier, "data")
+                    let cycles = try document.record(try document.requireBlock(data, record.owner), "FMod_Cycles")
+                    .cycles.before      = try document.numberIf(cycles, "before_mode")
+                    .cycles.after       = try document.numberIf(cycles, "after_mode")
+                    .cycles.countBefore = try document.numberIf(cycles, "before_cycles")
+                    .cycles.countAfter  = try document.numberIf(cycles, "after_cycles")
+                }
+                else
+                {
+                    .hasUnsupportedFeature = true
+                }
+            }
+
+            index += 1
+            if index > document.blocks.count
+            {
+                fail invalidError("Blender F-Curve modifiers contain a cycle")
+            }
+
+            address = try document.pointerIf(modifier, "next")
+        }
+    }
+
+    // The frames of the repeated keys that fall inside a clip longer than the curve.
+    mtd const addCycledFrames(frames: *Array!{f64}, start, stop: f64, limit: u64) fail
+    {
+        if .keys.count < 2 or not (.cycles.before or .cycles.after)
+        {
+            return
+        }
+
+        let first = .keys[0].point.frame
+        let last  = .keys.back().point.frame
+        let width = last - first
+        let lowest  = Math.floor((start - first) / width)
+        let highest = Math.ceil((stop - last) / width)
+        if (highest - lowest) * cast(f64, .keys.count) > cast(f64, limit)
+        {
+            fail limitError("Blender animation exceeds the baked value limit")
+        }
+
+        for period in cast(s64, lowest) to cast(s64, highest)
+        {
+            let after = period > 0
+            let mode  = after ? .cycles.after : .cycles.before
+            let count = after ? .cycles.countAfter : .cycles.countBefore
+            if not period or mode == NoCycle or (count and cast(u64, Math.abs(period)) > count)
+            {
+                continue
+            }
+
+            let mirrored = mode == MirrorCycle and period % 2 != 0
+            for ref key in .keys
+            {
+                let position = mirrored ? last - key.point.frame : key.point.frame - first
+                let frame    = first + cast(f64, period) * width + position
+                if frame > start and frame < stop
+                {
+                    frames.add(frame)
+                    // An offset or a repetition jumps on the seam between two periods.
+                    if mode != MirrorCycle
+                    {
+                        frames.add(frame - 1.0 / 1024)
+                    }
+                }
+            }
+        }
+    }
+
     mtd const sample(frame: f64)->f64
+    {
+        if .keys.count > 1 and (.cycles.before or .cycles.after)
+        {
+            var offset = 0_f64
+            let mapped = .cycled(frame, ref offset)
+            return .sampleKeys(mapped) + offset
+        }
+
+        return .sampleKeys(frame)
+    }
+
+    // Maps a frame outside of the keys into them, with the value a repetition with offset adds.
+    private mtd const cycled(frame: f64, offset: *f64)->f64
+    {
+        let first = .keys[0].point
+        let last  = .keys.back().point
+        let width = last.frame - first.frame
+        if frame >= first.frame and frame <= last.frame
+        {
+            return frame
+        }
+
+        let after = frame > last.frame
+        let mode  = after ? .cycles.after : .cycles.before
+        let limit = after ? .cycles.countAfter : .cycles.countBefore
+        let distance = after ? frame - last.frame : first.frame - frame
+        let periods  = Math.ceil(distance / width)
+        if mode == NoCycle or (limit and periods > cast(f64, limit))
+        {
+            return frame
+        }
+
+        if mode == OffsetCycle
+        {
+            deref offset = (after ? periods : -periods) * (last.value - first.value)
+        }
+
+        // The distance run into the current period, zero on the seam that ends it.
+        let rest = distance - (periods - 1) * width
+        let seam = rest >= width
+        let mirrored = mode == MirrorCycle and cast(u64, periods) % 2 == 1
+        if after
+        {
+            if seam
+            {
+                return mirrored ? first.frame : last.frame
+            }
+
+            return mirrored ? last.frame - rest : first.frame + rest
+        }
+
+        if seam
+        {
+            return mirrored ? last.frame : first.frame
+        }
+
+        return mirrored ? first.frame + rest : last.frame - rest
+    }
+
+    private mtd const sampleKeys(frame: f64)->f64
     {
         let first = .keys[0]
         if .keys.count == 1 or frame <= first.point.frame
@@ -186,21 +370,26 @@ impl FCurve
             return sampleBezier(left, right, frame)
         }
 
+        if left.interpolation > BezierInterpolation
+        {
+            return easedValue(left, right, frame)
+        }
+
         return linear(left.point, right.point, frame)
     }
 
     private mtd const beyond(key, adjacent: CurveKey, frame: f64, first: bool)->f64
     {
-        let interpolation = first ? key.interpolation : adjacent.interpolation
-        if interpolation == HoldInterpolation
+        // Blender follows the interpolation of the end key itself, not of its segment.
+        if key.interpolation == HoldInterpolation
         {
             return key.point.value
         }
 
-        let handle = first ? key.before : key.after
-        if interpolation == BezierInterpolation and handle.frame != key.point.frame
+        if key.interpolation != LinearInterpolation
         {
-            return linear(key.point, handle, frame)
+            let handle = first ? key.before : key.after
+            return handle.frame == key.point.frame ? key.point.value : linear(key.point, handle, frame)
         }
 
         return linear(key.point, adjacent.point, frame)

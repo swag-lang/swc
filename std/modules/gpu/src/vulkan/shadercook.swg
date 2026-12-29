@@ -55,6 +55,7 @@ struct VulkanCookJob
     essential:  bool           // The draw cannot use a material fallback before this cook.
     work:       Swag.Work      // Runs the cook on a pipeline lane.
     queuedNs:   u64
+    queueOrder: u64
     reloaded:   Array!{ReloadedStage}     // The stages of a pipeline whose shader files changed, in place of those above.
     folder:     u32     // The [[VulkanShaderReload.folder]] that they come from.
     reloadSave: u64     // The save that supplied these stage texts.
@@ -84,8 +85,9 @@ struct VulkanPreparedPipeline
     result:   VulkanPipeline
     built:    bool
     started:  bool     // Given to a lane, run by the device thread, or dropped: never started again.
-    work:     Swag.Work
-    queuedNs: u64
+    work:       Swag.Work
+    queuedNs:   u64
+    queueOrder: u64
 }
 
 impl VulkanPreparedPipeline
@@ -494,7 +496,7 @@ impl VulkanDevice
 
             for index in .preparedJobs.count where .preparedJobs[index] == job
             {
-                .preparedJobs.removeAt(index)
+                .preparedJobs.removeAtOrdered(index)
                 break
             }
         }
@@ -618,7 +620,9 @@ impl VulkanDevice
         where ends .preparedJobs
     {
         .pipelineLock.lock()
-        job.queuedNs = .pipelineProfile ? deviceProfileNow() : 0
+        .pipelineQueueOrder += 1
+        job.queueOrder = .pipelineQueueOrder
+        job.queuedNs   = .pipelineProfile ? deviceProfileNow() : 0
         .preparedJobs.add(job)
         .pipelineLock.unlock()
         .counters.preparedPipelines += 1
@@ -674,7 +678,7 @@ impl VulkanDevice
         job.started = true
         for index in .preparedJobs.count where .preparedJobs[index] == job
         {
-            .preparedJobs.removeAt(index)
+            .preparedJobs.removeAtOrdered(index)
             break
         }
 
@@ -880,6 +884,8 @@ impl VulkanDevice
         }
 
         .pipelineLock.lock()
+        .pipelineQueueOrder += 1
+        job.queueOrder = .pipelineQueueOrder
         .waitingCooks.add(job)
         .pipelineLock.unlock()
         .startPipelines()

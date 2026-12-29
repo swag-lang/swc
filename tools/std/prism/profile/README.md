@@ -42,7 +42,9 @@ tab for capture counts and paths.
   `replaced_request_events` and `skipped_replaced_request_events` for the separate 12,000-event limit.
   A `request_startup_failed` event records the first observed rejection and identifies the inclusive
   range of requests retired during capture with `frame_request` and `last_frame_request`.
-  `capture.json` counts these requests as `startup_failed_requests`.
+  `capture.json` counts these requests as `startup_failed_requests`. The `request_device_lost`
+  event uses the same range for requests retired after device loss without a published frame
+  result. `device_lost_requests` counts that range.
 - **Prism CPU** has one track per thread with recorded jobs. Perfetto sorts the tracks by their
   operating system names, such as **Prism Device** or **Swag Job**. Threads with the same name
   sort by ID. Threads with no name appear last and display their ID. Parallel jobs appear on
@@ -185,6 +187,15 @@ in-place recording. Read `submit` for the CPU time spent flushing and submitting
 Groups without readiness samples report a null dispatch distribution. A ready time after the
 job starts is counted in `ready_after_start` when it falls outside the trace's rounding tolerance.
 
+Add `--frame-totals` to sum each job group's recorded durations within a frame before
+computing its median, p95 and p99. The group receives one sample for each eligible frame in
+which the trace contains that job, including jobs measured at zero. Durations add even when
+scopes overlap. `root_scopes` also sums work and wait separately for jobs with no visible
+parent. A child contributes when the timeline omits its parent. The `frame_totals` section
+counts frame indices with duplicate markers or dropped profiler jobs and excludes them
+from these sums. Jobs without a matching frame marker still contribute to the individual
+job summary.
+
 ## Summarize host presentation latency
 
 Use a per-view capture to report median, p95 and p99 in microseconds from the host's request
@@ -207,7 +218,9 @@ These counts reflect the observed trace events. Use `skipped_replaced_request_ev
 `capture.json` to see whether the replacement event budget was reached.
 `startup_failed_host_requests` counts requests retired after a startup failure within the capture.
 `replacement_chains_with_startup_failure` counts chains without a draw whose last request was
-retired this way.
+retired this way. `device_lost_host_requests` counts requests retired after device loss.
+`replacement_chains_with_device_loss` counts chains whose last request was retired for that
+reason. A render may have recorded timings before the device loss prevented publication.
 
 `replacement_chain_to_host_notification` uses the timestamp of the first observed request in
 each chain whose final replacement was presented. `replacement_chain_presentations_without_start`

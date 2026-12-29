@@ -146,6 +146,36 @@ internal impl StreamedLookup
     }
 }
 
+// The optional payload of a file digest request. The digest stays first for the lookup.
+internal struct VerifiedFileRead
+{
+    digest:    Hash.Md5.Digest
+    stamp:     SourceStamp
+    pathBytes: u64
+}
+
+internal impl VerifiedFileRead
+{
+    func byteCount(pathBytes, size: u64)->u64
+        => addWorkingBytes(addWorkingBytes(#sizeof(VerifiedFileRead), pathBytes, 1), size, 1)
+
+    func setInput(context: *Streaming.DecodeContext)->Hash.Md5.Digest fail
+    {
+        var reader = ByteReader{bytes: context.dependency(0)}
+        let header = try reader.value!{VerifiedFileRead}()
+        let path   = cast(string, try reader.take(header.pathBytes))
+        let current = catch SourceIndex.stampOf(path) orelse SourceStamp{}
+        if Memory.compare(ref current, ref header.stamp, #sizeof(SourceStamp)) != 0
+        {
+            context.sourceReadInvalid = true
+            fail Errors.InvalidFormatError{"the cook source changed after its lookup"}
+        }
+
+        context.input = reader.bytes[reader.offset to]
+        return header.digest
+    }
+}
+
 // One result kept in a tier, as [[Prism.Cook.Cache.entries]] lists it.
 struct CacheEntry
 {
@@ -1119,12 +1149,16 @@ impl Cache
         where ends loader
             => .requestLookup(loader, source, recipe, priority, "", .Unspecified, coalesceTouch: false)
 
-    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStampRequests = null, packedResource: string = "", fileRanges = false, allowEncodedShared = false, packedRead: maybe *Streaming.Request = null)->Streaming.Request
+    // A caller asking to retain an input owns the ticket written to packedRead or fileRead.
+    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStampRequests = null, packedResource: string = "", fileRanges = false, allowEncodedShared = false, packedRead: maybe *Streaming.Request = null, fileRead: maybe *Streaming.Request = null)->Streaming.Request
         where ends loader
     {
         Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
         Swag.assert(not packedRead or (packedResource.count and recipe.inputs.count == 1 and not fileRanges),
                     "retaining a packed read requires one packed input")
+        Swag.assert(not fileRead or (fileRanges and recipe.inputs.count == 1),
+                    "retaining a file read requires one file range")
+        let keepFile = fileRead != null
         let cache  = me
         var direct: SourceStamps
         var own: SourceStampRequests
@@ -1151,7 +1185,12 @@ impl Cache
                 let observed = shared.requestOf(loader, input.path, priority, asset, assetType)
                 appendValue(ref parameters, cast(u8, 0))
                 appendValue(ref parameters, cast(u32, hashes.count))
-                hashes.add(.requestFileDigest(loader, input, observed, priority, asset, assetType))
+                let hash = .requestFileDigest(loader, input, observed, priority, asset, assetType, keepFile)
+                hashes.add(hash)
+                if fileRead
+                {
+                    deref fileRead = hash
+                }
                 continue
             }
 
@@ -1285,14 +1324,14 @@ impl Cache
                                        profileType: assetType}))
         }
 
-        let find = func|cache, coalesceTouch, includeDigests, allowEncodedShared|(context: *Streaming.DecodeContext) fail
+        let find = func|cache, coalesceTouch, includeDigests, allowEncodedShared, keepFile|(context: *Streaming.DecodeContext) fail
         {
-            try cache.decodeLookup(context, coalesceTouch, includeDigests, allowEncodedShared)
+            try cache.decodeLookup(context, coalesceTouch, includeDigests, allowEncodedShared, keepFile)
         }
 
         let result = loader.request({priority: priority, after: hashes.toSlice(), decode: find, parameters: parameters.toSlice(),
                                      profileAsset: asset, profileStage: "Look up cooked asset", profileType: assetType})
-        for request in hashes
+        for request in hashes where not keepFile
         {
             loader.release(request)
         }
@@ -1302,9 +1341,9 @@ impl Cache
 
     // Ranges share work only within the observed generation. A fresh activation has a
     // new observation ticket even if a lookup for this path is already in flight.
-    private mtd requestFileDigest(loader: *Streaming.Loader, range: *const Input, observed: Streaming.Request, priority: f32, asset: string, assetType: ProfileAssetType)->Streaming.Request
+    private mtd requestFileDigest(loader: *Streaming.Loader, range: *const Input, observed: Streaming.Request, priority: f32, asset: string, assetType: ProfileAssetType, keepFile: bool)->Streaming.Request
     {
-        let identity: [3] u64 = [observed.id(), range.offset, range.size]
+        let identity: [4] u64 = [observed.id(), range.offset, range.size, cast(u64, keepFile)]
         let bytes = Swag.makeSlice(cast([*] const u8, identity.buffer), #sizeof(identity))
         let key   = Hash.xxHash64(bytes)
         let cache = me
@@ -1314,6 +1353,7 @@ impl Cache
             var input: Input
             input.offset = try reader.value!{u64}()
             input.size   = try reader.value!{u64}()
+            let retain   = try reader.value!{u64}()
             var metadata = ByteReader{bytes: context.dependency(0)}
             let captured = try metadata.value!{SourceObservation}()
             input.path   = String.from(cast(string, metadata.bytes[metadata.offset to]))
@@ -1323,6 +1363,23 @@ impl Cache
                 if known.found
                 {
                     context.output.add(known.digest)
+                    return
+                }
+            }
+
+            if retain and captured.stamp.identity and input.size and input.size != Swag.U64.Max
+            {
+                let size = VerifiedFileRead.byteCount(input.path.count, input.size)
+                if context.reserveSourceOutput(size)
+                {
+                    let prefix = #sizeof(VerifiedFileRead) + input.path.count
+                    context.output.reserve(size)
+                    context.output.resizeUninitialized(size)
+                    let bytes = context.output.toSlice()
+                    let digest = try cache.sources.digestFile(input, captured.at, captured.stamp, bytes[prefix to])
+                    let header = VerifiedFileRead{digest, captured.stamp, input.path.count}
+                    Memory.copy(bytes.buffer, ref header, #sizeof(VerifiedFileRead))
+                    Memory.copy(bytes.buffer + #sizeof(VerifiedFileRead), input.path.toSlice().buffer, input.path.count)
                     return
                 }
             }
@@ -1365,7 +1422,7 @@ internal impl Cache
     }
 
     // Computes the key a lookup request describes and looks it up.
-    mtd decodeLookup(context: *Streaming.DecodeContext, coalesceTouch, includeDigests, allowEncodedShared: bool) fail
+    mtd decodeLookup(context: *Streaming.DecodeContext, coalesceTouch, includeDigests, allowEncodedShared, keepFile: bool) fail
         where ends context.profile.entries
     {
         let start   = context.profile.now()
@@ -1385,7 +1442,7 @@ internal impl Cache
             }
 
             let hashed = context.dependency(try reader.value!{u32}())
-            if hashed.count != #sizeof(Hash.Md5.Digest)
+            if hashed.count != #sizeof(Hash.Md5.Digest) and (not keepFile or hashed.count < #sizeof(VerifiedFileRead))
             {
                 fail Errors.InvalidFormatError{"an input of the recipe was not hashed"}
             }

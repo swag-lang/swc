@@ -249,11 +249,21 @@ Emitters, CPU and GPU simulation, sprite and ribbon rendering, coverage budgets,
 ### std.prism.particles.018 — Choose sprite lighting by effect and projected size
 
 - Tags: #optim #validate #gpu #rendering #3d
-- Next: Compare unlit emission, per-vertex, per-cell and per-fragment lighting in
-  shaders/particle.swg. Orbit a stationary puff with a backlight, probes and 0/1/8/9/16 local
-  lights. Change the ninth light’s rank, toggle shadows and test orthographic views.
-- Evidence: The common shader uses a camera-facing normal, a diffuse environment and probes,
-  directional lights and at most eight local lights. Emission scales the sprite color.
+- Evidence: Scene lights give a round sprite the mean projected cosine of a sphere at its center,
+  with a gradient toward the lamp across the visible disc. Local lights respect range and spot cone.
+  The sprite derives the radial offset from its billboard coordinates and projection.
+- Evidence: In a fixed-light orbit at 480 × 270, the green display value at the center of an isolated
+  puff ranges from 20 to 160 before the change and stays at 79 afterward. At 90°, the updated
+  green values 24 pixels either side of the center are 84 toward the light and 58 away from it.
+  Native coverage checks perspective and orthographic orbits, spot cone and point range.
+- Cost: Three paired Vulkan runs on lavapipe at 640 × 360 timed 90 warmed frames per variant
+  with 344 overlapping sprites and one fixed directional light. The particle capture median
+  went from 158.64 to 160.94 ms and p95 from 220.95 to 251.14 ms. Whole-frame median and p95
+  went from 166.71 to 170.49 ms and 227.80 to 269.99 ms. The emissive-only control's frame
+  median went from 136.82 to 80.76 ms across a separate set of paired runs.
+- Next: Compare the contribution from environment and probes during the same orbit. Sweep
+  0/1/8/9/16 local lights by projected size, move the ninth light through the rank cutoff and
+  toggle shadows.
 - Done when: Measure angular response, brightness jumps, silhouette contrast and GPU time by
   projected size. Define how emitters receive lighting versus illuminating nearby geometry. Preserve
   exposure, soft intersections and fog on each path.

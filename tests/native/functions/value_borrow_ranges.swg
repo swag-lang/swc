@@ -129,7 +129,7 @@ func removeInner(value: Small, target: *Small)->u8
     #[Swag.NoInline]
     func clear(value: Small, target: [*] u8)->u8
     {
-        Swag.memset(target, 7, 128)
+        Swag.memset(target, 0, 128)
         return value.bytes[0]
     }
 
@@ -142,7 +142,8 @@ func removeInner(value: Small, target: *Small)->u8
         held.bytes[0] = 17
         if offset == 128
         {
-            Swag.require(clear(deref held, start) == 17 and start[127] == 7)
+            start[127] = 7
+            Swag.require(clear(deref held, start) == 17 and start[127] == 0)
         }
 
         let target = start + (offset - 127)

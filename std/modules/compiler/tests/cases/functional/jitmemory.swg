@@ -335,3 +335,45 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
         }
     }
 }
+
+// Counts equal or unequal ranges through a comparison with zero.
+#test
+{
+    var module: IrModule
+    for op in [IrOp.Ne, IrOp.Eq]
+    {
+        var b     = IrWriter.start(ref module, "count", .I64, [.I64, .I64, .I64])
+        let same  = b.op(.MemEqual, .I8, 0, 1, b.integer(.I64, 24))
+        let truth = b.op(op, .I8, same, b.integer(.I8, 0))
+        let next  = b.op(.Add, .I64, 2, b.integer(.I64, 1))
+        b.ret(b.op(.Select, .I64, next, 2, truth))
+    }
+
+    for i in 2_u32
+    {
+        var body: X64.Body
+        body.build(ref module, i)
+        var found: bool
+        for ref inst in body.insts where inst.op == .Select
+        {
+            found = inst.form == .Count and not body.values[inst.c].dirty
+        }
+
+        Swag.require(found)
+    }
+
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref module, v)
+        var left, right: [24] u8
+        for i in 2_u32
+        {
+            for j in 2_u32
+            {
+                right[23] = cast(u8, j)
+                let result = variant.call(i, cast(u64, ref left[0]), cast(u64, ref right[0]), 0x1_0000_0000, 0)
+                Swag.require(result == (i == j ? 0x1_0000_0001_u64 : 0x1_0000_0000))
+            }
+        }
+    }
+}

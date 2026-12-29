@@ -231,6 +231,38 @@ private impl OverflowFlags
         return false
     }
 
+    // A load folded into the extension can read the original 32 bits at exactly the same place.
+    mtd signedFactor(value, low: u32)->maybe *Inst
+    {
+        let body = .body()
+        let def  = body.onlyDef(value)
+        if not def or def.op != .ExtendS or def.form != .None or body.values[def.a].type != .I32
+        {
+            return null
+        }
+
+        if def.flags == .MemA
+        {
+            return body.values[value].uses == 1 ? def : null
+        }
+
+        return isPlain(def) and .isSame(def.a, .indexOf(def), low) ? def : null
+    }
+
+    mtd takeFactor(def: *Inst)->u32
+    {
+        if def.flags != .MemA
+        {
+            return def.a
+        }
+
+        def.op    = .Load
+        def.flags = .Zero
+        def.type  = .I32
+        .body().values[def.dst].type = .I32
+        return def.dst
+    }
+
     // Finds the product of 64 bits of two signed numbers of 32 bits, which its low half has to give back.
     mtd testNarrowProduct(compare: *Inst, jump: u32)->bool
     {
@@ -265,16 +297,9 @@ private impl OverflowFlags
             // The operation goes where the low half is.
             let from  = .indexOf(product)
             let low   = .indexOf(narrow)
-            let left  = .plainDef(product.a, .ExtendS)
-            let right = product.flags & .ImmB ? null : .plainDef(product.b, .ExtendS)
-            if low < from or
-               not left or
-               body.values[left.a].type != .I32 or
-               not .isSame(left.a, .indexOf(left), low) or
-               not (product.flags & .ImmB) and
-               (not right or
-                body.values[right.a].type != .I32 or
-                not .isSame(right.a, .indexOf(right), low))
+            let left  = .signedFactor(product.a, low)
+            let right = product.flags & .ImmB ? null : .signedFactor(product.b, low)
+            if low < from or not left or not (product.flags & .ImmB) and not right
             {
                 continue
             }
@@ -292,8 +317,8 @@ private impl OverflowFlags
             }
 
             // The new operands count before the old ones go.
-            let a = left.a
-            let b = right ? right.a : NoValue
+            let a = .takeFactor(left)
+            let b = right ? .takeFactor(right) : NoValue
             body.values[a].uses += 1
             if b != NoValue
             {

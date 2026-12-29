@@ -76,7 +76,9 @@ struct StrictSignature
     isInferred:  bool                        // Only its source calls it, and it has no clause: `found` is what its body does
     isFound:     bool                        // Its body was read, and `found` holds what it does
     isAsked:     bool                        // Strict code of its module calls it by its name, or takes its address
+    isValue:     bool                        // Code takes its address: a call can run it without naming it
     leaves:      u64                         // The same for the parameters whose objects can keep a view of a part that ended, one bit for each
+    blockViews:    u64                         // The same for those where it can give an element a view of a block that the object owns
     runsModule:  bool                        // It has a call that can end storage that no signature shows
     isExchange:  bool                        // It only exchanges what its two parameters point to
     found:       Array!{StrictFact}
@@ -87,6 +89,7 @@ func tellsSame(left, right: *const StrictSignature)->bool
 {
     if left.isFound != right.isFound or
        left.leaves != right.leaves or
+       left.blockViews != right.blockViews or
        left.runsModule != right.runsModule or
        left.found.count != right.found.count
     {
@@ -335,6 +338,18 @@ impl StrictSignatures
         for ref known in program.lambdas where known.outer == NoValue
         {
             .items[known.function].isInferred = false
+        }
+
+        for ref info in program.functions where info.bodyState == .Done and info.target < program.module.functions.count
+        {
+            for ref inst in program.module.functions[info.target].code where inst.op == .FuncAddress or inst.op == .GlobalAddress
+            {
+                let named = .namedBy(inst)
+                if named != NoValue
+                {
+                    .items[named].isValue = true
+                }
+            }
         }
 
         readEnds(program, .items, .starts)

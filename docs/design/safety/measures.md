@@ -697,3 +697,7 @@ marks one yet. `sema`, release, millions of instructions: `core` 3,980.2 to 3,97
 **A sealed object keeps nothing of a caller.** The writes are judged, not the field types; the types that implement a marked interface are
 collected once. `sema`, release, millions of instructions: `core` 3,979.4 to 3,979.5, `compiler` 12,337.8 to 12,337.8, `gui` 18,926.6 to
 18,928.5, `swagvault` 10,768.1 to 10,768.2.
+
+**A view of the block of another element is an inferred effect.** A function tells its callers that it gives an element such a view, and
+`values keeps values` only moves views. `sema`, release, millions of instructions: `core` 3,979.4 to 3,986.1, `compiler` 12,343.0 to
+12,358.7, `gui` 18,912.7 to 18,942.3, `swagvault` 10,785.4 to 10,799.1.

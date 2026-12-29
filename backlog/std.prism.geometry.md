@@ -964,24 +964,16 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.084 — Keep the outgoing HLOD draw until transition pipelines are ready
 
 - Tags: #bug #rendering #3d #streaming
-- Evidence: `WorldStreaming.canFade` checks resource residency.
-  Applying the fade immediately makes both sides use material
-  variants with `LevelFadeBit`. An outgoing classic
-  primitive with no mesh levels can already draw but lack
-  this variant. Its neutral material key keeps the fade bit,
-  so draw preparation can drop both sides while their
-  pipelines cook even though the geometry remains resident.
-  An immediate switch similarly hides the outgoing side before
-  checking an incoming material variant that is still pending.
-- Next: hold only the fade pipelines pending and request a
-  transition between coincident surfaces already drawn without
-  fading. Repeat with zero duration and an incoming primitive
-  whose normal layout selects a different pending pipeline.
-  Keep the outgoing side fully visible until the replacement
-  can actually draw.
-- Done when: the first frame of either transition retains
-  coverage and the usual reversible fade or immediate switch
-  completes once ready, with no synchronous pipeline build.
+- Progress: Before enabling a fade, WorldStreaming checks the current camera pipelines on
+  both sides. A switch or completed fade checks the camera pipelines of the retained side.
+  The outgoing side stays fully visible while the required variants cook. A pending CPU
+  frame defers the checks until its preparation jobs finish.
+- Validation: A Vulkan software fixture holds the fade shading and depth pipelines. The
+  camera matches the settled proxy pixel for pixel while the fade waits, and the fade
+  completes after publication. A zero-duration switch to a masked mesh keeps the same
+  coverage while its normal variants are held, then selects the replacement once ready.
+- Next: Verify simultaneous views with different sample counts, visibility paths and shadow
+  settings, and a settings change on the frame that starts the transition.
 - Related: std.prism.streaming.147
 
 ### std.prism.geometry.085 — Cull streamed single-level prototypes on the GPU

@@ -972,8 +972,8 @@ impl WorldStreaming
     //
     // With `detailed` set, every child must pass [[Prism.WorldStreaming.isReady]] with the
     // given `readiness`. Otherwise only the proxy must be ready. The default allows
-    // [[Prism.WorldCellReadiness.SecondaryTextureFallbacks]]. Returns false without changing
-    // visibility when a replacement is unavailable, `children` is empty or it includes `proxy`.
+    // [[Prism.WorldCellReadiness.SecondaryTextureFallbacks]]. Visibility stays as it is while
+    // the replacement's camera variants cook, or when `children` is empty or includes `proxy`.
     //
     // Call between frames with the complete group. A successful switch hides the outgoing
     // cells and shows the replacement, keeping both sets requested. Repeating the selection
@@ -996,7 +996,8 @@ impl WorldStreaming
                 }
 
                 // A cell can lose its resources during the fade, while the other side still draws.
-                if not .sideReady(proxy, children, detailed, readiness)
+                if not .sideReady(proxy, children, detailed, readiness) or
+                   not .detailPipelinesReady(proxy, children, detailed, fading: false)
                 {
                     return false
                 }
@@ -1019,6 +1020,11 @@ impl WorldStreaming
             }
 
             for child in children where child == proxy
+            {
+                return false
+            }
+
+            if not .isVisible(proxy) and not .detailPipelinesReady(proxy, children, detailed, fading: false)
             {
                 return false
             }
@@ -1049,6 +1055,11 @@ impl WorldStreaming
             showChildren = showChildren or not found.value.visible
         }
 
+        if showChildren and not .detailPipelinesReady(proxy, children, detailed, fading: false)
+        {
+            return false
+        }
+
         // Vacate the proxy slots first so the render world can reuse them immediately.
         .setVisible(proxy, false)
         if showChildren
@@ -1067,7 +1078,7 @@ impl WorldStreaming
     // Call once per frame before rendering all views. Supply the same ordered child IDs
     // and readiness until the fade ends. The default duration is 0.25 seconds. Zero duration switches
     // immediately. Returns true when the requested representation is fully visible.
-    // Pending replacements, overlapping groups and invalid times return false.
+    // Pending replacements or camera pipelines, overlapping groups and invalid times return false.
     // Applies the same `readiness` policy as [[Prism.WorldStreaming.trySetDetail]].
     //
     // The camera draws both representations during a fade. Keep both resident. Removing
@@ -1102,7 +1113,8 @@ impl WorldStreaming
             if next <= 0 or next >= 1
             {
                 // Hold both sides until the requested one can cover the view alone.
-                if not .sideReady(proxy, children, detailed, readiness)
+                if not .sideReady(proxy, children, detailed, readiness) or
+                   not .detailPipelinesReady(proxy, children, detailed, fading: false)
                 {
                     return false
                 }
@@ -1121,7 +1133,7 @@ impl WorldStreaming
             return .trySetDetail(proxy, children, detailed, readiness)
         }
 
-        if step > 0
+        if step > 0 and .detailPipelinesReady(proxy, children, detailed, fading: true)
         {
             let share = detailed ? step : 1 - step
             var fade  = DetailFade{share: share}
@@ -1131,6 +1143,70 @@ impl WorldStreaming
         }
 
         return false
+    }
+
+    // Queue the camera variants before changing coverage. A fade needs both sides;
+    // a switch needs the normal variants on the side that will remain visible.
+    private mtd detailPipelinesReady(proxy: u64, children: [..] const u64, detailed, fading: bool)->bool
+    {
+        let renderer = unwrap .renderer
+        if let device = renderer.deferredPipelines
+        {
+            for ref slot in renderer.frameSlots where slot.pending and not slot.jobs.isDone()
+            {
+                return false
+            }
+
+            device.publishCompletedPipelines()
+            let camera = ref renderer.frameSlots[renderer.frameSlot].camera
+            var ready = true
+            if fading or not detailed
+            {
+                let cell = unwrap .cells.tryFind(proxy)
+                ready = .cellPipelinesReady(ref cell.value, fading, camera.usesGBuffer())
+            }
+
+            if fading or detailed
+            {
+                for child in children
+                {
+                    let cell = unwrap .cells.tryFind(child)
+                    ready = .cellPipelinesReady(ref cell.value, fading, camera.usesGBuffer()) and ready
+                }
+            }
+
+            return ready
+        }
+
+        return true
+    }
+
+    private mtd cellPipelinesReady(cell: *const StreamCell, fading, gbuffer: bool)->bool
+    {
+        let renderer = unwrap .renderer
+        var ready = true
+        for mesh in cell.meshes
+        {
+            for index in renderer.meshFirst[mesh] until renderer.meshFirst[mesh + 1]
+            {
+                let primitive = ref renderer.primitives[index]
+                if primitive.indexCount
+                {
+                    catch
+                    {
+                        // Cell placements start with undeformed geometry. The canonical Vulkan
+                        // pipeline also covers mirrored placements, and classic draws cover pending pages.
+                        let pipelines = try renderer.cameraPipelines(primitive, false, false, fading, gbuffer, false)
+                        ready = (try renderer.cameraPipelinesReady(pipelines, optional: true)) and ready
+                    }
+                    {
+                        return false
+                    }
+                }
+            }
+        }
+
+        return ready
     }
 
     // Reports whether the proxy, or with `detailed` every child, has what it draws.

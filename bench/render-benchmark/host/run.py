@@ -14,6 +14,8 @@ MODES = ('standalone', 'shared-1', 'shared-2', 'shared-auto', 'shared-background
 TIMINGS = ('animation delay', 'physics delay', 'simulation', 'render tail', 'whole tick')
 HANDOFF_MODES = ('Keep mirror', 'Replace mirror')
 HANDOFF_TIMINGS = ('Receipt', 'Render submission', 'Presentation')
+TRANSFORM_MODES = ('Individual', 'Caller column', 'Worker column')
+TRANSFORM_DENSITIES = (1, 13, 50, 100)
 FAMILY_MODES = ('Independent', 'Producer chain', 'Shared overlay')
 FAMILY_SHAPES = tuple((size, count, mode) for size in range(2) for count in (1, 2, 4, 8)
                       for mode in range(1 if count == 1 else len(FAMILY_MODES)))
@@ -21,7 +23,7 @@ FAMILY_SHAPES = tuple((size, count, mode) for size in range(2) for count in (1, 
 
 def build(compiler, output, scenario):
     module = REPO / 'std/modules/prism'
-    if scenario in ('handoff', 'family'):
+    if scenario in ('handoff', 'family', 'transforms'):
         command = [str(compiler), 'build', '--artifact-kind', 'test']
     else:
         command = [str(compiler), 'test', '--engine', 'native', '--artifact-kind', 'executable']
@@ -126,6 +128,53 @@ def family_samples(log):
     return frequency, groups, workers
 
 
+def transform_samples(log):
+    groups = {mode: {} for mode in range(len(TRANSFORM_MODES))}
+    frequency = workers = 0
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if line.startswith('dirty clock '):
+            _, _, clock, _, count = line.split()
+            frequency, workers = int(clock), int(count)
+        elif line.startswith('dirty '):
+            mode, tick, density, changed, revisions, simulation, commit, total, world, indexed, routes = line.split()[1:]
+            mode, tick, density, changed, revisions = map(int, (mode, tick, density, changed, revisions))
+            simulation, commit, total = map(int, (simulation, commit, total))
+            group = groups[mode]
+            if (tick in group or density != TRANSFORM_DENSITIES[tick // 8 % len(TRANSFORM_DENSITIES)]
+                    or not 0 < changed <= 32768 or revisions != (1 if mode else changed)
+                    or min(simulation, commit) <= 0 or simulation + commit > total):
+                raise ValueError(f'{log}: invalid transform sample for mode {mode}, tick {tick}')
+            group[tick] = ((density, changed, world, indexed, routes), (simulation, commit, total))
+
+    expected = set(range(256))
+    if frequency <= 0 or any(samples.keys() != expected for samples in groups.values()):
+        raise ValueError(f'{log}: missing clock frequency or transform samples')
+    for mode, samples in groups.items():
+        if any(work != groups[0][tick][0] for tick, (work, _) in samples.items()):
+            raise ValueError(f'{log}: {TRANSFORM_MODES[mode]} changed transform replay work')
+    return frequency, groups, workers
+
+
+def report_transforms(replays):
+    counts = {workers for _, _, workers in replays}
+    if len(counts) != 1:
+        raise ValueError('worker count changed across replay rounds')
+    print(f'{counts.pop()} runtime workers, {len(replays)} rounds. Median of run p50 / p99 in microseconds.')
+    print('| Density | Journal entries | Mode | Simulation | Commit | Whole tick | Commit million edits/s |')
+    print('| ---: | ---: | --- | ---: | ---: | ---: | ---: |')
+    for density in TRANSFORM_DENSITIES:
+        for mode, label in enumerate(TRANSFORM_MODES):
+            runs = []
+            for frequency, groups, _ in replays:
+                runs.append([(work[1], tuple(value * 1_000_000 / frequency for value in elapsed))
+                             for work, elapsed in groups[mode].values() if work[0] == density])
+            entries = [changed for run in runs for changed, _ in run]
+            columns = [duration_summary([[elapsed[metric] for _, elapsed in run] for run in runs], (0.5, 0.99))
+                       for metric in range(3)]
+            rate = median([median([changed / elapsed[1] for changed, elapsed in run]) for run in runs])
+            print(f'| {density}% | {min(entries):,}–{max(entries):,} | {label} | ' + ' | '.join(columns) + f' | {rate:.2f} |')
+
+
 def duration_summary(runs, percentiles):
     ordered = [sorted(run) for run in runs]
     values = [median([median(run) if percentile == 0.5 else run[math.ceil(percentile * len(run)) - 1]
@@ -175,7 +224,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family'), default='scheduling')
+    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family', 'transforms'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
     parser.add_argument('--trace-views', action='store_true', help='record view stages in scheduling replay logs')
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')
@@ -205,6 +254,8 @@ def main():
             replays.append(handoff_samples(log))
         elif args.scenario == 'family':
             replays.append(family_samples(log))
+        elif args.scenario == 'transforms':
+            replays.append(transform_samples(log))
         else:
             replay, workers = samples(log)
             replays.append(replay)
@@ -217,6 +268,9 @@ def main():
 
     if args.scenario == 'family':
         report_family(replays)
+        return
+    if args.scenario == 'transforms':
+        report_transforms(replays)
         return
 
     if len(counts) != 1:

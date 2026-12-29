@@ -77,13 +77,18 @@ private func decodeRuns(output: [..] u8, data: [..] const u8, depth: u32) fail
     }
 
     var storage: Array!{u8}
-    var source = data[1 to]
+    var source: [..] const u8
     if data[0]
     {
         var reader = Reader{bytes: data}
         storage = try reader.entropy(262144, depth + 1)
-        storage.add(data[reader.at to])
+        let tail = try reader.take(reader.bytes.count - reader.at)
+        storage.add(tail)
         source = storage.toSlice()
+    }
+    else
+    {
+        source = data[1 to]
     }
 
     var first, at: u64

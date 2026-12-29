@@ -130,7 +130,7 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     let isBlended = options.isBlended()
     let toCamera  = frame.towardCamera(input.place)
     reader.applyParallax(normal, input.tangent, toCamera)
-    let baseColor = reader.baseColor()
+    let baseColor = reader.baseColor!{SurfaceOptions{Options}.has(SurfaceOptions.VirtualTextureFeedback)}(frame.virtualTextureFeedback)
     if frame.exposure.y > 0
     {
         // Lift the dark materials, and keep enough shading toward the camera to read the shapes.

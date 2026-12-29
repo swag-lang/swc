@@ -29,6 +29,7 @@ struct RenderViewState
     fixedPacing:                bool                   // Whether the time the frames took is ignored ([[Prism.FramePacing]]).
     culling:                    ViewCulling            // Slot-ordered camera visibility for the current frame.
     occlusion:                  StreamingOcclusion     // GPU depth feedback for streaming priority.
+    virtualTextureFeedback:     Streaming.VirtualTextureFeedback // Missing pages reported by this view.
     drawItems:                  Array!{DrawItem}       // Camera draws followed by the casters of each shadow view.
     particleUploads:            Array!{ParticleUpload}
     gpuParticleArguments:       GpuParticleBuffer
@@ -92,6 +93,7 @@ impl RenderViewState
         .levelFades.clear()
         .shadows.resetCascadeEye()
         .occlusion.reset()
+        .virtualTextureFeedback.reset()
         .gpuCulling.history = false
         .gpuCulling.occlusionPolicy.reset()
         .gpuCulling.resetDemandView()
@@ -108,6 +110,7 @@ impl RenderViewState
         .shadows.release(device)
         .globalIllumination.release(device)
         .occlusion.release(device)
+        .virtualTextureFeedback.release(device)
         .drawSlots.release(device)
         .previousTransforms.release(device)
         .gpuCulling.release(device)
@@ -119,6 +122,7 @@ impl RenderViewState
     {
         .frameProfiler.release(device)
         .occlusion.release(device)
+        .virtualTextureFeedback.release(device)
         for ref upload in .particleUploads
         {
             upload.release(device)

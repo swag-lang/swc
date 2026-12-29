@@ -743,10 +743,21 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 ### std.prism.shadows.022 — Match anisotropic and textured area highlights to integrated light
 
 - Tags: #feature #conformance #gpu #rendering #3d
-- Next: Compare the current LTC fit with dense integration over rotated rectangles, disks,
+- Evidence: The area-light LTC now stretches the emitter directions along the brushed axes
+  around the mirror ray. It uses the same cosine form-factor integral and directional albedo
+  estimate. The stretch fades at grazing views where projection onto the tangent plane becomes
+  singular. Numerical integration of brushed GGX over a rectangle checks straight and oblique views.
+- Evidence: Two brushed metal swatches at 0° and 90° under rectangular lights at 900 × 506
+  reproduced the corresponding horizontal and vertical highlights. Mean RGB error fell from
+  20.98 to 1.47 display codes against 12 × 12 numerical samples per light per pixel, at the
+  same material and exposure.
+- Evidence: In a paired lavapipe sweep at 900 × 506 (96 warmed frames per build), median
+  forward time was 24.76 to 24.80 ms and GPU frame median was 31.20 to 30.55 ms. In an
+  earlier alternating run with the same fit, frame median rose from 27.12 to 31.66 ms.
+  Output without anisotropy matched pixel for pixel in the swatch control.
+- Next: Compare the stretched fit with dense integration over rotated rectangles, disks,
   sphere silhouettes and tubes. Sweep grazing views, emitter aspect, material anisotropy and
-  distance. Evaluate anisotropic LTC and prefiltered image emission on rectangular screens at
-  fixed total flux.
+  distance. Evaluate prefiltered image emission on rectangular screens at fixed total flux.
 - Evidence: The raster tube uses a facing rectangle and the sphere a silhouette disk. Error near
   contact cannot be inferred from nominal candela alone. The rectangular form factor clips its contour at
   the horizon and agrees with dense cosine integration across that boundary in the functional test.

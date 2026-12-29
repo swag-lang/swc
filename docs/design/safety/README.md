@@ -228,6 +228,9 @@ its file only. When private functions call each other in a circle, one of them h
 is in the table of the signatures like the rest, for the code of the file that is copied elsewhere. A clause that is
 written is checked, and is then what the callers see.
 
+A closure has no clause either, and takes none from its function, which can give one captured value a view of another one. When its body
+needs two values that it captured apart, it says so, and the function that makes the closure proves it with all that it does with them.
+
 These rules make a call safe without its body:
 
 - `ends <place>` ends what the place owns. What a field there only shows belongs to somebody else, and its end is

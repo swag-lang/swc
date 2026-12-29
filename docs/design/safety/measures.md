@@ -646,6 +646,10 @@ the compiler 12,250.0 / 12,249.9, `gui` 18,629.4 / 18,627.7, `swagvault` 10,557.
 
 **A lock or an atomic that a task has is not moved.** Millions of instructions of `sema`, before / after: `core` 3,983.8 / 3,986.6, `gui` 18,633 / 18,642.
 
+**Closures prove their captures apart (design.safety.009).** The body of a closure says which captured values it needs apart, and the function
+that makes it proves this. Same command and unit as above, before / after: `core` 3 974M / 3 974M, the compiler 12 288M / 12 288M, `gui`
+18 638M / 18 636M, `swagvault` 10 562M / 10 561M.
+
 **The copy of a value that holds a lock needs trust.** No source of the workspaces copies one; `sema` is not measured again, the test runs only on a copy of an aggregate.
 
 **A wait on a condition ends what was read under its lock, also without a time limit.** One entry in a list at the wait; no walk is added.

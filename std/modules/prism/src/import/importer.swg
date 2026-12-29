@@ -325,9 +325,9 @@ public impl Scene
     // when the file is malformed or exceeds `options`. Run as a [[Swag.Task]], the load fails
     // with [[Prism.ImportCancelledError]] soon after the task is cancelled.
     //
-    // A GLB is read by range with either deferral option enabled or when the root file exceeds
-    // `deferExternalAboveBytes`. The input budget then covers the JSON and ranges needed during
-    // import. Keep the source files available and unchanged while the renderer streams the scene.
+    // A GLB is read by range with either deferral option enabled or when the root and its external
+    // inputs exceed `deferExternalAboveBytes`. The budget then covers the JSON and the ranges required
+    // for import. Keep the source files unchanged and available while the renderer streams the scene.
     func load(fileName: string, options: ImportOptions = {})->Scene fail
     {
         var located = options
@@ -337,21 +337,16 @@ public impl Scene
         let threshold  = options.deferExternalAboveBytes
         if deferFiles or threshold
         {
-            var stream         = try File.open(fileName, .Open, .Read, .ReadWrite | .Delete)
-            let size           = try stream.size()
-            let aboveThreshold = threshold != 0 and size > threshold
-            if deferFiles or aboveThreshold
+            var stream = try File.open(fileName, .Open, .Read, .ReadWrite | .Delete)
+            let size   = try stream.size()
+            var head: [SignatureHeadBytes] u8
+            let signature = head[until Math.min(size, head.count)]
+            let magic     = signature[until Math.min(signature.count, #sizeof(u32))]
+            if try stream.readExact(magic) and Gltf.isGlb(magic) and
+               (try stream.readExact(signature[magic.count until signature.count])) and
+               (try selectImporter(fileName, signature)).type == #typeof(Gltf.Importer)
             {
-                var head: [SignatureHeadBytes] u8
-                let signature = head[until Math.min(size, head.count)]
-                if try stream.readExact(signature) and
-                   Gltf.isGlb(signature) and
-                   (try selectImporter(fileName, signature)).type == #typeof(Gltf.Importer)
-                {
-                    located.deferMeshBuffers = located.deferMeshBuffers or aboveThreshold
-                    located.deferImageFiles  = located.deferImageFiles or aboveThreshold
-                    return try Gltf.loadGlbFile(ref stream, size, directory, located)
-                }
+                return try Gltf.loadGlbFile(ref stream, size, directory, located)
             }
         }
 

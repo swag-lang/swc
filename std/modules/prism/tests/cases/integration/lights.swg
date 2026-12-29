@@ -554,6 +554,35 @@ func centerShare(gpu: IDevice, light: Light, place: Matrix4x4, camera: OrbitCame
     Swag.require(Math.abs(expect centerShare(gpu, both, up, camera) - rectGpu) < 0.008, "a two-sided rect light is darker behind")
 }
 
+// Turning the authored brush on a metal plate turns the highlight from the same area light.
+#[Swag.TestTag("integration.renderer.vulkan.brushedarea")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let lights: [1] Light = [{kind: .Rect, intensity: 1.8, width: 0.6, height: 0.6, range: 3}]
+    let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({0, 1.6, 0}, {}, {0, 0, 1}).inverted()]
+    var scene = litGround(lights, place)
+    scene.materials[0] = {baseColor: {0.8, 0.8, 0.8, 1}, metallic: 1, roughness: 0.31,
+                          anisotropy: {strength: 0.83}}
+    for _ in 4
+    {
+        scene.meshes[0].primitives[0].tangents.add({1, 0, 0, 1})
+    }
+
+    var camera = overhead({})
+    camera.halfHeight = 1.6
+    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let (alongX, alongY) = pixelOf(viewProjection, {0.75, 0, 0}, LitSize)
+    let (acrossX, acrossY) = pixelOf(viewProjection, {0, 0, 0.75}, LitSize)
+    let first = expect renderLinear(gpu, ref scene, camera, shadows: false)
+    scene.materials[0].anisotropy.rotation = Angle.fromDegrees(90)
+    let turned = expect renderLinear(gpu, ref scene, camera, shadows: false)
+    Swag.require(linearRed(first, alongX, alongY) > linearRed(first, acrossX, acrossY) + 0.035)
+    Swag.require(linearRed(turned, acrossX, acrossY) > linearRed(turned, alongX, alongY) + 0.035)
+}
+
 // Half the sun is above the horizon. For a small angular radius r the mean positive
 // cosine over the disk is 2 r / (3 pi), from integrating its upper semicircle.
 // At the real sun's size a subtraction of nearly equal angles can lose all this light.

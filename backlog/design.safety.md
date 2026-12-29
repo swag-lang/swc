@@ -117,6 +117,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`memory.never_writes_said.swg`).
 - Open: right code is refused in a loop over an array of 8 elements or less: an unknown element is any part of any of them, so that a view put in one
   field counts as what another field has (`tests/strict/open/memory.short_array.swg`). Expected: a place of its own for each field, as in a longer array.
+- Open: right code is refused when a list has elements with a view of numbers and numbers of their own: the view of one element can show what another
+  one owns, which the list ends when it grows, and no clause tells the callers otherwise (`tests/strict/open/memory.list_own_bytes.swg`). A way to
+  say that a field never shows the storage of its own object is a decision of the language.
+- Decided: a variable that shows one of two storages, as `blob = isTwice ? unwrapped.toSlice() : source`, is a place inside each of them, and no longer
+  makes one storage of both (`memory.one_of_two.swg`). This counts for what has no address inside; who deletes or moves it does it to each one.
+- Decided: a variable that is filled as a whole keeps nothing of what it had, even when the code indexes it (`memory.variable_filled.swg`), and the clause
+  `apart from` counts for an object behind an interface too (`memory.apart_interface.swg`).
 - Decided: a wait on a condition ends the views of what its lock guards (`memory.guarded_wait.swg`). Before, only the lock was looked for in the
   condition itself, and a view taken before the wait was read after it.
 - Open: `old = .face`, `.face = new`, `Memory.delete(old)` owes `ends .face`, although nothing shows this private field. Expected: no clause.

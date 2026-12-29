@@ -783,7 +783,7 @@ internal impl Optimizer
         where ends function.values
     {
         .graph.build(function)
-        if .guards.run(function, ref .graph)
+        if .guards.run(function, ref .graph, module.data.toSlice(), .plan!.places.toSlice())
         {
             .graph.forgetValues()
             discard .cfg.run(function)

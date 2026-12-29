@@ -92,7 +92,7 @@ struct DataReach
 
 // Keeps the machine code of the functions of a program in a file, for those that are the same the next time.
 //
-// A piece only depends on the optimized code of its function, on how the functions that it calls receive their arguments,
+// A piece depends on the optimized code of its function, on how its callees receive arguments and preserve registers,
 // and on a few facts of the module. The number of a function or of a host function is not one of them: a piece names those
 // by their number in [[PieceNames]]. The offsets in the data and the positions in the sources are.
 #[Swag.NoCopy]
@@ -445,12 +445,12 @@ impl KeptPieces
     }
 }
 
-// Returns a number made from what the callers of a function, and its own code, can know of it without reading this code.
+// Returns a number made from what the callers of a function need to know about it.
 private func faceOf(function: *const IrFunction)->u64
 {
     var flags = 0_u64
     let facts: [..] const bool = [
-        function.isKept, function.isInlined, function.isOpening, function.findsContext, function.isReplaced,
+        keepsLeafRegister(function), function.isKept, function.isInlined, function.isOpening, function.findsContext, function.isReplaced,
         function.hasNewResult, function.isWindows, function.readsDigits, function.isStrictFloat]
     for flag in facts
     {

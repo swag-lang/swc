@@ -431,7 +431,18 @@ private impl Allocator
         case .Call, .CallHost, .CallIndirect:
 
             // Nothing is left to keep when the function ends by a jump to the other one.
-            return inst.form == .Last ? 0_u32 : abi.callerSaved | highClobbers(body) | body.writtenByCall(module, inst)
+            if inst.form == .Last
+            {
+                return 0
+            }
+
+            var mask = abi.callerSaved
+            if abi.kind == .SystemV and not abi.isSplit and inst.op == .Call and keepsLeafRegister(ref module.functions[inst.a])
+            {
+                mask &= ~LeafFloatMask
+            }
+
+            return mask | highClobbers(body) | body.writtenByCall(module, inst)
 
         case .DivS, .DivU, .RemS, .RemU:
             if not (inst.flags & .ImmB) or dividesByWideProduct(body, inst)

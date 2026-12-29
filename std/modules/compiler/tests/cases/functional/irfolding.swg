@@ -293,6 +293,38 @@ private func isRewritten(op: IrOp, type: IrType, constant: u64, isFirst = false)
     Swag.require(isRewritten(.DivF, .F64, 0x002_u64 << 52) and isRewritten(.DivF, .F64, 0x7FC_u64 << 52))
 }
 
+// A square plus zero needs one multiplication. A product with two different factors can be negative zero.
+#test
+{
+    for type in [IrType.F32, .F64]
+    {
+        for isSquare in [false, true]
+        {
+            var module: IrModule
+            var b    = IrWriter.start(ref module, "square", type, [type, type])
+            let zero = b.op(.Const, type)
+            b.ret(b.op(.MulAddF, type, 0, isSquare ? 0 : 1, zero))
+            let plain = module
+            optimizeModule(ref module, .Full)
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(countOf(ref module, 0, .MulF) == (isSquare ? 1 : 0), printModule(ref module).toString())
+            Swag.require(countOf(ref module, 0, .MulAddF) == (isSquare ? 0 : 1))
+            for ref inst in module.functions[0].code where inst.op == .MulF
+            {
+                Swag.require(isRounded(inst))
+            }
+
+            let one = type == .F64 ? cast #bit (u64, 1.0_f64) : cast(u64, cast #bit (u32, 1.0_f32))
+            for x in Samples
+            {
+                var before = IrInterpreter{module: ref plain}
+                var after  = IrInterpreter{module: ref module}
+                Swag.require(before.run(0, [x, one]) == after.run(0, [x, one]))
+            }
+        }
+    }
+}
+
 // A variable that gets the same constant on two ways is this constant.
 #test
 {

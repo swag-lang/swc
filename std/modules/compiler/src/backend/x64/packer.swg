@@ -242,7 +242,7 @@ private impl Packer
         case .Nop:      return inst.flags & .Vector != .Zero
         case .Store:    return inst.form != .None
         case .MemEqual: return true
-        case .DivS, .DivU, .RemS, .RemU: return inst.flags & (.NonZero | .ImmB) == .Zero
+        case .DivS, .DivU, .RemS, .RemU: return inst.form == .CheckedDiv or inst.flags & (.NonZero | .ImmB) == .Zero
         default:        return traits(inst.op) & .Writes != .Zero
         }
     }

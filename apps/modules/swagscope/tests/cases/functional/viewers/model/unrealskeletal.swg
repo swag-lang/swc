@@ -4,11 +4,13 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
 
 // An editor skeletal model with one source LOD. The section has a nonzero base
 // vertex so the reader has to localize its indices before drawing.
-func skeletalTrianglePackage(lastIndex = 6_u32, legacyEditor = false)->Package
+func skeletalTrianglePackage(lastIndex = 6_u32, version = 1017_u32)->Package
 {
-    var package = Package{version: legacyEditor ? 1009 : 1017, renderingVersion: 49, editorVersion: 40,
-                          skeletalVersion: 18, mainStreamVersion: 121, releaseStreamVersion: 56,
-                          fortniteVersion: legacyEditor ? 111 : 207}
+    let legacyEditor   = version < 1011
+    let compactWeights = version < 1009
+    var package = Package{version: version, renderingVersion: 49, editorVersion: 40,
+                          skeletalVersion: 18, mainStreamVersion: compactWeights ? 88 : 121,
+                          releaseStreamVersion: 56, fortniteVersion: legacyEditor ? 111 : 207}
     for name in ["None", "SkeletalMesh", "Example", "root", "Surface"]
     {
         package.names.add(String.from(name))
@@ -70,7 +72,7 @@ func skeletalTrianglePackage(lastIndex = 6_u32, legacyEditor = false)->Package
 
         package.data.resize(package.data.count + 32)     // UV coordinates.
         package.data.addLittleEndian(Swag.U32.Max)       // White vertex color.
-        package.data.resize(package.data.count + 48)     // Skin weights and indices.
+        package.data.resize(package.data.count + (compactWeights ? 36 : 48))     // Skin weights and indices.
     }
 
     for word in [0_u32, 1]
@@ -97,9 +99,9 @@ func skeletalTrianglePackage(lastIndex = 6_u32, legacyEditor = false)->Package
 
 #test
 {
-    for legacyEditor in [false, true]
+    for version in [1004_u32, 1008, 1009, 1017]
     {
-        let package   = skeletalTrianglePackage(legacyEditor: legacyEditor)
+        let package   = skeletalTrianglePackage(version: version)
         let imported  = expect readMesh(ref package, 0)
         let primitive = ref imported.mesh.primitives[0]
         Swag.require(imported.geometry == .ReferencePose)

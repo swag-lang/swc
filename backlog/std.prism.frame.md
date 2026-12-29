@@ -417,6 +417,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   microseconds. Four paired full-render runs restricted to a single view traded p95
   across the two viewport layouts (2.44 to 2.91 ms and 2.84 to 2.55 ms) at equal draws
   and transient heap size. Keep the existing scheduling path.
+- Evidence: The accepted-view report fixture changes cameras across a three-view batch with a
+  failed middle view. The submitted prefix advances its history, the failed view retries with
+  a fresh history, and the skipped view uses its last submitted camera when drawn independently.
+  The fixture checks the corresponding serials and queue tickets through both retries.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe

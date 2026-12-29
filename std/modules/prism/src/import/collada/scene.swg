@@ -39,7 +39,7 @@ private struct BuiltMesh
     targetCount: u64
 }
 
-// The joints of a mesh, and whether some of its vertices follow the node that places it.
+// The joints of a mesh, and whether some of its weights follow the node that places it.
 private struct BuiltSkin
 {
     binding:  SkinBinding
@@ -526,6 +526,7 @@ impl SceneBuilder
             if not skin.binding.weights.influences.isEmpty()
             {
                 let ownJoint = cast(u32, skin.binding.names.count)
+                skin.ownJoint = skin.binding.usesBind
                 for ref part in geometry.parts where part.marks.indices.isEmpty()
                 {
                     skin.ownJoint = skin.binding.weights.apply(ref part.primitive, part.origins.toSlice(), ownJoint) or skin.ownJoint

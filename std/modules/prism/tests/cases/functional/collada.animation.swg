@@ -210,6 +210,44 @@ func isNear(a, b: f32, tolerance: f32 = 1e-3)->bool => Math.abs(a - b) <= tolera
     }
 }
 
+// The share of a weight on joint -1 stays where the mesh was bound, and the rest follows its joint.
+#test
+{
+    var library = String.from("<library_geometries><geometry id=\"g\"><mesh>")
+    library += numbers("p", "0 0 0 1 0 0 0 1 0", 3, 3)
+    library += "<vertices id=\"v\"><input semantic=\"POSITION\" source=\"#p\"/></vertices><triangles><input semantic=\"VERTEX\" source=\"#v\" offset=\"0\"/><p>0 1 2</p></triangles></mesh></geometry></library_geometries><library_controllers><controller id=\"skin\"><skin source=\"#g\"><bind_shape_matrix>1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</bind_shape_matrix>"
+    library += names("joints", "root", 1)
+    library += numbers("binds", "1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1", 1, 16)
+    library += numbers("shares", "0.7 0.3", 2)
+    library += "<joints><input semantic=\"JOINT\" source=\"#joints\"/><input semantic=\"INV_BIND_MATRIX\" source=\"#binds\"/></joints><vertex_weights count=\"3\"><input semantic=\"JOINT\" source=\"#joints\" offset=\"0\"/><input semantic=\"WEIGHT\" source=\"#shares\" offset=\"1\"/><vcount>2 1 1</vcount><v>-1 0 0 1 -1 0 0 1</v></vertex_weights></skin></controller></library_controllers>"
+    const Nodes = "<node id=\"j0\" sid=\"root\" type=\"JOINT\"><translate>10 0 0</translate></node><node id=\"body\"><instance_controller url=\"#skin\"><skeleton>#j0</skeleton></instance_controller></node>"
+    let scene = expect load("", Nodes, library)
+    let node  = ref scene.nodes[1]
+    let part  = ref scene.meshes[node.mesh].primitives[0]
+    let skin  = ref scene.skins[node.skin]
+    let world = scene.worldTransforms()
+
+    // The joint moved by 10 from its bind pose: each vertex takes its share of that motion.
+    for expected, vertex in [Vector3{3, 0, 0}, Vector3{1, 0, 0}, Vector3{10, 1, 0}]
+    {
+        var moved: Vector3
+        for slot in 4
+        {
+            let shares = part.influences[0].weights[vertex]
+            let weights: [4] f32 = [shares.x, shares.y, shares.z, shares.w]
+            let weight = weights[slot]
+            if weight > 0
+            {
+                let joint = part.influences[0].joints[vertex * 4 + slot]
+                let matrix = skin.inverseBindMatrices[joint].multiplied(world[skin.joints[joint]])
+                moved += matrix.transformPoint(part.positions[vertex]) * weight
+            }
+        }
+
+        Swag.require(moved.isEqualEpsilon(expected, 1e-5))
+    }
+}
+
 // The times, values and tangents of a curve are numbers, and only its modes are names.
 #test
 {

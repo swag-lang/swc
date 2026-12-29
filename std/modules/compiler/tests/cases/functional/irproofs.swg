@@ -220,6 +220,20 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(changing, .Overflow, 5, 24)
 }
 
+// An optional increment still contributes at most once per turn.
+#test
+{
+    requireStops("func run(a: [257] u8)->u8 { var t = 0_u8\n    for i in 2 until 257 { if a[i] != 0 { t += 1 } }\n    return t }", 0)
+    requireStops("func run(n: u32)->u64 { var t = 0_u64\n    for i in n { if i & 1 != 0 { t += 1 } }\n    return t }", 0)
+    requireStops("func run(a: [257] u8)->u16 { var t = 0_u16\n    for i in 257 { if a[i] > 4 { t += a[i] } }\n    return t }", 0)
+    let extra = "func run(k: u32)->u8 { var t = 0_u8\n    for i in 2 until 258 { if i >= k { t += 1 } }\n    return t }\n#main { Swag.print(run(1)) }"
+    expectTrap(extra, .Overflow, 2, 42)
+    let twice = "func run(k: u32)->u8 { var t = 0_u8\n    for i in 2 until 257 { if i >= k { t += 2 } else { t += 1 } }\n    return t }\n#main { Swag.print(run(1)) }"
+    expectTrap(twice, .Overflow, 2, 42)
+    let wide = "func run(k: u8)->u16 { var t = 0_u16\n    for i in 258 { if (i & 127) != k { t += k } }\n    return t }\n#main { Swag.print(run(255)) }"
+    expectTrap(wide, .Overflow, 2, 42)
+}
+
 // Two equal counts share their proof, and one that is at least as large does too.
 #test
 {

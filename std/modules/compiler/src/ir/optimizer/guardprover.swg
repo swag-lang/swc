@@ -2055,7 +2055,23 @@ private impl GuardProver
         let def   = .definitionOf(value)
         if not def
         {
-            return .names[value].input != NoValue and .proveMerge(question, depth)
+            if .names[value].input == NoValue
+            {
+                return false
+            }
+
+            if .proveMerge(question, depth)
+            {
+                return true
+            }
+
+            if question.base != NoValue or .assumed.count != 0
+            {
+                return false
+            }
+
+            let end = .sumBound(value, question.isSigned, question.isLeast)
+            return question.isLeast ? question.offset.isAtMost(end) : end.isAtMost(question.offset)
         }
 
         let isSigned = question.isSigned
@@ -3205,7 +3221,7 @@ private impl GuardProver
         return def and def.op == .Copy ? def.a : value
     }
 
-    // A counter starting at zero and going up by one cannot continue after
+    // A nonnegative counter going up by one cannot continue after
     // reaching the largest possible limit, even if the limit changes.
     mtd backEdges(header, latch, back: u32, divisor: *u32)->u64
     {
@@ -3240,8 +3256,9 @@ private impl GuardProver
             return Swag.U64.Max
         }
 
+        // The first step must not wrap, even when the first turn was unconditional.
         let initial = .constantOf(.beforeCopy(.inputs[index.input + (1 - back)]))
-        if not initial.isKnown or initial.bits != 0
+        if not initial.isKnown or initial.bits >= limitOf(step.type, test.op == .LtS, false).low
         {
             return Swag.U64.Max
         }
@@ -3254,19 +3271,68 @@ private impl GuardProver
 
         let edge  = Moment{latch, header}
         let limit = .rangeOf(test.b, test.op == .LtS, false, edge, MaxRange)
-        if limit.isNegative() or limit.isZero()
+        if limit.isNegative() or limit.low <= initial.bits
         {
             return 0
         }
 
         // A successful bound check on the counter can also cap completed
         // turns. The current turn can be the first to fail that check.
-        let count = limit.low - 1
+        let count = limit.low - 1 - initial.bits
         let last  = .rangeOfInput(step.a, false, false, false, edge, MaxRange)
         return last.high == 0 and last.low < count ? last.low + 1 : count
     }
 
-    // A sum at a loop header consists of its initial value and one addition per
+    // A branch can leave the accumulator alone. All paths that change
+    // it must carry the same update.
+    mtd updateOnBackEdge(value, input, latch: u32)->u32
+    {
+        if input == NoValue
+        {
+            return NoValue
+        }
+
+        let name = .names[input]
+        if name.input == NoValue
+        {
+            return input
+        }
+
+        let header = .names[value].block
+        if name.block == header or
+           not .graph!.dominates(header, name.block) or
+           not .graph!.dominates(name.block, latch)
+        {
+            return NoValue
+        }
+
+        var update = NoValue
+        for i in .graph!.predecessorsOf(name.block).count
+        {
+            if .steps == 0
+            {
+                return NoValue
+            }
+
+            .steps -= 1
+            let part = .beforeCopy(.inputs[name.input + i])
+            if part == value
+            {
+                continue
+            }
+
+            if part == NoValue or update != NoValue and update != part
+            {
+                return NoValue
+            }
+
+            update = part
+        }
+
+        return update
+    }
+
+    // A sum at a loop header consists of its initial value and at most one addition per
     // completed turn. Check both ends of a signed sum: wrapping below its
     // smallest value would also invalidate the upper bound.
     mtd sumBound(value: u32, isSigned, isLeast: bool)->Wide
@@ -3287,7 +3353,9 @@ private impl GuardProver
             return limit
         }
 
-        let sum = .definitionOf(.beforeCopy(.inputs[name.input + back]))
+        let input  = .beforeCopy(.inputs[name.input + back])
+        let update = .updateOnBackEdge(value, input, latch)
+        let sum    = .definitionOf(update)
         if not sum or sum.op != .Add or sum.a != value and sum.b != value
         {
             return limit
@@ -3303,8 +3371,11 @@ private impl GuardProver
             return limit
         }
 
-        let part  = sum.a == value ? sum.b : sum.a
-        let start = numberOf(initial.bits, name.type, isSigned)
+        // An optional update need not dominate the latch. Read its operands
+        // where the addition is made, before the paths merge.
+        let moment = update == input ? Moment{latch, name.block} : Moment{.names[update].block}
+        let part   = sum.a == value ? sum.b : sum.a
+        let start  = numberOf(initial.bits, name.type, isSigned)
 
         // Each of at most n - 1 completed turns adds floor(k / n).
         // The divisor must be the same throughout the loop.
@@ -3316,7 +3387,7 @@ private impl GuardProver
         {
             // Only a turn that takes this edge contributes. Never assume that the
             // accumulator grows, even when its range points in one direction.
-            let each      = .rangeOf(part, isSigned, lower, {latch, name.block}, MaxRange)
+            let each      = .rangeOf(part, isSigned, lower, moment, MaxRange)
             let magnitude = lower ? each.negated() : each
             var product   = Math.mulU64(count, magnitude.isNegative() ? 0 : magnitude.low)
             if not lower and

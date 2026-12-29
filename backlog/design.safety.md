@@ -963,8 +963,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
     is a choice. `serialization/tagbin/codec.swg` and `filesystem/tweakfile.swg`: it is lost by a value that goes through a local array.
   - `pixel/src/image/decode/jxr/low.swg`: several `Swag.Rects` in one value, each taken at the index of the turn, are not seen as apart.
 - Waiting files of `core`: a closure that is passed on (`system/commands`, `compress/zip/payload`, `compress/deflate/stream`), `withAllocator` in a `parallel for`
-  (`snappy`, `lz4/frame`, `zstd`, `deflate/parallel`), an entry given to the system that waits or takes a lock (`system/desktop.cursor.linux`, `system/environment.chooser.linux`), the swap of two owners (`priorityqueue`, `orderedmap`, `algorithms/generic`, `rng`, `slice/treat`,
-  `slice/sort`), and a view field beside an owner field of the same object (`serialization/bytesource`, `serialization/read/json.index`).
+  (`snappy`, `lz4/frame`, `zstd`, `deflate/parallel`), an entry given to the system that waits or takes a lock (`system/desktop.cursor.linux`, `system/environment.chooser.linux`), the swap of two owners (`priorityqueue`, `orderedmap`, `algorithms/generic`, `rng`, `slice/treat`), and a view field beside an owner field of the same object (`serialization/bytesource`, `serialization/read/json.index`).
 - Read again on 2026-12-29, the threads refusals of `core` are of three sorts, and none is a defect of the source. (1) Limit of the checker:
   `decompressStream` of `compress/deflate/stream.swg` holds its two closures in a local struct whose address goes to its methods, and a closure is not followed
   into a struct. `compress/zip/payload.swg` only waits for it. What it takes, which is more than following the address: every effect of a
@@ -1020,6 +1019,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   checker accepts. The file then still has `addOnce`, which calls `isSame` under the lock: no type of function says `never locks`. Calling `isSame`
   without the lock and adding in a second method, only when the count did not change, needs that method to move the value out of a pointer, which
   is limit (1) again. So the file is not changed.
+- Done on 2026-12-29: `slice/sort.swg` is strict. A value that is relocated out of the block of a parameter and back ends nothing
+  (`memory.value_taken_back.swg`), and its private functions say no `drops T`, which had their callers refuse the views of the elements.
+  `priorityqueue.swg` is design.safety.026.
 - Tried on 2026-12-29 with every source of `core/src/{serialization,compress}` marked: 555 errors in 33 files, and none became strict. Two limits of the
   memory checker block most codecs. A `parallel for` closure forgets that the local array that it fills is apart from the slice that it reads
   (`compress/{snappy/codec,snappy/frame,zstd/encoder,lz4/frame,deflate/parallel}`), also with `where result apart from` on the callee. In `serialization`, the readers and writers take an address and a type:
@@ -1034,9 +1036,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `allocator` is captured by value and `packed` by reference. The read of `allocator` at the next turn is refused as a view that `add` ended. Accepted: the
   same loop in a function that has the two as parameters, a copy `let own = allocator` before the loop, and `withAllocator` around the whole loop. A
   `parallel for` has no place before its loop for the last two.
-- Waiting files of `pixel`: `sccimage.swg`, `metafile/{wmf,plus,decoder}`, `text/typeface`,
-  `encode/png/animation`, `encode/jpg/{progressive,sequentialsegments}`  meet refusals that the owner of the checker has. `image/decode/tiff/tiff.swg` waits
-  for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The tessellator, the painter and the CPU and GPU devices belong to other sessions.
+- Waiting files of `pixel`: `sccimage.swg` and `metafile/{wmf,plus,decoder}` meet refusals that the owner of the checker has.
+  `image/decode/tiff/tiff.swg` waits for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The painter, the
+  GPU devices and `device/cpu/rendercpu.swg` are not converted.
+- Waiting in `pixel` for a choice or a rule: `text/typeface.swg` needs `ends .work` on methods that are `const`, since the callee ends the
+  glyph slot of the face under its mutex, and `Swag.Trusted` does not remove a clause that is missing: the methods cannot stay `const` without a
+  rule for what only a lock reaches. `encode/jpg/sequentialsegments.swg`: the writers of the parts view the pixels of `me`, and the append of a
+  part ends the stream of `me`, which no clause can set apart from these pixels.
+- Problem: in a method, `where ends .lists` does not cover `.lists[index].clear()` on a fixed array of owners
+  (`tests/strict/open/memory.fixed_array_element_end.swg`); a function that takes the array as `*[4] Array!{u32}` is accepted, which
+  `device/cpu/scancoverage.swg` uses. The `help` of a missing clause also proposes `where ends rows.overflow` for a slice `rows`, which
+  is refused: the clause that is accepted is `where ends rows`.
 - Waiting in the JPEG 2000 codec: `decode/jp2/{sampled,jp2packets,jp2container,jp2}.swg` and `encode/jp2/jp2writer.swg`; its other files are strict.
   `jp2.swg` has its slices and the rectangles of its block lanes, and waits for two refusals.
 - Problem: `TileData.append` of `jp2.swg` is refused: `.first`, a view of the input, is said to show what `.parameters = #move fresh` and the `add` of
@@ -1159,18 +1169,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: that program is accepted, and the same without the clause of the function is refused.
 - Related: design.safety.004
 
-### design.safety.022 — Sorts of elements with an owned block and a view are still refused
-
-- Problem: a refusal. On 2026-12-29 a view of the block of another element became an inferred effect: a function that only its source calls
-  tells it to its callers (`memory.element_block_view.swg`), any other function is refused, and `values keeps values` only moves views. That
-  removed the `strict_err_escaping_view` of `sort.swg`. Seven `strict_err_ended_view` are left in it, which were there before.
-- Evidence: put `#global #[Swag.StrictSafety]` on `std/modules/core/src/slice/sort.swg`, add `where values keeps values` where it is asked,
-  and run `python tools/tool.py coverage --configuration release --workspace std --module core`: they are on the `#relocate` of
-  `insertionSort`, and on the calls of `insertionSort`, `quickSort` and `sortIn`.
-- Next: follow a value that is relocated into a local and back.
-- Done when: `sort.swg` is strict and the tests of `core` pass.
-- Related: design.safety.004, design.safety.008
-
 ### design.safety.024 — A list that ends can end an object with no type that it cannot own
 
 - Tags: #safety #compiler
@@ -1185,3 +1183,26 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: tell an object behind an interface, which is a structure, from an address with no type, and know the lists that own their objects.
 - Done when: the program of the first evidence is accepted, and the corpus and `gui` say that nothing that ends is missed.
 - Related: design.safety.004
+
+### design.safety.025 — A relocated duplicate is released twice without an error
+
+- Tags: #safety #memory #soundness
+- Problem: a `#relocate` from one element to another leaves the source with the same bytes. An assignment to the source then releases
+  what the copy still owns, and the copy is read without an error.
+- Evidence: in a strict function with `values: [..] Thing`, where `Thing` has a `String`: `values[1] = #relocate values[0]`, then
+  `values[0] = make()`, then `values[1].text.toString()` is accepted, and reads a released buffer. It was accepted before 2026-12-29 too.
+- Next: an assignment to a place that was moved out releases it: refuse it, or make the language fill the place without a release.
+- Done when: the program above is refused.
+- Related: design.safety.004
+
+### design.safety.026 — `PriorityQueue` of elements with an owned block and a view is still refused
+
+- Tags: #safety #memory #false-refusal
+- Problem: `priorityqueue.swg` of `core` cannot be strict.
+- Evidence: put `#global #[Swag.StrictSafety]` on it and run `python3 tools/tool.py std test core -bc release`: three `strict_err_ended_view`
+  with `T = Thing` of `clauses.swg`. `push` reads `me` after `items.add`, and `pop` reads it after `items.swap` and `items.popBack`. `Array.swap`
+  says `drops T` for the elements that are unions, and `pop` gives away a block that a view of another element can show.
+- Next: tell a caller of `swap` that two values only change places when their type has no union, and decide what `pop` may assume of the
+  views of the elements that stay.
+- Done when: `priorityqueue.swg` is strict and the tests of `core` pass.
+- Related: design.safety.004, design.safety.008

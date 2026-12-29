@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 #global namespace Slice
 
@@ -38,7 +39,7 @@ private const InsertionRun = 16_u64
 // a value no greater than any after it lies before each value to insert, so the shift loop stops
 // on it without testing the index.
 private func insertionSort!{T, Order: SortOrder, Guarded: bool}(values: [..] T, first: u64, compare: func||(T, T)->s32)
-    where drops T
+    where values keeps values
 {
     // Each value is lifted out once and the larger ones shift up into its hole. Relocation moves
     // the bits of a value with a lifecycle without copying or dropping it.
@@ -69,7 +70,7 @@ private func insertionSort!{T, Order: SortOrder, Guarded: bool}(values: [..] T, 
 
 // Restores the heap order below one root. The later child in the sort order rises first.
 private func siftDown!{T, Order: SortOrder}(values: [..] T, start: u64, compare: func||(T, T)->s32)
-    where drops T
+    where values keeps values
 {
     var root = start
     while root < values.count / 2
@@ -92,7 +93,7 @@ private func siftDown!{T, Order: SortOrder}(values: [..] T, start: u64, compare:
 
 // Sorts the remaining range in place when successive quicksort pivots have been unbalanced.
 private func heapSort!{T, Order: SortOrder}(values: [..] T, compare: func||(T, T)->s32)
-    where drops T
+    where values keeps values
 {
     for root in reversed(values.count / 2)
     {
@@ -109,7 +110,7 @@ private func heapSort!{T, Order: SortOrder}(values: [..] T, compare: func||(T, T
 // Partitions in place with a median-of-three quicksort. The recursion visits the smaller
 // partition first. Short ranges are left for the final insertion pass.
 private func quickSort!{T, Order: SortOrder}(values: [..] T, depth: u64, compare: func||(T, T)->s32)
-    where drops T
+    where values keeps values
 {
     var begin     = 0_s64
     var end       = cast(s64, values.count) - 1
@@ -204,7 +205,7 @@ private func quickSort!{T, Order: SortOrder}(values: [..] T, depth: u64, compare
 // sorts the short ranges. Sorting the first `InsertionRun` values with a bound places the
 // smallest one at the start, where it stops the later shifts.
 private func sortIn!{T, Order: SortOrder}(values: [..] T, compare: func||(T, T)->s32)
-    where drops T
+    where values keeps values
 {
     if values.count <= InsertionRun
     {
@@ -242,6 +243,7 @@ func sort!{T}(values: [..] T, descending = false)
 // `compare` returns a negative value when its first argument must come before the second, zero
 // when both are equivalent, and a positive value otherwise.
 func sort!{T}(values: [..] T, compare: func||(T, T)->s32)
+    where values keeps values
     where drops T
 {
     Swag.assert(compare != null)

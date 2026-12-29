@@ -14,7 +14,7 @@ MODES = ('standalone', 'shared-1', 'shared-2', 'shared-auto', 'shared-background
 TIMINGS = ('animation delay', 'physics delay', 'simulation', 'render tail', 'whole tick')
 
 
-def build(compiler, output):
+def build(compiler, output, scenario):
     module = REPO / 'std/modules/prism'
     command = [
         str(compiler), 'test', '--module-file', str(module / 'module.swg'),
@@ -22,7 +22,7 @@ def build(compiler, output):
         '-n', 'prism-host-replay', '--out-dir', str(output),
     ]
     sources = sorted((module / 'src').rglob('*.swg'))
-    sources += [module / 'tests/helpers/recordingdevice.swg', HERE / 'scheduling.swg']
+    sources += [module / 'tests/helpers/recordingdevice.swg', HERE / f'{scenario}.swg']
     for path in sources:
         command.extend(('--file', str(path)))
     with (output / 'build.log').open('w', encoding='utf-8') as log:
@@ -30,6 +30,13 @@ def build(compiler, output):
     if builds.returncode:
         raise SystemExit(f'Build failed. See {output / "build.log"}')
     return output / ('prism-host-replay.test.exe' if os.name == 'nt' else 'prism-host-replay.test')
+
+
+def run_replay(artifact, log, workers, reverse=False):
+    env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)))
+    with log.open('w', encoding='utf-8') as stream:
+        subprocess.run([str(artifact), 'swag.test'], cwd=log.parent, env=env, stdout=stream,
+                       stderr=subprocess.STDOUT, timeout=120, check=True)
 
 
 def samples(log):
@@ -80,6 +87,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--scenario', choices=('scheduling', 'cadence'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')
     args = parser.parse_args()
@@ -87,16 +95,20 @@ def main():
         parser.error('rounds and workers must be positive')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    artifact = build(args.compiler.resolve(), output)
+    artifact = build(args.compiler.resolve(), output, args.scenario)
+
+    if args.scenario == 'cadence':
+        log = output / 'cadence.log'
+        run_replay(artifact, log, args.workers)
+        for line in log.read_text(encoding='utf-8').splitlines():
+            if line.startswith('| '):
+                print(line)
+        return
 
     replays = []
     for round_index in range(args.rounds):
         log = output / f'replay-{round_index + 1:02}.log'
-        env = dict(os.environ, SWAG_RUNTIME_THREADS=str(args.workers),
-                   PRISM_HOST_REPLAY_REVERSE=str(round_index % 2))
-        with log.open('w', encoding='utf-8') as stream:
-            subprocess.run([str(artifact), 'swag.test'], cwd=output, env=env, stdout=stream,
-                           stderr=subprocess.STDOUT, timeout=120, check=True)
+        run_replay(artifact, log, args.workers, reverse=round_index % 2)
         replays.append(samples(log))
 
     counts = {workers for _, _, workers in replays}

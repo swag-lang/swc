@@ -62,6 +62,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   partitioned animation and physics with independent route jobs and two view cadences.
   It compares synchronous rendering with hosted worker allowances and background
   priority. Each sampled tick checks simulation totals and recorded indexed instances.
+- Evidence: Eight Release rounds of the host replay on an EPYC 7763 with three pool
+  workers kept the same indexed instance and simulation totals. An allowance of two
+  reduced whole-tick p99 from 7.63 to 4.60 ms and simulation p99 from 4.70 to
+  2.10 ms compared with synchronous rendering on the shared runtime.
 - Next: measure simulation p99, runnable delay and render tail in a captured game replay
   with those same comparisons.
 - Done when: one worker, a saturated pool and cancellation during nested recording
@@ -206,8 +210,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: An interval below the clock resolution no longer initializes a pass cost to zero
   or pulls a learned estimate toward zero. The first two measured intervals still seed the
   cost from the faster one.
-- Next: Measure allocations and prediction error on a live editor view family that alternates
-  its main view and minimap.
+- Progress: Each logical view keeps its own learned command density, timing and part counts.
+  A view starts with its own samples and expires them on its own graph executions. The main
+  view and minimap still use the same graph compilation workspace.
+- Evidence: Eight paired Release recording-device replays alternated groups of main and minimap
+  frames over 8,192 placements. Median error for the minimap forward pass fell from 582% to
+  zero for command counts and from 611% to 21% for recorded CPU time. The 280 sampled compiles
+  requested 6.9 KiB across five growth requests in each run, before and after the change.
+- Next: Measure absolute compile cost and retained cost storage on a live editor view family
+  that alternates its main view and minimap.
 - Done when: Publish elapsed compilation cost, allocations and lookup work. Preserve key
   identity and expiration through removal and reinsertion. Check prediction error when
   alternating a minimap and a main view. Keep the simpler path where indexing costs more.
@@ -254,8 +265,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Evidence: Two 12-observation epochs span 400 ms at 60 Hz with one eligible observation
   per frame. A change of load or view can span only part of that comparison.
 - Progress: GraphTuner keeps separate reference and probe samples for each effective
-  host worker allowance. Returning to an allowance resumes its measurement, and the
-  pass cost estimates stay shared. A regression changes allowances partway through an
+  host worker allowance. Returning to an allowance resumes its measurement using the same
+  view's pass cost estimates. A regression changes allowances partway through an
   epoch and preserves both the timing samples and the bounded command ordering.
   Each logical view keeps its own reference and probe epochs, including when a minimap
   runs at a different cadence. A host batch leaves the standalone renderer's samples intact.
@@ -703,9 +714,17 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.040 — Budget secondary views by cadence and output age
 
 - Tags: #optim #memory #gpu #rendering #3d
-- Next: Replay a 60 Hz main camera, four staggered 15 Hz monitors and a 5 Hz map. Suspend
-  one feed for 120 frames, then cut to a different room. Compare full-rate rendering with
-  deadlines, visibility priorities and explicit maximum ages per consumer.
+- Progress: The [host cadence replay](../bench/render-benchmark/host/README.md#secondary-view-cadence)
+  runs a 60 Hz main view, four staggered 15 Hz monitors and a 5 Hz map for 360 ticks. Secondary
+  slots go to visible feeds in order of when their output expires. One feed pauses for 120
+  ticks and restarts its view history after a camera cut. The presenter samples its new
+  output on the following tick once the submission is ready.
+- Evidence: With one simulated tick of completion delay, cadence reduces secondary draws
+  from 1,680 to 361. The main view makes all 360 submissions and its sample age stays at
+  one tick after the first output. Across secondary feeds, six refreshes miss their intended
+  tick and nine visible samples exceed their maximum age.
+- Next: Replay actual GPU completion and measure main-view residency, retained memory and
+  probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.
 - Done when: Report missed deadlines, sampled image age, main-view residency and LOD changes,

@@ -45,6 +45,9 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Progress: `VulkanDevice.adapters` inspects headless adapters before opening a device. Each
   entry reports its Vulkan UUID, API version, classification and first missing prerequisite.
   A supplied UUID selects exactly that adapter regardless of the driver enumeration order.
+  `Prism.openDevice`, `View.open` and `View.start` forward the exact selection through startup.
+  An unknown UUID reaches the synchronous error or asynchronous view failure without selecting
+  the default device.
 - Next: Report presentation compatibility, queue families and limits before opening. Compare
   available and enabled features, and let the host supply required and optional profiles.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic

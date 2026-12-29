@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: VC-1 (SMPTE ST 421) decoder component.
 //! Supported: The initialization metadata of the simple and main profiles, and the sequence and entry-point headers of the advanced one.
 //! Not supported: Other chroma formats than 4:2:0, which the standard does not define.

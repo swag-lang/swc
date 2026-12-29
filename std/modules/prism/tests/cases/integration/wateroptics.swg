@@ -31,3 +31,11 @@
     defer closeTestDevice(device)
     checkWaterTranslatedCaustics(device)
 }
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    checkWaterReflectionEdge(device)
+}

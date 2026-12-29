@@ -621,25 +621,30 @@ private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush, o
                 }
             }
 
-            let hit  = (first + span * high).xy
-            let edge = Swag.min(Swag.min(hit.x, hit.y), 1 - Swag.max(hit.x, hit.y))
+            let hit    = (first + span * high).xy
+            let margin = Swag.min(hit, 1 - hit) * body.viewport.xy
+            let edge   = Swag.min(margin.x, margin.y)
 
             // Reconstruct from the center of the pixel that supplied the opaque depth.
             let center   = (Swag.floor(hit * body.viewport.xy) + 0.5) / body.viewport.xy
             let relative = body.toWorld(center, depth) - origin
             let distance = Swag.vecDot(relative, direction)
             let height   = relative.y * orientation
-            if edge > 0.025 and distance > 0.08 and distance < reach and height > -0.20
+            if edge > 0.5 and distance > 0.08 and distance < reach and height > -0.20
             {
                 let thickness    = 0.105 + 0.021 * distance
                 let separation   = relative - direction * distance
                 let errorSquared = Swag.vecDot(separation, separation)
                 if errorSquared < thickness * thickness
                 {
+                    // Match horizontal and vertical margins in pixels. Give wider
+                    // lobes a little more room where their support leaves the capture.
+                    let shortSide  = Swag.min(body.viewport.x, body.viewport.y)
+                    let fade       = Swag.max(2, shortSide * (0.055 + 0.12 * roughness))
                     let horizon    = smoothstep(-0.04, 0.08, direction.y * orientation)
                     let error      = Swag.sqrt(errorSquared)
                     let confidence = (1 - smoothstep(thickness * 0.30, thickness, error)) *
-                                     smoothstep(0.025, 0.16, edge) *
+                                     smoothstep(0.5, fade, edge) *
                                      smoothstep(0.08, 0.27, distance) *
                                      (1 - smoothstep(0.72, 1, distance / reach)) *
                                      smoothstep(-0.20, 0.02, height) *

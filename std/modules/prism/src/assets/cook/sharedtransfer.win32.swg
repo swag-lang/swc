@@ -8,6 +8,7 @@ using Core, Swag, Win32
 struct SharedTransfer
 {
     block:  maybe *SharedTransferBlock
+    state:  maybe *SharedTransferState
     handle: HANDLE
     signalEvent: HANDLE
     waitEvent: HANDLE
@@ -15,23 +16,30 @@ struct SharedTransfer
 
 impl SharedTransfer
 {
-    func open(id: string, create: bool)->SharedTransfer fail
+    func open(id: string, create: bool, progressOnly = false)->SharedTransfer fail
     {
         let name = Utf16.toZeroTerminated(Format.toString("Local\\%", id))
         var result: #returntype
+        let size = cast(u32, progressOnly ? #sizeof(SharedTransferState) : #sizeof(SharedTransferBlock))
         if create
         {
-            result.handle = try CreateFileMappingW(INVALID_HANDLE_VALUE, null, PAGE_READWRITE, 0, #sizeof(SharedTransferBlock), name.buffer)
+            result.handle = try CreateFileMappingW(INVALID_HANDLE_VALUE, null, PAGE_READWRITE, 0, size, name.buffer)
         }
         else
         {
             result.handle = try OpenFileMappingW(FILE_MAP_WRITE, FALSE, name.buffer)
         }
-        result.block = assume cast(*SharedTransferBlock, try MapViewOfFile(result.handle, FILE_MAP_WRITE, 0, 0, #sizeof(SharedTransferBlock)))
-        let parent = Utf16.toZeroTerminated(Format.toString("Local\\%-parent", id))
-        let worker = Utf16.toZeroTerminated(Format.toString("Local\\%-worker", id))
-        result.signalEvent = try CreateEventW(null, FALSE, FALSE, create ? worker.buffer : parent.buffer)
-        result.waitEvent = try CreateEventW(null, FALSE, FALSE, create ? parent.buffer : worker.buffer)
+        let view = try MapViewOfFile(result.handle, FILE_MAP_WRITE, 0, 0, size)
+        result.state = assume cast(*SharedTransferState, view)
+        if not progressOnly
+        {
+            result.block = assume cast(*SharedTransferBlock, view)
+            let parent = Utf16.toZeroTerminated(Format.toString("Local\\%-parent", id))
+            let worker = Utf16.toZeroTerminated(Format.toString("Local\\%-worker", id))
+            result.signalEvent = try CreateEventW(null, FALSE, FALSE, create ? worker.buffer : parent.buffer)
+            result.waitEvent = try CreateEventW(null, FALSE, FALSE, create ? parent.buffer : worker.buffer)
+        }
+
         return #move result
     }
 
@@ -53,9 +61,9 @@ impl SharedTransfer
 
     mtd opDrop()
     {
-        if .block
+        if .state
         {
-            catch UnmapViewOfFile(.block)
+            catch UnmapViewOfFile(.state)
         }
         if .handle
         {

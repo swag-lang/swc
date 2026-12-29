@@ -73,11 +73,12 @@ private func readRangesInProcess(job: *TierJob) fail
     job.found = true
 }
 
-func matchesSharedPack(path: string, producer, key: u64)->struct {found: bool, compressed: bool} fail
+func matchesSharedPack(path: string, producer, key: u64, progress: maybe *AtomicValue!{u64} = null)
+    ->struct {found: bool, compressed: bool} fail
 {
     var reader = try SharedPackReader.open(path)
     var header: [Streaming.Pack.HeaderSize] u8
-    try reader.readRange(0, header)
+    try reader.readRange(0, header, progress)
     let size = try Streaming.Pack.Index.indexSize(header)
     if size < header.count or size > MaxSharedIndexBytes or size > reader.size
     {
@@ -87,7 +88,7 @@ func matchesSharedPack(path: string, producer, key: u64)->struct {found: bool, c
     var prefix: Array!{u8}
     prefix.resizeUninitialized(size)
     Slice.copy(prefix.toSlice()[until header.count], header)
-    try reader.readRange(header.count, prefix.toSlice()[header.count to])
+    try reader.readRange(header.count, prefix.toSlice()[header.count to], progress)
     let index = try Streaming.Pack.Index.parse(prefix.toSlice())
     return {index.producer == producer and index.key == key and index.fileSize() == reader.size, reader.codec != .None}
 }

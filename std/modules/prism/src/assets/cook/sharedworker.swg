@@ -10,15 +10,21 @@ private const SharedRemote = "remote"
 private const SharedComplete = "complete"
 private const SharedCompressed = "compressed"
 
-// One process writes the block while it is empty, the other reads it while it is ready.
-// The acquire and release on each handoff also protect the size and contents.
-struct SharedTransferBlock
+// The acquire and release on a block handoff protect the size and contents.
+struct SharedTransferState
 {
     ready: Swag.AtomicValue!{u32}
     count: u64
+    bytesRead: Swag.AtomicValue!{u64}     // File bytes received, including partial transport blocks.
     offset: u64      // Offset requested by a range reader.
     compressed: bool
     total: u64       // Size of a download, published with its first block.
+}
+
+// A metadata lookup maps only the state to report progress without allocating a payload block.
+struct SharedTransferBlock
+{
+    using state: SharedTransferState
     bytes: [SharedBlockBytes] u8
 }
 
@@ -58,11 +64,12 @@ internal impl CacheTier
         defer catch Directory.delete(control, true)
         defer .observeSharedMount(File.exists(Path.combine(control, SharedRemote)))
         let sends = job.kind == .Write
-        let receives = job.kind == .Find and (job.whole or not job.producer)
+        let finding = job.kind == .Find
+        let receives = finding and (job.whole or not job.producer)
         var transfer: SharedTransfer
-        if sends or receives
+        if sends or finding
         {
-            transfer = try SharedTransfer.open(Path.fileName(control) orelse "", create: true)
+            transfer = try SharedTransfer.open(Path.fileName(control) orelse "", create: true, progressOnly: finding and not receives)
         }
         if .sharedCancelled(job)
         {
@@ -84,12 +91,21 @@ internal impl CacheTier
         defer stopSharedProcess(ref owner, control)
 
         var supplied = 0_u64
+        var observed = 0_u64
         var sentAt = monotonicMilliseconds()
         for
         {
             if .sharedCancelled(job)
             {
                 return
+            }
+
+            var progressed = false
+            if let state = transfer.state where finding
+            {
+                let received = state.bytesRead.loadAcquire()
+                progressed = received != observed
+                observed = received
             }
 
             if let block = transfer.block
@@ -130,10 +146,15 @@ internal impl CacheTier
                     }
                     job.bytes.add(block.bytes[until block.count])
                     block.ready.storeRelease(0)
-                    Sync.scopedLock(ref job.mutex)
-                    job.progress = monotonicMilliseconds()
-                    job.done.wakeAll()
+                    progressed = true
                 }
+            }
+
+            if progressed
+            {
+                Sync.scopedLock(ref job.mutex)
+                job.progress = monotonicMilliseconds()
+                job.done.wakeAll()
             }
 
             if try owner.tryWaitForExit(1_ms)
@@ -231,7 +252,8 @@ internal impl CacheTier
 
     private mtd waitRangeReply(job: *TierJob, block: *SharedTransferBlock, ready: u32)->bool fail
     {
-        let start = monotonicMilliseconds()
+        var lastProgress = monotonicMilliseconds()
+        var observed = block.bytesRead.loadAcquire()
         var state = block.ready.loadAcquire()
         while state != ready
         {
@@ -240,7 +262,15 @@ internal impl CacheTier
                 return false
             }
 
-            if monotonicMilliseconds() - start >= .rangeTimeout
+            let now = monotonicMilliseconds()
+            let received = block.bytesRead.loadAcquire()
+            if received != observed
+            {
+                observed = received
+                lastProgress = now
+            }
+
+            if now - lastProgress >= .rangeTimeout
             {
                 .setOffline(.rangeRetry)
                 Sync.scopedLock(ref .mutex)
@@ -465,14 +495,15 @@ private func executeSharedJob(args: [..] const string)->s32 fail
     case "find":
         var job = TierJob{kind: .Find, path: path, producer: try StrConv.toU64(args[7]),
                           key: try StrConv.toU64(args[8]), whole: args[9] == "1"}
-        if job.whole or not job.producer
+        let receives = job.whole or not job.producer
+        let transfer = try SharedTransfer.open(transferId, create: false, progressOnly: not receives)
+        if receives
         {
-            let transfer = try SharedTransfer.open(transferId, create: false)
             try downloadSharedPack(path, unwrap transfer.block, control)
         }
         else
         {
-            job.run(requireRemote: remote)
+            job.run(requireRemote: remote, progress: ref (unwrap transfer.state).bytesRead)
             if not job.found
             {
                 return 1
@@ -529,7 +560,7 @@ private func serveRanges(directory: string, transfer: *SharedTransfer, control: 
             continue
         }
 
-        try reader.readRange(block.offset, block.bytes[until count])
+        try reader.readRange(block.offset, block.bytes[until count], ref block.bytesRead)
         transfer.signal(1)
     }
 }
@@ -556,7 +587,7 @@ private func downloadSharedPack(path: string, block: *SharedTransferBlock, contr
     {
         try waitSharedBlock(block, 0, control)
         let count = Math.min(SharedBlockBytes, reader.remaining)
-        try reader.readBlock(block.bytes[until count])
+        try reader.readBlock(block.bytes[until count], ref block.bytesRead)
         block.count = count
         block.ready.storeRelease(1)
     }

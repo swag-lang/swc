@@ -497,7 +497,7 @@ struct TierJob
     whole:     bool           // Whether a find reads and checks the whole file, to copy it.
     bytes:     Array!{u8}     // The file a find read whole.
     upload:    Shared!{SharedPackPayload}
-    progress:  u64           // Continued progress of an admitted download, under mutex.
+    progress:  u64           // Last confirmed progress of a shared lookup, under mutex.
     charge:    u64            // Bytes reserved for a streaming write in the shared tier.
     cache:     maybe *Cache   // Owns the budget for a compressed download.
     downloadMemory: Shared!{MemoryCharge}
@@ -727,7 +727,7 @@ impl Cache
 
     // Finds the result of `cooker` under `key` in the tiers, in order.
     //
-    // A shared tier is waited for at most [[Prism.Cook.CacheOptions.sharedTimeout]].
+    // A shared lookup times out after [[Prism.Cook.CacheOptions.sharedTimeout]] without progress.
     mtd lookup(cooker: Cooker, key: Key)->Lookup
         => .lookup(cooker, key, null)
 
@@ -1997,8 +1997,8 @@ internal impl Cache
         return otherBytes <= room
     }
 
-    // Asks a shared tier for the file `path` and waits at most the shared timeout; returns the
-    // finished job, which the caller deletes, or null when the tier is skipped or did not answer.
+    // Asks a shared tier for the file `path`. Gives up after the shared timeout without progress.
+    // The caller owns a returned job. A skipped or stalled tier returns null.
     mtd askShared(tier: *CacheTier, path: string, producer, key: u64, whole: bool)->maybe *TierJob
     {
         if tier.isOffline()
@@ -2296,7 +2296,7 @@ impl CacheTier
 impl TierJob
 {
     // Performs synchronous filesystem work in the process that owns the job.
-    mtd run(requireRemote: bool, directory: string = "", journal: string = "")
+    mtd run(requireRemote: bool, directory: string = "", journal: string = "", progress: maybe *AtomicValue!{u64} = null)
     {
         if .kind == .Write
         {
@@ -2351,7 +2351,7 @@ impl TierJob
 
         if not .whole
         {
-            let match = catch matchesSharedPack(.path, .producer, .key)
+            let match = catch matchesSharedPack(.path, .producer, .key, progress)
             {
                 return
             }

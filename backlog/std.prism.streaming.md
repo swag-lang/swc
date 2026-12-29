@@ -1441,11 +1441,17 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.175 — Bound cold-cache work when shared storage stalls
 
 - Tags: #test #validate #robustness #startup #archive #3d #streaming
-- Next: Replay a cold local miss with a slow shared hit, a stalled copy, a truncated pack,
-  a source replaced during verification and a full local volume. Vary copyShared, access
-  policy, adaptiveLocal, explicit disk limit and free-space reserve independently.
-- Evidence: A zero localBudget leaves the free-space policy active. sharedTimeout is an
-  inactivity timeout, so slow progress and a stalled operation have different behavior.
+- Fixed: shared lookup, metadata and range workers report completed file reads before a
+  full 4 MiB transfer block is ready. A metadata worker shares only its progress state.
+- Measured: on a read-only local FUSE mount, a 9 MiB pack with continuous 150 ms reads
+  timed out at 650 ms before the fix. With 200 ms reads, raw and Zstd-envelope copies and
+  in-place reads completed in 1.91 to 2.80 seconds without timing out. Halting after 6 MiB
+  failed both routes with one timeout, no local entry and no remaining memory reservation.
+  A Linux FIFO control serves an unrelated local hit during the stall and installs the
+  recovered pack after retry. The cache suite covers truncated packs and disk limits.
+- Next: Attribute bytes and time to verification, recooking and publication on a physical
+  share. Replace the authoring source during verification and repeat with adaptiveLocal,
+  an explicit disk limit and a free-space reserve varied independently.
 - Done when: Attribute bytes and time to metadata, verification, transfer, recook and
   publication. Preserve a valid previous entry on failure, remove abandoned temporary
   files and respect read-only tiers. Verify bounded cancellation and successful retry

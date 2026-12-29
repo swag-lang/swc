@@ -505,6 +505,72 @@ func uncompressedCookPack(key: Cook.Key, payload: [..] const u8)->Array!{u8}
     Swag.require(countCookFiles(directory.path.toString(), ".tmp") == 0)
 }
 
+#static if #os == Swag.TargetOs.Linux
+{
+    #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
+    private func mkfifo(path: const cstring, mode: u32)->s32
+
+    // A real worker blocks opening a FIFO in place of a shared pack. While it is still
+    // pending the cache can read a different local pack, then retry after the share recovers.
+    #test
+    {
+        if Swag.jit()
+        {
+            return
+        }
+
+        let directory = CookDirectory.create("cookshared-stall")
+        let local = directory.file("local")
+        let share = directory.file("nas")
+        expect Directory.create(share)
+        let stalledKey = bakerKey(80)
+        let stalledName = Cook.Cache.fileName(Baker, stalledKey)
+        let stalledPath = Path.combine(share, stalledName)
+        Swag.require(mkfifo(stalledPath.storage(), 0x180) == 0)
+
+        let keptKey = bakerKey(81)
+        let kept = cookPack(Baker, keptKey, "local before timeout")
+        let retry = cookPack(Baker, stalledKey, "shared after timeout")
+        var cache: Cook.Cache
+        cache.open({tiers: [{path: local}, {path: share, access: .Read, shared: true}],
+                    sharedTimeout: 800, sharedRetry: 40})
+        Swag.require(cache.putLocal(Cook.Cache.fileName(Baker, keptKey), kept.toSlice()) == .Committed)
+        let tier = cache.tiers[1]
+        var finished: Swag.AtomicFlag
+        var waiting: Threading.Thread
+        expect waiting.init(func|cache = ref cache, stalledKey, ref finished|(_: *const Threading.Thread)
+        {
+            Swag.require(not cache.lookup(Baker, stalledKey).isHit())
+            finished.raise()
+        })
+
+        expect waiting.start()
+        Threading.waitUntil("the stalled shared lookup is in flight", func|tier|()->bool
+        {
+            Sync.scopedLock(ref tier.mutex)
+            return tier.readerRunning and tier.readerJobs.isEmpty()
+        })
+
+        let keptHit = cache.lookup(Baker, keptKey)
+        Swag.require(keptHit.tier == 0 and not finished.isRaised(), "a shared lookup blocked an unrelated local hit")
+        waiting.wait()
+        tier.readerWork.wait()
+        Swag.require(cache.stats().sharedTimeouts == 1 and cache.stats().cookMemoryReserved == 0)
+        Swag.require(not File.exists(Path.combine(local, stalledName)))
+        Swag.require(countCookFiles(local, ".tmp") == 0)
+        let preserved = expect File.readAllBytes(keptHit.path)
+        Swag.require(preserved.toSlice() == kept.toSlice())
+
+        expect File.delete(stalledPath)
+        discard expect File.writeAllBytes(stalledPath, retry.toSlice())
+        Threading.waitUntil("the recovered shared tier can be retried", func|tier|()->bool => not tier.isOffline())
+        let repaired = cache.lookup(Baker, stalledKey)
+        Swag.require(repaired.tier == 1 and cache.lookupUsesLocalFile(ref repaired))
+        let installed = expect File.readAllBytes(repaired.path)
+        Swag.require(installed.toSlice() == retry.toSlice() and countCookFiles(local, ".tmp") == 0)
+    }
+}
+
 // Closing the shared tier completes outstanding submissions with a failed read
 // and keeps caller-owned storage valid until the loader has collected them.
 #test

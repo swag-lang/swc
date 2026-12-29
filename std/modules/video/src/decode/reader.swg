@@ -67,6 +67,11 @@ interface IDecoder
     // Fails when the stream is not in this decoder's format, is malformed, or uses features
     // the decoder does not support.
     mtd open(source: *ByteSource)->StreamInfo fail
+        where ends me
+        where me apart from source
+        where ends source.window
+        where source.window apart from me
+        where waits
 
     // Positions the decoder so the next decoded frame is `index`.
     //
@@ -74,12 +79,24 @@ interface IDecoder
     // ordered playback free of seeks.
     mtd seekFrame(source: *ByteSource, index: u64) fail
         where ends me
+        where me apart from source
+        where ends source.window
+        where source.window apart from me
+        where waits
 
     // Decodes the frame the decoder is positioned on into `target`, then advances to the next.
     //
     // `target` is reused when it already has the stream geometry and pixel format, and is
     // recreated otherwise, so a caller decoding a whole stream allocates one frame in total.
     mtd decodeFrame(source: *ByteSource, target: *Image) fail
+        where lends target
+        where ends me
+        where me apart from source, target
+        where ends source.window
+        where source.window apart from me, target
+        where ends target
+        where target apart from me, source
+        where waits
 
     // Returns the first frame at or after `index` that decodes without any earlier frame.
     //
@@ -140,6 +157,8 @@ internal interface ITrackListDecoder
 {
     // Reads the description of every declared track, from the start of `source`.
     mtd readTracks(source: *ByteSource)->Array!{TrackInfo} fail
+        where ends source.window
+        where source.window apart from me
 }
 
 // Describes one program of a stream that multiplexes several of them.
@@ -213,8 +232,14 @@ interface IPlanarDecoder
     //
     // Answers the same picture [[Video.IDecoder.decodeFrame]] would, in the codec's own layout.
     mtd decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail
-        where me keeps target
-        where target.luma keeps me
+        where lends target
+        where ends me
+        where me apart from source, target
+        where ends source.window
+        where source.window apart from me, target
+        where ends target
+        where target apart from me, source
+        where waits
 }
 
 // Optional decoder capability handing planar pictures over with every bit their codec decodes.
@@ -499,8 +524,8 @@ impl Reader
     // Returns the only registered decoder that recognizes the first bytes, or `null`.
     private func findMatch(bytes: [..] const u8, matches: func(*const DecoderDesc, [..] const u8)->bool)->maybe *const DecoderDesc
     {
-        let head = bytes[until Math.min(bytes.count, SignatureBytes)]
-        var found:   maybe *const DecoderDesc
+        let head  = bytes[until Math.min(bytes.count, SignatureBytes)]
+        var found: maybe *const DecoderDesc
         let count = BuiltinDecoders.count + decoders.count()
         for index in count
         {
@@ -1141,6 +1166,9 @@ impl Reader
     mtd decodeFramePlanesInto(target: *PlanarFrame, index: u64) fail
         where .planarDecoder keeps target
         where ends .missingFrames
+        where ends .source
+        where ends target
+        where target apart from me
     {
         try .decodePlanarInto(target, index)
         target.color.complete(ref .info.color)
@@ -1160,6 +1188,11 @@ impl Reader
         where ends target.chromaB
         where ends target.chromaR
         where ends target.luma
+        where ends .source
+        where target.alpha apart from me
+        where target.chromaB apart from me
+        where target.chromaR apart from me
+        where target.luma apart from me
     {
         try .decodePlanarInto(target, index)
         target.color.complete(ref .info.color)
@@ -1228,6 +1261,7 @@ impl Reader
     // frame at that time. This is the picture a thumbnail or a chapter mark wants.
     mtd decodeKeyPicture(seconds: f64)->Image fail
         where ends .missingFrames
+        where ends .source
     {
         if not .decoder
         {
@@ -1295,6 +1329,7 @@ impl Reader
     // one frame: it reuses the pixel storage instead of allocating a frame every time.
     mtd decodeFrame(index: u64)->Image fail
         where ends .missingFrames
+        where ends .source
     {
         var result: #returntype
         try .decodeFrameInto(ref result, index)
@@ -1338,6 +1373,9 @@ impl Reader
     // ```
     mtd decodeFrameInto(target: *Image, index: u64) fail
         where ends .missingFrames
+        where ends .source
+        where ends target
+        where target apart from me
     {
         if not .decoder
         {
@@ -1375,6 +1413,9 @@ impl Reader
     // [[Video.Reader.missingFramesAt]] does not record it.
     mtd decodeFrameNear(target: *Image, seconds: f64)->FramePosition fail
         where ends .missingFrames
+        where ends .source
+        where ends target
+        where target apart from me
     {
         var position: FramePosition
         if try .seekProvisional(seconds, ref position)
@@ -1395,7 +1436,10 @@ impl Reader
     // [[Video.Reader.decodeFramePlanesInto]] for the layout.
     mtd decodeFramePlanesNear(target: *PlanarFrame, seconds: f64)->FramePosition fail
         where .planarDecoder keeps target
-        where ends .missingFrames => try .decodePlanarNear(target, seconds)
+        where ends .missingFrames
+        where ends .source
+        where ends target
+        where target apart from me => try .decodePlanarNear(target, seconds)
 
     // Decodes the frame presented at `seconds` into `target` at the precision of its codec.
     //
@@ -1406,7 +1450,12 @@ impl Reader
         where ends target.alpha
         where ends target.chromaB
         where ends target.chromaR
-        where ends target.luma => try .decodePlanarNear(target, seconds)
+        where ends target.luma
+        where ends .source
+        where target.alpha apart from me
+        where target.chromaB apart from me
+        where target.chromaR apart from me
+        where target.luma apart from me => try .decodePlanarNear(target, seconds)
 
     private mtd decodePlanarNear!{T}(target: *T, seconds: f64)->FramePosition fail
     {

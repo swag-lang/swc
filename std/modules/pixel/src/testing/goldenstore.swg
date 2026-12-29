@@ -191,6 +191,7 @@ func assertRenderersAgree(cpu, gpu: *const Image, name: string, options: ImageGo
 // limits default to exact comparison. Golden recording and comparison are supported only in
 // Release, so the reference and candidate always use the same program configuration.
 func assertImageGolden(image: *const Image, name: string, options: ImageGoldenOptions = {}, loc = #callerlocation)
+    where waits
 {
     #static if #cfg != "release"
     {

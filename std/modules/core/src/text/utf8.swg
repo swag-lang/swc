@@ -939,19 +939,19 @@ func byteIndex(buffer: [..] const u8, charIndex: u64)->struct { index: u64, succ
 // Each byte of an invalid sequence counts as one rune, as decoding replaces it with `RuneError`.
 func countRunes(buffer: [..] const u8)->u64
 {
-    var cpt, offset: u64
-    while offset < buffer.count
+    var cpt = 0_u64
+    var rest = buffer
+    while rest.count
     {
-        if buffer.count - offset >= #sizeof(Simd.U8x16) and not Simd.bitmask(Slice.loadAt!{Simd.U8x16}(buffer, offset))
+        if rest.count >= #sizeof(Simd.U8x16) and not Simd.bitmask(Slice.loadAt!{Simd.U8x16}(rest, 0))
         {
-            cpt, offset += #sizeof(Simd.U8x16)
+            cpt  += #sizeof(Simd.U8x16)
+            rest = rest[#sizeof(Simd.U8x16) to]
             continue
         }
 
-        let val = countBytesAt(buffer[offset to])
-        Swag.assert(val <= buffer.count - offset)
-        cpt    += 1
-        offset += val
+        cpt  += 1
+        rest = rest[countBytesAt(rest) to]
     }
 
     return cpt

@@ -3,6 +3,7 @@
 //! Not supported: Audio tracks and uncompressed output.
 //! Role: This file owns RIFF chunk emission, stream indexes, frame writing, and top-level encoding.
 //
+#global #[Swag.StrictSafety]
 #global namespace Avi
 
 using Core, Core.Errors, Pixel
@@ -49,8 +50,9 @@ private struct IndexEntry
 // Rewrites one value of a header the sink already accepted.
 private func patchValue!{T}(sink: *ByteSink, offset: u64, value: T) fail
 {
-    var stored = value
-    try sink.patch(offset, Swag.makeSlice(cast([*] const u8, ref stored), #sizeof(T)))
+    var bytes: [#sizeof(T)] u8
+    Slice.storeAt(bytes, 0, value)
+    try sink.patch(offset, bytes)
 }
 
 // Writes AVI files one frame at a time, compressing each of them as a JPEG image.
@@ -65,7 +67,9 @@ struct Encoder
 {
     internal
     {
-        info:            StreamInfo             // Geometry and rate of the stream.
+        width:           s32     // Geometry of the stream.
+        height:          s32
+        frameRate:       FrameRate
         options:         EncodeOptions          // Compression the caller asked for.
         index:           Array!{IndexEntry}     // Frame offsets within the active RIFF.
         riffLimit = MaxRiffBytes                // Largest byte count of one complete RIFF.
@@ -89,17 +93,24 @@ impl IEncoder for Encoder
 
     #[Swag.Propagate]
     mtd impl begin(sink: *ByteSink, info: StreamInfo, options: maybe any) fail
+        where ends me
+        where me apart from sink, options
+        where ends any ConcatBuffer
+        where ends sink
+        where sink apart from me, options
     {
         if info.width > MaxFrameSide or info.height > MaxFrameSide
         {
             fail UnsupportedFormatError{"AVI frame dimensions exceed what the container can describe"}
         }
 
-        .info = info
+        .width     = info.width
+        .height    = info.height
+        .frameRate = info.frameRate
         if options.buffer != null
         {
             Swag.assert(Swag.kindOf(options) == EncodeOptions)
-            .options = deref cast(*const EncodeOptions, unwrap options.buffer)
+            .options = assume cast(EncodeOptions, options)
         }
 
         if .options.chroma != .Yuv444 and .options.chroma != .Yuv422 and .options.chroma != .Yuv420
@@ -152,6 +163,14 @@ impl IEncoder for Encoder
 
     #[Swag.Propagate]
     mtd impl addFrame(sink: *ByteSink, image: Image) fail
+        where ends me
+        where me apart from sink, image
+        where lends me
+        where ends any ConcatBuffer
+        where ends sink
+        where sink apart from me, image
+        where lends sink
+        where waits
     {
         let frameOptions = Jpg.EncodeOptions{quality: .options.quality, chroma: .options.chroma}
         var encoded      = image.encode(JpegName, frameOptions)
@@ -180,6 +199,11 @@ impl IEncoder for Encoder
 
     #[Swag.Propagate]
     mtd impl end(sink: *ByteSink) fail
+        where ends me
+        where me apart from sink
+        where ends any ConcatBuffer
+        where ends sink
+        where sink apart from me
     {
         if not .frames
         {
@@ -303,13 +327,13 @@ private impl Encoder
         var result: #returntype
 
         // The main header's integer microseconds are advisory; the stream header keeps the exact ratio.
-        let framePeriod = 1_000_000_u64 * cast(u64, .info.frameRate.denominator()) /
-                          cast(u64, .info.frameRate.numerator())
+        let framePeriod = 1_000_000_u64 * cast(u64, .frameRate.denominator()) /
+                          cast(u64, .frameRate.numerator())
         result.microSecPerFrame = cast(u32, Math.min(Math.max(framePeriod, 1_u64), cast(u64, Swag.U32.Max)))
         result.flags   = MainHasIndex
         result.streams = 1
-        result.width   = cast(u32, .info.width)
-        result.height  = cast(u32, .info.height)
+        result.width   = cast(u32, .width)
+        result.height  = cast(u32, .height)
         return result
     }
 
@@ -319,11 +343,11 @@ private impl Encoder
         var result: #returntype
         result.kind        = VideoStreamId
         result.handler     = MotionJpegIds[0]
-        result.scale       = .info.frameRate.denominator()
-        result.rate        = .info.frameRate.numerator()
+        result.scale       = .frameRate.denominator()
+        result.rate        = .frameRate.numerator()
         result.quality     = UnknownQuality
-        result.frameRight  = cast(s16, .info.width)
-        result.frameBottom = cast(s16, .info.height)
+        result.frameRight  = cast(s16, .width)
+        result.frameBottom = cast(s16, .height)
         return result
     }
 
@@ -332,12 +356,12 @@ private impl Encoder
     {
         var result: #returntype
         result.biSize        = cast(u32, #sizeof(Bmp.Header))
-        result.biWidth       = .info.width
-        result.biHeight      = .info.height
+        result.biWidth       = .width
+        result.biHeight      = .height
         result.biPlanes      = 1
         result.biBitCount    = 24
         result.biCompression = MotionJpegIds[0]
-        result.biSizeImage   = cast(u32, (cast(u64, .info.width) * cast(u64, .info.height) * 3))
+        result.biSizeImage   = cast(u32, (cast(u64, .width) * cast(u64, .height) * 3))
         return result
     }
 
@@ -372,7 +396,7 @@ private impl Encoder
     // Returns the average frame data rate of the finished stream, in bytes per second.
     mtd const bytesPerSecond()->u32
     {
-        let seconds = cast(f64, .frames) * cast(f64, .info.frameRate.denominator()) / cast(f64, .info.frameRate.numerator())
+        let seconds = cast(f64, .frames) * cast(f64, .frameRate.denominator()) / cast(f64, .frameRate.numerator())
         return cast(u32, Math.min(cast(f64, .frameBytes + FourCcSize) / seconds, cast(f64, Swag.U32.Max)))
     }
 }

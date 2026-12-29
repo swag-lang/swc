@@ -3,6 +3,7 @@
 //! Not supported: Time code, user data and the checksum at the end of a coding unit, which are skipped.
 //! Role: This file owns what the header of a frame states, and the offsets of its macroblock rows.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dnxhd
 #global internal
 

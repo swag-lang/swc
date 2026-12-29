@@ -2,6 +2,7 @@
 //! Role: Expands predictive samples in each sixteen-byte block.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -13,7 +14,7 @@ private func panasonicC6Sample(value: u32)->u16
 }
 
 #[Swag.Inline]
-private func decodePanasonicC6Initialized(output: [*] u16, groups: [4] u64, first, second: u32)
+private func decodePanasonicC6Initialized(output: [..] u16, groups: [4] u64, first, second: u32)
 {
     var next  = first
     var other = second
@@ -36,7 +37,7 @@ private func decodePanasonicC6Initialized(output: [*] u16, groups: [4] u64, firs
 }
 
 #[Swag.Inline]
-private func decodePanasonicC6Block(output: [*] u16, high, low: u64)
+private func decodePanasonicC6Block(output: [..] u16, high, low: u64)
 {
     const GroupMask = 0x03FF_FFFF_u64
     let groups = [(high >> 14) & GroupMask, ((high << #wrap 12) | low >> 52) & GroupMask, (low >> 26) & GroupMask, low & GroupMask]
@@ -85,11 +86,10 @@ private func decodePanasonicC6Block(output: [*] u16, high, low: u64)
 }
 
 #[Swag.Inline]
-internal func readPanasonicC6Block(source: [*] const u8, position: u64, output: [*] u16)
+internal func readPanasonicC6Block(source: [..] const u8, position: u64, output: [..] u16)
 {
-    let input = cast([*] const u64, source + position)
-    let low   = Math.littleEndianToNative(input[0])
-    let high  = Math.littleEndianToNative(input[1])
+    let low  = Math.littleEndianToNative(Slice.loadAt!{u64}(source, position))
+    let high = Math.littleEndianToNative(Slice.loadAt!{u64}(source, position + 8))
     decodePanasonicC6Block(output, high, low)
 }
 
@@ -120,11 +120,11 @@ internal func decodePanasonicC6(output: [..] u16, data: [..] const u8, width, he
             continue
         }
 
-        let input  = data.buffer + cast(u64, y) * stride
-        let target = output.buffer + cast(u64, y) * width
+        let input  = cast(u64, y) * stride
+        let target = output[cast(u64, y) * width until cast(u64, y + 1) * width]
         for block in blocks
         {
-            readPanasonicC6Block(input, cast(u64, block) * 16, target + cast(u64, block) * 14)
+            readPanasonicC6Block(data, input + cast(u64, block) * 16, target[cast(u64, block) * 14 until cast(u64, block + 1) * 14])
         }
     }
 }

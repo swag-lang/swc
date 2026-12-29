@@ -180,6 +180,7 @@ public func read(reader: *Scc.Reader, id: Guid128, maxBytes: u64)->Image fail
 public func copyStored(writer: *Scc.Writer, reader: *Scc.Reader, id: Guid128) fail
     where ends writer
     where ends any Array!{UnknownField}
+    where writer apart from reader
 {
     let image = try readDescriptor(reader, id, MaxImageBytes)
     for block in image.descriptor.blocks

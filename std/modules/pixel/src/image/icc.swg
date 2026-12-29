@@ -99,16 +99,16 @@ internal func profileBytes(metadata: [..] const ImageMetadata)->Array!{u8} fail
     return result
 }
 
-// Converts a row of interleaved inks to three channels, with red first when `Rgb` is set. A sample is the amount of its
+// Converts a row of interleaved inks, of type `T`, to three channels, with red first when `Rgb` is set. A sample is the amount of its
 // ink, or the light that the ink leaves when `isLight` is set. The target can be the source.
-internal func convertInkRow!{T, Rgb: bool}(source: [*] const T, target: [*] T, pixels: u64, samples: u32, profile: *const Transform, isLight: bool)
+internal func convertInkRow!{T, Rgb: bool}(source: [..] const u8, target: [..] u8, pixels: u64, samples: u32, profile: *const Transform, isLight: bool)
 {
     const FullScale = T == u16 ? 65535_u32 : 255_u32
     var last:  [4] u32
     var color: [3] T
     for x in pixels
     {
-        let pixel         = source + x * samples
+        let pixel         = Slice.loadAt!{[4] T}(source, x * samples * #sizeof(T))
         let inks: [4] u32 = [pixel[0], pixel[1], pixel[2], pixel[3]]
         if x == 0 or inks != last
         {
@@ -131,9 +131,8 @@ internal func convertInkRow!{T, Rgb: bool}(source: [*] const T, target: [*] T, p
         }
 
         const First = Rgb ? 0 : 2
-        target[x * 3]     = color[First]
-        target[x * 3 + 1] = color[1]
-        target[x * 3 + 2] = color[2 - First]
+        let ordered: [3] T = [color[First], color[1], color[2 - First]]
+        Slice.storeAt(target, x * 3 * #sizeof(T), ordered)
     }
 }
 

@@ -3,6 +3,7 @@
 //! Role: This file transforms and converts samples that the eight-bit pipeline cannot hold.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -49,7 +50,7 @@ private
 
     // One pass of the accurate integer transform of libjpeg over eight columns.
     #[Swag.Inline]
-    func transformPass(v: [*] Math.Simd.S32x8, shift: s32)
+    func transformPass(v: [..] Math.Simd.S32x8, shift: s32)
     {
         using Math.Simd
         let round  = splat8(1 << (shift - 1))
@@ -82,7 +83,7 @@ private
     }
 
     // Reconstructs a block of twelve-bit samples. The coefficients and weights come column by column.
-    func transformBlock(coefficients: [*] const s16, weights: [*] const u16, target: [*] u16, stride: u64)
+    func transformBlock(coefficients: [..] const s16, weights: [..] const s16, target: [..] u16, stride: u64)
     {
         const Center = 2048
         const Limit  = 4095
@@ -92,46 +93,55 @@ private
             ac |= coefficients[index]
         }
 
-        let dc = cast(s32, coefficients[0]) * weights[0]
+        let dc = cast(s32, coefficients[0]) * cast #bit(u16, weights[0])
         if ac == 0
         {
             let value = cast(u16, Math.clamp(((dc + 4) >> 3) + Center, 0, Limit))
             for y in 8_u64
             {
-                for x in 8
-                {
-                    target[y * stride + x] = value
-                }
+                Slice.storeAt(target, y * stride, Math.Simd.splat(value))
             }
 
             return
         }
 
+        using Math.Simd
         var values: [64] s32
+        var lines:  [8] S32x8
         for column in 8
         {
             for row in 8
             {
-                values[row * 8 + column] = cast(s32, coefficients[column * 8 + row]) * weights[column * 8 + row]
+                values[row * 8 + column] = cast(s32, coefficients[column * 8 + row]) * cast #bit(u16, weights[column * 8 + row])
             }
         }
 
-        transformPass(cast([*] Math.Simd.S32x8, ref values), 13 - TransformPassBits)
+        for line in 8_u64
+        {
+            lines[line] = Slice.loadAt!{S32x8}(values, line * 8)
+        }
+
+        transformPass(lines, 13 - TransformPassBits)
         var columns: [64] s32
         for row in 8
         {
             for column in 8
             {
-                columns[column * 8 + row] = values[row * 8 + column]
+                columns[column * 8 + row] = lines[row][column]
             }
         }
 
-        transformPass(cast([*] Math.Simd.S32x8, ref columns), 13 + TransformPassBits + 3)
+        for line in 8_u64
+        {
+            lines[line] = Slice.loadAt!{S32x8}(columns, line * 8)
+        }
+
+        transformPass(lines, 13 + TransformPassBits + 3)
         for row in 8_u64
         {
             for column in 8_u64
             {
-                target[row * stride + column] = cast(u16, Math.clamp(columns[column * 8 + row] + Center, 0, Limit))
+                target[row * stride + column] = cast(u16, Math.clamp(lines[column][row] + Center, 0, Limit))
             }
         }
     }
@@ -139,8 +149,10 @@ private
     // One row of the image, with the samples of each component repeated to its width.
     struct SampleRow
     {
-        rows:  [MaxComponents] maybe [*] const u16
-        scale: [*] const u16
+        #[Swag.View]
+        rows: [MaxComponents] [..] const u16 = [[], [], [], []]
+        #[Swag.View]
+        scale: [..] const u16
         limit: s32
     }
 }
@@ -158,16 +170,14 @@ private impl SampleRow
         return cast(s32, (cast(s64, light) * blackLight + limit / 2) / limit)
     }
 
-    // Writes three channels per pixel. Eight-bit rows store blue first.
-    mtd const write!{T, Color: SampleColor}(target: [*] T, count: u64)
+    // Writes three channels per pixel.
+    mtd const write!{T, Color: SampleColor}(target: [..] u8, count: u64)
     {
-        const First = #sizeof(T) == 1 ? 2 : 0
-        const Last  = 2 - First
         let center = (.limit + 1) >> 1
-        let first  = unwrap .rows[0]
-        let second = unwrap .rows[1]
-        let third  = unwrap .rows[2]
-        var output = target
+        let first  = .rows[0][until count]
+        let second = .rows[1][until count]
+        let third  = .rows[2][until count]
+        let fourth = Color == .Ink or Color == .InvertedInk or Color == .InkChroma ? .rows[3][until count] : third
         for x in count
         {
             var red   = cast(s32, first[x])
@@ -193,28 +203,34 @@ private impl SampleRow
 
             #static if Color == .Ink or Color == .InvertedInk or Color == .InkChroma
             {
-                let black = cast(s32, (unwrap .rows[3])[x])
+                let black = cast(s32, fourth[x])
                 let light = Color == .Ink ? .limit - black : black
                 red   = .throughBlack(red, light)
                 green = .throughBlack(green, light)
                 blue  = .throughBlack(blue, light)
             }
 
-            output[First] = cast(T, .scaled(red))
-            output[1]     = cast(T, .scaled(green))
-            output[Last]  = cast(T, .scaled(blue))
-            output        += 3
+            // Eight-bit rows store blue first.
+            const Size = 3 * #sizeof(T)
+            #static if #sizeof(T) == 1
+            {
+                Slice.storeAt(target, x * Size, [cast(T, .scaled(blue)), cast(T, .scaled(green)), cast(T, .scaled(red))])
+            }
+            else
+            {
+                Slice.storeAt(target, x * Size, [cast(T, .scaled(red)), cast(T, .scaled(green)), cast(T, .scaled(blue))])
+            }
         }
     }
 
-    mtd const writeGray!{T, Channels: u64}(target: [*] T, count: u64)
+    mtd const writeGray!{T, Channels: u64}(target: [..] u8, count: u64)
     {
-        for x in count
+        for stored, x in .rows[0][until count]
         {
-            let value = cast(T, .scaled(cast(s32, (unwrap .rows[0])[x])))
+            let value = cast(T, .scaled(cast(s32, stored)))
             for channel in Channels
             {
-                target[x * Channels + channel] = value
+                Slice.storeAt(target, (x * Channels + channel) * #sizeof(T), value)
             }
         }
     }
@@ -227,31 +243,34 @@ impl Decoder
 
     // Fills the planes with the samples of the coefficients.
     private mtd transformPlanes(planes: *SamplePlanes) fail
+        where ends planes
+        where lends me
+        where lends planes
     {
         for component in .compsInFrame
         {
-            let plane       = ref planes.planes[component]
-            let coefficient = ref .coefficients[component]
-            let weights     = cast([*] const u16, .quant[.compQuant[component]].storage())
-            let across      = cast(u64, coefficient.blockNumX)
+            let plane   = ref planes.planes[component]
+            let blocks  = .blocksOf(component)
+            let weights = .quant[.compQuant[component]][0 to]
+            let across  = cast(u64, .planes[component].blockNumX)
             plane.stride = across * 8
-            plane.samples.resize(plane.stride * cast(u64, coefficient.blockNumY) * 8)
-            let stride    = plane.stride
-            let blockRows = Swag.partsOf(plane.samples.toSlice(), Math.max(stride, 1) * 8)
-            try parallel for |blockRows, stride, coefficient, weights, across| row in blockRows.count()
+            plane.samples.resize(plane.stride * cast(u64, .planes[component].blockNumY) * 8)
+            let blockRows = Swag.partsOf(plane.samples.toSlice(), Math.max(plane.stride, 1) * 8)
+            try parallel for |blockRows, blocks, weights| row in blockRows.count()
             {
                 try checkDecodeCancellation()
-                let blocks = coefficient.values.storage() + row * across * 64
-                let target = blockRows[row].buffer
+                let target = blockRows[row]
+                let across = target.count / 64
+                let stored = blocks[row * across * 64 until (row + 1) * across * 64]
                 for column in across
                 {
-                    transformBlock(blocks + column * 64, weights, target + column * 8, stride)
+                    transformBlock(stored[column * 64 until column * 64 + 64], weights, target[column * 8 to], across * 8)
                 }
             }
         }
     }
 
-    private mtd const writePlaneRow!{T}(planes: *const SamplePlanes, source: *const SampleRow, target: [*] T, keepGray: bool)
+    private mtd const writePlaneRow!{T}(planes: *const SamplePlanes, source: *const SampleRow, target: [..] u8, keepGray: bool)
     {
         let count = cast(u64, .imageSizeX)
         switch planes.color
@@ -286,16 +305,24 @@ impl Decoder
     // Converts a batch of rows, counted from the top of the image.
     private mtd const writePlaneRows(planes: *const SamplePlanes, output: [..] u8, format: PixelFormat, first, last: s32)
     {
+        var wide: Array!{u16}
+        wide.resize(cast(u64, .imageSizeX) * MaxComponents)
+        .writeScaledPlaneRows(planes, wide.toSlice(), output, format, first, last)
+    }
+
+    // `wide` has a row for each component that needs another width.
+    private mtd const writeScaledPlaneRows(planes: *const SamplePlanes, wide: [..] u16, output: [..] u8, format: PixelFormat, first, last: s32)
+    {
         let width  = cast(u64, .imageSizeX)
         let stride = output.count / cast(u64, last - first)
-        var wide: [MaxComponents] Array!{u16}
-        var source = SampleRow{scale: unwrap planes.scale.buffer, limit: (1 << .precision) - 1}
+        var source = SampleRow{scale: planes.scale.toSlice(), limit: (1 << .precision) - 1}
         for y in first until last
         {
             for component in .compsInFrame
             {
                 let plane = ref planes.planes[component]
-                let row   = unwrap plane.samples.buffer + cast(u64, y * .compSampV[component] / planes.maxV) * plane.stride
+                let start = cast(u64, y * .compSampV[component] / planes.maxV) * plane.stride
+                let row   = plane.samples.toSlice()[start until start + plane.stride]
                 let ratio = planes.maxH / .compSampH[component]
                 source.rows[component] = row
                 if ratio == 1 and plane.shift == 0
@@ -303,8 +330,7 @@ impl Decoder
                     continue
                 }
 
-                wide[component].resize(width)
-                let target = wide[component].storage()
+                let target = wide[cast(u64, component) * width until cast(u64, component + 1) * width]
                 for x in width
                 {
                     target[x] = cast #wrap(u16, cast(u32, row[x / cast(u64, ratio)]) << plane.shift)
@@ -314,10 +340,11 @@ impl Decoder
             }
 
             let keepGray = format == .Gray8 or format == .Gray16
-            let target   = output.buffer + cast(u64, last - 1 - y) * stride
+            let start    = cast(u64, last - 1 - y) * stride
+            let target   = output[start until start + stride]
             if .precision > 8
             {
-                .writePlaneRow!{u16}(planes, ref source, cast([*] u16, target), keepGray)
+                .writePlaneRow!{u16}(planes, ref source, target, keepGray)
             }
             else
             {
@@ -328,6 +355,13 @@ impl Decoder
 
     // Decodes a frame through complete sample planes.
     mtd renderPlanes()->Image fail
+        where ends .metadata
+        where ends .coefficients
+        where ends .nonzeroAc
+        where ends .scanLine0
+        where ends .scanLine1
+        where ends .sampleBuf
+        where lends me
     {
         var result: #returntype
         let gray   = .compsInFrame == 1

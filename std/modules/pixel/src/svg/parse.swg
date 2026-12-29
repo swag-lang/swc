@@ -3115,7 +3115,7 @@ private func appendPathLine(path: *LinePath, target: Vector2, linear: bool, segm
 // carries none, which is the common case and skips the bookkeeping entirely.
 private func parsePathData(list: *LinePathList, data: string, state: *GroupState, vertices: maybe *Array!{MarkerVertex}, linear: bool, segments: *u64)
     where ends list
-    where ends list.paths.elements
+    where ends list.paths
     where ends vertices
 {
     let len = data.count
@@ -3497,8 +3497,9 @@ private func usesScanFill(list: *const LinePathList, state: *const GroupState, l
     }
 
     var segments = linearSegments
-    for path in list.paths
+    for ref owner in list.paths
     {
+        let path = owner.get()
         segments += path.elements.count
         if segments >= 8192
         {
@@ -3515,7 +3516,7 @@ private func containerCount!{Candidates}(paths: *const LinePathList, probe: Vect
     var depth = 0
     for j in candidates where j != excluded
     {
-        if paths.paths[j].polygon.contains(probe)
+        if paths.at(j).polygon.contains(probe)
         {
             depth += 1
         }
@@ -3525,16 +3526,16 @@ private func containerCount!{Candidates}(paths: *const LinePathList, probe: Vect
 }
 
 #[Swag.Inline]
-private func appendHoles!{Candidates}(group: *LinePathList, paths: *const LinePathList, depth: [..] const s32, root: u64, candidates: Candidates)
+private func appendHoles!{Candidates}(group: *Array!{u64}, paths: *const LinePathList, depth: [..] const s32, root: u64, candidates: Candidates)
 {
-    let outer     = ref paths.paths[root].polygon
+    let outer     = ref paths.at(root).polygon
     let holeDepth = depth[root] + 1
     for j in candidates where depth[j] == holeDepth
     {
-        let path = paths.paths[j]
+        let path = paths.at(j)
         if path.polygon.points.count and outer.contains(path.polygon.points[0])
         {
-            group.paths.add(path)
+            group.add(j)
         }
     }
 }
@@ -3675,8 +3676,9 @@ private impl Parser
         {
             var work  = #move list
             let count = work.paths.count
-            for path in work.paths
+            for ref owner in work.paths
             {
+                let path = owner.getMutable()
                 path.flatten(.Normal)
             }
 
@@ -3691,7 +3693,7 @@ private impl Parser
             depth.resize(count)
             for i in count
             {
-                let points = ref work.paths[i].polygon.points
+                let points = ref work.at(i).polygon.points
                 if points.isEmpty()
                 {
                     continue
@@ -3726,40 +3728,50 @@ private impl Parser
 
             // Contours that overlap can leave one between two levels: its first point lies inside a neighbor
             // that is no island itself. No group holds it then, so the shape stays whole.
-            var groups: Array!{LinePathList}
-            var grouped = 0_u64
+            var grouped: Array!{u64}
+            var ends:    Array!{u64}
             for i in count where depth[i] % 2 == 0
             {
-                let group = groups.emplaceInitAddress()
-                group.paths.add(work.paths[i])
+                grouped.add(i)
                 if indexed
                 {
-                    appendHoles(group, ref work, depth.toSlice(), i, index.candidateHoles(i))
+                    appendHoles(ref grouped, ref work, depth.toSlice(), i, index.candidateHoles(i))
                 }
                 else
                 {
-                    appendHoles(group, ref work, depth.toSlice(), i, count)
+                    appendHoles(ref grouped, ref work, depth.toSlice(), i, count)
                 }
 
-                grouped += group.paths.count
+                ends.add(grouped.count)
             }
 
-            if grouped != count
+            // A contour that two islands claim cannot go to both.
+            var claimed: Array!{bool}
+            claimed.resize(count)
+            var isWhole = grouped.count == count
+            for index in grouped
             {
-                for ref group in groups
-                {
-                    group.paths.clear()
-                }
+                isWhole        = isWhole and not claimed[index]
+                claimed[index] = true
+            }
 
+            if not isWhole
+            {
                 .emitShapeOne(#move work, state)
                 return
             }
 
-            // The group lists now own the path pointers.
-            work.paths.clear()
-            for ref group in groups
+            var first = 0_u64
+            for end in ends
             {
-                .emitShape(#move deref group, state)
+                var group: LinePathList
+                for index in grouped.toSlice()[first until end]
+                {
+                    group.paths.add(work.paths[index].take())
+                }
+
+                first = end
+                .emitShape(#move group, state)
             }
 
             return
@@ -6730,8 +6742,9 @@ private impl Parser
 
         let paths = .drawing.materializeShape(shape)
         paths.flatten(.Normal)
-        for path in paths.paths
+        for ref owner in paths.paths
         {
+            let path       = owner.get()
             let pointCount = path.polygon.points.count
             for j in 1 until pointCount
             {
@@ -6776,8 +6789,9 @@ private impl Parser
                 }
 
                 let paths = .drawing.materializeShape(shape)
-                for path in paths.paths where path.hasCurves()
+                for ref owner in paths.paths where owner.get().hasCurves()
                 {
+                    let path = owner.getMutable()
                     path.flatten(.Normal)
                 }
             }
@@ -9268,7 +9282,7 @@ private impl Parser
 
     func clipHasCurves(paths: *const LinePathList)->bool
     {
-        for path in paths.paths where path.hasCurves()
+        for ref owner in paths.paths where owner.get().hasCurves()
         {
             return true
         }
@@ -9665,8 +9679,9 @@ private impl Parser
 
             case .Shape:
                 let paths = .drawing.materializeShape(ref .drawing.shapes[item.index])
-                for path in paths.paths
+                for ref owner in paths.paths
                 {
+                    let path = owner.getMutable()
                     path.flattenPoints(.Normal, 1)
                     for point in path.polygon.points
                     {
@@ -9704,8 +9719,9 @@ private impl Parser
             var shape = deref .drawing.pathsFor(ref .drawing.shapes[index])
             shape.flatten(.High)
             shape.clean(.drawing.shapes[index].evenOdd ? .EvenOdd : .NonZero)
-            for path in shape.paths
+            for ref owner in shape.paths
             {
+                let path = owner.get()
                 deref result.newPath() = deref path
             }
         }
@@ -9994,8 +10010,9 @@ private impl Parser
         else if gradient.userSpace
         {
             // Preserve the decode-time curve tolerance for the first paint at draft quality.
-            for path in .drawing.pathsFor(shape).paths where path.hasCurves()
+            for ref owner in .drawing.pathsFor(shape).paths where owner.get().hasCurves()
             {
+                let path = owner.getMutable()
                 path.flattenPoints(.Normal, 1)
             }
         }
@@ -10003,8 +10020,9 @@ private impl Parser
         {
             // A bounding-box gradient needs the flattened bounds. Polygon simplicity, winding
             // and tessellation are only needed when the contour is actually painted.
-            for path in .drawing.pathsFor(shape).paths
+            for ref owner in .drawing.pathsFor(shape).paths
             {
+                let path = owner.getMutable()
                 path.flattenPoints(.Normal, 1)
                 if objectRadial
                 {
@@ -10352,8 +10370,9 @@ private impl Parser
         let toLocal = transform.inverse()
         var min     = Vector2.Max
         var max     = Vector2.Min
-        for path in .drawing.materializeShape(shape).paths
+        for ref owner in .drawing.materializeShape(shape).paths
         {
+            let path = owner.getMutable()
             path.flattenPoints(.Normal, 1)
             for point in path.polygon.points
             {
@@ -10400,8 +10419,9 @@ private impl Parser
 
             // A turned or sheared ellipse uses cubic controls. Their tangent component is
             // at most 0.553 radii, so they stay within 1.143 radii on either source axis.
-            for path in paths.paths
+            for ref owner in paths.paths
             {
+                let path = owner.get()
                 for ref element in path.elements where element.type == .Arc
                 {
                     bounds.arcPadding = Vector2.max(bounds.arcPadding, Vector2{Math.abs(element.p2.x), Math.abs(element.p2.y)} * 0.25)
@@ -10631,12 +10651,13 @@ private impl Parser
 #[Swag.Inline]
 private func copyContours(destination: *LinePathList, source: *const LinePathList, state: *const GroupState)
     where ends destination
-    where ends destination.paths.elements
+    where ends destination.paths
 {
-    for srcPath in source.paths
+    for ref owner in source.paths
     {
-        let path   = destination.newPath()
-        let origin = mapPoint(state, srcPath.startPoint.x, srcPath.startPoint.y)
+        let srcPath = owner.get()
+        let path    = destination.newPath()
+        let origin  = mapPoint(state, srcPath.startPoint.x, srcPath.startPoint.y)
         path.start(origin.x, origin.y)
         for ref element in srcPath.elements
         {
@@ -12240,6 +12261,7 @@ impl Drawing
     // below instead: filling the supersampled buffer is the whole cost here, and a
     // GPU backend does it in a fraction of the time.
     mtd rasterize(width, height: s32, supersample: u8 = 2)->Image
+        where ends any LinePathList.paths
         where ends any LinePath.polygon.points
     {
         Swag.assert(width > 0 and height > 0)
@@ -12263,6 +12285,7 @@ impl Drawing
     // called — because this records a complete painter submission and executes it.
     // Returns an invalid image when the backend cannot allocate, draw, or read a tile.
     mtd rasterize(renderer: IRenderer, width, height: s32, supersample: u8 = 2)->Image
+        where ends any LinePathList.paths
         where ends any LinePath.polygon.points
         where ends renderer
     {
@@ -12278,6 +12301,7 @@ impl Drawing
     // by whole pixels. Returns an invalid image for invalid dimensions, allocation failure,
     // or when it observes task cancellation through [[Swag.isCancelled]].
     mtd rasterizeRegion(x, y: f32, width, height: s32, scale: f32)->Image
+        where ends any LinePathList.paths
         where ends any LinePath.polygon.points
     {
         return .rasterizeRegionTransformed(width, height, {m11: scale, m22: scale, tx: -x, ty: -y})
@@ -12289,6 +12313,7 @@ impl Drawing
     // `x` and `y` locate the region within the full image. Returns an invalid image for invalid
     // dimensions, allocation failure, or when it observes task cancellation.
     mtd rasterizeRegion(x, y: f32, width, height: s32, viewport: Vector2)->Image
+        where ends any LinePathList.paths
         where ends any LinePath.polygon.points
     {
         if viewport.x <= 0 or
@@ -12863,8 +12888,9 @@ impl Drawing
                 return false
             }
 
-            for path in paths.paths
+            for ref owner in paths.paths
             {
+                let path = owner.get()
                 if path.polygon.points.allocator and path.polygon.points.allocator != allocator
                 {
                     return false
@@ -12908,8 +12934,9 @@ impl Drawing
             let first = batch * ShapeBatch
             for index in first until Math.min(first + ShapeBatch, workItems.count)
             {
-                for path in workItems[index].paths.paths
+                for ref owner in workItems[index].paths.paths
                 {
+                    let path = owner.getMutable()
                     if not path.polygon.points.allocator
                     {
                         path.polygon.points.setAllocator(allocator)

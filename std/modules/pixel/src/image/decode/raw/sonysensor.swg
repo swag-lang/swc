@@ -378,7 +378,7 @@ private func unpackSonyTileRun(bytes: [..] const u8, layout: *const SonySensorLa
     {
         let range  = tiles.ranges[run.first() + index]
         let source = bytes[range.offset until range.offset + range.length]
-        try decodeSonyLosslessTile(run[index][0].buffer, source, layout.width, layout.bits, tiles.tileWidth, tiles.rows)
+        try decodeSonyLosslessTile(run[index], source, layout.bits, tiles.tileWidth, tiles.rows)
     }
 }
 

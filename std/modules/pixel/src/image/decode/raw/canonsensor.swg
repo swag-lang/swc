@@ -177,7 +177,7 @@ internal func decodeCanonSensor(bytes: [..] const u8, options: DecodeOptions)->C
             result.samples.resizeUninitialized(count)
         }
 
-        discard try decodeCanonLossless(image, ref layout.slices, result.samples.toSlice().buffer)
+        discard try decodeCanonLossless(image, ref layout.slices, result.samples.toSlice())
     }
 
     return #move result

@@ -324,6 +324,9 @@ func runtimeMethodReflectionWorks(type: typeinfo, seed: s32)->bool
     Swag.require(Reflection.isStruct(#typeof(ReflectionProbe)))
     Swag.require(Reflection.isInterface(#typeof(IReflectionScore)))
     Swag.require(not Reflection.isNative(null))
+    Swag.require(Reflection.isFunction(#typeof(func(u32)->u32)))
+    Swag.require(Reflection.isFunction(#typeof(func||(u32)->u32)))
+    Swag.require(not Reflection.isFunction(pointerType))
     Swag.require(not Reflection.isPointer(null))
 }
 

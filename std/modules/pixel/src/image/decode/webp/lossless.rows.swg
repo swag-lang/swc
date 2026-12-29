@@ -1,6 +1,7 @@
 //! Format: WebP still-image decoder component.
 //! Role: This file shares the VP8L inverse transforms of a large image between workers.
 //
+#global #[Swag.StrictSafety]
 #global namespace Webp
 
 using Swag, Core
@@ -8,7 +9,7 @@ using Swag, Core
 private const PartPixels      = 128 * 1024
 private const PredictionLanes = 4
 
-// The blocks have to repay the lock and the wake that announce each one.
+// The blocks have to repay the wait of each one.
 private const BandRows     = 32
 private const MinSlabWidth = 256
 private const MaxSlabs     = 16
@@ -20,10 +21,9 @@ func losslessPartCount(width, rows: s32)->s32
     return cast(s32, Math.clamp(parts, 1, cast(u64, Swag.workerCount()) * 2))
 }
 
-// Returns the first row of `part`.
-func losslessPartRow(part: u64, parts, rows: s32)->s32 => cast(s32, part * cast(u64, rows) / cast(u64, parts))
-
 func losslessInverseCrossColor(transform: *const LosslessTransform, pixels: *Array!{u8}, height: s32)
+    where lends transform
+    where lends pixels
 {
     let parts = losslessPartCount(transform.oldWidth, height)
     let rows  = (height + parts - 1) / parts
@@ -35,6 +35,7 @@ func losslessInverseCrossColor(transform: *const LosslessTransform, pixels: *Arr
 }
 
 func losslessInverseSubtractGreen(pixels: *Array!{u8})
+    where lends pixels
 {
     let count = cast(s32, pixels.count / 4)
     let parts = losslessPartCount(count, 1)
@@ -48,82 +49,9 @@ func losslessInverseSubtractGreen(pixels: *Array!{u8})
 // A prediction reads the pixel to its left and three pixels above it. Workers therefore decode
 // bands of rows from the left to the right, each one a slab behind the band above. A slab moves
 // one column to the left on each row, which keeps the pixel above and to the right ready.
-#[Swag.NoCopy]
-private struct PredictionBands
-{
-    transform: *const LosslessTransform
-    pixels:    [..] u32
-    height:    s32
-    slabs:     s32
-    next:      AtomicValue!{u64}
-    finished:  Array!{AtomicValue!{s32}}     // Completed slabs of each band.
-    mutex:     Mutex
-    advanced:  Condition
-}
-
-private impl PredictionBands
-{
-    mtd publish(band: u64, slabs: s32)
-    {
-        .mutex.lock()
-        defer .mutex.unlock()
-        .finished[band].store(slabs)
-        .advanced.wakeAll()
-    }
-
-    mtd waitFor(band: u64, slabs: s32)
-    {
-        if .finished[band].load() >= slabs
-        {
-            return
-        }
-
-        .mutex.lock()
-        defer .mutex.unlock()
-        while .finished[band].load() < slabs
-        {
-            .advanced.wait(ref .mutex)
-        }
-    }
-
-    // Decodes bands in order. The band above always runs already, so that a wait ends even when a
-    // single worker is free.
-    mtd run()
-    {
-        let width     = .transform.oldWidth
-        let slabWidth = width / .slabs
-        for
-        {
-            let band = .next.add(1)
-            if band >= .finished.count
-            {
-                return
-            }
-
-            let firstRow = cast(s32, band) * BandRows
-            let lastRow  = Math.min(firstRow + BandRows, .height)
-            for slab in .slabs
-            {
-                if band
-                {
-                    .waitFor(band - 1, Math.min(slab + 2, .slabs))
-                }
-
-                for y in firstRow until lastRow
-                {
-                    let shift = y - firstRow
-                    let first = slab == 0 ? 0 : slab * slabWidth - shift
-                    let last  = slab == .slabs - 1 ? width : (slab + 1) * slabWidth - shift
-                    losslessPredictSpan(.transform, .pixels, y, first, last)
-                }
-
-                .publish(band, slab + 1)
-            }
-        }
-    }
-}
-
 func losslessInversePredictor(transform: *const LosslessTransform, pixels: *Array!{u8}, height: s32)
+    where lends transform
+    where lends pixels
 {
     let width = transform.oldWidth
     if width == 0 or height == 0
@@ -131,78 +59,100 @@ func losslessInversePredictor(transform: *const LosslessTransform, pixels: *Arra
         return
     }
 
-    let data  = losslessWords(pixels)
-    let slabs = Math.min(width / MinSlabWidth, MaxSlabs)
-    let bands = (height - 1) / BandRows + 1
-    let lanes = Math.min(cast(s32, Swag.workerCount()), PredictionLanes, (slabs + 1) / 2, bands)
-    if lanes < 2 or cast(u64, width) * cast(u64, height) < 2 * PartPixels
+    let data   = losslessWords(pixels)
+    let stride = cast(u64, width)
+    let slabs  = Math.min(width / MinSlabWidth, MaxSlabs)
+    let bands  = (height - 1) / BandRows + 1
+    let lanes  = Math.min(cast(s32, Swag.workerCount()), PredictionLanes, (slabs + 1) / 2, bands)
+    if lanes < 2 or stride * cast(u64, height) < 2 * PartPixels
     {
-        for y in height
+        losslessPredictFirst(data[0 until stride])
+        for y in 1 until height
         {
-            losslessPredictSpan(transform, data, y, 0, width)
+            let start = cast(u64, y) * stride
+            let row   = data[start until start + stride]
+            let above = data[start - stride until start]
+            losslessPredictSpan(transform, row, above, 0, y, 0, width, losslessAddPixel(row[0], above[0]))
         }
 
         return
     }
 
-    var work = PredictionBands{transform: transform, pixels: data, height: height, slabs: slabs}
-    work.finished.resize(bands)
-    let shared = ref work
-    var group: Swag.TaskGroup
-    for _ in 1 until lanes
+    // The pixel above and to the right of the last one of a row is the first one of this row. The first slab writes it, so the last one
+    // has a copy.
+    var firsts: Array!{u32}
+    firsts.resize(height)
+    var first = 0xFF000000_u32
+    for ref copy, y in firsts
     {
-        group.spawn(func|shared|() { shared.run() })
+        first      = losslessAddPixel(data[cast(u64, y) * stride], first)
+        deref copy = first
     }
 
-    work.run()
-    group.wait()
+    // A slab reaches this far on the left of its first column: the shift of its last row, and the pixel before it.
+    const Reach = BandRows + 1
+    let slabWidth = (width + slabs - 1) / slabs
+    let copies    = firsts.toSlice()
+    var front: Threading.Wavefront
+    front.init(cast(u32, slabs), cast(u32, bands))
+    let areas = front.areasOf(data, stride, cast(u32, slabWidth), BandRows, Reach, 1)
+    front.run(cast(u32, lanes), func|transform, copies, const areas, slabs, slabWidth|(cell)
+    {
+        let slab = cast(s32, cell.column())
+        var area: Threading.WaveArea!{u32}
+        #[Swag.Trusted("The lanes run the cells that touch one after the other, so no other cell has this area meanwhile")]
+        {
+            area = areas[cell]
+        }
+
+        let above  = area.rowsAbove()
+        let origin = slab * slabWidth - cast(s32, area.columnsBefore())
+        let top    = cast(s32, cell.row()) * BandRows
+        for line in cast(s32, area.count()) - cast(s32, above)
+        {
+            let y     = top + line
+            let shift = line + 1
+            let from  = slab == 0 ? 0 : slab * slabWidth - shift
+            let stop  = slab == slabs - 1 ? transform.oldWidth : (slab + 1) * slabWidth - shift
+            let row   = area[cast(u32, line) + above]
+            if y == 0
+            {
+                losslessPredictLeft(row, from - origin, stop - origin)
+                continue
+            }
+
+            losslessPredictSpan(transform, row, area[cast(u32, line) + above - 1], origin, y, from, stop, copies[y])
+        }
+    })
 }
 
 // Reverses the order of the rows, with the inverse of the subtract-green transform when `ADD_GREEN` is true.
 func losslessFlipRows!{ADD_GREEN: bool}(pixels: *Array!{u8}, width, height: s32)
+    where lends pixels
 {
-    using Math.Simd
-
-    let data  = cast([*] u32, pixels.storage())
-    let parts = losslessPartCount(width, height / 2)
-    parallel for |data, width, height, parts| part in parts
+    if width == 0 or height == 0
     {
-        for y in losslessPartRow(part, parts, height / 2) until losslessPartRow(part + 1, parts, height / 2)
+        return
+    }
+
+    let data   = losslessWords(pixels)
+    let stride = cast(u64, width)
+    let half   = cast(u64, height / 2)
+    let parts  = cast(u64, losslessPartCount(width, height / 2))
+    let rows   = Math.max((half + parts - 1) / parts, 1)
+
+    // The upper side also has the middle row of an odd number of rows.
+    let sides  = Swag.splitAt(data, (cast(u64, height) - half) * stride)
+    let uppers = Swag.partsOf(sides.before[0 until half * stride], rows * stride)
+    let lowers = Swag.partsOf(sides.after[0 until half * stride], rows * stride, half % rows * stride)
+    parallel for |const uppers, const lowers, stride| part in uppers.count()
+    {
+        let upper = uppers[part]
+        let lower = lowers.fromEnd(part)
+        let count = upper.count / stride
+        for y in count
         {
-            let upper = data + cast(u64, y) * cast(u64, width)
-            let lower = data + cast(u64, (height - y - 1)) * cast(u64, width)
-            var x: s32
-            while width - x >= 4
-            {
-                let top    = load(upper + x)
-                let bottom = load(lower + x)
-                #static if ADD_GREEN
-                {
-                    store(upper + x, cast #bit(U32x4, losslessAddGreen(cast #bit(U8x16, bottom))))
-                    store(lower + x, cast #bit(U32x4, losslessAddGreen(cast #bit(U8x16, top))))
-                }
-                else
-                {
-                    store(upper + x, bottom)
-                    store(lower + x, top)
-                }
-
-                x += 4
-            }
-
-            for column in x until width
-            {
-                #static if ADD_GREEN
-                {
-                    let top = upper[column]
-                    upper[column] = losslessAddGreen(lower[column])
-                    lower[column] = losslessAddGreen(top)
-                }
-                else
-                {
-                    swap(ref upper[column], ref lower[column])
-                }
-            }
+            losslessSwapRows!{ADD_GREEN}(upper[y * stride until (y + 1) * stride], lower[(count - 1 - y) * stride until (count - y) * stride])
         }
     }
 
@@ -210,8 +160,49 @@ func losslessFlipRows!{ADD_GREEN: bool}(pixels: *Array!{u8}, width, height: s32)
     {
         if height & 1
         {
-            let center = data + cast(u64, height >> 1) * cast(u64, width)
-            losslessInverseSubtractGreenSpan(Swag.makeSlice(cast([*] u8, center), cast(u64, width) * 4))
+            let center = pixels.toSlice()[half * stride * 4 until (half + 1) * stride * 4]
+            losslessInverseSubtractGreenSpan(center)
+        }
+    }
+}
+
+private func losslessSwapRows!{ADD_GREEN: bool}(upper, lower: [..] u32)
+{
+    using Math.Simd
+
+    let count = Math.min(upper.count, lower.count)
+    var x: u64
+    while count - x >= 4
+    {
+        let top    = Slice.loadAt!{U32x4}(upper, x)
+        let bottom = Slice.loadAt!{U32x4}(lower, x)
+        #static if ADD_GREEN
+        {
+            Slice.storeAt(upper, x, cast #bit(U32x4, losslessAddGreen(cast #bit(U8x16, bottom))))
+            Slice.storeAt(lower, x, cast #bit(U32x4, losslessAddGreen(cast #bit(U8x16, top))))
+        }
+        else
+        {
+            Slice.storeAt(upper, x, bottom)
+            Slice.storeAt(lower, x, top)
+        }
+
+        x += 4
+    }
+
+    for column in x until count
+    {
+        let top    = upper[column]
+        let bottom = lower[column]
+        #static if ADD_GREEN
+        {
+            upper[column] = losslessAddGreen(bottom)
+            lower[column] = losslessAddGreen(top)
+        }
+        else
+        {
+            upper[column] = bottom
+            lower[column] = top
         }
     }
 }

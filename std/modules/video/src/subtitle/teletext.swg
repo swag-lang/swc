@@ -3,6 +3,7 @@
 //! Not supported: Colors and places, mosaics, and pages that a subtitle descriptor does not name.
 //! Role: This file takes the lines of the named pages out of the packets and turns each showing of a page into text.
 //
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Subtitle
 
@@ -129,7 +130,6 @@ struct TeletextPage
         packet:       u32     // The one that holds the header.
         option:       u32     // The three control bits of the header that choose a national set.
         region:       u32
-        set:          TeletextSet
         hasRegion:    bool     // The page states its own.
         isBoxed:      bool     // Only what lies in a box is shown.
         isInhibited:  bool
@@ -305,29 +305,29 @@ private func readingOrder(row: [..] const rune)->String
     return result
 }
 
-private impl TeletextPage
+private impl TeletextSet
 {
     // Returns the character of a code from 0x20 to 0x7F.
     mtd const character(code: u8)->rune
     {
-        if .set.letters.count
+        if .letters.count
         {
             if code >= 0x40
             {
-                return runeAt(.set.letters, code - 0x40)
+                return runeAt(.letters, code - 0x40)
             }
 
             // A few of the signs differ too.
             switch code
             {
-            case '&' where .set.letters == Russian:   return 'ы'
-            case '&' where .set.letters == Ukrainian: return 'ї'
-            case '<' where .set.letters == Greek:     return '«'
-            case '>' where .set.letters == Greek:     return '»'
-            case '#' where .set.isRightToLeft:        return '£'
+            case '&' where .letters == Russian:   return 'ы'
+            case '&' where .letters == Ukrainian: return 'ї'
+            case '<' where .letters == Greek:     return '«'
+            case '>' where .letters == Greek:     return '»'
+            case '#' where .isRightToLeft:        return '£'
             }
 
-            if .set.letters == Arabic
+            if .letters == Arabic
             {
                 switch code
                 {
@@ -345,16 +345,19 @@ private impl TeletextPage
             }
         }
 
-        for value, index in NationalCodes where value == code and .set.national.count
+        for value, index in NationalCodes where value == code and .national.count
         {
-            return runeAt(.set.national, index)
+            return runeAt(.national, index)
         }
 
         return code == 0x7F ? '■' : cast(rune, code)
     }
+}
 
+private impl TeletextPage
+{
     // Lays one row out. A zero stands for a place that is not shown. Returns whether it covers the next row.
-    mtd const layRow(row: u64, cells: [..] rune)->bool
+    mtd const layRow(row: u64, cells: [..] rune, set: TeletextSet)->bool
     {
         const EndBox       = 0x0A_u8
         const StartBox     = 0x0B_u8
@@ -371,7 +374,7 @@ private impl TeletextPage
             let code     = Math.countOnes(stored) & 1 ? stored & 0x7F : 0x20_u8
             let isBlock  = isMosaic and code >= ' ' and (code < 0x40 or code >= 0x60)
             let isLetter = code >= ' ' and not isBlock
-            cells[column] = not isInside ? 0_rune : isLetter ? .character(code) : ' '_rune
+            cells[column] = not isInside ? 0_rune : isLetter ? set.character(code) : ' '_rune
             if code >= ' '
             {
                 continue
@@ -405,6 +408,7 @@ private impl TeletextPage
             return result
         }
 
+        let set = characterSet(.region, .option)
         var isCovered: bool
         for row in 1_u64 to LastRow
         {
@@ -415,8 +419,8 @@ private impl TeletextPage
                 continue
             }
 
-            isCovered = .layRow(row, cells)
-            .enhanceRow(row, cells)
+            isCovered = .layRow(row, cells, set)
+            .enhanceRow(row, cells, set)
 
             // Codes that take a place without a character leave runs of spaces.
             var count: u64
@@ -431,7 +435,7 @@ private impl TeletextPage
             }
 
             var line: String
-            if .set.isRightToLeft
+            if set.isRightToLeft
             {
                 line = readingOrder(cells[until count])
             }
@@ -450,7 +454,7 @@ private impl TeletextPage
     }
 
     // Puts the characters of the enhancement packets in place, clause 12.3.
-    mtd const enhanceRow(row: u64, cells: [..] rune)
+    mtd const enhanceRow(row: u64, cells: [..] rune, set: TeletextSet)
     {
         const FirstRowAddress = 40_u32
         const SetPosition     = 4_u32
@@ -488,7 +492,7 @@ private impl TeletextPage
             {
                 // The mark without a code makes an at sign of the asterisk.
                 cells[address] = mode == FirstMark and data == '*' ? '@' :
-                                 mode == FirstMark and .set.letters.count ? .character(data) : markedLetter(data, mode - FirstMark)
+                                 mode == FirstMark and set.letters.count ? set.character(data) : markedLetter(data, mode - FirstMark)
             }
         }
     }
@@ -496,7 +500,6 @@ private impl TeletextPage
     // Keeps what the page shows, once all of it was sent.
     mtd close()
     {
-        .set = characterSet(.region, .option)
         var text   = .compose()
         let isSame = .showings.isEmpty() ? text.isEmpty() : .showings.back().text == text
         if not isSame
@@ -511,6 +514,7 @@ impl TeletextDecoder
     // Reads the descriptor of the stream, and returns whether it names a page of subtitles.
     mtd open(descriptor: [..] const u8)->bool
         where ends .pages
+        where .pages apart from descriptor
     {
         const Subtitles        = 2_u8
         const SubtitlesForDeaf = 5_u8
@@ -535,6 +539,7 @@ impl TeletextDecoder
 
     // Reads packet `packet` of the stream, without its header.
     mtd accept(bytes: [..] const u8, packet: u32)
+        where ends .pages
     {
         const Lines          = 0x02_u8
         const SubtitleLines  = 0x03_u8
@@ -573,6 +578,7 @@ impl TeletextDecoder
 
     // Ends the pages in progress.
     mtd finish()
+        where ends .pages
     {
         for magazine in 8_u32
         {
@@ -686,7 +692,8 @@ impl TeletextDecoder
             page.enhancements.clear()
             if controls[3] & 8
             {
-                Memory.clear(cast(*u8, ref page.rows), #sizeof(page.rows))
+                var blank: [TeletextRows, TeletextColumns] u8
+                page.rows      = blank
                 page.hasRegion = false
             }
 

@@ -1,6 +1,7 @@
 //! Format: AV1 quantizer matrices.
 //! Role: Holds the two matrices of each level from which those of every transform size derive.
 //
+#global #[Swag.StrictSafety]
 #global namespace Av1
 #global internal
 

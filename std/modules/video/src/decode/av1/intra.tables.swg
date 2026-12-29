@@ -1,6 +1,7 @@
 //! Format: AV1 constant tables of the intra prediction.
 //! Role: Holds smoothing weights, direction slopes and recursive filter taps.
 //
+#global #[Swag.StrictSafety]
 #global namespace Av1
 #global internal
 

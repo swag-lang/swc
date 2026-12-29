@@ -72,8 +72,9 @@ impl ScanFill
 
         .bands.reserve((count - 1) / ScanBandSize + 1)
         var band = ScanBand{Swag.F32.Max, -Swag.F32.Max, true}
-        for path, index in paths.paths
+        for ref owner, index in paths.paths
         {
+            let path   = owner.get()
             let bounds = path.controlBounds()
             if not index
             {
@@ -129,8 +130,9 @@ impl ScanFill
         var buckets: Array!{ScanBucket}
         buckets.resize(ScanBucketCount)
         var occupied = 0_u64
-        for path, index in paths.paths
+        for ref owner, index in paths.paths
         {
+            let path   = owner.get()
             let bounds = path.controlBounds()
             let last   = bounds.bottom()
             if not Math.isFinite(bounds.y) or not Math.isFinite(last)
@@ -311,8 +313,9 @@ impl ScanFill
         {
             let tolerance = LinePath.getFlattenDistance(.Normal) / scale
             var cached    = true
-            for path in paths.paths where not path.isPolyOnly
+            for ref owner in paths.paths where not owner.get().isPolyOnly
             {
+                let path = owner.get()
                 if path.isDirty or not path.isFlatten or path.flattenTolerance > tolerance
                 {
                     cached = false
@@ -498,7 +501,7 @@ private impl ScanFill
             let first = job * batch
             for index in first until Math.min(first + batch, count)
             {
-                let path = contours[index]
+                let path = contours[index].getMutable()
                 if not path.polygon.points.allocator
                 {
                     path.polygon.points.setAllocator(allocator)
@@ -567,7 +570,7 @@ private impl ScanFill
 
             for index in first until end
             {
-                let path = paths.paths[useBuckets ? cast(u64, indices[index]) : index]
+                let path = paths.atMutable(useBuckets ? cast(u64, indices[index]) : index)
 
                 if not prepared
                 {

@@ -251,13 +251,14 @@ private func renderConcavePolygon(clockwise: bool, usePolygonApi: bool)->Image
         preparer.prepare(ref paths, 1, .EvenOdd)
         let normalized = paths.normalizedFill(.EvenOdd, byDirection: false)
         var triangles  = 0_u64
-        for path in normalized.paths
+        for ref owner in normalized.paths
         {
+            let path = owner.get()
             triangles += path.triangles.vertices.count
         }
 
         Swag.require(triangles != 0)
-        let last   = normalized.paths[normalized.paths.count - 1]
+        let last   = normalized.at(normalized.paths.count - 1)
         let cached = last.triangles.vertices.buffer
 
         painter.begin()

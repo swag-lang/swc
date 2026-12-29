@@ -3,6 +3,7 @@
 //! Role: This file restores the linear luminance or RGB floats that these pages encode.
 //
 #global namespace Tiff
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Core.Math
 
@@ -11,6 +12,7 @@ const PHOTO_LOG_LUV       = 32845
 const COMPRESSION_LOG_RLE = 34676
 const COMPRESSION_LOG_LUV = 34677
 const PackedLogLuvBytes   = 3_u64
+const LogLuvPixelBytes    = 3_u64 * #sizeof(f32)
 
 // The packed chromaticity numbers the squares of a grid over the visible (u', v') region, row by row.
 private const ChromaStep:     f64 = 0.0035
@@ -111,24 +113,21 @@ private func packedLuminance(level: u32)->f64
     return level ? PackedOctave[level & 63] * powerOfTwo(cast(s64, level >> 6) - 12) : 0.0
 }
 
-// Writes linear RGB with Rec. 709 primaries around the equal-energy white of the format.
+// Returns linear RGB with Rec. 709 primaries around the equal-energy white of the format.
 #[Swag.Inline]
-private func writeLogLuvPixel(target: [*] f32, luminance, u, v: f64)
+private func logLuvPixel(luminance, u, v: f64)->[3] f32
 {
     if luminance <= 0
     {
-        target[0] = 0
-        target[1] = 0
-        target[2] = 0
-        return
+        return [0.0, 0.0, 0.0]
     }
 
     let scale = luminance / (4 * v)
     let x     = 9 * u * scale
     let z     = (12 - 3 * u - 20 * v) * scale
-    target[0] = cast(f32, 2.690 * x - 1.276 * luminance - 0.414 * z)
-    target[1] = cast(f32, -1.022 * x + 1.978 * luminance + 0.044 * z)
-    target[2] = cast(f32, 0.061 * x - 0.224 * luminance + 1.163 * z)
+    return [cast(f32, 2.690 * x - 1.276 * luminance - 0.414 * z),
+            cast(f32, -1.022 * x + 1.978 * luminance + 0.044 * z),
+            cast(f32, 0.061 * x - 0.224 * luminance + 1.163 * z)]
 }
 
 // Expands the byte planes of one row, from the most significant one. Returns the bytes read.
@@ -174,13 +173,14 @@ private func unpackLogRow(row: [..] u32, source: [..] const u8, planes: u32)->u6
     return at
 }
 
-private func writeLogRow(row: [..] const u32, target: [*] f32, planes: u32)
+// Writes the floats of one row in the bytes of `target`.
+private func writeLogRow(row: [..] const u32, target: [..] u8, planes: u32)
 {
     if planes == 2
     {
         for sample, x in row
         {
-            target[x] = cast(f32, wideLuminance(sample))
+            Slice.storeAt(target, cast(u64, x) * #sizeof(f32), cast(f32, wideLuminance(sample)))
         }
 
         return
@@ -191,15 +191,15 @@ private func writeLogRow(row: [..] const u32, target: [*] f32, planes: u32)
     {
         let u = (cast(f64, (sample >> 8) & 255) + 0.5) * Step
         let v = (cast(f64, sample & 255) + 0.5) * Step
-        writeLogLuvPixel(target + x * 3, wideLuminance(sample >> 16), u, v)
+        Slice.storeAt(target, cast(u64, x) * LogLuvPixelBytes, logLuvPixel(wideLuminance(sample >> 16), u, v))
     }
 }
 
-private func writePackedLogRow(source: [..] const u8, target: [*] f32)
+private func writePackedLogRow(source: [..] const u8, target: [..] u8)
 {
     for x in source.count / PackedLogLuvBytes
     {
-        let bytes  = source.buffer + x * PackedLogLuvBytes
+        let bytes  = source[x * PackedLogLuvBytes until]
         let sample = (cast(u32, bytes[0]) << 16) | (cast(u32, bytes[1]) << 8) | bytes[2]
         let index  = sample & 0x3FFF
         var u      = NeutralU
@@ -211,14 +211,15 @@ private func writePackedLogRow(source: [..] const u8, target: [*] f32)
             v = ChromaFirstRow + (cast(f64, square.row) + 0.5) * ChromaStep
         }
 
-        writeLogLuvPixel(target + x * 3, packedLuminance(sample >> 14), u, v)
+        Slice.storeAt(target, x * LogLuvPixelBytes, logLuvPixel(packedLuminance(sample >> 14), u, v))
     }
 }
 
 // Decodes the rows of a block to one luminance or three RGB floats per pixel.
 func unpackLogBlock(source: [..] const u8, width, rows: u64, channels: u32, packed: bool, target: *Array!{u8}) fail
+    where ends target
 {
-    let rowValues = width * channels
+    let rowBytes = width * channels * #sizeof(f32)
     if packed and source.count < width * rows * PackedLogLuvBytes
     {
         fail InvalidFormatError{"TIFF LogLuv block is truncated"}
@@ -230,14 +231,13 @@ func unpackLogBlock(source: [..] const u8, width, rows: u64, channels: u32, pack
         fail InvalidFormatError{"TIFF LogLuv block is truncated"}
     }
 
-    target.reserve(rowValues * rows * #sizeof(f32))
-    let output = cast([*] f32, target.storage())
+    let output = blockBytes(target, rowBytes * rows)
     if packed
     {
         for y in rows
         {
             let first = y * width * PackedLogLuvBytes
-            writePackedLogRow(source[first until first + width * PackedLogLuvBytes], output + y * rowValues)
+            writePackedLogRow(source[first until first + width * PackedLogLuvBytes], output[y * rowBytes until (y + 1) * rowBytes])
         }
 
         return
@@ -250,6 +250,6 @@ func unpackLogBlock(source: [..] const u8, width, rows: u64, channels: u32, pack
     for y in rows
     {
         at += try unpackLogRow(samples.toSlice(), source[at until], planes)
-        writeLogRow(samples.toSlice(), output + y * rowValues, planes)
+        writeLogRow(samples.toSlice(), output[y * rowBytes until (y + 1) * rowBytes], planes)
     }
 }

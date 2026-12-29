@@ -62,8 +62,9 @@ impl ContourIndex
         // original search when coordinates or edge differences make this bound unreliable.
         const Limit = 1e30_f32
         .bounds.resize(count)
-        for shape, index in paths.paths
+        for ref owner, index in paths.paths
         {
+            let shape  = owner.get()
             let path: *const LinePath = shape
             let points = path.polygon.points[0 to]
             if not points.count

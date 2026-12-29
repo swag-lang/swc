@@ -89,9 +89,9 @@ impl Frame
         let blue  = green + 1
         let red   = .isRgb ? 0_u64 : 2_u64
         let rows  = cast(u64, target.chromaHeight())
-        copyDeepPlane!{u16}(target.luma.storage(), target.strideLuma, .planes[green].storage(), .strides[green], target.strideLuma, .height)
-        copyDeepPlane!{u16}(target.chromaB.storage(), target.strideChroma, .planes[blue].storage(), .strides[blue], target.strideChroma, rows)
-        copyDeepPlane!{u16}(target.chromaR.storage(), target.strideChroma, .planes[red].storage(), .strides[red], target.strideChroma, rows)
+        copyDeepPlane!{u16}(target.luma.toSlice(), target.strideLuma, .planes[green].toSlice(), .strides[green], target.strideLuma, .height)
+        copyDeepPlane!{u16}(target.chromaB.toSlice(), target.strideChroma, .planes[blue].toSlice(), .strides[blue], target.strideChroma, rows)
+        copyDeepPlane!{u16}(target.chromaR.toSlice(), target.strideChroma, .planes[red].toSlice(), .strides[red], target.strideChroma, rows)
     }
 
     // Returns the colours the frame declares. `header` is the one it was decoded with.

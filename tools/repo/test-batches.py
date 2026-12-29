@@ -13,7 +13,8 @@ module into more batches, gives a cheap one a single batch, and starts the longe
 that no long batch runs alone at the end. A module without a kept time is split by the worker count.
 The functional tests run by default and the goldens, in Release, with --goldens. --vulkan runs the
 Vulkan integrations, in Release, on Linux with the lavapipe driver unless the caller chose one;
---long runs those too slow for a software driver. The other integrations keep their own pass.
+--long runs those too slow for a software driver.
+A test tagged 'needs.<capability>' that the host cannot run is skipped, as linux-tests does. The other integrations keep their own pass.
 """
 
 import argparse
@@ -31,7 +32,7 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tool import LONG_VULKAN_TAG, VULKAN_TAG, module_stage, vulkan_environment
+from tool import LONG_VULKAN_TAG, VULKAN_TAG, module_stage, probe_capabilities, vulkan_environment
 
 WORKSPACES = ('std', 'apps')
 HOST_DIRECTORIES = {'integration', 'journeys', 'desktop'}
@@ -101,12 +102,13 @@ def default_workers(cores, memory, configuration, *, vulkan=False):
     return max(1, min(8, workers))
 
 
-def test_files(module, *, windows, tag=None):
+def test_files(module, *, windows, tag=None, missing=()):
     """List the module's headless test sources, or those holding `tag`, relative to the module.
 
     Without a tag, a source whose tests are all goldens is left out, since the functional pass runs none.
+    A source whose tests all carry a tag of `missing` is left out too.
     """
-    tagged = tag and re.compile(r'Swag\.TestTag\(\s*"' + re.escape(tag) + r'"\s*\)')
+    tagged = tag and tagged_with(tag)
     hosted = HOST_DIRECTORIES if not tag or not tag.startswith('integration.') else ()
     foreign = '.linux.swg' if windows else '.win32.swg'
     files = []
@@ -122,8 +124,14 @@ def test_files(module, *, windows, tag=None):
             continue
         if not tag and len(GOLDEN.findall(text)) >= tests:
             continue
+        if missing and sum(len(tagged_with(name).findall(text)) for name in missing) >= tests:
+            continue
         files.append(relative.as_posix())
     return files
+
+
+def tagged_with(tag):
+    return re.compile(r'Swag\.TestTag\(\s*"' + re.escape(tag) + r'"\s*\)')
 
 
 def foreign_module(module, *, windows):
@@ -196,7 +204,7 @@ def unstarted(files, started):
 
 class Runner:
     def __init__(self, source_root, compiler, configuration, workers, logs, timeout, tag=None, environment=None,
-                 costs=None):
+                 costs=None, missing=()):
         self.compiler, self.tag, self.environment = compiler, tag, environment
         self.source_root, self.configuration, self.workers = source_root, configuration, workers
         self.logs, self.timeout = logs, timeout
@@ -205,9 +213,11 @@ class Runner:
         self.count = 0
         self.passed, self.failures, self.silent = {}, {}, {}
         self.costs, self.spent, self.pending = costs or {}, {}, []
+        self.missing = tuple(sorted(missing))
 
     def add(self, workspace, module):
-        files = test_files(self.source_root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=self.tag)
+        files = test_files(self.source_root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=self.tag,
+                           missing=self.missing)
         self.passed[workspace, module], self.failures[workspace, module], self.silent[workspace, module] = 0, 0, []
         cost = self.costs.get(f'{workspace}/{module}')
         split = batches(files, batch_count(files, self.workers, cost))
@@ -223,6 +233,12 @@ class Runner:
             # A path that starts at the module keeps 'mesh.swg' from selecting 'usd.mesh.swg'.
             selection += ['--test-file', f'modules/{module}/{file}']
         tag = ['--test-tag', self.tag or '!golden']
+        # Exclude only what these files declare: a filter that selects zero tests fails.
+        texts = [(self.source_root / workspace / 'modules' / module / file).read_text(encoding='utf-8-sig', errors='replace')
+                 for file in files] if self.missing else []
+        for name in self.missing:
+            if any(tagged_with(name).search(text) for text in texts):
+                tag += ['--test-tag', '!' + name]
         options = ['--build-cfg', self.configuration, *selection, *tag, '--no-test-jit', *options]
         return module_stage(self.compiler, self.source_root, workspace, 'test', module, options).command
 
@@ -350,11 +366,15 @@ def main(arguments=None):
     costs_path = root / '.output/batch-costs.json'
     costs = read_costs(costs_path)
     pass_name = f'{tag or "functional"}-{args.build_cfg}{"-dm" if devmode else ""}'
+    # A test that needs a capability this host lacks is skipped, never reported as a failure.
+    missing = {f'needs.{name}' for name, available in probe_capabilities().items() if not available}
+    for name in sorted(missing):
+        print(f'SKIPPED tests tagged {name}: this host lacks {name[len("needs."):]}', flush=True)
     runner = Runner(root, compiler, args.build_cfg, args.workers, logs, args.timeout, tag,
-                    vulkan_environment(os.environ) if args.vulkan else None, costs.get(pass_name))
+                    vulkan_environment(os.environ) if args.vulkan else None, costs.get(pass_name), missing)
     broken = 0
     for workspace, module in select_modules(root, args.module):
-        if not test_files(root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=tag):
+        if not test_files(root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=tag, missing=missing):
             continue
         status, output = runner.build(workspace, module)
         log = logs / f'build-{module}.log'

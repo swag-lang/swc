@@ -3,6 +3,7 @@
 //! Not supported: This file does not parse a concrete container format.
 //! Role: This file owns the descriptions a reader publishes, and the bounds every container keeps them within.
 //
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Errors, Swag

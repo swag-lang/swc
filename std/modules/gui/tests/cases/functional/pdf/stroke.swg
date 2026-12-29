@@ -174,8 +174,8 @@ private func strokedPath(y: f32)->LinePathList
         Swag.require(item.pathUsesEvenOddFill())
     }
 
-    let paths = (unwrap decoded.items[2].pathValue()).toSlice()
-    Swag.require(paths.count == 2 and paths[1].isClosed)
+    let paths = unwrap decoded.items[2].pathValue()
+    Swag.require(paths.count() == 2 and paths.at(1).isClosed)
     let raster = expect decoded.render()
     Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == Hash.Crc32.compute(raster.pixels.toSlice()))
     for x in [30_s32, 90, 150]

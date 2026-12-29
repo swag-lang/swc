@@ -681,13 +681,14 @@ private func fillRegions(data: string, evenOdd: bool)->Array!{String}
         }
     }
 
-    for contour in list.toSlice()
+    for index in list.count()
     {
+        let contour = list.atMutable(index)
         contour.close()
         contour.flatten(.High, 4)
     }
 
-    if not list.count() or (list.count() == 1 and list.toSlice()[0].flattenedPolygon(.High).isSimple)
+    if not list.count() or (list.count() == 1 and list.atMutable(0).flattenedPolygon(.High).isSimple)
     {
         result.add(String.from(data))
         return result
@@ -695,8 +696,10 @@ private func fillRegions(data: string, evenOdd: bool)->Array!{String}
 
     // An outer contour comes back clockwise, and its holes follow it the other way around.
     list.clean(evenOdd ? .EvenOdd : .NonZero)
-    for contour in list.toSlice()
+    for index in list.count()
     {
+        let contour = list.atMutable(index)
+
         // The solver leaves polygons, which another quality would flatten again.
         let polygon = contour.flattenedPolygon()
         let outer   = polygon.isClockwise or result.isEmpty()

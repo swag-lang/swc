@@ -49,14 +49,13 @@ impl StreamIndex
                 return
             }
 
-            video.cancel = cancel
-            .pictures    = try source.openLayout(video, .ReadWrite | .Delete)
-            marks        = video.marks.toSlice()
+            .pictures = try source.openLayout(video, .ReadWrite | .Delete)
+            marks     = video.marks.toSlice()
         }
 
         var index: Mpeg2.PictureIndex
         index.isCaptioned = not options.pictureOnly
-        try index.read(.pictureSource(source))
+        try .readPictures(source, ref index, cancel)
         if isPrefix and not index.keepWholeGroups()
         {
             fail InvalidFormatError{"MPEG video stream prefix holds no whole group of pictures"}
@@ -72,17 +71,12 @@ impl StreamIndex
         // A sound track reopens the file by its path, which a stream in memory does not have.
         if .isProgram and not options.pictureOnly and source.path().count
         {
-            .openSounds(source, index.shifts.toSlice())
+            .openSounds(source, index.shifts.toSlice(), cancel)
         }
 
         if .isProgram and not options.pictureOnly
         {
-            .openSubtitles(source, index.shifts.toSlice())
-        }
-
-        for ref layout in .layouts
-        {
-            layout.cancel = null
+            .openSubtitles(source, index.shifts.toSlice(), cancel)
         }
 
         let display = pictureDisplaySize(.video.width, .video.height, .video.sampleAspectWidth, .video.sampleAspectHeight)
@@ -96,6 +90,21 @@ impl StreamIndex
             codecName: Mpeg2.codecName(index.sequence.isMpeg1),
             frameRate: rate,
             frameCount: .video.frames.count}
+    }
+
+    // Lists the pictures, until `cancel` ends the pass.
+    private mtd readPictures(source: *ByteSource, index: *Mpeg2.PictureIndex, cancel: maybe *u32) fail
+    {
+        let video = .isProgram ? .videoLayout() : null
+        if not video
+        {
+            try index.read(source)
+            return
+        }
+
+        let indexed = IndexedLayout{video, cancel}
+        var stream  = try source.openLayout(ref indexed, .ReadWrite | .Delete)
+        try index.read(ref stream)
     }
 
     // Whether the first start code opens a pack.
@@ -157,7 +166,6 @@ impl StreamIndex
         var shifts: Array!{s64}
         for ref layout in .layouts where layout.streamId < CodeFirstVideo
         {
-            layout.cancel = cancel
             if shifts.isEmpty() and not layout.marks.isEmpty()
             {
                 shifts = joinClocks(layout.marks.toSlice())
@@ -175,12 +183,7 @@ impl StreamIndex
             }
         }
 
-        .openSounds(source, shifts.toSlice())
-        for ref layout in .layouts
-        {
-            layout.cancel = null
-        }
-
+        .openSounds(source, shifts.toSlice(), cancel)
         try checkCancelled(cancel)
         if .sounds.isEmpty()
         {
@@ -233,12 +236,13 @@ impl StreamIndex
     }
 
     // Opens every sound stream the audio module decodes. The others stay out of the track list.
-    private mtd openSounds(source: *ByteSource, shifts: [..] const s64)
+    private mtd openSounds(source: *ByteSource, shifts: [..] const s64, cancel: maybe *u32)
     {
         for ref layout in .layouts where layout.streamId < CodeFirstVideo
         {
             var sound: SoundIndex
-            var stream  = catch source.openLayout(layout, .ReadWrite | .Delete) orelse {}
+            let indexed = IndexedLayout{layout, cancel}
+            var stream  = catch source.openLayout(ref indexed, .ReadWrite | .Delete) orelse {}
             let isSound = catch sound.build(ref stream, layout, shifts) orelse false
             if not isSound
             {
@@ -255,7 +259,7 @@ impl StreamIndex
     }
 
     // Lists the units of every stream of subpictures.
-    private mtd openSubtitles(source: *ByteSource, shifts: [..] const s64)
+    private mtd openSubtitles(source: *ByteSource, shifts: [..] const s64, cancel: maybe *u32)
     {
         for ref layout in .layouts where (layout.streamId & 0xE0) == SubstreamPicture
         {
@@ -264,7 +268,7 @@ impl StreamIndex
             track.path   = source.path()
             track.layout = layout
             track.setup.add(cast([..] const u8, Format.toString("size: %x%", .video.width, .video.height).toString()))
-            catch .readUnits(source, layout, shifts, ref track)
+            catch .readUnits(source, layout, shifts, ref track, cancel)
             track.closeCues()
             if track.cueCount()
             {
@@ -274,10 +278,11 @@ impl StreamIndex
     }
 
     // Adds the units of one stream, each of which starts in a packet that states its time.
-    private mtd const readUnits(source: *ByteSource, layout: *StreamLayout, shifts: [..] const s64, track: *Subtitle.PictureTrack) fail
+    private mtd const readUnits(source: *ByteSource, layout: *StreamLayout, shifts: [..] const s64, track: *Subtitle.PictureTrack, cancel: maybe *u32) fail
     {
         const SizeBytes = 2_u64
-        var stream = try source.openLayout(layout, .ReadWrite | .Delete)
+        let indexed = IndexedLayout{layout, cancel}
+        var stream  = try source.openLayout(ref indexed, .ReadWrite | .Delete)
         var unit: Array!{u8}
         for mark in layout.marks where mark.offset + SizeBytes <= layout.count
         {

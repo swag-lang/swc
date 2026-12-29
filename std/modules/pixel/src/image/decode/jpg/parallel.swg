@@ -2,6 +2,7 @@
 //! Role: This file renders independent spans of rows of a large image on several workers.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Swag, Core
 
@@ -9,6 +10,16 @@ internal const ScanLanes = 4
 
 // Smaller images decode before the workers can help.
 private const ParallelPixels = 256 * 1024
+
+// What the workers of restart chunks share.
+private struct RestartWork
+{
+    #[Swag.View]
+    source: *const Decoder
+    #[Swag.View]
+    plan:     [..] const RestartChunk
+    keepGray: bool
+}
 
 impl Decoder
 {
@@ -25,11 +36,14 @@ impl Decoder
 
     // Prepares a decoder that renders rows of the scan or of the coefficients of `source`.
     // It borrows the input, the tables, and the coefficients, but owns its row buffers.
-    private mtd borrow(source: *const Decoder) fail
+    private mtd borrow(source: *const Decoder, stream: [..] const u8) fail
+        where .stream keeps stream
+        where ends .scanLine0
+        where ends .scanLine1
+        where ends .sampleBuf
     {
         .decOptions           = source.decOptions
-        .stream               = source.stream
-        .streamLen            = source.streamLen
+        .stream               = stream
         .imageSizeX           = source.imageSizeX
         .imageSizeY           = source.imageSizeY
         .progressiveFlag      = source.progressiveFlag
@@ -60,23 +74,20 @@ impl Decoder
         .restartInterval = source.restartInterval
         .restartsLeft    = source.restartInterval
         .baselineBlocks  = source.baselineBlocks
-        for index in .blocksPerMcu where not .progressiveFlag
-        {
-            .baselineBlocks[index].previousDc = ref .lastDcVal[source.mcuOrg[index]]
-        }
     }
 
-    // Decodes the next lines to the rows of `pixels`: `lineCount` of them, or all those of the image when it is zero.
-    mtd decodeLines!{Rgb: bool}(pixels: [*] u8, keepGray: bool, lineCount: s32 = 0) fail
+    // Decodes the next lines to `rows`, from the last one.
+    mtd decodeLines!{Rgb: bool}(source: maybe *const ScanTables, lanes: maybe *const JoinedLanes, rows: Swag.Tile!{u8}, keepGray: bool) fail
         where ends .metadata
+        where .metadata apart from source, lanes, rows
     {
         if keepGray
         {
-            try .decodeGrayPixels(pixels, lineCount)
+            try .decodeGrayPixels(source, lanes, rows)
         }
         else
         {
-            try .decodePixels!{Rgb}(pixels, lineCount)
+            try .decodePixels!{Rgb}(source, lanes, rows)
         }
     }
 
@@ -89,13 +100,13 @@ impl Decoder
 
     private mtd const strideOf(keepGray: bool)->u64 => cast(u64, .imageSizeX) * (keepGray ? 1_u64 : (.hasCmykColorKey ? 4_u64 : 3_u64))
 
-    // Decodes one span of rows that ends at a restart marker or at the end of the image, to `pixels`, which has these rows.
-    private mtd decodeRestartChunk!{Rgb: bool}(pixels: [*] u8, keepGray: bool, chunk: RestartChunk) fail
+    // Decodes one span of rows that ends at a restart marker or at the end of the image, to `rows`, which has these rows.
+    private mtd decodeRestartChunk!{Rgb: bool}(source: *const ScanTables, rows: Swag.Tile!{u8}, keepGray: bool, chunk: RestartChunk) fail
     {
         let first = chunk.firstMcuRow * .maxMcuSizeY
         let last  = Math.min(chunk.lastMcuRow * .maxMcuSizeY, .imageSizeY)
         .totalLinesLeft = .imageSizeY - first
-        try .decodeLines!{Rgb}(pixels, keepGray, last - first)
+        try .decodeLines!{Rgb}(source, null, rows, keepGray)
 
         // Finishing at a chunk boundary still validates the restart marker
         // reached by the entropy decoder, exactly as the serial path does.
@@ -105,7 +116,10 @@ impl Decoder
         }
     }
 
-    private mtd decodeRestartChunks!{Rgb: bool}(pixels: [*] u8, keepGray: bool, plan: [..] const RestartChunk) fail
+    private mtd decodeRestartChunks!{Rgb: bool}(pixels: [..] u8, keepGray: bool, plan: [..] const RestartChunk) fail
+        where lends me
+        where lends pixels
+        where lends plan
     {
         var places: [ScanLanes] Swag.Rect2
         let stride = .strideOf(keepGray)
@@ -114,26 +128,28 @@ impl Decoder
             places[index] = .rowsOf(chunk.firstMcuRow * .maxMcuSizeY, chunk.lastMcuRow * .maxMcuSizeY, stride)
         }
 
-        let rects = try placeRects(Swag.makeSlice(pixels, stride * cast(u64, .imageSizeY)), stride, places[until plan.count], "JPEG spans of rows meet or exceed the image")
+        let rects = try placeRects(pixels, stride, places[until plan.count], "JPEG spans of rows meet or exceed the image")
 
         // The first damaged chunk of the file decides the error, whichever worker fails first.
         var errors: [ScanLanes] Swag.Error
-        let source: *const Decoder = me
-        parallel for |const rects, source, keepGray, plan, ref errors| index in rects.count()
+        let slots  = Swag.partsOf(errors[0 to], 1)
+        let shared = RestartWork{me, plan, keepGray}
+        let work   = ref shared
+        parallel for |const rects, work, slots| index in rects.count()
         {
             catch
             {
-                let chunk = plan[index]
+                let chunk = work.plan[index]
                 var decoder: Decoder
-                try decoder.borrow(source)
+                try decoder.borrow(work.source, work.source.stream)
                 decoder.streamSeek     = chunk.entropyOffset
                 decoder.nextRestartNum = chunk.nextMarker
                 decoder.prepareInBuffer()
                 decoder.primeEntropyBits()
-                try decoder.decodeRestartChunk!{Rgb}(rects[index][0].buffer, keepGray, chunk)
+                try decoder.decodeRestartChunk!{Rgb}(ref work.source.tables, rects[index], work.keepGray, chunk)
             } as e
             {
-                errors[index].capture(e)
+                slots[index][0].capture(e)
             }
         }
 
@@ -144,10 +160,13 @@ impl Decoder
     }
 
     // Finished coefficients render in any order. `joined` holds them for a sequential scan.
-    private mtd renderCoefficients!{Rgb: bool}(pixels: [*] u8, keepGray: bool, lanes: u64, joined: maybe *const JoinedLanes = null) fail
+    private mtd renderCoefficients!{Rgb: bool}(pixels: [..] u8, keepGray: bool, lanes: u64, joined: maybe *const JoinedLanes = null) fail
+        where lends me
+        where lends pixels
+        where lends joined
     {
         let source: *const Decoder = me
-        let rows    = cast(u64, .mcusPerCol)
+        let rows = cast(u64, .mcusPerCol)
         const MaxBatches = ScanLanes * 4
         let batches = Math.min(rows, Math.min(lanes * 4, MaxBatches))
         let stride  = .strideOf(keepGray)
@@ -159,33 +178,47 @@ impl Decoder
             places[batch] = .rowsOf(first * .maxMcuSizeY, last * .maxMcuSizeY, stride)
         }
 
-        let rects = try placeRects(Swag.makeSlice(pixels, stride * cast(u64, .imageSizeY)), stride, places[until batches], "JPEG spans of rows meet or exceed the image")
+        let rects = try placeRects(pixels, stride, places[until batches], "JPEG spans of rows meet or exceed the image")
 
         try parallel for |const rects, source, joined, keepGray, rows, batches| batch in batches
         {
-            let first = cast(s32, batch * rows / batches)
-            let lines = cast(s32, rects[batch].count())
             var decoder: Decoder
-            try decoder.borrow(source)
-
-            // The entropy-coded data has already been read to its end.
-            decoder.progressiveFlag = true
-            decoder.rowSource       = source
-            decoder.rowLanes        = joined
-            decoder.laneMcuRow      = first
-            for component in decoder.compsInFrame
-            {
-                decoder.blockMcuY[component] = first * (decoder.compsInFrame == 1 ? 1 : decoder.compSampV[component])
-            }
-
-            decoder.totalLinesLeft = decoder.imageSizeY - first * decoder.maxMcuSizeY
-            try decoder.decodeLines!{Rgb}(rects[batch][0].buffer, keepGray, lines)
+            try decoder.renderMcuRows!{Rgb}(source, ref source.tables, joined, source.stream, cast(s32, batch * rows / batches), rects[batch], keepGray)
         }
     }
 
-    // Decodes the whole image on several workers, or returns false and leaves the scan untouched.
-    mtd decodeParallel!{Rgb: bool}(pixels: [*] u8, file: [..] const u8, keepGray: bool)->bool fail
+    // Renders the rows of MCUs from `first` on to `rows`, with the coefficients of `source` or of its lanes.
+    private mtd renderMcuRows!{Rgb: bool}(source: *const Decoder, tables: *const ScanTables, joined: maybe *const JoinedLanes, stream: [..] const u8, first: s32, rows: Swag.Tile!{u8}, keepGray: bool) fail
+        where .stream keeps stream
         where ends .metadata
+        where ends .scanLine0
+        where ends .scanLine1
+        where ends .sampleBuf
+        where .metadata apart from rows, tables, joined
+        where .scanLine0 apart from rows, tables, joined
+        where .scanLine1 apart from rows, tables, joined
+        where .sampleBuf apart from rows, tables, joined
+    {
+        try .borrow(source, stream)
+
+        // The entropy-coded data has already been read to its end.
+        .progressiveFlag = true
+        .laneMcuRow      = first
+        for component in .compsInFrame
+        {
+            .blockMcuY[component] = first * (.compsInFrame == 1 ? 1 : .compSampV[component])
+        }
+
+        .totalLinesLeft = .imageSizeY - first * .maxMcuSizeY
+        try .decodeLines!{Rgb}(tables, joined, rows, keepGray)
+    }
+
+    // Decodes the whole image on several workers, or returns false and leaves the scan untouched.
+    mtd decodeParallel!{Rgb: bool}(pixels: [..] u8, file: [..] const u8, keepGray: bool)->bool fail
+        where ends .metadata
+        where lends me
+        where lends pixels
+        where lends file
     {
         let lanes = .parallelLanes()
         if lanes < 2

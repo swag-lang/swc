@@ -234,6 +234,22 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(wide, .Overflow, 2, 42)
 }
 
+// An unsigned factor never exceeds its checked square. After loop rotation
+// the comparison can use the square carried over from the previous turn.
+#test
+{
+    requireStops("func run(i: u64)->u8 { if i * i < 256 { return cast(u8, i) }\n    return 0 }", 1)
+    requireStops("func run(n: u16)->u64 { var d = 2_u64\n    while d * d <= n { d += 1 }\n    return d }", 0)
+    let wrapped = "func run(i: u64)->u8 { if i * #wrap i < 256 { return cast(u8, i) }\n    return 0 }\n#main { Swag.print(run(1_u64 << 32)) }"
+    expectTrap(wrapped, .Overflow, 1, 54)
+    let zero = "func run(i, k: u64)->u8 { if i * k < 256 { return cast(u8, i) }\n    return 0 }\n#main { Swag.print(run(256, 0)) }"
+    expectTrap(zero, .Overflow, 1, 51)
+    let seed = "func run(n: u8)->u8 { var d = 300_u64\n    var s = 4_u64\n    var t = 0_u8\n    while s <= n { t ^= cast(u8, d)\n    d += 1\n    s = d * d }\n    return t }\n#main { Swag.print(run(4)) }"
+    expectTrap(seed, .Overflow, 4, 25)
+    let unchecked = "func run(v: u64)->u8 { var d = 2_u64\n    var s = 4_u64\n    var t = 0_u8\n    while s < 256 { t ^= cast(u8, d)\n    d = v\n    s = d * #wrap d }\n    return t }\n#main { Swag.print(run(1_u64 << 32)) }"
+    expectTrap(unchecked, .Overflow, 4, 26)
+}
+
 // Two equal counts share their proof, and one that is at least as large does too.
 #test
 {

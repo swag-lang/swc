@@ -151,3 +151,63 @@ private func buildTest(module: *IrModule, operand: Operand)
 
     Swag.require(seen[0] == 1 and seen[1] == 1 and checkModule(ref module, ref source))
 }
+
+// A short loop can have enough arithmetic to exceed the budget for a search.
+// An index test must still stop on the first invalid turn after unrolling.
+#test
+{
+    for isCheck in [false, true]
+    {
+        var source: IrModule
+        var b     = IrWriter.start(ref source, "short", .I64, [.I64, .I64])
+        let index = b.value(.I64)
+        let total = b.value(.I64)
+        let loop  = b.addBlock()
+        let next  = b.addBlock()
+        let stop  = b.addBlock()
+        let done  = b.addBlock()
+        b.copy(index, b.integer(.I64, 0))
+        b.copy(total, 1)
+        b.jump(loop)
+        b.begin(loop)
+        b.branch(b.op(.LtU, .I64, index, 0), next, stop)
+        b.begin(next)
+        for _ in 26
+        {
+            b.copy(total, b.op(.Add, .I64, total, 1))
+        }
+
+        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+        b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 4)), loop, done)
+        b.begin(stop)
+        if isCheck
+        {
+            b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Bounds)})
+        }
+        else
+        {
+            b.ret(total)
+        }
+
+        b.begin(done)
+        b.ret(total)
+        Swag.require(verifyModule(ref source).isValid())
+        var module   = source
+        let function = ref module.functions[0]
+        var graph: FlowGraph
+        graph.build(function)
+        graph.findLoops()
+        var unroller: LoopUnroller
+        Swag.require(unroller.run(function, ref graph) == isCheck)
+        Swag.require(verifyModule(ref module).isValid())
+        for n in 6_u64
+        {
+            var before = IrInterpreter{module: ref source, steps: 1000}
+            var after  = IrInterpreter{module: ref module, steps: 1000}
+            let wanted = before.run(0, [n, 3])
+            let found  = after.run(0, [n, 3])
+            let trap   = isCheck and n < 4 ? cast(u32, IrTrap.Bounds) : NoValue
+            Swag.require(wanted == found and before.trap == trap and after.trap == trap)
+        }
+    }
+}

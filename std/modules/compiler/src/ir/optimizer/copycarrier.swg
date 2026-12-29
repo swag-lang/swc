@@ -33,8 +33,9 @@ private struct CopyCarrier
 {
     slotOf: Array!{u32}     // Slot whose address each value is, or `NoValue`
     writes: Array!{u32}
-    values: Array!{u32}     // Value that takes the place of each slot, or `NoValue`
+    values: Array!{u32}     // First of the consecutive values of each slot, or `NoValue`
     copies: Array!{u32}     // Instructions that copy from or to a slot
+    code:   Array!{IrInst}
 }
 
 private impl CopyCarrier
@@ -47,6 +48,7 @@ private impl CopyCarrier
             return false
         }
 
+        var hasParts: bool
         for index in .copies
         {
             let inst   = ref function.code[index]
@@ -57,13 +59,21 @@ private impl CopyCarrier
                 continue
             }
 
-            // `[a] = slot` stores the value, `slot = [b]` loads it, and `slot = slot` copies it.
+            // Keep the in-place rewrite for a slot that fits in one register.
             let type = function.values[target != NoValue ? target : source]
-            deref inst = target == NoValue ?
-                         IrInst{op: .Store, type: type, dst: NoValue, a: inst.a, b: source, position: inst.position} :
-                         source == NoValue ?
-                         IrInst{op: .Load, type: type, dst: target, a: inst.b, position: inst.position} :
-                         IrInst{op: .Copy, type: type, dst: target, a: source, position: inst.position}
+            if sizeOf(type) == inst.imm
+            {
+                deref inst = partOf(inst, type, target, source, 0)
+            }
+            else
+            {
+                hasParts = true
+            }
+        }
+
+        if hasParts
+        {
+            .expand(function)
         }
 
         for ref inst in function.code where inst.op == .SlotAddress and .values[inst.a] != NoValue
@@ -75,6 +85,61 @@ private impl CopyCarrier
         {
             slot.size  = 0
             slot.align = 1
+        }
+
+        return true
+    }
+
+    // `[a] = slot` stores a piece, `slot = [b]` loads it, and `slot = slot` copies it.
+    func partOf(inst: *const IrInst, type: IrType, target, source, offset: u32)->IrInst
+    {
+        return target == NoValue ?
+               IrInst{op: .Store, type: type, dst: NoValue, a: inst.a, b: source, imm: offset, position: inst.position} :
+               source == NoValue ?
+               IrInst{op: .Load, type: type, dst: target, a: inst.b, imm: offset, position: inst.position} :
+               IrInst{op: .Copy, type: type, dst: target, a: source, position: inst.position}
+    }
+
+    // Only whole copies remain, so both sides use the same pieces, in the same order.
+    mtd expand(function: *IrFunction)
+    {
+        .code.clear()
+        for ref block in function.blocks
+        {
+            let first = cast(u32, .code.count)
+            for i in block.first until block.first + block.count
+            {
+                let inst = ref function.code[i]
+                if inst.op != .MemCopy or not .expandCopy(function, inst)
+                {
+                    .code.add(deref inst)
+                }
+            }
+
+            deref block = IrBlock{first, cast(u32, .code.count) - first}
+        }
+
+        swap(ref function.code, ref .code)
+    }
+
+    mtd expandCopy(function: *const IrFunction, inst: *const IrInst)->bool
+    {
+        let target = .valueOf(inst.a)
+        let source = .valueOf(inst.b)
+        if target == NoValue and source == NoValue
+        {
+            return false
+        }
+
+        var offset, part: u32
+        while offset < inst.imm
+        {
+            let into = target == NoValue ? NoValue : target + part
+            let from = source == NoValue ? NoValue : source + part
+            let type = function.values[into != NoValue ? into : from]
+            .code.add(partOf(inst, type, into, from, offset))
+            offset += sizeOf(type)
+            part   += 1
         }
 
         return true
@@ -111,7 +176,7 @@ private impl CopyCarrier
         isKept.resize(function.slots.count)
         for ref slot, i in function.slots
         {
-            isKept[i] = slot.isShown or slot.isCopy or (slot.size != 4 and slot.size != 8 and slot.size != 16)
+            isKept[i] = slot.isShown or slot.isCopy or not slot.size or slot.size > 32 or slot.size % 4
         }
 
         for ref inst in function.code
@@ -140,9 +205,16 @@ private impl CopyCarrier
                 let slot = .slotOf[address]
                 if slot != NoValue and not isKept[slot] and .values[slot] == NoValue
                 {
-                    let size = function.slots[slot].size
-                    .values[slot] = function.addValue(size == 4 ? .I32 : size == 8 ? .I64 : .V128)
-                    isFound       = true
+                    var size = function.slots[slot].size
+                    .values[slot] = cast(u32, function.values.count)
+                    while size
+                    {
+                        let type = size >= 16 ? IrType.V128 : size >= 8 ? .I64 : .I32
+                        discard function.addValue(type)
+                        size -= sizeOf(type)
+                    }
+
+                    isFound = true
                 }
             }
         }

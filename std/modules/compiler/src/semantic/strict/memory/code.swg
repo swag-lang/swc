@@ -34,6 +34,8 @@ impl MemoryChecker
             .gives.clear()
             .moved.clear()
             .movedPlain.clear()
+            .stales.clear()
+            .staleAts.clear()
             .indexed.clear()
             .moveAts.clear()
             .circles.clear()
@@ -815,6 +817,11 @@ impl MemoryChecker
 
         let source = .elementAt(from, mark.sourceOffset, mark.size)
         .move(mark.at - 1, source, NoValue)
+        if mark.isStale and not .isTrusted[mark.at - 1]
+        {
+            .stales.add(source)
+            .staleAts.add(mark.at - 1)
+        }
         if .isAddress(into)
         {
             .circles.add({mark.at - 1, .placeAt(into, mark.targetOffset, mark.size), .events.back().place.type})

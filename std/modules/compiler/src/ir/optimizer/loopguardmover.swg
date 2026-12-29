@@ -8,7 +8,8 @@ using Core
 // computed with vectors. When it does not, the loop runs as it is written: its first turns do what they did, and the
 // program stops at the same place.
 //
-// Only a loop whose tests can all go is copied, when it is small, holds no other loop and calls nothing.
+// Only small, innermost loops without calls are copied. A single remaining test can stay inside the
+// copy when at least three other tests move out. The original loop still handles every failed precondition.
 struct LoopGuardMover
 {
     private
@@ -16,6 +17,7 @@ struct LoopGuardMover
         prover:  GuardProver
         found:   Array!{SafeLoop}
         needs:   Array!{Need}
+        removed: Array!{bool}
         code:    Array!{IrInst}
         renamed: Array!{u32}     // Copy of each block of a loop, or itself
     }
@@ -47,6 +49,7 @@ impl LoopGuardMover
             return false
         }
 
+        reset(ref .removed, function.blocks.count, false)
         .found.clear()
         .needs.clear()
         var isRead: bool
@@ -134,10 +137,11 @@ private func entryOf(graph: *FlowGraph, loop: u32)->u32
 
 private impl LoopGuardMover
 {
-    // Returns whether all the tests of a loop can go, once what the prover then lists holds.
+    // Records the tests that can go once the listed conditions hold before the loop.
     mtd canBeSafe(function: *IrFunction, graph: *FlowGraph, loop: u32)->bool
     {
         .prover.needs.clear()
+        var moved, kept: u32
         for block in graph.order where graph.loopOf[block] == loop
         {
             let last = function.terminatorOf(block)
@@ -146,13 +150,23 @@ private impl LoopGuardMover
                 continue
             }
 
-            if not .prover.passesInLoop(function, block, loop) or .prover.needs.count > MaxNeeds
+            if .prover.passesInLoop(function, block, loop)
+            {
+                .removed[block] = true
+                moved += 1
+            }
+            else
+            {
+                kept += 1
+            }
+
+            if .prover.needs.count > MaxNeeds or kept > 1
             {
                 return false
             }
         }
 
-        return true
+        return kept == 0 or moved >= 3 and not .prover.needs.isEmpty()
     }
 
     // Adds the copy of a loop, and the block that chooses between both.
@@ -195,7 +209,7 @@ private impl LoopGuardMover
             }
 
             let last = .code.backPtr()
-            if last.op == .Branch and isStop(function, last.a) != isStop(function, last.b)
+            if .removed[block]
             {
                 let kept = isStop(function, last.a) ? last.b : last.a
                 deref last = {op: .Jump, dst: NoValue, a: kept, b: NoValue, position: last.position}

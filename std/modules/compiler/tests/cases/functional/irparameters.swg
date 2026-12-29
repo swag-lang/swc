@@ -65,7 +65,7 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
 
 #test
 {
-    // A function that something else can call receives anything, and so does a recursive one.
+    // A function that something else can call receives anything, and a recursive call can pass a different value.
     enum Reach { Kept, Address, Data, Recursive, Different }
     for reach in Reach
     {
@@ -114,6 +114,90 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
         parameters.run(ref module, ref names, ref calls)
         Swag.require(module.functions[0].code.count == size)
     }
+}
+
+#test
+{
+    // A recursive walk calls a closure before passing it on. The recursive call can change
+    // the closure that the next step sees, even when it follows the only call to the reader.
+    enum Case { Same, Different, Rewritten, Mutable, Partial }
+    for kind in Case
+    {
+        var module: IrModule
+        module.data.resize(16)
+        module.variables.add({offset: 0, size: 8, align: 8, isConstant: kind != .Mutable})
+        module.variables.add({offset: 8, size: 8, align: 8})
+        module.relocations.add({offset: 0, isFunction: true, target: 0, parts: kind == .Partial ? 0x0F_u8 : 0xFF_u8})
+        module.relocations.add({offset: 8, isFunction: true, target: 1})
+        for i in 2_u64
+        {
+            var target = IrWriter.start(ref module, "target", .I64)
+            target.ret(target.integer(.I64, i + 1))
+        }
+
+        var reader = IrWriter.start(ref module, "reader", .I64, [.I64])
+        if kind == .Rewritten
+        {
+            reader.copy(0, reader.op(.GlobalAddress, .I64, imm: 8))
+        }
+
+        reader.ret(reader.call(.CallIndirect, .I64, reader.op(.Load, .I64, 0), []))
+        var walk = IrWriter.start(ref module, "walk", .I64, [.I64, .I64])
+        let more = walk.addBlock()
+        let end  = walk.addBlock()
+        let item = walk.call(.Call, .I64, reader.index, [0])
+        walk.branch(walk.op(.Ne, .I64, 1, walk.integer(.I64, 0)), more, end)
+        walk.begin(more)
+        let next = kind == .Different ? walk.op(.GlobalAddress, .I64, imm: 8) : 0
+        let rest = walk.call(.Call, .I64, walk.index, [next, walk.op(.Sub, .I64, 1, walk.integer(.I64, 1))])
+        walk.ret(walk.op(.Add, .I64, item, rest))
+        walk.begin(end)
+        walk.ret(item)
+        var main = IrWriter.start(ref module, "main", .I64, [.I64])
+        main.ret(main.call(.Call, .I64, walk.index, [main.op(.GlobalAddress, .I64), 0]))
+        discard removeUnusedFunctions(ref module, [main.index])
+        markConstants(ref module)
+        optimizeModule(ref module)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countOf(ref module, reader.index, .CallIndirect) == (kind == .Same ? 0 : 1))
+        if kind != .Partial
+        {
+            let expected = kind == .Different ? 7_u64 : kind == .Rewritten ? 8 : 4
+            Swag.require(runOnce(ref module, main.index, [3]).value == expected)
+        }
+    }
+}
+
+#test
+{
+    // One callback parameter receives two different constants. After copying the caller,
+    // the two calls name their own targets, even through the address of the capture.
+    var module: IrModule
+    module.data.resize(32)
+    for i in 2_u64
+    {
+        module.variables.add({offset: i * 16, size: 16, align: 8, isConstant: true})
+        module.relocations.add({offset: i * 16, isFunction: true, target: i})
+        var target = IrWriter.start(ref module, "target", .I64, [.I64])
+        target.ret(target.op(.Mul, .I64, 0, target.integer(.I64, i + 2)))
+    }
+
+    var apply = IrWriter.start(ref module, "apply", .I64, [.I64, .I64])
+    let capture = apply.op(.Add, .I64, 0, apply.integer(.I64, 8))
+    let address = apply.op(.Load, .I64, capture, imm: Swag.U64.Max - 7)
+    apply.ret(apply.call(.CallIndirect, .I64, address, [1, capture]))
+    apply.function().isInlined = true
+    var main = IrWriter.start(ref module, "main", .I64, [.I64])
+    let left  = main.call(.Call, .I64, apply.index, [main.op(.GlobalAddress, .I64), 0])
+    let right = main.call(.Call, .I64, apply.index, [main.op(.GlobalAddress, .I64, imm: 16), 0])
+    main.ret(main.op(.Sub, .I64, right, left))
+    discard removeUnusedFunctions(ref module, [main.index])
+    markConstants(ref module)
+    optimizeModule(ref module)
+    Swag.require(verifyModule(ref module).isValid())
+    Swag.require(countOf(ref module, apply.index, .CallIndirect) == 1)
+    Swag.require(countOf(ref module, main.index, .CallIndirect) == 0)
+    Swag.require(runOnce(ref module, main.index, [7]).value == 7)
 }
 
 #test

@@ -130,6 +130,8 @@ impl LanePacker
                 isCounted = true
             }
 
+            isChanged = .sinkCheckedWork(function, graph, number) or isChanged
+
             // Four results first: two of them would keep the others out.
             for width in [Lanes, Lanes / 2]
             {
@@ -282,6 +284,103 @@ private impl LanePacker
                 .writes[inst.dst] += 1
             }
         }
+    }
+
+    // A row's first lane can be split by checks on the indices it reads.
+    // Delay its floating point operands until all those checks succeeded.
+    // Keep every check and integer calculation in its original path.
+    mtd sinkCheckedWork(function: *IrFunction, graph: *const FlowGraph, number: u32)->bool
+    {
+        const MaxChecked = 8
+        let end   = function.blocks[number].first + function.blocks[number].count
+        var first = number
+        for _ in MaxChecked
+        {
+            if first == 0 or
+               graph.predecessorsOf(first).count != 1 or
+               not .canDelay(function, first - 1) or
+               end - function.blocks[first - 1].first > MaxBlock
+            {
+                break
+            }
+
+            first -= 1
+        }
+
+        if first == number
+        {
+            return false
+        }
+
+        .packed.clear()
+        var write = function.blocks[first].first
+        for i in first until number
+        {
+            let block = function.blocks[i]
+            function.blocks[i].first = write
+            for at in block.first until block.first + block.count
+            {
+                let inst = function.code[at]
+                if inst.type == .F32
+                {
+                    .packed.add(inst)
+                }
+                else
+                {
+                    function.code[write] = inst
+                    write += 1
+                }
+            }
+
+            function.blocks[i].count = write - function.blocks[i].first
+        }
+
+        function.blocks[number].first = write
+        function.blocks[number].count += cast(u32, .packed.count)
+        for inst in .packed
+        {
+            function.code[write] = inst
+            write += 1
+        }
+
+        .isFound = false
+        return true
+    }
+
+    mtd canDelay(function: *IrFunction, index: u32)->bool
+    {
+        let block = function.blocks[index]
+        let jump  = function.terminatorOf(index)
+        if block.count > 32 or
+           block.first + block.count != function.blocks[index + 1].first or
+           jump.op != .Branch or
+           jump.a != index + 1 and
+           jump.b != index + 1 or
+           not isIndexStop(function, jump.a == index + 1 ? jump.b : jump.a)
+        {
+            return false
+        }
+
+        // The integer operations cannot read the floats. No store, call,
+        // atomic access or change to an operand can move past a load.
+        var found: bool
+        for at in block.first until block.first + block.count - 1
+        {
+            let inst = ref function.code[at]
+            if not writesValue(inst) or .writes[inst.dst] != 1
+            {
+                return false
+            }
+
+            switch inst.op
+            {
+            case .Load, .Const, .ExtendU, .ExtendS, .Mul, .Add, .Shl, .LeU, .LtU: break
+            case .MulF, .MulAddF, .AddF, .SubF where inst.type == .F32: found = true
+            default: return false
+            }
+        }
+
+        return found
     }
 
     mtd packBlock(function: *IrFunction, places: [..] const KeptPlace, number: u32)->bool

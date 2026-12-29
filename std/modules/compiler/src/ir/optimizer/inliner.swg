@@ -31,7 +31,7 @@ impl CallOrder
     //
     // With `hasAddresses`, every call counts, and taking the address of a function too, since the optimizer can
     // find that it is a call: the cycles hold all the functions that reach each other.
-    mtd build(module: *const IrModule, names: *const ModuleNames, hasAddresses = false)
+    mtd build(module: *const IrModule, names: *const ModuleNames, hasAddresses = false, addresses: maybe *const ConstantAddresses = null)
     {
         let count = module.functions.count
         reset(ref .callers, count, 0)
@@ -43,13 +43,22 @@ impl CallOrder
 
         .calls.clear()
         .firstCall.clear()
-        for list in names.lists
+        for list, index in names.lists
         {
             .firstCall.add(cast(u32, .calls.count))
             for ref it in list.names where it.op == .Call or hasAddresses and it.op == .FuncAddress
             {
                 .calls.add(it.index)
                 .callers[it.index] += 1
+            }
+
+            if addresses
+            {
+                for target in addresses.targetsOf(index)
+                {
+                    .calls.add(target.index)
+                    .callers[target.index] += 1
+                }
             }
         }
 

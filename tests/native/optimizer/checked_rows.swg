@@ -92,3 +92,57 @@ func propagate()
         Swag.require(left[i] == cast(u32, i * (i + 1) / 2 - i))
     }
 }
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func flipBits()
+{
+    for i in Count
+    {
+        output[i] = ((left[i] * 5 + right[i]) ^ (left[i] >> 2)) - right[i]
+    }
+}
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func wrappedProduct()
+{
+    for i in Count
+    {
+        output[i] = ((left[i] * #wrap 3 + right[i]) ^ (left[i] >> 3)) - right[i]
+    }
+}
+
+#test
+{
+    for i in Count
+    {
+        left[i]  = Swag.U32.Max / 5 - cast(u32, i)
+        right[i] = cast(u32, i * 5)
+    }
+
+    flipBits()
+    for i in Count
+    {
+        Swag.require(output[i] == Swag.U32.Max - (left[i] >> 2) - right[i])
+    }
+
+    // A wrapping product can be smaller than its factor. The XOR then
+    // clears the entire sum, and subtraction must still fail at that lane.
+    for stop in Count
+    {
+        for i in Count
+        {
+            left[i]   = 1
+            right[i]  = 2
+            output[i] = 0
+        }
+
+        left[stop]  = Swag.U32.Max / 3 + 1
+        right[stop] = (left[stop] >> 3) - 2
+        let caught = Swag.catchPanic(func() { wrappedProduct() })
+        Swag.require(caught.raised)
+        for i in Count
+        {
+            Swag.require(output[i] == (i < stop ? 3 : 0))
+        }
+    }
+}

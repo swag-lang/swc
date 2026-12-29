@@ -31,6 +31,7 @@ private enum Shape
     MixedDistance      // The inputs need different extensions
     SignedByteGap      // Signed bytes span the entire unsigned range
     UnsignedByteGap    // Unsigned bytes need no bias
+    BitCount           // Each word contributes up to 32 to the sum of the byte counts
     MixedProduct       // The two factors need different extensions
     FloatSum           // Rounds in the order of the elements
     RunningSum         // Each iteration stores the total
@@ -72,6 +73,9 @@ private func buildShape(module: *IrModule, shape: Shape)
     {
     case .WideSum, .RunningSum:
         b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendU, .I64, value)))
+
+    case .BitCount:
+        b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendU, .I64, b.op(.CountOnes, .I32, value))))
 
     case .Count:
         let next = b.op(.Add, .I64, total, b.integer(.I64, 1))
@@ -145,9 +149,9 @@ private func buildShape(module: *IrModule, shape: Shape)
         let isKept = shape >= .MixedProduct
         Swag.require((body.vectorLoops.count == 0) == isKept, Format.toString("shape %", shape).toString())
 
-        if shape >= .NarrowSquares and shape <= .UnsignedByteGap
+        if shape >= .NarrowSquares and shape <= .BitCount
         {
-            let opcode = shape == .SignedByteGap or shape == .UnsignedByteGap ? X64.PairSumBytes : X64.PairSumWords
+            let opcode = shape >= .SignedByteGap ? X64.PairSumBytes : X64.PairSumWords
             var paired: bool
             for ref op in body.vectorOps
             {
@@ -191,6 +195,9 @@ private func buildShape(module: *IrModule, shape: Shape)
                 {
                 case .WideSum:
                     wanted += bytes[i]
+
+                case .BitCount:
+                    wanted += Swag.countOnes(cast #bit(u32, value))
 
                 case .RunningSum:
                     wanted += cast(s64, cast #bit(u32, value))

@@ -190,7 +190,10 @@ private impl LoopUnroller
 
                 if inst.op == .Branch and .counters[loop].latch != i
                 {
-                    .isBranched[loop] = true
+                    // An index check has no second path through the loop.
+                    // Keep the check in each copy so later turns can reuse
+                    // the first one when the index did not change.
+                    .isBranched[loop] = .isBranched[loop] or not (isIndexStop(function, inst.a) or isIndexStop(function, inst.b))
                     .isSearch[loop]   = .isSearch[loop] or
                                         not graph.isInLoop(inst.a, loop) or
                                         not graph.isInLoop(inst.b, loop)

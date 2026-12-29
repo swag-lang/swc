@@ -271,6 +271,8 @@ struct MemoryChecker
     moved:        Array!{MemoryPlace}     // Places whose value went elsewhere
     moveAts:      Array!{u32}             // Instruction that moves each one
     movedPlain:   Array!{bool}            // Beside each one: nothing that it owned is lost with it
+    stales:       Array!{MemoryPlace}     // Places that a relocation left with the bytes of what another value now owns
+    staleAts:     Array!{u32}             // Instruction that relocates each one
     ownViews:     Array!{OwnView}
     chain:        Array!{u32}           // Regions that have the one under judgment as a part, itself first
     selfStores:   Array!{SelfStore}     // Of all the functions of the source
@@ -687,6 +689,8 @@ impl MemoryChecker
         .gives.clear()
         .moved.clear()
         .movedPlain.clear()
+        .stales.clear()
+        .staleAts.clear()
         .indexed.clear()
         .moveAts.clear()
         .facts.clear()

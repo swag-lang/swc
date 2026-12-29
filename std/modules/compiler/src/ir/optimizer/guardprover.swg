@@ -442,6 +442,13 @@ impl GuardProver
 #[Swag.Inline]
 func isStop(function: *IrFunction, block: u32)->bool => function.terminatorOf(block).op == .Trap
 
+// Tells whether an index error is all that happens on this path.
+func isIndexStop(function: *IrFunction, block: u32)->bool
+{
+    let last = function.terminatorOf(block)
+    return function.blocks[block].count == 1 and last.op == .Trap and last.imm == cast(u8, IrTrap.Bounds)
+}
+
 // Tells whether `inst` depends on the sign of its first operand, which a division by a power of two looks for too.
 private func readsSign(inst: *const IrInst)->bool => inst.op == .DivS or inst.op == .RemS or inst.op == .ShrS
 
@@ -898,6 +905,80 @@ private impl GuardProver
         }
     }
 
+    // For an exact unsigned product, x <= x*x and x <= x*k for k > 0.
+    mtd addProductOrder(value, block, from: u32)
+    {
+        let product = .definitionOf(value)
+        if not product or product.op != .Mul or product.a == NoValue
+        {
+            return
+        }
+
+        let factor = .constantOf(product.b)
+        if product.a != product.b and (not factor.isKnown or factor.bits == 0)
+        {
+            return
+        }
+
+        if from == NoValue
+        {
+            .addFact(product.a, .AtMostU, value, 0, block, from)
+            return
+        }
+
+        // Loop rotation can carry a value and its product through two merges.
+        // On this edge the check gives their order. The other edge must
+        // supply two constants in the same order.
+        let paths = .graph!.predecessorsOf(block)
+        if paths.count != 2 or not .definitions!.hasVariables
+        {
+            return
+        }
+
+        let side  = paths[0] == from ? 0_u32 : 1_u32
+        var lower = NoValue
+        var upper = NoValue
+        var merge = .placer.head[block]
+        const MaxMerges = 8
+        for _ in MaxMerges
+        {
+            if merge == NoValue
+            {
+                break
+            }
+
+            let name = .mergeNames[merge]
+            merge = .placer.merges[merge].next
+            if .names[name].type != product.type
+            {
+                continue
+            }
+
+            let input = .beforeCopy(.inputs[.names[name].input + side])
+            if input == product.a
+            {
+                lower = name
+            }
+
+            if input == value
+            {
+                upper = name
+            }
+        }
+
+        if lower == NoValue or upper == NoValue
+        {
+            return
+        }
+
+        let first = .constantOf(.beforeCopy(.inputs[.names[lower].input + (1 - side)]))
+        let limit = .constantOf(.beforeCopy(.inputs[.names[upper].input + (1 - side)]))
+        if first.isKnown and limit.isKnown and first.bits <= limit.bits
+        {
+            .addFact(lower, .AtMostU, upper, 0, block, NoValue)
+        }
+    }
+
     mtd addDerived(name, from: u32)
     {
         if name != NoValue and not .constantOf(name).isKnown
@@ -962,6 +1043,11 @@ private impl GuardProver
             {
                 // The order of the operands follows from it.
                 .addFact(result.name, result.isSigned ? .ExactS : .ExactU, NoValue, 0, block, from)
+                if not result.isSigned
+                {
+                    .addProductOrder(result.name, block, from)
+                }
+
                 return
             }
 
@@ -2118,6 +2204,23 @@ private impl GuardProver
                 return false
             }
 
+            // An exact ordered difference is nonnegative. Subtracting a nonnegative
+            // lower bound can only reduce the upper bound.
+            if isSigned and .isBelow(def.b, def.a, true, 0, moment)
+            {
+                if isLeast and question.base == NoValue and question.offset.isAtMost(Wide{})
+                {
+                    return true
+                }
+
+                if not isLeast and
+                   .prove(Question{def.b, NoValue, true, false, true, {}}, moment, depth - 1) and
+                   .proveOperand(question, def.a, true, {}, moment, depth)
+                {
+                    return true
+                }
+            }
+
             let taken = .rangeOf(def.b, isSigned, not isLeast, moment, MaxRange)
             return .proveOperand(question, def.a, isSigned, taken, moment, depth) or .proveByRange(question, moment)
 
@@ -2627,6 +2730,15 @@ private impl GuardProver
                    .fitsWithRange(def.b, def.a, isSigned, moment, depth)
 
         case .Sub:
+
+            // For 0 <= b <= a, the signed difference stays between zero and a.
+            if isSigned and
+               .isBelow(def.b, def.a, true, 0, moment) and
+               .prove(Question{def.b, NoValue, true, false, true, {}}, moment, depth - 1)
+            {
+                return true
+            }
+
             return .fitsSum(def, true, isSigned, moment) or
                    not isSigned and
                    .proveFrom(Question{def.b, def.a, false, false, false, {}}, moment)
@@ -2871,8 +2983,12 @@ private impl GuardProver
                    : limit
 
         case .Truncate:
-            let least = .rangeOf(def.a, isSigned, true, moment, depth - 1)
-            let most  = .rangeOf(def.a, isSigned, false, moment, depth - 1)
+            // A checked product uses a wider multiply followed by truncation.
+            // Count the pair as one step so its table index remains in reach.
+            let source = .definitionOf(def.a)
+            let next   = source and source.op == .Mul ? depth : depth - 1
+            let least  = .rangeOf(def.a, isSigned, true, moment, next)
+            let most   = .rangeOf(def.a, isSigned, false, moment, next)
             let fits  = limitOf(def.type, isSigned, true).isAtMost(least) and most.isAtMost(limitOf(def.type, isSigned, false))
             return fits ? (isLeast ? least : most) : limit
 

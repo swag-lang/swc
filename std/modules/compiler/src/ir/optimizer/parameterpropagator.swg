@@ -44,14 +44,15 @@ private const Rewritten = NoValue - 1     // Definition of a value that has seve
 
 impl ParameterPropagator
 {
-    mtd run(module: *IrModule, names: *const ModuleNames, calls: *const CallOrder)
+    mtd run(module: *IrModule, names: *const ModuleNames, calls: *const CallOrder, addresses: maybe *ConstantAddresses = null)
     {
         .first.clear()
         .known.clear()
         .first.reserve(module.functions.count + 1)
         for ref function, i in module.functions
         {
-            let isKnown = function.isLocal and not calls.isLate[i] and not calls.isRecursive[i]
+            let cycle   = calls.cycleOf[i]
+            let isKnown = function.isLocal and not calls.isLate[i] and calls.cycles[cycle + 1] == calls.cycles[cycle] + 1
             .first.add(cast(u32, .known.count))
             for _ in function.paramCount
             {
@@ -65,10 +66,25 @@ impl ParameterPropagator
         {
             let index = calls.order[i]
             let start = index % GroupSize ? .ends[index - 1] : 0
-            for ref it in .given[index / GroupSize].toSlice()[start until .ends[index]]
+            let given = .given[index / GroupSize].toSlice()[start until .ends[index]]
+            if calls.callsItself[index]
+            {
+                // Rule out every parameter a recursive call changes before forwarding any to other functions.
+                for ref it in given where it.into >= .first[index] and it.into < .first[index + 1] and it.from != it.into
+                {
+                    .known[it.into].state = .Different
+                }
+            }
+
+            for ref it in given
             {
                 .meet(it)
             }
+        }
+
+        if addresses and addresses.hasFunctions
+        {
+            .resolveTargets(names, addresses)
         }
 
         forEachGroup(module.functions.count, names.workers, func|me, module|(start, end: u64)
@@ -173,6 +189,38 @@ private impl ParameterPropagator
         }
 
         deref argument = next
+    }
+
+    // Record what each caller can read from its constants, including those given as parameters,
+    // before inserting definitions invalidates the instruction pointers in the names.
+    mtd resolveTargets(names: *const ModuleNames, addresses: *ConstantAddresses)
+    {
+        addresses.first.reserve(names.lists.count + 1)
+        for list, index in names.lists
+        {
+            let first = addresses.targets.count
+            addresses.first.add(cast(u32, first))
+            for ref name in list.names where name.op == .GlobalAddress and name.inst.detail == 2
+            {
+                addresses.addTarget(name.inst.imm)
+            }
+
+            for place in .first[index] until .first[index + 1]
+            {
+                let argument = .known[place]
+                if argument.state == .Same and argument.op == .GlobalAddress
+                {
+                    addresses.addTarget(argument.imm)
+                }
+            }
+
+            if addresses.targets.count > first + 1
+            {
+                Slice.sort(addresses.targets.toSlice()[first until addresses.targets.count])
+            }
+        }
+
+        addresses.first.add(cast(u32, addresses.targets.count))
     }
 
     // Writes in the parameters of a function what its callers always give.

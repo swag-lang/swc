@@ -114,6 +114,29 @@ func replaced(text, from, by: string)->String
     requireSame(ref work, Start, replaced(End, "large(ref p, 5)", "large(ref p, 5), \"more\", small(ref p)"))
 }
 
+// Changes to a closure that was inlined after reading its address from the data invalidate the caller.
+#test
+{
+    const Apply = """
+        #[Swag.Inline]
+        func apply(call: func||(s32)->s32, n: s32)->s32 => call(n) + call(n + 1)
+        """
+    const Main = """
+        #main
+        {
+        Swag.print(apply(func(n) => n * 3, 2), apply(func(n) => n + 4, 7))
+        }
+        """
+    var work: DriverWorkspace
+    work.add("compiler", "1")
+    work.add("app/module.swg", "#run {}\n")
+    work.options.cacheDirectory = Path.combine(work.directory, "cache")
+    work.options.compiler       = Path.combine(work.directory, "compiler")
+    requireSame(ref work, Apply, Main)
+    requireSame(ref work, Apply, replaced(Main, "n * 3", "n * 5"))
+    requireSame(ref work, Apply, Main)
+}
+
 // A function of a cycle that the optimizer leaves as it is gives its new code to those that copied the old one.
 #test
 {

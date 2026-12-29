@@ -208,7 +208,7 @@ private impl Vectorizer
             let registers = op.registers(copies)
             switch op.shape
             {
-            case .Constant, .Broadcast, .Accumulator, .Index:
+            case .Constant, .ByteTable, .Broadcast, .Accumulator, .Index:
                 break
 
             case .Store, .Accumulate, .Keep:

@@ -160,6 +160,10 @@ private impl Emitter
                 .clearVector(dst)
             }
 
+        case .ByteTable:
+            let high = op.imm + repeatLane(.I8, op.offset)
+            asm.vex(true, .None, .Op0F, 0x10, dst, NoReg, memOperand(.poolVector([op.imm, high, op.imm, high])))
+
         case .Broadcast:
             if not op.isPooled
             {
@@ -284,7 +288,7 @@ private impl Emitter
             let a   = op.a == NoValue or op.shape == .Widen or op.shape == .Narrow ? NoReg : ops[op.a].register(c)
             switch op.shape
             {
-            case .Constant, .Broadcast, .Accumulator, .Index:
+            case .Constant, .ByteTable, .Broadcast, .Accumulator, .Index:
                 return
 
             case .Widen:

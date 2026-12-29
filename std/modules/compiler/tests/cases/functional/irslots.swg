@@ -259,7 +259,7 @@ private func addExchange(module: *IrModule, size: u32, access: u32)
     }
 
     let slot = b.slot(size, 16)
-    let kept = b.op(.SlotAddress, .I64, slot)
+    var kept = b.op(.SlotAddress, .I64, slot)
     let copy = func|ref b, size|(target, source: u32) { b.emit(IrInst{op: .MemCopy, dst: NoValue, a: target, b: source, imm: size}) }
     copy(kept, first)
     if access == 1
@@ -271,6 +271,16 @@ private func addExchange(module: *IrModule, size: u32, access: u32)
     {
         // Only a part of it is copied.
         b.emit(IrInst{op: .MemCopy, dst: NoValue, a: kept, b: second, imm: size / 2})
+    }
+    else if access == 4
+    {
+        // The entire copy goes through another private slot and crosses a block boundary.
+        let other = b.op(.SlotAddress, .I64, b.slot(size, 16))
+        copy(other, kept)
+        kept = other
+        let next = b.addBlock()
+        b.jump(next)
+        b.begin(next)
     }
 
     copy(first, second)
@@ -285,20 +295,22 @@ private func addExchange(module: *IrModule, size: u32, access: u32)
     b.ret(sum)
 }
 
-// What only goes from one place to another needs no stack variable, when it is as large as a register.
+// What only goes from one place to another needs no stack variable, when it fits in a few registers.
 #test
 {
-    for size in [4_u32, 8, 12, 16, 24]
+    for size in [4_u32, 7, 8, 12, 16, 20, 24, 28, 32]
     {
-        for access in 4_u32
+        for access in 5_u32
         {
             var module: IrModule
             addExchange(ref module, size, access)
             Swag.require(verifyModule(ref module).isValid())
             var source = module
             carryCopies(ref module, 1)
-            let isCarried = isPowerOfTwo(size) and (access == 0 or access == 3)
-            Swag.require(countSlotBytes(ref module) == 64 + (isCarried ? 0_u64 : size), Format.toString("size % access %", size, access).toString())
+            Swag.require(verifyModule(ref module).isValid())
+            let isCarried = size % 4 == 0 and (access == 0 or access >= 3)
+            let bytes     = access == 4 ? 2 * size : size
+            Swag.require(countSlotBytes(ref module) == 64 + (isCarried ? 0_u64 : bytes), Format.toString("size % access %", size, access).toString())
             for value in [0_u64, 1, 0x1234_5678_9ABC_DEF0]
             {
                 var interpreter: Interpreter

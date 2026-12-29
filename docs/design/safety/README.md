@@ -331,6 +331,10 @@ These rules make a call safe without its body:
 - A `#relocate` from an element of the block of a parameter to another element of it, to a local variable or back, ends nothing,
   as in an insertion sort: the block still owns the value. The local must only put its value back in this block, and it must
   be empty wherever it is released. A place that is left without a value is refused as after any move.
+- A `#relocate` leaves the bytes of the source, which another value owns, unless the language resets it, which it does for a whole
+  variable only. Nothing releases such a place: `=`, an end of its variable or a call that ends its content is refused until the place
+  has a value again, given with `#relocate` or `#nodrop`. A known place is not read either, and a place of the caller has a value
+  again when the function ends. The elements of a block count as one place for what fills them.
 - `drops T` ends, at a call, what the values of type `T` own in what the arguments have, and never the places of these values. It ends
   nothing when `T` owns nothing.
 - A place whose content was moved out by a call has received another value, or its type is `maybe`.

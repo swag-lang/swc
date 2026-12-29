@@ -2021,12 +2021,64 @@ private impl GuardProver
 
             return isProven
 
-        case .Mul, .Shl, .Or, .Xor, .CountOnes, .LeadingZeros, .TrailingZeros:
+        case .Mul, .Shl:
+            return .proveGroup(question, def, moment, depth) or .proveByRange(question, moment)
+
+        case .Or, .Xor, .CountOnes, .LeadingZeros, .TrailingZeros:
             return .proveByRange(question, moment)
 
         default:
             return false
         }
+    }
+
+    // If i < n / width, the whole group fits: i * width <= n - width, without wrapping.
+    mtd proveGroup(question: Question, def: *const IrInst, moment: Moment, depth: u32)->bool
+    {
+        if question.isLeast or question.isSigned or question.isBaseSigned or question.base == NoValue
+        {
+            return false
+        }
+
+        let width = .groupWidth(def)
+        if width == 0 or question.offset.isBelow(Wide{width, 0}.negated())
+        {
+            return false
+        }
+
+        var at = .names[question.base].maker
+        while at != NoValue and .steps != 0
+        {
+            .steps -= 1
+            let name = .derived[at].name
+            at = .derived[at].next
+            let limit = unwrap .definitionOf(name)
+            if (limit.op == .DivU or limit.op == .ShrU) and
+               .groupWidth(limit) == width and
+               .graph!.dominates(.names[name].block, moment.block) and
+               .prove(Question{def.a, name, false, false, false, Wide.of(-1)}, moment, depth - 1)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    mtd groupWidth(def: *const IrInst)->u64
+    {
+        let bits = .constantOf(def.b)
+        if not bits.isKnown
+        {
+            return 0
+        }
+
+        if def.op == .Shl or def.op == .ShrU
+        {
+            return bits.bits < sizeOf(def.type) * 8 ? 1_u64 << cast(u32, bits.bits) : 0
+        }
+
+        return bits.bits
     }
 
     // Proves that the middle of two numbers is at most a limit: one of them can go one further.

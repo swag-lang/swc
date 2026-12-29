@@ -329,8 +329,9 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   that its other proofs need, so nothing was taken out of it. The other pass also folds tests that lead to no trap, and both stay.
 - Evidence: 12 of the 13 kernels that end in `release-safe` take 2 to 74 times their time. Without the guard of borrowed values
   (`Swag.SafetyWhat.ValueBorrow`) alone, they take about the times above, so most of the rest is this guard.
-- Evidence: what stays compares mostly values read from memory, or sums without a known bound. `i < n / 4` then `a[i * 4 + 3]`
-  is not proven either.
+- Evidence: what stays compares mostly values read from memory, or sums without a known bound. For complete groups,
+  `i < n / width` now proves `i * width + offset < n` for constant unsigned widths and offsets below the width.
+  On Linux this removes 38 index checks from `core` in `release-safe`, 36 in loops (5434 to 5396, 3469 to 3433 in loops).
 - Next: read which guards stay in the loops of `mpeg2`, `h265` and `zstd`. Then look at a loop on arrays whose sums can overflow:
   the vectors can compute all the turns and tell whether one overflowed, before the loop that was written finds the place.
 - Done when: these four loops have no guard inside, the errors keep their place, a report counts what stays in

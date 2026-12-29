@@ -152,6 +152,21 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(below, .Overflow, 3, 30)
 }
 
+// A complete group fits even at the last turn. The first element of the next one need not.
+#test
+{
+    requireStops("func run(a: [..] u8)->u8 { var t = 0_u8\n    for i in a.count / 4 { t ^= a[i * 4 + 3] }\n    return t }", 0)
+    requireStops("func run(a: [..] u8)->u8 { var t = 0_u8\n    for i in a.count / 3 { t ^= a[i * 3 + 2] }\n    return t }", 0)
+    requireStops("func run(a: [..] u8)->u8 { var t = 0_u8\n    for i in a.count / 4 { t ^= a[i * 4] }\n    return t }", 0)
+
+    // Neither a smaller divisor nor another slice gives the same bound.
+    requireStops("func run(a: [..] u8, i: u64)->u8 { if i < a.count / 3 { return a[i * 4 + 3] }\n    return 0 }", 2)
+    requireStops("func run(a, b: [..] u8, i: u64)->u8 { if i < b.count / 4 { return a[i * 4 + 3] }\n    return 0 }", 1)
+    let next = "func run(a: [..] u8)->u8\n{ var t = 0_u8\n for i in a.count / 4 { t ^= a[i * 4 + 4] }\n return t }\n#main { var a: [4] u8\n    Swag.print(run(a)) }"
+    requireStops(next, 1)
+    expectTrap(next, .Bounds, 3, 32)
+}
+
 // Two equal counts share their proof, and one that is at least as large does too.
 #test
 {

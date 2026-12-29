@@ -20,6 +20,28 @@ const SigCtxPattern: [4, 16] u8 = [[2, 1, 1, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0,
 const SigCtxSmallBlock = 4_u32
 var SigCtxScan: [5, 3, 16] u8
 
+#init
+{
+    buildSigCtxScan()
+}
+
+private func buildSigCtxScan()
+{
+    for order in 3_u32
+    {
+        for position in 16_u32
+        {
+            let inner = cast(u32, ScanY[2, order, position]) * 4 + cast(u32, ScanX[2, order, position])
+            for pattern in SigCtxSmallBlock
+            {
+                SigCtxScan[pattern, order, position] = SigCtxPattern[pattern, inner]
+            }
+
+            SigCtxScan[SigCtxSmallBlock, order, position] = SigCtxMap4x4[inner]
+        }
+    }
+}
+
 // The explicitly coded residual prediction direction of an inter transform block.
 enum RdpcmMode: u8
 {

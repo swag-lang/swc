@@ -28,10 +28,15 @@ struct Macroblock
 // Decodes consecutive rows of macroblocks that predict only from each other.
 struct SliceDecoder
 {
+    #[Swag.View]
     sequence:     *const Sequence
+    #[Swag.View]
     header:       *const PictureHeader
+    #[Swag.View]
     tables:       *const CodeTables
+    #[Swag.View]
     frame:        *const Frame     // The picture that is being decoded.
+    #[Swag.View]
     next:         *const Frame     // The reference picture shown after a bidirectional one.
     bits:         Mpeg2.BitReader
     columns:      s32     // Macroblocks of the picture or of the field.
@@ -39,7 +44,8 @@ struct SliceDecoder
     row:          s32
     column:       s32
     firstRow:     s32
-    targets:      [3] [*] u8
+    #[Swag.View]
+    targets:      [3] [..] u8     // From the first line of the picture or of the field.
     strides:      [3] u64
     references:   [2, 2, 3] Reference     // By direction, by parity of the field and by plane.
     #[Swag.View]
@@ -48,9 +54,12 @@ struct SliceDecoder
     fieldScales:  [2, 2] FieldScale
     #[Swag.View]
     macroblocks:  [..] Macroblock
+    #[Swag.View]
     macro:        *Macroblock     // The one that is being decoded.
-    states:       [*] BlockState
-    differences:  [3] [*] s16
+    #[Swag.View]
+    states:       [..] BlockState
+    #[Swag.View]
+    differences:  [3] [..] s16
     smooths:      bool
 
     // Coefficients.
@@ -73,6 +82,11 @@ impl SliceDecoder
         let isField  = header.coding == .Field
         let isBottom = isField and header.isBottom
         let motion   = frame.vectors.toSlice()[frame.vectorBase(isBottom) to]
+        let luma     = frame.planes[0].toSlice()
+        let blue     = frame.planes[1].toSlice()
+        let red      = frame.planes[2].toSlice()
+        let forward  = header.isBidirectional() ? decoder.grids[Forward].toSlice() : motion
+        let backward = decoder.grids[Backward].toSlice()
         var result   = SliceDecoder{
             sequence: ref decoder.sequence,
             header: header,
@@ -82,18 +96,22 @@ impl SliceDecoder
             bits: bits,
             columns: cast(s32, frame.columns),
             pictureRows: cast(s32, isField ? frame.fieldRows() : frame.rows),
-            targets: [frame.planes[0].storage(), frame.planes[1].storage(), frame.planes[2].storage()],
-            vectors: [header.isBidirectional() ? decoder.grids[Forward].toSlice() : motion, decoder.grids[Backward].toSlice()],
+            targets: [luma, blue, red],
+            vectors: [forward, backward],
             vectorStride: frame.columns * 2,
             macroblocks: decoder.macroblocks.toSlice(),
-            macro: decoder.macroblocks.storage(),
-            states: decoder.states.storage(),
-            differences: [decoder.differences[0].storage(), decoder.differences[1].storage(), decoder.differences[2].storage()],
+            macro: ref decoder.macroblocks[0],
+            states: decoder.states.toSlice(),
+            differences: [decoder.differences[0].toSlice(), decoder.differences[1].toSlice(), decoder.differences[2].toSlice()],
             smooths: header.isSmoothed()}
         for plane in 3_u64
         {
             let stride = frame.stride(plane)
-            result.targets[plane] += isBottom ? stride : 0
+            if isBottom
+            {
+                result.targets[plane] = frame.planes[plane].toSlice()[stride to]
+            }
+
             result.strides[plane] = isField ? stride * 2 : stride
         }
 
@@ -121,6 +139,7 @@ impl SliceDecoder
     }
 
     mtd decode(first, end: s32) fail
+        where .macro keeps .macroblocks
     {
         .firstRow = first
         for row in first until end

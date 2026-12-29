@@ -722,6 +722,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   as one range. The presentation summary counts the failed requests and the replacement chains
   they ended. A CPU fixture replaces a pending request, retires the newest one at startup failure,
   then posts two more during the capture. A second capture sees only its single later rejection.
+  Device loss has a separate range for requests retired without a published frame result.
+  The Vulkan poll-loss capture records two such requests and one replacement chain. A fail
+  during submission preserves the failing request's timestamps and records just the later
+  request retired immediately after loss. The offline report also accepts a recorded draw
+  whose result was never published.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from

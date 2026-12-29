@@ -41,7 +41,7 @@ impl Archive
         return value
     }
 
-    mtd text()->String fail
+    mtd text(terminated = true)->String fail
     {
         let length = try .number!{s32}()
         if length == 0
@@ -57,12 +57,12 @@ impl Archive
         if length > 0
         {
             let raw = try .read(cast(u64, length))
-            if raw[raw.count - 1] != 0
+            if terminated and raw[raw.count - 1] != 0
             {
                 fail InvalidFormatError{"Unterminated Unreal string."}
             }
 
-            return String.from(cast(string, raw[until raw.count - 1]))
+            return String.from(cast(string, raw[until raw.count - (terminated ? 1 : 0)]))
         }
 
         var units: Array!{u16}
@@ -71,12 +71,15 @@ impl Archive
             units.add(try .number!{u16}())
         }
 
-        if units.back() != 0
+        if terminated and units.back() != 0
         {
             fail InvalidFormatError{"Unterminated Unreal wide string."}
         }
 
-        units.removeBack()
+        if terminated
+        {
+            units.removeBack()
+        }
         return Utf8.fromUtf16(units.toSlice())
     }
 

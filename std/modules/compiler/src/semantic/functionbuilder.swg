@@ -638,12 +638,12 @@ impl FunctionBuilder
     }
 
     // Tells the analysis of the views that a value in memory went from a place to another, or was copied.
-    mtd markTake(source: IrValue, sourceOffset: u64, target: IrValue, targetOffset, size: u64, isCopied: bool)
+    mtd markTake(source: IrValue, sourceOffset: u64, target: IrValue, targetOffset, size: u64, isCopied, isStale: bool)
         where ends .marks.takes
     {
         if not .isDead
         {
-            .marks.takes.add(TakeMark{cast(u32, .target.code.count), source, target, sourceOffset, targetOffset, size, isCopied})
+            .marks.takes.add(TakeMark{cast(u32, .target.code.count), source, target, sourceOffset, targetOffset, size, isCopied, isStale})
         }
     }
 

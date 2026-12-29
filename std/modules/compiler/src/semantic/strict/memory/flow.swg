@@ -15,6 +15,7 @@ struct MemoryFlow
     count:       u64             // Bits of a state
     firstWord:   u64             // Bit of the first address in a region
     firstMove:   u64             // Bit of the first value that moves
+    firstStale:  u64             // Bit of the first place that a relocation left with bytes
     width:       u64             // 64 bit words of a state
     holderStart: Array!{u32}     // By region
     holders:     Array!{u32}     // Bits of the addresses that lead to each region
@@ -22,6 +23,7 @@ struct MemoryFlow
     eventOrder:  Array!{u32}
     isPlace:     Array!{bool}     // By value: the address of a variable of the function, which is not a view
     isOuter:     Array!{bool}     // By value that moves: its place belongs to the caller
+    isKeptOuter: Array!{bool}     // The same, by place that a relocation left with bytes
     isLeft:      Array!{bool}     // The same: nothing is lost with it, and its place is perhaps another element of the same block
     moveAt:      Array!{u32}
     entries:     Array!{u64}     // By block, what is ended at its start
@@ -240,6 +242,11 @@ impl MemoryChecker
             result = at
         }
 
+        for at in .staleAts where block.first <= at and at < result
+        {
+            result = at
+        }
+
         if result > block.first
         {
             .flow.fresh.pass(result - 1)
@@ -264,6 +271,11 @@ impl MemoryChecker
             }
 
             for at in .moveAts
+            {
+                isActive = isActive or block.first <= at and at < block.first + block.count
+            }
+
+            for at in .staleAts
             {
                 isActive = isActive or block.first <= at and at < block.first + block.count
             }
@@ -332,8 +344,22 @@ impl MemoryChecker
 
         let left  = .graph.find(.regionOf[test.a])
         let right = .graph.find(.regionOf[test.b])
-        return left != right and .isAlone(left) and .isAlone(right)
+        if left != right
+        {
+            return .isAlone(left) and .isAlone(right) or .isOwnVariable(left) or .isOwnVariable(right)
+        }
+
+        // Two elements at different constant places after one address are two.
+        let base = .baseOf[test.a]
+        return base == .baseOf[test.b] and
+               .writes[base] <= 1 and
+               .shiftOf[test.a] != AnyOffset and
+               .shiftOf[test.b] != AnyOffset and
+               .shiftOf[test.a] != .shiftOf[test.b]
     }
+
+    // Returns whether a region is one variable of the function, which no other region has a part of.
+    private mtd isOwnVariable(region: u32)->bool => .graph.regions[region].flags == .Local and .isAlone(region)
 
     private mtd startFlow()
     {
@@ -342,7 +368,8 @@ impl MemoryChecker
         let values = code.values.count
         flow.firstWord = values
         flow.firstMove = values + .graph.words.count
-        flow.count     = flow.firstMove + .moved.count
+        flow.firstStale = flow.firstMove + .moved.count
+        flow.count     = flow.firstStale + .stales.count
         flow.width     = (flow.count + 63) / 64
         reset(ref flow.told, flow.count, false)
         flow.outlined.clear()
@@ -445,6 +472,72 @@ impl MemoryChecker
             flow.isOuter.add(isOuter and not .movedPlain[i])
             flow.isLeft.add(.movedPlain[i] and not .isExact(ref place))
         }
+
+        flow.isKeptOuter.clear()
+        for i in .stales.count
+        {
+            let place = .stales[i]
+            .climb(place.region, place.first, place.size, [])
+            var isOuter: bool
+            for root in .climbed where root.flags & .Param and not (root.flags & .Given) or root.flags == .Global
+            {
+                isOuter = true
+            }
+
+            flow.isKeptOuter.add(isOuter)
+        }
+    }
+
+    // A release of a place that a relocation left with bytes releases what another value owns now.
+    private mtd checkReleases(at: u32)
+    {
+        for k in .flow.eventStart[at] until .flow.eventStart[at + 1]
+        {
+            .checkRelease(at, ref .events[.flow.eventOrder[k]])
+        }
+    }
+
+    private mtd checkRelease(at: u32, event: *const MemoryEvent)
+    {
+        for ref place, i in .stales where .flow.isSet(.flow.firstStale + i) and .releases(event, place)
+        {
+            if not .flow.isNew(.flow.firstStale + i)
+            {
+                continue
+            }
+
+            let name = place.base != NoValue ? .nameOf[place.base] : 0_u32
+            if name != 0
+            {
+                .reportAt(.StrictErrMovedValue, .placeOfRead(at, 0), {"arg", String.from(.program!.names.get(name))})
+            }
+            else
+            {
+                .reportAt(.StrictErrMovedValue, .placeOfRead(at, 0))
+            }
+
+            .flow.clear(.flow.firstStale + i)
+        }
+    }
+
+    // Returns whether an event releases what a place has. A move takes it elsewhere, and releases nothing.
+    private mtd const releases(event: *const MemoryEvent, place: *const MemoryPlace)->bool
+    {
+        if event.kind == .Moves
+        {
+            return false
+        }
+
+        let region = .graph.find(place.region)
+        if event.place.region != NoValue and
+           .graph.find(event.place.region) == region and
+           meets(event.place.first, event.place.size, place.first, place.size)
+        {
+            return true
+        }
+
+        return (event.kind == .Drops or event.drops != Native.Invalid or event.isDeleted) and
+               Slice.contains(.endedBy(event), region)
     }
 
     // Returns whether a place is one part of one variable, and not one element among those of a block.
@@ -545,6 +638,12 @@ impl MemoryChecker
     {
         let code = unwrap .code
         let inst = ref code.code[at]
+        if isLast and not .isTrusted[at]
+        {
+            // Before the reads, so that what releases it is told and not the read that the release makes.
+            .checkReleases(at)
+        }
+
         .applyEvents(at, true)
         .applyTurns(at)
         if inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
@@ -608,6 +707,11 @@ impl MemoryChecker
             .flow.set(.flow.firstMove + i)
         }
 
+        for i in .stales.count where .staleAts[i] == at
+        {
+            .flow.set(.flow.firstStale + i)
+        }
+
         .flow.fresh.pass(at)
 
         // An address of the value itself, inside it, came to its new place with the copy.
@@ -651,6 +755,7 @@ impl MemoryChecker
 
         let region = .graph.find(.regionOf[address])
         let first = .elementAt(address, offset, size).first
+        .refill(at, region, first, size)
         if .isShared(region, first, size)
         {
             return
@@ -685,6 +790,24 @@ impl MemoryChecker
             }
 
             word = item.next
+        }
+    }
+
+    // A place that a relocation left with bytes receives a value: the ones it had are replaced, and not released.
+    private mtd refill(at, region: u32, first, size: u64)
+    {
+        let code = ref .code!.code
+        for ref place, i in .stales where .graph.find(place.region) == region
+        {
+            // The statement that relocates it can fill the bytes that it leaves, which gives it no value.
+            let isSameStatement = at >= .staleAts[i] and code[at].position == code[.staleAts[i]].position and at - .staleAts[i] < 8
+            if not isSameStatement and
+               (first == AnyOffset or
+                place.first == AnyOffset or
+                first <= place.first and (place.size == WholeSize ? size == WholeSize : place.first + place.size <= first + #wrap size))
+            {
+                .flow.clear(.flow.firstStale + i)
+            }
         }
     }
 
@@ -757,6 +880,8 @@ impl MemoryChecker
                 .reportMoved(at, cast(u32, i), 0)
             }
 
+            .readKept()
+
         case .Call, .CallHost, .CallIndirect:
             .readCallArguments(at, inst)
 
@@ -769,6 +894,25 @@ impl MemoryChecker
             if inst.op == .Select or inst.op == .AtomicCompare
             {
                 discard .readValue(at, cast(u32, inst.imm), 0)
+            }
+        }
+    }
+
+    // The caller releases what is at its places, which a relocation left with what another value owns.
+    private mtd readKept()
+    {
+        for ref place, i in .stales where .flow.isKeptOuter[i] and .flow.isSet(.flow.firstStale + i)
+        {
+            var isTold: bool
+            for ref other, m in .moved where .flow.isOuter[m] and .flow.isSet(.flow.firstMove + m) and .graph.find(other.region) == .graph.find(place.region)
+            {
+                isTold = true
+            }
+
+            if not isTold
+            {
+                let name = place.base != NoValue ? .nameOf[place.base] : 0_u32
+                .reportAt(.StrictErrMovedValue, .placeOfRead(.staleAts[i], 0), {"value", String.from(name != 0 ? .program!.names.get(name) : "this place")})
             }
         }
     }
@@ -852,6 +996,29 @@ impl MemoryChecker
 
             return
         }
+
+        // The copy of what was relocated out of a known place can have released it since. An element of a block can be another one than
+        // the one that is read.
+        for ref place, i in .stales where .flow.isSet(.flow.firstStale + i) and
+                                          .graph.find(place.region) == region and
+                                          meets(place.first, place.size, first, size) and
+                                          .isExact(place)
+        {
+            if .flow.isNew(.flow.firstStale + i)
+            {
+                let name = place.base != NoValue ? .nameOf[place.base] : 0_u32
+                if name != 0
+                {
+                    .reportAt(.StrictErrMovedValue, .placeOfRead(at, position), {"sym", String.from(.program!.names.get(name))})
+                }
+                else
+                {
+                    .reportAt(.StrictErrMovedValue, .placeOfRead(at, position))
+                }
+            }
+
+            return
+        }
     }
 
     // Adds the bits of a place to the state of the argument that leads there.
@@ -875,6 +1042,12 @@ impl MemoryChecker
         for ref place, i in .moved where .graph.find(place.region) == region and meets(place.first, place.size, first, size)
         {
             let bit = .flow.firstMove + i
+            .flow.reached[start + bit / 64] |= 1_u64 << (bit % 64)
+        }
+
+        for ref place, i in .stales where .graph.find(place.region) == region and meets(place.first, place.size, first, size)
+        {
+            let bit = .flow.firstStale + i
             .flow.reached[start + bit / 64] |= 1_u64 << (bit % 64)
         }
     }

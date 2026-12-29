@@ -654,11 +654,11 @@ func give(body: *Body, target, value: Operand, node: NodeId)->bool
 }
 
 // Tells the analysis of the views that `target` has the value of `source`, once what a copy or a move runs is done.
-private func markTaken(body: *Body, target, source: Operand, isCopied: bool)
+private func markTaken(body: *Body, target, source: Operand, isCopied: bool, isStale = false)
 {
     if source.kind == .Place and target.kind == .Place
     {
-        body.builder.markTake(source.first, source.bits, target.first, target.bits, body.sizeOf(target.type), isCopied)
+        body.builder.markTake(source.first, source.bits, target.first, target.bits, body.sizeOf(target.type), isCopied, isStale)
     }
 }
 
@@ -722,8 +722,9 @@ func leaveMoved(body: *Body, target, value: Operand, node: NodeId)
 
     if body.builder.isStrict
     {
-        // After what fills the place, which gives it no value.
-        markTaken(body, target, value, false)
+        // After what fills the place, which gives it no value. A relocation leaves its bytes, which another value now owns.
+        let isStale = value.flags & .Relocated and lifetimeOf(body.program, value.type) & .Drop
+        markTaken(body, target, value, false, isStale)
     }
 
     // Only a variable that the source names is abandoned: a pointer used to move a value can write another one.

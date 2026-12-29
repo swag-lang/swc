@@ -39,7 +39,7 @@ func released(values: [..] Thing)
         if values.count > 2
         {
             var value = #relocate values[0]     // swc-expected-error {{strict_err_ended_view}}
-            values[0] = make()
+            values[0] = make()     // swc-expected-error {{strict_err_moved_value}}
         }
 
         discard seen.count     // swc-expected-error {{strict_err_ended_view}}
@@ -57,7 +57,7 @@ func maybePutBack(values: [..] Thing, keep: bool, at: u64)
         if values.count > 2
         {
             var value = #relocate values[0]     // swc-expected-error {{strict_err_ended_view}}
-            values[0] = make()
+            values[0] = make()     // swc-expected-error {{strict_err_moved_value}}
             if keep
             {
                 values[at] = #relocate value     // swc-expected-error {{strict_err_ended_view}}
@@ -77,7 +77,7 @@ func toOtherBlock(values: [..] Thing, other: [..] Thing)
         let seen = values[0].text.toString()
         var value = #relocate values[0]     // swc-expected-error {{strict_err_ended_view}}
         other[0] = #relocate value     // swc-expected-error {{strict_err_missing_clause}}
-        values[0] = make()
+        values[0] = make()     // swc-expected-error {{strict_err_moved_value}}
         other[0] = make()     // swc-expected-error {{strict_err_ended_view}}
         discard seen.count     // swc-expected-error {{strict_err_ended_view}}
     }
@@ -91,7 +91,7 @@ func fromOtherBlock(values: [..] Thing, other: [..] Thing)
     {
         let seen = other[0].text.toString()
         values[0] = #relocate other[0]     // swc-expected-error {{strict_err_ended_view}} {{strict_err_missing_clause}}
-        other[0]  = make()
+        other[0]  = make()     // swc-expected-error {{strict_err_moved_value}}
         values[0] = make()
         discard seen.count     // swc-expected-error {{strict_err_ended_view}}
     }
@@ -101,7 +101,7 @@ func fromOtherBlock(values: [..] Thing, other: [..] Thing)
 func take(values: [..] Thing)->Thing
 {
     var value = #relocate values[0]
-    values[0] = make()
+    values[0] = make()     // swc-expected-error {{strict_err_moved_value}}
     return #move value     // swc-expected-error {{strict_err_ended_view}}
 }
 
@@ -131,7 +131,7 @@ func toLocalBlock(values: [..] Thing)
         {
             var keep: [1] Thing
             keep[0] = #relocate values[0]
-            values[0] = make()
+            values[0] = make()     // swc-expected-error {{strict_err_moved_value}}
         }
 
         discard seen.count     // swc-expected-error {{strict_err_ended_view}}
@@ -152,7 +152,7 @@ func toSink(values: [..] Thing)
         let seen = values[0].text.toString()
         var value = #relocate values[0]     // swc-expected-error {{strict_err_ended_view}}
         sink(#move value)
-        values[0] = make()
+        values[0] = make()     // swc-expected-error {{strict_err_moved_value}}
         discard seen.count     // swc-expected-error {{strict_err_ended_view}}
     }
 }
@@ -173,8 +173,8 @@ func hole(values: [..] Thing)
 {
     if values.count > 1
     {
-        var value = #relocate values[1]     // swc-expected-error {{strict_err_moved_value}}
-        values[1] = #relocate values[0]     // swc-expected-error {{strict_err_ended_view}}
+        var value = #relocate values[1]
+        values[1] = #relocate values[0]     // swc-expected-error {{strict_err_ended_view}} {{strict_err_moved_value}}
     }
 }
 

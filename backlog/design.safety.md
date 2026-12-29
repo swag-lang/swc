@@ -1184,17 +1184,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: the program of the first evidence is accepted, and the corpus and `gui` say that nothing that ends is missed.
 - Related: design.safety.004
 
-### design.safety.025 — A relocated duplicate is released twice without an error
-
-- Tags: #safety #memory #soundness
-- Problem: a `#relocate` from one element to another leaves the source with the same bytes. An assignment to the source then releases
-  what the copy still owns, and the copy is read without an error.
-- Evidence: in a strict function with `values: [..] Thing`, where `Thing` has a `String`: `values[1] = #relocate values[0]`, then
-  `values[0] = make()`, then `values[1].text.toString()` is accepted, and reads a released buffer. It was accepted before 2026-12-29 too.
-- Next: an assignment to a place that was moved out releases it: refuse it, or make the language fill the place without a release.
-- Done when: the program above is refused.
-- Related: design.safety.004
-
 ### design.safety.026 — `PriorityQueue` of elements with an owned block and a view is still refused
 
 - Tags: #safety #memory #false-refusal
@@ -1206,3 +1195,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   views of the elements that stay.
 - Done when: `priorityqueue.swg` is strict and the tests of `core` pass.
 - Related: design.safety.004, design.safety.008
+
+### design.safety.027 — A fill at an unknown index closes the hole that a relocation left in another element
+
+- Tags: #safety #memory #soundness
+- Problem: the checker takes the elements of a block as one place for what fills them.
+- Evidence: in a strict function with `values: [..] Thing`, where `Thing` has a `String`: `values[1] = #relocate values[0]`, then
+  `values[i] = #nodrop make()` with an unknown `i`, then `values[0] = make()` is accepted, and releases what `values[1]` owns.
+- Next: keep apart the indexes that the checker can compare, without refusing the sorts, which fill `values[j]` after `j -= 1`.
+- Done when: the program above is refused and `core/src/slice/sort.swg` stays strict.
+- Related: design.safety.004

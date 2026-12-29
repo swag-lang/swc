@@ -174,6 +174,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   hits. In a Release chain of 1,024 main passes, queue and liveness p95 rose from 19.58
   to 70.04 µs and the cache held 149 KiB. Changed queues, output dependencies and
   declared pass sequences missed as expected.
+- Evidence: Caching only the ordered pass names also trades stable-frame CPU time for work on
+  misses. In nine paired Release replays, 128 distinct stable names reduced list-layout p95
+  from 7.10 to 3.78 µs with 6 KiB retained. Alternating the last name raised p95 from 7.20 to
+  8.32 µs. At 1,024 distinct stable names, p95 fell from 154.90 to 42.65 µs with 48 KiB
+  retained. A one-probe assignment using the previous declaration index saved no memory
+  and raised alternating repeated-name p95 from 75.18 to 89.19 µs. All 32,400 samples per
+  comparison kept the same pass keys and list counts.
 - Progress: Lifetime analysis adds each transient at its first live use and subtracts it after
   its last live pass. Peak accounting follows the declared bindings and release lists, including
   lifetimes that span otherwise independent passes. It uses no extra allocation.

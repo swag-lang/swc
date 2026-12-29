@@ -1497,8 +1497,13 @@ private impl Vectorizer
     // Returns the operation that loads one of `stride` elements, or `op` when shuffles do not do it.
     func pickOf(op: VectorOp, stride: u32)->VectorOp
     {
-        // The elements of half a register come from 16 bytes.
         let isPair = stride == 2
+        if op.shape == .Load and isPair and sizeLog2(op.from) == 3
+        {
+            return VectorOp{shape: .Pick, type: op.from, from: op.from, imm: stride}
+        }
+
+        // The smaller elements of half a register come from 16 bytes.
         if op.shape != .Load or sizeLog2(op.from) > (isPair ? 1_u8 : 0)
         {
             return op
@@ -2001,7 +2006,7 @@ private impl Vectorizer
         for access, i in .accesses
         {
             let first = .body().vectorOps[access.op]
-            if first.shape != .Pick or first.scalar != NoValue
+            if first.shape != .Pick or first.scalar != NoValue or sizeLog2(first.from) == 3
             {
                 continue
             }
@@ -2719,6 +2724,19 @@ private impl Vectorizer
         return false
     }
 
+    // Make an extra counter when the addressing mode cannot scale the common one by `stride`.
+    mtd strideIndex(stride: u32)->u32
+    {
+        for access in .accesses where .groups[access.group].step / .fields == stride
+        {
+            let extra = .body().addTemporary(.I64)
+            .emit(Inst{op: .Const, type: .I64, dst: extra, a: NoValue, b: NoValue, c: NoValue})
+            return extra
+        }
+
+        return NoValue
+    }
+
     // Writes the loop over the `rounds` first iterations, and the last step up to iteration `all`.
     //
     // When `count` is another number, writes the end too, with one more step for the last iterations.
@@ -2775,15 +2793,10 @@ private impl Vectorizer
             .emit(Inst{op: .Const, type: .I64, dst: index, a: NoValue, b: NoValue, c: NoValue})
         }
 
-        // An address cannot multiply its index by three.
-        var triple = NoValue
-        for access in .accesses where not isAlone and triple == NoValue and .groups[access.group].step / .fields == 3
-        {
-            triple = .body().addTemporary(.I64)
-            .emit(Inst{op: .Const, type: .I64, dst: triple, a: NoValue, b: NoValue, c: NoValue})
-        }
+        let triple = isAlone ? NoValue : .strideIndex(3)
+        let wide   = isAlone ? NoValue : .strideIndex(16)
 
-        // Nor can it divide it.
+        // Nor can an address divide its index.
         var half = NoValue
         for access in .accesses where not isAlone and half == NoValue and .groups[access.group].isHalved
         {
@@ -2799,26 +2812,21 @@ private impl Vectorizer
             .body().arguments.add(index)
         }
 
-        if triple != NoValue
+        for extra in [triple, wide, half] where extra != NoValue
         {
-            .body().arguments.add(triple)
-        }
-
-        if half != NoValue
-        {
-            .body().arguments.add(half)
+            .body().arguments.add(extra)
         }
 
         for ref access in .accesses
         {
             let group    = ref .groups[access.group]
             var place    = group.start
-            let isTriple = group.step / .fields == 3
+            let stride   = group.step / .fields
             place.disp += access.disp - (.way < 0 ? cast(s64, (width - 1) * group.step) : 0)
             if group.step and not isAlone
             {
-                place.index = group.isHalved ? half : isTriple ? triple : index
-                place.scale = isTriple ? 0_u8 : cast(u8, Math.trailingZeros(group.step / .fields))
+                place.index = group.isHalved ? half : stride == 3 ? triple : stride == 16 ? wide : index
+                place.scale = stride == 3 ? 0_u8 : stride == 16 ? 3 : cast(u8, Math.trailingZeros(stride))
             }
 
             let op = ref .body().vectorOps[access.op]
@@ -2857,6 +2865,11 @@ private impl Vectorizer
         if triple != NoValue and (not isOnce or hasRest)
         {
             .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: triple, a: triple, b: NoValue, c: NoValue, imm: width * 3})
+        }
+
+        if wide != NoValue and (not isOnce or hasRest)
+        {
+            .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: wide, a: wide, b: NoValue, c: NoValue, imm: width * 2})
         }
 
         if half != NoValue and (not isOnce or hasRest)
@@ -2944,6 +2957,12 @@ private impl Vectorizer
         {
             let tripled = .binary(.Mul, .I64, first, constant(.I64, 3))
             .emit(Inst{op: .Copy, type: .I64, dst: triple, a: .valueOf(tripled, .I64), b: NoValue, c: NoValue})
+        }
+
+        if wide != NoValue
+        {
+            let twice = .binary(.Mul, .I64, first, constant(.I64, 2))
+            .emit(Inst{op: .Copy, type: .I64, dst: wide, a: .valueOf(twice, .I64), b: NoValue, c: NoValue})
         }
 
         .addPart(.Step, NoValue, step, rest == width ? copies : copies / 2)

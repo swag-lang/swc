@@ -384,20 +384,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ## Import scale, project dependencies and asset delivery
 
-### std.prism.import.030 — Scale deferred glTF preparation with referenced attributes
-
-- Tags: #optim #test #memory #3d #streaming
-- Next: Generate GLB and external glTF grids of 1k, 10k and 50k separate triangles with distinct
-  position, normal, UV and index views. Force deferMeshBuffers. Compare local pairs or
-  generation-stamped scratch against document-wide remaps in deferPrimitive.
-- Evidence: Two fresh u32 tables per eligible primitive initialize 4P(A+V) bytes cumulatively.
-  At 50k primitives and four accessors and views each, that models 74.5 GiB of initialization,
-  independent of peak RSS.
-- Done when: Report initialized slots, allocations, RSS and time against merged and instanced
-  controls. Scale with references touched. Preserve recipe identity and output for shared views,
-  meshopt, Draco, fallback and cancellation.
-- Related: std.prism.import.003, std.prism.006
-
 ### std.prism.import.031 — Decide GLB range loading before reading the entire root
 
 - Tags: #optim #test #memory #3d #streaming
@@ -412,7 +398,7 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Done when: The threshold alone selects partial reads when eligible. Track actual bytes and
   verify identical diagnostics, bounds and final content for path, memory and mixed external
   dependencies. Charge all required eager data.
-- Related: std.prism.import.030, std.assets.016
+- Related: std.assets.016
 
 ### std.prism.import.032 — Expose triangulation fallbacks that can change a surface
 

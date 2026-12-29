@@ -241,10 +241,10 @@ private func positionBounds(accessor: *const AccessorEntry)->Bounds
 // come from, as `Parser.deferPrimitive` collects them.
 private struct Deferral
 {
-    recipe:    PrimitiveRecipe
-    pieces:    Array!{RangePiece}
-    accessors: Array!{u32}     // Index in the recipe of each document accessor, plus one.
-    views:     Array!{u32}     // Index in the recipe of each compressed document view, plus one.
+    recipe:      PrimitiveRecipe
+    pieces:      Array!{RangePiece}    // One piece per recipe view before merging.
+    // Position, normal, tangent, color, indices, and one accessor per coordinate set.
+    accessorIds: [MaxTexCoordSets + 5] u32    // Document accessor IDs in recipe order.
 }
 
 // Marks an accessor or a view that cannot be deferred.
@@ -289,8 +289,6 @@ impl Parser
         }
 
         var deferral: Deferral
-        deferral.accessors.resize(.document.accessors.count)
-        deferral.views.resize(.document.bufferViews.count)
         let recipe = ref deferral.recipe
         recipe.primitive.mode = primitive.mode
 
@@ -378,9 +376,10 @@ impl Parser
             return Rejected
         }
 
-        if deferral.accessors[index]
+        let next = cast(u32, deferral.recipe.accessors.count)
+        for mapped in next where deferral.accessorIds[mapped] == index
         {
-            return deferral.accessors[index] - 1
+            return mapped
         }
 
         var accessor = .document.accessors[index]
@@ -426,8 +425,8 @@ impl Parser
         }
 
         deferral.recipe.accessors.add(accessor)
-        deferral.accessors[index] = cast(u32, deferral.recipe.accessors.count)
-        return deferral.accessors[index] - 1
+        deferral.accessorIds[next] = index
+        return next
     }
 
     // Records the bytes an accessor reads in buffer view `index`, `span` bytes from `byteOffset`
@@ -447,9 +446,9 @@ impl Parser
         var length     = view.byteLength
         if compressed
         {
-            if deferral.views[index]
+            for ref piece, mapped in deferral.pieces where piece.range.isEncoded() and piece.range.encoding.view == index
             {
-                return deferral.views[index] - 1
+                return cast(u32, mapped)
             }
 
             range = .fileRange(compressed.buffer, compressed.byteOffset, compressed.byteLength)
@@ -476,11 +475,6 @@ impl Parser
         }
 
         recipe.views.add(BufferViewEntry{byteLength: length, byteStride: view.byteStride})
-        if compressed
-        {
-            deferral.views[index] = cast(u32, recipe.views.count)
-        }
-
         deferral.pieces.add(RangePiece{range: #move range})
         recipe.viewRanges.add(cast(u32, deferral.pieces.count - 1))
         recipe.viewOffsets.add(0)

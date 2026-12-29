@@ -238,6 +238,7 @@ struct ProbeRequest
     diffuse:          F32x3
     specular:         F32x3
     hasDiffuse, hasSpecular, hasLocal: bool     // `hasLocal` separates the local light of the specular lobe from the sky.
+    hasDiffuseSky:                    bool     // Keep the sky's share of the diffuse hemisphere for sheen.
 }
 
 // What the probes give to a surface.
@@ -248,6 +249,7 @@ struct ProbeLight
     specular:    F32x3
     sky:         F32x4
     displayGain: f32       // Intensity applied to the covered light, separately from geometric sky visibility.
+    diffuseSky:  F32x3     // Irradiance from the sky in physical units, before applying display gain.
     diagnostics: F32x4     // Confidence, relative weight, mean depth bound.
 }
 
@@ -587,7 +589,7 @@ impl ProbeField
         // Square-root interpolation hides the grid in the displayed image. Repeating it at every bounce suppresses isolated bright
         // samples from small mesh lights.
         var result: ProbeLight
-        var reflectedPower: F32x3
+        var reflectedPower, diffusePower, diffuseSkyPower: F32x3
         var weightSum       = 0.0_f32
         var visibleCoverage = 0.0_f32
         var eligible        = 0.0_f32
@@ -667,6 +669,12 @@ impl ProbeField
             {
                 let light = Swag.max(.sampleAtlas(atlases.x, (place + diffuseUv) * scale.xy).xyz, 0.0_f32)
                 result.irradiance += (.isLinear ? light : Swag.sqrt(light)) * weight
+                if request.hasDiffuseSky
+                {
+                    let local = .sampleAtlas(atlases.x, (place + diffuseUv + cast(F32x2, [0, localUv])) * scale.xy).xyz
+                    diffusePower    += light * weight
+                    diffuseSkyPower += Swag.max(light - local, 0.0_f32) * weight
+                }
             }
 
             result.diagnostics += cast(F32x4, [0, 0, covered * bound, 0])
@@ -707,10 +715,13 @@ impl ProbeField
         let specular   = result.specular / normalizer
         let irradiance = result.irradiance / normalizer
         let reflected  = specular * specular
-        let sky = request.hasLocal ? reflected * (result.sky.xyz / Swag.max(reflectedPower, 1e-20_f32)) : splat3(0)
+        let sky        = request.hasLocal ? reflected * (result.sky.xyz / Swag.max(reflectedPower, 1e-20_f32)) : splat3(0)
+        // Keep the same squared visibility attenuation when the normalization floor applies.
+        let diffuse    = .isLinear ? irradiance * (weightSum / normalizer) : irradiance * irradiance
+        let diffuseSky = request.hasDiffuseSky ? diffuse * (diffuseSkyPower / Swag.max(diffusePower, 1e-20_f32)) : splat3(0)
         return {
-            // Keep the same squared visibility attenuation when the normalization floor applies.
-            irradiance: .isLinear ? irradiance * (weightSum / normalizer) : irradiance * irradiance,
+            irradiance: diffuse,
+            diffuseSky: diffuseSky,
             coverage: coverage / Swag.max(eligible, 0.125),
             specular: reflected - sky,
             sky: withAlpha(sky, result.sky.w / normalizer),
@@ -829,6 +840,7 @@ impl ProbeField
             result.irradiance  += light.irradiance * share
             result.specular    += light.specular * share
             result.sky         += light.sky * share
+            result.diffuseSky  += light.diffuseSky * share
             remaining          -= share
         }
 
@@ -845,6 +857,7 @@ impl ProbeField
         result.specular    *= intensity
         result.sky         *= cast(F32x4, [intensity, intensity, intensity, 1 / covered])
         result.diagnostics /= covered
+        result.diffuseSky  /= covered
         return result
     }
 

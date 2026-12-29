@@ -279,12 +279,12 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
         func sampleProbeHandoff(push: HandoffPush)
         {
             let field = ProbeField{volume: push.volume, data: push.data}
-            let light = field.gather({position: [0.5, 0.5, 0.5], normal: [0, 1, 0], specular: [0, 1, 0],
-                                      hasSpecular: true, hasLocal: true})
+            let light = field.gather({position: [0.5, 0.5, 0.5], normal: [0, 1, 0], diffuse: [0, 1, 0], specular: [0, 1, 0],
+                                      hasDiffuse: true, hasSpecular: true, hasLocal: true, hasDiffuseSky: true})
             let result = writableAt!{F32x4}(push.result)
             result[0] = withAlpha(light.specular, light.coverage)
             result[1] = light.sky
-            result[2] = [light.displayGain, 0, 0, 0]
+            result[2] = withAlpha(light.diffuseSky, light.displayGain)
         }
         """)
 
@@ -320,7 +320,8 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
             for x in size.width
             {
                 let fromSky = source == 0 or source == 2 and (x / (Texels + 2)) % 2 == 1
-                let lit = fromSky ? y >= skyRow : y >= localRow and y < skyRow
+                let diffuse = y < rows * (Texels + 2)
+                let lit = diffuse or (fromSky ? y >= skyRow : y >= localRow and y < skyRow)
                 atlas.add(lit ? cast(Shading.F32x4, [energy.x, energy.y, energy.z, fromSky ? 1.0_f32 : 0.0_f32]) : cast(Shading.F32x4, [0, 0, 0, 0]))
             }
         }
@@ -348,9 +349,11 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
                        Format.toString("local reflection for source % channel %: %", source, channel, result[0][channel]))
             Swag.check(Math.abs(result[1][channel] - energy[channel] * gain * openness) < 0.002,
                        Format.toString("sky reflection for source % channel %: %", source, channel, result[1][channel]))
+            Swag.check(Math.abs(result[2][channel] - energy[channel] * openness) < 0.002,
+                       Format.toString("diffuse sky for source % channel %: %", source, channel, result[2][channel]))
         }
 
         Swag.require(Math.abs(result[0].w - 1) < 0.002 and Math.abs(result[1].w - openness) < 0.002)
-        Swag.require(result[2].x == gain)
+        Swag.require(result[2].w == gain)
     }
 }

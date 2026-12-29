@@ -2801,21 +2801,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   sides of the sky rounding threshold and still tracks real edits.
 - Related: std.prism.gi.023
 
-### std.prism.gi.115 — Separate local light from sky openness in cloth sheen
-
-- Tags: #bug #rendering #3d
-- Evidence: the Charlie sheen lobe still estimates sky openness
-  from combined diffuse probe irradiance. With a blocked red
-  sky and blue light carried by the probes, the blue contributes
-  to the estimated openness and the sheen adds a red sky term.
-- Next: isolate white sheen in an enclosed receiver with a
-  red environment and a blue local source. Use separate local
-  and sky terms evaluated for the broad sheen lobe.
-- Done when: local light still illuminates the cloth with a
-  closed sky, and the exposed control keeps normal Charlie
-  environment lighting.
-- Related: std.prism.gi.037, std.prism.gi.111
-
 ### std.prism.gi.116 — Sample probe light symmetrically in isotropic fog
 
 - Tags: #bug #rendering #3d

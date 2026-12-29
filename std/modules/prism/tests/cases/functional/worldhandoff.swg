@@ -87,6 +87,18 @@ func requireMirror(mirror, source: *const RenderWorld)
     requireVector(mirror.lightPosition(light), {1, 0, 0})
     Swag.require(mirror.contains(added) and mirror.contains(moved))
 
+    // One delta grows the mirror and leaves a hole before the last appended slot.
+    let growthCursor = mirror.changeCursor()
+    let retired      = source.add(0, Matrix4x4.createTranslation({0, 0, 3}))
+    let far          = source.add(0, Matrix4x4.createTranslation({0, 0, 4}))
+    source.remove(retired)
+    source.setTransform(far, Matrix4x4.createTranslation({0, 0, 5}))
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(not mirror.contains(retired) and mirror.contains(far))
+    slots.clear()
+    Swag.require(mirror.changedSlots(growthCursor, ref slots) and slots.toSlice() == [retired.slot, far.slot, retired.slot, far.slot])
+    requireMirror(ref mirror, ref source)
+
     // A cleared and extracted source goes whole again.
     source.extract(ref scene)
     Swag.require(handoff.publish(ref source))
@@ -334,6 +346,7 @@ func waitForWorldPacket(handoff: *WorldHandoff, ready: u32, serial: u64)
     var reports: [1] ViewSubmission
     expect renderer.renderViews(ref replacement, frame.views(), reports)
     Swag.require(reports[0].status == .Submitted and not (expect reports[0].pollReady(gpu)))
+    Swag.require(reports[0].simulationTick.known and reports[0].simulationTick.value == 5)
 
     var finish: CommandList
     finish.barrier(Barrier.ofTarget(target, .Color, .ColorTarget, .ShaderRead))
@@ -349,6 +362,11 @@ func waitForWorldPacket(handoff: *WorldHandoff, ready: u32, serial: u64)
     Swag.require(presented.lease == lease and
                  presented.serial == reports[0].serial and
                  presented.ready == available)
+    let state = unwrap renderer.stateOf(view)
+    state.frameProfiler.collect(gpu)
+    let profile = unwrap renderer.frameStats(view)
+    Swag.require(profile.submissionSerial == presented.serial and profile.simulationTick.known and profile.simulationTick.value == 5)
+    Swag.require(profile.tickets[graphics] == reports[0].tickets[graphics] and profile.tickets[graphics] != available)
     Swag.require(exchange.release(presented.lease) and exchange.isDrained(completion))
     Swag.require(not exchange.take(completion).lease.isValid())
 }

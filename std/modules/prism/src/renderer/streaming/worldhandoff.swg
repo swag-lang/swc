@@ -282,6 +282,12 @@ internal impl WorldChanges
             target.deformation.resize(.deformElements)
         }
 
+        // A delta can append many slots. Size the columns once before placing their records.
+        if .slotCount > target.slotCount()
+        {
+            target.resizeSlots(.slotCount)
+        }
+
         for record in .records
         {
             target.applySlot(record, .deformation.toSlice())
@@ -428,10 +434,7 @@ internal impl RenderWorld
     mtd applySlot(record: SlotRecord, deformation: [..] const Vector4)
     {
         let slot = record.slot
-        if slot >= .meshes.count
-        {
-            .resizeSlots(slot + 1)
-        }
+        Swag.assert(slot < .meshes.count)
 
         .transforms[slot]     = record.transform
         .normalMatrices[slot] = record.normalMatrix

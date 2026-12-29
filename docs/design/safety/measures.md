@@ -640,3 +640,5 @@ with no walk added: not measured.
 `sema`, before / after: `core` 3,984.4 / 3,983.6, `gui` 18,628 / 18,632.
 
 **No condition on an `opEquals` that the compiler calls.** One test by condition of a function, with no walk: not measured.
+
+**A lock or an atomic that a task has is not moved.** Millions of instructions of `sema`, before / after: `core` 3,983.8 / 3,986.6, `gui` 18,633 / 18,642.

@@ -490,12 +490,13 @@ impl IRenderOverlay for SlotOverlay
     defer gpu.destroyTarget(first)
     let second = expect gpu.createTarget({width: 16, height: 16, sampled: true})
     defer gpu.destroyTarget(second)
-    let third = expect gpu.createTarget({width: 16, height: 16})
+    let third = expect gpu.createTarget({width: 16, height: 16, sampled: true})
     defer gpu.destroyTarget(third)
     let deadSource = expect gpu.createTarget({width: 16, height: 16, sampled: true})
     gpu.destroyTarget(deadSource)
     let inputsA:         [1] ViewTexture    = [{material: 0, target: first}]
     let inputsB:         [1] ViewTexture    = [{material: 0, target: second}]
+    let inputsC:         [1] ViewTexture    = [{material: 0, target: third}]
     let stale:           [1] ViewTexture    = [{material: 0, target: deadSource}]
     var failing = SlotOverlay{failDraw: true}
     var skipped:         SlotOverlay
@@ -510,8 +511,21 @@ impl IRenderOverlay for SlotOverlay
     let before = device.batches.count
 
     requireError(try renderer.renderViews(ref world, views, reports[until 1]), Errors.BadParameterError)
+
+    // The third output would close the two existing dependencies into a cycle.
+    views[0].textures = inputsC
+    requireError(try renderer.renderViews(ref world, views, reports), Errors.BadParameterError,
+                 message: "view 1 reads the output of view 3 before it is produced")
+    for report in reports
+    {
+        Swag.require(report.status == .Skipped and not report.serial)
+    }
+
+    Swag.require(device.batches.count == before)
+    views[0].textures = []
     views[1].textures = inputsB
-    requireError(try renderer.renderViews(ref world, views, reports), Errors.BadParameterError)
+    requireError(try renderer.renderViews(ref world, views, reports), Errors.BadParameterError,
+                 message: "view 2 reads the output of view 2 before it is produced")
     views[1].textures = stale
     requireError(try renderer.renderViews(ref world, views, reports))
     Swag.require(device.batches.count == before and reports[0].status == .Skipped)
@@ -651,15 +665,21 @@ impl IRenderOverlay for RejectHostView
                          settings: {neutralLighting: true, samples: 1}}
     }
 
+    requests[0].simulationTick = {value: 0, known: true}
+    requests[2].simulationTick = {value: 17, known: true}
     var reports: [3] ViewSubmission
     device.holdQueues = true
     expect renderer.renderViews(ref world, requests, reports)
     for report, index in reports
     {
         Swag.require(report.status == .Submitted and report.serial == index + 1)
+        Swag.require(report.simulationTick.known == requests[index].simulationTick.known and
+                     report.simulationTick.value == requests[index].simulationTick.value)
         Swag.require((unwrap renderer.frameStats(requests[index].view)).submissionSerial == 0)
     }
 
+    let firstTickets = reports[0].tickets
+    let lastTickets  = reports[2].tickets
     let last = ref reports[2]
     Swag.require(not (expect last.pollReady(gpu)))
     expect last.waitForUses(gpu)
@@ -671,7 +691,7 @@ impl IRenderOverlay for RejectHostView
     requireError(try renderer.renderViews(ref world, requests, reports), Errors.BadParameterError)
     for report in reports
     {
-        Swag.require(report.status == .Skipped and report.serial == 0)
+        Swag.require(report.status == .Skipped and report.serial == 0 and not report.simulationTick.known)
     }
 
     Swag.require(device.batches.count == batches)
@@ -680,17 +700,30 @@ impl IRenderOverlay for RejectHostView
     var reject: RejectHostView
     let overlays: [1] IRenderOverlay = [ref reject]
     requests[1].overlays = overlays
+    requests[0].simulationTick = {value: 21, known: true}
+    requests[1].simulationTick = {value: 22, known: true}
+    requests[2].simulationTick = {value: 23, known: true}
     requireError(try renderer.renderViews(ref world, requests, reports), Swag.SystemError)
-    Swag.require(reports[0].status == .Submitted and reports[0].serial == 4)
+    Swag.require(reports[0].status == .Submitted and reports[0].serial == 4 and reports[0].simulationTick.value == 21)
     let completed = unwrap renderer.frameStats(requests[0].view)
     Swag.require(completed.gpuTimed and completed.submissionSerial == 1)
-    Swag.require(reports[1].status == .Failed and reports[1].serial == 5)
-    Swag.require(reports[2].status == .Skipped and reports[2].serial == 0)
+    Swag.require(completed.simulationTick.known and completed.simulationTick.value == 0)
+    for ticket, queue in completed.tickets
+    {
+        Swag.require(ticket == firstTickets[queue])
+    }
+    Swag.require(reports[1].status == .Failed and reports[1].serial == 5 and reports[1].simulationTick.value == 22)
+    Swag.require(reports[2].status == .Skipped and reports[2].serial == 0 and not reports[2].simulationTick.known)
     Swag.require(not (expect reports[1].pollReady(gpu)) and not (expect reports[2].pollReady(gpu)))
 
     expect renderer.renderViews(ref world, requests[2 until 3], reports[2 until 3])
     Swag.require(reports[2].status == .Submitted and reports[2].serial == 6)
-    Swag.require((unwrap renderer.frameStats(requests[2].view)).submissionSerial == 3)
+    let resumed = unwrap renderer.frameStats(requests[2].view)
+    Swag.require(resumed.submissionSerial == 3 and resumed.simulationTick.known and resumed.simulationTick.value == 17)
+    for ticket, queue in resumed.tickets
+    {
+        Swag.require(ticket == lastTickets[queue])
+    }
     expect reports[2].waitForUses(gpu)
     Swag.require(expect reports[2].pollReady(gpu))
 }

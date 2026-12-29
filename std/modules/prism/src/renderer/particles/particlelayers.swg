@@ -8,7 +8,7 @@ struct ParticlePaneTilesPass
     nearest, rear: GraphResource
     tiles:         GraphResource
     size:          Shading.U32x2
-    sampler:       u32
+    paneOrigin:    u32
 }
 
 impl IRenderPass for ParticlePaneTilesPass
@@ -18,7 +18,7 @@ impl IRenderPass for ParticlePaneTilesPass
         commands.setPipeline(.pipeline)
         commands.setPushConstants(Shading.ParticlePaneTilesPush{.size, graph.textureDescriptor(.nearest).index,
                                                                 graph.textureDescriptor(.rear).index,
-                                                                graph.bufferDescriptor(.tiles).index, .sampler})
+                                                                graph.bufferDescriptor(.tiles).index, .paneOrigin})
         commands.dispatch((.size.x + 63) / 64, (.size.y + 63) / 64)
     }
 }
@@ -47,7 +47,7 @@ impl Renderer
 {
     // Classify once from the sampled pane depths, before the three capture passes. Each
     // capture keeps the original draw order and does its exact depth test on surviving ribbons.
-    mtd declareParticlePaneMasks(d: *const ViewDraw, passes: *ViewPasses, draws: *const ParticleDraws, nearest, rear: GraphResource)->GraphResource fail
+    mtd declareParticlePaneMasks(d: *const ViewDraw, passes: *ViewPasses, draws: *const ParticleDraws, nearest, rear: GraphResource, paneOrigin: u32)->GraphResource fail
     {
         if draws.ribbonCount < ParticleDraws.MinPaneSegments
         {
@@ -66,7 +66,7 @@ impl Renderer
         graph.read(reduce, nearest)
         graph.read(reduce, rear)
         graph.write(reduce, tiles)
-        passes.particlePaneTiles = {.particlePipelines.paneTiles, nearest, rear, tiles, [d.width, d.height], .defaultEntry.index}
+        passes.particlePaneTiles = {.particlePipelines.paneTiles, nearest, rear, tiles, [d.width, d.height], paneOrigin}
         passes.recorders.add(ref passes.particlePaneTiles)
 
         let classify = graph.addPass("particle pane masks", .Compute)

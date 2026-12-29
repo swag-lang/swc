@@ -1881,20 +1881,21 @@ internal impl Renderer
             }
 
             let layersPanes = not d.overlap.isEmpty()
-            let crop = layersPanes and not splitsAlpha and cast(u64, d.width) * d.height > TransmissionRegion.PaneDepthPixels
+            let crop = layersPanes and cast(u64, d.width) * d.height > TransmissionRegion.paneDepthBudget(splitsAlpha)
                        ? d.overlap.depthCrop(d.width, d.height) : TransmissionRegion{}
+            let paneOrigin = crop.depthOrigin()
+            let paneWidth  = crop.isEmpty() ? d.width : crop.right - crop.left
+            let paneHeight = crop.isEmpty() ? d.height : crop.bottom - crop.top
             var paneDepth: GraphResource
             if splitsAlpha or layersPanes
             {
                 if try me.preparePaneDepth(paneKeySlice, required: hasGpuParticles)
                 {
-                    let width  = crop.isEmpty() ? d.width : crop.right - crop.left
-                    let height = crop.isEmpty() ? d.height : crop.bottom - crop.top
-                    paneDepth = .createTexture("pane depth", {width, height, format: .Depth32Float, renderable: true, mipmaps: false})
+                    paneDepth = .createTexture("pane depth", {paneWidth, paneHeight, format: .Depth32Float, renderable: true, mipmaps: false})
                     paneDepthPass.keys  = paneKeySlice
                     paneDepthPass.depth = paneDepth
                     paneDepthPass.crop  = crop
-                    transparentPass.frame.paneDepthOrigin = crop.depthOrigin()
+                    transparentPass.frame.paneDepthOrigin = paneOrigin
                     let paneDepthDecl = .addPass("transmission depth", recordSlots: 1)
                     readViewTextures(graph, paneDepthDecl, d.inputs.toSlice())
                     .use(paneDepthDecl, paneDepth, .DepthTarget)
@@ -1927,6 +1928,8 @@ internal impl Renderer
                 deref overlappingFront     = deref behindGlass
                 overlappingFront.keys      = blendKeys.toSlice()
                 overlappingFront.paneDepth = paneDepth
+                overlappingFront.frame.paneDepthOrigin = paneOrigin
+                overlappingBack.frame.paneDepthOrigin  = paneOrigin
                 overlappingBack.keys       = overlappingFront.keys
                 overlappingBack.paneDepth  = paneDepth
                 overlappingBack.paneClip   = .AlphaBehind
@@ -1942,7 +1945,7 @@ internal impl Renderer
                 var rearDepth: GraphResource
                 if splitsAlpha
                 {
-                    rearDepth = .createTexture("second pane depth", {d.width, d.height, format: .Depth32Float, renderable: true, mipmaps: false})
+                    rearDepth = .createTexture("second pane depth", {paneWidth, paneHeight, format: .Depth32Float, renderable: true, mipmaps: false})
                     deref rearDepthPass   = deref paneDepthPass
                     rearDepthPass.depth   = rearDepth
                     rearDepthPass.nearest = paneDepth
@@ -1952,14 +1955,20 @@ internal impl Renderer
                     .use(rearDepthDecl, rearDepth, .DepthTarget)
                     recorders.add(rearDepthPass)
 
+                    if paneOrigin != 0
+                    {
+                        transparentPass.rearDepth = rearDepth
+                    }
+
                     overlappingBack.rearDepth = rearDepth
                     deref betweenPanes        = deref overlappingFront
                     betweenPanes.rearDepth    = rearDepth
                     betweenPanes.paneClip     = .AlphaBetween
+                    betweenPanes.clipRegion   = crop
                     d.alphaStages[3]          = true
                     if hasParticles
                     {
-                        let masks = try me.declareParticlePaneMasks(d, passes, ref particles, paneDepth, rearDepth)
+                        let masks = try me.declareParticlePaneMasks(d, passes, ref particles, paneDepth, rearDepth, paneOrigin)
                         overlappingBack.particles.paneMasks  = masks
                         betweenPanes.particles.paneMasks     = masks
                         overlappingFront.particles.paneMasks = masks
@@ -2039,7 +2048,7 @@ internal impl Renderer
                 if not region.isEmpty() and me.glassRefractionPipeline.isValid()
                 {
                     let opaqueDepth = gbufferPass.itemCount() ? d.gbuffer : GraphResource{}
-                    deref glassRefraction = {pipeline: me.glassRefractionPipeline, constants: {scene: me.rayScene.tables(), paneOrigin: crop.depthOrigin()}, regions: volume.regions,
+                    deref glassRefraction = {pipeline: me.glassRefractionPipeline, constants: {scene: me.rayScene.tables(), paneOrigin: paneOrigin}, regions: volume.regions,
                                              paneDepth: paneDepth, opaqueDepth: opaqueDepth, nearest: volume.nearest, sampler: me.screenSpace.nearest}
                     glassRefraction.declare(graph, d.top, d.width, d.height, d.inputs.toSlice())
                     let second = volume.regions[1]
@@ -2148,6 +2157,18 @@ internal impl Renderer
                 var alphaRegion: TransmissionRegion
                 if capturesAlpha
                 {
+                    alphaRegion = me.alphaCaptureRegion(stage, d.cameraFrame)
+                    if not stage.clipRegion.isEmpty()
+                    {
+                        alphaRegion = alphaRegion.intersected(stage.clipRegion)
+                        if alphaRegion.isEmpty()
+                        {
+                            continue
+                        }
+
+                        stage.clipRegion = alphaRegion
+                    }
+
                     if not capture.layers.isValid()
                     {
                         capture = AlphaResources.declare(graph, d.width, d.height, me.device.features())
@@ -2155,7 +2176,6 @@ internal impl Renderer
 
                     let clear = .addPass(clearNames[index], .Compute)
                     .write(clear, capture.layers)
-                    alphaRegion = me.alphaCaptureRegion(stage, d.cameraFrame)
                     passes.alphaClearPasses[index] = {me.alphaClearPipeline, capture.layers, d.width, alphaRegion}
                     recorders.add(ref passes.alphaClearPasses[index])
                     stage.capture = capture

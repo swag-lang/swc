@@ -6,6 +6,8 @@
 // in this bake. Ship the directory as `prism-shaders` beside the executable, or name it with
 // `SWAG_PRISM_SHADERS` or `VulkanDeviceOptions.bakedShaders`. A different device profile can
 // choose other stage variants. A failed bake preserves the last published set.
+// The bake checks the published modules with SPIRV-Tools v2025.1. Set SWAG_SPIRV_VAL
+// to the validator executable when spirv-val is installed outside PATH.
 #import("core", location: "swag@std")
 #import("prism", location: "swag@std")
 
@@ -15,6 +17,8 @@ const CoverageFile = "shader-coverage.json"
 const BakeSamples: [2] u32 = [1, 4]
 const FrameSize = 64_u32
 const OddMeterSize = 65_u32
+const SpirvTarget = "vulkan1.3"
+const SpirvToolsVersion = "SPIRV-Tools v2025.1"
 
 struct BakeScene
 {
@@ -26,6 +30,20 @@ struct BakeArtifact
 {
     path:  String
     bytes: u64
+}
+
+struct ShaderValidator
+{
+    executable: String
+    version:    String
+}
+
+struct ShaderValidation
+{
+    version: String
+    target:  String
+    packs:   u64
+    modules: u64
 }
 
 struct BakeCoverage
@@ -42,7 +60,8 @@ struct BakeCoverage
     neutralFallbacks:  bool = true
     emptyFrames:       bool = true
     scenes:            Array!{BakeScene}
-    stages:            Array!{BakeArtifact}
+    stages:           Array!{BakeArtifact}
+    validation:       ShaderValidation
 }
 
 #main
@@ -62,7 +81,8 @@ struct BakeCoverage
 // Keeps unpublished artifacts and driver caches in a separate directory until the bake succeeds.
 func bakeShipping(output, scenes: string)->struct {scenes, compiled: u64} fail
 {
-    let root    = try Path.absolute(output)
+    let validator = try openShaderValidator()
+    let root      = try Path.absolute(output)
     let stage   = Path.combine(root, Format.toString(".shader-bake-%", Guid128.random()))
     let cache   = Path.combine(stage, "cache")
     let empty   = Path.combine(stage, "empty")
@@ -98,6 +118,8 @@ func bakeShipping(output, scenes: string)->struct {scenes, compiled: u64} fail
     let portable = Path.combine(stage, "portable")
     try Directory.create(portable)
     try collectPacks(Path.combine(cache, "shaders"), portable, ref coverage)
+    coverage.validation = try validateShaderPacks(ref validator, portable, Path.combine(stage, "validate.spv"), ref coverage)
+    try writeCoverage(portable, ref coverage)
     let published = Path.combine(root, "shaders")
     try publishPacks(portable, published)
 
@@ -202,7 +224,7 @@ func isPortableStageFile(name: string)->bool
            (Utf8.startsWith(name, "shader-") and (Utf8.endsWith(name, ".swagpack") or Utf8.endsWith(name, ".cookmanifest")))
 }
 
-// Separates the shader packs from driver caches and writes their deterministic inventory.
+// Separates the shader packs from driver caches and records their inventory.
 func collectPacks(cache, portable: string, coverage: *BakeCoverage) fail
 {
     var files = try Directory.enumerateFiles(cache)
@@ -229,7 +251,69 @@ func collectPacks(cache, portable: string, coverage: *BakeCoverage) fail
     {
         fail Errors.InvalidFormatError{"the shader bake produced no portable stage set"}
     }
+}
 
+// Checks the validator before opening Vulkan or preparing files for publication.
+func openShaderValidator()->ShaderValidator fail
+{
+    let configured = Env.variable("SWAG_SPIRV_VAL")
+    let executable = configured.isEmpty() ? String.from("spirv-val") : configured
+    var process: Env.Process
+    catch { process = try Env.runProcess(executable, ["--version"]) } as error
+    {
+        fail Errors.BadParameterError{Errors.mkString(Format.toString("cannot start shader validator '%' (%)", executable, Errors.message(error)))}
+    }
+
+    let output  = String.from(process.standardOutput())
+    let end     = Math.min(Utf8.indexOf(output, "\n"), output.count)
+    let version = String.from(Latin1.trim(output[until end]))
+    if process.exitCode() != 0 or
+       (version != SpirvToolsVersion and not Utf8.startsWith(version, String.join(SpirvToolsVersion, " ")))
+    {
+        fail Errors.BadParameterError{Errors.mkString(Format.toString("shader bake needs % and found '%' from '%'",
+                                                                      SpirvToolsVersion, version, executable))}
+    }
+
+    return {executable, version}
+}
+
+// Checks every listed pack and runs spirv-val once per distinct SPIR-V payload.
+func validateShaderPacks(validator: *const ShaderValidator, portable, temporary: string, coverage: *const BakeCoverage)->ShaderValidation fail
+{
+    var checked: HashTable!{Hash.Sha256.Digest, bool}
+    for ref artifact in coverage.stages
+    {
+        var words: Array!{u32}
+        catch { words = try Prism.ShaderCache.readWords(Path.combine(portable, artifact.path)) } as error
+        {
+            fail Errors.InvalidFormatError{Errors.mkString(Format.toString("cannot read SPIR-V from shader pack '%' (%)",
+                                                                           artifact.path, Errors.message(error)))}
+        }
+
+        let bytes  = Swag.makeSlice(cast([*] const u8, words.storage()), words.count * #sizeof(u32))
+        let digest = Hash.Sha256.compute(bytes)
+        if checked.contains(digest)
+        {
+            continue
+        }
+
+        discard try File.writeAllBytes(temporary, bytes)
+        let result = try Env.runProcess(validator.executable, ["--target-env", SpirvTarget, temporary])
+        if result.exitCode() != 0
+        {
+            let details = String.from(result.standardError())
+            fail Errors.InvalidFormatError{Errors.mkString(Format.toString("spirv-val does not accept shader pack '%' from '%' for % (%)",
+                                                                           artifact.path, coverage.toolchain, SpirvTarget, Latin1.trim(details)))}
+        }
+
+        discard checked.add(digest, true)
+    }
+
+    return {version: validator.version, target: String.from(SpirvTarget), packs: coverage.stages.count, modules: checked.count}
+}
+
+func writeCoverage(portable: string, coverage: *const BakeCoverage) fail
+{
     var buffer: ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.Json}
     encoder.serializer.options.saveBlanks = true

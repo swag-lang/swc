@@ -241,11 +241,6 @@ internal impl BorrowedView
                 view.scene = null
                 .scene     = #move deref scene
                 Memory.delete(scene)
-                if .pickCopy.pending()
-                {
-                    .pickCopy.cancel()
-                }
-
                 .exchange.discardReady()
                 for ref rendered in .output.published.recent
                 {
@@ -405,15 +400,6 @@ internal impl BorrowedView
             return
         }
 
-        scope
-        {
-            Sync.scopedLock(ref view.mutex)
-            if view.scene
-            {
-                .pickCopy.cancel()
-            }
-        }
-
         .pickCopy.publish(view, gpu)
     }
 
@@ -425,11 +411,9 @@ internal impl BorrowedView
         }
 
         var pick: PickRequest
-        var changingScene = false
         scope
         {
             Sync.scopedLock(ref view.mutex)
-            changingScene = view.scene != null
             if view.firstPick
             {
                 pick = view.picks[view.firstPick - 1].request
@@ -443,9 +427,9 @@ internal impl BorrowedView
 
         let published = ref .output.published
         var result: ViewPick
-        if let rendered = published.findPickFrame(pick) where not changingScene
+        if let rendered = published.findPickFrame(pick)
         {
-            result = pickRenderedFrame(ref .renderer, ref .worlds, not .scene.animations.isEmpty(), rendered, pick, readback: ref .pickCopy.readback)
+            result = pickRenderedFrame(view, ref .renderer, ref .worlds, not .scene.animations.isEmpty(), rendered, pick, readback: ref .pickCopy.readback)
         }
 
         .pickCopy.offer(view, pick.serial, result)

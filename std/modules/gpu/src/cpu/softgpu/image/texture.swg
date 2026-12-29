@@ -500,7 +500,7 @@ impl Texture
             for blockX in firstX until Math.min(endX, blocksX)
             {
                 let blockIndex = cast(u64, blockY) * blocksX + blockX
-                decodeBlock(.format, source + blockIndex * blockSize, block.buffer)
+                decodeBlock(.format, Swag.makeSlice(source + blockIndex * blockSize, blockSize), block)
                 for ty in 4
                 {
                     for tx in 4

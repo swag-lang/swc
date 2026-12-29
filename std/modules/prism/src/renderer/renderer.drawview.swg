@@ -2530,7 +2530,10 @@ internal impl Renderer
         let renderGraph = ref .graph
         for _ in pieces
         {
-            let piece = jobs.pool(func|renderGraph, passes|(_) { renderGraph.recordNextPiece(passes.recorders.toSlice()) })
+            let piece = jobs.pool(func|renderGraph, passes|(part)
+            {
+                renderGraph.recordNextPiece(passes.recorders.toSlice(), part.readyAt())
+            })
             jobs.precede(piece, submit)
         }
     }

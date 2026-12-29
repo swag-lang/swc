@@ -1155,11 +1155,11 @@ impl RenderGraph
 
     // Takes the longest remaining piece when a worker starts, independent of the order in which
     // the scheduler runs its jobs. Each piece still records into its own list.
-    mtd recordNextPiece(recorders: [..] const IRenderPass)
+    mtd recordNextPiece(recorders: [..] const IRenderPass, readyTicks = 0_u64)
     {
         let index = .nextRecordPiece.add(1)
         let part = ref .recordParts[.recordOrder[index] & 0xF_FFFF]
-        .recordPart(part.pass, part.part, recorders, .recordingJob)
+        .recordPart(part.pass, part.part, recorders, .recordingJob, readyTicks)
     }
 
     // Submits the execution whose pieces are recorded, after recording the passes of a frame of one
@@ -1893,13 +1893,13 @@ private impl RenderGraph
     // Records part `part` of pass `index` into its list: the first part starts with the
     // timestamp and the barriers before the pass, the last part ends with the barriers after it
     // and the closing timestamp. Marks the recording as a job of `parent`.
-    mtd recordPart(index: u64, part: u32, recorders: [..] const IRenderPass, parent: ProfileJob)
+    mtd recordPart(index: u64, part: u32, recorders: [..] const IRenderPass, parent: ProfileJob, readyTicks = 0_u64)
     {
         let entry = .passes[index]
         let list  = ref .lists[entry.firstList + part]
         let first = part == 0
         let last  = part + 1 == entry.listCount
-        let job   = .beginJob(entry.name, parent)
+        let job   = .profiler?.beginScheduledJob(entry.name, parent, readyTicks) orelse ProfileJob{}
         let start = Time.monotonicTicks()
         list.clear()
         list.passName = entry.name

@@ -3134,6 +3134,16 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   frames differed by 6.24 codes from the same pose revisited after 64 still frames. The
   latter had isolated bright patches. Repeating the run gave 0.94 codes, against 0.95
   before the corner changes. The cause of the outlying reference is unknown.
+- On Vulkan Lavapipe, replay `periscope-silver.glb` camera 0 at High and half scale with the
+  same 32-frame turn and nine loading frames. For x 40..99, y 448..539, the mean absolute
+  error at poses 22, 23 and 30 falls from 3.99, 3.55 and 3.09 to 2.60, 2.75 and 2.94 levels.
+  Allow the environment-lit probes to support a small lighting deficit at a newly exposed
+  corner, using the existing diffuse lighting weight and keeping the gather history.
+  Eight frames after stopping, the error is 1.59 levels versus 1.62 before. Without environment
+  light, the two Uplink Gold stripe peaks stay below one and the Duo Blue three-pose entering
+  edge averages 2.98 levels versus 3.02 before. On Light Well Oculus Travel the same three
+  poses average 3.18 levels over the whole view versus 3.21 before, and the entering edge
+  averages 1.11 versus 1.10. The upper right region at pose 30 rises from 1.78 to 2.12 levels.
 - Next: compare the first four frames of each receiver with the settled pose on both sides of
   the column. Separate missing plane support from error already present in the borrowed light.
   Check the first eight frames after stopping on `forge-mirror.glb` as well.

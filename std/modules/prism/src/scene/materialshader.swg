@@ -14,6 +14,13 @@ in the shader namespace supplied by Prism. Its inputs are `worldPosition` (scene
 `geometricNormal` (unit world vector), `texCoords` (four mesh UV sets), `vertexColor` (linear RGBA) and
 `parameters` (the four values of [[Prism.Material.materialShaderParameters]]).
 Materials can share the source with different parameters.
+`worldPositionDx`, `worldPositionDy`, `texCoordDx` and `texCoordDy` supply the changes across a
+pixel in screen X and Y. Call `sampleMaterialTexture(input, map, uv, dx, dy)` with a
+`SurfaceMap.ShaderColor0`, `ShaderColor1` or `ShaderData0` binding and derivatives of the UV used
+for that sample. The corresponding [[Prism.TextureSlot]] supplies the image and sampler. The
+shader supplies the coordinates, so the slot's UV set and transform do not affect sampling.
+Color samples decode sRGB into linear RGB. Data samples stay linear. An unbound slot reads white.
+
 The function can read and replace `baseColor` (linear RGB), `metallic`, `roughness` and `occlusion`
 (each in [0, 1]) on the surface. The initial values come from the material and its textures.
 

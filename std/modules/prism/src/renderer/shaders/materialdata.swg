@@ -24,7 +24,15 @@ enum SurfaceMap: u32
     DiffuseTransmission
     DiffuseTransmissionColor
     Opacity
+    Reflection
+    ShaderColor0
+    ShaderColor1
+    ShaderData0
 }
+
+const MaterialTextureCount = 24_u32
+const FirstShaderTexture    = cast(u32, SurfaceMap.ShaderColor0)
+const ShaderTextureCount    = MaterialTextureCount - FirstShaderTexture
 
 // The material of a draw: one record of the material table, which a draw names in its push constants, so another material binds nothing.
 struct MaterialConstants
@@ -43,8 +51,8 @@ struct MaterialConstants
     diffuseTransmission: F32x4          // Color, factor.
     subsurfaceRadius:    F32x4          // World-space RGB lengths, then the share scattered.
     subsurfaceColor:     F32x4          // Scattering albedo, then one when the material gives it.
-    mappings:            [42] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W and the texture of the cooked normal Z in the second one, zero for none.
-    maps:                [21] U32x2     // Texture and sampler of each map.
+    mappings:            [MaterialTextureCount * 2] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W and the texture of the cooked normal Z in the second one, zero for none.
+    maps:                [MaterialTextureCount] U32x2     // Texture and sampler of each map.
     reflectionStrength:  f32            // Share of the reflected environment that comes from the material, negative for mirror-ball projection.
     vertexColorChannels: u32            // RGB in bit zero, alpha in bit one.
     terrainLayers:       U32x4          // Records of the layers of a terrain plus one. Zero ends them.

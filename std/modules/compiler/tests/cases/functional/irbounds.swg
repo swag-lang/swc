@@ -340,6 +340,110 @@ func buildBounds(b: *IrBuilder, seed: u64)
     }
 }
 
+// A second array can hold twice the words of the first one. Reading
+// the second to fill the first instead makes the result grow on each turn.
+#test
+{
+    enum Scale
+    {
+        Fits
+        Outside
+        Cycle
+    }
+
+    var prover: GuardProver
+    for kind in Scale
+    {
+        var module: IrModule
+        var b      = IrWriter.start(ref module, "scale", .I32, [.I64])
+        let fill   = b.addBlock()
+        let next   = b.addBlock()
+        let pass   = b.addBlock()
+        let stop   = b.addBlock()
+        let first  = b.op(.SlotAddress, .I64, b.slot(32))
+        let second = b.op(.SlotAddress, .I64, b.slot(32))
+        let index  = b.op(.And, .I64, 0, b.integer(.I64, 7))
+        let offset = b.op(.Shl, .I64, index, b.integer(.I64, 2))
+        let source = b.op(.Add, .I64, first, offset)
+        let target = b.op(.Add, .I64, second, offset)
+        b.emit({op: .MemZero, dst: NoValue, a: first, imm: 32})
+        b.emit({op: .MemZero, dst: NoValue, a: second, imm: 32})
+        b.jump(fill)
+        b.begin(fill)
+        let value = kind == .Cycle ? b.op(.Sub, .I32, b.op(.Load, .I32, target), b.integer(.I32, 1)) : b.integer(.I32, kind == .Outside ? -4 : -3)
+        b.store(.I32, source, value)
+        let word = b.op(.Load, .I32, source)
+        b.store(.I32, target, b.op(.Shl, .I32, word, b.integer(.I32, 1)))
+        if kind == .Cycle
+        {
+            b.branch(b.op(.LtS, .I32, b.integer(.I32, -5), word), fill, next)
+        }
+        else
+        {
+            b.jump(next)
+        }
+
+        b.begin(next)
+        let entry = b.op(.Load, .I32, target)
+        b.branch(b.op(.LtS, .I32, b.integer(.I32, -7), entry), pass, stop)
+        b.begin(pass)
+        b.ret(entry)
+        b.begin(stop)
+        b.trap(.Bounds)
+        Swag.require(verifyModule(ref module).isValid())
+        var graph: FlowGraph
+        var cfg:   CfgSimplifier
+        let code = ref module.functions[0]
+        graph.build(code)
+        discard prover.run(code, ref graph)
+        discard cfg.run(code)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countOf(ref module, 0, .Trap) == (kind == .Fits ? 0 : 1))
+    }
+}
+
+// Shifting the last negative value that still fits keeps its sign.
+// One step farther away from zero wraps, on either side of the range.
+#test
+{
+    var prover: GuardProver
+    for type in [IrType.I8, .I16, .I32, .I64]
+    {
+        for negative in [false, true]
+        {
+            for wraps in [false, true]
+            {
+                var module: IrModule
+                var b      = IrWriter.start(ref module, "shift", type, [type])
+                let pass   = b.addBlock()
+                let stop   = b.addBlock()
+                let zero   = b.integer(type, 0)
+                let end    = Swag.S64.Max >> cast(u32, 65 - 8 * sizeOf(type))
+                let bound  = end + (wraps ? 1_s64 : 0)
+                let edge   = b.integer(type, negative ? -bound - 1 : bound)
+                let other  = b.integer(type, negative ? -1_s64 : 1)
+                let value  = b.op(.Select, type, edge, other, imm: b.op(.Eq, type, 0, zero))
+                let scaled = b.op(.Shl, type, value, b.integer(type, 1))
+                let fits   = negative ? b.op(.LtS, type, scaled, zero) : b.op(.LtS, type, zero, scaled)
+                b.branch(fits, pass, stop)
+                b.begin(pass)
+                b.ret(scaled)
+                b.begin(stop)
+                b.trap(.Bounds)
+                Swag.require(verifyModule(ref module).isValid())
+                var graph: FlowGraph
+                var cfg:   CfgSimplifier
+                let code = ref module.functions[0]
+                graph.build(code)
+                discard prover.run(code, ref graph)
+                discard cfg.run(code)
+                Swag.require(verifyModule(ref module).isValid())
+                Swag.require(countOf(ref module, 0, .Trap) == (wraps ? 1 : 0), Format.toString("% % %", cast(u8, type), negative, wraps).toString())
+            }
+        }
+    }
+}
+
 // Negating a value clamped to [-15, 0] gives an index below sixteen. Extending either end
 // can fail, and the smallest signed input stays negative when negated.
 #test

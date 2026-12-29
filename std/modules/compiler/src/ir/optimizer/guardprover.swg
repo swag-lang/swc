@@ -22,7 +22,7 @@ struct GuardProver
         slotBounds:  Array!{SlotBound}
         writes:      Array!{TableWrite}
         missedWrite: bool
-        readingSlot: bool
+        readsOffset: bool
         finder:      PlaceFinder
         graph:       maybe *FlowGraph
         definitions: maybe *Definitions
@@ -3173,7 +3173,7 @@ private impl GuardProver
             return fits ? (isLeast ? product.least : product.most) : limit
 
         case .Shl:
-            if not bits.isKnown
+            if not bits.isKnown or bits.bits >= sizeOf(def.type) * 8
             {
                 return limit
             }
@@ -3181,12 +3181,17 @@ private impl GuardProver
             let least = .rangeOf(def.a, isSigned, true, moment, depth - 1)
             let most  = .rangeOf(def.a, isSigned, false, moment, depth - 1)
             let room  = limitOf(def.type, isSigned, false).low >> cast(u32, bits.bits)
-            if least.isNegative() or (Wide{room, 0}).isBelow(most)
+
+            // The interval that survives a signed shift has one more
+            // negative value. Shift the sign-extended end as raw bits.
+            if (Wide{room, 0}).isBelow(most) or
+               least.isNegative() and (not isSigned or least.isBelow(Wide.of(~cast #bit (s64, room))))
             {
                 return limit
             }
 
-            return Wide{(isLeast ? least : most).low << cast(u32, bits.bits), 0}
+            let result = (isLeast ? least : most).low << cast(u32, bits.bits)
+            return isSigned ? Wide.of(cast #bit (s64, result)) : Wide{result, 0}
 
         case .And:
 
@@ -3462,7 +3467,7 @@ private impl GuardProver
         let block = .names[load.dst].block
         if not isSigned or
            load.type != .I32 or
-           .readingSlot or
+           .readsOffset or
            .loop != NoValue or
            .active.count != 0 or
            .assumed.count != 0 or
@@ -3483,10 +3488,9 @@ private impl GuardProver
             return limit
         }
 
-        // Do not infer the contents of a slot from its own loads.
-        .readingSlot = true
-        defer .readingSlot = false
+        .readsOffset = true
         let offset = .rangeOf(address.b, false, false, {block}, MaxRange)
+        .readsOffset = false
         if offset.high != 0 or offset.low > size - 4 - load.imm
         {
             return limit
@@ -3506,11 +3510,14 @@ private impl GuardProver
             }
 
             index = cast(u32, .slotBounds.count)
-            let item = append(ref .slotBounds)
-            deref item = SlotBound{base.a}
-            if not .readSlotBound(item)
+
+            // The producer can itself read another slot. A cycle reaches
+            // this empty entry, which cannot prove any bound.
+            var item = SlotBound{base.a}
+            .slotBounds.add(item)
+            if .readSlotBound(ref item)
             {
-                item.clear = NoValue
+                .slotBounds[index] = item
             }
         }
 

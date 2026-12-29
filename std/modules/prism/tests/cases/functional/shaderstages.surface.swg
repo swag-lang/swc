@@ -223,7 +223,7 @@ impl SurfaceStand
 
         // The normal map has a companion, and the emissive one shows a view.
         materials[0].mappings[cast(u64, TextureSlot.Normal) * 2 + 1].w = cast(f32, maps[2])
-        materials[0].emissive.w = cast(f32, 1_u32 << cast(u32, TextureSlot.Emissive) | 1_u32 << cast(u32, TextureSlot.BaseColor))
+        materials[0].emissive.w = cast #bit (f32, 1_u32 << cast(u32, TextureSlot.Emissive) | 1_u32 << cast(u32, TextureSlot.BaseColor))
 
         // The cells of the grid of the decals have the two of them, or one, or none.
         const GridCells = 3 * 4 * 5_u32

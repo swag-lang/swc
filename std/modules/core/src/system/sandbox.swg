@@ -430,8 +430,13 @@ func isInsideCorpus(path: string)->bool
 // folder and its settings under the application-data folder still sees two distinct places.
 internal func sandboxSpecialDirectory(what: SpecialDirectory)->String
 {
-    var kind   = what
-    let name   = Reflection.enumName(SpecialDirectory, ref kind, fullyQualified: false)
+    var kind = what
+    var name: String
+    #[Swag.Trusted("'kind' is a value of 'SpecialDirectory', the enum that the description states")]
+    {
+        name = Reflection.enumName(SpecialDirectory, ref kind, fullyQualified: false)
+    }
+
     var result = Path.combine(sandboxRoot(), name.toString())
 
     Path.normalize(ref result)

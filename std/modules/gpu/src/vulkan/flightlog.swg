@@ -17,9 +17,10 @@ struct VulkanSubmissionTrace
 
 struct VulkanFlightLog
 {
-    entries: Array!{VulkanSubmissionTrace}
-    next:    u64
-    lost:    Swag.AtomicFlag     // Latched before reporting, so every queue can observe the loss.
+    entries:     Array!{VulkanSubmissionTrace}
+    next:        u64
+    lost:        Swag.AtomicFlag     // Latched before reporting, so every queue can observe the loss.
+    archivePath: String     // Set under submitLock after successfully saving the archive.
 }
 
 impl VulkanFlightLog
@@ -172,6 +173,24 @@ private func saveLossReport(path, text: string, replace: bool)->bool
     return true
 }
 
+public impl VulkanDevice
+{
+    // Returns an owned copy of the path of this device's first loss archive.
+    //
+    // An empty string means the device has yet to report a loss or saving its archive failed.
+    // This call can wait for an in-progress report to be saved and never queries the driver.
+    mtd deviceLossReportPath()->String
+    {
+        if not .flightLog.lost.isRaised()
+        {
+            return {}
+        }
+
+        Sync.scopedLock(ref .submitLock)
+        return .flightLog.archivePath
+    }
+}
+
 impl VulkanDevice
 {
     // Called with submitLock held, including on the transfer and acceleration workers.
@@ -215,6 +234,11 @@ impl VulkanDevice
         else
         {
             Console.printf("%", report)
+        }
+
+        if archived
+        {
+            .flightLog.archivePath = path
         }
     }
 

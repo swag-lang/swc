@@ -140,6 +140,52 @@ using Core, Core.Math
     Swag.require(result.frameRequest == 1 and result.width == 11)
 }
 
+// Repeated pick retirement reuses queue and reply slots with requests still outstanding.
+#test
+{
+    var view: View
+    view.frameSerial = 1
+    view.wake.init()
+    var pending: [8] u64
+    var replies: [4] u64
+    for ref serial in pending
+    {
+        deref serial = view.requestPick(12, 12, 1)
+    }
+
+    for ref serial in replies
+    {
+        deref serial = view.requestPick(3, 5, 1)
+        view.publishPick(deref serial, {frameRequest: 1})
+    }
+
+    let pendingCapacity = view.pickSlots.capacity
+    let replyCapacity   = view.pickResults.capacity
+    for i in 8192
+    {
+        let pendingIndex = i % pending.count
+        let resultIndex  = i % replies.count
+        let serial       = pending[pendingIndex]
+        view.publishPick(serial, {frameRequest: 1, width: 23, available: true})
+        if i % 2
+        {
+            Swag.require(view.cancelPick(replies[resultIndex]))
+        }
+        else
+        {
+            var result: ViewPick
+            Swag.require(view.takePick(replies[resultIndex], ref result) and result.frameRequest == 1)
+        }
+
+        replies[resultIndex]  = serial
+        pending[pendingIndex] = view.requestPick(12, 12, 1)
+    }
+
+    Swag.require(view.pickSlots.count == pending.count and view.pickResults.count == replies.count)
+    Swag.require(view.pickSlots.capacity == pendingCapacity and view.pickResults.capacity == replyCapacity)
+    Swag.require(view.picks.count == pending.count + 1)
+}
+
 private struct WaitingPick
 {
     view:   *View

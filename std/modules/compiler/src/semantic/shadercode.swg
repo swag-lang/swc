@@ -29,6 +29,7 @@ private struct CodeRecord
     specializationLayout: u64
     resources:            [..] const SpirvResource
     hasResourceInfo:      bool
+    hasResourceTableInfo: bool
     inputs:               [..] const SpirvVarying
     outputs:              [..] const SpirvVarying
     hasVaryingInfo:       bool
@@ -563,6 +564,7 @@ private func writeCode(program: *Program, use: ShaderUse, code: *const SpirvShad
     program.writeData(place + #offsetof(CodeRecord.constantLayout), 8, code.constantLayout)
     program.writeData(place + #offsetof(CodeRecord.specializationLayout), 8, code.specializationLayout)
     program.writeData(place + #offsetof(CodeRecord.hasResourceInfo), 1, code.hasResourceInfo ? 1 : 0)
+    program.writeData(place + #offsetof(CodeRecord.hasResourceTableInfo), 1, code.hasResourceTableInfo ? 1 : 0)
     if code.resources.count != 0
     {
         let first = program.addData(code.resources.count * #sizeof(SpirvResource), 4)

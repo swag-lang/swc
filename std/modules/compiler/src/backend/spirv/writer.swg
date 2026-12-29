@@ -30,8 +30,9 @@ struct SpirvWriter
         places:  Array!{SpirvPlace}     // What each value adds up to, by `placeOf`
         placeOf: Array!{u32}
 
-        resources:  Array!{SpirvResource}
-        hasUnknown: bool     // A descriptor depends on data outside the push constants
+        resources:     Array!{SpirvResource}
+        hasIndirect:   bool     // A descriptor index does not come directly from the push constants.
+        hasUnlisted:   bool     // A resource access cannot be described by a table entry.
 
         variables:  Array!{u32}     // Values that need merges
         variableOf: Array!{u32}     // Index of each one, or `NoValue`
@@ -97,7 +98,8 @@ impl SpirvWriter
         .function = function
         .isEnded  = false
         .resources.clear()
-        .hasUnknown = false
+        .hasIndirect = false
+        .hasUnlisted = false
         .words.clear()
         .stage.start(module, shader, ref .words)
         .memory.start(module, shader, function, ref .stage, ref .words, parameterBuffer)
@@ -136,8 +138,9 @@ impl SpirvWriter
             return result
         }
 
-        result.resources       = #move .resources
-        result.hasResourceInfo = not .hasUnknown
+        result.resources            = #move .resources
+        result.hasResourceTableInfo = not .hasUnlisted
+        result.hasResourceInfo      = result.hasResourceTableInfo and not .hasIndirect
         result.words      = .words.finish()
         result.statistics = {
             instructions: countInstructions(result.words.toSlice()),
@@ -881,7 +884,8 @@ private impl SpirvWriter
             }
         }
 
-        .hasUnknown = .hasUnknown or place.isUnknown or place.descriptorOffset == NoValue
+        .hasUnlisted = .hasUnlisted or place.isUnknown
+        .hasIndirect = .hasIndirect or place.descriptorOffset == NoValue
         for ref used in .resources where used.set == table.set and used.binding == table.binding and
                                           used.kind == table.kind and used.descriptorOffset == place.descriptorOffset and
                                           used.stride == stride and used.format == format and used.dimension == dimension
@@ -1557,7 +1561,7 @@ private impl SpirvWriter
                 given.add(.wholeOf(.argumentOf(inst, i)))
             }
 
-            .hasUnknown = true     // Acceleration structures use their own table.
+            .hasUnlisted = true     // Acceleration structures use their own table.
             .rays.begin(ray, given.toSlice())
             return 0
         }

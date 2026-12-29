@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Reflection
 
@@ -6,6 +7,7 @@ using Swag
 // Returns an enum's underlying native type, or the input type when it is not an enum.
 #[ConstExpr]
 func enumUnderlyingType(type: typeinfo)->typeinfo
+    where result from type
 {
     if not isEnum(type)
     {
@@ -36,6 +38,8 @@ func enumValue(type: maybe typeinfo, name: maybe string)->maybe *const TypeEnumV
 }
 
 // Returns whether an underlying enum value stored at `valueAddress` names a declared member.
+// `valueAddress` has to show a value of the underlying type of `type`.
+#[Swag.NeedsTrust("nothing says that the address shows a value of the enum that the description states")]
 func hasDeclaredValue(type: maybe typeinfo, valueAddress: maybe *const void)->bool
 {
     return isEnum(type) and
@@ -44,7 +48,7 @@ func hasDeclaredValue(type: maybe typeinfo, valueAddress: maybe *const void)->bo
 }
 
 // Returns the first case of an enum holding the value at `valueAddress`, or null.
-#[ConstExpr]
+#[ConstExpr, Swag.Trusted("The public callers answer that the address shows a value of the enum, whose descriptor gives the type and the size of each case value")]
 private func declaredValue(typeEnum: *const TypeInfoEnum, valueAddress: *const void)->maybe *const TypeEnumValue
 {
     let rawType = unwrap typeEnum.rawType
@@ -89,7 +93,7 @@ private func declaredValue(typeEnum: *const TypeInfoEnum, valueAddress: *const v
 }
 
 // Reads the bits of a native enum value of `size` bytes.
-#[ConstExpr]
+#[ConstExpr, Swag.Trusted("The public callers answer that the address shows a value, and the size is the one of the type of the enum")]
 private func enumBits(valueAddress: *const void, size: u32)->u64
 {
     switch size
@@ -107,9 +111,10 @@ private func enumBits(valueAddress: *const void, size: u32)->u64
 // set in the value, separated by ` | `; a case adding no bit to the ones already named, such as
 // an alias or a combination, is skipped, and zero is named only by a case whose value is zero.
 // With `fullyQualified`, each name is prefixed by the enum type name, as in `Color.Red`. Returns an empty string when `type` is not an enum, `valueAddress` is null, or no
-// case matches.
-#[ConstExpr]
+// case matches. `valueAddress` has to show a value of the underlying type of `type`.
+#[ConstExpr, Swag.NeedsTrust("nothing says that the address shows a value of the enum that the description states")]
 func enumName(type: maybe typeinfo, valueAddress: maybe *const void, fullyQualified = true)->String
+    where never locks
 {
     var result: #returntype
     if not isEnum(type) or not valueAddress
@@ -154,6 +159,7 @@ func enumName(type: maybe typeinfo, valueAddress: maybe *const void, fullyQualif
 
 #[ConstExpr]
 private func appendCaseName(result: *String, typeEnum: *const TypeInfoEnum, caseInfo: *const TypeEnumValue, fullyQualified: bool)
+    where never locks
 {
     if fullyQualified
     {

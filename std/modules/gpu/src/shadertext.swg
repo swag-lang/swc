@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -17,7 +18,13 @@ public func shaderText(source: [..] const u8)->string
         BlockComment
     }
 
-    let text      = cast([*] u8, Memory.alloc(source.count))
+    let storage = cast([*] u8, Memory.alloc(source.count))
+    var text: [..] u8
+    #[Swag.Trusted("The storage just allocated holds that many bytes, and is never freed")]
+    {
+        text = Swag.makeSlice(storage, source.count)
+    }
+
     var length    = 0_u64
     var lineStart = 0_u64
     var state     = State.Code
@@ -73,5 +80,8 @@ public func shaderText(source: [..] const u8)->string
         }
     }
 
-    return Swag.makeString(text, length)
+    #[Swag.Trusted("The first 'length' bytes of the storage were written")]
+    {
+        return Swag.makeString(text.buffer, length)
+    }
 }

@@ -66,7 +66,8 @@ struct SpirvShader
     public constantLayout:     u64                 // Fingerprint of the push constant layout, or zero
     public specializationLayout: u64               // Fingerprint of the specialization layout, or zero
     public resources:          Array!{SpirvResource}    // Descriptors reached by the emitted code
-    public hasResourceInfo:    bool                     // False when some accesses cannot be identified through the push constants
+    public hasResourceInfo:      bool   // Every descriptor index comes from the push constants.
+    public hasResourceTableInfo: bool   // Every accessed table is listed, including indirect indices.
     public inputs:             Array!{SpirvVarying}     // Located inputs of the entry point
     public outputs:            Array!{SpirvVarying}     // Located outputs of the entry point
     public hasVaryingInfo:     bool                     // True for stages described by those lists
@@ -133,7 +134,8 @@ internal func compileParameterShader(module: *IrModule, index: u32, logical: *co
 
     // The logical resources are now indirect. Only the buffer holding the
     // arguments has a descriptor offset in the physical push block.
-    physical.hasResourceInfo = false
+    physical.hasResourceInfo      = false
+    physical.hasResourceTableInfo = false
     physical.resources.clear()
     physical.resources.add({set: 0, binding: 2, descriptorOffset: 0, stride: 4, kind: .ReadBuffer, access: .Read})
     return physical

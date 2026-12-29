@@ -155,6 +155,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   host upload remains readable when the caller retries with the local ticket. A recording-device
   case also rejects a first consumer on the compute queue when the host producer released the
   buffer to graphics.
+- Evidence: A native fixture rejects the fourth batch after accepting work on the logical
+  graphics and compute queues. The failed view report retains the latest accepted ticket
+  for each queue. The host can pass both to a transfer submission and drain the accepted
+  work with ViewSubmission.waitForUses. Polling still reports that the view output is
+  incomplete. Ten runs with one and three workers pass Lavapipe synchronization validation
+  with logical queues sharing a physical queue.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global

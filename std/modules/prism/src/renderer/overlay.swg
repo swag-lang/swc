@@ -103,16 +103,20 @@ struct OverlayPass
     declaration: u64
 }
 
-// Names a buffer an overlay declared in an [[Prism.OverlayGraph]].
+// Names a buffer imported for one call to [[Prism.IRenderOverlay.declare]].
 struct OverlayBuffer
 {
     id: GraphResource
+
+    internal declaration: u64
 }
 
-// Names a sampled texture an overlay declared in an [[Prism.OverlayGraph]].
+// Names a sampled texture imported for one call to [[Prism.IRenderOverlay.declare]].
 struct OverlayTexture
 {
     id: GraphResource
+
+    internal declaration: u64
 }
 
 // How a pass of an overlay uses a buffer it declared.
@@ -131,6 +135,8 @@ private enum OverlayAccessFault
     PassOrder
     UndeclaredBuffer
     UndeclaredTexture
+    ForeignBuffer
+    ForeignTexture
     ForeignPass
 }
 
@@ -151,6 +157,7 @@ struct OverlayGraph
     lastPass:         OverlayPass
     invalidAccess:    OverlayPass
     accessFault:      OverlayAccessFault
+    declaration:      u64
 }
 
 impl OverlayGraph
@@ -162,7 +169,7 @@ impl OverlayGraph
         where ends any RenderGraph.resources
         where ends any RenderGraph.imports
     {
-        return {.graph.importBuffer(name, buffer)}
+        return {id: .graph.importBuffer(name, buffer), declaration: .declarationId()}
     }
 
     // Declares a caller's buffer after the submission named by `ready`. The buffer enters and
@@ -188,7 +195,7 @@ impl OverlayGraph
         where ends any RenderGraph.imports
         where ends any RenderGraph.hostReturns
     {
-        return {.graph.importBuffer(name, buffer, state, ready, returnToProducer)}
+        return {id: .graph.importBuffer(name, buffer, state, ready, returnToProducer), declaration: .declarationId()}
     }
 
     // Declares the caller's sampled color `texture`. Every mip and layer enters and leaves
@@ -211,7 +218,7 @@ impl OverlayGraph
         where ends any RenderGraph.imports
         where ends any RenderGraph.hostReturns
     {
-        return {.graph.importTexture(name, texture, state, ready, returnToProducer)}
+        return {id: .graph.importTexture(name, texture, state, ready, returnToProducer), declaration: .declarationId()}
     }
 
     // Declares a pass that draws into the scene color, tested against its depth, with `recorder`.
@@ -275,7 +282,7 @@ impl OverlayGraph
         case .UniformRead:      graphUsage = .UniformRead
         }
 
-        .useResource(pass, buffer.id, graphUsage)
+        .useResource(pass, buffer.id, buffer.declaration, graphUsage)
     }
 
     // Declares that `pass`, the last pass declared, samples `texture`.
@@ -283,23 +290,28 @@ impl OverlayGraph
     // Bind the caller's sampled descriptor when recording the pass.
     mtd sample(pass: OverlayPass, texture: OverlayTexture)
     {
-        .useResource(pass, texture.id, .Sampled)
+        .useResource(pass, texture.id, texture.declaration, .Sampled)
+    }
+
+    private mtd declarationId()->u64
+    {
+        if not .declaration
+        {
+            .declaration = g_OverlayDeclaration.add(1) + 1
+        }
+
+        return .declaration
     }
 
     private mtd rememberPass(pass: OverlayPass)->OverlayPass
     {
         var declared = pass
-        declared.declaration = .lastPass.declaration
-        if not declared.declaration
-        {
-            declared.declaration = g_OverlayDeclaration.add(1) + 1
-        }
-
+        declared.declaration = .declarationId()
         .lastPass = declared
         return declared
     }
 
-    private mtd useResource(pass: OverlayPass, resource: GraphResource, usage: GraphUsage)
+    private mtd useResource(pass: OverlayPass, resource: GraphResource, declaration: u64, usage: GraphUsage)
     {
         if pass.declaration and pass.declaration != .lastPass.declaration
         {
@@ -317,7 +329,13 @@ impl OverlayGraph
         }
 
         let kind = usage == .Sampled ? GraphResourceKind.Texture : GraphResourceKind.Buffer
-        if not resource.isValid() or resource.id > .graph.resources.count or
+        if declaration and declaration != .declaration
+        {
+            .rejectAccess(pass, kind == .Texture ? OverlayAccessFault.ForeignTexture : OverlayAccessFault.ForeignBuffer)
+            return
+        }
+
+        if not declaration or not resource.isValid() or resource.id > .graph.resources.count or
            .graph.resources[resource.id - 1].kind != kind
         {
             .rejectAccess(pass, kind == .Texture ? OverlayAccessFault.UndeclaredTexture : .UndeclaredBuffer)
@@ -374,7 +392,8 @@ impl OverlayGraph
             }
 
             const Messages = ["", "must declare accesses immediately after adding the pass",
-                              "uses an undeclared buffer", "uses an undeclared texture"]
+                              "uses an undeclared buffer", "uses an undeclared texture",
+                              "uses a buffer from another declaration", "uses a texture from another declaration"]
             let message = Format.toString("render overlay pass '%' %", name, Messages[cast(u32, .accessFault)])
             fail Errors.BadParameterError{Errors.mkString(message)}
         }

@@ -235,3 +235,91 @@ impl IOverlayRecorder for OverlayDeclarationOrder
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
     Swag.require(device.batches.count > before and overlay.recordings == recorded + 1)
 }
+
+struct OverlayBatchInputs
+{
+    buffers:      [2] BufferHandle
+    textures:     [2] TextureHandle
+    savedBuffer:  OverlayBuffer
+    savedTexture: OverlayTexture
+    staleTexture: bool
+    declarations, recordings: u32
+}
+
+impl IRenderOverlay for OverlayBatchInputs
+{
+    mtd impl declare(_: IDevice, _: *const OverlayContext, graph: *OverlayGraph) fail
+    {
+        let index   = .declarations == 0 ? 0 : 1
+        let stale   = .declarations == 1
+        let buffer  = graph.importBuffer("view buffer", .buffers[index])
+        let texture = graph.importTextureAfter("view texture", .textures[index], {})
+        if .declarations == 0
+        {
+            .savedBuffer  = buffer
+            .savedTexture = texture
+        }
+        else if stale
+        {
+            Swag.require(buffer.id.id == .savedBuffer.id.id and texture.id.id == .savedTexture.id.id)
+        }
+
+        let pass = graph.addScreenDraw("read view inputs", me)
+        graph.use(pass, stale and not .staleTexture ? .savedBuffer : buffer, .StorageRead)
+        graph.sample(pass, stale and .staleTexture ? .savedTexture : texture)
+        .declarations += 1
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+impl IOverlayRecorder for OverlayBatchInputs
+{
+    mtd impl record(_: *CommandList) { .recordings += 1 }
+}
+
+// Reused graph indices must not turn one view's declarations into another view's inputs.
+#test
+{
+    for staleTexture in [false, true]
+    {
+        var device: RecordingDevice
+        let gpu: IDevice = ref device
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+        var overlay = OverlayBatchInputs{staleTexture: staleTexture}
+        let overlays: [1] IRenderOverlay = [ref overlay]
+        var views: [2] RenderView
+        defer for view, index in views
+        {
+            renderer.destroyView(view.view)
+            gpu.destroyTarget(view.target)
+            gpu.destroyTexture(overlay.textures[index])
+            gpu.destroyBuffer(overlay.buffers[index])
+        }
+
+        for ref view, index in views
+        {
+            overlay.buffers[index]  = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+            overlay.textures[index] = expect gpu.createTexture({width: 1, height: 1, mipmaps: false}, [])
+            deref view = {view: renderer.createView(), target: expect gpu.createTarget({width: 16, height: 16}),
+                          settings: {neutralLighting: true, samples: 1}, overlays: overlays}
+        }
+
+        var world: RenderWorld
+        var reports: [2] ViewSubmission
+        let message = staleTexture ? "render overlay pass 'read view inputs' uses a texture from another declaration" :
+                                     "render overlay pass 'read view inputs' uses a buffer from another declaration"
+        requireError(try renderer.renderViews(ref world, views, reports), Errors.BadParameterError, message: message)
+        Swag.require(reports[0].status == .Submitted and reports[0].serial == 1)
+        Swag.require(reports[1].status == .Failed and reports[1].serial == 2 and overlay.recordings == 1)
+        for ticket in reports[1].tickets
+        {
+            Swag.require(not ticket.isValid())
+        }
+
+        let first = reports[0]
+        expect renderer.renderViews(ref world, views[1 until], reports[1 until])
+        Swag.require(reports[1].status == .Submitted and reports[1].serial == 3 and overlay.recordings == 2)
+        Swag.require(reports[0].status == first.status and reports[0].serial == first.serial and reports[0].tickets == first.tickets)
+    }
+}

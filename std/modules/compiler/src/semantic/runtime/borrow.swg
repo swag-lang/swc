@@ -940,10 +940,7 @@ private impl BorrowReview
                     if inst.a == .enter
                     {
                         // A nested borrow records the address only for the duration of this call.
-                        if k != 1 or
-                           at + 1 >= code.code.count or
-                           code.code[at + 1].op != .Call or
-                           not .holdsAcross(code, at, at + 1)
+                        if not .shortBorrow(code, at, k)
                         {
                             return false
                         }
@@ -1093,6 +1090,15 @@ private impl BorrowReview
         return false
     }
 
+    // A record local to the next call cannot publish the address to another caller.
+    mtd const shortBorrow(code: *const IrFunction, at: u64, argument: u32)->bool
+    {
+        return argument == 1 and
+               at + 1 < code.code.count and
+               code.code[at + 1].op == .Call and
+               .holdsAcross(code, at, at + 1)
+    }
+
     // A verified result writer can initialize the slot before the call. Once the unnecessary
     // borrows are gone, also recognize slots that pass only to readers and never leave the frame.
     mtd const keepsSlot(code: *IrFunction, origins: *const AddressRoots, slot: u32, left: *u64, at: u64 = Swag.U64.Max, next: u64 = Swag.U64.Max)->bool
@@ -1123,12 +1129,19 @@ private impl BorrowReview
 
                 continue
 
-            case .Call where next == Swag.U64.Max:
+            // Other calls may share this slot for reading. A live record still
+            // prevents freeSlots from dropping the guards on the caller's writes.
+            case .Call:
                 for k in cast(u32, inst.imm) where origins.slotOf(code.arguments[inst.b + k]) == slot
                 {
-                    if inst.a == .enter or
-                       inst.a == .leave or
-                       not .keepsField(inst.a, k, 0, bytes, 0, bytes, left)
+                    if inst.a == .enter
+                    {
+                        if next == Swag.U64.Max or not .shortBorrow(code, i, k)
+                        {
+                            return false
+                        }
+                    }
+                    else if inst.a == .leave or not .keepsField(inst.a, k, 0, bytes, 0, bytes, left)
                     {
                         return false
                     }

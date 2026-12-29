@@ -50,3 +50,26 @@ func expose(value: Pair)->u64
     })
     Swag.require(caught.raised)
 }
+
+// Each call borrows the same storage, with a legal change between the two.
+#test
+{
+    var value = Pair{37, 43, 53}
+    var sink: u64
+    let first = forward(value, ref sink)
+    value.high = 61
+    let second = forward(value, ref sink)
+    Swag.require(first == 43 and second == 61 and sink == 37)
+}
+
+// A reader of the same slot elsewhere cannot justify dropping a later borrow.
+#test
+{
+    let caught = Swag.catchPanic(func() {
+        var local = Pair{37, 43, 53}
+        var sink: u64
+        discard forward(local, ref sink)
+        discard forward(local, ref local.high)
+    })
+    Swag.require(caught.raised)
+}

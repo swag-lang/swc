@@ -2,6 +2,7 @@
 //! Role: Assembles the components of every tile and extends their samples to the pixels they cover.
 //
 
+#global #[Swag.StrictSafety]
 #global namespace Jp2
 
 using Core, Core.Errors
@@ -138,6 +139,19 @@ internal func reconstructSampled(image: *Image, stream: *const Stream, parts: [.
     var extended:   [4] Array!{s32}
     var outputs:    [4] OutputPlane
     var syccPlanes: [4] SyccPlane
+
+    // Every array is made before a view of one is taken: an assignment ends what the array had.
+    for channel in stream.channelCount
+    {
+        let c  = stream.channels[channel]
+        let dx = geometry.samplingX[c] / geometry.stepX
+        let dy = geometry.samplingY[c] / geometry.stepY
+        if not direct and (dx != 1 or dy != 1)
+        {
+            extended[channel] = extendPlane(ref planes[c], canvas, dx, dy)
+        }
+    }
+
     for channel in stream.channelCount
     {
         let c     = stream.channels[channel]
@@ -153,7 +167,6 @@ internal func reconstructSampled(image: *Image, stream: *const Stream, parts: [.
         }
         else
         {
-            extended[channel]          = extendPlane(plane, canvas, dx, dy)
             outputs[channel].samples53 = extended[channel].toSlice()
             syccPlanes[channel]        = {outputs[channel], canvas.x0, canvas.y0, canvas.width(), canvas.height(), 1, 1}
         }

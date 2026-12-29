@@ -130,7 +130,7 @@ impl Renderer
     // submitted views keep their frame histories. Supply no reports or one per view.
     // A report count mismatch raises [[Core.Errors.BadParameterError]] before the graph
     // borrows the slice, so the host can still use any earlier tickets stored there.
-    // An empty or foreign predecessor also raises that error before adding any jobs.
+    // An empty, expired or foreign predecessor also raises that error before adding any jobs.
     //
     // For a prepared scene and view batch, schedule world extraction before
     // rendering and inspection of the reports after it.
@@ -237,15 +237,30 @@ private impl Renderer
             discard try .stepStreaming(profiler, true, false)
         }
 
-        let prepare = jobs.device(func|renderer, world, views, profiler|(_) fail
+        var virtualPages = false
+        if .canStreamVirtualBaseColor()
+        {
+            for ref view in views where view.settings.virtualTextureStreaming
+            {
+                virtualPages = true
+                break
+            }
+        }
+
+        let prepare = jobs.device(func|renderer, world, views, profiler, virtualPages|(_) fail
         {
             let mark = profiler.beginJob("prepare view batch")
             defer profiler.endJob(mark)
+            if virtualPages
+            {
+                try renderer.admitVirtualBaseColorPages(views, renderer.cameraFrames.toSlice())
+            }
+
             renderer.requestVisibleAssets(world, views, renderer.cameraFrames.toSlice(), profiler)
             renderer.graph.advancePool()
             try renderer.beginViewBatch(views)
         })
-        let needsDemand = .hasStreamingDemand()
+        let needsDemand = .hasStreamingDemand() or virtualPages
         let worldSlots  = world.slotCount()
         var culling     = false
         var seeding: maybe *const ClusterSeedSet
@@ -340,8 +355,9 @@ private impl Renderer
                 renderer.acceptedViewSerial += 1
                 if submission
                 {
-                    submission.status = .Failed
-                    submission.serial = renderer.acceptedViewSerial
+                    submission.status         = .Failed
+                    submission.serial         = renderer.acceptedViewSerial
+                    submission.originRevision = world.originRevision
                 }
 
                 renderer.enterView(input, state)

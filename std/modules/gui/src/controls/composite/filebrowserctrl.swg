@@ -1057,6 +1057,7 @@ impl FileBrowserCtrl
     // folder glyphs at its end, the list, the name field of a save, and the type filter.
     #[Swag.Discardable]
     func create(parent: *Wnd, opt: FileDlgOptions = {}, position: Math.Rectangle = {})->*FileBrowserCtrl
+        where result from parent
     {
         Swag.assert(parent != null)
         let fileBrowser = Wnd.create!{FileBrowserCtrl}(parent, "", position)

@@ -117,15 +117,16 @@ impl EffectReader
     }
 
     // Prepares the reading of the functions of a program again, with what their signatures say now. `isPlain` tells that only what
-    // they write is asked.
-    mtd restart(program: *const Program, signatures: *const StrictSignatures, isPlain: bool)
+    // they write is asked. Without `effects`, any closure that a call receives can run.
+    mtd restart(program: *const Program, signatures: *const StrictSignatures, isPlain: bool, effects: maybe *const ThreadEffects = null)
         where .program keeps program
         where .signatures keeps signatures
+        where .effects keeps effects
         where ends .found
     {
         .program    = program
         .signatures = signatures
-        .effects    = null
+        .effects    = effects
         .isPlain    = isPlain
         .found.clear()
         .found.resize(program.module.functions.count)
@@ -319,6 +320,18 @@ private impl EffectReader
     {
         for ref mark, i in function.marks.conditions
         {
+            // The comparison of a value that holds this one is written by the compiler, which proves nothing.
+            if i == 0 and isEquality(function)
+            {
+                let place = strictPlace(function, mark.at)
+                findings.add(StrictFinding{
+                    unit: place.unit,
+                    start: place.start,
+                    length: place.length,
+                    id: .StrictErrEqualsCondition,
+                    args: [{"value", String.from(textOnLine(function.program, mark.unit, mark.node))}, {}, {}]})
+            }
+
             if mark.isGiven
             {
                 .checkGiven(function, mark, findings)
@@ -830,6 +843,23 @@ func hasFoundClauses(program: *const Program, info: *const FunctionInfo)->bool
     return info.clauseCount == 0 and
            info.never == .Zero and
            (info.isLambda or info.symbol == 0 or program.symbols[info.symbol].isPrivate)
+}
+
+// Returns whether a function is the `opEquals` that compares two values of its type.
+private func isEquality(function: *const StrictFunction)->bool
+{
+    let program = function.program
+    let info    = function.info
+    if not info.isMethod or
+       info.symbol == 0 or
+       info.paramCount != 2 or
+       program.names.get(program.symbols[info.symbol].name) != "opEquals"
+    {
+        return false
+    }
+
+    let other = program.types.plainOf(program.params[info.firstParam + 1].type)
+    return other == program.types.plainOf(info.receiver)
 }
 
 // Returns whether a trap is the one of a condition, which its caller has proven or which has its own message.

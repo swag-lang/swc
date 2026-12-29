@@ -198,8 +198,7 @@ internal impl HtmlResourceStore
             return null
         }
 
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         let found = .index.tryFind(url)
         if found
         {
@@ -223,16 +222,14 @@ internal impl HtmlResourceStore
     // Returns the state of an entry as another thread may have left it.
     mtd stateOf(entry: *const HtmlResource)->HtmlResourceState
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         return entry.state
     }
 
     // Takes the bytes of a requested resource. One past the budgets is refused.
     mtd supply(url: string, bytes: [..] const u8, location, charset: string)
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         let found = .index.tryFind(String.from(url))
         if not found
         {
@@ -264,8 +261,7 @@ internal impl HtmlResourceStore
 
     mtd refuse(url: string)
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         let found = .index.tryFind(String.from(url))
         if found and .entries[found.value].state == .Requested
         {
@@ -276,8 +272,7 @@ internal impl HtmlResourceStore
     // Returns the entries the host has not been told about yet, which it now is.
     mtd takeRequests()->Array!{*HtmlResource}
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         var result: #returntype
         for entry in .entries where not entry.announced
         {
@@ -291,8 +286,7 @@ internal impl HtmlResourceStore
 
     mtd pendingCount()->u64
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         var result: u64
         for entry in .entries where entry.state == .Requested
         {
@@ -305,8 +299,7 @@ internal impl HtmlResourceStore
     // Returns whether the view has requests to announce or bytes to lay out.
     mtd hasWork()->bool
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         return .unannounced != 0 or .arrived
     }
 }

@@ -313,3 +313,42 @@ using Core, Swag
     second.release(secondSource)
     Swag.require(first.stats().stagingBytes == 0 and second.stats().stagingBytes == 0)
 }
+
+// Two requests whose sizes fit can still need more arena pages than the shared budget.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var source: Streaming.MemorySource
+    var payload: [4097] u8
+    payload[0] = 62
+    payload[4096] = 97
+    source.add("unaligned", payload)
+    var budget = Streaming.StagingBudget{limit: 12288}
+    var first  = Streaming.Loader.create({submitOnWorker: true})
+    var second = Streaming.Loader.create({submitOnWorker: true})
+    first.shareStagingBudget(ref budget)
+    second.shareStagingBudget(ref budget)
+
+    first.setStagingReuse(false)
+    second.setStagingReuse(false)
+
+    for _ in 3
+    {
+        let held = first.request({source: ref source, resource: "unaligned", size: payload.count})
+        first.waitFor(held)
+        let pending = second.request({source: ref source, resource: "unaligned", size: payload.count})
+        let capacity = first.stats().stagingCapacity + second.stats().stagingCapacity
+        Swag.require(second.state(pending) == .Queued and capacity == 8192)
+        Swag.require(first.stats().stagingBytes == capacity and second.stats().stagingBytes == 0)
+        first.release(held)
+
+        second.waitFor(pending)
+        Swag.require(second.data(pending) == payload and second.stats().stagingCapacity == 8192)
+        second.release(pending)
+        Swag.require(first.stats().stagingBytes == 0 and second.stats().stagingBytes == 0)
+    }
+}

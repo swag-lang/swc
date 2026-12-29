@@ -1907,3 +1907,138 @@ func printClusterBin(name: string, frame: RasterizedClusters, bin: VisibilityRas
         }
     }
 }
+#[Swag.TestTag("integration.renderer.vulkan.clusterlimit")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount or not gpu.features().storageTextures or not gpu.features().sampledDepth
+    {
+        reportSkippedCase()
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    discard world.addLight({kind: .Directional, intensity: 2},
+                           Matrix4x4.createLookAt({0, 0, 0}, {0.4, -1, 0.2}, {0, 1, 0}).inverted())
+    for row in 12
+    {
+        for column in 12
+        {
+            let x = cast(f32, column) * 3 - 16.5
+            let z = cast(f32, row) * 3 - 16.5
+            discard world.add(0, Matrix4x4.createTranslation({x, 0, z}))
+        }
+    }
+
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 40, pitch: Angle.fromDegrees(35)}
+    var renderer = clusterRenderer(gpu, ref scene, directory.toString(), true, 1)
+    renderer.settings.samples      = 1
+    renderer.settings.gpuOcclusion = false
+    drawClustersUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
+    let culling = ref renderer.viewState.gpuCulling
+    culling.cut.cameraGates = false
+    let previousLimit = gpu.features().maxStorageBufferBytes
+    defer Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
+
+    // Black shadowed geometry still counts as covered.
+    let clear = Vector4{1, 0, 1, 1}
+    func coverage(image: Pixel.Image)->u32
+    {
+        let background = image.pixelColor(0, 0)
+        var covered = 0_u32
+        for y in image.height
+        {
+            for x in image.width
+            {
+                covered += cast(u32, image.pixelColor(x, y) != background)
+            }
+        }
+
+        return covered
+    }
+
+    for shadows in [false, true]
+    {
+        renderer.settings.shadows.enabled = shadows
+        renderer.settings.shadows.atlasSize = 512
+        renderer.settings.shadows.cascadeSize = 128
+        renderer.settings.shadows.cascadeCount = 2
+        renderer.setMeshShadowLevelError(1)
+        if shadows
+        {
+            // Keep the resident pages while the classic buffers are absent.
+            let streaming = unwrap renderer.meshStreaming
+            let mesh = ref streaming.meshes[streaming.byPrimitive[0]]
+            renderer.releaseLevels(0)
+            mesh.resident = cast(u32, mesh.levels.count)
+            mesh.stage = .Whole
+        }
+
+        expect renderer.render(ref world, camera, target, clear)
+        Swag.require(culling.clusters and culling.seeded and not culling.occludes)
+        Swag.require(not shadows or renderer.shadows.viewCount > 0, "the caster scenario needs a shadow view")
+        let expected = expect Prism.readTarget(gpu, target)
+        let mandatory = culling.cut.frames[culling.cut.current].used
+        Swag.require(mandatory > 1 and coverage(expected) > 0)
+
+        var fallback: Pixel.Image
+        for trailing in [false, true] where not shadows or not trailing
+        {
+            // At the exact cut size the additional instance lists still need space.
+            let words = trailing ? mandatory : mandatory - 1
+            let reducedLimit = words * #sizeof(u32)
+            Swag.require(reducedLimit < previousLimit)
+            let cuts = culling.cut.frameCount
+            Gpu.Diagnostics.setStorageBufferLimit(device, reducedLimit)
+            expect renderer.render(ref world, camera, target, clear)
+            fallback = expect Prism.readTarget(gpu, target)
+            Console.printf("cluster range % bytes, shadows %, CPU fallback covers % of % pixels\n",
+                           reducedLimit, shadows, coverage(fallback), coverage(expected))
+            Swag.require(culling.cut.frameCount == cuts + cast(u32, trailing))
+            if trailing
+            {
+                Swag.require(culling.cut.frames[culling.cut.current].feedbackDemand == 0)
+            }
+
+            Swag.require(not culling.clusters and not culling.instanced and not culling.cutDeclared)
+            Swag.require(renderer.meshStreamingStats().drawnRegions > 0)
+            Swag.require(coverage(fallback) == coverage(expected))
+            if shadows
+            {
+                Swag.require(renderer.primitives[0].indexCount == 0)
+                Swag.require(renderer.meshStreamingStats().shadowTriangles > 0, "the fallback lost the resident page casters")
+            }
+            else
+            {
+                Swag.require(fallback.pixels.toSlice() == expected.pixels.toSlice())
+            }
+        }
+
+        Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
+        expect renderer.render(ref world, camera, target, clear)
+        Swag.require(culling.clusters and culling.seeded)
+        if shadows
+        {
+            // Compare with a CPU cut that keeps the same resident pages.
+            renderer.settings.gpuCulling = false
+            renderer.shadows.retainedViews = 0
+            culling.forceResidentClusters = true
+            defer culling.forceResidentClusters = false
+            expect renderer.render(ref world, camera, target, clear)
+            let cpu = expect Prism.readTarget(gpu, target)
+            Swag.require(fallback.pixels.toSlice() == cpu.pixels.toSlice())
+        }
+    }
+
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}

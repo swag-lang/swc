@@ -330,6 +330,7 @@ struct GpuCulling
     clusterItems:       Array!{ClusterCutItem}               // and the draw of each.
     classicCameraPages: Array!{u8}                           // Mirroring bits for the seeded draws kept classic while their paged passes cook.
     cutsOnGpu:          bool                                 // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
+    forceResidentClusters: bool   // Keep drawable pages when a bind limit forces this view onto the CPU.
     cutDeclared:        bool                                 // Whether the graph of the current frame declared the cut.
     shadowBuckets:      Array!{ShadowClusterBucket}          // The buckets of the cut that draw casters, view by view.
     gate:               ClusterGates                     // Whether each draw cut before draws clusters rather than its classic level.
@@ -543,6 +544,22 @@ impl GpuCulling
         .measured = false
         .meshesMeasured = false
         .finalDemandSample = false
+    }
+
+    mtd resetCulledDraws()
+    {
+        .buckets.clear()
+        .shadowBuckets.clear()
+        .occludes         = false
+        .history          = false
+        .clusters         = false
+        .cutDeclared      = false
+        .seeded           = false
+        .instanced        = false
+        .instanceSecond   = false
+        .instanceDeclared = false
+        .entries          = 0
+        .depthPyramid     = {}
     }
 
     // Reads one completed slot whose culling filter and producing view are still current.
@@ -1425,15 +1442,7 @@ impl Renderer
         // The visibility words hold the frame before's only when the frame before occluded.
         let culling = ref .gpuCulling
         let history = culling.history
-        culling.buckets.clear()
-        culling.occludes         = false
-        culling.history          = false
-        culling.clusters         = false
-        culling.instanced        = false
-        culling.instanceSecond   = false
-        culling.instanceDeclared = false
-        culling.entries          = 0
-        culling.depthPyramid     = {}
+        culling.resetCulledDraws()
         try culling.readDemand(.device, slot, .cullRevision, .primitives.count)
         if frame.gpuClusters
         {

@@ -922,29 +922,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and the GPU's addressing and cut results match a full rebuild.
 - Related: std.prism.geometry.006, std.prism.geometry.075
 
-### std.prism.geometry.078 — Keep cluster cut buffer descriptors within the storage range limit
-
-- Tags: #bug #robustness #gpu #3d
-- Evidence: the room for growth of the cut, culling and draw
-  tables stops at the device's storage range, but a cut whose
-  data for the frame exceeds that range still gets a buffer and
-  a descriptor of its whole size.
-- Progress: The cut input, mandatory output, and visibility sizes are checked before
-  allocating the frame's buffers. Oversized culling tails and reservations report a
-  range error and keep the existing buffers. A tail that fits can still give back space
-  reserved for optional late tests, whose uncovered clusters draw in the first phase.
-  When the additional lists or visibility of a second phase do not fit, the cut
-  keeps the first phase and its casters. A native replay at a 3,831,692-byte limit
-  keeps all 3,460 covered pixels and restores the second phase when the limit rises.
-- Next: Keep drawing when the mandatory cut cannot fit. Select a smaller cut, a
-  segmented buffer or a classic path before preparing it.
-  Inject a 128 MiB limit. With two 32-bit words per late test, 1,024 placements
-  of 16,384 clusters alone request that range and 1,025 exceed it. Check the actual
-  offsets, alignment, extra seeds, argument tables and checked products before allocation.
-- Done when: no path issues a descriptor beyond the device's
-  supported range and the affected casters keep their coverage.
-- Related: std.prism.geometry.001
-
 ### std.prism.geometry.081 — Keep cluster bounds conservative at large world coordinates
 
 - Tags: #bug #gpu #rendering #3d

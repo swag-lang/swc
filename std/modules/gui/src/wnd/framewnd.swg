@@ -37,6 +37,7 @@ struct FrameWnd
     {
         using wnd: Wnd     // Embedded wnd state.
 
+        #[Swag.View]
         late view:      *Wnd                      // Hosted content view.
         frameForm  = FrameWndForm.Transparent     // Background and border geometry.
         frameFlags = FrameWndFlags.Borders        // Active optional decoration.

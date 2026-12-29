@@ -165,18 +165,22 @@ struct Properties
         readonly
         {
             items:   ArrayPtr!{PropertiesItem}     // Rows of the grid, in display order.
+            #[Swag.View]
             selItem: maybe *PropertiesItem         // Selected row, or 'null'.
         }
 
+        #[Swag.View]
         late readonly scrollWnd: *ScrollWnd     // Borrowed scrolling viewport, available after the grid is created.
     }
 
     // View the rows are painted in, established when the grid is created.
+    #[Swag.View]
     late edView: *PropertiesView
 
     // Grid state rebuilt from the rows: section index, hover and selection, and the transient
     // state of one gesture. The grid maintains all of it.
     sections:     Array!{struct { item: maybe *PropertiesItem, lvl: s32 }}     // Section rows and their depth.
+    #[Swag.View]
     lastCategory: maybe *PropertiesItem     // The top-level category opened last, which a category of the same name goes on.
     sectionRules: bool = true     // Whether a section label of a panel is followed by a hairline.
     rowGrounds:   bool = true     // Whether the focused and the hovered rows stand on a ground.
@@ -185,6 +189,7 @@ struct Properties
     // reclaimed triangle gutter for all-leaf depths (see computeLevelMarks / itemLabelGutter).
     gridLevelHasMark:    Array!{bool}                 // Whether any row at that depth shows a triangle.
     groupExpansion:      HashTable!{String, bool}     // Open state of each group by its path, kept across rebuilds.
+    #[Swag.View]
     hotItem:             maybe *PropertiesItem        // Row under the mouse.
     currentSectionIndex: u32 = Swag.U32.Max           // Section the viewport is scrolled to.
     stringFilter:        String                       // Active row filter.
@@ -192,6 +197,7 @@ struct Properties
     cursorSet:           bool                         // Whether the grid set the cursor this frame.
     resizingColumn:      bool                         // Whether a column-resize drag is in progress.
     aniBar:              BlendColor                   // Animation of the live column-resize rule.
+    #[Swag.View]
     editPopup:           maybe *Wnd                   // Popup owned by the row being edited.
 
     // "Reset to default" feature (defaultstate.swg). defaultRoots owns one default-constructed
@@ -201,6 +207,7 @@ struct Properties
     // Row the context menu currently operates on. Read by the ActionProperties commands (and
     // any keyboard/toolbar trigger of the same commands); kept set across the async command
     // dispatch that follows doModal.
+    #[Swag.View]
     menuItem: maybe *PropertiesItem
 
     // Undo/redo (propertiesundo.swg). Every field edit committed through commitItemChange records
@@ -209,6 +216,7 @@ struct Properties
     // instead, so the grid shares the host's undo timeline. dragItem/dragCmd coalesce the moves
     // of one slider drag into a single command. generation stamps the grid content: it bumps on
     // clear so commands recorded against dropped rows skip their row refresh.
+    #[Swag.View]
     externUndoMgr: maybe *UndoManager     // Undo timeline of the host, when it shares one.
 
     undoEnabled: bool = true     // Whether edits record undo commands.
@@ -217,7 +225,9 @@ struct Properties
     undoMgr:      UndoManager                // Commands recorded by this grid.
     applyingUndo: bool                       // Whether a command is restoring a value right now.
     generation:   u64                        // Content stamp, bumped by 'clear'.
+    #[Swag.View]
     dragItem:     maybe *PropertiesItem      // Row of the slider drag being coalesced.
+    #[Swag.View]
     dragCmd:      maybe *PropUndoCommand     // Command the drag accumulates into.
 
     // Host-level notify interface (setNotify): consulted for every row, in addition to the

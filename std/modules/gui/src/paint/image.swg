@@ -11,6 +11,7 @@ public struct PaintImage
     {
         app:          Application     // Headless application driving the offscreen paint.
         painter:      Painter         // Painter the callback draws into.
+        #[Swag.View]
         late surface: *Surface        // Surface owning the render target.
         image:        Image           // Last painted result.
         w, h:         s32             // Size of the render target, in pixels.

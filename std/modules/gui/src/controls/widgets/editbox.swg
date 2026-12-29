@@ -109,8 +109,11 @@ struct EditBox
     isHot:              bool                  // Whether the mouse is over the box.
     isDragging:         bool                  // Whether the user is selecting text with the mouse.
     selBeg, selEnd:     u64                   // Selection anchor and caret, as byte offsets.
+    #[Swag.View]
     timerCaret:         maybe *Timer          // Timer driving the caret blink.
+    #[Swag.View]
     clearBtn:           maybe *IconButton     // Clear button, while shown.
+    #[Swag.View]
     fileDropHighlight:  maybe *FileDropHighlight
     clearBtnTextMargin: f32      // Text margin reserved for the clear button.
     visibleCaret:       bool     // Whether the blinking caret is currently drawn.

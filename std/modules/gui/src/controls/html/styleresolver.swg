@@ -33,8 +33,11 @@ struct HtmlStyleResolver
 {
     late
     {
+        #[Swag.View]
         document: *HtmlDocument
+        #[Swag.View]
         sheet:    *HtmlStyleSheet
+        #[Swag.View]
         pool:     *HtmlValuePool
     }
 

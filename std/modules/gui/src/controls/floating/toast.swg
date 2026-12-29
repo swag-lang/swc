@@ -63,6 +63,7 @@ struct Toast
         }
     }
 
+    #[Swag.View]
     timer:           maybe *Timer       // Pending departure, removed while the pointer is over the toast.
     hovered:         bool               // Whether the pointer is over the toast.
     hotAction:       bool               // Whether the pointer is over the action.

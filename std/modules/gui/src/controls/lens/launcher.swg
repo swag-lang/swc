@@ -8,6 +8,7 @@ struct Launcher
 {
     public using captionButton: Gui.CaptionButton     // Embedded caption-button behavior and presentation.
     command:  String
+    #[Swag.View]
     menuLens: maybe *View
 }
 

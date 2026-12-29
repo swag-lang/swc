@@ -11,11 +11,14 @@ struct HtmlLayout
 {
     late
     {
+        #[Swag.View]
         document: *HtmlDocument
+        #[Swag.View]
         pool:     *HtmlValuePool
         theme:    *Theme
     }
 
+    #[Swag.View]
     images: maybe *HtmlImageCache
 
     defaults:     HtmlStyleDefaults

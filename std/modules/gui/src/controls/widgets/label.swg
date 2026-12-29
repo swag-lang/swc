@@ -34,6 +34,7 @@ struct Label
         using wnd: Wnd     // Embedded window behavior and presentation.
 
         sigLinkActivated: SigArray!{func||(*Wnd, string)}     // Emitted with the target of the link the user activates.
+        #[Swag.View]
         accessKeyTarget:  maybe *Wnd = null     // Same-surface window focused when this label's access key is chosen.
 
         readonly
@@ -58,6 +59,7 @@ struct Label
     localizedTextSource: maybe func()->string = null     // Gives the text again after a change of language.
 
     // Rich-text chunk under the mouse, tracked so a link can be hovered and clicked.
+    #[Swag.View]
     hotChunk:   maybe *RichChunk
     activeLink: u64 = Swag.U64.Max
 }

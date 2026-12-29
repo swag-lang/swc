@@ -40,20 +40,35 @@ struct ColorPickerCtrl
 
             late
             {
+                #[Swag.View]
                 preview:   *Wnd             // Side-by-side original and selected color preview.
+                #[Swag.View]
                 pickBox:   *ColorPicker     // Two-dimensional channel picker.
+                #[Swag.View]
                 pickBar:   *ColorPicker     // Companion one-dimensional channel picker.
+                #[Swag.View]
                 pickAlpha: *ColorPicker     // Alpha channel picker.
+                #[Swag.View]
                 editA:     *EditBox         // Alpha numeric editor.
+                #[Swag.View]
                 editR:     *EditBox         // Red numeric editor.
+                #[Swag.View]
                 editG:     *EditBox         // Green numeric editor.
+                #[Swag.View]
                 editB:     *EditBox         // Blue numeric editor.
+                #[Swag.View]
                 editHex:   *EditBox         // RGB or ARGB hexadecimal editor.
+                #[Swag.View]
                 radioH:    *RadioButton     // Hue mode selector.
+                #[Swag.View]
                 radioL:    *RadioButton     // Lightness mode selector.
+                #[Swag.View]
                 radioS:    *RadioButton     // Saturation mode selector.
+                #[Swag.View]
                 radioR:    *RadioButton     // Red mode selector.
+                #[Swag.View]
                 radioG:    *RadioButton     // Green mode selector.
+                #[Swag.View]
                 radioB:    *RadioButton     // Blue mode selector.
             }
         }

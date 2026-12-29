@@ -13,7 +13,9 @@ struct ComboCtrl
         comboWidth: f32 = 60     // Combo width, or zero to fill remaining space.
         spacing:    f32 = 5      // Gap between label and combo box.
 
+        #[Swag.View]
         late label: *Label        // Descriptive label owned by this control.
+        #[Swag.View]
         late combo: *ComboBox     // Combo box owned by this control.
     }
 }

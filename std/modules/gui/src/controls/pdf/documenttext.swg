@@ -20,6 +20,7 @@ struct DocumentTextWorker
 #[Swag.NoCopy]
 struct DocumentText
 {
+    #[Swag.View]
     worker: maybe *DocumentTextWorker
 }
 

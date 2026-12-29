@@ -6,6 +6,7 @@ using Core, Pixel
 // Borrows the reader for the lifetime of the modal print workflow and its jobs.
 struct PdfPages
 {
+    #[Swag.View]
     late reader: *Pdf.Reader
 }
 

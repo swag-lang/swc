@@ -121,6 +121,7 @@ internal struct PdfCanvas
 {
     using wnd: Wnd
 
+    #[Swag.View]
     late owner: *PdfView
 
     omissionTipPage:  u64 = Swag.U64.Max
@@ -193,7 +194,9 @@ struct PdfView
 
     late
     {
+        #[Swag.View]
         scroll: *ScrollWnd
+        #[Swag.View]
         canvas: *PdfCanvas
     }
 
@@ -221,6 +224,7 @@ struct PdfView
     isPanning:   bool
     lastPointer: Math.Point
     linkPress:   PdfLinkPress
+    #[Swag.View]
     zoomTimer:   maybe *Timer
 
     // The reader's selection, as positions in the document's text. The anchor is where the press
@@ -252,6 +256,7 @@ struct PdfView
     // is on.
     prepareTask:    Swag.Task
     pageLock:       Swag.Mutex
+    #[Swag.View]
     preparingPage:  maybe *PdfResidentPage
     preparingScale: f32
     prepareReady:   u32     // Set by the worker when the page holds `preparingScale`; read atomically.
@@ -259,6 +264,7 @@ struct PdfView
     preparing:      bool
 
     // Publishes what the workers finish. It runs only while one of them owes the view a page.
+    #[Swag.View]
     pollTimer: maybe *Timer
 }
 

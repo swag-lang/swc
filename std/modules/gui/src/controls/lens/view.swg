@@ -90,8 +90,11 @@ struct View
         }
     }
 
+    #[Swag.View]
     late previousPage: *IconButton
+    #[Swag.View]
     late nextPage:     *IconButton
+    #[Swag.View]
     late input:        *EditBox
     commands:          Array!{Command}
     sources:           Array!{Source}
@@ -104,13 +107,16 @@ struct View
     tabAt:             u64                             // Query of `tabCycle` written last.
     tabWritten:        String                          // What `Tab` wrote last, which tells a repeated `Tab` from a key after an edit.
     catalogSources:    Array!{CatalogSource}           // Live command targets the lens lists and runs with its own commands.
+    #[Swag.View]
     resultToast:       maybe *Toast                    // Shows what a command of a catalog target answered, created when first needed.
     sectionOrder:      Array!{u64}                     // Sections in the order they show, by index into the results.
+    #[Swag.View]
     noticeButton:      maybe *PushButton
     noticeActionWidth: f32
     noticeTextWidth:   f32
     glide:            RowGlide
     scroll:            f32
+    #[Swag.View]
     returnFocus:       maybe *Wnd
     hotPicture:        PictureHit
     segment:           u64     // Segment the keys chose in the chosen row of an inline section, by index into its entries.
@@ -122,7 +128,9 @@ struct View
 
 internal struct InlineChoice
 {
+    #[Swag.View]
     combo:   *ComboBox
+    #[Swag.View]
     section: *Section
     row:     u64
     width:   f32     // Width of every segment side by side, with its padding.
@@ -162,6 +170,7 @@ struct Row
 {
     public
     {
+        #[Swag.View]
         section: *Section     // Section the line belongs to.
         entry:   u64          // Index of the row in its section, `U64.Max` for the section label, [[Gui.Lens.PictureRow]] for the strip, [[Gui.Lens.InlineRow]] for the segments, [[Gui.Lens.NoteRow]] for the note.
         top:     f32          // Top of the line under the input, before scrolling.

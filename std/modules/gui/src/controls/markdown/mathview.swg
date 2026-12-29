@@ -7,6 +7,7 @@ internal struct MathView
 {
     using wnd:  Wnd
     expression: MathExpression
+    #[Swag.View]
     late owner: *View
 }
 

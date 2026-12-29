@@ -60,11 +60,17 @@ private struct ShortcutEditor
 {
     using wnd:   Wnd
     commands:    [..] const ShortcutCommand = []
+    #[Swag.View]
     late draft:  *Array!{ShortcutOverride}
+    #[Swag.View]
     late list:   *ListCtrl
+    #[Swag.View]
     late filter: *EditBox
+    #[Swag.View]
     late change: *PushButton
+    #[Swag.View]
     late clear:  *PushButton
+    #[Swag.View]
     late reset:  *PushButton
 }
 

@@ -97,8 +97,11 @@ struct Style
         // All face arrays borrow from Pixel's process-wide typeface cache.
         // A missing body or code slot uses the corresponding GUI theme face;
         // a missing heading slot uses the body face. Sizes remain controlled by this style.
+        #[Swag.View]
         bodyTypeFaces:     [FontFamilyStyle.count] maybe *const TypeFace
+        #[Swag.View]
         headingTypeFaces:  [FontFamilyStyle.count] maybe *const TypeFace     // Heading faces, with body-face fallback.
+        #[Swag.View]
         codeTypeFaces:     [FontFamilyStyle.count] maybe *const TypeFace     // Code faces, with fixed-width theme fallback.
         headingFontStyles: [6] FontFamilyStyle = [.Bold, .Bold, .Bold, .Bold, .Bold, .Bold]     // Base style for heading levels one through six.
     }
@@ -112,9 +115,13 @@ impl Style
 
 internal struct VisualBlock
 {
+    #[Swag.View]
     late wnd:   *Wnd
+    #[Swag.View]
     inline:     maybe *InlineView
+    #[Swag.View]
     table:      maybe *TableView
+    #[Swag.View]
     html:       maybe *HtmlView
     kind:       BlockKind
     searchText: String
@@ -378,7 +385,9 @@ struct View
 
     late
     {
+        #[Swag.View]
         scroll: *ScrollWnd
+        #[Swag.View]
         body:   *Wnd
     }
 
@@ -419,6 +428,7 @@ struct View
     pendingImages:                HtmlImageCache
     pendingImageSources:          Array!{String}
     pendingImageIndex:            u64 = Swag.U64.Max
+    #[Swag.View]
     loadTimer:                    maybe *Timer
     contentHeight:                f32
     jumpToEnd:                    bool
@@ -440,6 +450,7 @@ struct View
     selecting:       bool
     selectsWhole:    bool     // Whether the selection is the whole streamed source, laid out or not.
     selectionSource: SelectionSourceSpan
+    #[Swag.View]
     selectionToast:  maybe *Toast
     copyTask:        Swag.Task
     copiedText:      String

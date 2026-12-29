@@ -22,17 +22,21 @@ struct Dialog
 
         readonly
         {
+            #[Swag.View]
             late buttonBar: *StackLayoutCtrl        // Row of actions at the foot of the body, the primary one rightmost.
             buttons:        Array!{*PushButton}     // Buttons in insertion order.
+            #[Swag.View]
             parentSurface:  maybe *Surface          // Surface that owns the modal dialog.
             title:          RichString              // Title set as the first line of the body, or empty for none.
             failure:        bool                    // Whether the title reports a failure.
             titleMark:      ThemeIcons              // Status glyph before the title, when present.
             hasTitleMark:   bool                    // Whether the title has a status glyph.
+            #[Swag.View]
             leadingControl: maybe *Wnd              // Quiet control holding the bottom-left slot of the actions.
         }
     }
 
+    #[Swag.View]
     internal contentView: maybe *Wnd     // Body created by [[Gui.Dialog.createContentView]].
 }
 
@@ -509,6 +513,7 @@ struct DialogLeadingSlot
 {
     public using wnd: Wnd     // Embedded window behavior and presentation.
 
+    #[Swag.View]
     late dialog:    *Dialog     // Dialog whose action row the slot stands on.
     preferredWidth: f32         // Width restored when the actions leave enough room.
 }

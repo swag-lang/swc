@@ -14,9 +14,13 @@ public struct AboutDlg
         {
             late
             {
+                #[Swag.View]
                 labelIcon:         *Label     // Application tile, set only when the parameters carry one.
+                #[Swag.View]
                 labelMessageTitle: *Label     // Product name beside the tile.
+                #[Swag.View]
                 labelIdentity:     *Label     // Mono faint line of version and date under the name; empty when there is none.
+                #[Swag.View]
                 labelMessage:      *Label     // Rich descriptive message.
             }
         }
@@ -24,11 +28,15 @@ public struct AboutDlg
 
     late
     {
+        #[Swag.View]
         identityView: *Wnd     // Header holding the tile, the name and the identity line.
+        #[Swag.View]
         contentStack: *StackLayoutCtrl     // The one column the header, the message and the sections stand in.
     }
 
+    #[Swag.View]
     sectionsScroll: maybe *ScrollWnd           // Bounded column the added sections stand in.
+    #[Swag.View]
     sectionsStack:  maybe *StackLayoutCtrl     // Stack of headings and paragraphs inside that column.
     fitsToContent:  bool     // Whether the caller left the height to the content.
 

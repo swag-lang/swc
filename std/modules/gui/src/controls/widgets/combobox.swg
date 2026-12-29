@@ -68,6 +68,7 @@ struct ComboBox
             flags         = ComboBoxFlags.None         // Active presentation options.
             items:   ArrayPtr!{ComboBoxItem}           // Entries in display order.
             selectedIndex = Swag.U32.Max               // Selected item index, or U32.Max when empty.
+            #[Swag.View]
             editBox: maybe *EditBox                    // Embedded editor in editable mode, otherwise null.
             textHorizontalAlignment = StringHorzAlignment.Left     // Horizontal alignment of selected text in selection mode.
         }
@@ -75,7 +76,9 @@ struct ComboBox
 
     // Hover state, the open popup, and the color animations of the painted parts.
     isHot:                bool                             // Whether the mouse is over the combo.
+    #[Swag.View]
     popup:                maybe *PopupListCtrl             // Drop-down list while it is open.
+    #[Swag.View]
     pointerFocusReturn:   maybe *Wnd                       // Focus owner restored after pointer use.
     maxIconSize:          s32                              // Widest item icon, sizing the icon column.
     hotSegment:           u32 = Swag.U32.Max               // Segment under the pointer, when segmented.

@@ -55,6 +55,7 @@ private struct InlineAtom
 private struct InlineTextBatch
 {
     shaped:    ShapedRun
+    #[Swag.View]
     late font: *Font
     firstAtom: u64
     origin:    Math.Point
@@ -197,6 +198,7 @@ public struct InlineView
 {
     using wnd: Wnd
 
+    #[Swag.View]
     late owner:       *View
     kind:             BlockKind
     atoms:            Array!{InlineAtom}
@@ -214,6 +216,7 @@ public struct InlineView
     textLength:      u64     // Total bytes of the view's text, the upper bound of every offset into it.
     layoutWidth:     f32
     layoutHeight:    f32
+    #[Swag.View]
     hotAtom:         maybe *InlineAtom
     standaloneImage: bool
     horizontalAlignment = StringHorzAlignment.Left

@@ -18,6 +18,7 @@ refused, until the script starts again.
 // A shader of the program, and what the last save of the script made of it.
 struct LiveShader
 {
+    #[Swag.View]
     host:  maybe *const Swag.ShaderCode     // Shader that the program holds, which names it everywhere in the canvas.
     code:  Swag.ShaderCode = {name: "", words: []}     // Its new code, whose name and lists are those of `host`.
     words: Array!{u32}     // Words of `code`, or nothing when it has none.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Compress.Zstd
 
 internal struct EncodeTable!{Alphabet: u32, States: u32}
@@ -113,6 +114,7 @@ internal impl ReverseWriter
     #[Swag.Inline]
     mtd write!{Output}(output: *Output, value, count: u32)
         where ends output
+        where never locks
     {
         .bits  |= cast(u64, value) << .width
         .width += count
@@ -128,6 +130,7 @@ internal impl ReverseWriter
     #[Swag.Inline]
     mtd writeWide!{Output}(output: *Output, value: u64, count: u32)
         where ends output
+        where never locks
     {
         let combined = .bits | (value << .width)
         let total    = .width + count
@@ -152,6 +155,7 @@ internal impl ReverseWriter
 
     mtd finish!{Output}(output: *Output)
         where ends output
+        where never locks
     {
         .write(output, 1, 1)
         .flush(output)
@@ -159,6 +163,7 @@ internal impl ReverseWriter
 
     mtd flush!{Output}(output: *Output)
         where ends output
+        where never locks
     {
         appendLittle(output, .bits, (.width + 7) >> 3)
         .bits  = 0
@@ -169,6 +174,7 @@ internal impl ReverseWriter
 #[Swag.Inline]
 internal func appendLittle!{Output}(output: *Output, value: u64, count: u32)
     where ends output
+    where never locks
 {
     #[Swag.Trusted("The loop writes all the new bytes")]
     {
@@ -183,6 +189,7 @@ internal func appendLittle!{Output}(output: *Output, value: u64, count: u32)
 #[Swag.Inline]
 private func appendWord!{T, Output}(output: *Output, value: T)
     where ends output
+    where never locks
 {
     #[Swag.Trusted("The word covers all the new bytes")]
     {
@@ -724,6 +731,17 @@ public func compressParallel(buffer: [..] const u8, level = CompressionLevel.Fas
     }
 
     var result: #returntype
+    compressFrames(ref result, buffer, level, allocator)
+    return result
+}
+
+// Compresses separate chunks of `buffer` on the worker pool, a batch at a time, and appends their frames to `result`.
+//
+// The allocator is a parameter, so that it is known to be apart from the frames that the tasks fill.
+private func compressFrames(result: *Array!{u8}, buffer: [..] const u8, level: CompressionLevel, allocator: Swag.IAllocator)
+{
+    const ChunkBytes = 1024_u64 * 1024
+    const BatchSize  = 16_u64
     let chunkCount = (buffer.count - 1) / ChunkBytes + 1
     var first      = 0_u64
     while first < chunkCount
@@ -736,7 +754,7 @@ public func compressParallel(buffer: [..] const u8, level = CompressionLevel.Fas
             let size  = Math.min(ChunkBytes, buffer.count - start)
             Memory.withAllocator(allocator)
             {
-                frames[index] = #move compress(buffer[start until start + size], level)
+                compressChunk(ref frames[index], buffer[start until start + size], level)
             }
         }
 
@@ -754,6 +772,9 @@ public func compressParallel(buffer: [..] const u8, level = CompressionLevel.Fas
 
         first += count
     }
+}
 
-    return result
+private func compressChunk(frame: *Array!{u8}, chunk: [..] const u8, level: CompressionLevel)
+{
+    deref frame = #move compress(chunk, level)
 }

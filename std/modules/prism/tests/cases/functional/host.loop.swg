@@ -111,7 +111,8 @@ func replayHostLoop(displayRate: u32) fail
         Swag.require(frame.hasFrame())
         let tick = frame.simulationTick()
         let x    = positionAt(tick)
-        Swag.require(frame.originRevision() == originAt(tick))
+        let origin = frame.originRevision()
+        Swag.require(origin == originAt(tick))
         Swag.require(mirror.transform(actor).m[3, 0] == x)
 
         let clock = RenderViewClockSample{cast(f64, slice) / HostRate, cast(f64, tick) / 60}
@@ -137,12 +138,12 @@ func replayHostLoop(displayRate: u32) fail
         device.submissions.clear()
         let reports   = submissions[until count]
         let submitted = try renderer.scheduleViews(ref graph, ref mirror, draws[until count], reports)
-        let observe   = graph.addCaller(func|reports, ref serial|(_)
+        let observe   = graph.addCaller(func|reports, ref serial, origin|(_)
         {
             for report in reports
             {
                 serial += 1
-                Swag.require(report.status == .Submitted and report.serial == serial)
+                Swag.require(report.status == .Submitted and report.serial == serial and report.originRevision == origin)
             }
         })
         graph.precede(submitted, observe)

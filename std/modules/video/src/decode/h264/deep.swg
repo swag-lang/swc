@@ -1,3 +1,4 @@
+﻿#global #[Swag.StrictSafety]
 //! Format: H.264/AVC decoder component.
 //! Role: This file owns intra prediction and inverse transforms for the 9- and 10-bit pictures, whose samples take 16 bits.
 //
@@ -9,6 +10,9 @@ using Core, Core.Math
 // Everything here follows the same sections as the byte kernels of `intra.swg` and `transform.swg`.
 // A coefficient of these pictures can exceed 16 bits, so their blocks hold 32-bit values, and a
 // transform works in 32-bit lanes.
+//
+// A block is predicted in its `area`, laid out as `intra.swg` describes it: the block with the row
+// above it and the column left of it, so that the block starts at `stride + 1`.
 
 // The largest coefficient magnitude a deep block keeps. No valid stream reaches it, and the
 // transforms cannot overflow below it.
@@ -52,60 +56,62 @@ func clampLevel!{C}(level: s32)->C
 
 // Reads four samples into 32-bit lanes.
 #[Swag.Inline]
-func loadDeep4(source: [*] const u16)->Simd.S32x4
+func loadDeep4(samples: [..] const u16, offset: u64)->Simd.S32x4
 {
-    return cast #bit(Simd.S32x4, Simd.widenLow(cast #bit(Simd.U16x8, Simd.splat(cast([*] const u64, source)[0]))))
+    return cast #bit(Simd.S32x4, Simd.widenLow(cast #bit(Simd.U16x8, Simd.splat(Core.Slice.loadAt!{u64}(samples, offset)))))
 }
 
 // Limits four values to the range of the depth and stores them.
 #[Swag.Inline]
-func storeDeep4(destination: [*] u16, values: Simd.S32x4, maximum: s32)
+func storeDeep4(samples: [..] u16, offset: u64, values: Simd.S32x4, maximum: s32)
 {
     let limited = max(min(values, Simd.splat(maximum)), Simd.splat(0_s32))
     let packed  = Simd.packSigned(limited, limited)
-    Simd.storeLow8(cast([*] u8, destination), cast #bit(Simd.U8x16, packed))
+    Core.Slice.storeAt(samples, offset, cast #bit(Simd.U64x2, packed)[0])
 }
 
-private func fillDeep(destination: [*] u16, stride: u64, width, height: u64, value: s32)
+private func fillDeep(destination: [..] u16, stride: u64, width, height: u64, value: s32)
 {
     let sample = cast(u16, value)
     for row in height
     {
-        let line = destination + row * stride
         for column in width
         {
-            line[column] = sample
+            destination[row * stride + column] = sample
         }
     }
 }
 
 // Copies the row above a block over all of its rows.
-private func copyDeepAbove(destination: [*] u16, stride: u64, width, height: u64)
+private func copyDeepAbove(area: [..] u16, stride: u64, width, height: u64)
 {
     for row in height
     {
-        Memory.copy(destination + row * stride, destination - stride, width * 2)
+        for column in width
+        {
+            area[(row + 1) * stride + 1 + column] = area[1 + column]
+        }
     }
 }
 
 // Copies the sample left of each row over that row.
-private func copyDeepLeft(destination: [*] u16, stride: u64, width, height: u64)
+private func copyDeepLeft(area: [..] u16, stride: u64, width, height: u64)
 {
     for row in height
     {
-        let line = destination + row * stride
-        fillDeep(line, stride, width, 1, (line - 1)[0])
+        let left = (row + 1) * stride
+        fillDeep(area[left + 1 until], stride, width, 1, area[left])
     }
 }
 
 // Adds an inverse 4x4 core transform, section 8.5.12.2.
-func addDeepIdct4x4(destination: [*] u16, stride: u64, block: [*] const s32, maximum: s32)
+func addDeepIdct4x4(destination: [..] u16, stride: u64, block: [..] const s32, maximum: s32)
 {
     // The block is stored transposed: each vector is one of its columns.
-    var r0 = Simd.load(block)
-    var r1 = Simd.load(block + 4)
-    var r2 = Simd.load(block + 8)
-    var r3 = Simd.load(block + 12)
+    var r0 = Core.Slice.loadAt!{Simd.S32x4}(block)
+    var r1 = Core.Slice.loadAt!{Simd.S32x4}(block, 4)
+    var r2 = Core.Slice.loadAt!{Simd.S32x4}(block, 8)
+    var r3 = Core.Slice.loadAt!{Simd.S32x4}(block, 12)
     for pass in 2_u32
     {
         let z0 = r0 + r2
@@ -122,16 +128,16 @@ func addDeepIdct4x4(destination: [*] u16, stride: u64, block: [*] const s32, max
         }
     }
 
-    addDeepRow4(destination, r0, maximum)
-    addDeepRow4(destination + stride, r1, maximum)
-    addDeepRow4(destination + 2 * stride, r2, maximum)
-    addDeepRow4(destination + 3 * stride, r3, maximum)
+    addDeepRow4(destination, 0, r0, maximum)
+    addDeepRow4(destination, stride, r1, maximum)
+    addDeepRow4(destination, 2 * stride, r2, maximum)
+    addDeepRow4(destination, 3 * stride, r3, maximum)
 }
 
 #[Swag.Inline]
-private func addDeepRow4(destination: [*] u16, residual: Simd.S32x4, maximum: s32)
+private func addDeepRow4(destination: [..] u16, offset: u64, residual: Simd.S32x4, maximum: s32)
 {
-    storeDeep4(destination, loadDeep4(destination) + ((residual + 32) >> 6), maximum)
+    storeDeep4(destination, offset, loadDeep4(destination, offset) + ((residual + 32) >> 6), maximum)
 }
 
 // Transposes the caller's four vectors `r0` to `r3`.
@@ -152,88 +158,88 @@ private func transposeDeep4()
 }
 
 // Adds a block whose only coefficient is its DC.
-func addDeepDc(destination: [*] u16, stride: u64, width, height: u64, dc, maximum: s32)
+func addDeepDc(destination: [..] u16, stride: u64, width, height: u64, dc, maximum: s32)
 {
     let value = (dc + 32) >> 6
     for row in height
     {
-        let line = destination + row * stride
+        let line = row * stride
         for column in width
         {
-            line[column] = clampSample!{u16}(cast(s32, line[column]) + value, maximum)
+            destination[line + column] = clampSample!{u16}(cast(s32, destination[line + column]) + value, maximum)
         }
     }
 }
 
 // Adds an inverse 8x8 transform, section 8.5.13.
-func addDeepIdct8x8(destination: [*] u16, stride: u64, block: [*] const s32, maximum: s32)
+func addDeepIdct8x8(destination: [..] u16, stride: u64, block: [..] const s32, maximum: s32)
 {
     // The first pass takes four rows at a time and leaves them as rows; the second one takes
     // four columns at a time.
     var work: [64] s32
     for half in 2_u64
     {
-        let source = block + half * 4
-        var r0     = Simd.load(source)
-        var r1     = Simd.load(source + 8)
-        var r2     = Simd.load(source + 16)
-        var r3     = Simd.load(source + 24)
-        var r4     = Simd.load(source + 32)
-        var r5     = Simd.load(source + 40)
-        var r6     = Simd.load(source + 48)
-        var r7     = Simd.load(source + 56)
+        let source = half * 4
+        var r0     = Core.Slice.loadAt!{Simd.S32x4}(block, source)
+        var r1     = Core.Slice.loadAt!{Simd.S32x4}(block, source + 8)
+        var r2     = Core.Slice.loadAt!{Simd.S32x4}(block, source + 16)
+        var r3     = Core.Slice.loadAt!{Simd.S32x4}(block, source + 24)
+        var r4     = Core.Slice.loadAt!{Simd.S32x4}(block, source + 32)
+        var r5     = Core.Slice.loadAt!{Simd.S32x4}(block, source + 40)
+        var r6     = Core.Slice.loadAt!{Simd.S32x4}(block, source + 48)
+        var r7     = Core.Slice.loadAt!{Simd.S32x4}(block, source + 56)
         idct8Lanes()
-        let rows = work.buffer + half * 32
-        storeDeepTransposed(rows, r0, r1, r2, r3)
-        storeDeepTransposed(rows + 4, r4, r5, r6, r7)
+        let rows = half * 32
+        storeDeepTransposed(work, rows, r0, r1, r2, r3)
+        storeDeepTransposed(work, rows + 4, r4, r5, r6, r7)
     }
 
     for half in 2_u64
     {
-        let source = work.buffer + half * 4
-        var r0     = Simd.load(source)
-        var r1     = Simd.load(source + 8)
-        var r2     = Simd.load(source + 16)
-        var r3     = Simd.load(source + 24)
-        var r4     = Simd.load(source + 32)
-        var r5     = Simd.load(source + 40)
-        var r6     = Simd.load(source + 48)
-        var r7     = Simd.load(source + 56)
+        let source = half * 4
+        var r0     = Core.Slice.loadAt!{Simd.S32x4}(work, source)
+        var r1     = Core.Slice.loadAt!{Simd.S32x4}(work, source + 8)
+        var r2     = Core.Slice.loadAt!{Simd.S32x4}(work, source + 16)
+        var r3     = Core.Slice.loadAt!{Simd.S32x4}(work, source + 24)
+        var r4     = Core.Slice.loadAt!{Simd.S32x4}(work, source + 32)
+        var r5     = Core.Slice.loadAt!{Simd.S32x4}(work, source + 40)
+        var r6     = Core.Slice.loadAt!{Simd.S32x4}(work, source + 48)
+        var r7     = Core.Slice.loadAt!{Simd.S32x4}(work, source + 56)
         idct8Lanes()
-        let output = destination + half * 4
-        addDeepRow4(output, r0, maximum)
-        addDeepRow4(output + stride, r1, maximum)
-        addDeepRow4(output + 2 * stride, r2, maximum)
-        addDeepRow4(output + 3 * stride, r3, maximum)
-        addDeepRow4(output + 4 * stride, r4, maximum)
-        addDeepRow4(output + 5 * stride, r5, maximum)
-        addDeepRow4(output + 6 * stride, r6, maximum)
-        addDeepRow4(output + 7 * stride, r7, maximum)
+        let output = half * 4
+        addDeepRow4(destination, output, r0, maximum)
+        addDeepRow4(destination, output + stride, r1, maximum)
+        addDeepRow4(destination, output + 2 * stride, r2, maximum)
+        addDeepRow4(destination, output + 3 * stride, r3, maximum)
+        addDeepRow4(destination, output + 4 * stride, r4, maximum)
+        addDeepRow4(destination, output + 5 * stride, r5, maximum)
+        addDeepRow4(destination, output + 6 * stride, r6, maximum)
+        addDeepRow4(destination, output + 7 * stride, r7, maximum)
     }
 }
 
 // Stores four columns as rows of a block eight values wide.
 #[Swag.Inline]
-private func storeDeepTransposed(output: [*] s32, c0, c1, c2, c3: Simd.S32x4)
+private func storeDeepTransposed(output: [..] s32, offset: u64, c0, c1, c2, c3: Simd.S32x4)
 {
     var r0 = c0
     var r1 = c1
     var r2 = c2
     var r3 = c3
     transposeDeep4()
-    Simd.store(output, r0)
-    Simd.store(output + 8, r1)
-    Simd.store(output + 16, r2)
-    Simd.store(output + 24, r3)
+    Core.Slice.storeAt(output, offset, r0)
+    Core.Slice.storeAt(output, offset + 8, r1)
+    Core.Slice.storeAt(output, offset + 16, r2)
+    Core.Slice.storeAt(output, offset + 24, r3)
 }
 
 // Inverse 4x4 Hadamard transform of the intra 16x16 DC levels, section 8.5.10.
-func hadamardDeep4x4(block: [*] s32)
+func hadamardDeep4x4(block: [..] s32)
 {
-    var r0 = Simd.load(block)
-    var r1 = Simd.load(block + 4)
-    var r2 = Simd.load(block + 8)
-    var r3 = Simd.load(block + 12)
+    var r0 = Core.Slice.loadAt!{Simd.S32x4}(block)
+    var r1 = Core.Slice.loadAt!{Simd.S32x4}(block, 4)
+    var r2 = Core.Slice.loadAt!{Simd.S32x4}(block, 8)
+    var r3 = Core.Slice.loadAt!{Simd.S32x4}(block, 12)
     for _ in 2
     {
         let e0 = r0 + r2
@@ -247,10 +253,10 @@ func hadamardDeep4x4(block: [*] s32)
         transposeDeep4()
     }
 
-    Simd.store(block, r0)
-    Simd.store(block + 4, r1)
-    Simd.store(block + 8, r2)
-    Simd.store(block + 12, r3)
+    Core.Slice.storeAt(block, 0, r0)
+    Core.Slice.storeAt(block, 4, r1)
+    Core.Slice.storeAt(block, 8, r2)
+    Core.Slice.storeAt(block, 12, r3)
 }
 
 // The samples around an intra block of up to eight samples a side, from the lowest one on its left
@@ -261,22 +267,22 @@ private struct DeepEdge
 }
 
 // Predicts one 4x4 block, section 8.3.1.2.
-func predictDeep4x4(mode: u32, destination: [*] u16, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, bitDepth: u32)
+func predictDeep4x4(mode: u32, area: [..] u16, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, bitDepth: u32)
 {
     var edge: DeepEdge
-    readDeepEdge(ref edge, destination, stride, 4, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
-    predictDeepSquare!{4}(mode, destination, stride, ref edge, hasLeft, hasTop, bitDepth)
+    readDeepEdge(ref edge, area, stride, 4, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
+    predictDeepSquare!{4}(mode, area, stride, ref edge, hasLeft, hasTop, bitDepth)
 }
 
 // Predicts one 8x8 block, section 8.3.2.2, from its filtered neighbors.
-func predictDeep8x8(mode: u32, destination: [*] u16, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, bitDepth: u32)
+func predictDeep8x8(mode: u32, area: [..] u16, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, bitDepth: u32)
 {
     var raw: DeepEdge
-    readDeepEdge(ref raw, destination, stride, 8, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
+    readDeepEdge(ref raw, area, stride, 8, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
 
     // Section 8.3.2.2.1. A sample whose neighbor is missing counts for it.
     var edge: DeepEdge
-    let input = raw.line.buffer
+    let input = raw.line
     for index in 25_u64
     {
         let here   = input[index]
@@ -295,31 +301,30 @@ func predictDeep8x8(mode: u32, destination: [*] u16, stride: u64, hasLeft, hasTo
         edge.line[index] = (before + 2 * here + after + 2) >> 2
     }
 
-    predictDeepSquare!{8}(mode, destination, stride, ref edge, hasLeft, hasTop, bitDepth)
+    predictDeepSquare!{8}(mode, area, stride, ref edge, hasLeft, hasTop, bitDepth)
 }
 
-private func readDeepEdge(edge: *DeepEdge, block: [*] const u16, stride, size: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, bitDepth: u32)
+private func readDeepEdge(edge: *DeepEdge, area: [..] const u16, stride, size: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, bitDepth: u32)
 {
     let middle = 1_s32 << (bitDepth - 1)
-    let line   = edge.line.buffer
     for index in size
     {
-        line[size - 1 - index] = hasLeft ? cast(s32, (block + index * stride - 1)[0]) : middle
-        line[size + 1 + index] = hasTop ? cast(s32, (block - stride)[index]) : middle
+        edge.line[size - 1 - index] = hasLeft ? cast(s32, area[(index + 1) * stride]) : middle
+        edge.line[size + 1 + index] = hasTop ? cast(s32, area[1 + index]) : middle
     }
 
-    line[size] = hasTopLeft ? cast(s32, (block - stride - 1)[0]) : middle
+    edge.line[size] = hasTopLeft ? cast(s32, area[0]) : middle
     for index in size
     {
-        line[2 * size + 1 + index] = hasTopRight ? cast(s32, (block - stride)[size + index]) : line[2 * size]
+        edge.line[2 * size + 1 + index] = hasTopRight ? cast(s32, area[1 + size + index]) : edge.line[2 * size]
     }
 }
 
-private func predictDeepSquare!{Size: u64}(mode: u32, destination: [*] u16, stride: u64, edge: *const DeepEdge, hasLeft, hasTop: bool, bitDepth: u32)
+private func predictDeepSquare!{Size: u64}(mode: u32, area: [..] u16, stride: u64, edge: *const DeepEdge, hasLeft, hasTop: bool, bitDepth: u32)
 {
     // Both edges are addressed from the corner: the row above goes up from it, the left column down.
     const Corner = Size
-    let line = edge.line.buffer
+    let line = edge.line
     var values: [Size, Size] s32
     if mode == IntraDc
     {
@@ -330,7 +335,7 @@ private func predictDeepSquare!{Size: u64}(mode: u32, destination: [*] u16, stri
         }
 
         let count = cast(s32, Size) * ((hasLeft ? 1 : 0) + (hasTop ? 1 : 0))
-        fillDeep(destination, stride, Size, Size, count ? (sum + count / 2) / count : 1_s32 << (bitDepth - 1))
+        fillDeep(area[stride + 1 until], stride, Size, Size, count ? (sum + count / 2) / count : 1_s32 << (bitDepth - 1))
         return
     }
 
@@ -410,24 +415,24 @@ private func predictDeepSquare!{Size: u64}(mode: u32, destination: [*] u16, stri
     {
         for x in Size
         {
-            destination[y * stride + x] = cast(u16, values[y, x])
+            area[(y + 1) * stride + 1 + x] = cast(u16, values[y, x])
         }
     }
 }
 
 // Predicts one 16x16 block, section 8.3.3.
-func predictDeep16x16(mode: u32, destination: [*] u16, stride: u64, hasLeft, hasTop: bool, bitDepth: u32)
+func predictDeep16x16(mode: u32, area: [..] u16, stride: u64, hasLeft, hasTop: bool, bitDepth: u32)
 {
     switch mode
     {
     case Intra16Vertical:
-        copyDeepAbove(destination, stride, 16, 16)
+        copyDeepAbove(area, stride, 16, 16)
 
     case Intra16Horizontal:
-        copyDeepLeft(destination, stride, 16, 16)
+        copyDeepLeft(area, stride, 16, 16)
 
     case Intra16Dc:
-        let sum   = (hasTop ? sumDeep(destination - stride, 1, 16) : 0) + (hasLeft ? sumDeep(destination - 1, stride, 16) : 0)
+        let sum   = (hasTop ? sumDeep(area, 1, 1, 16) : 0) + (hasLeft ? sumDeep(area, stride, stride, 16) : 0)
         var value = 1_s32 << (bitDepth - 1)
         if hasLeft and hasTop
         {
@@ -438,17 +443,17 @@ func predictDeep16x16(mode: u32, destination: [*] u16, stride: u64, hasLeft, has
             value = (sum + 8) >> 4
         }
 
-        fillDeep(destination, stride, 16, 16, value)
+        fillDeep(area[stride + 1 until], stride, 16, 16, value)
 
     case Intra16Plane:
-        let h = (5 * slopeDeep(destination - stride, 1, 8) + 32) >> 6
-        let v = (5 * slopeDeep(destination - 1, stride, 8) + 32) >> 6
-        fillDeepPlane(destination, stride, 16, 16, h, v, bitDepth)
+        let h = (5 * slopeDeep(area, 1, 1, 8) + 32) >> 6
+        let v = (5 * slopeDeep(area, stride, stride, 8) + 32) >> 6
+        fillDeepPlane(area, stride, 16, 16, h, v, bitDepth)
     }
 }
 
 // Predicts one colour block of a subsampled picture, section 8.3.4: 8x8, or 8x16 in 4:2:2.
-func predictDeepChroma(mode: u32, destination: [*] u16, stride, height: u64, hasLeft, hasTop: bool, bitDepth: u32)
+func predictDeepChroma(mode: u32, area: [..] u16, stride, height: u64, hasLeft, hasTop: bool, bitDepth: u32)
 {
     switch mode
     {
@@ -459,7 +464,6 @@ func predictDeepChroma(mode: u32, destination: [*] u16, stride, height: u64, has
             {
                 // The blocks along the top edge but the first one, and the ones along the left
                 // edge, prefer the edge they touch; the others average both.
-                let block   = destination + band * 4 * stride + side * 4
                 var useTop  = hasTop
                 var useLeft = hasLeft
                 if hasTop and hasLeft and (band == 0) != (side == 0)
@@ -468,7 +472,7 @@ func predictDeepChroma(mode: u32, destination: [*] u16, stride, height: u64, has
                     useLeft = band != 0
                 }
 
-                let sum   = (useTop ? sumDeep(destination - stride + side * 4, 1, 4) : 0) + (useLeft ? sumDeep(destination + band * 4 * stride - 1, stride, 4) : 0)
+                let sum   = (useTop ? sumDeep(area, 1 + side * 4, 1, 4) : 0) + (useLeft ? sumDeep(area, (band * 4 + 1) * stride, stride, 4) : 0)
                 var value = 1_s32 << (bitDepth - 1)
                 if useTop and useLeft
                 {
@@ -479,60 +483,60 @@ func predictDeepChroma(mode: u32, destination: [*] u16, stride, height: u64, has
                     value = (sum + 2) >> 2
                 }
 
-                fillDeep(block, stride, 4, 4, value)
+                fillDeep(area[(band * 4 + 1) * stride + 1 + side * 4 until], stride, 4, 4, value)
             }
         }
 
     case IntraChromaHorizontal:
-        copyDeepLeft(destination, stride, 8, height)
+        copyDeepLeft(area, stride, 8, height)
 
     case IntraChromaVertical:
-        copyDeepAbove(destination, stride, 8, height)
+        copyDeepAbove(area, stride, 8, height)
 
     case IntraChromaPlane:
-        let rowSlope = slopeDeep(destination - 1, stride, height / 2)
-        let h        = (17 * slopeDeep(destination - stride, 1, 4) + 16) >> 5
+        let rowSlope = slopeDeep(area, stride, stride, height / 2)
+        let h        = (17 * slopeDeep(area, 1, 1, 4) + 16) >> 5
         let v        = height == 16 ? (5 * rowSlope + 32) >> 6 : (17 * rowSlope + 16) >> 5
-        fillDeepPlane(destination, stride, 8, height, h, v, bitDepth)
+        fillDeepPlane(area, stride, 8, height, h, v, bitDepth)
     }
 }
 
-private func sumDeep(samples: [*] const u16, step, count: u64)->s32
+private func sumDeep(samples: [..] const u16, start, step, count: u64)->s32
 {
     var result: s32
     for index in count
     {
-        result += samples[index * step]
+        result += samples[start + index * step]
     }
 
     return result
 }
 
-// The weighted difference between the two halves of an edge. The sample before the first one is the
-// corner both edges share.
-private func slopeDeep(edge: [*] const u16, step, half: u64)->s32
+// The weighted difference between the two halves of the edge that starts at `start`. The sample one
+// `step` before it is the corner both edges share.
+private func slopeDeep(samples: [..] const u16, start, step, half: u64)->s32
 {
     var result: s32
     for distance in 1_u64 to half
     {
-        let low = edge + (half - 1) * step - distance * step
-        result += cast(s32, distance) * (cast(s32, edge[(half - 1 + distance) * step]) - cast(s32, low[0]))
+        let low = start + (half - 1) * step - distance * step
+        result += cast(s32, distance) * (cast(s32, samples[start + (half - 1 + distance) * step]) - cast(s32, samples[low]))
     }
 
     return result
 }
 
 // Fills a block with a plane through its two far corners, sections 8.3.3.4 and 8.3.4.4.
-private func fillDeepPlane(destination: [*] u16, stride, width, height: u64, h, v: s32, bitDepth: u32)
+private func fillDeepPlane(area: [..] u16, stride, width, height: u64, h, v: s32, bitDepth: u32)
 {
     let maximum = maximumSample!{u16}(bitDepth)
-    let corners = cast(s32, (destination + (height - 1) * stride - 1)[0]) + cast(s32, (destination - stride)[width - 1])
+    let corners = cast(s32, area[height * stride]) + cast(s32, area[width])
     let first   = 16 * (corners + 1) - (cast(s32, width / 2) - 1) * h - (cast(s32, height / 2) - 1) * v
     for y in height
     {
         for x in width
         {
-            destination[y * stride + x] = clampSample!{u16}((first + h * cast(s32, x) + v * cast(s32, y)) >> 5, maximum)
+            area[(y + 1) * stride + 1 + x] = clampSample!{u16}((first + h * cast(s32, x) + v * cast(s32, y)) >> 5, maximum)
         }
     }
 }

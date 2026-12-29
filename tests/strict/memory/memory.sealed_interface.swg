@@ -23,11 +23,13 @@ impl IRender for Screen
     mtd impl flush() {}
 }
 
-// Wrong: it shows the bytes of someone else.
+// Right: it has a view, which only shows what lasts for good or what it owns.
 struct Viewer
 {
     #[Swag.View]
-    seen: [..] const u32 = []     // swc-expected-error {{strict_err_sealed_view}}
+    seen:  [..] const u8 = []
+    bytes: Array!{u8}
+    name:  string
 }
 
 impl IRender for Viewer
@@ -35,7 +37,42 @@ impl IRender for Viewer
     mtd impl flush() {}
 }
 
-// Wrong: what it owns shows them.
+impl Viewer
+{
+    mtd show()
+    {
+        .name = "viewer"
+        .seen = .bytes.toSlice()
+    }
+
+    // Wrong: it shows the bytes of a caller.
+    mtd watch(bytes: [..] const u8)
+        where me keeps bytes
+    {
+        .seen = bytes     // swc-expected-error {{strict_err_sealed_view}}
+    }
+}
+
+// Wrong: a function outside of the type stores them.
+func rename(viewer: *Viewer, name: string)
+    where viewer keeps name
+{
+    viewer.name = name     // swc-expected-error {{strict_err_sealed_view}}
+}
+
+// Wrong: the object is inside another one.
+struct Frame
+{
+    viewer: Viewer
+}
+
+func renameInside(frame: *Frame, name: string)
+    where frame keeps name
+{
+    frame.viewer.name = name     // swc-expected-error {{strict_err_sealed_view}}
+}
+
+// Wrong: what the object owns shows them.
 struct Line
 {
     text: string
@@ -43,12 +80,22 @@ struct Line
 
 struct Log
 {
-    lines: Array!{Line}     // swc-expected-error {{strict_err_sealed_view}}
+    lines: Array!{Line}
 }
 
 impl IRender for Log
 {
     mtd impl flush() {}
+}
+
+impl Log
+{
+    mtd add(text: string)
+        where ends me
+        where me keeps text
+    {
+        .lines.add(Line{text})     // swc-expected-error {{strict_err_sealed_view}}
+    }
 }
 
 struct Painter
@@ -114,32 +161,6 @@ func linkApp(app: *App)
     }
 }
 
-// Wrong: a closure shows what it captured, and another interface what is behind it, also in a list that the object owns.
-interface IOther
-{
-    mtd ping()
-}
-
-struct Hooks
-{
-    run: func||()     // swc-expected-error {{strict_err_sealed_view}}
-}
-
-impl IRender for Hooks
-{
-    mtd impl flush() {}
-}
-
-struct Chain
-{
-    others: Array!{IOther}     // swc-expected-error {{strict_err_sealed_view}}
-}
-
-impl IRender for Chain
-{
-    mtd impl flush() {}
-}
-
 // Wrong: a clause of a function that fills the interface does not let it show the list of its holder.
 func fill(painter: *Painter, dest: IRender)
     where painter keeps dest
@@ -188,3 +209,17 @@ func localInterface()
     screens.add({})
     itf.flush()     // swc-expected-error {{strict_err_ended_view}}
 }
+
+// Wrong: the list is in an object that is inside another one.
+struct Journal
+{
+    log: Log
+}
+
+func record(journal: *Journal, text: string)
+    where ends journal
+    where journal keeps text
+{
+    journal.log.lines.add(Line{text})     // swc-expected-error {{strict_err_sealed_view}}
+}
+

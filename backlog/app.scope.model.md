@@ -806,10 +806,13 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Evidence: the Sakura Street UE5.8 editor map has a 720-second Level Sequence. Prism imports its
   ten keyed light channels, including lamps saved with zero intensity. At 270 seconds the sun
   reaches zero, the moon reaches 0.6 lux, and the seven lamps reach 500 lumens each. The editor
-  actor/component locators retain numbered object identities. The importer reports the sun
-  transform, SkyLight and global material collection tracks as unsupported.
+  actor/component locators retain numbered object identities. The sun also follows its authored
+  rotation, verified against the Unreal direction at five source times including both ends of its
+  revolution. The SkyLight track drives the native scene environment, reaching 1.65 in the
+  afternoon and 0.50 at midnight. The panorama still depicts the saved daytime sky, and the
+  material collection curves remain unavailable.
   [Sequence reader](../apps/modules/swagscope/src/viewers/model/unreal/sequence.swg)
-- Next: Import light transforms, SkyLight and material collection keys, then exercise section
+- Next: Animate the atmospheric panorama and material collection keys, then exercise section
   blends, mixed and cubic interpolation, a nested time range, spawnables, visibility, playback
   settings, legacy bindings and a streamed level with external actors. Include an absent object
   binding and a runtime event.

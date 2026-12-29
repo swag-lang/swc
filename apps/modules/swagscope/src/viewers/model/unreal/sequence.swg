@@ -10,6 +10,13 @@ struct SequenceRange
     start, end: s32
 }
 
+struct SequenceCurve
+{
+    sampler:      Prism.AnimationSampler
+    defaultValue: f32
+    hasDefault:   bool
+}
+
 private struct SequenceBinding
 {
     parent: Guid128
@@ -33,6 +40,8 @@ private struct SequenceReader
     paths:   Array!{SequenceObjectPath}
     bindings: HashTable!{Guid128, SequenceBinding}
     components: HashTable!{String, s32}
+    actors:     HashTable!{String, s32}
+    skyLights:  HashTable!{String, s32}
 }
 
 func readMapSequences(scene: *Prism.Scene, lighting: *LightingReader, mounts: *ProjectMounts,
@@ -123,6 +132,25 @@ private impl SequenceReader
                 if not key.isEmpty()
                 {
                     .components[key] = .components.contains(key) ? -1 : cast(s32, index)
+                }
+            }
+
+            for object, index in .map.exports where object.outer > 0 and cast(u64, object.outer) <= .map.exports.count
+            {
+                let outer = .map.exports[cast(u64, object.outer - 1)]
+                if .map.name(outer.nameIndex) == "PersistentLevel" and not outer.number
+                {
+                    let key = levelComponentKey(.map, cast(s32, index + 1))
+                    .actors[key] = .actors.contains(key) ? -1 : cast(s32, index)
+                }
+            }
+
+            for object, index in .map.exports where .map.className(object) == "SkyLightComponent" and not (object.flags & 0x30)
+            {
+                let key = levelComponentKey(.map, cast(s32, index + 1))
+                if not key.isEmpty()
+                {
+                    .skyLights[key] = .skyLights.contains(key) ? -1 : cast(s32, index)
                 }
             }
 
@@ -301,13 +329,97 @@ private impl SequenceReader
                 {
                     let track = try sequenceExport(.asset, reference)
                     kind = .asset.className(track)
-                    try .addLightTrack(scene, lighting, nodes, clip, id, track, kind, maximumNodes)
+                    if kind == "MovieScene3DTransformTrack"
+                    {
+                        try .addTransformTrack(lighting, nodes, clip, id, track)
+                    }
+                    else
+                    {
+                        try .addLightTrack(scene, lighting, nodes, clip, id, track, kind, maximumNodes)
+                    }
                 } as error
                 {
                     try checkCancellation()
                     .report.add(.label, .Animation, .Approximate, Format.toString("%: %", kind, Errors.message(error)))
                 }
             }
+        }
+    }
+
+    mtd addTransformTrack(lighting: *LightingReader, nodes: [..] const s32, clip: *Prism.Animation,
+                          id: Guid128, track: ObjectExport) fail
+    {
+        let binding = .bindings.tryFind(id)
+        if not binding or binding.value.object.isEmpty()
+        {
+            fail UnsupportedFormatError{"No supported object locator resolves the transform binding."}
+        }
+
+        let name = String.toLower(binding.value.object, .Unicode)
+        var index: u64
+        if binding.value.parent == (Guid128{})
+        {
+            let actor = .actors.tryFind(name)
+            if not actor or actor.value < 0
+            {
+                fail UnsupportedFormatError{"The transform does not bind to a unique actor in the imported level."}
+            }
+
+            let root = try .map.objectReference(.map.exports[cast(u64, actor.value)], "RootComponent")
+            if root <= 0 or cast(u64, root) > nodes.count
+            {
+                fail UnsupportedFormatError{"The actor's root component is not a local export."}
+            }
+            index = cast(u64, root - 1)
+        }
+        else
+        {
+            let owner = .bindings.tryFind(binding.value.parent)
+            if not owner or owner.value.object.isEmpty() or owner.value.parent != (Guid128{})
+            {
+                fail UnsupportedFormatError{"No supported actor locator resolves the transform component."}
+            }
+
+            let key = String.toLower(Format.toString("%:%", name, owner.value.object), .Unicode)
+            let component = .components.tryFind(key)
+            if not component or component.value < 0
+            {
+                fail UnsupportedFormatError{"The transform does not bind to a unique imported component."}
+            }
+            index = cast(u64, component.value)
+        }
+
+        if nodes[index] < 0
+        {
+            fail UnsupportedFormatError{"The transform component has no imported scene node."}
+        }
+
+        let node = cast(u32, nodes[index])
+        for channel in clip.channels where channel.moves(node)
+        {
+            fail UnsupportedFormatError{"Multiple tracks animate the same transform."}
+        }
+
+        let object = .map.exports[index]
+        let kind = lightComponentKind(.map.className(object))
+        var component: Component
+        if kind != .None
+        {
+            var source = try lighting.readLight(.mounts, .map, object, kind)
+            component = #move source.component
+        }
+        else
+        {
+            try readComponent(.map, object, ref component)
+        }
+
+        let section = try sequenceTrackSection(.asset, track, "MovieScene3DTransformSection")
+        var samplers = try sequenceTransform(.asset, section, .range, .seconds, ref component)
+        let paths = [Prism.AnimationPath.Translation, Prism.AnimationPath.Rotation, Prism.AnimationPath.Scale]
+        for ref sampler, axis in samplers where not sampler.times.isEmpty()
+        {
+            clip.channels.add({target: node, path: paths[axis], sampler: cast(u32, clip.samplers.count)})
+            clip.samplers.add(#move deref sampler)
         }
     }
 
@@ -332,6 +444,18 @@ private impl SequenceReader
         }
 
         let key = String.toLower(Format.toString("%:%", binding.value.object, owner.value.object), .Unicode)
+        if let sky = .skyLights.tryFind(key)
+        {
+            if kind != "MovieSceneFloatTrack" or sky.value < 0 or
+               (try skyLightIntensity(.map, .map.exports[cast(u64, sky.value)])) < 0
+            {
+                fail UnsupportedFormatError{"The SkyLight track needs one visible environment and a scalar intensity."}
+            }
+
+            try .addSkyTrack(clip, track)
+            return
+        }
+
         let entry = .components.tryFind(key)
         if not entry or entry.value < 0
         {
@@ -348,7 +472,9 @@ private impl SequenceReader
         }
 
         let path = kind == "MovieSceneFloatTrack" ? Prism.AnimationPath.LightIntensity : Prism.AnimationPath.LightColor
-        let section = try lightTrackSection(.asset, track, path)
+        let floatTrack = path == .LightIntensity
+        let section = try sequenceTrackSection(.asset, track, floatTrack ? "MovieSceneFloatSection" : "MovieSceneColorSection",
+                                               floatTrack ? "Intensity" : "LightColor")
         var sampler = try .lightSampler(section, path, ref source)
 
         var light = Prism.NoLight
@@ -378,7 +504,21 @@ private impl SequenceReader
         clip.samplers.add(#move sampler)
     }
 
-    mtd lightSampler(section: ObjectExport, path: Prism.AnimationPath, source: *const LightSource)->Prism.AnimationSampler fail
+    mtd addSkyTrack(clip: *Prism.Animation, track: ObjectExport) fail
+    {
+        let path = Prism.AnimationPath.EnvironmentIntensity
+        for channel in clip.channels where channel.path == path
+        {
+            fail UnsupportedFormatError{"Multiple tracks animate the environment intensity."}
+        }
+
+        let section = try sequenceTrackSection(.asset, track, "MovieSceneFloatSection", "Intensity")
+        var sampler = try .lightSampler(section, path)
+        clip.channels.add({target: 0, path: path, sampler: cast(u32, clip.samplers.count)})
+        clip.samplers.add(#move sampler)
+    }
+
+    mtd lightSampler(section: ObjectExport, path: Prism.AnimationPath, source: maybe *const LightSource = null)->Prism.AnimationSampler fail
     {
         var reader = try .asset.objectData(section)
         try .asset.beginObjectProperties(ref reader)
@@ -394,25 +534,8 @@ private impl SequenceReader
                 let range = try sequenceRange(ref field)
                 coversPlayback = range.start <= .range.start and range.end >= .range.end
 
-            case "bIsActive":
-                if not property.truth
-                {
-                    fail UnsupportedFormatError{"The keyed section is inactive."}
-                }
-
-            case "BlendType":
-                fail UnsupportedFormatError{"Keyed section blending is not supported."}
-
-            case "Easing":
-                var easing: Property
-                while try .asset.readProperty(ref field, ref easing)
-                {
-                    let name = .asset.name(easing.nameIndex)
-                    if name != "EaseIn" and name != "EaseOut"
-                    {
-                        fail UnsupportedFormatError{"Eased keyed sections are not supported."}
-                    }
-                }
+            case "bIsActive", "BlendType", "Easing":
+                try validateSequenceSection(.asset, property)
 
             case "FloatCurve", "RedCurve", "GreenCurve", "BlueCurve":
                 let name = .asset.name(property.nameIndex)
@@ -428,9 +551,9 @@ private impl SequenceReader
             fail UnsupportedFormatError{"The keyed section does not provide a curve over the playback range."}
         }
 
-        if path == .LightIntensity
+        if path != .LightColor
         {
-            if not linearLightIntensity(source)
+            if source and not linearLightIntensity(source)
             {
                 fail UnsupportedFormatError{"The light uses logarithmic exposure units."}
             }
@@ -441,7 +564,10 @@ private impl SequenceReader
                 {
                     fail UnsupportedFormatError{"The light intensity curve contains a negative key."}
                 }
-                deref value = try lightIntensity(source, deref value)
+                if source
+                {
+                    deref value = try lightIntensity(source, deref value)
+                }
             }
 
             return #move curves[0]
@@ -463,6 +589,36 @@ private impl SequenceReader
 
         result.times = #move curves[0].times
         return #move result
+    }
+}
+
+// A Prism scene has one environment. Multiple visible Unreal SkyLights need their own capture
+// selection before an individual component can drive that environment.
+func removeAmbiguousSkyTracks(scene: *Prism.Scene, report: *ImportReport)
+{
+    var index = scene.animations.count
+    while index
+    {
+        index -= 1
+        let clip = ref scene.animations[index]
+        for channel, channelIndex in clip.channels where channel.path == .EnvironmentIntensity
+        {
+            let sampler = channel.sampler
+            clip.channels.removeAtOrdered(channelIndex)
+            clip.samplers.removeAtOrdered(sampler)
+            for ref kept in clip.channels where kept.sampler > sampler
+            {
+                kept.sampler -= 1
+            }
+
+            report.add(clip.name, .Animation, .Approximate, "Cannot select a capture for an animated SkyLight among multiple visible SkyLights.")
+            break
+        }
+
+        if clip.channels.isEmpty()
+        {
+            scene.animations.removeAtOrdered(index)
+        }
     }
 }
 
@@ -531,7 +687,7 @@ private func sequenceSeconds(package: *const Package, reader: *Archive)->f64 fai
     return cast(f64, denominator) / cast(f64, numerator)
 }
 
-private func sequenceRange(reader: *Archive)->SequenceRange fail
+func sequenceRange(reader: *Archive)->SequenceRange fail
 {
     let lower = try reader.number!{u8}()
     let start = try reader.number!{s32}()
@@ -545,20 +701,29 @@ private func sequenceRange(reader: *Archive)->SequenceRange fail
     return {start, end}
 }
 
-private func lightTrackSection(package: *const Package, track: ObjectExport, path: Prism.AnimationPath)->ObjectExport fail
+private func sequenceTrackSection(package: *const Package, track: ObjectExport, sectionKind: string, expected = "")->ObjectExport fail
 {
-    let expected = path == .LightIntensity ? "Intensity" : "LightColor"
     var reader = try package.objectData(track)
     try package.beginObjectProperties(ref reader)
     var property: Property
     var reference: s32
-    var matches = false
+    var matches = not expected.count
     while try package.readProperty(ref reader, ref property)
     {
         var field = Archive{bytes: property.data}
         switch package.name(property.nameIndex)
         {
+        case "bIsEvalDisabled":
+            if property.truth
+            {
+                fail UnsupportedFormatError{"The Unreal track is disabled."}
+            }
+
         case "PropertyBinding":
+            if not expected.count
+            {
+                continue
+            }
             var item: Property
             while try package.readProperty(ref field, ref item)
             {
@@ -585,10 +750,45 @@ private func lightTrackSection(package: *const Package, track: ObjectExport, pat
         fail UnsupportedFormatError{"The track does not bind to a supported light property."}
     }
 
-    return try sequenceExport(package, reference, path == .LightIntensity ? "MovieSceneFloatSection" : "MovieSceneColorSection")
+    return try sequenceExport(package, reference, sectionKind)
+}
+
+func validateSequenceSection(package: *const Package, property: Property) fail
+{
+    switch package.name(property.nameIndex)
+    {
+    case "bIsActive":
+        if not property.truth
+        {
+            fail UnsupportedFormatError{"The keyed section is inactive."}
+        }
+
+    case "BlendType":
+        fail UnsupportedFormatError{"Keyed section blending is not supported."}
+
+    case "Easing":
+        var reader = Archive{bytes: property.data}
+        var easing: Property
+        while try package.readProperty(ref reader, ref easing)
+        {
+            let name = package.name(easing.nameIndex)
+            if name != "EaseIn" and name != "EaseOut"
+            {
+                fail UnsupportedFormatError{"Eased keyed sections are not supported."}
+            }
+        }
+
+    default: break
+    }
 }
 
 func readSequenceFloatCurve(reader: *Archive, range: SequenceRange, seconds: f64)->Prism.AnimationSampler fail
+{
+    var curve = try readSequenceCurve(reader, range, seconds)
+    return #move curve.sampler
+}
+
+func readSequenceCurve(reader: *Archive, range: SequenceRange, seconds: f64, wide = false, allowDefault = false)->SequenceCurve fail
 {
     let before = try reader.number!{u8}()
     let after  = try reader.number!{u8}()
@@ -599,7 +799,7 @@ func readSequenceFloatCurve(reader: *Archive, range: SequenceRange, seconds: f64
     }
 
     let count = try reader.count(MaximumSequenceEntries)
-    if not count
+    if not count and not allowDefault
     {
         fail UnsupportedFormatError{"A Sequencer curve has no keys."}
     }
@@ -617,27 +817,22 @@ func readSequenceFloatCurve(reader: *Archive, range: SequenceRange, seconds: f64
         result.times.add(time)
     }
 
-    if (result.times[0] > 0 and before != 4) or (result.times.back() < duration and after != 4)
+    if count and ((result.times[0] > 0 and before != 4) or (result.times.back() < duration and after != 4))
     {
         fail UnsupportedFormatError{"The Unreal curve extrapolation is not constant."}
     }
 
-    if (try reader.number!{u32}()) != 28 or (try reader.count(MaximumSequenceEntries)) != count
+    if (try reader.number!{u32}()) != (wide ? 32_u32 : 28_u32) or (try reader.count(MaximumSequenceEntries)) != count
     {
-        fail UnsupportedFormatError{"Unsupported Unreal float keyframe layout."}
+        fail UnsupportedFormatError{"Unsupported Unreal numeric keyframe layout."}
     }
 
     for index in count
     {
-        let value = try reader.float32()
+        let value = try readSequenceNumber(reader, wide)
         try reader.skip(20)   // Tangents, weights, weight mode and its padding.
         let mode = try reader.number!{u8}()
         try reader.skip(3)
-        if not Math.isFinite(value)
-        {
-            fail InvalidFormatError{"An Unreal sequence key contains a nonfinite value."}
-        }
-
         if index + 1 < count
         {
             if mode > 1
@@ -657,7 +852,8 @@ func readSequenceFloatCurve(reader: *Archive, range: SequenceRange, seconds: f64
     }
 
     // Key frame numbers are in the movie scene tick resolution. This rate is channel metadata.
-    try reader.skip(8)   // Default value and presence flag, unused by keyed curves.
+    let rawDefault = try readSequenceNumber(reader, wide)
+    let hasDefault = (try reader.number!{u32}()) != 0
     let numerator = try reader.number!{s32}()
     let denominator = try reader.number!{s32}()
     if numerator <= 0 or denominator <= 0
@@ -666,11 +862,22 @@ func readSequenceFloatCurve(reader: *Archive, range: SequenceRange, seconds: f64
     }
 
     // Prism derives the duration of a clip from its last sampler key.
-    if result.times.back() < duration
+    if count and result.times.back() < duration
     {
         result.times.add(duration)
         result.values.add(result.values.back())
     }
 
-    return #move result
+    return {sampler: #move result, defaultValue: rawDefault, hasDefault: hasDefault}
+}
+
+private func readSequenceNumber(reader: *Archive, wide: bool)->f32 fail
+{
+    let value = wide ? cast(f32, try reader.float64()) : try reader.float32()
+    if not Math.isFinite(value)
+    {
+        fail InvalidFormatError{"An Unreal sequence channel contains a nonfinite value."}
+    }
+
+    return value
 }

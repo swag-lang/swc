@@ -393,14 +393,15 @@ public impl VulkanDevice
     // first frame.
     // A creation that comes before its job started builds the pipeline itself. A description
     // already prepared and not yet created, or one the device cannot build, is skipped; its
-    // creation reports the error.
-    mtd preparePipeline(desc: PipelineDesc)
+    // creation reports the error. Set `retryFailed` to queue a completed failed request again,
+    // for example after installing shader packs in a tier.
+    mtd preparePipeline(desc: PipelineDesc, retryFailed = false)
         where ends .preparedJobs
     {
-        discard .queueGraphicsPipeline(desc)
+        discard .queueGraphicsPipeline(desc, retryFailed)
     }
 
-    private mtd queueGraphicsPipeline(given: PipelineDesc)->maybe *VulkanPreparedPipeline
+    private mtd queueGraphicsPipeline(given: PipelineDesc, retryFailed = false)->maybe *VulkanPreparedPipeline
     {
         let desc = catch given.resolved()
         {
@@ -420,7 +421,7 @@ public impl VulkanDevice
         var vertex   = KeptStage.of(desc.shaders.vertex)
         var fragment = KeptStage.of(desc.shaders.fragment)
         let key      = preparedKey(desc.shaders.vertex, desc.shaders.fragment, desc.shaders.name)
-        if let existing = .findPrepared(false, key, state)
+        if let existing = .findPrepared(false, key, state) where not retryFailed or not .discardFailedPreparation(existing)
         {
             return existing
         }
@@ -435,17 +436,18 @@ public impl VulkanDevice
     }
 
     // Starts building the compute pipeline of `desc` off the calling thread, for a creation
-    // later, as [[Gpu.VulkanDevice.preparePipeline]] does for a graphics pipeline.
-    mtd prepareComputePipeline(desc: ComputePipelineDesc)
+    // later, as [[Gpu.VulkanDevice.preparePipeline]] does for a graphics pipeline. Its
+    // `retryFailed` option has the same guarantees.
+    mtd prepareComputePipeline(desc: ComputePipelineDesc, retryFailed = false)
         where ends .preparedJobs
     {
-        discard .queueComputePipeline(desc)
+        discard .queueComputePipeline(desc, retryFailed)
     }
 }
 
 impl VulkanDevice
 {
-    mtd queueComputePipeline(given: ComputePipelineDesc)->maybe *VulkanPreparedPipeline
+    mtd queueComputePipeline(given: ComputePipelineDesc, retryFailed = false)->maybe *VulkanPreparedPipeline
         where ends .preparedJobs
     {
         let desc = catch given.resolved()
@@ -460,9 +462,9 @@ impl VulkanDevice
 
         var compute = .computeStage(desc.shaders.compute)
         let key     = preparedKey(compute.source(), {}, desc.shaders.name)
-        if let job = .findPrepared(true, key, null)
+        if let existing = .findPrepared(true, key, null) where not retryFailed or not .discardFailedPreparation(existing)
         {
-            return job
+            return existing
         }
 
         let job = .newPrepared(true, key)
@@ -479,6 +481,34 @@ impl VulkanDevice
 
     public mtd adoptGraphics(desc: PipelineDesc)->PipelineHandle => .trackShaders(.adoptPrepared(.queueGraphicsPipeline(desc)), desc.shaders)
 
+    // A worker has released a completed failure. A new job can use the current tiers.
+    private mtd discardFailedPreparation(job: *VulkanPreparedPipeline)->bool
+    {
+        scope
+        {
+            Sync.scopedLock(ref .pipelineLock)
+            if job.readiness() != .Failed
+            {
+                return false
+            }
+
+            .removePrepared(job)
+        }
+
+        Memory.delete(job)
+        return true
+    }
+
+    // Removes the job while the pipeline lock is held, preserving the queue order.
+    private mtd removePrepared(job: *VulkanPreparedPipeline)
+    {
+        for index in .preparedJobs.count where .preparedJobs[index] == job
+        {
+            .preparedJobs.removeAtOrdered(index)
+            return
+        }
+    }
+
     private mtd adoptPrepared(job: maybe *VulkanPreparedPipeline)->PipelineHandle
     {
         if not job
@@ -494,11 +524,7 @@ impl VulkanDevice
                 return {}
             }
 
-            for index in .preparedJobs.count where .preparedJobs[index] == job
-            {
-                .preparedJobs.removeAtOrdered(index)
-                break
-            }
+            .removePrepared(job)
         }
 
         let pipeline = catch .addPipeline(#move job.result) orelse PipelineHandle{}
@@ -676,12 +702,7 @@ impl VulkanDevice
         .pipelineLock.lock()
         let started = job.started
         job.started = true
-        for index in .preparedJobs.count where .preparedJobs[index] == job
-        {
-            .preparedJobs.removeAtOrdered(index)
-            break
-        }
-
+        .removePrepared(job)
         .pipelineLock.unlock()
         if not started
         {

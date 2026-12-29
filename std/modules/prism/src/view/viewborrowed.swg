@@ -123,7 +123,13 @@ public impl View
     {
         if let borrowed = .borrowed
         {
-            return borrowed.exchange.take(borrowed.graphicsCompleted.load())
+            let frame = borrowed.exchange.take(borrowed.graphicsCompleted.load())
+            if frame.lease.isValid() and .snapshot.isRecording()
+            {
+                .snapshot.recordTake(frame.serial, Time.monotonicTicks())
+            }
+
+            return frame
         }
 
         return {}
@@ -371,8 +377,14 @@ internal impl BorrowedView
             let ready = try transition(gpu, slot.target, .ColorTarget, .ShaderRead, request.serial)
             slot.shaderRead = true
             .lastWrite      = ready.value
-            published       = .exchange.publish(lease, slot.target, ready, request.serial,
-                                                 frame.request.originRevision, frame.request.simulationTick)
+            var offeredAt: u64
+            published = .exchange.publishOffer(lease, slot.target, ready, request.serial,
+                                               frame.request.originRevision, frame.request.simulationTick,
+                                               view.snapshot.isRecording() ? ref offeredAt : null)
+            if offeredAt
+            {
+                view.snapshot.recordPublication(request.serial, offeredAt)
+            }
         } as error
         {
             failure = Format.toString("cannot render the borrowed view: %", Errors.message(error))

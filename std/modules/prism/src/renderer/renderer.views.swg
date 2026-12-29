@@ -110,7 +110,8 @@ impl Renderer
     // and released the renderer's CPU state. In the same graph you can make it a
     // predecessor of another batch on this renderer, directly or through a host
     // job that reads the reports or updates the inputs. Wait for GPU readiness as
-    // with [[Prism.Renderer.renderViews]]. An empty batch adds only its completion job.
+    // with [[Prism.Renderer.renderViews]]. An empty batch adds only a host completion
+    // job. It waits for the predecessors and runs during cancellation without a device executor.
     //
     // The graph borrows the renderer, `world`, `views` and `submissions`
     // until the completion job. The inputs are read after the predecessors, so
@@ -191,7 +192,7 @@ impl Renderer
         let renderer = me
         let device = executor ? executor : .deviceThread
         let jobs = FrameJobs{graph: graph, executor: device, workers: workers}
-        let frame = jobs.device(func|renderer, world, views, submissions, device, workers|(job) fail
+        let frame = not views.count ? graph.add(func(_) {}) : jobs.device(func|renderer, world, views, submissions, device, workers|(job) fail
         {
             if job.isCancelled()
             {
@@ -205,11 +206,8 @@ impl Renderer
                 fail Errors.BadParameterError{"a host view batch needs a running device executor"}
             }
 
-            if views.count
-            {
-                try renderer.scheduleViewBatch(FrameJobs{graph: job.graph(), parent: job, executor: device, workers: workers},
-                                               world, views, submissions)
-            }
+            try renderer.scheduleViewBatch(FrameJobs{graph: job.graph(), parent: job, executor: device, workers: workers},
+                                           world, views, submissions)
         })
         graph.setPriority(frame, priority)
         graph.keepOnCancel(frame)

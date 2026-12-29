@@ -63,7 +63,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   from 65 to 73 ns and run p95 stayed at 86 ns. The one-predecessor build stayed near 42 ns.
   At 512 distinct predecessors, run p50 was 3.81 to 3.83 µs and run p95 was 9.47 to 11.36 µs.
   An empty batch uses one completion job, which preserves predecessor ordering and lets
-  dependent cleanup jobs run after cancellation without touching renderer state.
+  dependent cleanup jobs run after cancellation without touching renderer state. It runs
+  on the host pool even when the supplied device executor is stopped.
   A nonempty batch cancelled by the host while waiting for a predecessor clears its reports
   before the host's cleanup job runs. It issues no GPU work or view serial, and a retry on
   the same executor submits the next serial.
@@ -345,6 +346,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   both cases with adjustable passes and checks exact list sizes and draw order.
   The multiview test uses enough distinct draw items to train both tuners and verifies
   that one view can advance without changing the other view or the stand-alone renderer.
+- Progress: A recording layout changes its pass's retained part count only after the graph
+  submits successfully. A fixture plans four lists in a cancelled graph and a rejected
+  submission. Its retry still uses the previous nine-list preference near the hysteresis
+  threshold. An accepted hard item cap can require six lists while retaining the adaptive
+  preference for four. Accepted draws keep their original order.
 - Evidence: Cost-based cuts under a hard 512-item bound preserved order but raised recording
   p99 for the 256-item control with three available workers and competing jobs from 155 to
   322 µs. The 7,600-item p99 under the same load stayed near 1.88 ms. Keep equal spans for
@@ -813,6 +819,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   At one million slots and 128 live placements, each mirror held 217.23 MiB of slot columns
   and change ring. Cold publication medians were 82.58, 164.67 and 483.53 ms. The 128-edit
   warm publication p95 was 3.9, 7.6 and 17.4 µs, with receipt p95 of 2.8, 5.9 and 14.4 µs.
+- Evidence: The [reader cadence replay](../bench/render-benchmark/host/README.md#sparse-mirror-reader-cadence)
+  verified 4,096 warm publication attempts and 16 final catch-ups across four CPU mirrors.
+  Readers polling every 1, 2, 4 and 8 source ticks reached peak ages of 0, 1, 5 and 13
+  ticks. At one million slots, the eight-tick reader refused 96 of 128 attempts while its
+  two packets were pending. The next accepted packets carried the omitted edits. All
+  mirrors converged with exact journals, cursors and transforms.
 - Progress: World bounds read only live placements in a world with holes. The bounds of
   a source and its mirror cover the same occupied slots even with gaps before and after the
   final live placement. A reserved world with zero live placements has empty bounds.
@@ -868,6 +880,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   The main view reaches tick three while the slow view's full queue rejects it. A draw of
   the slow view reports tick two and its matching origin. Retrying reaches tick three
   while the presenter still holds the frame tagged with tick zero.
+- Evidence: A Vulkan host graph cancels a view after its world hand-off applied tick 101 and
+  origin 9. The skipped report has neither identifier. A retry of that packet uses the next
+  view serial and the paired tick and origin. After tick 102 and origin 10 reach the mirror,
+  the delayed timings for the retry still carry tick 101, origin 9 and its submission tickets.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

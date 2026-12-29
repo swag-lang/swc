@@ -253,7 +253,20 @@ impl VulkanDevice
         }
 
         let memory = Swag.availablePhysicalMemory()
-        return memory.valid and memory.bytes < VulkanPipelineLane.HeadroomBytes ? null : idle
+        if memory.valid and memory.bytes < VulkanPipelineLane.HeadroomBytes
+        {
+            return null
+        }
+
+        #static if #os == Swag.TargetOs.Linux
+        {
+            if pipelineCgroupHeadroom() < VulkanPipelineLane.HeadroomBytes
+            {
+                return null
+            }
+        }
+
+        return idle
     }
 
     // Takes the oldest waiting material cook of one kind, called under the lock.

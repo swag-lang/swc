@@ -156,11 +156,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the three GPU files of `pixel` go from 52 errors to 39, the 12 on `.device` gone, and its 7 trusted blocks on the device are not needed.
   An interface that shows an element of an own list, or a local, is still refused. The half that proves is not written: without it
   `memory.interface_after_end.swg` with the mark loses one of its two errors. Next: check the types that implement a marked interface.
-  Written on 2026-12-29, on the owner's request (`memory.sealed_interface.swg`): the check is on the types, a strict struct that implements a
-  marked interface owns all that it has. No interface of the workspaces is marked yet, so `rendergpu` waits. `Gpu.IDevice` cannot be: with
-  its two devices made strict, the check refuses 32 of their fields, mostly for `string` values and callbacks in what they own, which the
-  types do not tell from a view of a caller. Next: judge what each such field receives, where it is stored, as a view of a field of its own
-  object is judged, or make these devices own their texts.
+  Written on 2026-12-29, on the owner's request (`memory.sealed_interface.swg`): the check is on the writes. A strict function never keeps
+  data of a caller in an object that implements a marked interface, or in what this object owns. No interface of the workspaces is marked
+  yet, so `rendergpu` waits. With `Gpu.IDevice` marked and its two devices made strict (4,651 errors, they are far from it), 22 writes are
+  refused. Some keep what a caller gave (`observePipelines`), others are driver handles that the check takes for that. Next: settle these
+  22 writes while `gpu` becomes strict, then mark the interface. Marking it before would be a claim that nothing checks.
 - Open: writing the missing clauses of `gui` does not lower its count of errors. With every source strict it has 10,910 errors, 3,349 of them
   missing clauses. Inserting the clauses that the compiler proposes, in rounds until no new place is found, gives 15,499 errors after twelve
   rounds and 7,914 clauses: `drops` and `ends` clauses reach the lists of the whole application (`Application.timersToDelete`,
@@ -1158,3 +1158,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: nothing until a source needs it.
 - Done when: that program is accepted, and the same without the clause of the function is refused.
 - Related: design.safety.004
+
+### design.safety.021 — A call through a function value can keep an argument, and nothing says it
+
+- Problem: a hole. A closure can store its parameter in what it captured. Its creation is accepted, and a function that only calls a value of a
+  function type has no clause to say that its argument stays. A strict program then keeps a view of a local after the local ends.
+- Evidence: `tests/strict/open/memory.value_keeps_argument.swg`, with a pointer and with a closure, both accepted without an error. A direct call of
+  the same literal is refused. The refusal `the closure of 'receive' can run after the call` of a function that is not private is what stops the
+  closure case when the caller is outside: removing it for the calls through a value would widen the hole, and it was not removed.
+- Next: decide what a function value can do with its arguments, and refuse at its creation a closure that keeps one in what it captured. A
+  function without captures that keeps one is already refused with `strict_err_missing_clause`.
+- Done when: the two functions of that program are refused.
+- Related: design.safety.004, design.safety.008

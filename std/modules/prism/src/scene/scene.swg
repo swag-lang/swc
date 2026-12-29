@@ -115,9 +115,10 @@ struct Scene
         decals:             Array!{Decal}                 // World-space projections in paint order, last on top.
         waterSurfaces:      Array!{WaterSurface}          // Placed water drawn by a [[Prism.View]]. Leave `simulation` empty for scene-owned surfaces.
         cameras:            Array!{Camera}                // Cameras placed by nodes.
+        environmentIntensity: f32 = 1                    // Authored multiplier of the environment light, linear and nonnegative.
         environment:        Pixel.Image                   // Radiance around the scene, in nits, laid out as [[Prism.View.setEnvironment]] reads it; empty when the source gives none.
         skins:              Array!{Skin}                  // Joint hierarchies that deform skinned meshes.
-        animations:         Array!{Animation}             // Clips that animate nodes, morph weights, visibility, materials, lights and cameras.
+        animations:         Array!{Animation}             // Clips that animate nodes, morph weights, visibility, materials, lights, cameras and the environment.
         variants:           Array!{String}                // Names of the material variants primitives can switch to.
         ignoredExtensions:  Array!{String}                // Extensions, features and files of the source that the scene lacks.
 

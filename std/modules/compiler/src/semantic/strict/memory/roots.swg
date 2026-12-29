@@ -101,7 +101,8 @@ impl MemoryChecker
     // Returns whether a store may put something wrong in a parameter, a global or an error. When not, no search has to tell what it is.
     private mtd canBeWrong(store: *const MemoryStore, goal: *const MemoryRoot)->bool
     {
-        if .isOfParam(store)
+        // A declared clause says nothing of a sealed object, which keeps nothing of a caller.
+        if .isOfParam(store) or .breaksSeal(store, goal)
         {
             return true
         }

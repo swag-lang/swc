@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Accessibility
 
@@ -82,5 +83,6 @@ func source(window: *Wnd)->maybe ISource
         return null
     }
 
+    #[Swag.Trusted("The address is that of the object of the window interface, and the kind is the type that the same interface gives")]
     return Swag.makeInterface(window.itf.buffer, Swag.kindOf(window.itf), ISource)
 }

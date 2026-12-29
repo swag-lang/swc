@@ -292,6 +292,39 @@ in the measured columns and ring. Warm timings below use the 128-edit frames.
 The one-edit frames carried 244 bytes per mirror. At 131,072 slots, a mirror held
 28.38 MiB in the same columns and ring. The four-mirror cold publish median was 40.60 ms.
 
+### Sparse mirror reader cadence
+
+Add `--sparse-reader-cadence` to poll four CPU mirrors every 1, 2, 4 and 8 source
+ticks in the same replay. The source alternates between one edit and 128 scattered
+edits. It attempts publication to all four mirrors before any reader polls. Each
+handoff can retain two unread packets. When both are pending, the next successful
+publication carries the edits since the previous accepted packet.
+
+The replay skips eight warm ticks and measures 128 more per world size. For every
+accepted packet it checks the ordered journal and current records. On every poll
+it checks the received tick, cursor, journal and transforms. After the last tick
+it publishes once more to each mirror that still trails the source and checks that
+all four mirrors match, including the live handles at high slots.
+
+Peak age is the largest difference between the source tick and the latest applied
+tick after the scheduled polls. Publish timings distinguish accepted packets from
+full queues. Receive timings include all packets drained on that poll. Recovery
+measures one extra publication and receipt with no new edits.
+
+Four Release rounds on one AMD EPYC 7763 logical CPU verified 4,096 measured
+publication attempts and 16 final catch-ups. At one million slots:
+
+| Reader period (ticks) | Accepted | Full | Peak age (ticks) | Peak delta (bytes) | Publish p95 µs | Receive p95 µs |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 128 | 0 | 0 | 31,232 | 4.1 | 2.9 |
+| 2 | 128 | 0 | 1 | 31,232 | 4.0 | 3.9 |
+| 4 | 64 | 64 | 5 | 31,240 | 4.5 | 6.8 |
+| 8 | 32 | 96 | 13 | 32,272 | 12.4 | 7.6 |
+
+Counts are per round. Timings are the median of run p95 for accepted publications
+and scheduled receipts. The two lagging mirrors were two and six ticks behind
+after the last poll. Their final catch-up copied 31,236 and 32,268 bytes.
+
 ## View families
 
 The recording-device replay submits one, two, four or eight views of the same 8,192

@@ -1080,6 +1080,14 @@ window samples the scene texture directly. Headless callers can request CPU read
   independently. A completed draw can provide its request time even when its GPU timing is pending.
   The same report counts pending requests replaced before rendering. It follows each recorded
   chain to its last observed replacement and checks whether that request has a completed draw.
+  Publication markers separate request-to-publication from publication-to-notification. An
+  owned view records when its image is published. A borrowed view records when its target
+  offer is visible, before any remaining graphics-ticket wait. The native delayed-overlay
+  replay matches 32 publications to 31 notifications. An owned-view fixture records two
+  publications and one notification when the newer CPU image replaces an unread one.
+  The take markers split the interval again. The borrowed replay takes 32 frames and notifies
+  31, with a median 4.50 ms from publication to take and 0.44 µs from take to notification.
+  The owned fixture takes only the newer CPU image and gives the older one no take marker.
 - Progress: The view status identifies its pending render request and counts borrowed offers
   awaiting the presenter and frames held by it. The snapshot reads exchange state without a
   device query. The native fixture checks request replacement and consuming the newest offer.

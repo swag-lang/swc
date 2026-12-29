@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Scatter
 
@@ -128,6 +129,7 @@ private struct CellPlanner
 {
     cell:      WorldCell
     options:   CellOptions
+    #[Swag.View]
     palette:   *const Palette
     remaining: u32
     distance:  f64

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Maya
 
 using Core, Core.Math, Core.Errors
@@ -85,6 +86,8 @@ impl AnimationStore
     }
 
     mtd add(kind: CurveKind, name: string)->u32 fail
+        where .names keeps name
+        where ends .items
     {
         if name.count == 0 or .names.contains(name)
         {

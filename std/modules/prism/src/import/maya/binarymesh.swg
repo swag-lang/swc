@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Maya
 
 using Core, Core.Math, Core.Errors
@@ -9,6 +10,10 @@ private const FaceEndMask      = 0x6000_0000_u32
 private const ReversedFaceEdge = 0x8000_0000_u32
 
 func readBinaryMesh(bytes: [..] const u8, shape: *Shape) fail
+    where ends shape
+    where ends shape.edges
+    where ends shape.faces
+    where ends shape.positions
 {
     var cursor   = BinaryCursor{bytes: bytes}
     let vertices = try readCount(ref cursor, wordsPerItem: 3)

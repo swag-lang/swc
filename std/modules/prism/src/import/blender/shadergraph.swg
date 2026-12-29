@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Blender
 
 using Core, Core.Math
@@ -10,6 +11,7 @@ struct ShaderLink
 
 struct ShaderGraph
 {
+    #[Swag.View]
     document:         *const Document
     owner:            u64
     private incoming: HashTable!{u64, ShaderLink}

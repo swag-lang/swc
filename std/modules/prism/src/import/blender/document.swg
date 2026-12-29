@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Blender
 
 using Core, Core.Math, Core.Errors
@@ -106,6 +107,11 @@ impl Document
     }
 
     mtd read() fail
+        where ends .blocks
+        where ends .byAddress
+        where ends .byOwner
+        where ends .schema.byType
+        where ends .schema.structures
     {
         try .readHeader()
         var dna: Block

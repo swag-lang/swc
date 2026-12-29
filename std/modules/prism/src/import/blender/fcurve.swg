@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Blender
 
 using Core, Core.Math
@@ -215,6 +216,7 @@ impl FCurve
 
     // The frames of the repeated keys that fall inside a clip longer than the curve.
     mtd const addCycledFrames(frames: *Array!{f64}, start, stop: f64, limit: u64) fail
+        where ends frames.buffer
     {
         if .keys.count < 2 or not (.cycles.before or .cycles.after)
         {

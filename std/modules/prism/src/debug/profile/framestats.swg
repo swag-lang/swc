@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -165,6 +166,8 @@ impl FrameStats
     mtd copyFrom(other: *const FrameStats)
         where ends .jobs
         where ends .passes
+        where .jobs keeps other.jobs
+        where .passes keeps other.passes
     {
         .jobs.clear()
         .passes.clear()

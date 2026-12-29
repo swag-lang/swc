@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Blender
 
 using Core, Core.Math
@@ -116,6 +117,7 @@ impl Document
 
     // Returns the UV maps of a mesh, the render map first, then the others as the file stores them.
     mtd const uvSets(mesh: Record, corners: u64, scene: *Scene)->Array!{UvSet} fail
+        where ends scene.ignoredExtensions
     {
         var result: #returntype
         var preferred = try .attributeName(mesh, "default_uv_map_attribute")

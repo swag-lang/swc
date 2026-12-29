@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Stl
 
 using Core
@@ -45,6 +46,7 @@ impl Reader
 
     // Moves to the next word. Control characters count as white space.
     mtd advance()
+        where .token keeps .bytes
     {
         let bytes  = .bytes
         var offset = .offset

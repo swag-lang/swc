@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace ZBrush
 
 using Core, Core.Math
@@ -192,6 +193,7 @@ impl Document
     }
 
     mtd const noteSculptData(scene: *Scene)
+        where ends scene.ignoredExtensions
     {
         if .hasMask
         {

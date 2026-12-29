@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Fbx
 
 using Core, Core.Math
@@ -14,6 +15,7 @@ struct AnimatedValue
 // the file states.
 struct PropertyReader
 {
+    #[Swag.View]
     graph:    *const ObjectGraph
     object:   u32
     animated: [..] const AnimatedValue = []

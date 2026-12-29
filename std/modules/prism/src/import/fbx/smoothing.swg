@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Fbx
 
 using Core, Core.Math
@@ -11,6 +12,7 @@ private struct SmoothEdge
 // Computes the normals of a mesh from the polygons or the edges its file marks as smooth.
 private struct Smoother
 {
+    #[Swag.View]
     source: *GeometrySource
     shares: Array!{Vector3}     // Normal of the polygon of each corner, as long as it counts there.
     owners: Array!{u32}         // Corner standing for the group of each corner, which edges join.
@@ -19,6 +21,7 @@ private struct Smoother
 // Gives `source` the normals its `LayerElementSmoothing` describes. A mesh without one keeps no
 // normals, and is shaded flat.
 func smoothNormals(document: *const Document, source: *GeometrySource, element: u32) fail
+    where ends source.normals
 {
     let layer   = document.child(element, "LayerElementSmoothing")
     let mapping = document.text(document.child(layer, "MappingInformationType"))

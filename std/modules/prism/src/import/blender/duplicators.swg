@@ -34,6 +34,7 @@ struct DuplicatorMesh
 impl Document
 {
     mtd const duplicatorMesh(mesh: Record, limit: u64, scene: *Scene)->DuplicatorMesh fail
+        where ends scene.ignoredExtensions
     {
         var result: DuplicatorMesh
         let count = try .count(mesh, "verts_num", "totvert")

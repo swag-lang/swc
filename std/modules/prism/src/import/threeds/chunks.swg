@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace ThreeDs
 
 using Core, Core.Math, Prism.Usd
@@ -98,6 +99,7 @@ impl ChunkReader
     // after it are ignored.
     mtd next(chunk: *Chunk)->bool fail
         where chunk.body.bytes keeps me
+        where chunk.body keeps .bytes
     {
         if .left() < HeaderBytes
         {

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Scatter
 
@@ -112,6 +113,8 @@ func trianglesOf(mesh: *const Mesh, transform: Matrix4x4 = Matrix4x4.createIdent
 // inputs produce the same placements through either path. `profile`, when present, receives
 // preparation timings, counts and device transfers. Failure leaves both outputs unchanged.
 func place(scene: *Scene, triangles: [..] const Triangle, prototypes: [..] const Prototype, options: Options = {}, device: maybe IDevice = null, profile: maybe *Profile = null)->u32 fail
+    where ends scene.nodes
+    where ends scene.roots
 {
     var batch = try buildPlacements(scene, triangles, prototypes, options, device, profile != null)
 

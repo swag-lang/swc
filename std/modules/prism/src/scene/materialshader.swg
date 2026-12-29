@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -59,6 +60,7 @@ impl Scene
     //
     // Identical shader sources in the same scene share one index.
     mtd addMaterialShader(name, source: string)->u32
+        where ends .materialShaders
     {
         for ref shader, index in .materialShaders where shader.source == source
         {

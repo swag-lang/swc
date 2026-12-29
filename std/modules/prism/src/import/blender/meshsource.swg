@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Blender
 
 using Core, Core.Math, Core.Errors
@@ -33,6 +34,7 @@ struct MeshSource
 impl MeshSource
 {
     func read(document: *const Document, mesh: Record, scene: *Scene)->MeshSource fail
+        where ends scene.ignoredExtensions
     {
         var result: MeshSource
         result.vertexCount = try document.count(mesh, "verts_num", "totvert")
@@ -163,6 +165,8 @@ impl MeshSource
     }
 
     mtd const build(document: *const Document, vertexBudget, indexBudget, slots: u64, triangleSlots: *Array!{u32}, shapeVertices: maybe *Array!{u32}, issue: *PolygonIssue)->Primitive fail
+        where ends shapeVertices.buffer
+        where ends triangleSlots.buffer
     {
         var result: Primitive
         if not .faceCount

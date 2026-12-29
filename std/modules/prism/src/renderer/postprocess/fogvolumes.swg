@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Math
@@ -101,6 +102,7 @@ impl RenderWorld
     mtd addFogVolume(volume: FogVolume, transform: Matrix4x4)->FogVolumeHandle
         where ends .fogVolumes.generations
         where ends .fogVolumes.records
+        where ends .fogVolumes.freeSlots
     {
         .ensureLifetime()
         var slot: u32

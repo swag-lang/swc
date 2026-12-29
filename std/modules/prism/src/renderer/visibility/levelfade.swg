@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Math
@@ -103,6 +104,7 @@ internal impl LevelFades
     // those from `resident` on being on the GPU, where one of its local units covers `scale`
     // pixels and a level's error may cover `allowed` of them.
     mtd advance(key: u64, levels: [..] const GpuMeshLevel, resident: u32, scale, allowed: f32, generation: u32 = 0)->LevelChoice
+        where ends .transitions
     {
         let found = .transitions.tryFind(key)
 
@@ -212,6 +214,7 @@ internal impl LevelFades
 
     // Forgets every draw.
     mtd clear()
+        where ends .transitions
     {
         .transitions.clear()
         .fading = 0

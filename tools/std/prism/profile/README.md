@@ -34,7 +34,11 @@ tab for capture counts and paths.
   measures the host notification and can precede display scanout. `capture.json` counts recorded
   notifications and notifications omitted after reaching the capture limit.
 - **Host requests** marks the original request time of each draw completed while the capture was
-  recording. The request timestamp must also fall within the recording window.
+  recording. The request timestamp must also fall within the recording window. A
+  `request_replaced` event marks when a host request replaced a pending draw. It carries the
+  pending serial as `frame_request` and the new serial as `replacement_request`. One frame can
+  replace another and then be replaced in turn. `capture.json` reports `replaced_request_events`
+  and `skipped_replaced_request_events` for the separate 12,000-event limit.
 - **Prism CPU** has one track per thread with recorded jobs. Perfetto sorts the tracks by their
   operating system names, such as **Prism Device** or **Swag Job**. Threads with the same name
   sort by ID. Threads with no name appear last and display their ID. Parallel jobs appear on

@@ -1288,6 +1288,15 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Evidence: the logical output of HDR capture, depth and half-resolution caustics
   totals 102.83 MiB at 4K
   before reads, multisampling and the crossing mask.
+- Evidence: Centering the shallow height differences at the vertex removes the half-cell bias
+  in water normals. On a 900 × 506 Vulkan frame of a circular impulse in a flat basin
+  (96 × 96 cells at 12.5 cm), the mean RGB difference across the vertical symmetry axis
+  falls from 16.83 to 2.38 display codes. The height field and camera are held fixed.
+  A shader test checks the slope at a symmetric crest and on both flanks. Alder Run's
+  river-contact shot uses the same solved and displayed times on both builds. In alternating
+  lavapipe runs of the held circular impulse (120 warmed frames per build, 1× MSAA), median
+  water-surface time was 34.86 to 35.74 ms, p95 was 39.93 to 43.63 ms, and median full-frame GPU
+  time was 57.22 to 58.86 ms.
 - Done when: publish reproducible commands, adapter, driver, settings and at least three
   cold and warm runs at 1080p and 4K on integrated and discrete GPUs, MSAA 1× and 4×.
   Report CPU/GPU p50/p95/p99, frame time, waits and memory. Separate solve, packing,

@@ -206,10 +206,11 @@ internal impl BorrowedView
         scope
         {
             Sync.scopedLock(ref view.mutex)
-            request        = view.wanted
-            view.requested = false
-            statistics     = view.pipelineStatistics
-            profiling      = view.profiling or (view.hudSettings.visible and view.hudSettings.frameRate)
+            request               = view.wanted
+            request.sceneRevision = view.sceneRevision
+            view.requested        = false
+            statistics            = view.pipelineStatistics
+            profiling             = view.profiling or (view.hudSettings.visible and view.hudSettings.frameRate)
             .output.hudState.settings = view.hudSettings
             if .output.hudState.ownerRevision != view.badgesRevision
             {
@@ -419,13 +420,9 @@ internal impl BorrowedView
 
         let published = ref .output.published
         var result    = ViewPick{frameRequest: published.recent[published.latest].request.serial}
-        if not changingScene
+        if let rendered = published.findPickFrame(pick) where not changingScene
         {
-            for ref rendered in published.recent where rendered.request.serial == pick.frame
-            {
-                result = pickRenderedFrame(ref .renderer, ref .worlds, not .scene.animations.isEmpty(), rendered, pick, readback: ref .pickCopy.readback)
-                break
-            }
+            result = pickRenderedFrame(ref .renderer, ref .worlds, not .scene.animations.isEmpty(), rendered, pick, readback: ref .pickCopy.readback)
         }
 
         .pickCopy.offer(view, pick.serial, result)

@@ -1021,7 +1021,8 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Tags: #bug #design #test #rendering #api #3d
 - Progress: Scene upload resets the default and retained views' histories, fog clock, temporal
   phase and scene-dependent light caches. An upload on the device thread runs before the first
-  camera reads that view state.
+  camera reads that view state. Picks and their snapshots carry the scene revision of their frame.
+  A late completion from a replaced scene expires instead of supplying a selection for the new one.
 - Evidence: The Vulkan scene-switch fixture compares the new scene pixel for pixel with a fresh
   renderer for the standalone view, a pair of views with a skipped secondary view, and upload
   within the prepared frame. The earlier display target stays readable and keeps its pixels.

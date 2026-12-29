@@ -43,12 +43,15 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   complete compressed file before building geometry, and Maya retains sparse source data before
   emitting corner-expanded buffers. A local 2.1-million-triangle GoZ reached roughly 580 MiB
   peak RSS in the Release import probe.
+- Progress: glTF checks cancellation before each primitive. A task cancelled during the first
+  Draco decode of a 4,096-primitive mesh returns before starting the second. A new import
+  builds the complete mesh.
 - Next: measure parsing, tessellation, partitioning and depth/texture preparation separately.
-  Extend budget and cancellation checks to expensive loops that precede output checks.
+  Extend budget and cancellation checks to expensive inner loops within a primitive or codec.
   Evaluate deferred buffers or an incremental cook where the source provides stable ranges.
   Include parser, archive expansion, geometry snapshots, simplification and pack writes in the
-  process peak. Measure cancellation latency within one mesh containing thousands of primitives
-  and time until reservations return without another frame.
+  process peak. Measure cancellation latency within large decode steps and the time until
+  reservations return without another frame.
 - Done when: a reproducible density series measures time and peak RSS for raw and compressed
   inputs, shared placements and image sidecars. Over-budget imports and cancellations leave
   no partial scene. Repeat the dense-scene checks in Scope on a supported renderer.
@@ -383,22 +386,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Related: std.prism.import.003, std.prism.geometry.001, std.prism.geometry.051, app.scope.model.003
 
 ## Import scale, project dependencies and asset delivery
-
-### std.prism.import.031 — Decide GLB range loading before reading the entire root
-
-- Tags: #optim #test #memory #3d #streaming
-- Progress: `Scene.load` considers the size of the GLB root before reading its payload.
-  A root above `deferExternalAboveBytes` enables the range loader and both deferral options.
-  The threshold alone loads a 1 MiB fixture within a 4 KiB input budget and produces the same
-  geometry range and identity as explicit deferral. At the threshold the fixture loads eagerly
-  and the same 4 KiB budget rejects it.
-- Next: Decide range loading when the root fits the threshold but its external buffers and
-  images put the total above it. Measure read traffic and preserve the diagnostics for all
-  inputs read eagerly.
-- Done when: The threshold alone selects partial reads when eligible. Track actual bytes and
-  verify identical diagnostics, bounds and final content for path, memory and mixed external
-  dependencies. Charge all required eager data.
-- Related: std.assets.016
 
 ### std.prism.import.032 — Expose triangulation fallbacks that can change a surface
 

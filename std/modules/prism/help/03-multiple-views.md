@@ -108,6 +108,10 @@ inputs for that tick. A full hand-off queue leaves the previous publications
 available to the render thread. Try the latest simulation state again when
 space becomes available.
 
+Use [[Prism.RenderWorld.setTransforms]] to apply a batch of absolute placements before
+publishing the tick. The last live edit for each instance wins. Only effective changes
+enter the journal shared by the hand-off and renderer.
+
 ```swag
 // The simulation thread publishes its current world and views.
 let queued = handoff.publishFrame(ref simulationWorld, views, simulationTick)

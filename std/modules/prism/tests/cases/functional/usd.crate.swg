@@ -344,6 +344,60 @@ func requireLegacy(name: string)
     Swag.require(readFailure(bytes.toSlice()).contains("contains itself"))
 }
 
+// A list operation that names itself, or another that leads back to it, is refused, and a chain of
+// them counts against the depth limit.
+#test
+{
+    const Code = cast(u8, Usd.ValueType.UnregisteredListOp)
+
+    // One list per field, stored one after the other from the end of the header: a byte of bits, a
+    // count, then the relative offset of the reference of the item and that reference.
+    var layer = Usd.Layer.create()
+    for name, index in ["a", "b", "c"]
+    {
+        var items: Usd.Value
+        items.type    = .Unregistered
+        items.isArray = true
+        items.strings.add(Format.toString("item%", index))
+        var list: Usd.Value
+        list.type = .UnregisteredListOp
+        list.entries.add(Usd.DictionaryEntry{"add", "", items})
+        layer.metadata.add(Usd.Field{name, list})
+    }
+
+    let written = expect Usd.writeCrate(layer)
+    Swag.require(readFailure(written.toSlice()).isEmpty())
+
+    const Stride = 32_u64
+    let start = Usd.CrateBootstrapBytes
+    for index in 3
+    {
+        Swag.require(written[start + index * Stride + 1] == 1 and written[start + index * Stride + 9] == 8)
+    }
+
+    // Makes the item of the list `from` refer to the list `to`.
+    func link(bytes: *Array!{u8}, list, target: u64)
+    {
+        var rep = Usd.CrateRep.make(Code, 0, Usd.CrateBootstrapBytes + target * Stride)
+        Memory.copy(ref bytes[Usd.CrateBootstrapBytes + list * Stride + 17], cast([*] const u8, ref rep.raw), 8)
+    }
+
+    var self = written
+    link(ref self, 0, 0)
+    Swag.require(readFailure(self.toSlice()).contains("contains itself"))
+
+    var pair = written
+    link(ref pair, 0, 1)
+    link(ref pair, 1, 0)
+    Swag.require(readFailure(pair.toSlice()).contains("contains itself"))
+
+    var chain = written
+    link(ref chain, 0, 1)
+    link(ref chain, 1, 2)
+    Swag.require(readFailure(chain.toSlice()).isEmpty())
+    Swag.require(readFailure(chain.toSlice(), {maxDepth: 2}).contains("2 nested values"))
+}
+
 // A value of a type of a later version is left out, and its place is told once for each type.
 #test
 {

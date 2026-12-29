@@ -334,6 +334,45 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
     Swag.require(balance.activeTuner() == ref balance.tuner and balance.tuner.reference == 50)
 }
 
+// Growing the pool selects a fresh tuner and keeps the probe for the old effective allowance.
+#test
+{
+    var balance: GraphBalance
+    balance.minPartTicks = 1
+    let epoch = GraphTuner.Settle + GraphTuner.Epoch
+
+    for _ in epoch
+    {
+        discard balance.partTicks(10000, 0, available: 2)
+        balance.measure(200)
+    }
+
+    let oldProbe = balance.partTicks(10000, 0, available: 2)
+    Swag.require(balance.activeTuner().probing and balance.activeTuner().reference == 200)
+
+    let grown = balance.partTicks(10000, 0, available: 4)
+    Swag.require(grown == 2500 and balance.activeTuner().frames == 0 and not balance.activeTuner().probing)
+    balance.measure(50)
+
+    Swag.require(balance.partTicks(10000, 2, available: 4) == oldProbe)
+    Swag.require(balance.activeTuner().probing and balance.activeTuner().reference == 200)
+    for _ in epoch
+    {
+        balance.measure(200)
+    }
+
+    Swag.require(not balance.activeTuner().probing and balance.activeTuner().kept == 0)
+    Swag.require(balance.partTicks(10000, 20, available: 4) == grown)
+    Swag.require(balance.activeTuner().frames == 1 and not balance.activeTuner().probing)
+    for _ in epoch - 1
+    {
+        balance.measure(50)
+    }
+
+    Swag.require(balance.activeTuner().probing and balance.activeTuner().reference == 50)
+    Swag.require(balance.workerTuners.count == 1)
+}
+
 // A view can learn its draw cost without advancing a tuner whose probes cannot change the
 // number of pieces. Interleaving such frames leaves the observations of larger frames intact.
 #test

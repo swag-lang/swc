@@ -263,6 +263,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   epoch and preserves both the timing samples and the bounded command ordering.
   Each logical view keeps its own reference and probe epochs, including when a minimap
   runs at a different cadence. A host batch leaves the standalone renderer's samples intact.
+  Growing the runtime pool starts a fresh comparison for the larger effective allowance.
+  A host that still requests the old allowance resumes the old probe. Each view retains one
+  tuner per allowance actually used. A native Release check grows the pool from one to three
+  worker threads during a probe and verifies separate reference costs.
 - Evidence: On a four-CPU Release recording-device replay with competing work and the
   allowance changing every five frames, the 16,384-item p99 fell from 21.67–32.65 ms to
   13.80–20.36 ms across three 320-frame paired runs. Submissions fell by 8–14 percent.
@@ -294,6 +298,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with the same list timings and commands, the learned costs matched exactly. The p95 fell from
   18.1 to 10.8 µs for 192 whole passes, 26.3 to 12.9 µs for 432 mixed lists, and 475 to 123 µs
   for 6,688 split lists. These timings cover cost learning after submission.
+- Evidence: The [changing-allowance replay](../bench/render-benchmark/host/README.md#changing-worker-allowance)
+  cycles through one, two and the automatic allowance every five ticks. Eight Release rounds
+  matched 28,800 samples on a three-worker pool. Whole-tick p99 for the changing mode was
+  5.76 ms without held workers and 3.73 ms with one held worker. The fixed allowance of two
+  recorded 3.47 and 2.33 ms under those conditions.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small
@@ -499,6 +508,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   The view then retires the copy without invalidating or reading its discarded pixel. The
   owned and borrowed checks queue another pick behind the cancelled one and preserve the
   later request's frame and result.
+  The cancellation call tells the host whether it removed a pending or completed request.
+  Cancelling twice or after taking the result returns false.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

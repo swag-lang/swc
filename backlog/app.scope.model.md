@@ -527,6 +527,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Tags: #feature #conformance #3d
 - Evidence: supported UE5 skeletal packages expose editor LOD0 triangles in the reference pose.
   The reader skips the reference bones and section weight data when constructing the scene mesh.
+  The FreePalestine UE5.3 `ClothPlane` package uses the same editor section layout. Its
+  882 triangles now import in the saved pose and add 8,820 placed triangles to the city.
+  The original cloth simulation still requires an evaluated result or deformation support.
   Action Roguelike UE5 `AnimPerfTests` has 24 SKM_Manny placements sharing a 92,178-triangle mesh
   and reports zero Prism skins and clips.
   [AnimPerfTests map](https://github.com/TomLooman/ActionRoguelike/blob/42a9f05f678373fddc86346b1470e3147d14ace9/Content/ActionRoguelike/Performance/Maps/AnimPerfTests.umap)

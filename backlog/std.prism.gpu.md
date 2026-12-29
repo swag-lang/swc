@@ -61,7 +61,10 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Progress: `VulkanDevice.adaptersForWindow` runs the startup presentation checks for a host
   XCB or Win32 window before opening a logical device. The result carries both headless and
   window requirements. The XCB fixture compares discovery with the adapter selected at startup.
-- Next: Compare available and enabled extension features, and let the host supply optional
+- Progress: Discovery lists each adapter's advertised device extensions and specification
+  revisions. An opened device lists the names enabled at creation. The native fixture compares
+  the advertised facts with the physical query and checks that every enabled name is available.
+- Next: Compare available and enabled extension feature bits, and let the host supply optional
   feature preferences.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
   rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip
@@ -307,6 +310,9 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   and the live log replaces its oldest entry. The report retains queue and command-buffer labels
   in callback order under separate bounds. A native messenger test submits a labeled diagnostic
   and checks that the device report retains both labels.
+  The device-loss report captures this bounded diagnostic history alongside the flight log.
+  It includes waived messages and identifies truncated entries. Two devices sharing a cache
+  retain diagnostic histories from their own callbacks.
 - Evidence: The encoding suite on lavapipe reproduces eight known reports with layer 1.4.309 and
   none with 1.4.363. The four-part serial and parallel encodings match the unsplit pass pixel for
   pixel. At 1.4.363 the GPU and Prism encoding suites also pass synchronization validation.

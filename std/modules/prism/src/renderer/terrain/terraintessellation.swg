@@ -165,6 +165,38 @@ private impl TerrainPatch
         device.destroyBuffer(.anchorReadback)
     }
 
+    // The material cache keeps raw heights for shading. Scatter uses the displaced
+    // triangles, so apply the shader's geometry fade to the downloaded border rings.
+    mtd fadeAnchorEdges()
+    {
+        let factor = .request.factor
+        let end = .request.quads * factor
+        let side = end + 1
+        for near in Math.min(factor, end / 2 + 1)
+        {
+            let far = end - near
+            let quarter = cast(f32, near * 4 / factor)
+            let weight = terrainReliefWeight(Math.clamp((quarter - 1) / 3, 0, 1))
+            if near == far
+            {
+                .anchors[near * side + near] *= weight
+                break
+            }
+
+            for x in near until far + 1
+            {
+                .anchors[near * side + x] *= weight
+                .anchors[far * side + x]  *= weight
+            }
+
+            for z in near + 1 until far
+            {
+                .anchors[z * side + near] *= weight
+                .anchors[z * side + far]  *= weight
+            }
+        }
+    }
+
     mtd record(commands: *CommandList, pipeline, detailPipeline: PipelineHandle, relief, blend: f32, materialTable, material: u32, bakeHeight: bool, build: maybe *const TerrainPatchTopology)
     {
         let factor = .request.factor
@@ -459,6 +491,10 @@ internal impl TerrainRefinement
             let bytes = try renderer.device.mapBuffer(patch.anchorReadback)
             patch.anchors.clear()
             patch.anchors.add(Swag.makeSlice(cast([*] const f32, bytes.buffer), patch.anchorBytes / #sizeof(f32)))
+            if patch.materialHeight
+            {
+                patch.fadeAnchorEdges()
+            }
         }
 
         .ticket = {}

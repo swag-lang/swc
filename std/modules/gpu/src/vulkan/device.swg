@@ -168,6 +168,9 @@ struct VulkanDevice
     options:                    VulkanDeviceOptions
     cacheDirectory:             String
     sampleCounts:               u32     // Sample counts both color and depth targets support, one bit each.
+    targetFormatLimits:         Array!{VulkanTargetFormatLimits}
+    depthAttachment:            VkImageFormatProperties
+    sampledDepthAttachment:     VkImageFormatProperties
     timestampPeriod:            f64
     timestampDomain:            VkTimeDomainKHR     // CPU monotonic domain, or the device domain if unavailable.
     sampleCalibratedTimestamps: maybe PFN_vkGetCalibratedTimestampsKHR
@@ -1356,6 +1359,7 @@ internal impl VulkanDevice
         var floatControls: VkPhysicalDeviceFloatControlsProperties
         var properties = VkPhysicalDeviceProperties2{pNext: ref floatControls}
         .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties)
+        .describeTargets()
 
         var fullColor: VkFormatProperties
         .vki.vkGetPhysicalDeviceFormatProperties(.physical, .VK_FORMAT_R32G32B32A32_SFLOAT, ref fullColor)
@@ -1392,8 +1396,8 @@ internal impl VulkanDevice
             .maxBindlessBuffers                = me.tableSizes[cast(u32, DescriptorKind.Buffer)]
             .volumeTextures                    = true
             .arrayTextures                     = true
-            .sampledDepth                      = true
-            .sampledDepthSamples               = (me.sampleCounts & cast(u32, me.limits.sampledImageDepthSampleCounts)) | 1
+            .sampledDepthSamples               = me.sampleCounts & cast(u32, me.sampledDepthAttachment.sampleCounts)
+            .sampledDepth                      = .sampledDepthSamples != 0
             .maxColorImages                    = Math.min(MaxColorImages, me.limits.maxColorAttachments)
             .r16FloatBlend                     = singleChannel.optimalTilingFeatures & blendable == blendable
             .rgba32FloatBlend                  = fullColor.optimalTilingFeatures & blendable == blendable

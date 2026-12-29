@@ -408,5 +408,8 @@ func paintId()->u32 => 0x1234ABCD
         Swag.require(value == 0x1234ABCD)
     }
 
+    requireError(try gpu.createPipeline({shaders: {Swag.shaderOf(placeTriangle), Swag.shaderOf(paintId)},
+                                         blend: .Alpha, attachments: {color: .R32Uint, samples: 1}}),
+                 Errors.BadParameterError)
     Swag.require(device.stats().validationMessages == 0)
 }

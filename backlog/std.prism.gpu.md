@@ -46,7 +46,9 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   combinations. Intersect color and depth support and check blend, filtering, storage, sampled
   depth and resolve requirements per pass.
 - Evidence: General framebuffer sample masks cannot guarantee a particular attachment tuple.
-- Fixed: Vulkan resolves integer color attachments with sample zero.
+- Fixed: Vulkan resolves integer color attachments with sample zero. Native targets and
+  format-specific pipelines select samples from the actual color and depth image limits.
+  The native pipeline refuses blending on formats without blend support.
 - Done when: Exercise float HDR, integer visibility IDs, blended transparency and readable depth
   with requested 1x, 2x, 4x and 8x. Report effective settings or a precise refusal. Graph,
   attachments and pipeline keys agree after resize and fallback. Compare edges, depth and IDs

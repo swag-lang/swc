@@ -200,22 +200,18 @@ impl VulkanDevice
         }
     }
 
-    // Returns the largest supported sample count not above `samples`.
-    public mtd supportedSamples(samples: u32)->u32
-    {
-        var result = 1_u32
-        var count  = 2_u32
-        while count <= Math.min(samples, 64)
-        {
-            if .sampleCounts & count
-            {
-                result = count
-            }
+    // Returns the largest general framebuffer sample count within `samples`.
+    public mtd supportedSamples(samples: u32)->u32 => samplesInMask(samples, .sampleCounts)
 
-            count *= 2
+    func samplesInMask(samples, mask: u32)->u32
+    {
+        var count = 64_u32
+        while count > 1 and (count > samples or not (mask & count))
+        {
+            count /= 2
         }
 
-        return result
+        return count
     }
 
     // Returns the variant of `pipeline` for a pass of these formats, compiling it on first use.
@@ -325,6 +321,17 @@ impl VulkanDevice
         blendAttachment.colorWriteMask = cast(VkColorComponentFlags, pipeline.colorWriteMask)
         if pipeline.blend != .Opaque
         {
+            for index in colors.count
+            {
+                let format = colors.formats[index]
+                var properties: VkFormatProperties
+                .vki.vkGetPhysicalDeviceFormatProperties(.physical, format, ref properties)
+                if not (properties.optimalTilingFeatures & .VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)
+                {
+                    fail Errors.BadParameterError{Errors.mkString(Format.toString("the Vulkan color attachment format % does not support blending", format))}
+                }
+            }
+
             let destination = pipeline.blend == .Additive or pipeline.blend == .Maximum ? VkBlendFactor.VK_BLEND_FACTOR_ONE : VkBlendFactor.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA
             blendAttachment.blendEnable = VK_TRUE
             let source = pipeline.blend == .DestinationOut ? VkBlendFactor.VK_BLEND_FACTOR_ZERO : VkBlendFactor.VK_BLEND_FACTOR_ONE

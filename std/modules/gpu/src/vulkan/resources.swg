@@ -185,6 +185,15 @@ struct VulkanImageInfo
     aspect:   VkImageAspectFlags
 }
 
+// Image format limits for the usage combinations created by a color target.
+struct VulkanTargetFormatLimits
+{
+    attachment:        VkImageFormatProperties
+    sampledAttachment: VkImageFormatProperties
+    resolved:          VkImageFormatProperties
+    sampledResolved:   VkImageFormatProperties
+}
+
 // Where a placed resource binds: a range of a heap.
 struct VulkanPlacement
 {

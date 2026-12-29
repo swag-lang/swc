@@ -2,6 +2,11 @@
 
 using Core, Vulkan
 
+private const ColorAttachmentUsage = VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+private const DepthAttachmentUsage = VkImageUsageFlagBits.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+private const ResolvedColorUsage = ColorAttachmentUsage | .VK_IMAGE_USAGE_TRANSFER_SRC_BIT | .VK_IMAGE_USAGE_TRANSFER_DST_BIT
+private const SampledImageUsage = VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT
+
 impl IDevice for VulkanDevice
 {
     mtd impl features()->DeviceFeatures => .caps
@@ -359,7 +364,7 @@ impl IDevice for VulkanDevice
     mtd impl targetMemory(desc: TargetDesc)->MemoryRequirements fail
     {
         let chosen = try .chosenTarget(desc)
-        let images = try .targetImages(chosen, chosen.samples)
+        let images = .targetImages(chosen)
         var offsets: Array!{u64}
         return try .layoutImages(images.toSlice(), ref offsets)
     }
@@ -1594,41 +1599,50 @@ internal impl VulkanDevice
     // Returns the images of a target of `desc` in the order they take memory: each color image,
     // followed by its multisampled image when the target has several samples, then the depth
     // image. `samples` is the sample count the device chose.
-    mtd targetImages(desc: TargetDesc, samples: u32)->Array!{VulkanImageInfo} fail
+    // Records the concrete combinations that targetImages creates, once per device.
+    mtd describeTargets()
     {
-        if not desc.width or not desc.height
+        .targetFormatLimits.clear()
+        for format in TextureFormat
         {
-            fail Errors.BadParameterError{"target dimensions must be positive"}
+            var limits: VulkanTargetFormatLimits
+            if format != .Depth32Float and not format.isCompressed()
+            {
+                let native = vulkanFormat(format)
+                limits.attachment        = .attachmentLimits(native, ColorAttachmentUsage)
+                limits.sampledAttachment = .attachmentLimits(native, ColorAttachmentUsage | SampledImageUsage)
+                limits.resolved          = .attachmentLimits(native, ResolvedColorUsage)
+                limits.sampledResolved   = .attachmentLimits(native, ResolvedColorUsage | SampledImageUsage)
+            }
+
+            .targetFormatLimits.add(limits)
         }
 
-        if desc.width > .limits.maxFramebufferWidth or desc.height > .limits.maxFramebufferHeight
+        .depthAttachment        = .attachmentLimits(.VK_FORMAT_D32_SFLOAT, DepthAttachmentUsage)
+        .sampledDepthAttachment = .attachmentLimits(.VK_FORMAT_D32_SFLOAT, DepthAttachmentUsage | SampledImageUsage)
+    }
+
+    private mtd attachmentLimits(format: VkFormat, usage: VkImageUsageFlags)->VkImageFormatProperties
+    {
+        let query = VkPhysicalDeviceImageFormatInfo2{format: format, type: .VK_IMAGE_TYPE_2D, tiling: .VK_IMAGE_TILING_OPTIMAL, usage: usage}
+        var properties: VkImageFormatProperties2
+        if .vki.vkGetPhysicalDeviceImageFormatProperties2(.physical, ref query, ref properties) != .VK_SUCCESS
         {
-            fail Errors.BadParameterError{Errors.mkString(Format.toString("target dimensions exceed the % by % pixels the device allows", .limits.maxFramebufferWidth, .limits.maxFramebufferHeight))}
+            return {}
         }
 
-        if not desc.colorCount or desc.colorCount > .caps.maxColorImages
-        {
-            fail Errors.BadParameterError{"a target has one color image, or several up to the most the device draws into at once"}
-        }
+        return properties.imageFormatProperties
+    }
 
-        if desc.sampledDepth and
-           samples > 1 and
-           not (cast(u32, .limits.sampledImageDepthSampleCounts) & samples)
-        {
-            fail Errors.BadParameterError{"the device does not let shaders read a depth image of this sample count"}
-        }
+    private func samplesAt(limits: *const VkImageFormatProperties, width, height: u32)->u32
+        => width <= limits.maxExtent.width and height <= limits.maxExtent.height ? cast(u32, limits.sampleCounts) : 0
 
+    mtd targetImages(desc: TargetDesc)->Array!{VulkanImageInfo}
+    {
         var result: #returntype
         for index in desc.colorCount
         {
             let format = vulkanFormat(desc.colorFormat(index))
-            var properties: VkFormatProperties
-            .vki.vkGetPhysicalDeviceFormatProperties(.physical, format, ref properties)
-            if not (properties.optimalTilingFeatures & .VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) or desc.colorFormat(index) == .Depth32Float
-            {
-                fail Swag.SystemError{"the Vulkan device does not draw into color images of this format"}
-            }
-
             with var info: VkImageCreateInfo
             {
                 .imageType   = .VK_IMAGE_TYPE_2D
@@ -1638,23 +1652,20 @@ internal impl VulkanDevice
                 .arrayLayers = 1
                 .samples     = .VK_SAMPLE_COUNT_1_BIT
                 .tiling      = .VK_IMAGE_TILING_OPTIMAL
-                .usage       = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                               .VK_IMAGE_USAGE_SAMPLED_BIT |
-                               .VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                               .VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                .usage       = ResolvedColorUsage | (desc.sampled ? SampledImageUsage : cast(VkImageUsageFlags, 0))
                 .sharingMode   = .VK_SHARING_MODE_EXCLUSIVE
                 .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
             }
 
             result.add(VulkanImageInfo{info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT})
-            if samples > 1
+            if desc.samples > 1
             {
                 // A custom resolve reads the multisampled image of color image zero.
-                info.samples = cast(VkSampleCountFlagBits, samples)
-                info.usage   = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+                info.samples = cast(VkSampleCountFlagBits, desc.samples)
+                info.usage   = ColorAttachmentUsage
                 if index == 0 and desc.resolve.isValid()
                 {
-                    info.usage |= .VK_IMAGE_USAGE_SAMPLED_BIT
+                    info.usage |= SampledImageUsage
                 }
 
                 result.add(VulkanImageInfo{info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT})
@@ -1668,9 +1679,9 @@ internal impl VulkanDevice
             .extent        = {desc.width, desc.height, 1}
             .mipLevels     = 1
             .arrayLayers   = 1
-            .samples       = cast(VkSampleCountFlagBits, samples)
+            .samples       = cast(VkSampleCountFlagBits, desc.samples)
             .tiling        = .VK_IMAGE_TILING_OPTIMAL
-            .usage         = .VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | .VK_IMAGE_USAGE_SAMPLED_BIT
+            .usage         = DepthAttachmentUsage | (desc.sampledDepth ? SampledImageUsage : cast(VkImageUsageFlags, 0))
             .sharingMode   = .VK_SHARING_MODE_EXCLUSIVE
             .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
         }
@@ -1713,13 +1724,49 @@ internal impl VulkanDevice
         return result
     }
 
-    // Returns the target the device creates for `desc`: the sample count it supports, and the
-    // custom resolve only where it applies. A device that cannot sample multisampled images of
-    // that count averages the samples instead.
-    mtd chosenTarget(desc: TargetDesc)->TargetDesc fail
+    // Returns the target the device can create for `desc`. The chosen sample count fits
+    // every attachment's exact format and usage. A custom resolve requires a sampled
+    // multisampled color image, so it can fall back to the device resolve.
+    public mtd chosenTarget(desc: TargetDesc)->TargetDesc fail
     {
+        if not desc.width or not desc.height
+        {
+            fail Errors.BadParameterError{"target dimensions must be positive"}
+        }
+
+        if desc.width > .limits.maxFramebufferWidth or desc.height > .limits.maxFramebufferHeight
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("target dimensions exceed the % by % pixels the device allows", .limits.maxFramebufferWidth, .limits.maxFramebufferHeight))}
+        }
+
+        if not desc.colorCount or desc.colorCount > .caps.maxColorImages
+        {
+            fail Errors.BadParameterError{"a target has one color image, or several up to the most the device draws into at once"}
+        }
+
+        let depth = desc.sampledDepth ? ref .sampledDepthAttachment : ref .depthAttachment
+        var supported = .sampleCounts & samplesAt(depth, desc.width, desc.height)
+        if not (supported & 1)
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("Vulkan cannot create % by % depth for this target (sampled: %)", desc.width, desc.height, desc.sampledDepth))}
+        }
+
+        for index in desc.colorCount
+        {
+            let format = desc.colorFormat(index)
+            let limits = ref .targetFormatLimits[cast(u32, format)]
+            let resolved = desc.sampled ? ref limits.sampledResolved : ref limits.resolved
+            if not (samplesAt(resolved, desc.width, desc.height) & 1)
+            {
+                fail Errors.BadParameterError{Errors.mkString(Format.toString("Vulkan cannot create % by % color attachment % of format % (sampled: %)", desc.width, desc.height, index, format, desc.sampled))}
+            }
+
+            supported &= samplesAt(ref limits.attachment, desc.width, desc.height) | 1
+        }
+
         var result = desc
-        result.samples = .supportedSamples(Math.max(desc.samples, 1))
+        result.samples = samplesInMask(desc.samples, supported)
+
         if desc.resolve.isValid()
         {
             if (try .pipeline(desc.resolve)).compute
@@ -1727,7 +1774,8 @@ internal impl VulkanDevice
                 fail Errors.BadParameterError{"a target resolves its samples with a graphics pipeline"}
             }
 
-            if result.samples == 1 or not (cast(u32, .limits.sampledImageColorSampleCounts) & result.samples)
+            let limits = ref .targetFormatLimits[cast(u32, desc.format)].sampledAttachment
+            if result.samples == 1 or not (samplesAt(limits, desc.width, desc.height) & result.samples)
             {
                 result.resolve = {}
             }
@@ -1740,7 +1788,7 @@ internal impl VulkanDevice
     {
         var target: VulkanTarget
         target.desc = try .chosenTarget(desc)
-        let images = try .targetImages(target.desc, target.desc.samples)
+        let images = .targetImages(target.desc)
         var offsets: Array!{u64}
         if heap
         {

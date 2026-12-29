@@ -710,6 +710,12 @@ impl VulkanDevice
         }
 
         // Stated formats compile with the pipeline, off the frame path.
+        var supported = .sampleCounts
+        if desc.attachments.depth
+        {
+            supported &= cast(u32, .depthAttachment.sampleCounts)
+        }
+
         var colors: VulkanPassFormats
         if not desc.attachments.noColor
         {
@@ -718,15 +724,21 @@ impl VulkanDevice
                 fail Errors.BadParameterError{"a pipeline draws into one color image, or several up to the most the device draws into at once"}
             }
 
-            colors.count      = desc.attachments.colorCount
-            colors.formats[0] = vulkanFormat(desc.attachments.color)
-            for index in 1 until colors.count
+            colors.count = desc.attachments.colorCount
+            for index in colors.count
             {
-                colors.formats[index] = vulkanFormat(desc.attachments.extraColors[index - 1])
+                let format = index == 0 ? desc.attachments.color : desc.attachments.extraColors[index - 1]
+                colors.formats[index] = vulkanFormat(format)
+                supported &= cast(u32, .targetFormatLimits[cast(u32, format)].attachment.sampleCounts)
             }
         }
 
-        result.variants.add({colors, .supportedSamples(desc.attachments.samples), desc.attachments.depth})
+        if not (supported & 1)
+        {
+            fail Errors.BadParameterError{"the stated Vulkan pipeline attachments have no common sample count"}
+        }
+
+        result.variants.add({colors, samplesInMask(desc.attachments.samples, supported), desc.attachments.depth})
         return result
     }
 

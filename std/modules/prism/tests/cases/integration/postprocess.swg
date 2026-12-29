@@ -171,6 +171,90 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 
+// A global-only meter can read the scene without a half-size attachment. Until the
+// direct pipeline is ready, it follows the same exposure trajectory using the shared source.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not PostProcess.isSupported(gpu)
+    {
+        reportSkippedCase()
+        return
+    }
+
+    const Width  = 66_u32
+    const Height = 54_u32
+    const Positions: [4] Vector4 = [{0, 0, 2, 2}, {31, 31, 33, 33}, {63, 51, 65, 53}, {64, 52, 66, 54}]
+    let display = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(display)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let pipeline = paintPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    var paint = PaintPass{pipeline, constants: {inside: {1024, 3.5, 64, 1}, outside: {0.003, 0.19, 0.14, 1}}}
+    var settings: RenderSettings
+    settings.bloom.intensity = 0
+    settings.autoExposure = {enabled: true, localStrength: 0.125, lowPercentile: 0, highPercentile: 1}
+    expect renderer.post.prepareFrame(gpu, Width, Height, settings)
+    settings.autoExposure.localStrength = 0
+    renderer.post.frameSeconds = 1.0_f32 / 60
+
+    var reference: Array!{Array!{u8}}
+    var trajectory: [Positions.count] f32
+    let lanes = device.pipelineConcurrency()
+    scope
+    {
+        device.setPipelineConcurrency(0)
+        defer device.setPipelineConcurrency(lanes)
+        let before = device.stats()
+        for rect, index in Positions
+        {
+            paint.constants.rect = rect
+            showPainted(gpu, ref renderer, ref graph, display, paint, settings, Width, deferred: device, height: Height)
+            Swag.require(not renderer.post.directMeter)
+            Swag.require(renderer.post.exposurePass.source == renderer.post.sourcePass.source)
+            trajectory[index] = readFloats(gpu, renderer.post.exposure, 0, 4)[0]
+            var image = expect Prism.readTarget(gpu, display)
+            reference.add(#move image.pixels)
+        }
+
+        let after = device.stats()
+        Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+    }
+
+    device.waitForShaderCooks()
+    renderer.post.resetExposure()
+    for rect, index in Positions
+    {
+        paint.constants.rect = rect
+        showPainted(gpu, ref renderer, ref graph, display, paint, settings, Width, deferred: device, height: Height)
+        Swag.require(renderer.post.directMeter)
+        for resource in graph.resources
+        {
+            Swag.require(resource.name != "post source")
+        }
+        let ev = readFloats(gpu, renderer.post.exposure, 0, 4)[0]
+        Swag.require(Math.abs(ev - trajectory[index]) < 0.0005)
+        let image = expect Prism.readTarget(gpu, display)
+        for channel, offset in image.pixels
+        {
+            Swag.require(Math.abs(cast(s32, channel) - cast(s32, reference[index][offset])) <= 1)
+        }
+    }
+
+    settings.bloom = {intensity: 0.1, levels: 4}
+    settings.autoExposure.localStrength = 0.25
+    showPainted(gpu, ref renderer, ref graph, display, paint, settings, Width, height: Height)
+    Swag.require(not renderer.post.directMeter)
+    Swag.require(renderer.post.bloomPass.source == renderer.post.exposurePass.source and
+                 renderer.post.localPass.source == renderer.post.exposurePass.source)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // The complete odd-sized chain exceeds the storage range. Splitting the final level
 // preserves the displayed pixels and the stored bloom values. Tighter limits use a smaller
 // bloom output or keep only metering.

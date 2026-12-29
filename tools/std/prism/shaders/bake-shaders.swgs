@@ -55,6 +55,17 @@ func bake(gpu: Prism.IDevice, scenes: String)->u32 fail
         try renderer.render(ref nothing, origin, target, {0, 0, 0, 1})
     }
 
+    // Bake both metering inputs, including the shared raster source on an odd target.
+    let settings = renderer.settings
+    renderer.settings.samples = 1
+    renderer.settings.bloom.intensity = 0
+    renderer.settings.autoExposure = {enabled: true, localStrength: 0}
+    try renderer.render(ref nothing, origin, target, {0, 0, 0, 1})
+    let oddTarget = try gpu.createTarget({width: 65, height: 65})
+    defer gpu.destroyTarget(oddTarget)
+    try renderer.render(ref nothing, origin, oddTarget, {0, 0, 0, 1})
+    renderer.settings = settings
+
     var result = 0_u32
     if scenes.isEmpty()
     {

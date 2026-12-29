@@ -37,6 +37,8 @@ struct PostProcess
     bloomPipeline:     PipelineHandle
     spreadPipeline:    PipelineHandle
     histogramPipeline: PipelineHandle
+    sceneHistogramPipeline: PipelineHandle
+    directMeter:       bool
     localPipeline:     PipelineHandle
     resolvePipeline:   PipelineHandle
     sampler:           SamplerHandle     // Linear sampler for the bloom boxes. Metering uses texelFetch.
@@ -74,9 +76,14 @@ impl PostProcess
     const BloomSpreadShaders = ShaderSources{
         compute: #run swagShader("spreadBloomWeighted", "bloom.swg", #include("shaders/bloom.swg")),
         name: "bloom.weighted.comp"}
+    const HistogramFile = #run swagFile("exposure.histogram.swg", #include("shaders/exposure.histogram.swg"))
+    const HalfSourceFile = #run swagFile("postsource.swg", #include("shaders/postsource.swg"))
     const HistogramShaders = ShaderSources{
-        compute: #run swagShader("countExposure", "exposure.histogram.swg", #include("shaders/exposure.histogram.swg")),
+        compute: #run kept(swagStage("countExposure", [SwagCommon, HalfSourceFile, HistogramFile])),
         name: "exposure.histogram.comp"}
+    const SceneHistogramShaders = ShaderSources{
+        compute: #run kept(swagStage("countSceneExposure", [SwagCommon, HalfSourceFile, HistogramFile])),
+        name: "exposure.scene.comp"}
     const LocalShaders = ShaderSources{
         compute: #run swagShader("mapLocalExposure", "exposure.local.swg", #include("shaders/exposure.local.swg")),
         name: "exposure.local.comp"}
@@ -159,27 +166,42 @@ impl PostProcess
         .prepare(width, height, settings.bloom, limits: ref limits)
         let bloom = .levels.count > 1
         let meter = settings.autoExposure.enabled
+        .directMeter = false
         if not bloom and not meter
         {
             return
         }
 
-        let odd = width > 1 and height > 1 and ((width | height) & 1) != 0
-        if odd and not .oddSourcePipeline.isValid()
+        if meter and not bloom and settings.autoExposure.localStrength <= 0 and ((width | height) & 1) == 0
         {
-            let desc = sourceDesc(odd: true)
-            .oddSourcePipeline = deferred ? deferred.adoptGraphics(desc) : try device.createPipeline(desc)
-        }
-
-        .frameSource = odd ? .oddSourcePipeline : {}
-        if not .frameSource.isValid()
-        {
-            if not .sourcePipeline.isValid()
+            if not .sceneHistogramPipeline.isValid()
             {
-                .sourcePipeline = deferred ? deferred.adoptGraphics(sourceDesc()) : try device.createPipeline(sourceDesc())
+                .sceneHistogramPipeline = try requestCompute(device, deferred, SceneHistogramShaders, cast(u32, #sizeof(Shading.HistogramPush)))
             }
 
-            .frameSource = .sourcePipeline
+            // Keep the shared source while the direct pipeline compiles.
+            .directMeter = .sceneHistogramPipeline.isValid()
+        }
+
+        if not .directMeter
+        {
+            let odd = width > 1 and height > 1 and ((width | height) & 1) != 0
+            if odd and not .oddSourcePipeline.isValid()
+            {
+                let desc = sourceDesc(odd: true)
+                .oddSourcePipeline = deferred ? deferred.adoptGraphics(desc) : try device.createPipeline(desc)
+            }
+
+            .frameSource = odd ? .oddSourcePipeline : {}
+            if not .frameSource.isValid()
+            {
+                if not .sourcePipeline.isValid()
+                {
+                    .sourcePipeline = deferred ? deferred.adoptGraphics(sourceDesc()) : try device.createPipeline(sourceDesc())
+                }
+
+                .frameSource = .sourcePipeline
+            }
         }
 
         if bloom and not .bloomPipeline.isValid()
@@ -199,7 +221,7 @@ impl PostProcess
 
         if meter
         {
-            if not .histogramPipeline.isValid()
+            if not .directMeter and not .histogramPipeline.isValid()
             {
                 .histogramPipeline = try requestCompute(device, deferred, HistogramShaders, cast(u32, #sizeof(Shading.HistogramPush)))
             }
@@ -215,8 +237,8 @@ impl PostProcess
             }
         }
 
-        let meterReady = meter and .histogramPipeline.isValid() and .resolvePipeline.isValid()
-        if not .frameSource.isValid() or (not meterReady and (not bloom or not .bloomPipeline.isValid()))
+        let meterReady = meter and (.directMeter or .histogramPipeline.isValid()) and .resolvePipeline.isValid()
+        if (not .directMeter and not .frameSource.isValid()) or (not meterReady and (not bloom or not .bloomPipeline.isValid()))
         {
             return
         }
@@ -255,6 +277,7 @@ impl PostProcess
         device.destroyPipeline(.bloomPipeline)
         device.destroyPipeline(.spreadPipeline)
         device.destroyPipeline(.histogramPipeline)
+        device.destroyPipeline(.sceneHistogramPipeline)
         device.destroyPipeline(.localPipeline)
         device.destroyPipeline(.resolvePipeline)
         .samplerEntry      = {}
@@ -269,6 +292,8 @@ impl PostProcess
         .bloomPipeline     = {}
         .spreadPipeline    = {}
         .histogramPipeline = {}
+        .sceneHistogramPipeline = {}
+        .directMeter = false
         .localPipeline     = {}
         .resolvePipeline   = {}
         .resetExposure()
@@ -351,7 +376,7 @@ impl PostProcess
         where ends recorders
     {
         let auto        = settings.autoExposure
-        let sourceReady = .frameSource.isValid() and .sampler.isValid()
+        let sourceReady = (.directMeter or .frameSource.isValid()) and .sampler.isValid()
         let bloom       = sourceReady and .bloomPipeline.isValid() and settings.bloom.intensity > 0 and .levels.count > 1
         let metering    = sourceReady and .exposure.isValid() and auto.enabled
         if metering
@@ -381,13 +406,17 @@ impl PostProcess
         let level = .levels[0]
         output.constants.post.y = cast(f32, level.width)
         output.constants.post.z = cast(f32, level.height)
-        let source = graph.createTexture("post source", {width: level.width, height: level.height,
-                                                         format: .Rgba16Float, mipmaps: false, renderable: true})
-        .sourcePass = {pipeline: .frameSource, sceneColor: sceneColor, source: source, sampler: .samplerEntry.index}
-        let halved = graph.addPass("post source")
-        graph.read(halved, sceneColor)
-        graph.write(halved, source)
-        recorders.add(ref .sourcePass)
+        var source = sceneColor
+        if not .directMeter
+        {
+            source = graph.createTexture("post source", {width: level.width, height: level.height,
+                                                             format: .Rgba16Float, mipmaps: false, renderable: true})
+            .sourcePass = {pipeline: .frameSource, sceneColor: sceneColor, source: source, sampler: .samplerEntry.index}
+            let halved = graph.addPass("post source")
+            graph.read(halved, sceneColor)
+            graph.write(halved, source)
+            recorders.add(ref .sourcePass)
+        }
 
         if bloom
         {
@@ -429,7 +458,8 @@ impl PostProcess
         {
             output.constants.post.w = auto.saturation - 1
             let histogram = graph.importBuffer("exposure histogram", .histogram)
-            .exposurePass = {histogramPipeline: .histogramPipeline, resolvePipeline: .resolvePipeline, histogram: histogram, source: source}
+            let pipeline = .directMeter ? .sceneHistogramPipeline : .histogramPipeline
+            .exposurePass = {histogramPipeline: pipeline, resolvePipeline: .resolvePipeline, histogram: histogram, source: source}
             let fractionScale              = histogramFractionScale(level.width, level.height)
             .exposurePass.counting.tables   = [.histogramEntry.index, 0, .samplerEntry.index, fractionScale]
             .exposurePass.counting.size     = [cast(s32, level.width), cast(s32, level.height), cast(s32, HistogramStripes), 0]

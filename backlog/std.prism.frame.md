@@ -203,6 +203,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   9.35 to 6.81 µs with 2,048. At 64 retained costs with 32-pass and 16-pass graphs it fell
   from 2.85 to 2.75 µs. Results cover 32 warmed batches of 300 frames per variant in interleaved
   runs. The same pass keys select the same costs and command-list counts.
+- Progress: An interval below the clock resolution no longer initializes a pass cost to zero
+  or pulls a learned estimate toward zero. The first two measured intervals still seed the
+  cost from the faster one.
 - Next: Measure allocations and prediction error on a live editor view family that alternates
   its main view and minimap.
 - Done when: Publish elapsed compilation cost, allocations and lookup work. Preserve key

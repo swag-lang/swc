@@ -143,6 +143,24 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
     Swag.require(balance.costOf(last) == 0 and balance.costs[0].frames == 0)
 }
 
+// A sample beneath the timer resolution cannot establish or poison a learned pass cost.
+#test
+{
+    var cost: GraphPassCost
+    var samples: [GraphBalance.Buckets] GraphCostSample
+    GraphPassCost.measure(samples, 32, 0, 32, 64)
+
+    cost.fold(samples, 0)
+    cost.fold(samples, 128)
+    Swag.require(not cost.known and cost.frames == 1)
+    cost.fold(samples, 0)
+    cost.fold(samples, 256)
+    Swag.require(cost.known and cost.frames == 2 and cost.predict(32) == 128)
+
+    cost.fold(samples, 0)
+    Swag.require(cost.frames == 2 and cost.predict(32) == 128)
+}
+
 // A measured pass is cut where its commands are evenly shared: a slice of the item range whose
 // items record three times the commands receives a third of the items in a part.
 #test

@@ -940,7 +940,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Files whose code is ready, and that only wait for the checker or for a release:
   - `core/src/thread/thread.linux.swg`: the entry of a thread can wait since the checker of this source tree, which the compiler of the last step does
     not have. `sema` accepts it with `#global #[Swag.StrictSafety]` alone, but `tool.py swc` fails: add it with the next release.
-  - `core/src/text/{dtoa,format}.swg`: the released step parses `apart from` without judging it, so that sources which the compiler reaches wait for the next one.
   - `core/src/compress/{gzip,zlib}/codec.swg`: another module that decompresses in a loop is told that its input shows storage of the codec.
   - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view. `serialization/write/xml.swg`: it is lost by a value that
     is a choice. `serialization/tagbin/codec.swg` and `filesystem/tweakfile.swg`: it is lost by a value that goes through a local array.
@@ -965,7 +964,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   with trusted bodies that say so: the three `*.address.swg` sources and `text/parsevalue.swg`.
 - Evidence (2026-12-29, each unmarked source of `core` marked alone): a source with no error can still fail in its instances, since only they judge a
   generic. It is the case of `deque`, `list`, `orderedmap`, `priorityqueue`, `sharedlist`, `staticarray`, `memory/children`, `rand/rng` and `slice/treat`,
-  which the tests of `core` show. `thread/thread.linux` only waits for a new step of the bootstrap.
+  which the tests of `core` show.
 - Left to read, function by function: the calls of the system in `system/environment.window.{win32,linux}.swg`; the capacity arithmetic of
   `serialization/tagbin/fast.{writer,reader}.swg`. `serialization/read/sequence.swg` needs `beginSequence` to say `NeedsTrust`, on its interface too.
   The generic `parse` of `system/command{arguments,line}.parse.swg` writes through addresses, and needs clauses that reach its callers.

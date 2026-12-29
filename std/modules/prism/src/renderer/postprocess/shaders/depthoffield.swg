@@ -576,13 +576,33 @@ func gatherDefocus(push: DepthOfFieldPush)
 
     if focusConfidence < 1 and farReach >= 0.5 and useWideFar < 1 and (not behindForeground or ReachableBackground != 0)
     {
-        let stride = diskStride(farReach)
+        // Crossfade the normalized disk subsets without fetching shared taps twice.
+        let sparse  = farReach < 4
+        let blend   = sparse ? smoothstep(2.4, 3.6, farReach) : smoothstep(5.3, 6.7, farReach)
+        let mixed   = blend > 0 and blend < 1
+        let stride  = mixed ? 1 : diskStride(farReach)
+        let oldPart = (1 - blend) * (sparse ? 3 : 2)
+        let newPart = blend * (sparse ? 2 : 1)
         var background: F32x4
         var farWeight:  f32
-        var i      = 0_s32
+        var i = 0_s32
         while i < 24
         {
-            let offset = DefocusDisk[i] * farReach
+            let tap = i
+            i += stride
+            var share = 1.0_f32
+            if mixed
+            {
+                let even = (tap & 1) == 0
+                let outgoing = sparse ? tap % 3 == 0 : even
+                share = (outgoing ? oldPart : 0) + (not sparse or even ? newPart : 0)
+                if share <= 0
+                {
+                    continue
+                }
+            }
+
+            let offset = DefocusDisk[tap] * farReach
             let at     = diskTexel(cell, offset, push.size.zw - 1)
             let donor  = fetchTexel(push.circles, at).xyz
 
@@ -590,14 +610,12 @@ func gatherDefocus(push: DepthOfFieldPush)
             // gather visible background to fill in the part of its silhouette the lens uncovers.
             let farDisk  = clamp(Swag.min(center.y, donor.y) - Swag.vecLength(offset) + 0.5, 0.0_f32, 1.0_f32)
             let farOrder = clamp(donor.y - center.y + 1, 0.0_f32, 1.0_f32)
-            let back     = (1 - donor.z) * (behindForeground ? 1 : farDisk * farOrder)
+            let back     = share * (1 - donor.z) * (behindForeground ? 1 : farDisk * farOrder)
             if back > 0
             {
                 background += fetchTexel(push.farColor, at) * back
                 farWeight  += back
             }
-
-            i += stride
         }
 
         if farWeight > 0.0001

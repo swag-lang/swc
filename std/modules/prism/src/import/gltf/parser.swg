@@ -62,12 +62,38 @@ private enum ImageDecoding
 const DecodedBytesFloor        = 256 * 1024 * 1024_u64
 const DecodedBytesPerInputByte = 1024_u64
 
+// Points and triangles a Draco stream may claim whatever the limits of the import.
+const DracoClaimFloor = 65536_u64
+
 // A roughness image made from the glossiness in the alpha of a document image, for the materials
 // that scale it by `factor`. Its scene image follows those of the document, in order.
 private struct GlossinessImage
 {
     source: u32
     factor: f32
+}
+
+// Returns the bytes that `inputBytes` bytes of input justify building.
+private func justifiedBytes(inputBytes: u64)->u64
+{
+    return inputBytes > (Swag.U64.Max - DecodedBytesFloor) / DecodedBytesPerInputByte
+        ? Swag.U64.Max
+        : DecodedBytesFloor + inputBytes * DecodedBytesPerInputByte
+}
+
+func copyLimitError(limit: u64)->Errors.OverflowError
+{
+    return limitError("glTF images, morph targets and keyframes exceed the limit of % bytes", limit)
+}
+
+// The vertex attributes of a primitive.
+enum VertexAttribute
+{
+    Position
+    Normal
+    Tangent
+    TexCoord
+    Color
 }
 
 // Converts a decoded glTF document into a scene, validating every reference on the way.
@@ -106,6 +132,8 @@ struct Parser
     addedTextures:     Array!{Texture}          // Textures of `glossinessImages`, after those of the document.
     glossinessKeys:    HashTable!{u64, u32}     // Texture made from each glossiness texture and factor.
     dracoDecoder:      DecoderSelection     // Decoder chosen at import for a deferred primitive. An empty selection reads the registry.
+    markTargets:       Array!{u64}          // Morph targets of each mesh made of points and lines alone, else zero.
+    hasMarkTargets:    bool                 // Whether points or lines declare morph targets, which nothing moves.
 }
 
 impl Parser
@@ -149,6 +177,11 @@ impl Parser
         }
 
         result.meshes = try .importMeshes()
+        if .hasMarkTargets
+        {
+            result.noteIgnored("morph targets of points and lines")
+        }
+
         result.generateTangents()     // glTF asks for MikkTSpace tangents where a file has none.
         try .importNodes(ref result)
         result.skins      = try .importSkins(ref result)
@@ -410,10 +443,19 @@ impl Parser
     // [[Prism.ImportOptions.maxInputBytes]] allows, and never more than the input justifies.
     mtd const decodedByteLimit(inputBytes: u64)->u64
     {
-        let justified = inputBytes > (Swag.U64.Max - DecodedBytesFloor) / DecodedBytesPerInputByte
-            ? Swag.U64.Max
-            : DecodedBytesFloor + inputBytes * DecodedBytesPerInputByte
-        return Math.min(.options.maxInputBytes, justified)
+        return Math.min(.options.maxInputBytes, justifiedBytes(inputBytes))
+    }
+
+    // Counts `count` bytes that the scene holds for an image, a morph target or keyframes. The
+    // bytes read justify their total, whatever `maxInputBytes` is: images decode to far more
+    // than they weigh.
+    mtd countCopiedBytes(count: u64) fail
+    {
+        let limit = justifiedBytes(.loadedBytes)
+        if not .imageDecodes.total.charge(count, limit)
+        {
+            fail copyLimitError(limit)
+        }
     }
 
     // Counts `count` bytes produced by the importer or a decoder against [[decodedByteLimit]], so
@@ -958,6 +1000,9 @@ impl Parser
 
         .imageDecodes.setup(.document.images.count, imageOptions, me.options.textureCompression)
         .imageFiles.resize(.document.images.count)
+        // The image that decodes each URI and each range of a buffer: the others copy it.
+        var uris:   HashTable!{string, u32}
+        var ranges: HashTable!{String, u32}
         var glbModified: Time.DateTime
         if stampImages and .options.deferImageFiles and .glbRead
         {
@@ -975,6 +1020,46 @@ impl Parser
             let canDefer = .options.deferImageFiles and
                            .imageDecodings[index] != .Decoder and
                            not .texelImages[index]
+
+            // The URI or the range the image comes from, empty for a source checked below.
+            var range: String
+            if image.uri.isEmpty() and image.bufferView < .document.bufferViews.count
+            {
+                let view = ref .document.bufferViews[image.bufferView]
+                range = compressedView(view)
+                    ? Format.toString("view %", image.bufferView)
+                    : Format.toString("% % %", view.buffer, view.byteOffset, view.byteLength)
+            }
+
+            // An image the renderer may stream is left alone; one whose source is already
+            // decoded the same way copies it, without reading it again.
+            if not canDefer
+            {
+                var source = Missing
+                if not image.uri.isEmpty()
+                {
+                    if let known = uris.tryFind(image.uri)
+                    {
+                        source = known.value
+                    }
+                }
+                else if not range.isEmpty()
+                {
+                    if let known = ranges.tryFind(range)
+                    {
+                        source = known.value
+                    }
+                }
+
+                if source != Missing and
+                   .imageDecodings[source] == .imageDecodings[index] and
+                   .imageExtensions[source] == .imageExtensions[index] and
+                   .document.images[source].mimeType == image.mimeType
+                {
+                    .imageDecodes.aliases.add({index, source})
+                    continue
+                }
+            }
 
             // An image file is read by its decoding job; its size counts against the input
             // limit before any job starts, unless the file is left to the renderer.
@@ -1048,8 +1133,17 @@ impl Parser
             }
 
             .imageDecodes.assign(index, image.uri, bytes, file, fileSize, decoder, image.mimeType)
+            if not image.uri.isEmpty()
+            {
+                uris[image.uri] = cast(u32, index)
+            }
+            else if not range.isEmpty()
+            {
+                ranges[#move range] = cast(u32, index)
+            }
         }
 
+        .imageDecodes.byteLimit = justifiedBytes(.loadedBytes)
         .imageDecodes.start()
     }
 
@@ -1652,6 +1746,7 @@ impl Parser
                 var converted = try .importPrimitive(primitive, user)
                 if primitive.mode < TrianglesMode
                 {
+                    .hasMarkTargets = .hasMarkTargets or primitive.targets.count != 0
                     if not converted.indices.isEmpty()
                     {
                         imported.marks.add(MarkSet{kind: primitive.mode == PointsMode ? .Points : .Lines,
@@ -1676,8 +1771,8 @@ impl Parser
     }
 
     // Decodes a compressed primitive with its registered decoder, makes its attribute accessors
-    // read the decoded arrays, and moves the decoded triangles to `indices` when the primitive has
-    // an index accessor. Returns false when it is not compressed or no decoder is registered: the
+    // read the decoded arrays, and moves the decoded triangles to `indices`: they are the
+    // connectivity of the primitive, with or without an index accessor. Returns false when it is not compressed or no decoder is registered: the
     // accessors' own data, if any, is then read.
     mtd decompressPrimitive(primitive: PrimitiveEntry, user: string, indices: *Array!{u32})->bool fail
     {
@@ -1738,11 +1833,37 @@ impl Parser
             accessors.add(semantic.accessor)
         }
 
-        let source  = try .view(compressed.bufferView)
-        var decoded = catch decoder.decodePrimitive(source, requests.toSlice()) as e
+        let source = try .view(compressed.bufferView)
+
+        // The built-in Draco decoder checks what the stream claims against the limits of the
+        // import before it allocates. A registered decoder gets the requests alone.
+        func run(decoder: IPrimitiveDecoder, limits: maybe *const Draco.Limits, source: [..] const u8, requests: [..] const AttributeRequest)->DecodedPrimitive fail
         {
-            fail invalidError("glTF % cannot be decompressed: % (decoder %, compatibility %)",
-                              user, Errors.message(e), selected.implementation(), selected.version)
+            if limits
+            {
+                return try Draco.decodeRequests(source, requests, deref limits)
+            }
+
+            return try decoder.decodePrimitive(source, requests)
+        }
+
+        var limits: Draco.Limits
+        let isBuiltin = selected.type == #typeof(Draco.GltfDecoder)
+        if isBuiltin
+        {
+            limits = .dracoLimits(primitive)
+        }
+
+        var decoded = catch run(decoder, isBuiltin ? ref limits : null, source, requests.toSlice()) as e
+        {
+            let message = Format.toString("glTF % cannot be decompressed: % (decoder %, compatibility %)",
+                                          user, Errors.message(e), selected.implementation(), selected.version)
+            if e is Errors.OverflowError
+            {
+                fail limitError("%", message)
+            }
+
+            fail invalidError("%", message)
         }
 
         if decoded.attributes.count != requests.count
@@ -1787,11 +1908,38 @@ impl Parser
                 fail invalidError("glTF % decompresses to % triangles, more than a strip of % vertices holds", user, triangleCount, count)
             }
 
-            try .countDecodedBytes(decoded.indices.count * #sizeof(u32))
-            deref indices = #move decoded.indices
         }
 
+        try .countDecodedBytes(decoded.indices.count * #sizeof(u32))
+        deref indices = #move decoded.indices
         return true
+    }
+
+    // Returns what a Draco stream of `primitive` may claim: what the options of the import and the
+    // bytes left to it allow, and what its accessors declare. A mesh of at most `DracoClaimFloor`
+    // points and triangles costs little to decode, and is left to the checks that compare it with
+    // its accessors and count it, which say more. The caller checked that the POSITION accessor
+    // exists.
+    private mtd const dracoLimits(primitive: PrimitiveEntry)->Draco.Limits
+    {
+        var result: #returntype
+        let vertices = Math.min(.document.accessors[primitive.attributes.position].count, .options.maxVertices)
+        result.maxPoints = cast(u32, Math.min(Math.max(vertices, DracoClaimFloor), cast(u64, result.maxPoints)))
+
+        var faces = (.options.maxIndices - Math.min(.indexCount, .options.maxIndices)) / 3
+        if primitive.indices < .document.accessors.count
+        {
+            // A strip of `n` vertices holds at most `n - 2` triangles.
+            let count    = .document.accessors[primitive.indices].count
+            let declared = primitive.mode == TriangleStripMode ? count : count / 3
+            faces = Math.min(faces, declared)
+        }
+
+        result.maxFaces = cast(u32, Math.min(Math.max(faces, DracoClaimFloor), cast(u64, result.maxFaces)))
+
+        let bytes = .decodedByteLimit(.loadedBytes)
+        result.maxBytes = Math.min(bytes - Math.min(.decodedBytes, bytes), result.maxBytes)
+        return result
     }
 
     mtd importPrimitive(primitive: PrimitiveEntry, user: string)->Primitive fail
@@ -1844,6 +1992,20 @@ impl Parser
         return result
     }
 
+    // Returns the encodings `attribute` accepts, widened under `KHR_mesh_quantization`.
+    mtd const attributeEncodings(attribute: VertexAttribute)->Encoding
+    {
+        let integers = .quantized ? Encoding.Normalized | Encoding.Integer : Encoding.None
+        let signed   = .quantized ? Encoding.Snorm8 | Encoding.Snorm16 : Encoding.None
+        switch attribute
+        {
+        case .Position:         return .Float | integers
+        case .Normal, .Tangent: return .Float | signed
+        case .TexCoord:         return Encoding.Float | Encoding.Unorm8 | Encoding.Unorm16 | integers
+        case .Color:            return Encoding.Float | Encoding.Unorm8 | Encoding.Unorm16
+        }
+    }
+
     // Reads the vertex arrays and the indices of `primitive` into `result`, decompressing it
     // first when it is compressed. `texCoordSets` has bit `n` set when a material reads
     // coordinate set `n`.
@@ -1852,13 +2014,12 @@ impl Parser
         let attributes = ref primitive.attributes
 
         // Quantized attributes, under KHR_mesh_quantization, are decoded to floats.
-        let quantizedIntegers = .quantized ? Encoding.Normalized | Encoding.Integer : Encoding.None
-        let quantizedSigned   = .quantized ? Encoding.Snorm8 | Encoding.Snorm16 : Encoding.None
+        let positionEncodings = .attributeEncodings(.Position)
 
         // The declared vertices are checked against the limit before anything is built for them,
         // decompressed arrays included.
         let declared = try .accessorShape(attributes.position, user)
-        if declared.isShaped(3, .Float | quantizedIntegers)
+        if declared.isShaped(3, positionEncodings)
         {
             try .countVertices(declared.count)
         }
@@ -1867,7 +2028,7 @@ impl Parser
 
         // Vertex attributes.
         let positions = try .accessor(attributes.position, user)
-        if not positions.isShaped(3, .Float | quantizedIntegers)
+        if not positions.isShaped(3, positionEncodings)
         {
             fail invalidError("glTF accessor % holds POSITION values that are not float VEC3", attributes.position)
         }
@@ -1878,13 +2039,13 @@ impl Parser
         // Returns the elements of the attribute `accessor`, checked against the vertex count.
         if attributes.normal != Missing
         {
-            let normals = try .vertexAccessor(attributes.normal, "NORMAL", "float VEC3", 3, .Float | quantizedSigned, vertexCount, user)
+            let normals = try .vertexAccessor(attributes.normal, "NORMAL", "float VEC3", 3, .attributeEncodings(.Normal), vertexCount, user)
             normals.appendVectors(ref result.normals)
         }
 
         if attributes.tangent != Missing
         {
-            let tangents = try .vertexAccessor(attributes.tangent, "TANGENT", "float VEC4", 4, .Float | quantizedSigned, vertexCount, user)
+            let tangents = try .vertexAccessor(attributes.tangent, "TANGENT", "float VEC4", 4, .attributeEncodings(.Tangent), vertexCount, user)
 
             // Only the sign of W matters: a negative W gives -1, any other 1.
             tangents.appendVectors(ref result.tangents)
@@ -1895,7 +2056,7 @@ impl Parser
         }
 
         // Set 0 is always read when present; other sets only when a material reads them.
-        let texCoordEncodings = Encoding.Float | Encoding.Unorm8 | Encoding.Unorm16 | quantizedIntegers
+        let texCoordEncodings = .attributeEncodings(.TexCoord)
         for set in MaxTexCoordSets
         {
             let accessor = attributes.texCoord(set)
@@ -1912,7 +2073,7 @@ impl Parser
 
         if attributes.color0 != Missing
         {
-            let colorEncodings = Encoding.Float | Encoding.Unorm8 | Encoding.Unorm16
+            let colorEncodings = .attributeEncodings(.Color)
             let shape          = try .accessorShape(attributes.color0, user)
             if (shape.isShaped(3, colorEncodings) or shape.isShaped(4, colorEncodings)) and shape.count != vertexCount
             {
@@ -1941,6 +2102,22 @@ impl Parser
 
         try .importDeformation(primitive, user, result)
 
+        // Reports the first of the indices beyond the vertices.
+        func checkIndices(indices: [..] const u32, source: string, vertexCount: u64, user: string) fail
+        {
+            for index in indices where index >= vertexCount
+            {
+                fail invalidError("glTF % holds the index % beyond the % vertices of %", source, index, vertexCount, user)
+            }
+        }
+
+        if isDecompressed
+        {
+            discard try .countIndices(TrianglesMode, result.indices.count, user)
+            try checkIndices(result.indices.toSlice(), "compressed data", vertexCount, user)
+            return
+        }
+
         // The vertices of the topology, in order for a primitive without an index accessor.
         if primitive.indices == Missing
         {
@@ -1952,22 +2129,6 @@ impl Parser
             }
 
             result.indices = listIndices(primitive.mode, #move result.indices)
-            return
-        }
-
-        // Reports the first of the indices beyond the vertices.
-        func checkIndices(indices: [..] const u32, accessor: u32, vertexCount: u64, user: string) fail
-        {
-            for index in indices where index >= vertexCount
-            {
-                fail invalidError("glTF accessor % holds the index % beyond the % vertices of %", accessor, index, vertexCount, user)
-            }
-        }
-
-        if isDecompressed
-        {
-            discard try .countIndices(TrianglesMode, result.indices.count, user)
-            try checkIndices(result.indices.toSlice(), primitive.indices, vertexCount, user)
             return
         }
 
@@ -2012,7 +2173,7 @@ impl Parser
 
         if largest >= vertexCount
         {
-            try checkIndices(result.indices.toSlice(), primitive.indices, vertexCount, user)
+            try checkIndices(result.indices.toSlice(), Format.toString("accessor %", primitive.indices), vertexCount, user)
         }
 
         result.indices = listIndices(primitive.mode, #move result.indices)
@@ -2268,7 +2429,7 @@ impl Parser
             .mesh        = node.mesh
             .camera      = node.camera
             .skin        = node.skin
-            .weights     = node.weights
+            .weights     = node.mesh != Missing and me.markTargets[node.mesh] ? {} : node.weights
             .light       = node.extensions.KHR_lights_punctual.light
             .visible     = node.extensions.KHR_node_visibility.visible
             .children    = node.children

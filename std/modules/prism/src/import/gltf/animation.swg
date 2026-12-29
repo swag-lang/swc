@@ -50,18 +50,21 @@ impl Parser
             if attributes.position != Missing
             {
                 let data = try .vertexAccessor(attributes.position, "POSITION", "float VEC3", 3, .Float | quantizedPositions, vertexCount, targetUser)
+                try .countCopiedBytes(data.count * #sizeof(Vector3))
                 data.appendVectors(ref target.positions)
             }
 
             if attributes.normal != Missing
             {
                 let data = try .vertexAccessor(attributes.normal, "NORMAL", "float VEC3", 3, .Float | quantizedVectors, vertexCount, targetUser)
+                try .countCopiedBytes(data.count * #sizeof(Vector3))
                 data.appendVectors(ref target.normals)
             }
 
             if attributes.tangent != Missing
             {
                 let data = try .vertexAccessor(attributes.tangent, "TANGENT", "float VEC3", 3, .Float | quantizedVectors, vertexCount, targetUser)
+                try .countCopiedBytes(data.count * #sizeof(Vector3))
                 data.appendVectors(ref target.tangents)
             }
 
@@ -90,17 +93,46 @@ impl Parser
 
     // Checks that every primitive of mesh `index` has as many morph targets as the mesh has
     // default weights.
+    //
+    // Points and lines are not morphed: the weights of a mesh made of them alone are checked
+    // against the targets its primitives declare, then dropped.
     mtd checkTargets(mesh: *Mesh, index: u32) fail
+        where ends .markTargets
     {
-        let targetCount = mesh.targetCount()
-        for primitive in mesh.primitives where primitive.targets.count != targetCount
+        let source      = ref .document.meshes[index].primitives
+        var isMarksOnly = not source.isEmpty()
+        for primitive in deref source where primitive.mode >= TrianglesMode
         {
-            fail invalidError("glTF mesh % has primitives with different numbers of morph targets", index)
+            isMarksOnly = false
+            break
+        }
+
+        var targetCount = mesh.targetCount()
+        if isMarksOnly
+        {
+            targetCount = source[0].targets.count
+            for primitive in deref source where primitive.targets.count != targetCount
+            {
+                fail invalidError("glTF mesh % has primitives with different numbers of morph targets", index)
+            }
+        }
+        else
+        {
+            for primitive in mesh.primitives where primitive.targets.count != targetCount
+            {
+                fail invalidError("glTF mesh % has primitives with different numbers of morph targets", index)
+            }
         }
 
         if not mesh.weights.isEmpty() and mesh.weights.count != targetCount
         {
             fail invalidError("glTF mesh % has % default weights for % morph targets", index, mesh.weights.count, targetCount)
+        }
+
+        .markTargets.add(isMarksOnly ? targetCount : 0)
+        if isMarksOnly
+        {
+            mesh.weights.clear()
         }
     }
 
@@ -123,7 +155,7 @@ impl Parser
             fail invalidError("glTF node % has morph weights but no mesh", index)
         }
 
-        let targetCount = scene.meshes[node.mesh].targetCount()
+        let targetCount = .markTargets[node.mesh] ? .markTargets[node.mesh] : scene.meshes[node.mesh].targetCount()
         if node.weights.count != targetCount
         {
             fail invalidError("glTF node % has % morph weights for % morph targets", index, node.weights.count, targetCount)
@@ -343,7 +375,15 @@ impl Parser
                 var components = path.components()
                 if path == .Weights
                 {
-                    let mesh        = scene.nodes[target].mesh
+                    let mesh = scene.nodes[target].mesh
+
+                    // Points and lines do not move: their clip is checked, then left out.
+                    if mesh != NoMesh and .markTargets[mesh]
+                    {
+                        discard try .importAnimationSampler(entry.samplers[channel.sampler], path, cast(u32, .markTargets[mesh]), user)
+                        continue
+                    }
+
                     let targetCount = mesh == NoMesh ? 0 : scene.meshes[mesh].targetCount()
                     if targetCount == 0
                     {
@@ -404,6 +444,7 @@ impl Parser
         }
 
         // Times never go back. Equal times are accepted: the later keyframe wins from that time.
+        try .countCopiedBytes(input.count * #sizeof(f32))
         result.times.reserve(input.count)
         for key in input.count
         {
@@ -453,6 +494,7 @@ impl Parser
             fail invalidError("glTF accessor % holds animated values of the wrong type", entry.output)
         }
 
+        try .countCopiedBytes(output.count * shape * #sizeof(f32))
         result.values.reserve(output.count * shape)
         output.readFloats(result.values.storage())
         result.values.count = output.count * shape

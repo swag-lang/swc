@@ -241,3 +241,44 @@ func writeCube(files: *DocumentFiles, edits: [..] const struct {pattern: string,
     let file = ref loaded.meshes[0].primitives[0].deferred
     Swag.require(file.recipe.accessors.count == 3 and file.recipe.views.count == 2 and file.ranges.count == 2)
 }
+
+// Accessors the reading path refuses are refused at load by a deferred one too, not by the
+// streaming worker.
+#[Swag.TestTag("gltf.deferred-validation")]
+#test
+{
+    var files = documentFiles()
+    var bytes: [12000] u8
+    discard files.write("shape.bin", bytes)
+
+    // Returns the failure of loading a primitive of 1000 positions with `attribute` in accessor 1.
+    func failure(files: *DocumentFiles, attribute, accessor: string, deferred: bool)->String
+    {
+        var document: String = #raw """
+            {"asset": {"version": "2.0"}, "buffers": [{"uri": "shape.bin", "byteLength": 12000}],
+            "bufferViews": [{"buffer": 0, "byteLength": 12000}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 999, "type": "VEC3", "min": [0,0,0], "max": [1,1,0]}, ACCESSOR],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "ATTRIBUTE": 1}}]}], "nodes": [{"mesh": 0}]}
+            """
+        document.replace("ACCESSOR]", Format.toString("%]", accessor))
+        document.replace("ATTRIBUTE", attribute)
+        var path = files.write("shape.gltf", cast([..] const u8, document.toString()))
+        var error: Swag.Error
+        discard catch Scene.load(path, {deferMeshBuffers: deferred}) into error
+        return Errors.message(error.value())
+    }
+
+    for entry in [
+        struct {attribute, accessor: string}{"NORMAL", #raw """{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}"""},
+        {"NORMAL", #raw """{"bufferView": 0, "componentType": 5126, "count": 999, "type": "VEC2"}"""},
+        {"TANGENT", #raw """{"bufferView": 0, "componentType": 5121, "count": 999, "type": "VEC4"}"""},
+        {"TEXCOORD_0", #raw """{"bufferView": 0, "componentType": 5122, "count": 999, "type": "VEC2"}"""},
+        {"COLOR_0", #raw """{"bufferView": 0, "componentType": 5126, "count": 999, "type": "SCALAR"}"""},
+        {"NORMAL", #raw """{"bufferView": 0, "byteOffset": 24, "componentType": 5126, "count": 999, "type": "VEC3"}"""}]
+    {
+        let expected = failure(ref files, entry.attribute, entry.accessor, false)
+        Swag.require(not expected.isEmpty())
+        let found = failure(ref files, entry.attribute, entry.accessor, true)
+        Swag.require(found == expected)
+    }
+}

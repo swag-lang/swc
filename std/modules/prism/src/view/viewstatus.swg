@@ -4,8 +4,8 @@ using Core, Core.Math
 
 // CPU timestamps for the result identified by [[Prism.ViewStatus.completedFrame]].
 //
-// Both are ticks from [[Core.Time.monotonicTicks]]. A zero pair means a frame result has yet
-// to be published for that serial, for example when device loss retires an unstarted request.
+// Both are ticks from [[Core.Time.monotonicTicks]]. A zero pair means no frame result was
+// published for that serial, as when a startup failure or device loss retires an unstarted request.
 // In a borrowed view the publication hands off a graphics ticket. The presenter observes
 // readiness through [[Prism.View.takeBorrowedFrame]].
 struct ViewCompletionTiming
@@ -87,7 +87,7 @@ struct ViewStatus
     {
         requestedFrame:   u64                // Most recent request serial, or zero before the first request.
         pendingFrame:     u64                // Request serial waiting to enter the renderer, or zero when none is queued.
-        completedFrame:   u64                // Last request the worker finished, including failed requests.
+        completedFrame:   u64                // Last finished request, including requests retired with a terminal failure.
         startupFailed:    bool               // Whether the renderer failed to open.
         startupFailure:   ViewStartupFailure // Vulkan startup details when the backend supplied them.
         failure:          String             // Startup, frame or device failure, or an empty string.

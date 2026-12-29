@@ -375,13 +375,18 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     Swag.require(Utf8.contains(encoded, "\"frameRequest\"") and Utf8.contains(encoded, "\"simulationTick\""), encoded)
 }
 
-// A startup rejection retains its Vulkan details after the error's storage is released.
+// A startup rejection retires frame requests and retains its Vulkan details.
 #test
 {
     var view: Prism.View
     view.ready.init()
     defer view.ready.release()
+    view.wake.init()
+    defer view.wake.release()
     Swag.require(not view.status().startupFailure.known)
+
+    let pending = view.request({}, 1, 1, {})
+    Swag.require(view.status().pendingFrame == pending and view.hasRequest())
     scope
     {
         let requirement = String.from("dedicated compute queue")
@@ -404,6 +409,18 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     Swag.require(status.startupFailed and status.failure == "device failed to open")
     Swag.require(status.startupFailure.known and status.startupFailure.reason == .RequiredFeature)
     Swag.require(status.startupFailure.requirement == "dedicated compute queue")
+    Swag.require(status.completedFrame == pending and not status.pendingFrame and not view.hasRequest())
+    Swag.require(not status.completedTiming.requestedAt and not status.completedTiming.publishedAt)
+
+    let later  = view.request({}, 1, 1, {})
+    let failed = view.status()
+    Swag.require(later > pending and failed.requestedFrame == later and failed.completedFrame == later)
+    Swag.require(not failed.pendingFrame and not view.hasRequest())
+    Swag.require(not failed.completedTiming.requestedAt and not failed.completedTiming.publishedAt)
+    Swag.require(failed.failure == status.failure and failed.startupFailure.requirement == "dedicated compute queue")
+    Swag.require(failed.startupFailed and
+                 failed.startupFailure.reason == .RequiredFeature and
+                 not failed.deviceLost)
 }
 
 // The device profile is discoverable and reports startup state in a headless command catalog.

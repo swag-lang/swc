@@ -758,3 +758,29 @@ func requireWholeFileText(value: *const String, expected: string)
     Swag.require((expect File.info(path)).attributes == mode)
     Swag.require((expect File.readAllText(path)) == "kept")
 }
+
+// Writes borrowed spans in order across native batches, including empty spans and a final partial batch.
+#test
+{
+    let fileName = CoreTests.makeFilesystemTestPath("core_file_spans.tmp")
+    defer discard catch File.delete(fileName)
+
+    var bytes: [193] u8
+    for ref value, index in bytes
+    {
+        deref value = cast(u8, index)
+    }
+
+    var spans: Array!{[..] const u8}
+    for index in bytes.count
+    {
+        spans.add(bytes[index until index + 1])
+        spans.add("")
+    }
+
+    expect File.writeAllSpans(fileName, spans.toSlice())
+    let saved = expect File.readAllBytes(fileName)
+    Swag.require(Slice.equals(saved.toSlice(), bytes))
+    expect File.writeAllSpans(fileName, [])
+    Swag.require((expect File.readAllBytes(fileName)).isEmpty())
+}

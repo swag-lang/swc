@@ -98,6 +98,7 @@ struct RecordingDevice
     refusedBufferSize:  u64                             // A buffer size whose allocation fails.
     refusedWriteSize:   u64                             // A staged write size that exceeds the budget.
     textureDenials:     u32                             // Creations of textures to refuse for want of GPU memory.
+    textureQuota:       u64 = Swag.U64.Max              // Texture allocations remaining before a budget refusal.
     bufferBudgetDenial: bool                            // Exhausting the buffer quota reports a GPU memory budget error.
     structures:         Array!{RecordedStructure}       // Every created acceleration structure, in creation order.
     builds:             u32                             // Acceleration structure builds and updates recorded.
@@ -1257,6 +1258,12 @@ impl Prism.IDevice for RecordingDevice
             fail Prism.GpuMemoryBudgetError{"the recording device is out of texture memory"}
         }
 
+        if .textureQuota == 0
+        {
+            fail Prism.GpuMemoryBudgetError{"the recording device is out of texture memory"}
+        }
+
+        .textureQuota -= 1
         let images = cast(u64, desc.imageCount()) * (desc.dimension == .Texture3D ? desc.depth : 1)
         Swag.require(desc.depth > 0 and desc.layers > 0, "a texture has no slice or no layer")
         Swag.require(desc.dimension == .Texture3D or desc.depth == 1, "a texture that is not 3D has slices")

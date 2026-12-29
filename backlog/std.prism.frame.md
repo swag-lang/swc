@@ -88,6 +88,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   resource back through graphics, whose ViewSubmission ticket covers the release. Vulkan
   verifies two host writes and readbacks through the same buffer, and a texture overwrite that
   changes one mip while the following view still reads the other.
+  A device that forwards fallible ticket polling can validate a pending producer without the
+  separate ownership service. The graph submits a GPU wait, rejects unissued tickets, and
+  propagates other polling errors before submitting any work.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global
@@ -239,6 +242,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   in two runs and rose in one. A scratch hard limit on recording concurrency reduced
   competing job latency but increased the rendering p99, so the allowance sizes the
   recording pieces and the host pool continues to schedule them.
+- Progress: A recording worker claims the longest remaining piece when it starts. The
+  priority uses command density over that piece's own range, including for passes with a
+  hard maximum item count. Changes in ready-job order cannot move heavy pieces to the back.
+- Evidence: Eight paired Release task-graph replays kept identical cuts and submitted the
+  same ordered draws on a recording device with three workers. With zero to two competing
+  jobs and the allowance changing every five frames, the heaviest piece's median start
+  delay fell from 169.4 to 28.6 µs. The p99 through the end of recording fell from 2.68 to
+  2.00 ms. Without competing jobs the median stayed near 0.53 ms and p99 rose from 2.80
+  to 3.17 ms. These are medians of the eight 200-sample runs per mode.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small
@@ -451,31 +463,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Done when: No-op batches leave bounds, revisions, motion classification and shadow work
   unchanged. Check mirrored and singular transforms, removal races and teleport semantics.
   Report journal writes, atomics, throughput and p99 with simulation active.
-- Related: std.prism.frame.025, std.prism.frame.026
-
-### std.prism.frame.025 — Avoid repeated table updates from duplicate journal entries
-
-- Tags: #optim #memory #gpu #3d
-- Next: Replay five sweeps over 1,000 slots between transfers. Count log entries, unique
-  records, DrawTable.refreshChanged and TemporalState.finish visits. Compare consumer-local
-  deduplication and dense column copies.
-- Evidence: The handoff deduplicates captured records but retains the ordered log. Five sweeps
-  exceed a fresh 4,096-entry ring.
-- Progress: Readers append the retained journal in at most two contiguous runs. Wrap and duplicate
-  order are preserved for independent cursors and deltas. Three paired Release runs reduced the
-  median for 32,768 entries from 34.4 to 2.66 µs and the p95 from 62.0 to 2.77 µs. At 262,144
-  entries the median fell from 298 to 39.8 µs. The one-entry median stayed at 0.030 µs.
-  Mirror replay copies the same runs and keeps the existing full-recovery behavior when a delta
-  outgrows the mirror's ring. At 32,768 entries, the replay median fell from 20.4 to 2.93 µs
-  and the p95 from 34.7 to 2.97 µs across three paired Release runs.
-  Temporal snapshots collect large edit sets with one bit per retained slot and copy each affected
-  transform and generation in slot order. On 131,072 slots with 65,536 edits to 16,384 slots,
-  three paired Release runs measured 896 to 183 µs median and 1,145 to 260 µs p95. With 4,096
-  distinct edits, the medians were 52.9 and 53.6 µs. Draw-table refresh remains separate work.
-- Done when: Match serial results across wrap, growth, alternating mirrors and full recovery.
-  Preserve cursors for independent readers. Report bytes and p99 versus edit density including
-  repeated writes to one slot.
-- Related: std.prism.frame.002, std.prism.frame.024, std.prism.frame.029
+- Related: std.prism.frame.026
 
 ### std.prism.frame.026 — Retain valid shadow maps across unrelated world changes
 
@@ -532,7 +520,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
   sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with
   serial extraction through compaction.
-- Related: std.prism.frame.018, std.prism.frame.025, std.prism.frame.027, std.prism.frame.028,
+- Related: std.prism.frame.018, std.prism.frame.027, std.prism.frame.028,
   std.prism.streaming.166
 
 ## Large worlds, origin changes and depth precision

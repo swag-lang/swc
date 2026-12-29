@@ -678,9 +678,8 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.037 — Preserve shutter travel and opposing motion at high resolution
 
 - Tags: #feature #validate #gpu #image #rendering #3d
-- Next: Render two opposing bars, a wheel, particles and a transparent pane with independent
-  background motion. Integrate reference subframes at 0, 90, 180 and 360 degrees. Compare multiple
-  guide directions and denser sampling on long paths. Measure the 8K case on hardware.
+- Next: Compare diagonal and opposing bars, a wheel, particles and a transparent pane against
+  integrated reference subframes at other shutter angles. Measure the 8K case on hardware.
 - Evidence: The shutter radius budget grows with the long edge from 20 to 48 pixels through 4K.
   At 4K, a 180-degree shutter during a lateral camera move of five percent of the frame width
   measures a 48.4-pixel half-span against 48.0 pixels from 48 integrated Prism subframes. The
@@ -690,6 +689,16 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Evidence: On lavapipe, the combined bounds and reconstruction median changes by +6.4% at 4K
   and −7.6% at 1080p for the 180-degree shutter. At 4K with a 45-degree shutter, it changes
   by −2.7%. Each median uses ten timed frames per version over two interleaved runs.
+- Evidence: The bounds store the strongest horizontal and vertical spans in the existing tile
+  texture. At a crossing, the reconstruction samples both directions at each shutter instant
+  and lets the closer valid donor cover the farther one. In a 1920 × 1080 fixture with an amber
+  and cyan bar and a 180-degree shutter, mean linear RGB error in the central 90 × 90 region
+  falls from 3.51 to 1.44 percentage points against 48 integrated, unblurred Prism renders.
+  The short tap budget still leaves steps at the intersection.
+- Cost: On lavapipe, the median for the two blur passes is 81.00 to 86.53 ms in the
+  crossing and 77.67 to 79.06 ms with only one bar moving at 1080p (32 measured frames
+  per version and scene). A 4K camera pan measures 1576.44 to 1592.60 ms (18 frames per
+  version). The one-bar and 4K pan renders match before and after, pixel for pixel.
 - Done when: Measure path length, double edges, depth leakage and p95 at 1080p, 4K and 8K. State a
   quality budget for clipping travel. Check no-history, cut, sky rotation and invalid projection
   fallbacks.

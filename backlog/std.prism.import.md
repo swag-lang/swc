@@ -476,6 +476,9 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.041 — Install and play a zone without authoring inputs
 
 - Tags: #feature #test #build #3d #streaming
+- Progress: Both world pack writers reject GLB catalogs that reference external buffer or image
+  files before publication. The regression checks that the installed pack stays byte-identical
+  and that its placements, geometry and texture ranges open after removing the authoring files.
 - Next: Build a per-target zone manifest of mandatory assets, approved fallbacks, ranges and
   versions. Install only that output, disconnect the share, remove access to sources and
   writable caches and disable on-demand cooking.
@@ -490,6 +493,10 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.042 — Publish reimported resources as a coherent game revision
 
 - Tags: #feature #test #concurrency #gpu #api #3d #streaming
+- Progress: Renderer upload prepares authored images and samplers while the current scene
+  remains available. A preparation failure retires the temporary GPU resources before
+  returning. The Vulkan replay keeps both views pixel-identical after the second authored
+  texture is refused, then displays the retry.
 - Next: Replace a mesh, skeleton and material together while two views draw and a cell streams.
   Cancel during decode, cache publication and upload. Save again while old work is pending.
 - Evidence: Independent asynchronous completions can belong to different project revisions.

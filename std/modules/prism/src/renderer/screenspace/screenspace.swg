@@ -428,13 +428,13 @@ impl ScreenSpaceLighting
     }
 
     // Prepares the common pipelines. Diagnostic and scene tracing variants compile on demand.
-    internal func preparePipelines(device: *VulkanDevice)
+    internal func preparePipelines(device: Gpu.IPipelinePreparation, features: DeviceFeatures)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        func prepare(device: *VulkanDevice, shaders: ShaderSources)
+        func prepare(device: Gpu.IPipelinePreparation, shaders: ShaderSources)
         {
-            device.prepareComputePipeline({shaders: shaders, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            device.prepareCompute({shaders: shaders, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
 
         prepare(device, HzbShaders)
@@ -444,8 +444,8 @@ impl ScreenSpaceLighting
             prepare(device, fogShaders(variant))
         }
 
-        device.preparePipeline(fogComposeDesc())
-        device.preparePipeline(depthCopyDesc())
+        device.prepareGraphics(fogComposeDesc())
+        device.prepareGraphics(depthCopyDesc())
         for shaders in [GuideShaders, TaaShaders, OpaqueCopyShaders, GtaoShaders, OcclusionTemporalShaders, ReflectionTemporalShaders, TraceShaders,
                         ResolveShaders, DiffuseTemporalShaders, DiffuseResolveShaders, DiffuseTraceShaders]
         {
@@ -454,7 +454,7 @@ impl ScreenSpaceLighting
 
         // The adaptive final gather of `High` and `UltraHigh`: its placement, filter and history. Its traces wait for the
         // materials of a scene ([[prepareGather]]).
-        if GlobalIllumination.supports(device.features())
+        if GlobalIllumination.supports(features)
         {
             prepare(device, GatherPlaceShaders)
             prepare(device, GatherFilterShaders)

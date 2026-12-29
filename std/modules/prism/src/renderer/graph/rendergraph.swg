@@ -519,6 +519,7 @@ struct RenderGraph
     tickets:       Array!{SubmitTicket}           // Ticket of each submission of the last execution.
     recordParts:   Array!{struct {pass, part: u32}}      // Independent pieces to record, indexed like the lists.
     recordOrder:   Array!{u64}                    // Pieces to record, longest predicted first: ticks above 20 bits, piece below.
+    nextRecordPiece: Swag.AtomicValue!{u64}       // Next recording rank that a running job will take.
     recordingJob:  ProfileJob                     // Profile mark of the recording of the execution.
     recordInPlace: bool                           // Whether the execution has one list, which its end records.
     startTicks:    u64                            // Ticks when the execution's lists were laid out.
@@ -1033,7 +1034,7 @@ impl RenderGraph
         try .endExecution(device, recorders)
     }
 
-    // Records the first `count` pieces of the execution in parallel, and returns once they are
+    // Records `count` pieces of the execution in parallel, and returns once they are
     // recorded.
     mtd recordPieces(count: u64, recorders: [..] const IRenderPass)
     {
@@ -1045,14 +1046,14 @@ impl RenderGraph
         // Join only this frame's pieces. Helping the shared scheduler here can decode or cook an
         // unrelated asset on the render thread.
         let graph = me
-        parallel for |graph, recorders| index in count
+        parallel for |graph, recorders| _ in count
         {
-            graph.recordPiece(index, recorders)
+            graph.recordNextPiece(recorders)
         }
     }
 
     // Compiles the declared frame for `device` and lays out its command lists, then returns the
-    // number of pieces to record with [[RenderGraph.recordPiece]], any thread each, before
+    // number of pieces to record with [[RenderGraph.recordNextPiece]], any thread each, before
     // [[RenderGraph.endExecution]]; zero when the frame has one list, which that call records.
     //
     // Fails as [[RenderGraph.execute]] does.
@@ -1102,15 +1103,17 @@ impl RenderGraph
             .lists.resize(listCount)
         }
 
+        .nextRecordPiece.store(0)
         .recordingJob  = .beginJob("record")
         .recordInPlace = listCount <= 1
         return .recordInPlace ? 0 : .recordParts.count
     }
 
-    // Records piece `index` of the execution begun by [[RenderGraph.beginExecution]], longest
-    // predicted first. Pieces record in parallel, each into its own list.
-    mtd recordPiece(index: u64, recorders: [..] const IRenderPass)
+    // Takes the longest remaining piece when a worker starts, independent of the order in which
+    // the scheduler runs its jobs. Each piece still records into its own list.
+    mtd recordNextPiece(recorders: [..] const IRenderPass)
     {
+        let index = .nextRecordPiece.add(1)
         let part = ref .recordParts[.recordOrder[index] & 0xF_FFFF]
         .recordPart(part.pass, part.part, recorders, .recordingJob)
     }
@@ -1412,6 +1415,38 @@ private impl RenderGraph
         }
     }
 
+    // Checks whether the device issued the ticket, independently of whether it has completed.
+    // Backends that only report completion can accept a producer after it completes.
+    func issuedProducerTicket(device: IDevice, ticket: SubmitTicket)->bool fail
+    {
+        if cast(u32, ticket.queue) > cast(u32, QueueKind.Transfer)
+        {
+            return false
+        }
+
+        if device is Gpu.ISubmissionTicketValidation as validation
+        {
+            return validation.ownsSubmissionTicket(ticket)
+        }
+
+        if device is Gpu.ISubmissionTicketPolling as polling
+        {
+            discard catch polling.pollSubmissionTicket(ticket) as error
+            {
+                if error is Errors.BadParameterError
+                {
+                    return false
+                }
+
+                fail error
+            }
+
+            return true
+        }
+
+        return device.isComplete(ticket)
+    }
+
     // Appends the barriers that move every resource of pass `pass` into the states it needs.
     mtd passBarriers(device: IDevice, pass: u32) fail
     {
@@ -1440,21 +1475,7 @@ private impl RenderGraph
                     fail Errors.BadParameterError{Errors.mkString(Format.toString("the producer of '%' released it to graphics", resource.name))}
                 }
 
-                let ready = resource.producerTicket
-                var issued: bool
-                if cast(u32, ready.queue) <= cast(u32, QueueKind.Transfer)
-                {
-                    if device is Gpu.ISubmissionTicketValidation as validation
-                    {
-                        issued = validation.ownsSubmissionTicket(ready)
-                    }
-                    else
-                    {
-                        issued = device.isComplete(ready)
-                    }
-                }
-
-                if not issued
+                if not (try issuedProducerTicket(device, resource.producerTicket))
                 {
                     fail Errors.BadParameterError{Errors.mkString(Format.toString("the producer ticket of '%' names no usable submission on this device", resource.name))}
                 }
@@ -1731,8 +1752,8 @@ private impl RenderGraph
             for part in passEntry.listCount
             {
                 let begin = .bounds[passEntry.firstBound + part]
-                let count = .bounds[passEntry.firstBound + part + 1] - begin
-                let ticks = cost.known ? cast(u64, cost.predict(count)) : count
+                let end   = .bounds[passEntry.firstBound + part + 1]
+                let ticks = cost.known ? cast(u64, cost.predictRange(passEntry.items, begin, end)) : end - begin
                 .recordOrder.add((Math.min(ticks, 0xFFF_FFFF_FFFF_u64) << 20) | .recordParts.count)
                 .recordParts.add({cast(u32, index), cast(u32, part)})
             }

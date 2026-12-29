@@ -288,13 +288,15 @@ impl Renderer
     // retries the requested table and automatic sky as memory becomes available.
     func create(device: IDevice, options: RendererOptions = {})->Renderer fail
     {
-        let thumbnail = options.mode == .Thumbnail
+        let thumbnail   = options.mode == .Thumbnail
+        let features    = device.features()
+        let preparation = catch cast(maybe Gpu.IPipelinePreparation, device) orelse null
 
         // The fixed passes cook in parallel from now on: those below wait for their own stages,
         // and the first frame finds the others cooked.
-        if device is VulkanDevice as vulkan where options.preparePipelines and not thumbnail
+        if let service = preparation where options.preparePipelines and not thumbnail
         {
-            preparePipelines(vulkan)
+            preparePipelines(service, features)
         }
 
         // The renderer owns the cache once it exists; until then, a failure deletes it.
@@ -341,8 +343,7 @@ impl Renderer
         result.resolvePipeline = try device.createPipeline(resolveDesc())
         result.copyPipeline    = try device.createPipeline(copyDesc())
 
-        let features = device.features()
-        if device is VulkanDevice as vulkan where shadersOf(vulkan).canCompile() and AlphaResources.supports(features, 1, 1)
+        if (preparation?.canCookStage() orelse false) and AlphaResources.supports(features, 1, 1)
         {
             try result.createAlphaPipelines()
         }

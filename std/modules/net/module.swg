@@ -154,6 +154,8 @@ caller, including fragments and control frames; `closeGracefully` performs the c
 `WebSocket.connect` currently uses an unencrypted `ws://` transport. HTTPS requests verify TLS
 certificates, but the module does not yet expose a reusable TLS stream.
 */
+#global #[Swag.StrictSafety]
+
 #import("core")
 #static if #os == Swag.TargetOs.Linux
 {

@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -47,34 +48,44 @@ using Core
 }
 
 // The loopback server that serves the package once.
-var g_Listener: TcpListener
-var g_Reply:    String
-var g_Port:     u16
-
-func servePackage(_: *const Threading.Thread)
+struct PackageServer
 {
-    var stream = expect g_Listener.accept()
+    listener: TcpListener
+    reply:    String
+}
+
+#[Swag.Trusted("The test starts this thread with the address of its 'PackageServer', which it declares first and does not write until the wait")]
+private func packageServer(thread: *const Threading.Thread)->*PackageServer
+{
+    return cast(*PackageServer, unwrap thread.userParam)
+}
+
+func servePackage(thread: *const Threading.Thread)
+{
+    let server = packageServer(thread)
+    var stream = expect server.listener.accept()
     var request: [4096] u8
     discard expect stream.read(request)
-    expect stream.writeAll(cast([..] const u8, g_Reply.toString()))
+    expect stream.writeAll(cast([..] const u8, server.reply.toString()))
 }
 
 // An installation gets the new version, loses the files it no longer has, and keeps the others.
 #test
 {
-    g_Reply    = String.from(Format.toString("HTTP/1.1 200 OK\r\nContent-Length: %\r\nConnection: close\r\n\r\n", Package.count))
-    g_Reply    += cast(string, cast([..] const u8, Package))
-    g_Listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
-    g_Port     = (expect g_Listener.localEndpoint()).port
+    var server: PackageServer
+    server.reply    = String.from(Format.toString("HTTP/1.1 200 OK\r\nContent-Length: %\r\nConnection: close\r\n\r\n", Package.count))
+    server.reply    += cast(string, cast([..] const u8, Package))
+    server.listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
+    let port = (expect server.listener.localEndpoint()).port
     var thread: Threading.Thread
-    expect thread.init(ref servePackage)
+    expect thread.init(ref servePackage, ref server)
     expect thread.start()
 
     let folder = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag-selfupdate-%", Guid128.random()))
     expect Directory.create(folder)
     defer discard catch Directory.delete(folder.toString(), recurse: true)
 
-    let source = func||()->Release fail
+    let source = func|port|()->Release fail
     {
         var release: Release
         release.version = "1.1.0"
@@ -82,7 +93,7 @@ func servePackage(_: *const Threading.Thread)
         asset.name   = PackageName
         asset.name   += #cfg == "devmode" ? "-devmode" : ""
         asset.name   += PackageEnd
-        asset.url    = Format.toString("http://127.0.0.1:%/package", g_Port)
+        asset.url    = Format.toString("http://127.0.0.1:%/package", port)
         asset.size   = Package.count
         asset.sha256 = PackageDigest
         release.assets.add(#move asset)
@@ -122,9 +133,15 @@ func servePackage(_: *const Threading.Thread)
 {
     const ChecksPerThread = 2000
 
+    #[Swag.Trusted("The test starts each thread with the address of 'steps', which lives until it waited for all of them")]
+    func stepsOf(thread: *const Threading.Thread)->*const Env.UpdateSteps
+    {
+        return cast(*const Env.UpdateSteps, unwrap thread.userParam)
+    }
+
     func checkAgain(thread: *const Threading.Thread)
     {
-        let steps = cast(*const Env.UpdateSteps, unwrap thread.userParam)
+        let steps = stepsOf(thread)
         let check = unwrap steps.check
         for _ in ChecksPerThread
         {

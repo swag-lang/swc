@@ -1,7 +1,28 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
+
+// The flags of a descriptor, or -1 once it is closed.
+private func descriptorFlags(descriptor: s32)->s32
+{
+    #[Swag.Trusted("'F_GETFD' receives a number and reads no memory of the program")]
+    {
+        return Linux.fcntl(descriptor, Linux.F_GETFD)
+    }
+}
+
+// Returns whether a `SIGPIPE` waits for this thread.
+private func isSigPipePending()->bool
+{
+    var pending: Linux.sigset_t
+    #[Swag.Trusted("The set is a local value, which the first call fills and the second reads")]
+    {
+        Swag.require(Linux.sigpending(ref pending) == 0)
+        return Linux.sigismember(ref pending, Linux.SIGPIPE) != 0
+    }
+}
 
 #[Swag.TestTag("integration.network")]
 #test
@@ -10,7 +31,7 @@ using Core
     let endpoint = expect listener.localEndpoint()
     Swag.require(endpoint.address == [127, 0, 0, 1])
     let listening = cast(s32, listener.handle)
-    Swag.require(Linux.fcntl(listening, Linux.F_GETFD) & Linux.FD_CLOEXEC != 0)
+    Swag.require(descriptorFlags(listening) & Linux.FD_CLOEXEC != 0)
 
     var client   = expect TcpStream.connect(endpoint)
     var accepted = -1_s32
@@ -18,19 +39,19 @@ using Core
     {
         var server = expect listener.accept()
         accepted = cast(s32, server.handle)
-        Swag.require(Linux.fcntl(accepted, Linux.F_GETFD) & Linux.FD_CLOEXEC != 0)
-        Swag.require(Linux.fcntl(cast(s32, client.handle), Linux.F_GETFD) & Linux.FD_CLOEXEC != 0)
+        Swag.require(descriptorFlags(accepted) & Linux.FD_CLOEXEC != 0)
+        Swag.require(descriptorFlags(cast(s32, client.handle)) & Linux.FD_CLOEXEC != 0)
     }
 
-    Swag.require(Linux.fcntl(accepted, Linux.F_GETFD) == -1 and Linux.errno() == Linux.EBADF)
+    Swag.require(descriptorFlags(accepted) == -1 and Linux.errno() == Linux.EBADF)
     var byte: [1] u8
     Swag.require(expect client.read(byte) == 0)
     let connected = cast(s32, client.handle)
     client.close()
     client.close()
-    Swag.require(Linux.fcntl(connected, Linux.F_GETFD) == -1 and Linux.errno() == Linux.EBADF)
+    Swag.require(descriptorFlags(connected) == -1 and Linux.errno() == Linux.EBADF)
     listener.close()
-    Swag.require(Linux.fcntl(listening, Linux.F_GETFD) == -1 and Linux.errno() == Linux.EBADF)
+    Swag.require(descriptorFlags(listening) == -1 and Linux.errno() == Linux.EBADF)
 }
 
 #[Swag.TestTag("integration.network")]
@@ -63,18 +84,25 @@ using Core
     Swag.require(server.isOpen())
 
     // Block SIGPIPE on this thread to observe generation without risking process termination.
-    var mask, previous, pending: Linux.sigset_t
-    Swag.require(Linux.sigemptyset(ref mask) == 0)
-    Swag.require(Linux.sigaddset(ref mask, Linux.SIGPIPE) == 0)
-    Swag.require(Linux.pthread_sigmask(Linux.SIG_BLOCK, ref mask, ref previous) == 0)
+    var mask, previous: Linux.sigset_t
+    #[Swag.Trusted("The two masks are local values, which these calls fill and read")]
+    {
+        Swag.require(Linux.sigemptyset(ref mask) == 0)
+        Swag.require(Linux.sigaddset(ref mask, Linux.SIGPIPE) == 0)
+        Swag.require(Linux.pthread_sigmask(Linux.SIG_BLOCK, ref mask, ref previous) == 0)
+    }
+
     defer
     {
         var immediate: Linux.timespec
-        discard Linux.sigtimedwait(ref mask, null, ref immediate)
-        discard Linux.pthread_sigmask(Linux.SIG_SETMASK, ref previous, null)
+        #[Swag.Trusted("The masks and the time limit are local values, and no place receives the information of a signal")]
+        {
+            discard Linux.sigtimedwait(ref mask, null, ref immediate)
+            discard Linux.pthread_sigmask(Linux.SIG_SETMASK, ref previous, null)
+        }
     }
 
-    Swag.require(Linux.sigpending(ref pending) == 0 and Linux.sigismember(ref pending, Linux.SIGPIPE) == 0)
+    Swag.require(not isSigPipePending())
     expect client.shutdownWrite()
     var error: Swag.Error
     discard catch client.write(cast([..] const u8, "closed")) into error
@@ -84,12 +112,13 @@ using Core
         Swag.require(networkError.code == Linux.EPIPE)
     }
 
-    Swag.require(Linux.sigpending(ref pending) == 0 and Linux.sigismember(ref pending, Linux.SIGPIPE) == 0)
+    Swag.require(not isSigPipePending())
 }
 
 #[Swag.TestTag("integration.network")]
 #test
 {
+    #[Swag.Trusted("The paths end with a zero, the directory is open until the 'defer' closes it, and an entry is read before the next 'readdir'")]
     func sockets()->Array!{String}
     {
         let directory = unwrap Linux.opendir("/proc/self/fd".buffer)
@@ -180,13 +209,19 @@ using Core
     {
         if duplicateInstalled
         {
-            discard Linux.close(retiredHandle)
+            #[Swag.Trusted("'close' receives the number of the descriptor that 'dup2' made here")]
+            {
+                discard Linux.close(retiredHandle)
+            }
         }
     }
 
     if replacementHandle != retiredHandle
     {
-        Swag.require(Linux.dup2(replacementHandle, retiredHandle) == retiredHandle)
+        #[Swag.Trusted("'dup2' receives two numbers of descriptors, and the retired one is no longer owned by a socket")]
+        {
+            Swag.require(Linux.dup2(replacementHandle, retiredHandle) == retiredHandle)
+        }
         duplicateInstalled = true
     }
 

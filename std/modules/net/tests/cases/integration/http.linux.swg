@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -172,6 +173,7 @@ func expectHttpOverflow(port: u16, path: string, limit: u64)
 #[Swag.TestTag("integration.network.http")]
 #test
 {
+    #[Swag.Trusted("The paths end with a zero, the directory is open until the 'defer' closes it, and an entry is read before the next 'readdir'")]
     func socketCount()->u64
     {
         let directory = unwrap Linux.opendir("/proc/self/fd".buffer)

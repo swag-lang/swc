@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Branch fields can represent negative displacements in checked builds.

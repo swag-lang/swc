@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if WINDOWS
 #global private
 
@@ -58,8 +59,11 @@ using Swag
     let invalidUrlBytes: [22] u8 = [
         'h', 't', 't', 'p', 's', ':', '/', '/', 'e', 'x', 'a', 'm', 'p', 'l', 'e', '.', 'c', 'o', 'm', '/',
         0xC0, 0xAF]
-    let invalidUrl = Swag.makeString(invalidUrlBytes.buffer, invalidUrlBytes.count)
-    Swag.require(not Env.isWebUrl(invalidUrl))
+    #[Swag.Trusted("The view covers exactly the bytes of the local array, and ends before it does")]
+    {
+        let invalidUrl = Swag.makeString(invalidUrlBytes.buffer, invalidUrlBytes.count)
+        Swag.require(not Env.isWebUrl(invalidUrl))
+    }
 
     Swag.require(not Env.openUrl("file:///C:/Windows/System32/calc.exe"))
     Swag.require(not Env.openUrl("calc.exe"))

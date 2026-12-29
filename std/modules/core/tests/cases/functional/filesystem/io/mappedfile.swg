@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // A snapshot releases its source, owns bounded-copy storage, and outlives its opener.

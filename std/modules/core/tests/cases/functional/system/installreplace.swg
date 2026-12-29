@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // A fresh directory holding the given files, each containing its own content.

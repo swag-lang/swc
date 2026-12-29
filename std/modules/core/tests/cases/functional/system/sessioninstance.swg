@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Presence is exclusive across independent owners, reusable, and released with its scope.

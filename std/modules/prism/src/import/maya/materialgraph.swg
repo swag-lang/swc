@@ -92,7 +92,7 @@ impl MaterialGraph
         }
     }
 
-    mtd const publish(document: *const Document, scene: *Scene, options: ImportOptions, baseDirectory: maybe string, inputBytes: u64)->Array!{MeshMaterialBindings} fail
+    mtd const publish(document: *Document, scene: *Scene, options: ImportOptions, baseDirectory: maybe string, inputBytes: u64)->Array!{MeshMaterialBindings} fail
     {
         var resolver = MaterialResolver{graph: me, images: {options: options, loadedBytes: inputBytes}}
         if baseDirectory

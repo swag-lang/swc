@@ -493,6 +493,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   associated with the same cameras, and matched 224 pairs of projections and ordered draw lists.
   At eight views with fixed total pixels, forward and reverse batch p95 were 7.81 and 5.27 ms
   with one worker and 4.90 and 5.19 ms with three. Both orders kept 24 lists and a 1 MiB heap.
+- Evidence: The host cancellation fixture starts with two submitted camera histories. After
+  cancelling at the first new submission, it retries in reverse order. The earlier view uses
+  the projection accepted during cancellation. The skipped view uses its last submitted
+  projection, and both views advance exactly one frame on retry.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe

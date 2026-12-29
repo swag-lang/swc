@@ -30,7 +30,7 @@ private struct SampledTransform
 struct AnimationBaker
 {
     store:    *const AnimationStore
-    document: *const Document
+    document: *Document
     scene:    *Scene
     zUp:      bool
 

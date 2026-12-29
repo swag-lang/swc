@@ -225,7 +225,7 @@ impl Renderer
         if index == PipelineCache.Missing
         {
             let mirrored = key.has(ShaderKey.MirroredBit) and .device.features().dynamicFrontFace
-            let normal   = mirrored ? ShaderKey{key.bits & ~ShaderKey.MirroredBit, key.drawPages, key.virtualBaseColor} : key
+            let normal   = mirrored ? ShaderKey{key.bits & ~ShaderKey.MirroredBit, key.drawPages, key.virtualBaseColor, key.materialShader} : key
             let found    = mirrored ? cache.find(normal) : PipelineCache.Missing
             let original = found != PipelineCache.Missing ? found : cache.add(normal, try .compile(normal, mesh: true))
             index = mirrored ? cache.mirroredIndex(original) : original

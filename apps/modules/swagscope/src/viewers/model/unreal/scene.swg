@@ -141,6 +141,7 @@ func load(fileName: string)->OpenedScene fail
     reader.result.report.instances         = reader.instances
     reader.result.report.inlineVertices    = reader.vertices
     reader.result.report.inlineTextureBytes = reader.materialLibrary.textureBytes
+    reader.result.report.materialShaders    = reader.result.scene.materialShaders.count
 
     for file in reader.result.scene.imageFiles where not file.path.isEmpty()
     {

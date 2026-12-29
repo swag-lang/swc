@@ -1143,10 +1143,14 @@ impl RenderGraph
             .lists.resize(listCount)
         }
 
-        .nextRecordPiece.store(0)
         .recordingJob  = .beginJob("record")
         .recordInPlace = listCount <= 1
-        return .recordInPlace ? 0 : .recordParts.count
+        if not .recordInPlace
+        {
+            .nextRecordPiece.store(0)
+        }
+
+        return .recordParts.count
     }
 
     // Takes the longest remaining piece when a worker starts, independent of the order in which
@@ -1759,9 +1763,11 @@ private impl RenderGraph
         .balance.begin(.passes.toSlice())
         let balancing = .balancing and .itemsPerList != 0
         var total = 0.0_f64
+        var liveCount = 0_u32
         .balanced = false
         for ref passEntry, index in .passes where passEntry.live
         {
+            liveCount += 1
             passEntry.cost = .balance.costOf(.balance.keys[index]) + 1
             let cost = .balance.costs[passEntry.cost - 1]
             if balancing and cost.known
@@ -1826,21 +1832,28 @@ private impl RenderGraph
                 }
             }
 
-            // The longest predicted parts are recorded first; items stand for ticks before any measure.
-            for part in passEntry.listCount
+            // A single list records in place. Parallel recording starts with the longest pieces.
+            if liveCount > 1 or passEntry.listCount > 1
             {
-                let begin = .bounds[passEntry.firstBound + part]
-                let end   = .bounds[passEntry.firstBound + part + 1]
-                let ticks = cost.known ? cast(u64, cost.predictRange(passEntry.items, begin, end)) : end - begin
-                .recordOrder.add((Math.min(ticks, 0xFFF_FFFF_FFFF_u64) << 20) | .recordParts.count)
-                .recordParts.add({cast(u32, index), cast(u32, part)})
+                for part in passEntry.listCount
+                {
+                    let begin = .bounds[passEntry.firstBound + part]
+                    let end   = .bounds[passEntry.firstBound + part + 1]
+                    let ticks = cost.known ? cast(u64, cost.predictRange(passEntry.items, begin, end)) : end - begin
+                    .recordOrder.add((Math.min(ticks, 0xFFF_FFFF_FFFF_u64) << 20) | .recordParts.count)
+                    .recordParts.add({cast(u32, index), cast(u32, part)})
+                }
             }
 
             result += passEntry.listCount
         }
 
-        Swag.assert(.recordParts.count < 1 << 20, "record fewer than 2^20 parts")
-        .recordOrder.sortReverse()
+        if result > 1
+        {
+            Swag.assert(.recordParts.count < 1 << 20, "record fewer than 2^20 parts")
+            .recordOrder.sortReverse()
+        }
+
         .listTicks.clear()
         .listTicks.resize(result)
         .listTimings.clear()

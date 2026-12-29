@@ -242,6 +242,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   With neither available it stayed near 1.01 µs. The indexed version raised p95 from 1.08 to
   1.28 µs with 64 passes on unavailable queues, including index construction. The guard adds
   no retained metadata.
+- Progress: A graph with one command list records in place before submission. It now skips
+  building the parallel recording order and allocating its two arrays on first use. Empty,
+  in-place and parallel frames can alternate on the same graph.
+- Evidence: Eight paired Release runs measured 921,600 layouts in blocks of 48. A single list
+  of 64 items went from 79.6 to 57.9 ns at p95. One live pass among 16 declarations went from
+  237.2 to 227.5 ns. Controls with 64 live passes went from 3.28 to 3.42 µs, and 128 split
+  passes went from 19.03 to 18.84 µs. Deferring the first entry until a second pass needed it
+  raised p95 in the 128-pass control from 19.23 to 24.80 µs.
 - Done when: Publish hit rates, invalidation causes, bytes retained and p95 CPU cost for a
   stable camera, dynamic scale, camera cut, shader reload, reordered views and changed graph
   outputs. Compare against fresh compilation for hazards, live producers and pixels. Bound

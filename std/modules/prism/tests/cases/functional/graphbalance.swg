@@ -264,6 +264,54 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
     expect graph.endExecution(gpu, recorders)
 }
 
+// In-place frames need no recording queue, and the next parallel frame starts at its first piece.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let display = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    graph.balancing = false
+    defer graph.release(gpu)
+
+    for lists, frame in [1_u32, 2, 1, 0, 2]
+    {
+        device.submissions.clear()
+        graph.begin()
+        graph.itemsPerList = lists == 2 ? 32 : 0
+        var draw: UnevenPass
+        if lists
+        {
+            let shown = graph.importTarget("display", display)
+            let pass  = graph.addPass("draw in order")
+            graph.write(pass, shown)
+            graph.splitPass(pass, 64)
+            draw = {shown, 32}
+        }
+
+        let recorders: [1] IRenderPass = [ref draw]
+        let active = recorders[until (lists ? 1 : 0)]
+        let pieces = expect graph.beginExecution(gpu, active)
+        Swag.require(pieces == (lists > 1 ? lists : 0))
+        Swag.require(graph.recordParts.count == pieces and graph.recordOrder.count == pieces)
+        if not frame
+        {
+            Swag.require(graph.recordParts.capacity == 0 and graph.recordOrder.capacity == 0)
+        }
+
+        graph.recordPieces(pieces, active)
+        expect graph.endExecution(gpu, active)
+
+        let result = submittedDraws(ref device)
+        Swag.require(result.perList.count == lists and result.draws.count == (lists ? 64 : 0))
+        for value, item in result.draws
+        {
+            Swag.require(value == item)
+        }
+    }
+}
+
 // The tuner settles where the frame costs least, from noisy measures, and follows that point when
 // it moves.
 #test

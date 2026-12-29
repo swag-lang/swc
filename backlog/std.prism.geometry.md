@@ -1227,14 +1227,24 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.108 — Choose two-phase occlusion by measured work saved
 
 - Tags: #optim #validate #gpu #rendering #3d
-- Next: Alternate frustum-only and two-phase visibility on an open plain, a city street
-  and a closed interior. Replay a door opening, a camera cut and repeated re-entry.
-  Count prior survivors, newly uncovered objects, tested groups and rejected triangles.
-  Time pyramid construction, retests and downstream passes separately.
-- Done when: Publish the crossover at fixed image quality. If switching helps, test a
-  stable per-view policy with explicit history invalidation and no synchronous readback.
-  Match current-frame visible coverage on the first frame after each switch, including
-  thin occluders, recycled IDs and views skipped for several frames.
+- Progress: large, stable classic views sample whether the second phase hides any
+  geometry. A view with no hidden geometry uses the frustum pass and probes again
+  after 64 frames. The GPU reports one word through an asynchronous slot readback.
+  Camera, world and visibility-history changes restart the measurement.
+- Evidence: a 960 × 540 Vulkan replay with 16,385 foreground instances compared
+  frustum-only, forced two-phase and automatic culling in one process. In two runs
+  the automatic open-view frame median was 70.61 and 67.83 ms versus 75.91 and
+  76.15 ms for forced two-phase. The pyramid was omitted after the probe. Partial
+  and closed occlusion retained both phases. The first frame after opening the
+  door recovered all 16,385 visible instances with matching pixels. A focused
+  Vulkan test also covers a recycled slot, a skipped view and a periodic probe.
+- Next: replay nonzero but small amounts of occlusion, moving cameras and streamed
+  clusters in a city and closed interior on integrated and discrete GPUs. Profile
+  the probe's contribution to p99 and measure when the work saved outweighs the
+  pyramid, retests and downstream passes.
+- Done when: Publish the crossover at fixed image quality and confirm representative
+  frame-tail gains. Preserve current-frame visible coverage through camera cuts,
+  thin occluders, recycled IDs and skipped views.
 - Related: std.prism.geometry.007, std.prism.geometry.018, std.prism.geometry.107
 
 ### std.prism.geometry.109 — Compact caster lists across shadow views

@@ -92,6 +92,7 @@ impl RenderViewState
         .shadows.resetCascadeEye()
         .occlusion.reset()
         .gpuCulling.history = false
+        .gpuCulling.occlusionPolicy.reset()
         .gpuCulling.resetDemandView()
     }
 

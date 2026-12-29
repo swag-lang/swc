@@ -16,6 +16,12 @@ struct ShaderCacheOptions
     {
         cook:    Cook.CacheOptions     // Tiers of the cooked shaders: a local one, a baked set read-only, a shared one.
         compile: bool = true           // Whether to cook what no tier holds.
+
+        // Additional compiler identities eligible for lookup, in order, after the active compiler.
+        // A compilerless cache uses these identities alone when the list is nonempty. An empty
+        // list selects its read-only tier manifests, or its local writable manifests when none
+        // of the read-only tiers lists an identity. The cache keeps its own copies of the names.
+        compatibleToolchains: [..] const string = []
     }
 }
 
@@ -39,11 +45,11 @@ The key of a shader hashes its text with line endings normalized, its stage and 
 compiler, whose number changes with the code that it generates ([[Prism.ShaderCache.toolchain]]).
 The source file name labels compiler diagnostics.
 
-A cache that does not compile (`compile` off) still finds what any tier holds. Its keys then
-name the compilers listed by the local tiers in [[Prism.ShaderToolchainFileName]]: a baked set
-shipped read-only with a program lists the compiler that cooked it, so the program finds the
-shaders its build cooked. A cache that compiles looks the shaders of its own compiler up first,
-then those of the listed ones, and cooks with its own.
+A cache that compiles looks up and cooks its own compiler's shaders. Supply
+[[Prism.ShaderCacheOptions.compatibleToolchains]] to allow a lookup under other identities.
+A compilerless cache uses that list when supplied, or reads [[Prism.ShaderToolchainFileName]]
+from its read-only tiers. A locally baked cache can also discover its writable tier's identities
+when no read-only tier lists a compiler. Eligible keys can be found in any readable tier.
 
 [[Prism.ShaderCache.find]] only looks up, on the calling thread, and never compiles: a frame uses it
 and draws with a fallback while [[Prism.ShaderCache.load]] cooks on another thread. The cache is
@@ -63,7 +69,7 @@ struct ShaderCache
     store:           Cook.Cache
     observerLock:    Swag.Mutex               // Guards the compile and pack observers.
     compiler:        maybe IStageCompiler     // Compiles what no tier holds when present.
-    toolchains:      Array!{String}           // Identities keys may name: the compiler's first, then those the local tiers list.
+    toolchains:      Array!{String}           // Eligible compiler identities, in lookup order.
     assetsLock:      Swag.Mutex
     assets:          Array!{*ShaderAsset}     // Registered by cooks in flight, a few at a time.
     shaderCooker:    ShaderAssetCooker
@@ -163,12 +169,31 @@ impl ShaderCache
             .toolchains.add(compiler.identity())
         }
 
-        for tier in options.cook.tiers where not tier.shared
+        for identity in options.compatibleToolchains
         {
-            .readToolchains(tier.path)
-            if .compiler and tier.access != .Read
+            .addToolchain(identity)
+        }
+
+        if .compiler
+        {
+            for tier in options.cook.tiers where not tier.shared and tier.access != .Read
             {
                 .recordToolchain(tier.path)
+            }
+        }
+        else if not options.compatibleToolchains.count
+        {
+            for tier in options.cook.tiers where not tier.shared and tier.access == .Read
+            {
+                .readToolchains(tier.path)
+            }
+
+            if .toolchains.isEmpty()
+            {
+                for tier in options.cook.tiers where not tier.shared and tier.access == .ReadWrite
+                {
+                    .readToolchains(tier.path)
+                }
             }
         }
     }
@@ -203,8 +228,7 @@ impl ShaderCache
         .packObserver = observer
     }
 
-    // Returns the identity of the compiler shaders are cooked with, or the first one the local
-    // tiers list; empty when there is neither.
+    // Returns the identity of the compiler that cooks shaders, or the first eligible lookup identity.
     mtd const toolchain()->string => .toolchains.count ? .toolchains[0].toString() : ""
 
     // Returns the cook cache under the shaders, for its manifests and its counters.
@@ -243,23 +267,17 @@ impl ShaderCache
         text.replace("\r\n", "\n")
         deref sharedText = sharedVirtualGeometry(text, source.stage)
 
-        // Reuse a local ordinary stage first. Older packs can still hold the virtual key.
-        if not sharedText.isEmpty()
+        for ref toolchain in .toolchains
         {
-            result = .findPack(sharedText.toString(), source.stage, localCacheOnly: true)
-        }
-
-        if result.origin == .Missing
-        {
-            result = .findPack(text, source.stage, source.localCacheOnly)
-        }
-
-        if result.origin == .Missing and not sharedText.isEmpty() and not source.localCacheOnly
-        {
-            let shared = .findPack(sharedText.toString(), source.stage, localCacheOnly: false)
-            if shared.origin == .Found
+            let found = .findForToolchain(text, sharedText.toString(), source, toolchain.toString())
+            if found.origin == .Found or not found.error.isEmpty()
             {
-                result = #move shared
+                result = #move found
+            }
+
+            if result.origin == .Found
+            {
+                break
             }
         }
 
@@ -272,26 +290,38 @@ impl ShaderCache
         return result
     }
 
-    private mtd findPack(text: string, stage: ShaderTextStage, localCacheOnly: bool)->CookedShader
+    private mtd findForToolchain(text, sharedText: string, source: ShaderTextSource, toolchain: string)->CookedShader
     {
-        var result: #returntype
-        for toolchain in .toolchains
+        // Reuse a local ordinary stage first. Older packs can still hold the virtual key.
+        if sharedText.count
         {
-            // The complete stage text forms the recipe regardless of its diagnostic name.
-            let recipe = shaderRecipe(text, stage, toolchain.toString())
-            let key    = recipe.sourceKey([], [])
-            let found  = .store.lookup(ShaderCooker, key, null, localCacheOnly: localCacheOnly)
-            if found.isHit()
+            let local = .findPack(sharedText, source.stage, toolchain, localCacheOnly: true)
+            if local.origin == .Found
             {
-                result = .readStagePack(found.path, key, .Found)
-                if result.origin == .Found
-                {
-                    break
-                }
+                return local
             }
         }
 
-        return result
+        let exact = .findPack(text, source.stage, toolchain, source.localCacheOnly)
+        if exact.origin == .Missing and sharedText.count and not source.localCacheOnly
+        {
+            let shared = .findPack(sharedText, source.stage, toolchain, localCacheOnly: false)
+            if shared.origin == .Found
+            {
+                return shared
+            }
+        }
+
+        return exact
+    }
+
+    private mtd findPack(text: string, stage: ShaderTextStage, toolchain: string, localCacheOnly: bool)->CookedShader
+    {
+        // The complete stage text forms the recipe regardless of its diagnostic name.
+        let recipe = shaderRecipe(text, stage, toolchain)
+        let key    = recipe.sourceKey([], [])
+        let found  = .store.lookup(ShaderCooker, key, null, localCacheOnly: localCacheOnly)
+        return found.isHit() ? .readStagePack(found.path, key, .Found) : CookedShader{}
     }
 
     // Returns the SPIR-V of `source`: found in a tier, else compiled with the compiler of the
@@ -544,18 +574,25 @@ internal impl ShaderCache
         let text = catch File.readAllText(path) orelse String{}
         for line in Tokenize.splitLines(text)
         {
-            let identity = Latin1.trim(line)
-            var known    = false
-            for existing in .toolchains where deref existing == identity
-            {
-                known = true
-            }
-
-            if identity.count and not known
-            {
-                .toolchains.add(identity)
-            }
+            .addToolchain(line)
         }
+    }
+
+    private mtd addToolchain(text: string)
+        where ends .toolchains
+    {
+        let identity = Latin1.trim(text)
+        if not identity.count
+        {
+            return
+        }
+
+        for ref existing in .toolchains where existing.toString() == identity
+        {
+            return
+        }
+
+        .toolchains.add(identity)
     }
 
     // Lists the compiler of the cache in the writable local tier `directory`.

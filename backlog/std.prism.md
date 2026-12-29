@@ -1297,7 +1297,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   wait seen on Windows.
 - Progress: A native timeout now keeps the totals of tests that already completed. A Linux
   replay passed nine tests before the timeout, which the previous driver reported as zero.
-- Next: when the idle wait happens again, capture its stacks from a build with `--debug`.
+- Progress: `tool.py batches -bc release --debug --module std/prism` builds the optimized
+  batches with symbols and preserves each executable in the directory named by its batch log.
+- Next: when the idle wait happens again, capture its stacks from a symbolized Release batch.
 - Done when: the wait that nothing ends is named and corrected, with a test that shows it.
 
 ## Previous entry identifiers

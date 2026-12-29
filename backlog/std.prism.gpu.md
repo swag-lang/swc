@@ -44,7 +44,10 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Tags: #feature #design #gpu #api
 - Progress: `VulkanDevice.adapters` inspects headless adapters before opening a device. Each
   entry reports its Vulkan UUID, API version, classification, first missing prerequisite,
-  available queue families in driver order and physical limits. After opening,
+  available queue families in driver order, physical limits and raw Vulkan 1.0, 1.2 and 1.3
+  feature support. Discovery reads the same versioned feature records as startup admission.
+  The fixture compares the physical flags to a direct query and checks the corresponding
+  enabled integer, indirect-draw and sampler capabilities on the logical device.
   `VulkanDevice.queueFamily` reports the active family for each submission kind,
   including kinds sharing a native queue.
   A supplied UUID selects exactly that adapter regardless of the driver enumeration order.
@@ -52,8 +55,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   An unknown UUID reaches the synchronous error or asynchronous view failure without selecting
   the default device. Hosts can require dedicated compute or transfer families. Headless
   discovery and startup identify the same missing queue requirement for an exact adapter.
-- Next: Report presentation compatibility before opening. Compare available and enabled features,
-  and let the host supply required and optional profiles.
+  Hosts can also require shader 64-bit integers, buffer or shared 64-bit atomics and indirect
+  draw counts. Discovery and startup check the complete capability and report the same first
+  unmet requirement. The default profile continues to enable these capabilities where available.
+- Next: Report presentation compatibility before opening. Compare available and enabled extension
+  features, and let the host supply optional feature preferences.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
   rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip
   control constrain admission.

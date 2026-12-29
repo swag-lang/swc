@@ -617,7 +617,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   the accepted submission.
 - Progress: `BorrowedViewFrame` also carries the origin revision of its rendered world.
   The host fixture publishes a newer revision before taking the previous frame, then matches
-  both frames to their own pick results.
+  both frames to their own pick results. `ViewStatus` carries the origin revision of its
+  completed serial, and `View.takeFrame` can return the revision and serial of the same image.
+  The owned fixture publishes a revision-only change and checks the replacement image and
+  the earlier pick against their respective revisions.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.
@@ -808,6 +811,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   resumes. The recording device counts seven missed main refreshes and five ticks of maximum
   main sample age. Cadence admits 358 secondary draws instead of 1,645. Three native runs hold
   the same cadence draw count and only sample the resumed feed from after its camera cut.
+- Evidence: With synchronized secondary refreshes and one available slot, earliest expiry
+  reduces the recording-device map's oldest sample from 152 to 13 ticks, or to 16 with host
+  gaps. Without gaps the map's stale time falls from 140 to 18 ticks while the four monitors
+  together rise from 12 to 85. Both policies make every main submission at its host wake and
+  preserve the one-tick main age, or five ticks with gaps. Three synchronization-validated
+  llvmpipe runs reduce the map's oldest sample from 152 to 14 ticks. A fourth with host gaps
+  reduces it to 16 ticks, with five ticks on the main view under both policies.
 - Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.

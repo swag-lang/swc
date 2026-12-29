@@ -49,6 +49,18 @@ using Core
     Swag.require(properties.properties.deviceType == adapter.kind)
     Swag.require(adapter.limits.maxImageDimension2D == properties.properties.limits.maxImageDimension2D)
     Swag.require(adapter.limits.maxComputeWorkGroupCount == properties.properties.limits.maxComputeWorkGroupCount)
+    var physical13: VkPhysicalDeviceVulkan13Features
+    var physical12 = VkPhysicalDeviceVulkan12Features{pNext: ref physical13}
+    var physicalFeatures = VkPhysicalDeviceFeatures2{pNext: ref physical12}
+    device.vki.vkGetPhysicalDeviceFeatures2(device.physical, ref physicalFeatures)
+    Swag.require(Memory.compare(ref adapter.coreFeatures, ref physicalFeatures.features, #sizeof(VkPhysicalDeviceFeatures)) == 0)
+    Swag.require(not adapter.vulkan12Features.pNext and not adapter.vulkan13Features.pNext)
+    Swag.require(adapter.vulkan12Features.timelineSemaphore == physical12.timelineSemaphore)
+    Swag.require(adapter.vulkan12Features.drawIndirectCount == physical12.drawIndirectCount)
+    Swag.require(adapter.vulkan12Features.bufferDeviceAddress == physical12.bufferDeviceAddress)
+    Swag.require(adapter.vulkan13Features.dynamicRendering == physical13.dynamicRendering)
+    Swag.require(adapter.vulkan13Features.synchronization2 == physical13.synchronization2)
+    Swag.require(adapter.vulkan13Features.maintenance4 == physical13.maintenance4)
 
     var familyCount: u32
     device.vki.vkGetPhysicalDeviceQueueFamilyProperties(device.physical, ref familyCount, null)
@@ -68,6 +80,11 @@ using Core
     let compute  = device.queueFamily(.Compute)
     let transfer = device.queueFamily(.Transfer)
     let enabled  = device.features()
+    Swag.require(enabled.shaderInt64 == (adapter.coreFeatures.shaderInt64 != 0))
+    Swag.require(enabled.indirectFirstInstance == (adapter.coreFeatures.drawIndirectFirstInstance != 0))
+    Swag.require(enabled.indirectCount == (adapter.vulkan12Features.drawIndirectCount != 0 and
+                                          adapter.coreFeatures.multiDrawIndirect != 0 and enabled.indirectFirstInstance))
+    Swag.require(enabled.maxSamplerAnisotropy == (adapter.coreFeatures.samplerAnisotropy ? adapter.limits.maxSamplerAnisotropy : 1))
     Swag.require(enabled.asyncCompute == (graphics != compute))
     Swag.require(enabled.transferQueue == (graphics != transfer))
     let requirements: [3] VkQueueFlagBits = [
@@ -99,8 +116,12 @@ using Core
         let missingTransfer = (required & .DedicatedTransfer) and not enabled.transferQueue
         let expected        = missingCompute ? "a dedicated compute queue family" :
                               (missingTransfer ? "a dedicated transfer queue family" : "")
-        checkQueueProfile(adapter.id, required, expected)
+        checkAdapterProfile(adapter.id, expected, queues: required)
     }
+    checkAdapterProfile(adapter.id, enabled.shaderInt64 ? "" : "shaderInt64", core: .ShaderInt64)
+    checkAdapterProfile(adapter.id, enabled.bufferInt64Atomics ? "" : "shaderBufferInt64Atomics", core: .BufferInt64Atomics)
+    checkAdapterProfile(adapter.id, enabled.sharedInt64Atomics ? "" : "shaderSharedInt64Atomics", core: .SharedInt64Atomics)
+    checkAdapterProfile(adapter.id, enabled.indirectCount ? "" : "multi-draw indirect count", core: .IndirectCount)
 
     var reason: Gpu.VulkanStartupFailure
     catch
@@ -118,9 +139,10 @@ using Core
     Swag.require(reason == .NoAdapterId)
 }
 
-func checkQueueProfile(id: Guid128, required: Gpu.VulkanQueueRequirements, expected: string)
+func checkAdapterProfile(id: Guid128, expected: string, queues: Gpu.VulkanQueueRequirements = .None,
+                         core: Gpu.VulkanCoreRequirements = .None)
 {
-    let profiled = expect Gpu.VulkanDevice.adapters(required)
+    let profiled = expect Gpu.VulkanDevice.adapters(queues, core)
     var listed   = false
     for ref candidate in profiled where candidate.id == id
     {
@@ -132,11 +154,16 @@ func checkQueueProfile(id: Guid128, required: Gpu.VulkanQueueRequirements, expec
     var opened = false
     catch
     {
-        let strict = try Gpu.VulkanDevice.open({adapterId: id, compileShaders: false, requiredQueues: required})
+        let strict = try Gpu.VulkanDevice.open({adapterId: id, compileShaders: false, requiredQueues: queues,
+                                                requiredCoreFeatures: core})
         defer Gpu.VulkanDevice.close(strict)
         let enabled = strict.features()
-        Swag.require(not (required & .DedicatedCompute) or enabled.asyncCompute)
-        Swag.require(not (required & .DedicatedTransfer) or enabled.transferQueue)
+        Swag.require(not (queues & .DedicatedCompute) or enabled.asyncCompute)
+        Swag.require(not (queues & .DedicatedTransfer) or enabled.transferQueue)
+        Swag.require(not (core & .ShaderInt64) or enabled.shaderInt64)
+        Swag.require(not (core & .BufferInt64Atomics) or enabled.bufferInt64Atomics)
+        Swag.require(not (core & .SharedInt64Atomics) or enabled.sharedInt64Atomics)
+        Swag.require(not (core & .IndirectCount) or enabled.indirectCount)
         opened = true
     } as error
     {

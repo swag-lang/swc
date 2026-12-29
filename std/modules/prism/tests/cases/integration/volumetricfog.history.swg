@@ -254,7 +254,7 @@ func shadowPanel(x: f32)->Matrix4x4
     return Matrix4x4.createScale({0.52, 0.53, 1}).multiplied(Matrix4x4.createTranslation({x, 1.31, -1.35}))
 }
 
-// Moving geometry into a beam should clear its old scattering without disturbing another light.
+// A moving panel dims and restores one beam without disturbing another light.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -278,9 +278,9 @@ func shadowPanel(x: f32)->Matrix4x4
     scene.roots.add(0)
     expect renderer.upload(ref scene)
 
-    let activeTarget  = expect gpu.createTarget({width: 160, height: 90})
-    let freshTarget   = expect gpu.createTarget({width: 160, height: 90})
-    let controlTarget = expect gpu.createTarget({width: 160, height: 90})
+    let activeTarget  = expect gpu.createTarget({width: 320, height: 180})
+    let freshTarget   = expect gpu.createTarget({width: 320, height: 180})
+    let controlTarget = expect gpu.createTarget({width: 320, height: 180})
     defer gpu.destroyTarget(activeTarget)
     defer gpu.destroyTarget(freshTarget)
     defer gpu.destroyTarget(controlTarget)
@@ -339,14 +339,39 @@ func shadowPanel(x: f32)->Matrix4x4
     let actual     = expect Prism.readTarget(gpu, activeTarget)
     let expected   = expect Prism.readTarget(gpu, freshTarget)
     let unchanged  = expect Prism.readTarget(gpu, controlTarget)
-    let shadow     = transmissionAt(ref expected, 98, 38, 51)
-    let drop       = transmissionAt(ref before, 98, 38, 51) - shadow
-    let residual   = transmissionAt(ref actual, 98, 38, 51) - shadow
-    let fixed      = transmissionAt(ref unchanged, 24, 27, 47, blue: true)
-    let fixedError = Math.abs(transmissionAt(ref actual, 24, 27, 47, blue: true) - fixed)
+    let shadow     = transmissionAt(ref expected, 196, 76, 102)
+    let drop       = transmissionAt(ref before, 196, 76, 102) - shadow
+    let residual   = transmissionAt(ref actual, 196, 76, 102) - shadow
+    let fixed      = transmissionAt(ref unchanged, 48, 54, 94, blue: true)
+    let fixedError = Math.abs(transmissionAt(ref actual, 48, 54, 94, blue: true) - fixed)
     Console.println(Format.toString("Fog shadow after 67 ms, drop %, residual %, fixed light %, fixed-light error %", drop, residual, fixed, fixedError))
     Swag.require(drop > 0.025, "the panel must darken the amber beam")
     Swag.check(residual < drop * 0.45, "the blocked beam still lights the fog after 67 ms")
     Swag.check(fixedError < 0.003, "moving the panel disturbs the unblocked beam")
+
+    for _ in 12
+    {
+        expect renderer.renderViews(ref world, requests)
+        expect renderer.renderViews(ref stationary, reference)
+    }
+
+    world.setTransform(panel, shadowPanel(2.45))
+    for _ in 4
+    {
+        expect renderer.renderViews(ref world, requests)
+        expect renderer.renderViews(ref stationary, reference)
+    }
+
+    let reopened    = expect Prism.readTarget(gpu, activeTarget)
+    let openFresh   = expect Prism.readTarget(gpu, freshTarget)
+    let openControl = expect Prism.readTarget(gpu, controlTarget)
+    let lit         = transmissionAt(ref openFresh, 196, 76, 102)
+    let rise        = lit - shadow
+    let missing     = lit - transmissionAt(ref reopened, 196, 76, 102)
+    let blueError   = Math.abs(transmissionAt(ref reopened, 48, 54, 94, blue: true) - transmissionAt(ref openControl, 48, 54, 94, blue: true))
+    Console.println(Format.toString("Fog shadow reopened after 67 ms, rise %, missing %, fixed-light error %", rise, missing, blueError))
+    Swag.require(rise > 0.025, "the opening must restore the amber beam")
+    Swag.check(Math.abs(missing) < rise * 0.67, "the open beam is still dim after 67 ms")
+    Swag.check(blueError < 0.003, "reopening the shadow disturbs the unblocked beam")
     Swag.check(device.stats().stateMismatches == 0)
 }

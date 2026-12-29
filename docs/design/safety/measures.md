@@ -659,3 +659,6 @@ that makes it proves this. Same command and unit as above, before / after: `core
 **Trusted blocks around a lost test.** The attributes of the program are read once, and not once for each `Swag.Safety` of a strict source. Same command and unit as
 above, before / after: `core` 3,973.6 / 3,963.5, `swagvault` 10,567 / 10,528, `gui` 18,591 / 18,532. With every source strict, the errors of `core`, the compiler,
 `swagvault` and `gui` are the same.
+
+**The entry of a thread can wait.** A function value that waits is looked for in the calls that start a thread, only in a function that gives such a value. No walk
+is added to the others.

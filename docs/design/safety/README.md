@@ -402,7 +402,8 @@ a parameter or a variable of the program with this name goes first. A group only
 `ends` with another group, and nothing can call it.
 
 A call through `func`, a closure or an interface follows the clauses of its type. A type without clauses accepts only
-functions that need none.
+functions that need none. One exception: the function that a new thread of the system runs can wait, when its address goes to
+`pthread_create` or `CreateThread` and nowhere else, since the system calls it there with no lock held.
 
 A closure given to a parameter `func||` runs during the call, on the thread of the caller, unless the callee `keeps` it, shows it by its
 result or gives it to a task. This is one rule for all the checkers. Such a closure has the executor of its caller and the locks that

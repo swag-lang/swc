@@ -106,7 +106,7 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     let frame = view.request({}, 4, 4, {})
     let pick  = view.requestPick(2, 2, 1)
     var result: ViewPick
-    Swag.require(not view.takePick(pick, ref result))
+    Swag.require(not view.takePick(pick, ref result) and not view.status().deviceLost)
 
     g_ViewPollResult = .VK_ERROR_DEVICE_LOST
     var error: Swag.Error
@@ -121,12 +121,12 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     }
 
     let status = view.status()
-    Swag.check(status.completedFrame == frame and not status.failure.isEmpty())
+    Swag.check(status.completedFrame == frame and status.deviceLost and not status.failure.isEmpty())
     Swag.check(not status.completedTiming.requestedAt and not status.completedTiming.publishedAt)
     Swag.check(view.takePick(pick, ref result) and not result.available and result.frameRequest == 1)
     let laterFrame = view.request({}, 4, 4, {})
     let laterPick  = view.requestPick(2, 2, 1)
-    Swag.check(view.status().completedFrame == laterFrame and not view.hasRequest())
+    Swag.check(view.status().completedFrame == laterFrame and view.status().deviceLost and not view.hasRequest())
     Swag.check(view.takePick(laterPick, ref result) and not result.available and result.frameRequest == 1)
 
     // A later poll can see a pending driver response, even after another observer saw the loss.
@@ -218,7 +218,7 @@ func failSecondViewSubmit(queue: VkQueue, count: u32, infos: maybe [*] const VkS
     let cause = error.value()
     Swag.require(cause and Gpu.isDeviceLoss(cause), "the owner step hid the loss from the failing submission")
     let terminal = view.status()
-    Swag.require(terminal.requestedFrame == failed and terminal.completedFrame == failed)
+    Swag.require(terminal.requestedFrame == failed and terminal.completedFrame == failed and terminal.deviceLost)
     Swag.require(terminal.failure.contains("vkQueueSubmit2") and terminal.failure.contains("VK_ERROR_DEVICE_LOST"))
     Swag.require(terminal.completedTiming.requestedAt >= posted and
                  terminal.completedTiming.publishedAt >= terminal.completedTiming.requestedAt)
@@ -260,7 +260,7 @@ impl IRenderOverlay for OwnedDeviceLossOverlay
         Threading.waitUntil("the owned frame publishes its submission failure", func|view, failed|()->bool
                             => view.status().completedFrame == failed)
         let status = view.status()
-        Swag.require(status.failure.contains("injected loss while declaring an owned frame"))
+        Swag.require(status.deviceLost and status.failure.contains("injected loss while declaring an owned frame"))
         Swag.require(status.completedTiming.requestedAt and status.completedTiming.publishedAt >= status.completedTiming.requestedAt)
 
         let later = view.request({}, 24, 16, {})

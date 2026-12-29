@@ -814,7 +814,7 @@ impl View
         Sync.scopedLock(ref .mutex)
         return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
-                resolution: .resolution, completedTiming: .completedTiming}
+                resolution: .resolution, completedTiming: .completedTiming, deviceLost: .deviceFailed.isRaised()}
     }
 
     // Reads resource preparation counters without clearing [[Prism.View.takeActivity]].
@@ -930,7 +930,7 @@ impl View
         .virtualShadows = stats
     }
 
-    // Returns the reason startup or the last requested frame failed, or an empty string.
+    // Returns the latest startup, frame or terminal device error, or an empty string.
     mtd frameFailure()->String
     {
         Sync.scopedLock(ref .mutex)
@@ -1012,13 +1012,16 @@ internal impl View
             return
         }
 
-        // Keep the result already published for the request that found the loss. A newer
-        // queued request has no render result or timestamps, so retire it here.
+        // A rendered failure already carries its own error and timestamps. A loss found
+        // while idle or picking leaves the last completed frame's timestamps in place.
         if not failedRequest or failedRequest != .frameSerial or failedRequest != .serial
         {
-            .failure         = #move message
-            .frameSerial     = .serial
-            .completedTiming = {}
+            .failure = #move message
+            if .frameSerial != .serial
+            {
+                .frameSerial     = .serial
+                .completedTiming = {}
+            }
         }
 
         discard .deviceFailed.raise()
@@ -1258,38 +1261,7 @@ internal impl View
             }
 
             let signaled = output.published.notifier.signaledTicket()
-            if pickCopy.pending()
-            {
-                var failed = false
-                catch output.published.notifier.check("wait for a pick copy", pickCopy.readback.ticket.value)
-                {
-                    failed = true
-                }
-
-                if failed or signaled >= pickCopy.readback.ticket.value
-                {
-                    renderer.finishFrames()
-                    output.presenting.wait()
-                    if failed
-                    {
-                        pickCopy.cancel()
-                    }
-                    else
-                    {
-                        Sync.scopedLock(ref view.mutex)
-                        if view.scene
-                        {
-                            pickCopy.cancel()
-                        }
-                    }
-
-                    pickCopy.publish(view, device)
-                    if failed
-                    {
-                        pickCopy.release(device)
-                    }
-                }
-            }
+            output.publishReadyPick(view, ref renderer, ref pickCopy, signaled)
 
             if signaled != observed and not renderer.hasFrameInFlight()
             {

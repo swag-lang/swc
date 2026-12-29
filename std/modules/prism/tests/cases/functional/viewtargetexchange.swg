@@ -59,26 +59,29 @@ func graphicsTickets(gpu: Gpu.IDevice, tickets: [..] Gpu.SubmitTicket)
 {
     let device = expect Gpu.CpuDevice.open()
     defer Gpu.CpuDevice.close(device)
-    var tickets: [9] Gpu.SubmitTicket
+    var tickets: [7] Gpu.SubmitTicket
     graphicsTickets(device, tickets)
     var exchange: ViewTargetExchange
     let first  = exchange.reserve(0)
     let second = exchange.reserve(0)
     let third  = exchange.reserve(0)
-    Swag.require(exchange.publish(first, {1}, tickets[0], 1))
+    // A lower request serial may publish after a higher one, with a later queue ticket.
     Swag.require(exchange.publish(second, {2}, tickets[1], 3))
+    Swag.require(exchange.publish(first, {1}, tickets[4], 1))
     let shown = exchange.take(2)
     Swag.require(shown.serial == 3 and shown.target.id == 2)
     Swag.require(exchange.publish(third, {3}, tickets[2], 2))
     Swag.require(not exchange.take(3).lease.isValid())
 
+    Swag.require(not exchange.reserve(2).isValid())
     let next = exchange.reserve(3)
-    Swag.require(next.slot == first.slot and next.generation != first.generation)
-    Swag.require(exchange.publish(next, {4}, tickets[3], 4))
+    Swag.require(next.slot == third.slot and next.generation != third.generation)
+    Swag.require(exchange.publish(next, {4}, tickets[5], 4))
+    Swag.require(not exchange.reserve(4).isValid())
     exchange.discardReady()
-    Swag.require(not exchange.take(4).lease.isValid())
-    Swag.require(exchange.release(shown.lease, tickets[4]))
-    Swag.require(exchange.isDrained(5))
+    Swag.require(not exchange.take(6).lease.isValid())
+    Swag.require(exchange.release(shown.lease, tickets[6]))
+    Swag.require(not exchange.isDrained(6) and exchange.isDrained(7))
 }
 
 // Presenters on one device can hold frames from several views. A lease identifies only one view.

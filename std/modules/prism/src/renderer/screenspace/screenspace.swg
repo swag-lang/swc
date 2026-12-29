@@ -200,6 +200,8 @@ struct ScreenSpaceLighting
     fogClock:               Time.Stopwatch      // Time since the previous fogged frame, which the wind moves the medium by.
     fogSeconds:             f32 = -1            // Elapsed fog simulation time. A negative value uses the clock.
     fogDrift:               Vector3             // Distance the wind has carried the medium's noise.
+    fogLightRevision:       u64                 // Direct lights used for the last fogged frame.
+    fogLightResponse:       f32                 // Time to keep the faster light response after an edit.
     fogIrradiance:          TextureHandle       // Environment irradiance the fog reads its sky light from.
     fogIrradianceEntry:     Descriptor          // Its descriptor in the texture table.
     fogVolumeBuffer:        BufferHandle        // The fog volumes of the frame, FogVolumeTexels each.
@@ -827,6 +829,8 @@ impl ScreenSpaceLighting
         .fogBounds = {}
         .fogDrift  = {}
         .fogClock.reset()
+        .fogLightRevision = 0
+        .fogLightResponse = 0
         .previousParticleFog.clear()
         .previousFogVolumes.clear()
         .reflectionAge  = 0

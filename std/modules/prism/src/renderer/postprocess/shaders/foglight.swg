@@ -42,6 +42,7 @@ const FogMediumBins         = 64_u32          // The volume buffer includes part
 const FogParticleShadows    = 128_u32         // Puffs attenuate the dominant direct source.
 const FogParticleTwoSamples = 1_u32 << 16     // Sample particle media twice along the cell depth.
 const FogSceneBins          = 1_u32 << 18     // Local scene volumes have a mask per block.
+const FogLightRejectionShift = 24_u32         // High byte holds the faster history rejection after a light edit.
 
 // Bits above the sixteen particle indices in the medium mask.
 const FogParticleHistory    = 1_u32 << 16     // Current or previous particle media can contribute.
@@ -931,7 +932,27 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
                 }
                 else
                 {
-                    result = mix(result, old / weight, historyShare)
+                    let history = old / weight
+                    let lightRejection = push.flags >> FogLightRejectionShift
+                    if lightRejection != 0
+                    {
+                        // Compare illumination at the same extinction so that a density change alone keeps its history.
+                        let oldLight = history.xyz * result.w
+                        let newLight = result.xyz * history.w
+                        let signal = Swag.vecReduceMax(Swag.max(oldLight, newLight))
+                        let change = Swag.vecReduceMax(Swag.abs(oldLight - newLight))
+                        let difference = smoothstep(0.4, 0.9, change / Swag.max(signal, 1e-8))
+                        let distance = (slices.depthOf(slice + 1) - start) / Swag.max(facing, 1e-3)
+                        let radiance = change * (distance * FogScale * view.exposure.x) / Swag.max(Swag.max(result.w, history.w), 1e-6)
+                        let refresh = difference * smoothstep(0.0002, 0.0012, radiance)
+                        let faster = Swag.min(historyShare, weight * (1 - cast(f32, lightRejection) / 255))
+                        let radianceShare = mix(historyShare, faster, refresh)
+                        result = withAlpha(mix(result.xyz, history.xyz, radianceShare), mix(result.w, history.w, historyShare))
+                    }
+                    else
+                    {
+                        result = mix(result, history, historyShare)
+                    }
                 }
             }
         }

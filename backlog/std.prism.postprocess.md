@@ -239,6 +239,20 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   filter weights, local rejection and motion compensation for advected noise.
 - Evidence: foglight.swg reprojects the world position while the two noise octaves drift at
   different speeds. The blend floor uses a per-frame weight.
+- Progress: An edit to the direct lights temporarily speeds up the scattering history where
+  the incoming illumination changes enough to be visible. The extinction keeps its existing
+  temporal weight. The faster response follows elapsed time and lasts briefly after motion stops.
+- Evidence: In a 45-frame spotlight sweep at 640 × 360 and 60 Hz, mean linear luminance error in
+  the beam region fell from 0.80 to 0.29 points against the current-only fog. In the crop at 300 ms,
+  excess luminance fell from 0.88 to 0.22 points. A separate stationary replay matches pixel for
+  pixel. During the sweep the fixed blue beam varies more, with average interframe luminance
+  difference rising from 0.025 to 0.107 points in that region.
+  After a lamp is extinguished, the Vulkan test retains 9.1 to 9.2% of its initial glow after
+  67 ms at each of 30, 60 and 120 Hz. The disjoint lamp differs from its stationary control
+  by at most 0.063 points of linear luminance.
+  In four alternating lavapipe runs per scene at 960 × 540, median injection time was 47.88 to
+  48.02 ms during the sweep and 39.38 to 38.22 ms at rest. Whole-frame medians were 108.12 to
+  109.15 ms and 103.44 to 102.70 ms. These differences are within the spread between runs.
 - Done when: Publish decay in milliseconds, residual radiance and stationary variance at 30, 60
   and 120 Hz. Equal elapsed times give comparable decay. A cut rejects stale light and a
   lighting-only change preserves stable extinction.

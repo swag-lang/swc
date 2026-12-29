@@ -19,7 +19,7 @@ impl ProductNarrower
 {
     // Rewrites products of `function`, and tells whether there were some. `graph` must be built.
     //
-    // The product that was wide holds the constant of the narrow one, or nothing reads it any more.
+    // The product that was wide can give its place to an operand of the narrow one.
     mtd run(function: *IrFunction, graph: *FlowGraph)->bool
         where .definitions keeps graph
         where ends .uses
@@ -41,7 +41,12 @@ impl ProductNarrower
             let last = function.blocks[block].first + function.blocks[block].count
             for at in function.blocks[block].first until last where function.code[at].op == .Truncate
             {
-                hasChanged = .narrow(function, block, at) or hasChanged
+                if .narrow(function, block, at)
+                {
+                    // A second truncation must not use the old counts or look up a newly made operand.
+                    .uses[function.code[at].dst] = 0
+                    hasChanged = true
+                }
             }
         }
 
@@ -78,10 +83,24 @@ private impl ProductNarrower
 
         if not definitions.isConstant[wide.b]
         {
-            let second = wide.op == .Mul ? .sourceOf(function, wide.b, inst.type, block, at) : NoValue
-            if second == NoValue
+            if wide.op != .Mul
             {
                 return false
+            }
+
+            var second = .sourceOf(function, wide.b, inst.type, block, at)
+            .resizeOperand(function, first, inst.type)
+            if second == NoValue
+            {
+                // Capture the low bits where the product read them. Other users still get the wide value.
+                second = cast(u32, function.values.count)
+                function.values.add(inst.type)
+                deref wide = {op: .Truncate, type: inst.type, dst: second, a: wide.b, b: NoValue, position: wide.position}
+            }
+            else
+            {
+                .resizeOperand(function, second, inst.type)
+                deref wide = {op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: wide.position}
             }
 
             deref inst = {op: .Mul, type: inst.type, dst: inst.dst, a: first, b: second, position: inst.position}
@@ -94,6 +113,8 @@ private impl ProductNarrower
             return false
         }
 
+        .resizeOperand(function, first, inst.type)
+
         // The constant takes the place of the product, with a value of its type.
         let constant = cast(u32, function.values.count)
         function.values.add(inst.type)
@@ -102,7 +123,17 @@ private impl ProductNarrower
         return true
     }
 
-    // Returns the value of type `type` that `value` extends, or [[Compiler.NoValue]] when it can be another one at `at`.
+    // A single-use extension from fewer bits can stop at the width of the product.
+    mtd resizeOperand(function: *IrFunction, source: u32, type: IrType)
+    {
+        if function.values[source] != type
+        {
+            function.code[.definitions!.at[source]].type = type
+            function.values[source] = type
+        }
+    }
+
+    // Returns the source of the extension, the extension itself when it can be shortened, or [[Compiler.NoValue]] when it can be another one at `at`.
     mtd sourceOf(function: *const IrFunction, value: u32, type: IrType, block, at: u32)->u32
     {
         let definitions = unwrap .definitions
@@ -113,9 +144,14 @@ private impl ProductNarrower
         }
 
         let inst = ref function.code[place]
-        if inst.op != .ExtendS and inst.op != .ExtendU or function.values[inst.a] != type
+        if inst.op != .ExtendS and inst.op != .ExtendU
         {
             return NoValue
+        }
+
+        if function.values[inst.a] != type
+        {
+            return .uses[value] == 1 and sizeOf(function.values[inst.a]) < sizeOf(type) ? value : NoValue
         }
 
         if not definitions.isVariable[inst.a]

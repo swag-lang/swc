@@ -117,11 +117,66 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(others.count and not others.contains(2_u64))
     Swag.require(strip.more.text() == Format.toString(appStrings().ui_MoreSheets, others.count))
     Swag.require(strip.more.surfaceRect().right() <= strip.surfaceRect().right() + 1)
-    host.clickPopupMenuItemWhenShown(Xlsx.WorkbookCommands.Sheet)
+    var chosen: bool
+    host.app.sigFrame += func|host = ref host, others = others.toSlice(), strip, ref chosen|(_)
+    {
+        if let sheet = host.capturedOptionSheet() where not chosen
+        {
+            chosen = true
+            Swag.require(sheet.page.rows.count == others.count)
+            for ref row, index in sheet.page.rows
+            {
+                let name = Slice.findLinear(strip.sheets.toSlice(), others[index])
+                Swag.require(row.kind == .Choice and row.label == strip.names[name].text())
+            }
+
+            Swag.require(sheet.activateRow(sheet.page.rows[0].label.text))
+        }
+    }
     window.sendCommandEvent(Xlsx.WorkbookCommands.MoreSheets)
+    host.app.sigFrame.clear()
     host.pumpPostedEvents()
-    Swag.require(host.autoHandled)
-    Swag.require(view.sheet == others[0] and strip.active == others[0])
+    Swag.require(chosen and view.sheet == others[0] and strip.active == others[0])
+}
+
+// The overflow control can reach the last sheet even when the list is taller than the window.
+#test
+{
+    var extra: String
+    for index in 48
+    {
+        extra += Format.toString("<sheet name='Review %' sheetId='%' r:id='one'/>", index + 1, index + 3)
+    }
+
+    extra += "</sheets>"
+    let path = formattedWorkbookVariant("xl/workbook.xml", "</sheets>", extra)
+    defer discard catch File.delete(path)
+    var host: HeadlessHost
+    let window = openFramedViewerWindow(ref host, path, false, width: ViewerWindow.MinWidth, height: 420)
+    let view   = assume cast(*Xlsx.Panel, window.currentView)
+    let strip  = view.sheetStrip
+    Swag.require(strip.more.isVisible() and strip.overflowSheets().count > 30)
+
+    var checked: bool
+    host.app.sigFrame += func|host = ref host, ref checked|(_)
+    {
+        if let sheet = host.capturedOptionSheet() where not checked
+        {
+            checked = true
+            host.finishAnimations()
+            let area   = host.surfaceWnd.surfaceRect()
+            let rect   = sheet.surfaceRect()
+            let shadow = sheet.themeMetrics().menuPopup_ShadowSize
+            Swag.require(rect.y >= area.y - shadow and rect.bottom() <= area.bottom() + shadow,
+                         Format.toString("Sheet % lies outside the window %", rect, area))
+            host.keyPress(.End)
+            host.keyPress(.Return)
+        }
+    }
+
+    host.clickWnd(strip.more)
+    host.app.sigFrame.clear()
+    Swag.require(checked and view.sheet == 49 and strip.active == 49)
 }
 
 // A colon and a cell address in the lens select that cell of the sheet in view, from the reading
@@ -267,7 +322,8 @@ using Core, Gui, Gui.Testing, Viewers
 
         let others = strip.overflowSheets()
         Swag.require(not others.isEmpty())
-        host.clickPopupMenuItemWhenShown(Xlsx.WorkbookCommands.Sheet)
+        let first = Slice.findLinear(strip.sheets.toSlice(), others[0])
+        host.activateOptionRowWhenShown(strip.names[first].text())
         host.clickWnd(strip.more)
         host.pumpPostedEvents()
         Swag.require(host.autoHandled and panel.sheet == others[0])

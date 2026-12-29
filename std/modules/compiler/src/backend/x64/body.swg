@@ -197,6 +197,7 @@ struct Block
     isLoop:       bool     // A loop without another inside starts there
     isAligned:    bool     // That loop calls nothing, and its place counts
     isShort:      bool     // That loop has few instructions, and starts on a multiple of 32 or 64 bytes instead of 16
+    hasFewTurns:  bool     // At most one jump back, so no padding on entry
     loopEnd:      u32      // Block that ends that loop
 }
 
@@ -915,7 +916,7 @@ private impl Body
                 if target <= i and target >= latest
                 {
                     .blocks[target].isLoop    = true
-                    .blocks[target].isAligned = not .hasCall(target, cast(u32, i))
+                    .blocks[target].isAligned = not .blocks[target].hasFewTurns and not .hasCall(target, cast(u32, i))
                     .blocks[target].isShort   = .countWritten(target, cast(u32, i)) <= ShortLoop
                     .blocks[target].loopEnd   = cast(u32, i)
                     latest = target

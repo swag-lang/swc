@@ -2446,6 +2446,28 @@ private impl Vectorizer
         return false
     }
 
+    // Two short alternatives, such as the sizes of two string literals, may never reach the vector loop.
+    mtd mostTurns(count: Known)->u64
+    {
+        if count.kind == .Constant
+        {
+            return count.bits
+        }
+
+        if count.kind == .Value and count.value < .firstTemporary
+        {
+            let def = .body().onlyDef(count.value)
+            var a, b: u64
+            if def and def.op == .Select and def.form != .Count and
+               .body().constantOf(def.a, ref a) and .body().constantOf(def.b, ref b)
+            {
+                return Math.max(a, b)
+            }
+        }
+
+        return Swag.U64.Max
+    }
+
     mtd buildLoop(copies, clobbers: u32)->bool
     {
         let width = (VectorBytes >> .laneSize) * copies / .fields
@@ -2528,6 +2550,18 @@ private impl Vectorizer
         let minimum = isDot ? Math.max(rest, MinProductCount) : rest
         let few     = .searches.isEmpty() ? minimum : Math.max(minimum, rest * SearchSteps)
         let least   = constant(.I64, few - (.needsScalar ? 0 : 1))
+        let turns   = .mostTurns(count)
+        if turns <= least.bits
+        {
+            // With at most one jump back, fetching padding on entry costs what alignment might save.
+            if turns > 0 and turns <= 2 and .isRanged
+            {
+                .body().blocks[.block].hasFewTurns = true
+            }
+
+            return false
+        }
+
         if not .require(.LtU, .I64, least, count)
         {
             return false

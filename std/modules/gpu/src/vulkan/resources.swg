@@ -1162,7 +1162,7 @@ impl VulkanDevice
                 .pSignalSemaphoreInfos    = ref signals[0]
             }
 
-            let status = .vkd.vkQueueSubmit2(queue.queue, 1, ref info, cast(VkFence, 0))
+            let status = .submitWithValidationContext(queue.queue, ref info, lists)
             if status == .VK_ERROR_DEVICE_LOST
             {
                 .flightLog.record(queueIndex, submitted, lists, operation)

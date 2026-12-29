@@ -63,7 +63,7 @@ struct VulkanDeviceStats
 {
     public
     {
-        validationMessages: u32     // Warnings and errors the validation layer reported.
+        validationMessages: u32     // Unexpected warnings and errors from the Vulkan validation messenger.
         variantMisses:      u32     // Pipelines specialized at their first draw for formats they did not state.
         stateMismatches:    u32     // Barriers in accepted lists whose `before` state differs from the device's record.
         allocatedBytes:     u64     // Bytes of device memory allocated from the driver.
@@ -165,6 +165,7 @@ struct VulkanDevice
     name:                       String
     identity:                   String
     counters:                   VulkanDeviceStats
+    validationLog:              VulkanValidationLog
     options:                    VulkanDeviceOptions
     cacheDirectory:             String
     sampleCounts:               u32     // Sample counts both color and depth targets support, one bit each.
@@ -523,6 +524,7 @@ impl VulkanDevice
     mtd stats()->VulkanDeviceStats
     {
         var result = .counters
+        result.validationMessages = .validationLog.unexpected.load()
         result.allocatedBytes     = .memory.allocatedBytes
         result.usedBytes          = .memory.usedBytes
         result.peakAllocatedBytes = .memory.peakAllocatedBytes
@@ -533,6 +535,9 @@ impl VulkanDevice
         result.pendingPipelines = cast(u32, .cookJobs.count)
         return result
     }
+
+    // Returns a copy of the recent validation diagnostics and the counts since opening.
+    mtd validationReport()->VulkanValidationReport => .validationLog.report()
 
     mtd opDrop()
     {
@@ -579,43 +584,6 @@ impl VulkanDevice
     }
 }
 
-#[Swag.CallingConvention(.C)]
-private func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEXT,
-                                 _: VkDebugUtilsMessageTypeFlagsEXT,
-                                 data: maybe *const VkDebugUtilsMessengerCallbackDataEXT,
-                                 user: maybe *void)->VkBool32
-{
-    // Validation layers up to 1.4.304 at least report the list after a middle part of a split pass
-    // as resuming no suspended pass: in their vkQueueSubmit2 path, a command buffer that resumes
-    // and suspends ends their tracking unsuspended. [[VulkanDevice.submit]] checks that rule
-    // itself, so that report alone is dropped.
-    //
-    // The loader reports through the messenger too, as "Loader Message". It warns about the layers
-    // of other programs, such as one an uninstalled program left registered, and not about the
-    // calls of the device.
-    let id = data ? data.pMessageIdName : null
-    if id
-    {
-        let name = cast(string, cast(const cstring, id))
-        if name == "VUID-VkSubmitInfo2-commandBuffer-06192" or
-           name == "VUID-VkSubmitInfo2KHR-commandBuffer-06192" or
-           name == "Loader Message"
-        {
-            return VK_FALSE
-        }
-    }
-
-    if severity & (.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | .VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
-    {
-        let device = cast(*VulkanDevice, unwrap user)
-        discard Swag.atomicAdd(ref device.counters.validationMessages, 1)
-        let message = data ? data.pMessage : null
-        Console.printf("vulkan validation: %\n", message ? cast(string, cast(const cstring, message)) : "")
-    }
-
-    return VK_FALSE
-}
-
 private struct VulkanRequiredFeature
 {
     supported: VkBool32
@@ -647,13 +615,14 @@ internal impl VulkanDevice
         if .options.validation
         {
             let layers = try enumerate!{VkLayerProperties}(func|globalTable|(count: *u32, items: maybe [*] VkLayerProperties)->VkResult => globalTable.vkEnumerateInstanceLayerProperties(count, items))
-            var found  = false
             for layer in layers where toString(layer.layerName) == ValidationLayerName
             {
-                found = true
+                .validationLog.layerVersion = layer.specVersion
+                .validationLog.layerImplementation = layer.implementationVersion
+                break
             }
 
-            if not found
+            if not .validationLog.layerVersion
             {
                 fail Swag.SystemError{"the Khronos validation layer is not installed"}
             }
@@ -664,7 +633,7 @@ internal impl VulkanDevice
             .messageSeverity = .VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | .VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT
             .messageType     = .VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | .VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
             .pfnUserCallback = ref onValidationMessage
-            .pUserData       = me
+            .pUserData       = ref me.validationLog
         }
 
         with var application: VkApplicationInfo

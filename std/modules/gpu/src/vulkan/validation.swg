@@ -1,0 +1,253 @@
+#global public
+
+using Core, Vulkan
+
+// An object attached to a Vulkan diagnostic by the loader, layer or driver.
+struct VulkanValidationObject
+{
+    public
+    {
+        type:   VkObjectType
+        handle: u64
+        name:   String
+    }
+}
+
+// A copy of the metadata and text received by the validation messenger.
+struct VulkanValidationMessage
+{
+    public
+    {
+        id:        String
+        number:    s32
+        severity:  VkDebugUtilsMessageSeverityFlagBitsEXT
+        types:     VkDebugUtilsMessageTypeFlagsEXT
+        text:      String
+        objects:   Array!{VulkanValidationObject}
+        waived:    bool     // A known false positive with a verified submission context.
+        truncated: bool     // The diagnostic exceeded the text or object limit.
+    }
+}
+
+// A snapshot of every warning and error count, with up to 64 recent messages in arrival order.
+struct VulkanValidationReport
+{
+    public
+    {
+        layerVersion:        u32    // Packed Vulkan API version declared by the Khronos layer, or zero.
+        layerImplementation: u32    // Implementation version declared by the Khronos layer.
+        received:            u64    // Warnings and errors received since opening the device.
+        waived:              u64    // Of `received`, reports with a verified waiver.
+        messages:            Array!{VulkanValidationMessage}
+    }
+}
+
+internal struct VulkanValidationLog
+{
+    mutex:               Swag.Mutex
+    layerVersion:        u32
+    layerImplementation: u32
+    received:            u64
+    waived:              u64
+    unexpected:          Swag.AtomicValue!{u32}
+    messages:            Array!{VulkanValidationMessage}
+    splitThread:         u64
+    splitQueue:          u64
+    splitEnds:           Array!{u32}
+}
+
+internal impl VulkanValidationLog
+{
+    const Capacity = 64_u64
+    const MaxObjects = 16_u32
+
+    mtd record(message: *VulkanValidationMessage)
+    {
+        Sync.scopedLock(ref .mutex)
+        if .messages.isEmpty()
+        {
+            .messages.allocator = Swag.defaultAllocator()
+            .messages.resize(Capacity)
+        }
+
+        if message.waived
+        {
+            .waived += 1
+        }
+        else
+        {
+            discard .unexpected.add(1)
+        }
+
+        .messages[.received % Capacity] = #move deref message
+        .received += 1
+    }
+
+    mtd beginSplitSubmit(queue: VkQueue, lists: [..] const (*const CommandList))
+    {
+        Sync.scopedLock(ref .mutex)
+        .splitThread = Env.Process.currentThreadId()
+        .splitQueue  = cast(u64, queue)
+        if not .splitEnds.capacity
+        {
+            .splitEnds.setAllocator(Swag.defaultAllocator())
+        }
+
+        for list, index in lists where index >= 2 and list.isResumed() and not list.isSuspended()
+        {
+            let middle = lists[index - 1]
+            if middle.isResumed() and middle.isSuspended()
+            {
+                .splitEnds.add(cast(u32, index))
+            }
+        }
+    }
+
+    mtd endSplitSubmit()
+    {
+        Sync.scopedLock(ref .mutex)
+        .splitEnds.clear()
+    }
+
+    mtd matchesSplitEnd(queue: u64, index: u32)->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        return .splitThread == Env.Process.currentThreadId() and .splitQueue == queue and .splitEnds.contains(index)
+    }
+
+    mtd report()->VulkanValidationReport
+    {
+        Sync.scopedLock(ref .mutex)
+        var result = VulkanValidationReport{layerVersion: .layerVersion, layerImplementation: .layerImplementation,
+                                            received: .received, waived: .waived}
+        let count = Math.min(.received, Capacity)
+        result.messages.reserve(count)
+        for index in count
+        {
+            result.messages.add(.messages[(.received - count + index) % Capacity])
+        }
+
+        return result
+    }
+}
+
+// The submit2 validator updated the suspension flag too early until 1.4.329. The range
+// starts with the documented historical report and expires at the upstream fix.
+private func hasSplitValidationBug(version: u32)->bool
+{
+    return version >= makeApiVersion(0, 1, 4, 304) and version < makeApiVersion(0, 1, 4, 329)
+}
+
+internal impl VulkanDevice
+{
+    // The validation callback runs on the thread that calls vkQueueSubmit2. Other threads
+    // and callbacks outside this call have no access to the already checked command lists.
+    mtd submitWithValidationContext(queue: VkQueue, info: *const VkSubmitInfo2, lists: [..] const (*const CommandList))->VkResult
+    {
+        if not hasSplitValidationBug(.validationLog.layerVersion) or lists.count < 3 or lists.count != info.commandBufferInfoCount
+        {
+            return .vkd.vkQueueSubmit2(queue, 1, info, cast(VkFence, 0))
+        }
+
+        .validationLog.beginSplitSubmit(queue, lists)
+        defer .validationLog.endSplitSubmit()
+        return .vkd.vkQueueSubmit2(queue, 1, info, cast(VkFence, 0))
+    }
+}
+
+private func isSplitValidationFalsePositive(log: *VulkanValidationLog, types: VkDebugUtilsMessageTypeFlagsEXT,
+                                           data: *const VkDebugUtilsMessengerCallbackDataEXT, id, text: string)->bool
+{
+    if types != .VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT or not data.pObjects or data.objectCount != 1
+    {
+        return false
+    }
+
+    let object = data.pObjects[0]
+    if object.objectType != .VK_OBJECT_TYPE_QUEUE
+    {
+        return false
+    }
+
+    if id != "VUID-VkSubmitInfo2-commandBuffer-06192" and id != "VUID-VkSubmitInfo2KHR-commandBuffer-06192"
+    {
+        return false
+    }
+
+    const CorePrefix = "vkQueueSubmit2(): pSubmits[0].pCommandBufferInfos["
+    const KhrPrefix = "vkQueueSubmit2KHR(): pSubmits[0].pCommandBufferInfos["
+    let start = Utf8.startsWith(text, CorePrefix) ? CorePrefix.count : (Utf8.startsWith(text, KhrPrefix) ? KhrPrefix.count : 0)
+    if not start
+    {
+        return false
+    }
+
+    let parsed = catch StrConv.parseU32(text[start to]) { return false }
+    return not parsed.ovf and
+           Utf8.startsWith(text[start + parsed.eat to], "].commandBuffer resumes a render pass instance, but there is no suspended render pass instance.") and
+           log.matchesSplitEnd(object.objectHandle, parsed.value)
+}
+
+private func copyValidationText(value: string, limit: u64, truncated: *bool)->String
+{
+    let size = Math.min(value.count, limit)
+    if size != value.count
+    {
+        deref truncated = true
+    }
+
+    var result: String
+    result.setAllocator(Swag.defaultAllocator())
+    result.append(value[0 until size])
+    return result
+}
+
+#[Swag.CallingConvention(.C)]
+internal func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEXT,
+                                  types: VkDebugUtilsMessageTypeFlagsEXT,
+                                  data: maybe *const VkDebugUtilsMessengerCallbackDataEXT,
+                                  user: maybe *void)->VkBool32
+{
+    if not (severity & (.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | .VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT))
+    {
+        return VK_FALSE
+    }
+
+    let log = cast(*VulkanValidationLog, unwrap user)
+    let name = data?.pMessageIdName orelse null
+    let text = data?.pMessage orelse null
+    let id = name ? cast(string, cast(const cstring, name)) : ""
+    let message = text ? cast(string, cast(const cstring, text)) : ""
+    var result = VulkanValidationMessage{number: data?.messageIdNumber orelse 0, severity, types}
+    result.id   = copyValidationText(id, 256, ref result.truncated)
+    result.text = copyValidationText(message, 8192, ref result.truncated)
+    if let info = data
+    {
+        if let objects = info.pObjects
+        {
+            let count = Math.min(info.objectCount, VulkanValidationLog.MaxObjects)
+            result.truncated = result.truncated or count != info.objectCount
+            result.objects.allocator = Swag.defaultAllocator()
+            result.objects.reserve(count)
+            for index in count
+            {
+                let object = ref objects[index]
+                let objectName = object.pObjectName ? cast(string, cast(const cstring, object.pObjectName)) : ""
+                result.objects.add(VulkanValidationObject{type: object.objectType, handle: object.objectHandle,
+                                                          name: copyValidationText(objectName, 256, ref result.truncated)})
+            }
+        }
+
+        result.waived = severity == .VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT and
+                        isSplitValidationFalsePositive(log, types, info, id, message)
+    }
+
+    let waived = result.waived
+    log.record(ref result)
+    if not waived
+    {
+        Console.printf("vulkan validation: %\n", message)
+    }
+
+    return VK_FALSE
+}

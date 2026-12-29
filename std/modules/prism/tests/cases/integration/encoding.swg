@@ -405,11 +405,29 @@ func sameImage(a, b: Pixel.Image)->bool
     {
         Gpu.Diagnostics.setParallelEncodingThreshold(device, inJobs ? 0 : Swag.U64.Max)
         let before = device.stats()
+        let rawBefore = device.validationReport()
         discard expect gpu.submit(SubmitDesc{lists: pointers.toSlice()})
         let after = device.stats()
+        let rawAfter = device.validationReport()
         Swag.require(after.parallelLists - before.parallelLists == (inJobs ? Parts : 0))
         Swag.require(after.draws - before.draws == Draws)
         Swag.require(after.validationMessages == before.validationMessages)
+        let received = rawAfter.received - rawBefore.received
+        Swag.require(received == rawAfter.waived - rawBefore.waived)
+        Swag.require(received <= 1)
+        if rawAfter.layerVersion >= Gpu.Vulkan.makeApiVersion(0, 1, 4, 329)
+        {
+            Swag.require(received == 0, "the corrected layer must not need the split-pass waiver")
+        }
+
+        if received
+        {
+            let message = ref rawAfter.messages[rawAfter.messages.count - 1]
+            Swag.require(message.waived and (message.id == "VUID-VkSubmitInfo2-commandBuffer-06192" or
+                                            message.id == "VUID-VkSubmitInfo2KHR-commandBuffer-06192"))
+            Swag.require(message.objects.count == 1 and message.objects[0].type == .VK_OBJECT_TYPE_QUEUE)
+        }
+
         Swag.require(sameImage(expect Prism.readTarget(gpu, target), expected))
     }
 }

@@ -39,8 +39,11 @@ The portable contract is described in `../../help/01-device-contract.md`.
     fields. Mesa 25.2 lavapipe reports it.
   - `volumeTextures`, `arrayTextures` and `sampledDepth` are core, and `maxColorImages` is
     `min(4, maxColorAttachments)`. Mesa 25.2 lavapipe reports all of them.
-- `VulkanDeviceOptions.validation` runs under the Khronos validation layer. Its warnings and errors
-  are printed and counted in `stats().validationMessages`; the integration tests fail on any.
+- `VulkanDeviceOptions.validation` runs under the Khronos validation layer. `validationReport()`
+  copies the layer version, total and waived counts, and the 64 most recent warnings and errors
+  from the messenger, including IDs, severity, type, text and associated objects. Text and object
+  data have size limits and a truncation flag. Unexpected diagnostics are printed and counted in
+  `stats().validationMessages`, which the integration tests check.
 
 ## Shaders
 
@@ -193,10 +196,11 @@ The portable contract is described in `../../help/01-device-contract.md`.
   `VK_RENDERING_SUSPENDING_BIT`; a resumed part of a multisampled pass skips the barrier that
   orders the writes of the multisampled images. `submit` checks that a suspended list is followed
   by a resumed one, and the encoder fails a barrier, dispatch, copy, timestamp or other pass
-  between two parts. The validation layers through 1.4.304 report the list after a part that
-  resumes and suspends as resuming nothing (`VUID-VkSubmitInfo2-commandBuffer-06192`, the
-  `vkQueueSubmit2` path updates its tracking before checking it); the device drops that one report,
-  whose rule `submit` checks itself.
+  between two parts. Khronos layers 1.4.304 through 1.4.328 can report the final part after a
+  middle part as resuming nothing (`VUID-VkSubmitInfo2-commandBuffer-06192`). The waiver requires
+  a matching queue, submission thread and command buffer index in an already checked split pass.
+  The diagnostic stays in the report. The waiver expires at 1.4.329, where the layer correctly
+  updates its suspension state.
 - The encoder records a command only for a state that changes: the pipeline variant, each vertex
   buffer binding, the index buffer and the push constants are compared with what the command
   buffer has. `stats()` counts draws, binds and push constant writes, so tests check the number

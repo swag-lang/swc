@@ -62,7 +62,9 @@ impl Renderer
 
     // Returns the last completed timings of a logical view, or null for a stale handle.
     //
-    // The returned statistics are borrowed until the renderer next draws that view or destroys it.
+    // Match [[Prism.FrameStats.submissionSerial]] to the report of the measured view submission.
+    // The statistics can be older than the last submission and are borrowed until the renderer
+    // next draws that view or destroys it.
     mtd const frameStats(view: RenderViewHandle)->maybe *const FrameStats
     {
         let state = .stateOf(view)

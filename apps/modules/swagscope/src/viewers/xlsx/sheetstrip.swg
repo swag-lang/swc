@@ -216,20 +216,15 @@ impl SheetStrip
         where ends any SurfaceWnd.children
         where ends any Wnd
     {
-        let others    = .overflowSheets()
-        with let menu = MenuCtrl.createPopup(me, owner: .commandTarget)
+        let sheet = OptionSheet.View.create(.more, func|strip = me|(page)
         {
-            for sheet in others
+            for name, i in strip.names where not name.isLocallyVisible()
             {
-                for index, i in me.sheets where index == sheet
-                {
-                    let option = Format.toString("sheet: %", sheet + 1)
-                    let item = menu.addRadioItem(me.names[i].text(), WorkbookCommands.Sheet, checked: sheet == me.active)
-                    item.setArguments([option.toString()])
-                }
+                let index = strip.sheets[i]
+                page.addChoice(name.text(), index == strip.active, func|strip, index|() { strip.selectSheet(index) })
             }
-        }
-
-        discard menu.doModal(.more, autoDestroy: true)
+        }, owner: .commandTarget)
+        sheet.afterChoice = .Close
+        sheet.doModal(.more, autoDestroy: true)
     }
 }

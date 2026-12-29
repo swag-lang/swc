@@ -322,6 +322,7 @@ struct MemoryChecker
     contentLed:   MarkTable             // By type and type of what owns: whether the addresses of the first lead to what the second owns
     pathEnded:    Array!{TypeId}        // Types of the objects that have the place of the event looked at inside
     apart:        Array!{ApartPlace}    // Places that the clauses `apart from` of the function name
+    isOneApart:   bool                  // These clauses are all about one object and the same parameters
     joining:      Joining               // Whether the function can join such a place with what it is apart from
     joiningOf:    MarkTable             // By parameter: the same, when the function relies on its callers
     isAssuming:   bool                  // The function is judged as if its parameters were apart from each other
@@ -1345,5 +1346,6 @@ private func textOfRaw(kind: RawKind)->string
     case .Object:  return "that each of these objects starts or ends its life once"
     case .Danger:  return "what this function asks of its callers"
     case .Bare:    return "what this function does with an address without a type"
+    case .Overwrite: return "that no task uses the lock or the atomic that this assignment writes over"
     }
 }

@@ -10,7 +10,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     defer discard catch File.delete(fileName)
     let original  = expect File.readAllBytes(fileName)
     var host: HeadlessHost
-    let workspace = testWorkspace(ref host)
+    let workspace = testWorkspace(ref host, width: 880, height: 420)
     defer host.shutdown()
     let window = workspace.primary
     window.openFile(fileName, remember: false)
@@ -43,8 +43,26 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 
     // A cover has no meaning until pages are paired.
     Swag.require(window.sendComputeCommandStateEvent("scope.pdf.coverPage").disabled)
-    window.sendCommandEvent("scope.pdf.layoutFacing")
-    Swag.require(pdf.pageLayout == .Facing)
+    var choseLayout: bool
+    host.app.sigFrame += func|host = ref host, ref choseLayout|(_)
+    {
+        if let root = host.capturedPopupMenu() where not choseLayout
+        {
+            choseLayout = true
+            host.finishAnimations()
+            let area = host.surfaceWnd.surfaceRect()
+            Swag.require(root.surfaceRect().bottom() <= area.bottom() + root.themeMetrics().menuPopup_ShadowSize)
+            Swag.require(host.openPopupSubMenu(appStrings().scene_Layout))
+            let layout = unwrap host.capturedPopupMenu()
+            Swag.require(layout.items[0]!.checked and layout.items.back()!.disabled)
+            Swag.require(host.clickPopupMenuItem("scope.pdf.layoutFacing"))
+        }
+    }
+
+    host.clickWnd(view.zoomLabel)
+    host.app.sigFrame.clear()
+    host.pumpPostedEvents()
+    Swag.require(choseLayout and pdf.pageLayout == .Facing)
     window.sendCommandEvent("scope.pdf.coverPage")
     Swag.require(pdf.coverPage)
     window.sendCommandEvent("scope.pdf.next")

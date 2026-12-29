@@ -642,6 +642,7 @@ impl IRenderOverlay for RejectHostView
     for report, index in reports
     {
         Swag.require(report.status == .Submitted and report.serial == index + 1)
+        Swag.require((unwrap renderer.frameStats(requests[index].view)).submissionSerial == 0)
     }
 
     let last = ref reports[2]
@@ -666,12 +667,15 @@ impl IRenderOverlay for RejectHostView
     requests[1].overlays = overlays
     requireError(try renderer.renderViews(ref world, requests, reports), Swag.SystemError)
     Swag.require(reports[0].status == .Submitted and reports[0].serial == 4)
+    let completed = unwrap renderer.frameStats(requests[0].view)
+    Swag.require(completed.gpuTimed and completed.submissionSerial == 1)
     Swag.require(reports[1].status == .Failed and reports[1].serial == 5)
     Swag.require(reports[2].status == .Skipped and reports[2].serial == 0)
     Swag.require(not (expect reports[1].pollReady(gpu)) and not (expect reports[2].pollReady(gpu)))
 
     expect renderer.renderViews(ref world, requests[2 until 3], reports[2 until 3])
     Swag.require(reports[2].status == .Submitted and reports[2].serial == 6)
+    Swag.require((unwrap renderer.frameStats(requests[2].view)).submissionSerial == 3)
     expect reports[2].waitForUses(gpu)
     Swag.require(expect reports[2].pollReady(gpu))
 }

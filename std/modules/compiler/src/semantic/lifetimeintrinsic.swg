@@ -219,6 +219,10 @@ func lowerInit(body: *Body, node: NodeId)
     {
         markRaw(body, .Object, node)
     }
+    else
+    {
+        markOverwrite(body, range.first, node)
+    }
 
     if list.count == 0
     {

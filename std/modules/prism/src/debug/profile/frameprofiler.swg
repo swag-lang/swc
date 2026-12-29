@@ -422,8 +422,8 @@ internal impl FrameProfiler
     }
 
     // Ends the open frame, whose work `tickets` submitted, and publishes every frame whose GPU
-    // results are ready.
-    mtd endFrame(device: IDevice, tickets: [..] const SubmitTicket)
+    // results are ready. `submissionSerial` associates the timings with a submitted view.
+    mtd endFrame(device: IDevice, tickets: [..] const SubmitTicket, submissionSerial = 0_u64)
     {
         if not .enabled
         {
@@ -444,7 +444,9 @@ internal impl FrameProfiler
 
         stats.jobs.clear()
         stats.passes.clear()
-        stats.frameIndex = .frames
+        stats.frameIndex       = .frames
+        stats.submissionSerial = submissionSerial
+
         stats.startNs    = .frameStart
         stats.submitNs   = end
         stats.frameMs    = .frames ? milliseconds(.frameStart, end) : 0

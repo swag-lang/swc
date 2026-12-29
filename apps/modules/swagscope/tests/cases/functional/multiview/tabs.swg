@@ -333,7 +333,7 @@ using Core, Gui, Pixel
     defer discard catch Directory.delete(folder, recurse: true)
     let file      = expect Path.absolute(scopeTestFixturePath("cpp/sample.cpp"))
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(ref host)
+    let workspace = testWorkspace(ref host, width: 880, height: 420)
     defer host.shutdown()
     workspace.openDocument(file, newTab: true)
     openViews(ref host, workspace)
@@ -356,10 +356,18 @@ using Core, Gui, Pixel
             return
         }
 
-        for item, index in menu.items where item and not item.separator and not item.hidden
+        let area   = host.surfaceWnd.surfaceRect()
+        let shadow = menu.themeMetrics().menuPopup_ShadowSize
+        Swag.require(menu.surfaceRect().bottom() <= area.bottom() + shadow)
+        checked = true
+        Swag.require(host.openPopupSubMenu(appStrings().lens_File))
+        let actions = unwrap host.capturedPopupMenu()
+        Swag.require(actions.surfaceRect().bottom() <= area.bottom() + shadow)
+
+        for item, index in actions.items where item and not item.separator and not item.hidden
         {
             Swag.require(item.icon.isValid(), item.id)
-            for peer, next in menu.items where next > index and peer and not peer.separator and not peer.hidden
+            for peer, next in actions.items where next > index and peer and not peer.separator and not peer.hidden
             {
                 Swag.require(item.icon.index != peer.icon.index, item.id)
             }
@@ -368,7 +376,7 @@ using Core, Gui, Pixel
         for item in fileMenu.items where item and not item.separator
         {
             var found = false
-            for row in menu.items where row and row.id == item.id and not row.hidden
+            for row in actions.items where row and row.id == item.id and not row.hidden
             {
                 found = row.icon.index == item.icon.index
                 break
@@ -377,7 +385,6 @@ using Core, Gui, Pixel
             Swag.require(found, item.id)
         }
 
-        checked = true
         Swag.require(host.clickPopupMenuItem(ViewerCommands.CopyPath))
     }
 
@@ -514,7 +521,8 @@ using Core, Gui, Pixel
     var point  = tabs.localToSurface(tabs.items.back().rect.center())
     host.surface.surfaceToScreen(ref point)
     Swag.require(target == 0)
-    host.clickPopupMenuItemWhenShown(TabCommands.Select)
+    let label = tabs.label(target)
+    host.activateOptionRowWhenShown(label)
     host.click(point)
     host.pumpPostedEvents()
     Swag.require(host.autoHandled and workspace.active == target)

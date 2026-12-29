@@ -241,10 +241,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Evidence: The encoding suite on lavapipe reproduces eight known reports with layer 1.4.309 and
   none with 1.4.363. The four-part serial and parallel encodings match the unsplit pass pixel for
   pixel. At 1.4.363 the GPU and Prism encoding suites also pass synchronization validation.
-  The GPU-assisted split-pass probe retains two `WARNING-Setting-Limit-Adjusted` startup
-  diagnostics and sees no additional messages while rendering or reading back.
-- Next: Make a repeatable GPU-assisted test lane that checks the expected setup diagnostics and
-  fails on any new diagnostic. Keep timing runs separate from instrumented runs.
+- Evidence: The opt-in `integration.renderer.vulkan.gpu_assisted` test checks the two
+  `WARNING-Setting-Limit-Adjusted` setup reports and fails on every additional raw message
+  through serial and parallel split-pass
+  encoding, submission and readback. The Prism test guide records the reference driver and
+  the layer settings for a separate, untimed run.
 - Related: std.prism.030, std.prism.057
 
 ### std.prism.gpu.021 — Prove backend paths contribute to the rendered result

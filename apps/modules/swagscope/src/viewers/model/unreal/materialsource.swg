@@ -1698,7 +1698,7 @@ private func readOperand(package: *const Package, bytes: [..] const u8, defaultV
     return try readSignal(package, bytes, parameters, depth, steps)
 }
 
-private func readTextureObject(package: *const Package, object: ObjectExport, parameters: *const MaterialParameters)->SurfaceValue fail
+func readTextureObject(package: *const Package, object: ObjectExport, parameters: *const MaterialParameters)->SurfaceValue fail
 {
     var reader = try package.objectData(object)
     try package.beginObjectProperties(ref reader)

@@ -5,7 +5,7 @@ using Core, Core.Math
 
 // A graph value either has geometric gradients, is uniform, or depends on
 // fragment data for which this translator cannot supply sample gradients.
-private enum MaterialGraphVariation
+enum MaterialGraphVariation
 {
     Uniform
     Object
@@ -13,14 +13,14 @@ private enum MaterialGraphVariation
     Fragment
 }
 
-private struct MaterialGraphValue
+struct MaterialGraphValue
 {
     id:        u32
     components: u32 = 4
     variation: MaterialGraphVariation
 }
 
-private struct MaterialGraphScope
+struct MaterialGraphScope
 {
     package: *const Package
     output:  HashTable!{u64, MaterialGraphValue}
@@ -28,7 +28,7 @@ private struct MaterialGraphScope
     call:    ObjectExport
 }
 
-private struct MaterialColorGraph
+struct MaterialColorGraph
 {
     mounts:     *ProjectMounts
     parameters: *MaterialParameters
@@ -219,6 +219,9 @@ impl MaterialColorGraph
 
         switch kind
         {
+        case "MaterialExpressionCustom":
+            return try lowerCustomMaterial(me, frame, object, depth)
+
         case "MaterialExpressionConstant", "MaterialExpressionConstant2Vector", "MaterialExpressionConstant3Vector",
              "MaterialExpressionConstant4Vector", "MaterialExpressionScalarParameter", "MaterialExpressionVectorParameter":
             var steps: u32
@@ -575,6 +578,11 @@ impl MaterialColorGraph
         }
 
         .specialized = .specialized or connected
+        return .sampleTexture(map, uv, output)
+    }
+
+    mtd sampleTexture(map: string, uv: MaterialGraphValue, output: u32)->MaterialGraphValue
+    {
         let dx = uv.variation == .Projected ? Format.toString("x%.xy - v%.xy", uv.id, uv.id) : String.from("splat2(0)")
         let dy = uv.variation == .Projected ? Format.toString("y%.xy - v%.xy", uv.id, uv.id) : String.from("splat2(0)")
         let text = Format.toString("sampleMaterialTexture(input, .%, v%.xy, %, %)", map, uv.id, dx, dy)
@@ -626,7 +634,7 @@ private func materialGraphMapName(slot: Prism.TextureSlot)->string
     }
 }
 
-private func materialGraphName(package: *const Package, object: ObjectExport, field: string)->String fail
+func materialGraphName(package: *const Package, object: ObjectExport, field: string)->String fail
 {
     var value = Archive{bytes: try landscapeExpressionProperty(package, object, field)}
     return value.bytes.count == 8 ? try package.readNumberedName(ref value) : String{}

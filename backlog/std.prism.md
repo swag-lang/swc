@@ -513,6 +513,10 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Progress: The [offline profile report](../tools/std/prism/profile/README.md#summarize-measured-gpu-passes)
   counts measured and unmeasured frames. Per-pass GPU medians and p95 use recorded samples,
   including measured zero, and sum repeated pass names within each frame.
+- Progress: The per-view profile timeline records changed presentation notifications on a host
+  track. A request serial joins each notification to its measured frame and submission ticket
+  when available. The capture counts presentation events and records when its storage limit is
+  reached. The timestamp is the host notification time.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.
@@ -520,7 +524,6 @@ window samples the scene texture directly. Headless callers can request CPU read
   one bar per pass and frame job with its median and p95, frame, CPU, GPU and critical-path
   medians, and a switch over `View.setProfiling`. Run the per-pass benchmark on GPU machines.
   Time copy-queue passes and reset their queries from the host.
-  Trace the displayed serial and presentation time alongside the submission report.
   Distinguish runnable delay, worker time, device executor waits, slot reuse and actual
   presentation. Preserve missing transfer timestamps as unavailable. Check a trace with
   overlapping queues and a dropped frame against the host in std.prism.frame.018.

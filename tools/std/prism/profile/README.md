@@ -28,6 +28,11 @@ tab for capture counts and paths.
 
 - **Frames** marks the interval up to CPU submission. Match `frame_index` to follow the same
   frame's GPU work after submission.
+- **Host presentation** records when the presenter first reports each newly displayed request
+  through `View.setPresentedFrame`. Match `frame_request` to the corresponding event on the
+  **Frames** track, which carries queue tickets and any hosted submission serial. The timestamp
+  measures the host notification and can precede display scanout. `capture.json` counts events and
+  events omitted after reaching the presentation capture limit.
 - **Prism CPU** has one track per thread with recorded jobs. Perfetto sorts the tracks by their
   operating system names, such as **Prism Device** or **Swag Job**. Threads with the same name
   sort by ID. Threads with no name appear last and display their ID. Parallel jobs appear on

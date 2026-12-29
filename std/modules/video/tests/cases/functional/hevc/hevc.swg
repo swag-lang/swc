@@ -157,7 +157,7 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
 
     var reader: BitReader
     reader.init([0xFF_u8, 0xFF, 0xF8])
-    requireError(try Hevc.readShortTermRps(ref reader, ref sets[0], 1, 2), Errors.InvalidFormatError)
+    requireError(try Hevc.readShortTermRps(ref reader, sets, 1, 2), Errors.InvalidFormatError)
 }
 
 // A complete reference NAL must not let the reference check hide a truncated following length.

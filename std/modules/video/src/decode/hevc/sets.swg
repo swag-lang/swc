@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
 //! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
@@ -447,7 +448,7 @@ impl Sps
 
         for index in .numShortTermRps
         {
-            try readShortTermRps(reader, ref .shortTermRps[0], index, .numShortTermRps)
+            try readShortTermRps(reader, .shortTermRps, index, .numShortTermRps)
         }
 
         .longTermRefPics = reader.bit() != 0
@@ -950,7 +951,7 @@ func readProfileTierLevel(reader: *BitReader, maxSubLayersMinus1: u32)->u32 fail
 // A set may state its pictures directly, or predict them from an earlier set by shifting every
 // delta by one picture order count difference; the prediction is resolved here so nothing
 // downstream has to know which spelling the stream used.
-func readShortTermRps(reader: *BitReader, sets: [*] ShortTermRps, index, count: u32) fail
+func readShortTermRps(reader: *BitReader, sets: [..] ShortTermRps, index, count: u32) fail
 {
     var target: ShortTermRps
 

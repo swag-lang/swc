@@ -259,6 +259,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   p99 for the 256-item control with three available workers and competing jobs from 155 to
   322 µs. The 7,600-item p99 under the same load stayed near 1.88 ms. Keep equal spans for
   bounded passes.
+- Evidence: The CPU recording-cost update visits only density buckets reached by each list.
+  A whole pass contributes the same sample to every bucket. Across 96 paired Release updates
+  with the same list timings and commands, the learned costs matched exactly. The p95 fell from
+  18.1 to 10.8 µs for 192 whole passes, 26.3 to 12.9 µs for 432 mixed lists, and 475 to 123 µs
+  for 6,688 split lists. These timings cover cost learning after submission.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small

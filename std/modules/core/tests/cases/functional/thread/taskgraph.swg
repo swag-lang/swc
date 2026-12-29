@@ -420,3 +420,35 @@ struct JobFailure
     expect graph.join(helpPool: false)
     Swag.require(shown and not ranUnrelated.isRaised())
 }
+
+// Readiness is available on caller, spawned and dependent jobs only while timing is enabled.
+#test
+{
+    var graph: Threading.TaskGraph
+    for enabled in [false, true, false]
+    {
+        var parentReady, childReady, nextReady: u64
+        graph.setRunnableTiming(enabled)
+        let parent = graph.addCaller(func|ref parentReady, ref childReady|(job)
+        {
+            parentReady = job.readyAt()
+            discard job.spawn(func|ref childReady|(child) { childReady = child.readyAt() })
+        })
+        let next = graph.add(func|ref nextReady|(job) { nextReady = job.readyAt() })
+        graph.precede(parent, next)
+        let before = Time.monotonicTicks()
+        expect graph.run()
+        let after = Time.monotonicTicks()
+        if enabled
+        {
+            Swag.require(before <= parentReady and parentReady <= childReady)
+            Swag.require(childReady <= nextReady and nextReady <= after)
+        }
+        else
+        {
+            Swag.require(parentReady == 0 and childReady == 0 and nextReady == 0)
+        }
+
+        graph.reset()
+    }
+}

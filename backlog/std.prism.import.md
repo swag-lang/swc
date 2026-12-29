@@ -436,19 +436,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   affected results. Reject obsolete reads after remount.
 - Related: std.prism.import.033, std.prism.import.037
 
-### std.prism.import.036 — Scale reverse dependency queries for shared project assets
-
-- Tags: #optim #test #memory #3d #streaming
-- Next: Benchmark ReverseIndex.build and affectedBy separately for stars, diamonds and deep
-  chains at 1k, 10k and 100k readers. Compare indexed membership and an iterative worklist with
-  addUnique and recursive collect.
-- Evidence: For 10k distinct readers of one file the linear duplicate checks can each incur
-  49,995,000 name comparisons per phase.
-- Done when: Report build, update, query and memory costs. Return each affected asset once in
-  stable order without quadratic scans or stack growth on deep chains. Verify edge removal and
-  renamed inputs.
-- Related: std.prism.import.037, std.assets.001
-
 ### std.prism.import.037 — Reconstruct the exact dependency closure of an imported zone
 
 - Tags: #feature #test #3d #streaming
@@ -460,7 +447,7 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Done when: For each edit compare incremental output with an independent clean build. Explain
   every invalidation. Test a new optional file, removed dependency, cycle and two equal-content
   assets with distinct provenance. Preserve both readers after deduplication.
-- Related: std.prism.import.034, std.prism.import.036, std.prism.shaders.094
+- Related: std.prism.import.034, std.prism.shaders.094
 
 ### std.prism.import.038 — Keep source revisions consistent through publication
 

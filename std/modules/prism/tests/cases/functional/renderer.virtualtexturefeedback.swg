@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Core.Math
 
 const VirtualFeedbackStage = #run testStage("collectVirtualFeedback", """
     struct FeedbackTestPush
@@ -202,4 +202,160 @@ func exerciseFeedbackViews(gpu: IDevice)
     let device = openTestDevice()
     defer closeTestDevice(device)
     exerciseFeedbackViews(device)
+}
+
+func exerciseMaskedShadowFeedback(gpu: IDevice, virtual = false)
+{
+    if not gpu.features().fragmentStores
+    {
+        return
+    }
+
+    var scene = texturedSquare({})
+    scene.textures[0].image = NoImage
+    scene.materials[0].alphaMode = .Mask
+    scene.materials[0].unlit = false
+    scene.materials[0].doubleSided = true
+    for ref uv in scene.meshes[0].primitives[0].texCoordSets[0]
+    {
+        deref uv = {0.25, 0.5}
+    }
+
+    var image = Pixel.Image.create(256, 8, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(255, 96, 20))
+    var files = documentFiles()
+    let path = files.write("virtual-shadow-pages.swagpack", [])
+    expect Cook.VirtualTexture.cook(path.toString(), ref image, {usage: .Color})
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.shadows.enabled = true
+    renderer.settings.shadows.atlasSize = 512
+    renderer.settings.shadows.cascadeSize = 256
+    renderer.settings.shadows.cascadeCount = 1
+    renderer.settings.shadows.virtual.enabled = virtual
+    renderer.settings.shadows.virtual.poolSize = 1024
+    if virtual and not VirtualShadowMaps.supports(renderer.settings.shadows, 1, gpu.features())
+    {
+        return
+    }
+
+    expect renderer.upload(ref scene)
+    expect renderer.bindVirtualBaseColor(0, path.toString(), capacity: 9, budget: 4 * 1024 * 1024)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let sun = Matrix4x4.createLookAt({0, 0, 3}, {0, 0, 0}, {0, 1, 0}).inverted()
+    discard world.addLight({kind: .Directional, intensity: 2}, sun)
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    discard expect gpu.readTargetTexels(target)
+    let feedback = expect renderer.takeVirtualBaseColorFeedback()
+    var cameraSamples, shadowSamples: u64
+    for request in feedback.requests
+    {
+        Swag.require(request.material == 0 and request.page.mip == 0 and request.page.x == 0)
+        if request.offscreen
+        {
+            shadowSamples += request.samples
+        }
+        else
+        {
+            cameraSamples += request.samples
+        }
+    }
+
+    Swag.require(cameraSamples > 0 and shadowSamples > 0,
+        Format.toString("virtual shadow mode %, camera samples %, shadow samples %", virtual, cameraSamples, shadowSamples))
+    Console.printf("Virtual texture feedback with virtual shadows %: % camera, % shadow samples\n",
+                   virtual, cameraSamples, shadowSamples)
+}
+
+// Masked shadow casters use their own partition even when the camera also needs the same page.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    exerciseMaskedShadowFeedback(device)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    exerciseMaskedShadowFeedback(device)
+    exerciseMaskedShadowFeedback(device, virtual: true)
+}
+
+// Offscreen demand has its own admission limit and losing one view leaves the other view's reads alive.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    var scene = texturedSquare({})
+    scene.textures[0].image = NoImage
+    var image = Pixel.Image.create(1024, 512, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(255, 96, 20))
+    var files = documentFiles()
+    let path = files.write("virtual-demand-admission.swagpack", [])
+    expect Cook.VirtualTexture.cook(path.toString(), ref image, {usage: .Color})
+    var renderer = expect Renderer.create(device, {quality: .Reference})
+    expect renderer.upload(ref scene)
+    expect renderer.bindVirtualBaseColor(0, path.toString(), capacity: 12, budget: 4 * 1024 * 1024)
+    let cut = renderer.createView()
+    let live = renderer.createView()
+    // Manual dispatch leaves all admissions queued until the test decides when to read them.
+    let loader = Memory.new!{Streaming.Loader}()
+    deref loader = Streaming.Loader.create({manual: true, stagingBudget: 8 * 1024 * 1024})
+    renderer.virtualTextureLoader = loader
+
+    var demands: Array!{VirtualBaseColorDemand}
+    for i in 8_u32
+    {
+        demands.add({0, {1, i % 4, i / 4}, 10000, true})
+    }
+
+    for x in 3_u32
+    {
+        demands.add({0, {0, x, 0}, 16, false})
+    }
+
+    var first: VirtualBaseColorStreaming
+    expect renderer.requestVirtualTextureLoads(loader, cut, 0, demands.toSlice(), ref first)
+    Swag.require(first.requested == 5)
+    Swag.require(renderer.virtualTextureLoads[0].demand.page.mip == 0)
+    Swag.require(renderer.virtualTextureLoads[3].demand.offscreen and renderer.virtualTextureLoads[4].demand.offscreen)
+
+    demands.clear()
+    for i in 32_u32
+    {
+        demands.add({0, {0, i % 8, i / 8}, 64 - i, false})
+    }
+
+    var second: VirtualBaseColorStreaming
+    expect renderer.requestVirtualTextureLoads(loader, live, 0, demands.toSlice(), ref second)
+    Swag.require(second.requested == 27 and renderer.virtualTextureLoads.count == 32)
+    expect renderer.resetView(cut)
+    var published: VirtualBaseColorStreaming
+    expect renderer.publishVirtualTextureLoads(loader, ref published)
+    Swag.require(published.published == 0 and renderer.virtualTextureLoads.count == 27)
+    for load in renderer.virtualTextureLoads
+    {
+        Swag.require(load.view.generation == live.generation)
+        loader.waitFor(load.request)
+    }
+
+    expect renderer.publishVirtualTextureLoads(loader, ref published)
+    Swag.require(published.published == 4 and renderer.virtualTextureLoads.count == 23)
+    let mount = (unwrap renderer.virtualTextureMounts.tryFind(0)).value
+    for x in 4_u32
+    {
+        Swag.require(mount.atlas.isResident({0, x, 0}))
+    }
+
+    renderer.unbindVirtualBaseColor(0)
+    Swag.require(renderer.virtualTextureLoads.isEmpty() and not renderer.virtualTextureLoader)
 }

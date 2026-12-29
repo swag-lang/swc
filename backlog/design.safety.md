@@ -809,6 +809,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Limit: a call through a function of a C library can take any lock. The aliases of `std/modules/linux` need `never locks`, about 233 of them.
 - Decided: `#global #[Swag.NeverLocks]` gives `never locks` to each function of the source that has no clause about locks or waits
   (`threads.never_locks.swg`). `core` can use it in step 3, once the compiler that builds `swc` first knows this attribute.
+- Question for the owner (C50): a parallel loop that captures one struct of several `Swag.Rects` and writes through two of its fields is refused, because nothing
+  says that the fields show storages apart. It is right to refuse: the same loop over two local `Rects` is accepted only because the loop and the caller prove
+  them apart, and two fields of a struct can be cut from one storage. `pixel/src/image/decode/jxr/low.swg` is in this case. Either a struct can say that its
+  views are apart, and whoever makes it proves it, or that file keeps a trusted block at each loop.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, design.safety.007, language.parallelism.002
 
@@ -990,14 +994,67 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: that trusted block is removed, with a right program and a wrong one in `tests/strict/threads`.
 - Related: design.safety.004, design.safety.005
 
-### design.safety.011 — A synchronized object can be moved out while another task uses it
+### design.safety.011 — A function can move a synchronized object that it lent to a task
 
 - Tags: #safety #threads #soundness
-- Problem: `var other = #move one`, in the closure of a task, takes the whole of an object made of atomics while another task works on it, and is accepted.
-  A move reads the object with no synchronization, and can write what it leaves behind.
-- Evidence: a `Counter` holding a `Swag.AtomicValue!{u32}`, moved by `#move` in one task while the caller adds to it, gives no diagnostic. A plain copy is
-  refused by the language (`sema_err_cannot_copy_nocopy`).
-- Next: check what the move writes in the source, then treat the move of a value that holds a lock or an atomic as its assignment is treated: it needs trust.
-  A move through a pointer (`#move deref counter`) is the same case.
-- Done when: the move is refused in strict code while another task can use the object, and a test keeps the right neighbours accepted.
+- Problem: a function that lends to a task a local variable made of atomics or locks can move that variable while the task runs, and is accepted. Moving reads
+  the object with no synchronization and writes what it leaves behind. A move through a pointer or of a captured variable needs trust, as an assignment does.
+- Evidence: `group.spawn(func|ref one|() { bump(ref one) })` followed, before `join`, by `var other = #move one` gives no diagnostic.
+- Next: in the threads checker, make a move of a lent variable a write that meets the loan, also when the loan is shared. Assigning over it is refused today
+  wherever the storage is.
+- Done when: that program is refused, and a move of a variable that no task has is accepted.
 - Related: design.safety.005
+
+### design.safety.012 — A condition of an operator is not proven when a generated comparison calls it
+
+- Tags: #safety #values #soundness
+- Problem: `==` on a tuple, an array or a struct that holds a type with `opEquals` calls a generated function, and `a == b` on the type itself does too. The strict checkers skip the generated functions, so a clause `when` of `opEquals` is neither proven nor tested: the body runs with a false fact. Other clauses of `opEquals` are probably lost the same way.
+- Evidence: `struct S { v: u64 }`, `mtd opEquals(o: S)->bool when o.v < 4`, then `a == b` with `v` of 100 million is accepted and runs. `strict/threads/threads.swg` returns early for the kind `.Equal`.
+- Next: Judge the calls that a generated comparison makes, or refuse an `opEquals` with a clause that the generated code cannot prove.
+- Done when: the program above is refused.
+- Related: design.safety.007
+
+### design.safety.013 — `never recurses` is not checked through an interface
+
+- Tags: #safety #values #soundness
+- Problem: A method that says `never recurses` can call itself through an interface value: the call takes the word of the interface method, and no circle is looked for through it.
+- Evidence: `impl I for S { mtd impl f() { let i: I = me; i.f() } }` with `mtd f() where never recurses` in `I` is accepted and overflows the stack. `strict/values/circle.swg` only follows direct calls.
+- Next: Find the circles through the implementations of an interface method that says `never recurses`, or ask an implementation to make no call through an interface that says nothing about it.
+- Done when: the program above is refused.
+- Related: design.safety.007
+
+### design.safety.014 — A task group that is moved leaves its loans behind
+
+- Tags: #safety #threads #soundness
+- Problem: What a task group or a `Swag.Task` has on loan is judged by the variable that holds it. Moving the group away, by `return #move group` or into a list, leaves the loans with the old variable: the tasks outlive what they use.
+- Evidence: `var total = 0_u32; var group: Swag.TaskGroup; group.spawn(func|ref total|() { total += 1 }); return #move group` is accepted.
+- Next: Treat the move of a group or of a task that has a loan as needing trust, or follow the loan to where the group goes.
+- Done when: the program above and `list.add(#move group)` are refused.
+- Related: design.safety.007
+
+### design.safety.015 — The order in which the fields of a struct are dropped is ignored for loans
+
+- Tags: #safety #threads #soundness
+- Problem: A group that is a field waits for its tasks when the struct drops it. Fields drop in reverse order, so a field declared after the group ends before the tasks do.
+- Evidence: `struct S { group: Swag.TaskGroup, data: D }`, a task spawned on `s.group` with `ref v = s.data`: confirmed at run time, `data` drops while the task still uses it.
+- Next: Compare the places of the group and of what is lent inside one variable: what is lent must be declared before the group.
+- Done when: the program above is refused, and the same struct with `data` first is accepted.
+- Related: design.safety.007
+
+### design.safety.016 — A call through a value drops what the callee lends
+
+- Tags: #safety #threads #soundness
+- Problem: A function or a method that says `where lends x to group` can be taken as a function value or implement an interface method that says nothing. A call through the value then makes no loan.
+- Evidence: `let cb = ref start` with `start` saying `where lends total to group`, then `cb(ref group, ref total); total += 1` is accepted. The same through an interface.
+- Next: Refuse taking such a function as a value, and an implementation that lends where its interface method does not say it, as the other clauses are refused.
+- Done when: both programs are refused.
+- Related: design.safety.007
+
+### design.safety.017 — A lend does not say which group of an object holds the loan
+
+- Tags: #safety #threads #soundness
+- Problem: `where lends total to g` names a parameter. When `g` holds two groups, waiting for one of them ends the loan that the other one has.
+- Evidence: `start` spawns on `g.b`; the caller calls `g.a.join()` and then writes `total`: accepted while the task runs.
+- Next: Carry the path of the group in the lend, or let a wait on a group that is a field of the named object end nothing.
+- Done when: the program above is refused, and a wait on the object that was named still ends the loan.
+- Related: design.safety.007

@@ -1255,6 +1255,25 @@ interface IPipelinePreparation
         where ends me
 }
 
+// Optional device service for drawing with pipelines prepared in the background.
+interface IPipelineAdoption
+{
+    // Returns the prepared graphics pipeline described by `desc` when it is ready.
+    //
+    // The caller owns the returned handle on the underlying [[Gpu.IDevice]]. Release it through
+    // [[Gpu.IDevice.destroyPipeline]]. A device may start preparing on a miss. An empty
+    // handle leaves the caller on its current path and permits a retry on a later frame.
+    // The call neither waits for the build nor compiles a missing pipeline on the caller.
+    mtd adoptGraphicsPipeline(desc: PipelineDesc)->PipelineHandle
+        where ends me
+
+    // Returns the prepared compute pipeline described by `desc` when it is ready.
+    //
+    // The creation and ownership guarantees match [[Gpu.IPipelineAdoption.adoptGraphicsPipeline]].
+    mtd adoptComputePipeline(desc: ComputePipelineDesc)->PipelineHandle
+        where ends me
+}
+
 // Places a GPU timestamp on the CPU's monotonic clock. The zero value has no sample.
 struct CalibratedTimestamp
 {

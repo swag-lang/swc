@@ -166,6 +166,8 @@ struct RendererOptions
 
         // Builds material shaders and graphics pipelines off the render thread on Gpu.Vulkan.
         //
+        // A device with [[Gpu.IPipelineAdoption]] can also prepare optional effects in the background.
+        //
         // With Vulkan shader fallbacks, a shared neutral pipeline keeps resident geometry
         // visible while its specialized material cooks. Without them, pending draws wait.
         deferMaterialPipelines: bool

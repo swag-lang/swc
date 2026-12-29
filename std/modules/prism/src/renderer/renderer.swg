@@ -146,6 +146,8 @@ struct Renderer
     virtualTextureMounts:                HashTable!{u32, *VirtualTextureMount} // Virtual base-color overrides by material index.
     virtualTextureUsers:                 [3] SubmitTicket                    // Most recent atlas users, ordered on each queue.
     virtualTextureRanges:                Array!{VirtualTexturePageRange}     // Active shader page ID ranges, sorted by first page ID.
+    virtualTextureLoader:                maybe *Streaming.Loader              // Reads fine virtual pages on a worker.
+    virtualTextureLoads:                 Array!{VirtualTexturePageLoad}      // Bounded claims from live views.
     virtualTextureEpoch:                 u64                                 // Discards feedback from earlier sets of mounts.
     nextVirtualTexturePage:              u32 = 1                             // Page ID zero always means no request.
     packFiles:                           maybe *Streaming.FileSource
@@ -214,6 +216,7 @@ struct Renderer
     cooking:                             CookChoices     // What is cooked into `cookCache`.
     assetDecodeBudget:                    u64  = Cook.DefaultMemoryBudget
     deferredPipelines:                   maybe *VulkanDevice     // Builds material permutations off the render thread.
+    pipelineAdoption:                    maybe Gpu.IPipelineAdoption
     interactiveAccelerationWarmup:       bool     // The view can present software-traced frames while Vulkan starts its builder.
     streamOnUpload:                      bool = true
     imageStreaming:                      maybe *ImageStreaming     // Images streamed from their files, created by the first upload that has one.
@@ -339,9 +342,13 @@ impl Renderer
             result.settings.headlight        = 1
         }
 
-        if device is VulkanDevice as vulkan where options.deferMaterialPipelines and not thumbnail
+        if options.deferMaterialPipelines and not thumbnail
         {
-            result.deferredPipelines = vulkan
+            result.pipelineAdoption = catch cast(maybe Gpu.IPipelineAdoption, device) orelse null
+            if device is VulkanDevice as vulkan
+            {
+                result.deferredPipelines = vulkan
+            }
         }
 
         result.toneMapPipeline = try device.createPipeline(toneMapDesc())

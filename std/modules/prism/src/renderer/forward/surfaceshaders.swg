@@ -187,7 +187,8 @@ func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, i
         options |= Shading.SurfaceOptions.Lights
     }
 
-    if key.virtualBaseColor and hasStores and (pass == .Opaque or pass == .VisibilityResolve)
+    let maskedShadow = pass == .Shadow and key.alphaMode() == .Mask
+    if key.virtualBaseColor and hasStores and (pass == .Opaque or pass == .VisibilityResolve or maskedShadow)
     {
         options |= Shading.SurfaceOptions.VirtualTextureFeedback
     }

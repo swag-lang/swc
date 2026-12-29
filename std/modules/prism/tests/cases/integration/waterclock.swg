@@ -171,3 +171,74 @@ func sampleSpectrumClock(push: SpectrumClockProbe)
 
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
+
+// An enlarged view of the ocean still resolves the animation of distant swells.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().compute or not gpu.features().storageTextures
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene: Scene
+    scene.lights.add({kind: .Directional, intensity: 9, color: {1, 0.77, 0.49}})
+    var sun = Node{light: 0, hasMatrix: true}
+    sun.matrix = Matrix4x4.createLookAt({}, {-0.045, -0.162, 1}, {0, 1, 0}).inverted()
+    scene.nodes.add(#move sun)
+    scene.roots.add(0)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 8, brdfTableSamples: 4})
+    expect renderer.upload(ref scene)
+
+    let display = expect gpu.createTarget({width: 385, height: 217})
+    defer gpu.destroyTarget(display)
+    let view = renderer.createView()
+    defer renderer.destroyView(view)
+    var settings = cpuRenderSettings()
+    settings.environmentIntensity = 0
+    settings.shadows.enabled      = false
+    settings.toneMapper           = .PbrNeutral
+    settings.exposure             = {0.72}
+
+    let camera = OrbitCamera{target: {0, 0, -142}, distance: 142, pitch: Angle.fromDegrees(9.2),
+                             yaw: Angle.fromDegrees(2.4), sceneRadius: 900, nearClip: 0.05, verticalFov: Angle.fromDegrees(14)}
+    var bodies = [WaterSurface{geometry: .Ocean, wavelength: 12.5, waveHeight: 0.63, wind: {0.38, -1}, roughness: 0.14,
+                               foam: 0, reflectionDistance: 0, rippleStrength: 0}]
+    var views: [1] RenderView = [{view, camera, target: display, settings: settings,
+                                  background: {0.12, 0.21, 0.37, 1}, waterBodies: bodies, waterTime: 27.5}]
+    for height in [0.63_f32, 0]
+    {
+        bodies[0].waveHeight = height
+        views[0].waterTime   = 27.5
+        expect renderer.renderViews(ref world, views)
+        let first = expect Prism.readTarget(gpu, display)
+        views[0].waterTime = 28.7
+        expect renderer.renderViews(ref world, views)
+        let next = expect Prism.readTarget(gpu, display)
+
+        var changed: u32
+        for y in 30_s32 until 100
+        {
+            for x in 195_s32 until 330
+            {
+                let difference = Math.abs(cast(s32, next.pixelColor(x, y).r) - cast(s32, first.pixelColor(x, y).r))
+                changed += difference >= 5 ? 1 : 0
+            }
+        }
+
+        if height > 0
+        {
+            Swag.require(changed > 800, "the telephoto view lost the animated swell beyond the fine ocean mesh")
+        }
+        else
+        {
+            Swag.require(changed == 0, "flat water changes with the spectrum clock")
+        }
+    }
+}

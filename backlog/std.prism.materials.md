@@ -1430,12 +1430,21 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.032 — Calibrate ocean spectra and preserve distant wave detail
 
 - Tags: #feature #test #gpu #rendering #3d
+- Evidence: Tern Inlet uses three 64² domains of 100, 25 and 6.25 m. The existing geometry
+  fades the largest band between 44 and 104 m on a grid axis. Ocean shading restores the missing
+  slope of that band while the projected footprint still resolves it. Three displacement texture
+  samples supply the correction only where the screen needs more slope than the mesh provides.
+- Evidence: In a fixed 14° lens test, 3,264 pixels of the distant reflection change by at least
+  five red display codes as the spectrum advances. The flat water control has zero such changes.
+  At 832 × 468 the foreground and the unresolved upper rows match their baseline crops pixel
+  for pixel across seven matched frames.
+- Cost: Three paired Vulkan runs on lavapipe at 832 × 468 timed 96 warmed telephoto frames per
+  variant. The water surface pass went from 30.06 to 30.94 ms median and from 36.97 to 42.90 ms
+  at p95. Whole-frame median and p95 went from 48.77 to 47.92 ms and from 61.00 to 63.53 ms.
 - Next: measure significant wave height, peak period, directional spread, slope variance
   and spatial autocorrelation of the [FFT bands](../std/modules/prism/src/renderer/water/shaders/waterspectrum.swg).
-  Compare deep and finite-depth targets such as JONSWAP and TMA. Test projected footprint
-  filtering and transfer lost slope variance to normals and roughness. Include Gerstner fallback.
-- Evidence: Tern Inlet uses three 64² domains of 100, 25 and 6.25 m. Along a grid axis
-  the largest band fades from 44 to 104 m independently of focal length and resolution.
+  Compare deep and finite-depth targets such as JONSWAP and TMA. Test the finer bands,
+  unresolved slope variance in roughness and the Gerstner fallback.
 - Done when: report spectral errors and repetition at fixed wind and seed. Bound highlight
   drift, shimmer and energy loss through ring changes, zoom, low grazing and aerial views
   against a dense reference. Record GPU cost per band and the effect of sharing FFTs across

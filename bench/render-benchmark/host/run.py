@@ -16,6 +16,7 @@ HANDOFF_MODES = ('Keep mirror', 'Replace mirror')
 HANDOFF_TIMINGS = ('Receipt', 'Render submission', 'Presentation')
 TRANSFORM_MODES = ('Individual', 'Caller column', 'Worker column')
 TRANSFORM_DENSITIES = (1, 13, 50, 100)
+RIG_LOADS = ('Unrelated', 'Sparse', 'Last joint each', 'Half', 'Dense', 'All')
 FAMILY_MODES = ('Independent', 'Producer chain', 'Shared overlay')
 FAMILY_SHAPES = tuple((size, count, mode) for size in range(2) for count in (1, 2, 4, 8)
                       for mode in range(1 if count == 1 else len(FAMILY_MODES)))
@@ -23,14 +24,14 @@ FAMILY_SHAPES = tuple((size, count, mode) for size in range(2) for count in (1, 
 
 def build(compiler, output, scenario):
     module = REPO / 'std/modules/prism'
-    if scenario in ('handoff', 'family', 'transforms'):
+    if scenario in ('handoff', 'family', 'transforms', 'deformation'):
         command = [str(compiler), 'build', '--artifact-kind', 'test']
     else:
         command = [str(compiler), 'test', '--engine', 'native', '--artifact-kind', 'executable']
     command.extend(['--module-file', str(module / 'module.swg'), '-bc', 'release',
                     '-n', 'prism-host-replay', '--out-dir', str(output)])
     sources = sorted((module / 'src').rglob('*.swg'))
-    if scenario != 'handoff':
+    if scenario not in ('handoff', 'deformation'):
         sources.append(module / 'tests/helpers/recordingdevice.swg')
     sources.append(HERE / f'{scenario}.swg')
     for path in sources:
@@ -175,6 +176,64 @@ def report_transforms(replays):
             print(f'| {density}% | {min(entries):,}–{max(entries):,} | {label} | ' + ' | '.join(columns) + f' | {rate:.2f} |')
 
 
+def rig_samples(log):
+    groups = {shape: {} for shape in range(2)}
+    indices = {}
+    frequency = workers = 0
+    scale = None
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if line.startswith('rig clock '):
+            _, _, clock, _, count = line.split()
+            frequency, workers = int(clock), int(count)
+        elif line.startswith('rig index '):
+            shape, skins, edges, stored, elapsed = map(int, line.split()[2:])
+            indices[shape] = (skins, edges, stored, elapsed)
+        elif line.startswith('rig scale '):
+            scale = tuple(map(int, line.split()[2:]))
+        elif line.startswith('rig tick '):
+            shape, tick, load, refresh, total, journal, palette, bounds, routes = line.split()[2:]
+            shape, tick, load, refresh, total, journal = map(int, (shape, tick, load, refresh, total, journal))
+            if (tick in groups[shape] or load != tick // 4 % len(RIG_LOADS) or not 0 < refresh <= total
+                    or (load == 0) != (journal == 0)):
+                raise ValueError(f'{log}: invalid rig sample for shape {shape}, tick {tick}')
+            groups[shape][tick] = ((refresh, total), (journal, palette, bounds, routes))
+
+    expected = set(range(192))
+    if (frequency <= 0 or scale is None or indices.keys() != groups.keys()
+            or any(ticks.keys() != expected for ticks in groups.values())):
+        raise ValueError(f'{log}: missing clock frequency, index sizes or rig samples')
+    if any(groups[0][tick][1] != groups[1][tick][1] for tick in expected):
+        raise ValueError(f'{log}: the rig layouts published different work')
+    return frequency, groups, indices, scale, workers
+
+
+def report_rigs(replays):
+    counts = {workers for _, _, _, _, workers in replays}
+    if len(counts) != 1:
+        raise ValueError('worker count changed across replay rounds')
+    print(f'{counts.pop()} runtime workers, {len(replays)} rounds. Median of run p50 / p99 in microseconds.')
+    print('| Skin layout | Skins | Joint entries | Index bytes | Extract median (ms) |')
+    print('| --- | ---: | ---: | ---: | ---: |')
+    layouts = ('Unique', 'Shared')
+    for shape, label in enumerate(layouts):
+        skins, entries, stored, _ = replays[0][2][shape]
+        extract = median([indices[shape][3] * 1000 / clock for clock, _, indices, _, _ in replays])
+        print(f'| {label} | {skins:,} | {entries:,} | {stored:,} | {extract:.2f} |')
+    entries, stored, _ = replays[0][3]
+    extract = median([scale[2] * 1000 / clock for clock, _, _, scale, _ in replays])
+    print(f'| 10,000 shared rigs | 1 | {entries:,} | {stored:,} | {extract:.2f} |')
+    print('\n| Skin layout | Load | Refresh | Whole tick |')
+    print('| --- | --- | ---: | ---: |')
+    for shape, label in enumerate(layouts):
+        for load, name in enumerate(RIG_LOADS):
+            columns = []
+            for metric in range(2):
+                runs = [[timing[metric] * 1_000_000 / clock for tick, (timing, _) in groups[shape].items()
+                         if tick // 4 % len(RIG_LOADS) == load] for clock, groups, _, _, _ in replays]
+                columns.append(duration_summary(runs, (0.5, 0.99)))
+            print(f'| {label} | {name} | ' + ' | '.join(columns) + ' |')
+
+
 def duration_summary(runs, percentiles):
     ordered = [sorted(run) for run in runs]
     values = [median([median(run) if percentile == 0.5 else run[math.ceil(percentile * len(run)) - 1]
@@ -224,7 +283,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family', 'transforms'), default='scheduling')
+    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family', 'transforms', 'deformation'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
     parser.add_argument('--trace-views', action='store_true', help='record view stages in scheduling replay logs')
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')
@@ -256,6 +315,8 @@ def main():
             replays.append(family_samples(log))
         elif args.scenario == 'transforms':
             replays.append(transform_samples(log))
+        elif args.scenario == 'deformation':
+            replays.append(rig_samples(log))
         else:
             replay, workers = samples(log)
             replays.append(replay)
@@ -271,6 +332,9 @@ def main():
         return
     if args.scenario == 'transforms':
         report_transforms(replays)
+        return
+    if args.scenario == 'deformation':
+        report_rigs(replays)
         return
 
     if len(counts) != 1:

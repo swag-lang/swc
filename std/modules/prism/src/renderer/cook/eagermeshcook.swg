@@ -145,9 +145,13 @@ impl MeshStreaming
                                      profileStage: "Look up cooked mesh",
                                      decode: func|cache, cook|(context: *Streaming.DecodeContext) fail
                                      {
+                                         let cancelled = context.cancellationFlag()
                                          let found = cache.lookup(MeshCook.cooker(), cook.key, ref context.profile,
-                                                                  coalesceTouch: true, allowEncodedShared: true)
-                                         context.output = found.encode()
+                                                                  coalesceTouch: true, allowEncodedShared: true, cancelled: cancelled)
+                                         if not context.isCancelled()
+                                         {
+                                             context.output = found.encode()
+                                         }
                                      }})
         .owners.add(mesh.head.id(), index)
     }

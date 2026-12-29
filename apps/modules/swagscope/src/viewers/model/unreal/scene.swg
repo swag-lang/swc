@@ -200,7 +200,8 @@ private impl SceneReader
             fail UnsupportedFormatError{"This Unreal project has several maps. Open the desired .umap file."}
         }
 
-        let files = try Directory.enumerate(.mounts.game, {matchExtension: ".uasset", recurse: true, wantDirectories: false})
+        var files = try Directory.enumerate(.mounts.game, {matchExtension: ".uasset", recurse: true, wantDirectories: false})
+        files.sort(func(a, b)->s32 => Latin1.compare(a.fullName, b.fullName))
         for file in files
         {
             try checkCancellation()
@@ -395,7 +396,10 @@ private impl SceneReader
                 {
                     try checkCancellation()
                     let folder = pending.popBack()
-                    let files = try Directory.enumerate(folder, {skipAttributes: .Hidden | .ReparsePoint})
+                    // Admission into the inline budgets depends on first use.
+                    // Keep that order stable across filesystems and checkouts.
+                    var files = try Directory.enumerate(folder, {skipAttributes: .Hidden | .ReparsePoint})
+                    files.sort(func(a, b)->s32 => Latin1.compare(a.fullName, b.fullName))
                     for file in files
                     {
                         if file.isDirectory()

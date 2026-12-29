@@ -866,6 +866,53 @@ impl ITimestampCalibration for CalibratedDevice
     Swag.require(json.contains("\"submission_serial\":18,\"frame_request\":74,\"origin_revision\":42"))
 }
 
+// A failed startup writes one range for the pending request and subsequent rejections.
+#test
+{
+    var view: View
+    let owner = ref view
+    view.ready.init()
+    defer view.ready.release()
+    view.wake.init()
+    defer view.wake.release()
+    defer
+    {
+        discard view.snapshot.stop()
+        view.snapshot.wait()
+    }
+
+    let before = view.request({}, 1, 1, {})
+    discard expect view.snapshot.start(ref view.hud, 0)
+    Threading.waitUntil("profile armed", func|owner|()->bool => owner.profileStatus().phase == .Recording)
+    let pending = view.request({}, 1, 1, {})
+    view.failStartup(String.from("device failed to open"), Swag.SystemError{"startup rejected"})
+    discard view.request({}, 1, 1, {})
+    let last = view.request({}, 1, 1, {})
+    discard view.snapshot.stop()
+    view.snapshot.wait()
+
+    let status = view.profileStatus()
+    Swag.require(status.phase == .Complete and status.frames == 0, status.error)
+    let metadata = expect File.readAllText(Path.combine(status.directory, "capture.json"))
+    let timeline = expect File.readAllText(status.timeline)
+    let replaced = Format.toString("{\"frame_request\":%,\"replacement_request\":%}", before, pending)
+    let rejected = Format.toString("{\"frame_request\":%,\"last_frame_request\":%}", pending, last)
+    Swag.require(Utf8.contains(metadata, "\"startup_failed_requests\":3"))
+    Swag.require(Utf8.contains(timeline, replaced.toString()) and Utf8.contains(timeline, rejected.toString()))
+    Swag.require(Utf8.contains(timeline, "\"cat\":\"request_startup_failed\"") and not Utf8.contains(timeline, "\"cat\":\"frame\""))
+
+    discard expect view.snapshot.start(ref view.hud, 0)
+    Threading.waitUntil("next profile armed", func|owner|()->bool => owner.profileStatus().phase == .Recording)
+    let later = view.request({}, 1, 1, {})
+    discard view.snapshot.stop()
+    view.snapshot.wait()
+    let next = view.profileStatus()
+    Swag.require(next.phase == .Complete and next.frames == 0, next.error)
+    let nextTimeline = expect File.readAllText(next.timeline)
+    let rejection    = Format.toString("{\"frame_request\":%,\"last_frame_request\":%}", later, later)
+    Swag.require(Utf8.contains(nextTimeline, rejection.toString()) and not Utf8.contains(nextTimeline, rejected.toString()))
+}
+
 struct ProfilePollingDevice
 {
     using base: DeviceProxy

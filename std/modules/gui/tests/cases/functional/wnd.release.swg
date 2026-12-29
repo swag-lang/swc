@@ -161,6 +161,26 @@ func startWorker(host: *Testing.HeadlessHost)->*Worker
     Swag.require(g_Released == 1)
 }
 
+// A window that is replaced while a command waits gives up the mouse at once, and its release still
+// waits: the pointer goes to what took its place.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(200, 120)
+    g_Released = 0
+    let window = Wnd.create!{PlainWindow}(ref host.root)
+    let child  = Wnd.create!{PlainWindow}(window)
+    host.app.setMouseCaptureRaw(child)
+
+    window.destroy()
+    Swag.require(not host.app.mouseCapture())
+    host.app.runModalFrame()
+    Swag.require(g_Released == 0 and not host.app.mouseCapture())
+
+    host.app.runFrame()
+    Swag.require(g_Released == 2)
+}
+
 // A closed surface gives up its picture at once, although its window waits for the outer cycle.
 #test
 {

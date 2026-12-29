@@ -106,6 +106,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   declarations. Define side effects, permitted insertion points and view ownership.
 - Evidence: OverlayGraph exposes buffer imports, draw stages and compute. The renderer's
   graph is internal and the device owner submits its lists.
+- Progress: An invalid read identifies the declaring pass and its input, even when a later
+  pass writes that input. Excess record writes identify the pass, reservation and list before
+  any record flush or GPU submission.
 - Done when: Reject undeclared writes, reads before production and dependency cycles with
   pass and resource names. Preserve external side effects through pruning, isolate bindings
   and produce the same composed pixels as explicit sequential passes. Document which graph
@@ -462,19 +465,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Next: Alternate small and large rigs across slots and measure unused ranges and high-water
   memory. Reclaim ranges with safe reuse and verify bounds and motion across both frame slots.
 - Related: std.prism.frame.023, std.prism.frame.029
-
-### std.prism.frame.028 — Reduce lighting copies when only fog or a few lights change
-
-- Tags: #optim #memory #concurrency #rendering #3d
-- Progress: Direct lights and fog have separate revisions. Placement-only and fog-only edits
-  copy no light records in a 10,000-light fixture across two relays. Two edits to one light
-  copy one record and generation per hop. The bounded light journal recovers with a light
-  table after wrap and resumes incremental transfer on the next edit.
-- Next: Measure copied bytes and p99 with four relays under sustained sparse and dense edits.
-- Done when: Fog-only edits carry no light records, sparse light edits carry work proportional
-  to the changes, and full copies recover after dropped publications. Compare bytes and p99
-  against full snapshots and check removals and first use of every packet.
-- Related: std.prism.frame.002, std.prism.frame.026, std.prism.frame.029
 
 ### std.prism.frame.029 — Bound sparse world storage and replication across game views
 

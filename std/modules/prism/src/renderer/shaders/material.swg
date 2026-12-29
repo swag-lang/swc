@@ -495,7 +495,14 @@ impl MaterialReader
 
         var found: U32x2
         var result = .material.baseColor
-        if .find(.BaseColor, ref found)
+        if .material.virtualBaseColor and not .showsView(.BaseColor)
+        {
+            let at = .coordinates(.BaseColor)
+            let steps = .isResolved() or .parallaxGradients ? .steps(.BaseColor) : {Swag.Shader.dFdx(at), Swag.Shader.dFdy(at)}
+            let pageMap = VirtualTextureBinding.fromTable(.material.virtualBaseColor)
+            result *= pageMap.sampleGradients(at, steps.dx, steps.dy, .bias)
+        }
+        else if .find(.BaseColor, ref found)
         {
             result *= .readColor(.BaseColor)
         }

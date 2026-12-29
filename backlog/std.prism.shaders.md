@@ -664,6 +664,9 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   cache. Resident memory was about 6 GiB. The active view thread was in LLVM 19.1.7 live-interval
   analysis under Lavapipe's JIT. A retry of the same view at the same revision on Lavapipe
   26.1.6 ended with SIGSEGV before the first image. The shader remains unidentified.
+- Evidence: on Lavapipe 26.1.6, the default High Turn of `salon-cove` also ended with SIGSEGV.
+  The High Turn of `Sponza345` with the archived GLB timed out after 720 seconds without an
+  image. During both replays the view was observed compiling code in LLVM's MCJIT.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Isolate the first pending pass in the Uplink Gold replay. Measure cold compilation
   time and peak memory independently from frame execution.

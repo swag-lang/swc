@@ -539,7 +539,8 @@ struct RenderGraph
     stats:         TransientMemoryStats         // Memory of the transient resources of the last execution.
     using history: RenderGraphHistories
     poolFrame:     u64                      // One age for every view submitted in the same frame.
-    badRead:       u32                      // One more than the first resource read before any write.
+    badRead:       GraphResource            // First resource read before any write.
+    badReader:     GraphPass                // Pass that declared the first invalid read.
     badImport:     u32                      // One more than the first import with conflicting declarations.
     badProducer:   bool                     // Whether the first conflicting import disagrees on the producer.
     hostReturns:   Array!{GraphResource}    // Imports that must go back to their producer's queue.
@@ -618,7 +619,8 @@ impl RenderGraph
         .barriers.clear()
         .post.clear()
         .waits.clear()
-        .badRead       = 0
+        .badRead       = {}
+        .badReader     = {}
         .badImport     = 0
         .badProducer    = false
         .hostReturnPass = {}
@@ -915,9 +917,10 @@ impl RenderGraph
             .writes.add(resource.id - 1)
             current.writeCount += 1
         }
-        else if not entry.written and not .badRead
+        else if not entry.written and not .badRead.isValid()
         {
-            .badRead = resource.id
+            .badRead   = resource
+            .badReader = pass
         }
 
         // Preserve declaration order for diagnostics and combine only related accesses
@@ -1141,7 +1144,7 @@ impl RenderGraph
             let submitting = .beginJob("submit")
             defer .endJob(submitting)
             defer .records.finish(.tickets.toSlice())
-            try .records.flush(device)
+            try .records.flush(device, .passes.toSlice())
             try .submit(device)
         }
         .learnCosts(Time.monotonicTicks() - .startTicks)
@@ -1214,10 +1217,11 @@ private impl RenderGraph
     // Keeps only the passes whose writes reach an imported resource, walking back from the last.
     mtd cullPasses() fail
     {
-        if .badRead
+        if .badRead.isValid()
         {
-            let name = .resources[.badRead - 1].name
-            fail Errors.BadParameterError{Errors.mkString(Format.toString("the render graph reads '%' before any pass writes it", name))}
+            let pass = .passes[.badReader.id - 1].name
+            let name = .resources[.badRead.id - 1].name
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("render graph pass '%' reads '%' before any pass writes it", pass, name))}
         }
 
         for ref resource in .resources

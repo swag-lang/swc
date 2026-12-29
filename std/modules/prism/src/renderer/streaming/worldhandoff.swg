@@ -161,7 +161,7 @@ internal impl WorldChanges
     }
 
     // Takes each edited light once, or takes a whole table when the reader missed the retained journal.
-    mtd addLights(source: *const WorldLights, first: u64, captured: *HashSet!{u32})
+    mtd addLights(source: *const WorldLights, first: u64, captured: *HashSet!{u32}, marks: *BitArray)
     {
         .hasLights      = true
         .lightCount     = source.liveCount
@@ -176,17 +176,43 @@ internal impl WorldChanges
         }
 
         .lightLogFirst = first
-        captured.clear()
+        // For dense edits, clear at most eight bitmap bytes per journal entry. Sparse edits
+        // keep a set sized by the changed lights, even in a much larger table.
+        let useBits = .lightLog.count >= 32 and .lightSlotCount <= .lightLog.count * 64
+        if useBits
+        {
+            marks.resize(.lightSlotCount)
+            marks.setAll(false)
+        }
+        else
+        {
+            captured.clear()
+        }
+
         for slot in .lightLog
         {
-            let count = captured.count
-            discard captured.add(slot)
-            if captured.count != count
+            if useBits
             {
-                .lightSlots.add(slot)
-                .lights.add(source.records[slot])
-                .lightGenerations.add(source.generations[slot])
+                if marks[slot]
+                {
+                    continue
+                }
+
+                marks[slot] = true
             }
+            else
+            {
+                let count = captured.count
+                discard captured.add(slot)
+                if captured.count == count
+                {
+                    continue
+                }
+            }
+
+            .lightSlots.add(slot)
+            .lights.add(source.records[slot])
+            .lightGenerations.add(source.generations[slot])
         }
     }
 
@@ -278,10 +304,9 @@ internal impl WorldChanges
             let lights = ref target.lights
             if .fullLights
             {
-                lights.records.clear()
-                lights.records.add(.lights.toSlice())
-                lights.generations.clear()
-                lights.generations.add(.lightGenerations.toSlice())
+                // Give the mirror the packet's table and leave its previous storage for reuse.
+                swap(ref lights.records, ref .lights)
+                swap(ref lights.generations, ref .lightGenerations)
             }
             else
             {
@@ -525,7 +550,9 @@ struct WorldHandoff
     windRevision:     u64               // Field, origin and time of the source at the last publish.
     catalogMeshes:    u64               // Meshes included in the last publish.
     cursor:           ChangeCursor      // Where the writer read the source's change log up to.
-    captured:         HashSet!{u32}     // Slots already recorded in the packet being filled.
+    captured:         HashSet!{u32}     // Placement slots already recorded in the packet.
+    capturedLights:   HashSet!{u32}     // Direct-light slots of a sparse delta.
+    lightMarks:       BitArray         // Direct-light slots of a dense delta.
 }
 
 impl WorldHandoff
@@ -605,14 +632,17 @@ impl WorldHandoff
                 packet.addCatalog(source, .catalogMeshes)
             }
 
-            .captured.clear()
-            for slot in packet.log where slot < source.slotCount()
+            if packet.log.count
             {
-                let count = .captured.count
-                discard .captured.add(slot)
-                if .captured.count != count
+                .captured.clear()
+                for slot in packet.log where slot < source.slotCount()
                 {
-                    packet.addSlot(source, slot, .cursor.serial)
+                    let count = .captured.count
+                    discard .captured.add(slot)
+                    if .captured.count != count
+                    {
+                        packet.addSlot(source, slot, .cursor.serial)
+                    }
                 }
             }
         }
@@ -628,7 +658,7 @@ impl WorldHandoff
         // revisions because the reader applies every queued packet in order.
         if not packet.full and source.lightingRevision != .lightingRevision
         {
-            packet.addLights(ref source.lights, .lightEnd, ref .captured)
+            packet.addLights(ref source.lights, .lightEnd, ref .capturedLights, ref .lightMarks)
         }
 
         packet.addTotals(source, fogChanged: not packet.full and source.fogRevision != .fogRevision)

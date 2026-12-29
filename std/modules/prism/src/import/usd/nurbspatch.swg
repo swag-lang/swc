@@ -2,6 +2,8 @@
 
 using Core, Core.Math
 
+private const CancellationVertex = 65536_u64
+
 private func readAxis(prim: *const Prim, path, direction: string, code: f64)->NurbsAxis fail
 {
     func numbers(prim: *const Prim, direction, name: string, code: f64)->maybe *const Value
@@ -165,6 +167,43 @@ impl SceneReader
         }
 
         primitive.positions = #move patch.positions
+        let influences = try readInfluences(builder, prim, points.count)
+        if influences.isPresent()
+        {
+            // Each point of the grid leans on the joints of the control points it mixes. Bound what
+            // listing them takes: up to 256 terms per point at the highest orders.
+            let terms = cast(u64, patch.u.order) * patch.v.order
+            if primitive.positions.count > Math.min(builder.options.maxVertices, Swag.U32.Max / 16) * 16 / terms
+            {
+                fail limitError("USD patch % is too dense to be skinned within the limit of % vertices", path, builder.options.maxVertices)
+            }
+
+            var stencils = Stencils.create(points.count, primitive.positions.count)
+            var pointOf:  Array!{u32}
+            var controls: Array!{u32}
+            var shares:   Array!{f32}
+            for vertex in primitive.positions.count
+            {
+                if vertex % CancellationVertex == CancellationVertex - 1
+                {
+                    try checkImportCancellation("USD")
+                }
+
+                controls.clear()
+                shares.clear()
+                patch.sharesOf(vertex, ref controls, ref shares)
+                for control, term in controls
+                {
+                    stencils.add(control, shares[term])
+                }
+
+                stencils.endRow()
+                pointOf.add(cast(u32, vertex))
+            }
+
+            try influences.mixed(ref stencils).deal(builder, prim, ref primitive, pointOf.toSlice())
+        }
+
         var frames = try readFramesOf(builder, prim, points.toSlice(), primitive.positions.count)
         for ref offsets in frames.offsets
         {

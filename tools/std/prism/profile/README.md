@@ -165,6 +165,20 @@ with a sample, the median and the nearest-rank p95. A measured zero contributes 
 percentiles. Passes with no measurement in the capture have no row. The Python capture
 report includes the same data in the `gpu` object of `summary.json`.
 
+## Summarize CPU jobs
+
+```sh
+python3 tools/std/prism/profile/profile.py cpu-summary <timeline-path>
+```
+
+The report groups scoped CPU jobs by their original names and by work or wait. Each group
+reports the median, p95 and p99 duration in microseconds across individual job spans.
+For jobs with a recorded runnable time, it also reports the delay from becoming runnable to
+beginning work. Enable `TaskGraph.setRunnableTiming` on a host graph to capture these samples
+for scheduled command-list pieces. Groups without readiness samples report a null dispatch
+distribution. A ready time after the job starts is counted in `ready_after_start` when it falls
+outside the trace's rounding tolerance.
+
 ## Summarize host presentation latency
 
 Use a per-view capture to report median, p95 and p99 in microseconds from the host's request

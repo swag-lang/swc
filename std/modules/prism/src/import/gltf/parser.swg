@@ -95,7 +95,7 @@ struct Parser
     glossinessImages:  Array!{GlossinessImage}
     addedTextures:     Array!{Texture}          // Textures of `glossinessImages`, after those of the document.
     glossinessKeys:    HashTable!{u64, u32}     // Texture made from each glossiness texture and factor.
-    dracoDecoder:      maybe *const Swag.TypeInfoStruct     // Decoder of Draco primitives chosen at import, for the decode of a deferred one; null reads the registry.
+    dracoDecoder:      DecoderSelection     // Decoder chosen at import for a deferred primitive. An empty selection reads the registry.
 }
 
 impl Parser
@@ -1571,8 +1571,8 @@ impl Parser
             return false
         }
 
-        let decoderType = .dracoDecoder orelse DecoderRegistry.primitiveDecoderType("KHR_draco_mesh_compression")
-        if not decoderType
+        let selected = .dracoDecoder.type ? .dracoDecoder : DecoderRegistry.primitiveSelection("KHR_draco_mesh_compression")
+        if not selected.type
         {
             return false
         }
@@ -1583,7 +1583,7 @@ impl Parser
             fail invalidError("glTF % is not a triangle list or strip, which KHR_draco_mesh_compression needs", user)
         }
 
-        let decoder = unwrap Swag.makeInterface(null, decoderType, IPrimitiveDecoder)
+        let decoder = unwrap Swag.makeInterface(null, selected.type, IPrimitiveDecoder)
 
         if compressed.bufferView >= .document.bufferViews.count
         {
@@ -1625,7 +1625,8 @@ impl Parser
         let source  = try .view(compressed.bufferView)
         var decoded = catch decoder.decodePrimitive(source, requests.toSlice()) as e
         {
-            fail invalidError("glTF % cannot be decompressed: %", user, Errors.message(e))
+            fail invalidError("glTF % cannot be decompressed: % (decoder %, compatibility %)",
+                              user, Errors.message(e), selected.implementation(), selected.version)
         }
 
         if decoded.attributes.count != requests.count

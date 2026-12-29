@@ -470,7 +470,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
         """, bytes.count, bytes.count, positionId)
     let path  = files.write("mesh.gltf", cast([..] const u8, json.toSlice()))
     let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
-    Swag.require(scene.meshes[0].primitives[0].deferred.recipe.dracoDecoder != null)
+    Swag.require(scene.meshes[0].primitives[0].deferred.recipe.dracoDecoder.type != null)
 
     var renderer = expect Renderer.create(gpu, {quality: .High, deferMaterialPipelines: true, streamOnUpload: false})
     let before   = device.stats().blockingCompiles

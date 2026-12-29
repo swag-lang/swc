@@ -18,7 +18,7 @@ private func compress(c: F32x3)->F32x3 => c / (1 + peak(c))
 // The pass draws texel for texel. Each texel is sharpened by a negative lobe of its four neighbors, as strong as the strength asks
 // but limited by the local extrema to reduce ringing at high-contrast edges. Flat regions stay flat. The scene color is linear
 // radiance of any range: the filter works on it mapped into the unit range by a reversible curve and maps the result back.
-// Coverage, in alpha, is kept as it is.
+// Compare the neighbors at the center's coverage so a change of silhouette does not pull the color of the surface.
 #[Swag.Shader.Fragment]
 func sharpenScene(push: SharpenPush)->F32x4
 {
@@ -28,18 +28,22 @@ func sharpenScene(push: SharpenPush)->F32x4
     let last     = Swag.Shader.extent(textureAt(push.source)) - 1
     let texel    = fetchTexel(push.source, place)
     let strength = clamp(push.settings.x, 0.0_f32, 1.0_f32)
-    if strength <= 0
+    if strength <= 0 or texel.w <= 0
     {
         return texel
     }
 
+    let center   = Swag.max(texel.xyz, splat3(0))
+    let coverage = Swag.min(texel.w, 1)
     var near: [4] F32x3
     for i in 4
     {
-        near[i] = compress(Swag.max(fetchTexel(push.source, clamp(place + Neighbors[i], cast(S32x2, [0, 0]), last)).xyz, splat3(0)))
+        let sample  = fetchTexel(push.source, clamp(place + Neighbors[i], cast(S32x2, [0, 0]), last))
+        let missing = 1 - clamp(sample.w, 0.0_f32, 1.0_f32)
+        let matched = sample.xyz * coverage + center * missing
+        near[i] = compress(Swag.max(matched, splat3(0)))
     }
 
-    let center = Swag.max(texel.xyz, splat3(0))
     let scale  = 1 + peak(center)
     let c      = center / scale
 

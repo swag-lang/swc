@@ -518,7 +518,9 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   output-overlay copy. Compare fusion where bloom and metering inputs permit it. Test confidence-,
   shutter- and focus-dependent strength after reconstruction.
 - Evidence: Five RGBA16F reads and one write imply 23.89 GB/s of logical accesses at 4K60 before
-  caching. Sharpening follows motion blur and defocus.
+  caching. Sharpening follows motion blur and defocus. The filter compares neighbors at the
+  center's coverage, which keeps a uniformly colored translucent edge free of false fringes
+  while preserving alpha.
 - Done when: Report actual traffic and frame span on two GPU classes. Keep flat HDR fields and alpha
   exact. Bound ringing, shadow noise and change in bokeh radius. Preserve overlay order and the
   signal consumed by the histogram and bloom.

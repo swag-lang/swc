@@ -304,6 +304,35 @@ private func scaled(factor: f32)->Array!{Vector4}
     })
 }
 
+// A uniform HDR color keeps its radiance and its coverage through sharpening.
+#test
+{
+    const Width  = 8_u32
+    const Height = 5_u32
+    let alpha: [Width] f32 = [0, 0.125, 0.25, 0.75, 0.5, 0.375, 0.875, 1]
+    var pixels: [Width * Height] Vector4
+    for ref p, index in pixels
+    {
+        let a = alpha[index % Width]
+        deref p = {6 * a, 2 * a, 0.5 * a, a}
+    }
+
+    var trial: StageTrial
+    trial.addTexture(Width, Height, .Rgba32Float, pixels)
+    trial.draw!{Shading.SharpenPush}({desc: Upscaler.sharpenDesc(), width: Width, height: Height}, {settings: [1, 0, 0, 0]},
+                                    func(push, tables)
+    {
+        push.source  = tables[0]
+        push.sampler = tables[1]
+    })
+
+    let result = cast([*] const Vector4, trial.results[0].toSlice().buffer)
+    for expected, index in pixels
+    {
+        Swag.require(result[index] == deref expected, "sharpening treated a coverage change as color detail")
+    }
+}
+
 // The depth of the G-buffer, and each view of the screen-space results.
 #test
 {

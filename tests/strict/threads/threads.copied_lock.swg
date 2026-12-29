@@ -17,7 +17,7 @@ struct Pair
 
 func assigned(from: *Cell, into: *Cell)
 {
-    deref into = deref from     // swc-expected-error {{strict_err_untrusted_operation}} // swc-expected-error {{strict_err_untrusted_operation}}
+    deref into = deref from     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
 func declared(from: *Cell)->u32

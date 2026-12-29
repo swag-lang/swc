@@ -23,81 +23,6 @@ struct ScreenResolvePush
 
 private const LobeMinAlpha = 0.005_f32
 
-// What the previous frame showed at a hit.
-private struct HitHistory
-{
-    light:    F32x4     // Premultiplied by its support, in W.
-    changing: f32       // Luminance of the view textures in it.
-}
-
-// Returns the light of the previous frame at `uv`, where its surface lies at the depth `expected`.
-//
-// The base level's bilinear footprint can straddle two unrelated depth layers. Keep its compatible color premultiplied by
-// support. Rougher mips intentionally integrate across a cone and retain the nearest receiver's depth test.
-private func hitHistory(push: *const ScreenResolvePush, view: *const ScreenView, uv: F32x2, expected, level: f32)->HitHistory
-{
-    if expected <= 0 or Swag.vecAny(uv < 0) or Swag.vecAny(uv >= 1)
-    {
-        return {}
-    }
-
-    let tolerance = push.depthTolerance * expected
-    if level >= 1
-    {
-        if Swag.abs(push.previousDepth.sample(view.nearest(), uv).x - expected) > tolerance
-        {
-            return {}
-        }
-
-        let lit = push.lit.sample(view.linear(), uv, level)
-        return {[lit.x, lit.y, lit.z, 1], lit.w}
-    }
-
-    let errors = Swag.abs(Swag.Shader.gather(push.previousDepth.texture(), view.nearest().sampler(), uv).wzxy - expected)
-    if Swag.vecAll(errors <= tolerance)
-    {
-        let lit = push.lit.sample(view.linear(), uv, level)
-        return {[lit.x, lit.y, lit.z, 1], lit.w}
-    }
-
-    if not Swag.vecAny(errors <= tolerance)
-    {
-        return {}
-    }
-
-    let size  = push.previousDepth.extent()
-    let pixel = uv * cast(F32x2, size) - 0.5
-    let base  = cast(S32x2, Swag.floor(pixel))
-    let f     = fraction(pixel)
-    var result: HitHistory
-    for i in 4_s32
-    {
-        if errors[i] > tolerance
-        {
-            continue
-        }
-
-        let offset: S32x2 = [i & 1, i >> 1]
-        let weights       = Swag.vecSelect(offset == 1, f, 1 - f)
-        let share         = weights.x * weights.y
-        let tap           = Swag.min(Swag.max(base + offset, 0), size - 1)
-        let lit           = push.lit.fetch(tap)
-        result.changing += lit.w * share
-        result.light    += cast(F32x4, [lit.x, lit.y, lit.z, 1]) * share
-    }
-
-    // The nearest texel of the four answers for the first coarser level.
-    let column  = f.x >= 0.5 ? errors.yw : errors.xz
-    let nearest = f.y >= 0.5 ? column.y : column.x
-    var coarse: F32x4
-    if nearest <= tolerance
-    {
-        coarse = push.lit.sample(view.linear(), uv, 1)
-    }
-
-    return {mix(result.light, [coarse.x, coarse.y, coarse.z, nearest <= tolerance ? 1.0_f32 : 0.0_f32], level), mix(result.changing, coarse.w, level)}
-}
-
 // Turns the screen-space rays of the trace pass into light at every ray texel, with the ratio estimator of stochastic
 // screen-space reflections (Stachowiak 2015).
 //
@@ -282,7 +207,7 @@ func resolveScreenRays!{IsDiffuse: bool}(push: ScreenResolvePush)
             let expected  = Swag.exp2(hitMotion.z)
             let share     = (1 - support) * borderFade(previous, 0.05)
             let footprint = distanceToHit * coneTan * focalPixels / view.spread(Swag.max(expected, 1e-4))
-            let prior     = hitHistory(ref push, ref view, previous, expected, Swag.log2(Swag.max(footprint, 1)))
+            let prior     = screenHitHistory!{false}(ref view, push.lit, push.previousDepth, previous, expected, push.depthTolerance, Swag.log2(Swag.max(footprint, 1)))
             let gain      = share / Swag.max(view.exposure.y, 1e-8)
             light   += prior.light.xyz * gain
             support += prior.light.w * share

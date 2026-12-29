@@ -55,16 +55,18 @@ taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
   --native-scheduling --workers 3 --rounds 4
 ```
 
-The native table measures time from the simulation commit to the last view's command-list
-recording completion and to the caller observing all view tickets. Ticket observation includes
-the host graph join and any remaining GPU work. The logs keep both intervals for every sample.
-Set `SWAG_PRISM_VALIDATION=1` to also check for validation messages.
+The native table measures time from the simulation commit to three events. The last list
+recorded is the latest end of a command-list recording job across the batch. The recording
+scope closes in the submission job, after any delay dispatching that job. Ticket observation
+includes the host graph join and any remaining GPU work. The logs keep all three intervals
+for each sample. Earlier traces include the scope end and ticket observation. Set
+`SWAG_PRISM_VALIDATION=1` to also check for validation messages.
 
 Two Release rounds on Lavapipe with validation enabled used four pinned EPYC 7763 logical CPUs,
 three runtime workers and two software raster workers. The two mode orders matched 1,440 measured
 ticks and recorded no validation failures. These are medians of run p99s, in milliseconds.
 
-| Mode | Simulation | Animation dispatch | Render tail | Recording complete | Tickets observed |
+| Mode | Simulation | Animation dispatch | Render tail | Recording scope end | Tickets observed |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Standalone | 2.58 | 1.06 | 23.68 | 23.08 | 44.66 |
 | Shared one | 5.72 | 1.22 | 32.65 | 24.51 | 45.17 |
@@ -89,11 +91,10 @@ Every run has its own `compare-*.log` file.
 The report matches simulation totals and indexed instance counts at each mode and tick. It
 also counts differences in submission counts. The host tick ends at the task-graph join.
 Whole-tick differences subtract the caller measurement from its paired executor measurement
-before calculating percentiles. The native table measures time from simulation commit to
-Prism closing its recording scope and to the caller observing the GPU tickets. The recording
-scope closes in the submission job. The view tables separate ready-to-start delay from CPU
-submission work. Standalone frames control for timing variation because they use the same path
-in both runs.
+before calculating percentiles. The native table shows the last list recorded, the later
+recording scope end and GPU ticket observation. The view tables separate ready-to-start delay
+from CPU submission work. Standalone frames control for timing variation because they use
+the same path in both runs.
 
 ## Occupied host workers
 

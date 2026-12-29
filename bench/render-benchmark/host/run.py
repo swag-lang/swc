@@ -76,7 +76,8 @@ def build(compiler, output, scenario):
 
 def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_cadence=False,
                worker_occupancy=None, cadence_gaps=False, cadence_contention=False, changing_allowance=False,
-               cadence_budget_pause=False, native_scheduling=False, retirement_stalls=False, cadence_budget_bursts=False):
+               cadence_budget_pause=False, native_scheduling=False, retirement_stalls=False,
+               cadence_budget_bursts=False, submission_executor=False):
     env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)),
                PRISM_HOST_TRACE_VIEWS=str(int(trace_views)), PRISM_HOST_NATIVE_CADENCE=str(int(native_cadence)),
                PRISM_HOST_WORKER_OCCUPANCY='' if worker_occupancy is None else str(worker_occupancy),
@@ -86,6 +87,7 @@ def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_
                PRISM_HOST_CADENCE_BUDGET_BURSTS=str(int(cadence_budget_bursts)),
                PRISM_HOST_CHANGING_ALLOWANCE=str(int(changing_allowance)),
                PRISM_HOST_NATIVE_SCHEDULING=str(int(native_scheduling)),
+               PRISM_HOST_SUBMISSION_EXECUTOR=str(int(submission_executor)),
                PRISM_HOST_RETIREMENT_STALLS=str(int(retirement_stalls)))
     with log.open('w', encoding='utf-8') as stream:
         subprocess.run([str(artifact), 'swag.test'], cwd=log.parent, env=env, stdout=stream,
@@ -245,6 +247,32 @@ def recording_samples(log, replay):
         if rows.keys() != expected:
             raise ValueError(f'{log}: incomplete command recording trace for mode {mode}, view {view}')
     return recordings
+
+
+def submission_samples(log, recordings, executor):
+    submissions = {key: {} for key in recordings}
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if not line.startswith('host submission '):
+            continue
+
+        fields = line.split()[2:]
+        mode, tick, view, serial = map(int, fields[:4])
+        owner, dropped_text = fields[4:6]
+        dropped = int(dropped_text)
+        delay, work = map(float, fields[6:])
+        key = mode, view
+        expected_owner = 'standalone' if mode == 0 else ('executor' if executor else 'caller')
+        if key not in recordings or tick not in recordings[key] or tick in submissions[key]:
+            raise ValueError(f'{log}: invalid submission timing view for {(mode, tick, view)}')
+        if serial != view_submission_serial(tick, view) or owner != expected_owner or dropped != recordings[key][tick][1]:
+            raise ValueError(f'{log}: invalid submission timing identity for {(mode, tick, view)}')
+        if any(not math.isfinite(value) or value < 0 for value in (delay, work)) or ((mode == 0 or dropped) and delay):
+            raise ValueError(f'{log}: invalid submission duration for {(mode, tick, view)}')
+        submissions[key][tick] = dropped, delay, work
+
+    if any(submissions[key].keys() != rows.keys() for key, rows in recordings.items()):
+        raise ValueError(f'{log}: incomplete submission timing trace')
+    return submissions
 
 
 def recording_estimates(log, replay):
@@ -828,6 +856,24 @@ def report_recording_trace(replays, modes):
                   + ' | '.join(timing) + ' |')
 
 
+def report_submission_trace(replays, modes, executor):
+    percentiles = (0.5, 0.95, 0.99)
+    print('\nSubmission by view. Median of run p50 / p95 / p99 in microseconds.')
+    print('| Mode | View | Owner | Complete frames | Incomplete frames | Dispatch | CPU work |')
+    print('| --- | --- | --- | ---: | ---: | ---: | ---: |')
+    for mode, label in enumerate(modes):
+        owner = 'Standalone' if mode == 0 else ('Executor' if executor else 'Caller')
+        for view, view_label in enumerate(RECORDING_VIEWS):
+            runs = [replay[(mode, view)].values() for replay in replays]
+            complete = [[row for row in run if not row[0]] for run in runs]
+            measured = [run for run in complete if run]
+            count = sum(map(len, complete))
+            incomplete = sum(map(len, runs)) - count
+            dispatch = duration_summary([[row[1] for row in run] for run in measured], percentiles) if mode and measured else '—'
+            work = duration_summary([[row[2] for row in run] for run in measured], percentiles) if measured else '—'
+            print(f'| {label} | {view_label} | {owner} | {count:,} | {incomplete:,} | {dispatch} | {work} |')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
@@ -837,6 +883,8 @@ def main():
                                               'view-retirement'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
     parser.add_argument('--trace-views', action='store_true', help='measure view stages and host partition scheduling')
+    parser.add_argument('--submission-executor', action='store_true',
+                        help='pin hosted view submissions to a dedicated executor in the scheduling replay')
     parser.add_argument('--native-scheduling', action='store_true',
                         help='trace render recording and ticket completion on headless Vulkan')
     parser.add_argument('--native-cadence', action='store_true', help='pace cadence at 60 Hz and poll native Vulkan tickets')
@@ -863,6 +911,8 @@ def main():
         parser.error('--worker-occupancy requires scheduling or native-encoding')
     if args.changing_allowance and args.scenario != 'scheduling':
         parser.error('--changing-allowance requires scheduling')
+    if args.submission_executor and args.scenario != 'scheduling':
+        parser.error('--submission-executor requires the scheduling scenario')
     if args.native_scheduling and args.scenario != 'scheduling':
         parser.error('--native-scheduling requires the scheduling scenario')
     if args.native_cadence and args.scenario != 'cadence':
@@ -894,6 +944,7 @@ def main():
     replays = []
     traces = []
     recordings = []
+    submissions = []
     estimates = []
     view_stages = []
     native_timings = []
@@ -903,7 +954,7 @@ def main():
         log = output / f'replay-{round_index + 1:02}.log'
         run_replay(artifact, log, args.workers, reverse=round_index % 2, trace_views=trace_views,
                    worker_occupancy=args.worker_occupancy, changing_allowance=args.changing_allowance,
-                   native_scheduling=args.native_scheduling)
+                   native_scheduling=args.native_scheduling, submission_executor=args.submission_executor)
         if args.scenario == 'handoff':
             replays.append(handoff_samples(log))
         elif args.scenario == 'sparse-world':
@@ -929,6 +980,7 @@ def main():
             if trace_views:
                 traces.append(partition_samples(log, replay))
                 recordings.append(recording_samples(log, replay))
+                submissions.append(submission_samples(log, recordings[-1], args.submission_executor))
                 estimates.append(recording_estimates(log, replay))
                 view_stages.append(view_stage_samples(log, replay))
             if args.native_scheduling:
@@ -986,6 +1038,7 @@ def main():
         report_partitions(traces, modes)
         report_view_preparation(view_stages, modes)
         report_recording_trace(recordings, modes)
+        report_submission_trace(submissions, modes, args.submission_executor)
         report_recording_estimates(estimates, modes)
     if native_timings:
         print('\nNative scheduling, from simulation commit. Median of run p50 / p95 / p99 in microseconds.')

@@ -25,6 +25,8 @@ SPARSE_SLOTS = (131_072, 1_000_000)
 SPARSE_MIRRORS = (1, 2, 4)
 SPARSE_LIVE = 128
 SPARSE_EDITS = (1, SPARSE_LIVE)
+SPARSE_READER_PERIODS = (1, 2, 4, 8)
+SPARSE_CADENCE_TICKS = range(9, 137)
 TRANSFORM_MODES = ('Individual', 'Caller column', 'Worker column')
 TRANSFORM_DENSITIES = (1, 13, 50, 100)
 RIG_LOADS = ('Unrelated', 'Sparse', 'Last joint each', 'Half', 'Dense', 'All')
@@ -77,7 +79,8 @@ def build(compiler, output, scenario):
 def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_cadence=False,
                worker_occupancy=None, cadence_gaps=False, cadence_contention=False, changing_allowance=False,
                cadence_budget_pause=False, native_scheduling=False, retirement_stalls=False,
-               cadence_budget_bursts=False, submission_executor=False, native_family=False, timeout=None):
+               cadence_budget_bursts=False, submission_executor=False, native_family=False, timeout=None,
+               sparse_reader_cadence=False):
     env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)),
                PRISM_HOST_TRACE_VIEWS=str(int(trace_views)), PRISM_HOST_NATIVE_CADENCE=str(int(native_cadence)),
                PRISM_HOST_WORKER_OCCUPANCY='' if worker_occupancy is None else str(worker_occupancy),
@@ -88,6 +91,7 @@ def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_
                PRISM_HOST_CHANGING_ALLOWANCE=str(int(changing_allowance)),
                PRISM_HOST_NATIVE_SCHEDULING=str(int(native_scheduling)), PRISM_HOST_NATIVE_FAMILY=str(int(native_family)),
                PRISM_HOST_SUBMISSION_EXECUTOR=str(int(submission_executor)),
+               PRISM_HOST_SPARSE_READER_CADENCE=str(int(sparse_reader_cadence)),
                PRISM_HOST_RETIREMENT_STALLS=str(int(retirement_stalls)))
     if timeout is None:
         timeout = 300 if native_family else 120
@@ -408,6 +412,41 @@ def sparse_world_samples(log):
             if payload <= 0 or min(publish, receive) < 0 or payload != single[tick][0] * mirrors:
                 raise ValueError(f'{log}: sparse world delta payload changed at tick {tick}')
     return frequency, cold, deltas
+
+
+def sparse_cadence_samples(log):
+    samples = {(slots, period): {} for slots in SPARSE_SLOTS for period in SPARSE_READER_PERIODS}
+    recovery_shapes = {shape for shape in samples if shape[1] > 2}
+    recoveries = {}
+    frequency = 0
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if line.startswith('host clock '):
+            frequency = int(line.split()[2])
+        elif line.startswith('sparse cadence '):
+            slots, period, tick, payload, publish, packets, receive, applied = map(int, line.split()[2:])
+            shape = slots, period
+            if shape not in samples or tick not in SPARSE_CADENCE_TICKS or tick in samples[shape]:
+                raise ValueError(f'{log}: invalid sparse reader shape or tick {shape} at {tick}')
+            phase = (tick - 1) % period + 1
+            expected_packets = min(period, 2) if phase == period else 0
+            expected_applied = tick - tick % period - max(period - 2, 0)
+            if (min(payload, publish, receive) < 0 or bool(payload) != (phase <= 2)
+                    or packets != expected_packets or (not packets and receive) or applied != expected_applied):
+                raise ValueError(f'{log}: invalid sparse reader state for {shape} at {tick}')
+            samples[shape][tick] = payload, publish, packets, receive, applied
+        elif line.startswith('sparse recovery '):
+            slots, period, age, payload, publish, receive = map(int, line.split()[2:])
+            shape = slots, period
+            if (shape not in recovery_shapes or shape in recoveries or age != period - 2
+                    or payload <= 0 or min(publish, receive) < 0):
+                raise ValueError(f'{log}: invalid sparse reader recovery for {shape}')
+            recoveries[shape] = age, payload, publish, receive
+
+    expected_ticks = set(SPARSE_CADENCE_TICKS)
+    if (frequency <= 0 or recoveries.keys() != recovery_shapes
+            or any(ticks.keys() != expected_ticks for ticks in samples.values())):
+        raise ValueError(f'{log}: missing clock frequency, sparse reader samples or recovery')
+    return frequency, samples, recoveries
 
 
 def family_samples(log, native=False):
@@ -758,6 +797,42 @@ def report_sparse_world(replays):
         print(f'| {slots:,} | {mirrors} | {edits} | {sizes.pop():,} | {timing} |')
 
 
+def report_sparse_cadence(replays):
+    print(f'{len(replays)} rounds, {SPARSE_LIVE} live placements and four mirrors per world.')
+    print('Counts per round, maxima across rounds, and median of run p95 in microseconds.')
+    print('| Slots | Reader period | Accepted | Full | Peak age (ticks) | Peak delta (bytes) | Publish p95 | Full p95 | Receive p95 |')
+    print('| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |')
+    for slots, period in sorted(replays[0][1]):
+        shape = slots, period
+        rows = [samples[shape] for _, samples, _ in replays]
+        accepted = sum(row[0] > 0 for row in rows[0].values())
+        full = len(rows[0]) - accepted
+        peak_age = max(tick - row[4] for samples in rows for tick, row in samples.items())
+        peak_bytes = max(row[0] for samples in rows for row in samples.values())
+        timings = (
+            [[row[1] for row in samples.values() if row[0]] for samples in rows],
+            [[row[1] for row in samples.values() if not row[0]] for samples in rows],
+            [[row[3] for row in samples.values() if row[2]] for samples in rows],
+        )
+        timing = ' | '.join(duration_summary([[value * 1_000_000 / frequency for value in run]
+                                              for (frequency, _, _), run in zip(replays, stage)], (0.95,))
+                            if stage[0] else '—' for stage in timings)
+        print(f'| {slots:,} | {period} | {accepted} | {full} | {peak_age} | {peak_bytes:,} | {timing} |')
+
+    print('\nCatch-up after the final poll. Median times across rounds.')
+    print('| Slots | Reader period | Age before (ticks) | Delta (bytes) | Publish µs | Receive µs |')
+    print('| ---: | ---: | ---: | ---: | ---: | ---: |')
+    for slots, period in sorted(replays[0][2]):
+        shape = slots, period
+        sizes = {recoveries[shape][:2] for _, _, recoveries in replays}
+        if len(sizes) != 1:
+            raise ValueError(f'sparse reader recovery changed across rounds for {shape}')
+        age, payload = sizes.pop()
+        publish = median(recoveries[shape][2] * 1_000_000 / frequency for frequency, _, recoveries in replays)
+        receive = median(recoveries[shape][3] * 1_000_000 / frequency for frequency, _, recoveries in replays)
+        print(f'| {slots:,} | {period} | {age} | {payload:,} | {publish:.1f} | {receive:.1f} |')
+
+
 def report_family(replays, native=False):
     counts = {workers for _, _, workers in replays}
     if len(counts) != 1:
@@ -1021,6 +1096,8 @@ def main():
                         help='trace render recording and ticket completion on headless Vulkan')
     parser.add_argument('--native-cadence', action='store_true', help='pace cadence at 60 Hz and poll native Vulkan tickets')
     parser.add_argument('--native-family', action='store_true', help='replay the view families and observe tickets on headless Vulkan')
+    parser.add_argument('--sparse-reader-cadence', action='store_true',
+                        help='poll four sparse world mirrors every 1, 2, 4 and 8 ticks')
     parser.add_argument('--cadence-gaps', action='store_true', help='skip two groups of host wakes during the cadence replay')
     parser.add_argument('--cadence-contention', action='store_true',
                         help='compare secondary view ordering with aligned refreshes and one available slot')
@@ -1056,6 +1133,8 @@ def main():
         parser.error('--native-cadence requires the cadence scenario')
     if args.native_family and args.scenario != 'family':
         parser.error('--native-family requires the family scenario')
+    if args.sparse_reader_cadence and args.scenario != 'sparse-world':
+        parser.error('--sparse-reader-cadence requires the sparse-world scenario')
     if args.cadence_gaps and args.scenario != 'cadence':
         parser.error('--cadence-gaps requires the cadence scenario')
     if args.cadence_contention and args.scenario != 'cadence':
@@ -1098,11 +1177,12 @@ def main():
         run_replay(artifact, log, args.workers, reverse=round_index % 2, trace_views=trace_views,
                    worker_occupancy=args.worker_occupancy, changing_allowance=args.changing_allowance,
                    native_scheduling=args.native_scheduling, submission_executor=args.submission_executor,
-                   native_family=args.native_family)
+                   native_family=args.native_family, sparse_reader_cadence=args.sparse_reader_cadence)
         if args.scenario == 'handoff':
             replays.append(handoff_samples(log))
         elif args.scenario == 'sparse-world':
-            replays.append(sparse_world_samples(log))
+            read_sparse = sparse_cadence_samples if args.sparse_reader_cadence else sparse_world_samples
+            replays.append(read_sparse(log))
         elif args.scenario == 'family':
             replays.append(family_samples(log, args.native_family))
         elif args.scenario == 'transforms':
@@ -1136,7 +1216,8 @@ def main():
         return
 
     if args.scenario == 'sparse-world':
-        report_sparse_world(replays)
+        report_sparse = report_sparse_cadence if args.sparse_reader_cadence else report_sparse_world
+        report_sparse(replays)
         return
 
     if args.scenario == 'family':

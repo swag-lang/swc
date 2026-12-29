@@ -813,6 +813,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   At one million slots and 128 live placements, each mirror held 217.23 MiB of slot columns
   and change ring. Cold publication medians were 82.58, 164.67 and 483.53 ms. The 128-edit
   warm publication p95 was 3.9, 7.6 and 17.4 µs, with receipt p95 of 2.8, 5.9 and 14.4 µs.
+- Evidence: The [reader cadence replay](../bench/render-benchmark/host/README.md#sparse-mirror-reader-cadence)
+  verified 4,096 warm publication attempts and 16 final catch-ups across four CPU mirrors.
+  Readers polling every 1, 2, 4 and 8 source ticks reached peak ages of 0, 1, 5 and 13
+  ticks. At one million slots, the eight-tick reader refused 96 of 128 attempts while its
+  two packets were pending. The next accepted packets carried the omitted edits. All
+  mirrors converged with exact journals, cursors and transforms.
 - Progress: World bounds read only live placements in a world with holes. The bounds of
   a source and its mirror cover the same occupied slots even with gaps before and after the
   final live placement. A reserved world with zero live placements has empty bounds.

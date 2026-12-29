@@ -119,6 +119,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`memory.never_writes_said.swg`).
 - Open: right code is refused in a loop over an array of 8 elements or less: an unknown element is any part of any of them, so that a view put in one
   field counts as what another field has (`tests/strict/open/memory.short_array.swg`). Expected: a place of its own for each field, as in a longer array.
+  Tried on 2026-12-29: telling apart no element of any array of two or more accepts the open case, but refuses 8 right places of `core` (`stagedfile`,
+  `sandbox`, `process.owner.linux`) and changes a refusal of `memory.closure_read_first.swg` and one of `memory.loop_turns.swg`. The threshold alone is not the
+  fix: an element with an unknown index of a short array needs a place for each field, without joining the elements that constant indexes name.
 - Open: right code is refused when a list has elements with a view of numbers and numbers of their own: the view of one element can show what another
   one owns, which the list ends when it grows, and no clause tells the callers otherwise (`tests/strict/open/memory.list_own_bytes.swg`). A way to
   say that a field never shows the storage of its own object is a decision of the language.

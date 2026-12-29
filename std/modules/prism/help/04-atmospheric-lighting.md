@@ -14,9 +14,10 @@ renderer.settings.solarSky.sunColor = {1, 0.65, 0.3}
 renderer.settings.solarSky.hour = 17.5
 ```
 
-`SolarAtmosphere.Clear`, `.Terrestrial`, and `.Hazy` vary the Perez sky distribution with
-atmospheric turbidity. [[Prism.SolarSkySettings.sunColor]] tints both the direct light and the
-atmospheric dome.
+`SolarAtmosphere.Clear`, `.Terrestrial`, and `.Hazy` set both the Perez sky distribution and
+the attenuation of direct sunlight. Hazy air dims the direct beam and shifts it toward warmer
+colors, especially when the sun is low. [[Prism.SolarSkySettings.sunColor]] tints both the direct
+light and the atmospheric dome.
 
 The procedural sun replaces the first live directional scene light. That light's horizontal
 bearing rotates the sky and sun together. When the scene has no live directional light, Prism

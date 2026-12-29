@@ -152,6 +152,13 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   each public submission to verify the executor thread. Tickets increase on each native
   timeline even when different queue roles share a family, including across replay rounds.
   A pinned drain waits for the last host ticket without submitting another batch.
+- Evidence: Two host graphs share one Vulkan executor and each owns its renderer. Both
+  graphs issue a host queue signal before either view submits. Cancelling the first graph
+  after its accepted view preserves that report and skips its next batch. The second graph
+  remains live and publishes a view and a host signal after cancellation. An executor job
+  then drains both accepted reports without submitting more work. The Vulkan trace checks
+  owner thread and native timeline order with synchronization validation enabled. Ten
+  Lavapipe runs at each of one and three workers pass on a shared native queue.
 - Done when: Run upload, compute, two views and HUD concurrently on distinct queues and on
   aliased queues. Trace one owner per transition, monotone signals and final states returned to
   the host. Reject incompatible native imports. Stop with work outstanding without destroying

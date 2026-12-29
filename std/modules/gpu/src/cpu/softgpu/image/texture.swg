@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Image
 #global export
 
@@ -329,7 +330,7 @@ impl Texture
 
         var texel: [16] u8
         .format.encode(texel.buffer, value)
-        .fillImage(slot, texel.buffer)
+        .fillImage(slot, texel[0 until texel.count])
     }
 
     // Sets every texel and sample of one image to four unsigned integers, converted to the format.
@@ -343,17 +344,17 @@ impl Texture
 
         var texel: [16] u8
         .format.encodeUint(texel.buffer, value)
-        .fillImage(slot, texel.buffer)
+        .fillImage(slot, texel[0 until texel.count])
     }
 
-    private mtd fillImage(slot: *const ImageSlot, texel: [*] const u8)
+    private mtd fillImage(slot: *const ImageSlot, texel: [..] const u8)
     {
         let size  = cast(u64, .format.bytesPerTexel())
         let count = cast(u64, slot.width) * slot.height * slot.depth * .samples
-        let base  = unwrap .data.buffer + slot.offset
+        let base  = .data.toSlice()[slot.offset until slot.offset + count * size]
         for index in count
         {
-            Memory.copy(base + index * size, texel, size)
+            Slice.copy(base[index * size until (index + 1) * size], texel[0 until size])
         }
     }
 
@@ -367,12 +368,12 @@ impl Texture
         let slot = .slotOf(level, layer)
         if not slot
         {
-            return Swag.makeSlice(ref EmptyBytes[0], 0)
+            return EmptyBytes[0 until 0]
         }
 
         let image = slot
         let count = .format.byteCount(image.width, image.height) * image.depth * .samples
-        return Swag.makeSlice(unwrap .data.buffer + image.offset, count)
+        return .data.toSlice()[image.offset until image.offset + count]
     }
 
     // Replaces one whole image with bytes in the layout described for [[Gpu.SoftGpu.Image.Texture.readBytes]].
@@ -395,7 +396,7 @@ impl Texture
 
         if bytes.count
         {
-            Memory.copy(unwrap .data.buffer + image.offset, bytes.buffer, bytes.count)
+            Slice.copy(.data.toSlice()[image.offset until image.offset + bytes.count], bytes)
         }
 
         if .format.isCompressed()
@@ -448,8 +449,8 @@ impl Texture
             for row in height
             {
                 let index       = (cast(u64, z + slice) * image.height + y + row) * image.width + x
-                let destination = unwrap .data.buffer + image.offset + index * texelBytes
-                Memory.copy(destination, bytes.buffer + source, rowBytes)
+                let destination = image.offset + index * texelBytes
+                Slice.copy(.data.toSlice()[destination until destination + rowBytes], bytes[source until source + rowBytes])
                 source += rowBytes
             }
         }
@@ -479,7 +480,9 @@ impl Texture
         for row in blocksY
         {
             let index = (cast(u64, y / 4) + row) * imageBlocksX + x / 4
-            Memory.copy(unwrap .data.buffer + image.offset + index * blockBytes, bytes.buffer + source, blocksX * blockBytes)
+            let destination = image.offset + index * blockBytes
+            let rowBytes    = blocksX * blockBytes
+            Slice.copy(.data.toSlice()[destination until destination + rowBytes], bytes[source until source + rowBytes])
             source += blocksX * blockBytes
         }
 
@@ -493,14 +496,14 @@ impl Texture
         let blocksX   = (image.width + 3) / 4
         let blocksY   = (image.height + 3) / 4
         let blockSize = cast(u64, .format.bytesPerBlock())
-        let source    = unwrap .data.buffer + image.offset
+        let source    = .data.toSlice()[image.offset until .data.count]
         var block: [16] Math.Vector4
         for blockY in firstY until Math.min(endY, blocksY)
         {
             for blockX in firstX until Math.min(endX, blocksX)
             {
                 let blockIndex = cast(u64, blockY) * blocksX + blockX
-                decodeBlock(.format, Swag.makeSlice(source + blockIndex * blockSize, blockSize), block)
+                decodeBlock(.format, source[blockIndex * blockSize until (blockIndex + 1) * blockSize], block)
                 for ty in 4
                 {
                     for tx in 4

@@ -298,6 +298,15 @@ impl Scene
     // Returns the registered importer claiming the extension of `fileName`, or null.
     private func importerFor(fileName: string)->maybe *const RegisteredImporter
     {
+        // A GoZ object list is known by its whole name: its extension says nothing.
+        if ZBrush.isTransferList(fileName)
+        {
+            for ref importer in BuiltinImporters where importer.type == #typeof(ZBrush.Importer)
+            {
+                return importer
+            }
+        }
+
         let extension = lowercaseExtension(fileName)
         for ref importer in BuiltinImporters where importer.format.matchesExtension(extension)
         {

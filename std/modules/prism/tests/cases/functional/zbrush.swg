@@ -478,3 +478,165 @@ func requireInvalid(bytes: [..] const u8, location = #callerlocation)
     groups.end()
     requireInvalid(groups.bytes.toSlice())
 }
+
+// An absolute exporter path finds the longest tail that the model directory holds, whatever the case
+// of its folders, so two images of the same name stay apart.
+#test
+{
+    let folder = CookDirectory.create("prism-goz-map-recovery")
+    expect Directory.create(folder.file("maps"))
+    let red      = Pixel.Image.create(1, 1, .RGB8, [255_u8, 0, 0])
+    let green    = Pixel.Image.create(1, 1, .RGB8, [0_u8, 255, 0])
+    let redPng   = expect red.encodeToBytes(".png")
+    let greenPng = expect green.encodeToBytes(".png")
+    expect File.writeAllBytes(folder.file("maps/paint.png"), redPng.toSlice())
+    expect File.writeAllBytes(folder.file("paint.png"), greenPng.toSlice())
+    expect File.writeAllBytes(folder.file("maps/bumps.png"), redPng.toSlice())
+
+    for authored in ["C:\\GoZProjects\\Default\\Maps\\Paint.png", "/Users/Shared/GoZProjects/Default/maps/paint.png"]
+    {
+        let writer = Writer.mappedSculpt(authored, "D:\\Work\\maps\\bumps.png")
+        let scene  = expect Scene.decode(writer.bytes.toSlice(), "sculpt.goz", folder.path)
+        let color  = scene.materials[0].texture(.BaseColor)
+        Swag.require(color.isPresent() and scene.materials[0].texture(.Normal).isPresent())
+        Swag.require(scene.images[scene.imageOf(color)].pixelColor(0, 0) == Pixel.Color.fromArgb(255, 255, 0, 0))
+    }
+}
+
+// Names that differ in case only are told apart by their exact spelling, and none is chosen otherwise.
+#test
+{
+    #static if #os != Swag.TargetOs.Windows
+    {
+        let folder = CookDirectory.create("prism-goz-map-ambiguity")
+        let image  = Pixel.Image.create(1, 1, .RGB8, [10_u8, 20, 30])
+        let png    = expect image.encodeToBytes(".png")
+        expect File.writeAllBytes(folder.file("paint.png"), png.toSlice())
+        expect File.writeAllBytes(folder.file("PAINT.png"), png.toSlice())
+        let writer = Writer.mappedSculpt("C:\\GoZProjects\\Paint.png", "")
+        let scene  = expect Scene.decode(writer.bytes.toSlice(), "sculpt.goz", folder.path)
+        Swag.require(scene.images.isEmpty())
+        Swag.require(scene.ignoredExtensions.contains(String.from("GoZ diffuse map 'C:\\GoZProjects\\Paint.png' matches several files that differ in case only")))
+    }
+}
+
+// The height image keeps the samples of a 16-bit or a floating-point displacement map.
+#test
+{
+    let folder = CookDirectory.create("prism-goz-relief-precision")
+    let heights: [2] u16 = [0x1234, 0xABCD]
+    let gray    = Pixel.Image.create(2, 1, .Gray16, Swag.makeSlice(cast(*const u8, heights.buffer), 4))
+    let png     = expect gray.encodeToBytes(".png")
+    expect File.writeAllBytes(folder.file("height.png"), png.toSlice())
+
+    let writer   = Writer.mappedSculpt("", "", "height.png")
+    let scene    = expect Scene.decode(writer.bytes.toSlice(), "relief.goz", folder.path)
+    let material = ref scene.materials[0]
+    let packed   = ref scene.images[scene.imageOf(material.texture(.MetallicRoughness))]
+    Swag.require(packed.pixelFormat == .RGB16)
+    let samples = cast([*] const u16, packed.pixels.storage())
+    Swag.require(samples[0] == 0x1234 and samples[1] == 0xFFFF and samples[2] == 0)
+    Swag.require(samples[3] == 0xABCD and samples[4] == 0xFFFF and samples[5] == 0)
+
+    // Vector displacement that differs below the eighth bit is still not scalar.
+    let vectors: [3] u16 = [0x1200, 0x1201, 0x1200]
+    let vector    = Pixel.Image.create(1, 1, .RGB16, Swag.makeSlice(cast(*const u8, vectors.buffer), 6))
+    let vectorPng = expect vector.encodeToBytes(".png")
+    expect File.writeAllBytes(folder.file("height.png"), vectorPng.toSlice())
+    let skipped = expect Scene.decode(writer.bytes.toSlice(), "relief.goz", folder.path)
+    Swag.require(skipped.images.isEmpty() and skipped.materials[0].parallaxDepthUv == 0)
+
+    let floats: [2] f32 = [-0.25, 1.5]
+    let real = Pixel.Image.create(2, 1, .GrayF32, Swag.makeSlice(cast(*const u8, floats.buffer), 8))
+    let exr  = expect real.encodeToBytes(".exr")
+    expect File.writeAllBytes(folder.file("height.exr"), exr.toSlice())
+    let floating = Writer.mappedSculpt("", "", "height.exr")
+    let decoded  = expect Scene.decode(floating.bytes.toSlice(), "relief.goz", folder.path)
+    let values   = ref decoded.images[decoded.imageOf(decoded.materials[0].texture(.MetallicRoughness))]
+    Swag.require(values.pixelFormat == .RGBF32)
+    let kept = cast([*] const f32, values.pixels.storage())
+    Swag.require(kept[0] == -0.25 and kept[3] == 1.5)
+}
+
+func expectOverflow(path: string, options: ImportOptions, location = #callerlocation)
+{
+    var error: Swag.Error
+    discard catch Scene.load(path, options) into error
+    Swag.require(error.value() is Errors.OverflowError, "GoZ transfer budget", location)
+}
+
+// An object list opens its parts as one scene, each with its own maps and polygroups.
+#test
+{
+    let folder = CookDirectory.create("prism-goz-transfer")
+    expect Directory.create(folder.file("Default"))
+    expect Directory.create(folder.file("Default/maps"))
+    let red      = Pixel.Image.create(1, 1, .RGB8, [255_u8, 0, 0])
+    let green    = Pixel.Image.create(1, 1, .RGB8, [0_u8, 255, 0])
+    let redPng   = expect red.encodeToBytes(".png")
+    let greenPng = expect green.encodeToBytes(".png")
+    expect File.writeAllBytes(folder.file("Default/maps/red.png"), redPng.toSlice())
+    expect File.writeAllBytes(folder.file("Default/maps/green.png"), greenPng.toSlice())
+
+    // The relief of the first part adds an image with no file to defer.
+    let first  = Writer.mappedSculpt("", "", "maps/red.png")
+    let second = Writer.mappedSculpt("maps/green.png", "")
+    let third  = Writer.sculpt(hasUvs: false)
+    expect File.writeAllBytes(folder.file("Default/First.GoZ"), first.bytes.toSlice())
+    expect File.writeAllBytes(folder.file("Default/Second.GOZ"), second.bytes.toSlice())
+    expect File.writeAllBytes(folder.file("Default/Third.goz"), third.bytes.toSlice())
+    let list = "C:/Users/Public/Pixologic/GoZProjects/Default/First\r\nDefault\\Second\r\nDefault/Third\r\nDefault/Third\r\n../Outside\r\n\r\nDefault/Absent\r\n"
+    let path = folder.file("GoZ_ObjectList.txt")
+    expect File.writeAllBytes(path, list)
+    Swag.require(Scene.canLoad(path) and not Scene.canLoad("notes.txt"))
+
+    let scene = expect Scene.load(path)
+    Swag.require(scene.nodes.count == 3 and scene.meshes.count == 3 and scene.roots.toSlice() == [0_u32, 1, 2])
+    Swag.require(scene.materials.count == 3 and scene.triangleCount() == 9)
+    for index in 3_u32
+    {
+        Swag.require(scene.nodes[index].mesh == index and scene.meshes[index].primitives[0].material == index)
+    }
+
+    let color = scene.materials[1].texture(.BaseColor)
+    Swag.require(color.isPresent() and scene.images[scene.imageOf(color)].pixelColor(0, 0) == Pixel.Color.fromArgb(255, 0, 255, 0))
+    Swag.require(scene.materials[2].textureMask() == 0)
+    Swag.require(scene.ignoredExtensions.contains(String.from("GoZ object 'Default/Third.GoZ' listed more than once")))
+    Swag.require(scene.ignoredExtensions.contains(String.from("GoZ object '../Outside.GoZ' that cannot be found")))
+    Swag.require(scene.ignoredExtensions.contains(String.from("GoZ object 'Default/Absent.GoZ' that cannot be found")))
+
+    let deferred = expect Scene.load(path, {deferImageFiles: true})
+    let image    = deferred.imageOf(deferred.materials[1].texture(.BaseColor))
+    Swag.require(deferred.imageFiles.count == deferred.images.count)
+    Swag.require(deferred.imageFiles[image].size == greenPng.count)
+
+    expectOverflow(path, {maxVertices: 16})
+    expectOverflow(path, {maxIndices: 26})
+    expectOverflow(path, {maxNodes: 2})
+    expectOverflow(path, {maxInputBytes: list.count + first.bytes.count})
+
+    let empty = folder.file("Default/GoZ_ObjectList.txt")
+    expect File.writeAllBytes(empty, "Absent\n")
+    var error: Swag.Error
+    discard catch Scene.load(empty) into error
+    Swag.require(error.value() is Errors.InvalidFormatError)
+}
+
+// A record that holds data the importer does not know is named by its tag, the object record aside.
+#test
+{
+    var writer = Writer.sculpt(hasUvs: false)
+    writer.bytes.resize(writer.bytes.count - ChunkHeaderBytes)
+    for tag in [5001_u32, 61000, 61000, 61001]
+    {
+        writer.chunk(tag, 1, 4)
+        writer.word(0)
+    }
+
+    writer.chunk(61002, 0, 0)
+    writer.end()
+    let scene = expect Scene.decode(writer.bytes.toSlice(), "sculpt.goz")
+    Swag.require(scene.ignoredExtensions.count == 3 and
+                 scene.ignoredExtensions[1] == "GoZ record 61000" and
+                 scene.ignoredExtensions[2] == "GoZ record 61001")
+}

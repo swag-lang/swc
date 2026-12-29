@@ -11,6 +11,12 @@ const GroupBytes  = 2_u64
 
 private const ChunkHeaderBytes = 16_u64
 
+// Record that exporters write after the object name. Its value says nothing about the mesh.
+private const ObjectTag = 5001_u32
+
+// Distinct tags named in a report: a file of many says nothing more.
+private const MaxUnreadTags = 16_u64
+
 private enum Tag: u32
 {
     End          = 0
@@ -82,6 +88,7 @@ struct Document
     normal:       [..] const u8 = []
     displacement: [..] const u8 = []
     hasMask, hasCreases, hasSubdivision: bool
+    unread: Array!{u32}     // Tags of the records that hold data and are not read, a few at most.
 }
 
 impl Document
@@ -184,6 +191,15 @@ impl Document
 
             case cast(u32, Tag.Subdivision):
                 result.hasSubdivision = result.hasSubdivision or chunk.bytes.count != 0
+
+            case ObjectTag:
+                break
+
+            default:
+                if chunk.bytes.count and result.unread.count < MaxUnreadTags and not result.unread.contains(tag)
+                {
+                    result.unread.add(tag)
+                }
             }
 
             offset += length
@@ -208,6 +224,11 @@ impl Document
         if .hasSubdivision
         {
             scene.noteIgnored("GoZ subdivision levels")
+        }
+
+        for tag in .unread
+        {
+            scene.noteIgnored(Format.toString("GoZ record %", tag))
         }
     }
 

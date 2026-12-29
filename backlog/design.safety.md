@@ -1170,3 +1170,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   function without captures that keeps one is already refused with `strict_err_missing_clause`.
 - Done when: the two functions of that program are refused.
 - Related: design.safety.004, design.safety.008
+
+### design.safety.022 — A view of the block of another element is lost, and sorts stay refused
+
+- Problem: a hole and a refusal with the same cause, the elements of a list are one object for the memory checker. A function without a clause
+  can give an element a view of a block that another element owns, and its caller sees nothing. In the other direction, a function that says
+  `values keeps values` is taken to keep the whole object as soon as an element owns a block, which refuses `heapSort` and `quickSort` for
+  elements with an owned block and a view.
+- Evidence: `tests/strict/open/memory.element_block_view.swg`, accepted although `things[0].view` is read after the text that it shows grew.
+  On 2026-12-29, keeping only the views of such an object and refusing own block views in the function that says `keeps` accepted the sorts,
+  and was not committed: a function that says it and writes through a function without a clause then passed, which is refused today.
+- Next: a function has to tell its callers when it writes a view of a block of an object into it, which `values keeps values` then excludes
+  from what it moves. Decide how this is said or inferred.
+- Done when: that program is refused, and `heapSort` is accepted for elements with a `String` and a view.
+- Related: design.safety.004, design.safety.008

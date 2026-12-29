@@ -13,6 +13,9 @@ const ResumeGap   = 3_u32
 const NoSample    = Swag.U32.Max
 const Phases: [FeedCount] u32 = [0, 0, 1, 2, 3, 0]
 
+const BudgetPauseStart = 240_u32
+const LongBudgetPause  = 24_u32
+
 enum CadenceMode
 {
     FullRate
@@ -37,6 +40,8 @@ struct Feed
 struct FeedCounts
 {
     draws, missed, unavailable, stale, oldest: u32
+    drawsDuringPause: u32
+    recoveryDelay:    u32 = NoSample
 }
 
 func visible(index: u64, tick: u32)->bool => index != PausedFeed or tick < PauseStart or tick >= ResumeTick
@@ -44,7 +49,7 @@ func visible(index: u64, tick: u32)->bool => index != PausedFeed or tick < Pause
 func contended(mode: CadenceMode)->bool => mode == .ContendedOrder or mode == .ContendedExpiry
 
 // The main view always draws. Secondary slots go to due feeds whose current sample expires first.
-func admit(feeds: [..] const Feed, tick: u32, mode: CadenceMode)->[FeedCount] bool
+func admit(feeds: [..] const Feed, tick: u32, mode: CadenceMode, budgetPaused: bool)->[FeedCount] bool
 {
     var selected: #returntype
     selected[0] = true
@@ -58,8 +63,7 @@ func admit(feeds: [..] const Feed, tick: u32, mode: CadenceMode)->[FeedCount] bo
         return selected
     }
 
-    let activeSlots = contended(mode) ? 1 : 2
-    let slots = tick >= 240 and tick < 242 ? 0 : activeSlots
+    let slots = budgetPaused ? 0 : (contended(mode) ? 1 : 2)
     for _ in slots
     {
         var best: u64
@@ -97,7 +101,7 @@ func admit(feeds: [..] const Feed, tick: u32, mode: CadenceMode)->[FeedCount] bo
     return selected
 }
 
-func replayCadence(gpu: IDevice, recording: maybe *RecordingDevice, mode: CadenceMode, gaps: bool)->[FeedCount] FeedCounts fail
+func replayCadence(gpu: IDevice, recording: maybe *RecordingDevice, mode: CadenceMode, gaps: bool, budgetResume: u32)->[FeedCount] FeedCounts fail
 {
     var renderer = try Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     var world:   RenderWorld
@@ -226,10 +230,11 @@ func replayCadence(gpu: IDevice, recording: maybe *RecordingDevice, mode: Cadenc
         }
 
         graph.reset()
-        var count    = 0_u32
+        var count        = 0_u32
         var views:   [FeedCount] RenderView
         var timings: [FeedCount] RenderViewTiming
-        let selected = admit(feeds, tick, mode)
+        let budgetPaused = tick >= BudgetPauseStart and tick < budgetResume
+        let selected     = admit(feeds, tick, mode, budgetPaused)
         for ref feed, index in feeds where visible(index, tick)
         {
             let stats = ref result[index]
@@ -242,6 +247,10 @@ func replayCadence(gpu: IDevice, recording: maybe *RecordingDevice, mode: Cadenc
                 let age = tick - feed.sampledAt
                 stats.oldest = max(stats.oldest, age)
                 stats.stale  += age > feed.maximumAge ? 1 : 0
+                if stats.recoveryDelay == NoSample and feed.sampledAt >= budgetResume
+                {
+                    stats.recoveryDelay = tick - budgetResume
+                }
             }
 
             let offset = (tick + feed.period - feed.phase) % feed.period
@@ -262,9 +271,18 @@ func replayCadence(gpu: IDevice, recording: maybe *RecordingDevice, mode: Cadenc
             feed.drawnAt                = tick
             feed.nextRefresh            = tick + feed.period - offset
             stats.draws                 += 1
+            if budgetPaused
+            {
+                stats.drawsDuringPause += 1
+            }
         }
 
         Swag.require(not contended(mode) or count <= 2)
+        if budgetPaused and mode != .FullRate
+        {
+            Swag.require(count <= 1 and (not count or indices[0] == 0))
+        }
+
         if count
         {
             discard try renderer.scheduleViews(ref graph, ref world, views[until count], reports[until count])
@@ -301,9 +319,11 @@ func replayCadence(gpu: IDevice, recording: maybe *RecordingDevice, mode: Cadenc
     return result
 }
 
-func reportCadence(first, second: [FeedCount] FeedCounts, recording, gaps, contention: bool)
+func reportCadence(first, second: [FeedCount] FeedCounts, recording, gaps, contention, showRecovery: bool)
 {
     let labels: [FeedCount] string = ["Main", "Monitor 1", "Monitor 2", "Monitor 3", "Monitor 4", "Map"]
+    let firstMode  = contention ? "Declaration order" : "Full rate"
+    let secondMode = contention ? "Earliest expiry" : "Cadence"
     Swag.require(first[0].unavailable < ReplayTicks and second[0].unavailable < ReplayTicks)
     if recording
     {
@@ -313,6 +333,15 @@ func reportCadence(first, second: [FeedCount] FeedCounts, recording, gaps, conte
         Swag.require(first[0].draws == wakes and second[0].draws == wakes)
         Swag.require(first[0].missed == skipped and second[0].missed == skipped)
         Swag.require(first[0].oldest == oldest and second[0].oldest == oldest)
+        if showRecovery
+        {
+            Swag.require(first[0].drawsDuringPause == LongBudgetPause and second[0].drawsDuringPause == LongBudgetPause)
+            for counts, index in second where index
+            {
+                Swag.require(counts.recoveryDelay != NoSample)
+            }
+        }
+
         if contention
         {
             let map = FeedCount - 1
@@ -344,36 +373,51 @@ func reportCadence(first, second: [FeedCount] FeedCounts, recording, gaps, conte
 
         let a = first[index]
         let b = second[index]
-        Console.printf("| % | % | % | % | % | % | % |\n", contention ? "Declaration order" : "Full rate", labels[index],
-                       a.draws, a.missed, a.unavailable, a.stale, a.oldest)
-        Console.printf("| % | % | % | % | % | % | % |\n", contention ? "Earliest expiry" : "Cadence", labels[index],
-                       b.draws, b.missed, b.unavailable, b.stale, b.oldest)
+        Console.printf("| % | % | % | % | % | % | % |\n", firstMode, labels[index], a.draws, a.missed, a.unavailable, a.stale, a.oldest)
+        Console.printf("| % | % | % | % | % | % | % |\n", secondMode, labels[index], b.draws, b.missed, b.unavailable, b.stale, b.oldest)
+    }
+
+    if showRecovery
+    {
+        Console.printf("\n| Mode | Feed | Draws during pause window | First fresh sample (ticks after resume) |\n")
+        Console.printf("| --- | --- | ---: | ---: |\n")
+        for index in FeedCount
+        {
+            let a      = first[index]
+            let b      = second[index]
+            let delayA = a.recoveryDelay == NoSample ? String.from("-") : Format.toString("%", a.recoveryDelay)
+            let delayB = b.recoveryDelay == NoSample ? String.from("-") : Format.toString("%", b.recoveryDelay)
+            Console.printf("| % | % | % | % |\n", firstMode, labels[index], a.drawsDuringPause, delayA)
+            Console.printf("| % | % | % | % |\n", secondMode, labels[index], b.drawsDuringPause, delayB)
+        }
     }
 }
 
-func runCadence(gpu: IDevice, recording: maybe *RecordingDevice, gaps, contention: bool) fail
+func runCadence(gpu: IDevice, recording: maybe *RecordingDevice, gaps, contention, longPause: bool) fail
 {
-    let first  = try replayCadence(gpu, recording, contention ? .ContendedOrder : .FullRate, gaps)
-    let second = try replayCadence(gpu, recording, contention ? .ContendedExpiry : .Cadence, gaps)
-    reportCadence(first, second, recording != null, gaps, contention)
+    let budgetResume = BudgetPauseStart + (longPause ? LongBudgetPause : 2)
+    let first        = try replayCadence(gpu, recording, contention ? .ContendedOrder : .FullRate, gaps, budgetResume)
+    let second       = try replayCadence(gpu, recording, contention ? .ContendedExpiry : .Cadence, gaps, budgetResume)
+    reportCadence(first, second, recording != null, gaps, contention, longPause)
 }
 
 #test
 {
     let gaps       = Env.variable("PRISM_HOST_CADENCE_GAPS") == "1"
     let contention = Env.variable("PRISM_HOST_CADENCE_CONTENTION") == "1"
+    let longPause  = Env.variable("PRISM_HOST_CADENCE_BUDGET_PAUSE") == "1"
     if Env.variable("PRISM_HOST_NATIVE_CADENCE") == "1"
     {
         let device = expect openVulkanDevice({validation: true, shaderFallbacks: false})
         defer VulkanDevice.close(device)
         let gpu: IDevice = device
-        expect runCadence(gpu, null, gaps, contention)
+        expect runCadence(gpu, null, gaps, contention, longPause)
         Swag.require(not device.stats().validationMessages and not device.stats().stateMismatches)
     }
     else
     {
         var device: RecordingDevice
         let gpu:    IDevice = ref device
-        expect runCadence(gpu, ref device, gaps, contention)
+        expect runCadence(gpu, ref device, gaps, contention, longPause)
     }
 }

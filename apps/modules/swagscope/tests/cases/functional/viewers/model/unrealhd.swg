@@ -132,3 +132,102 @@ using Core, Core.Math, Viewers.Model.Unreal
     let expected = [42_u8, 42, 42, 42, 42, 42, 42, 42, 17, 18]
     Swag.require(Slice.equals(decoded.toSlice(), expected))
 }
+
+func writeMeshDescriptionName(bytes: *Array!{u8}, name: string)
+{
+    bytes.addLittleEndian(cast(u32, name.count + 1))
+    bytes.add(cast([..] const u8, name))
+    bytes.add(0)
+}
+
+// UE5.8 records the logical name count, then the number of serialized entries.
+// A package can also keep its previous editor's payload after being saved again.
+#test
+{
+    for variant in [0_u32, 1, 2]
+    {
+        var payload: Array!{u8}
+        payload.addLittleEndian(4_u32)     // Element types.
+        let counts = [3_u32, 3, 1, 2]
+        let kinds = [1_u32, 4, 4, 6]
+        let attributes = ["Position", "VertexIndex", "VertexInstanceIndex", "ImportedMaterialSlotName"]
+        for element, index in ["Vertices", "VertexInstances", "Triangles", "PolygonGroups"]
+        {
+            let count = counts[index]
+            writeMeshDescriptionName(ref payload, element)
+            for field in [1_u32, count, (1_u32 << count) - 1, 0, count, 1]
+            {
+                payload.addLittleEndian(field)     // One channel, no holes, one attribute.
+            }
+
+            writeMeshDescriptionName(ref payload, attributes[index])
+            let kind = kinds[index]
+            let extent = index == 2 ? 3_u32 : 1_u32
+            for field in [kind, extent, count, 1, extent]
+            {
+                payload.addLittleEndian(field)
+            }
+
+            if kind == 6
+            {
+                payload.addLittleEndian(count)
+                if variant == 1
+                {
+                    payload.addLittleEndian(1_u32)     // The slots share the same name.
+                    writeMeshDescriptionName(ref payload, "Paint")
+                }
+                else
+                {
+                    writeMeshDescriptionName(ref payload, "Stone")
+                    writeMeshDescriptionName(ref payload, "Paint")
+                }
+
+                writeMeshDescriptionName(ref payload, "None")
+            }
+            else if kind == 1
+            {
+                for field in [12_u32, 3]
+                {
+                    payload.addLittleEndian(field)
+                }
+                for coordinate in [0_f32, 0, 0, 100, 0, 0, 0, 100, 0]
+                {
+                    payload.addLittleEndian(coordinate)
+                }
+                payload.resize(payload.count + 12)     // Default position.
+            }
+            else
+            {
+                for field in [4_u32, 3, 0, 1, 2, 0]     // Integer stride, indices and default.
+                {
+                    payload.addLittleEndian(field)
+                }
+            }
+
+            payload.addLittleEndian(0_u32)     // Attribute flags.
+        }
+
+        var package = Package{version: variant == 0 ? 1017 : 1018}
+        for name in ["None", "Triangle", "StaticMeshDescriptionBulkData"]
+        {
+            package.names.add(String.from(name))
+        }
+        package.imports.add({nameIndex: 2})
+        package.exports.add({nameIndex: 1, size: 9})
+        package.exports.add({classIndex: -1, outer: 1, nameIndex: 2, offset: 9, size: 69})
+        package.data.resize(9 + 13 + 40)     // Object properties and bulk flags and ID.
+        package.data.addLittleEndian(payload.count)
+        package.data.addLittleEndian(package.data.count + 8)     // Compressed-buffer offset.
+        let header = package.data.count
+        package.data.resize(header + 64)
+        Math.writeBigEndian(package.data.toSlice(), header, 0xB7756362_u32)
+        Math.writeBigEndian(package.data.toSlice(), header + 16, payload.count)
+        Math.writeBigEndian(package.data.toSlice(), header + 24, payload.count + 64)
+        package.data.add(payload.toSlice())
+
+        let mesh = expect readMesh(ref package, 0)
+        Swag.require(mesh.geometry == .Editor and mesh.mesh.primitives.count == 1)
+        Swag.require(mesh.mesh.primitives[0].triangleCount() == 1)
+        Swag.require(mesh.mesh.bounds().max == Vector3{1, 0, 1})
+    }
+}

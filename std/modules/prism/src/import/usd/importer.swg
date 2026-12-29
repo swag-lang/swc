@@ -104,8 +104,9 @@ The scene then holds the stage at its `startTimeCode`:
   up to 16384 of them. Instances that change number or prototype stay as they start, and are listed.
 - Distant, sphere, rect, disk and cylinder lights, in photometric units, and cameras.
 - Dome lights, added up in [[Prism.Scene.environment]]. Their animation is listed.
-- Skinning moves meshes only; curves, points, patches and solids bound to a skeleton stay in their rest
-  pose, and are listed.
+- Skinning moves every gprim: a sample of curves or patches mixes the joints of the points it mixes. A
+  solid has no point, so only joints that hold it whole move it; influences for each vertex leave it in
+  its rest pose, and are listed.
 - Skeletons, blend shapes with their inbetweens, and materials with their UDIM tiles. The
   `UsdPreviewSurface` network of a material is read, unless its MaterialX network says more, at any
   time, and holds only known nodes.

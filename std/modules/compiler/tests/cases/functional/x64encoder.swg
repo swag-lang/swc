@@ -104,6 +104,24 @@ func require(asm: *X64.Assembler, expected: string)
     require(ref asm, "4E 8D 0C AD 40 00 00 00")     // lea r9,[r13*4+64]
 }
 
+// Big-endian loads and stores, including the register extensions of an indexed address.
+#test
+{
+    using X64
+    var asm: Assembler
+    asm.clear()
+    asm.moveSwapped(1, R9, Mem{base: R13, index: R14, scale: 2}, isStore: true)
+    require(ref asm, "66 47 0F 38 F1 4C B5 00")     // movbe [r13+r14*4],r9w
+    asm.moveSwapped(2, Rdx, Mem{base: Rax}, isStore: true)
+    require(ref asm, "0F 38 F1 10")     // movbe [rax],edx
+    asm.moveSwapped(3, Rcx, Mem{base: R12, disp: 8}, isStore: true)
+    require(ref asm, "49 0F 38 F1 4C 24 08")     // movbe [r12+8],rcx
+    asm.moveSwapped(2, R9, Mem{base: R15}, isStore: false)
+    require(ref asm, "45 0F 38 F0 0F")     // movbe r9d,[r15]
+    asm.moveSwapped(3, Rax, Mem{base: Rbp, disp: -8}, isStore: false)
+    require(ref asm, "48 0F 38 F0 45 F8")     // movbe rax,[rbp-8]
+}
+
 // Moves and constants.
 #test
 {

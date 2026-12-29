@@ -3441,10 +3441,18 @@ private impl Emitter
         else
         {
             let target = .intTarget(inst.dst)
-            .asm.loadZero(sizeLog2(inst.type), target, mem)
-            if inst.form == .SwapBytes
+            // A word MOVBE leaves the upper bits untouched. Keep the zero-extending load for words.
+            if inst.form == .SwapBytes and inst.type != .I16
             {
-                .asm.swapBytes(sizeLog2(inst.type), target)
+                .asm.moveSwapped(sizeLog2(inst.type), target, mem, isStore: false)
+            }
+            else
+            {
+                .asm.loadZero(sizeLog2(inst.type), target, mem)
+                if inst.form == .SwapBytes
+                {
+                    .asm.swapBytes(sizeLog2(inst.type), target)
+                }
             }
 
             .storePlace(inst.dst, target)
@@ -3466,14 +3474,6 @@ private impl Emitter
             return
         }
 
-        if inst.form == .SwapBytes
-        {
-            .load(R10, inst.b)
-            .asm.swapBytes(sizeLog2(inst.type), R10)
-            .asm.store(sizeLog2(inst.type), mem, R10)
-            return
-        }
-
         let float   = isInXmm(inst.type)
         let scratch = float ? .abi.floatScratch : R10
         var value   = .body.values[inst.b].remat ? NoReg : .regOf(inst.b)
@@ -3483,7 +3483,11 @@ private impl Emitter
             .load(value, inst.b)
         }
 
-        if inst.type >= .V128
+        if inst.form == .SwapBytes
+        {
+            .asm.moveSwapped(sizeLog2(inst.type), value, mem, isStore: true)
+        }
+        else if inst.type >= .V128
         {
             .storeVector(inst.type, mem, value)
         }

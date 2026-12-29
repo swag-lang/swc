@@ -305,7 +305,7 @@ impl Assembler
         .byte(0x05)
     }
 
-    // Writes the prefixes and the opcode. An opcode above 0xFF belongs to the 0F map.
+    // Writes the prefixes and the opcode. The high byte selects the map: 1 for 0F, 2 for 0F 38.
     private mtd head(prefix: u8, opcode: u32, rex: u8)
     {
         if prefix
@@ -321,6 +321,10 @@ impl Assembler
         if opcode > 0xFF
         {
             .byte(0x0F)
+            if opcode > 0x1FF
+            {
+                .byte(0x38)
+            }
         }
 
         .byte(cast #wrap(u8, opcode))
@@ -770,6 +774,13 @@ impl Assembler
         where ends .fixups
     {
         .op(0, 0xF7, wide ? 0x48 : 0, extension, operand)
+    }
+
+    // Moves a big-endian word, doubleword or quadword to or from memory.
+    mtd moveSwapped(sizeLog2: u8, reg: Reg, mem: Mem, isStore: bool)
+        where ends .fixups
+    {
+        .rm(sizeLog2 == 1 ? 0x66 : 0, isStore ? 0x2F1 : 0x2F0, sizeLog2 == 3 ? 0x48 : 0, reg, mem)
     }
 
     // Loads an integer of `1 << sizeLog2` bytes, clearing the rest of the register.

@@ -165,14 +165,26 @@ func load(fileName: string)->OpenedScene fail
     reader.result.colorGrade = try reader.lighting.readColorGrade(ref reader.mounts, ref reader.result.report, reader.mapsLoaded > 0)
     reader.result.report.finish(#move reader.materialLibrary.report)
     reader.result.skyIntensity  = reader.lighting.skyIntensity
-    if reader.result.skyIntensity > 0 or reader.lighting.atmosphere.present
+    let hasBakedSky = reader.lighting.bakedSky.isValid()
+    if reader.result.skyIntensity > 0 or reader.lighting.atmosphere.present or hasBakedSky
     {
         try reader.lighting.addDaylight(ref reader.result.scene)
     }
-    if reader.result.scene.environment.isValid() and reader.lighting.atmosphere.present and not reader.lighting.sky.present
+    if reader.result.scene.environment.isValid()
     {
-        reader.result.skyAppearance = reader.lighting.atmosphere
-        reader.result.skyIntensity = Math.max(0, reader.result.skyIntensity)
+        if hasBakedSky
+        {
+            reader.result.skyAppearance.present = true
+        }
+        else if reader.lighting.atmosphere.present and not reader.lighting.sky.present
+        {
+            reader.result.skyAppearance = reader.lighting.atmosphere
+        }
+
+        if reader.result.skyAppearance.present
+        {
+            reader.result.skyIntensity = Math.max(0, reader.result.skyIntensity)
+        }
     }
 
     reader.result.files = #move reader.materialLibrary.files
@@ -488,7 +500,7 @@ private impl SceneReader
             {
                 catch
                 {
-                    var camera = try readMapCamera(package, object)
+                    var camera = try readMapCamera(package, object, .lighting.extendedExposure)
                     let node   = try .addComponent(package, ref nodeIndices, index, rootNode, 0)
                     if .result.scene.nodes.count < MaximumSceneNodes
                     {
@@ -736,6 +748,11 @@ private impl SceneReader
     {
         if className != "StaticMeshComponent" or component.written & .Mesh
         {
+            if className == "StaticMeshComponent" and try .captureSkyDome(package, component)
+            {
+                return Prism.NoMesh
+            }
+
             let mesh = try .componentMesh(package, component.mesh, skeletal: className == "SkeletalMeshComponent")
             return try .applyOverrides(package, mesh, component.overrides.toSlice())
         }
@@ -748,6 +765,28 @@ private impl SceneReader
         }
 
         return template.meshWithMaterials
+    }
+
+    mtd captureSkyDome(package: *const Package, component: *const Component)->bool fail
+    {
+        if .lighting.bakedSky.isValid() or not component.visible or component.overrides.count != 1 or
+           package.importPath(component.mesh) != "/Engine/EngineSky/SM_SkySphere"
+        {
+            return false
+        }
+
+        var panorama = catch readSkyPanorama(ref .mounts, package, component.overrides[0])
+        {
+            try checkCancellation()
+            return false
+        }
+        if not panorama.isValid()
+        {
+            return false
+        }
+
+        .lighting.bakedSky = #move panorama
+        return true
     }
 
     mtd blueprintMesh(package: *const Package, object: ObjectExport)->BlueprintMesh fail

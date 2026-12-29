@@ -406,6 +406,80 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     graphProperty(bytes, name, 17, [cast(u8, expression), 0_u8, 0, 0])
 }
 
+// Manual exposure is stored in the CameraComponent rather than a level volume.
+#test
+{
+    var package = Package{version: 1018}
+    for name in ["None", "PostProcessSettings", "StructProperty", "BoolProperty", "ByteProperty",
+                 "FloatProperty", "PostProcessBlendWeight", "AEM_Manual", "bOverride_AutoExposureMethod",
+                 "bOverride_AutoExposureApplyPhysicalCameraExposure", "AutoExposureMethod",
+                 "AutoExposureApplyPhysicalCameraExposure", "bOverride_AutoExposureBias", "AutoExposureBias"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    var settings: Array!{u8}
+    for field in [8_u32, 9, 12]
+    {
+        graphProperty(ref settings, field, 3, [], 0x10)
+    }
+    graphProperty(ref settings, 10, 4, [7_u8, 0, 0, 0, 0, 0, 0, 0])
+    graphProperty(ref settings, 11, 3, [])
+    graphProperty(ref settings, 13, 5, [0_u8, 0, 0, 64])
+    settings.addLittleEndian(0_u64)
+
+    for weight in [1_f32, 0.5, 0]
+    {
+        let start = package.data.count
+        package.data.add(0)
+        graphProperty(ref package.data, 1, 2, settings.toSlice())
+        graphProperty(ref package.data, 6, 5, Swag.makeSlice(cast([*] const u8, ref weight), 4))
+        package.data.addLittleEndian(0_u64)
+        let camera = expect readMapCamera(ref package, {offset: start, size: package.data.count - start})
+        Swag.require(camera.metering.fixed == (weight > 0) and camera.metering.minEv100 == 0)
+        Swag.require(camera.metering.compensation == 2 * weight)
+    }
+}
+
+// A material can read normalized dome direction through the same expression reader
+// used for numeric surface inputs. Negative emitted radiance is clipped at the sky.
+#test
+{
+    var package = Package{version: 1018}
+    for name in ["None", "StructProperty", "BoolProperty", "MaterialExpressionNormalize",
+                 "MaterialExpressionSubtract", "MaterialExpressionWorldPosition", "MaterialExpressionObjectPositionWS",
+                 "MaterialExpressionComponentMask", "VectorInput", "A", "B", "Input"]
+    {
+        package.names.add(String.from(name))
+    }
+    for kind in 3_u32 until 8
+    {
+        package.imports.add({nameIndex: kind})
+        let start = package.data.count
+        package.data.add(0)
+        switch kind
+        {
+        case 3: graphProperty(ref package.data, 8, 1, [2_u8, 0, 0, 0, 0, 0, 0, 0])
+        case 4:
+            graphProperty(ref package.data, 9, 1, [3_u8, 0, 0, 0, 0, 0, 0, 0])
+            graphProperty(ref package.data, 10, 1, [4_u8, 0, 0, 0, 0, 0, 0, 0])
+        case 7:
+            graphProperty(ref package.data, 11, 1, [1_u8, 0, 0, 0, 0, 0, 0, 0])
+            graphProperty(ref package.data, 10, 2, [], 0x10)
+        default: break
+        }
+        package.data.addLittleEndian(0_u64)
+        package.exports.add({nameIndex: kind, classIndex: -cast(s32, kind - 2), offset: start, size: package.data.count - start})
+    }
+    var parameters: MaterialParameters
+    let sky = expect bakeSkyPanorama(ref package, [5_u8, 0, 0, 0, 0, 0, 0, 0], ref parameters)
+    Swag.require(sky.isValid())
+    let pixels = cast([*] const Vector3, sky.pixels.storage())
+    Swag.require(pixels[0] == Vector3.Zero and pixels[128 * 63].x > 0.99)
+    Swag.require(pixels[128 * 63].x == pixels[128 * 63].z)
+    Swag.require(not parameters.skyDirectional)
+}
+
 // Levels layer their unbound look settings, independently of their exposure.
 #test
 {

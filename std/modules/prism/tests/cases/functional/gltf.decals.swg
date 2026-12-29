@@ -108,6 +108,33 @@ using Core, Core.Math
     }
 }
 
+// An authored manual camera fixes the exposure until the host leaves that camera.
+#test
+{
+    var view: View
+    view.wake.init()
+    view.settings.autoExposure.enabled = true
+    view.settings.exposure.scale = 0.5
+    var camera = OrbitCamera{metering: {fixed: true, minEv100: 1, compensation: 2}}
+    Swag.require(view.request(camera, 16, 16, {}) > 0)
+    Swag.require(not view.wanted.settings.autoExposure.enabled)
+    Swag.require(Math.abs(view.wanted.settings.exposure.scale - 1 / 1.2) < 1e-5)
+
+    view.settings.neutralLighting = true
+    Swag.require(view.request(camera, 16, 16, {}) > 0)
+    Swag.require(view.wanted.settings.exposure.scale == 0.5)
+
+    view.settings.neutralLighting = false
+    camera.metering = {}
+    Swag.require(view.request(camera, 16, 16, {}) > 0)
+    Swag.require(view.wanted.settings.autoExposure.enabled and view.wanted.settings.exposure.scale == 0.5)
+
+    view.settings.autoExposure.maxEv100 = 10
+    camera.metering = {minEv100: 6, rangeWeights: {0.5, 0}}
+    Swag.require(view.request(camera, 16, 16, {}) > 0)
+    Swag.require(view.wanted.settings.autoExposure.minEv100 == 1 and view.wanted.settings.autoExposure.maxEv100 == 10)
+}
+
 // An emissive fixture can be visible without duplicating a separate light source.
 #test
 {

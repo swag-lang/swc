@@ -465,7 +465,9 @@ impl MemoryChecker
                        not .isKeptIn(.graph.find(closure.region))
         for e in count until .events.count
         {
-            let event = .events[e]
+            // The regions that an event ends are listed for the ones of the instructions only, before this.
+            var event = .events[e]
+            .spread(ref event)
             for ref view in views where not isShared
             {
                 .startEnded(ref event)

@@ -665,3 +665,7 @@ is added to the others.
 
 **A closure proves apart what a call ends in a variable that it captured by reference.** One more case of an existing test, no new walk: not
 measured.
+
+**The proof of a closure creation lists what its ends end.** The events that it adds had no region, so that a real link into what an object owns
+was only refused where the closure runs. Same command and unit as above, before / after: `core` 3 971M / 3 971M, the compiler 12 275M / 12 275M,
+`gui` 18 626M / 18 626M, `swagvault` 10 574M / 10 575M.

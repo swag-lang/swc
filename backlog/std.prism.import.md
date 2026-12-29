@@ -476,6 +476,9 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.041 — Install and play a zone without authoring inputs
 
 - Tags: #feature #test #build #3d #streaming
+- Progress: Both world pack writers reject GLB catalogs that reference external buffer or image
+  files before publication. The regression checks that the installed pack stays byte-identical
+  and that its placements, geometry and texture ranges open after removing the authoring files.
 - Next: Build a per-target zone manifest of mandatory assets, approved fallbacks, ranges and
   versions. Install only that output, disconnect the share, remove access to sources and
   writable caches and disable on-demand cooking.

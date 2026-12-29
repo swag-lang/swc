@@ -388,6 +388,7 @@ struct RequestDesc
     decodeFile:   Shared!{PrimitiveFile}   // Keeps a replaceable terrain file alive for its decode.
     meshBounds:   MeshBoundsInput
     stampFile:    bool
+    transientFile: bool     // Open the file named at read time without retaining its handle.
     serialRead:   bool      // Admit one of these reads at a time through the end of its decode.
 
     // Called once per load under the loader lock, even when several tickets share it.
@@ -1345,6 +1346,7 @@ private impl Loader
         entry.profileStage             = desc.profileStage
         entry.read.profileType         = desc.profileType
         entry.read.stampFile           = desc.stampFile
+        entry.read.transientFile       = desc.transientFile
         entry.key                      = content ? 0 : desc.key
         entry.state                    = .Queued
         entry.priority                 = desc.priority

@@ -2,6 +2,43 @@
 
 using Core, Gpu.Vulkan
 
+// Use the same timestamp for both objects, independently of filesystem clock precision.
+func fixCookSourceWriteTime(path: string)
+{
+    const Seconds = 1_700_000_000_s64
+    #static if #os == Swag.TargetOs.Windows
+    {
+        const Ticks = 116_444_736_000_000_000_u64 + cast(u64, Seconds) * 10_000_000
+        let wide = Utf16.toZeroTerminated(path)
+        let handle = expect Win32.CreateFileW(wide.buffer, Win32.FILE_WRITE_ATTRIBUTES, Win32.FILE_SHARE_READ | Win32.FILE_SHARE_DELETE,
+                                              null, Win32.OPEN_EXISTING, Win32.FILE_ATTRIBUTE_NORMAL, null)
+        defer discard Win32.CloseHandle(handle)
+        let time = Win32.FILETIME{cast(u32, Ticks & 0xFFFF_FFFF), cast(u32, Ticks >> 32)}
+        expect Win32.SetFileTime(handle, null, null, ref time)
+    }
+    else
+    {
+        let native = String.from(path)
+        let times: [2] Linux.timespec = [{tv_nsec: Linux.UTIME_OMIT}, {tv_sec: Seconds}]
+        Swag.require(Linux.utimensat(Linux.AT_FDCWD, native.storage(), times.buffer, 0) == 0)
+    }
+}
+
+func replaceCookSourceOnWorker(path: string, bytes: [..] const u8)
+{
+    let staged = String.join(path, ".replacement")
+    discard expect File.writeAllBytes(staged.toString(), bytes)
+    fixCookSourceWriteTime(staged)
+
+    let stagedPath = staged.toString()
+    var edit: Swag.Work
+    var worker: Swag.Executor
+    worker.start("Prism source replacement")
+    defer worker.close()
+    edit.submit(func|path, stagedPath|() { expect File.move(path, stagedPath) }, executor: ref worker)
+    edit.wait()
+}
+
 // Equivalent paged meshes at different offsets share a cold cook and keep independent tickets.
 #test
 {
@@ -142,6 +179,9 @@ using Core, Gpu.Vulkan
     let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     let file  = Memory.new!{PrimitiveFile}()
     deref file = scene.meshes[0].primitives[0].deferred
+    let range = ref file.ranges[0]
+    fixCookSourceWriteTime(range.path)
+    let previous = expect Cook.SourceIndex.stampOf(range.path)
 
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
@@ -149,6 +189,8 @@ using Core, Gpu.Vulkan
     cache.open({tiers: [{path: directory}], verifySources: true})
     let streaming = MeshStreaming.create(ref cache, true)
     defer MeshStreaming.close(streaming)
+    streaming.localFiles = Streaming.FileSource.create({backend: .Threads, threads: 1})
+    streaming.localFiles.readsCookPacks()
     streaming.loader = Streaming.Loader.create({manual: true})
     streaming.meshes.add({file: file, cook: {paged: true}})
     let copy = Memory.new!{PrimitiveFile}()
@@ -162,11 +204,16 @@ using Core, Gpu.Vulkan
     let missed = expect Cook.StreamedLookup.decode(streaming.loader.data(mesh.head))
     Swag.require(not missed.lookup.key.isEmpty() and not missed.lookup.isHit())
 
-    let range = ref file.ranges[0]
+    let primer = streaming.loader.request({source: streaming.source, resource: range.path, offset: range.offset, size: range.size})
+    streaming.loader.waitFor(primer)
+    Swag.require(streaming.loader.state(primer) == .Ready)
+    streaming.loader.release(primer)
+
     var bytes = expect File.readAllBytes(range.path.toString())
     bytes[range.offset] ^= 1
-    expect Cook.writeReplacing(range.path.toString(), bytes.toSlice())
-    streaming.source.reopen(range.path.toString())
+    replaceCookSourceOnWorker(range.path, bytes.toSlice())
+    let current = expect Cook.SourceIndex.stampOf(range.path)
+    Swag.require(current.modified == previous.modified and current.size == previous.size and current.identity != previous.identity)
     streaming.readLookup(0)
     streaming.readLookup(1)
     Swag.require(other.cook.key == missed.lookup.key)
@@ -189,7 +236,29 @@ using Core, Gpu.Vulkan
     streaming.readLookup(0)
     streaming.loader.waitFor(mesh.request)
     cache.waitPublications()
-    Swag.check(mesh.cook.key != missed.lookup.key and cache.lookup(MeshCook.cooker(), mesh.cook.key).isHit())
+    let currentPack = cache.lookup(MeshCook.cooker(), mesh.cook.key)
+    Swag.require(mesh.cook.key != missed.lookup.key and currentPack.isHit())
+
+    var clean: Cook.Cache
+    let cleanPath = Path.combine(directory, "clean")
+    clean.open({tiers: [{path: cleanPath}], verifySources: true})
+    let fresh = MeshStreaming.create(ref clean, true)
+    defer MeshStreaming.close(fresh)
+    fresh.loader = Streaming.Loader.create({manual: true})
+    let freshFile = Memory.new!{PrimitiveFile}()
+    deref freshFile = deref file
+    fresh.meshes.add({file: freshFile, cook: {paged: true}})
+    fresh.start(1, active: true)
+    let freshMesh = ref fresh.meshes[0]
+    fresh.loader.waitFor(freshMesh.head)
+    fresh.readLookup(0)
+    fresh.loader.waitFor(freshMesh.request)
+    clean.waitPublications()
+    let freshPack = clean.lookup(MeshCook.cooker(), freshMesh.cook.key)
+    Swag.require(freshPack.isHit() and freshMesh.cook.key == mesh.cook.key)
+    let cookedBytes = expect File.readAllBytes(currentPack.path)
+    let freshBytes  = expect File.readAllBytes(freshPack.path)
+    Swag.require(cookedBytes.toSlice() == freshBytes.toSlice())
 }
 
 // Identical PNGs in different files share a decode, while a different mip filter keeps its own result.
@@ -432,4 +501,88 @@ using Core, Gpu.Vulkan
     streaming.loader.waitFor(current.whole)
     Swag.require(streaming.loader.state(current.whole) == .Ready and counts.cooked == 1)
     Swag.require(counts.queued == 0 and counts.cooking == 0 and counts.failed == 0 and activity.pending == .Textures)
+}
+
+// A fresh cook can key the new version while an earlier streaming read still holds the
+// old native file object. A stable modification time must not make these versions interchangeable.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    for verifySources in [false, true]
+    {
+        let directory = cookDirectory()
+        defer catch Directory.delete(directory, true)
+        let path = Path.combine(directory, "current.bmp")
+        var pixels = Pixel.Image.create(32, 32, .RGBA8)
+        let original = expect pixels.encode("current.bmp")
+        discard expect File.writeAllBytes(path.toString(), original)
+        fixCookSourceWriteTime(path)
+        let previous = expect Cook.SourceIndex.stampOf(path.toString())
+
+        var cache: Cook.Cache
+        cache.open({tiers: [{path: directory}], racyWindow: 0, verifySources: verifySources})
+        let streaming = ImageStreaming.create({}, ref cache, true)
+        defer ImageStreaming.close(streaming)
+        streaming.localFiles = Streaming.FileSource.create({backend: .Threads, threads: 1})
+        streaming.localFiles.readsCookPacks()
+        streaming.loader = Streaming.Loader.create({manual: true})
+        streaming.images.add({path: path, size: original.count(), cook: TextureCook.create(true, .Rgba8, linearLight: false)})
+        let texture = ref streaming.images[0]
+        let recipe = texture.cook.recipe(path, original.count(), 0)
+        let oldKey = expect cache.keyOf(recipe)
+
+        let primer = streaming.loader.request(streaming.fileRead(texture))
+        streaming.loader.waitFor(primer)
+        Swag.require(streaming.loader.data(primer) == unwrap original.toSlice())
+        streaming.loader.release(primer)
+
+        pixels.fill(Pixel.Color.fromRgb(255, 0, 0))
+        let replacement = expect pixels.encode("current.bmp")
+        Swag.require(replacement.count() == original.count())
+        replaceCookSourceOnWorker(path, unwrap replacement.toSlice())
+        let current = expect Cook.SourceIndex.stampOf(path)
+        Swag.require(previous.modified and previous.modified == current.modified and previous.size == current.size)
+        Swag.require(previous.identity != current.identity)
+        let newKey = expect cache.keyOf(recipe)
+        Swag.require(oldKey != newKey)
+
+        // The source itself reuses cached handles for general streaming reads.
+        let cached = streaming.loader.request(streaming.fileRead(texture))
+        streaming.loader.waitFor(cached)
+        Swag.require(streaming.loader.data(cached) == unwrap original.toSlice())
+        streaming.loader.release(cached)
+
+        streaming.beginCooked(texture)
+        streaming.loader.waitFor(texture.head)
+        streaming.readLookup(texture)
+        streaming.loader.waitFor(texture.whole)
+        Swag.require(streaming.loader.state(texture.whole) == .Ready and texture.cook.key == newKey)
+        cache.waitPublications()
+        let currentPack = cache.lookup(TextureCook.cooker(), newKey)
+        Swag.require(currentPack.isHit(), "the keyed cook read the previous file object")
+        Swag.require(not cache.lookup(TextureCook.cooker(), oldKey).isHit())
+
+        var clean: Cook.Cache
+        let cleanPath = Path.combine(directory, "clean")
+        clean.open({tiers: [{path: cleanPath}], racyWindow: 0, verifySources: verifySources})
+        let fresh = ImageStreaming.create({}, ref clean, true)
+        defer ImageStreaming.close(fresh)
+        fresh.loader = Streaming.Loader.create({manual: true})
+        fresh.images.add({path: path, size: replacement.count(), cook: TextureCook.create(true, .Rgba8, linearLight: false)})
+        let freshImage = ref fresh.images[0]
+        fresh.beginCooked(freshImage)
+        fresh.loader.waitFor(freshImage.head)
+        fresh.readLookup(freshImage)
+        fresh.loader.waitFor(freshImage.whole)
+        clean.waitPublications()
+        let freshPack = clean.lookup(TextureCook.cooker(), freshImage.cook.key)
+        Swag.require(freshPack.isHit() and freshImage.cook.key == newKey)
+        let cookedBytes = expect File.readAllBytes(currentPack.path)
+        let freshBytes  = expect File.readAllBytes(freshPack.path)
+        Swag.require(cookedBytes.toSlice() == freshBytes.toSlice())
+    }
 }

@@ -12,17 +12,22 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 MODES = ('standalone', 'shared-1', 'shared-2', 'shared-auto', 'shared-background')
 TIMINGS = ('animation delay', 'physics delay', 'simulation', 'render tail', 'whole tick')
+HANDOFF_MODES = ('Keep mirror', 'Replace mirror')
+HANDOFF_TIMINGS = ('Receipt', 'Render submission', 'Presentation')
 
 
 def build(compiler, output, scenario):
     module = REPO / 'std/modules/prism'
-    command = [
-        str(compiler), 'test', '--module-file', str(module / 'module.swg'),
-        '-bc', 'release', '--engine', 'native', '--artifact-kind', 'executable',
-        '-n', 'prism-host-replay', '--out-dir', str(output),
-    ]
+    if scenario == 'handoff':
+        command = [str(compiler), 'build', '--artifact-kind', 'test']
+    else:
+        command = [str(compiler), 'test', '--engine', 'native', '--artifact-kind', 'executable']
+    command.extend(['--module-file', str(module / 'module.swg'), '-bc', 'release',
+                    '-n', 'prism-host-replay', '--out-dir', str(output)])
     sources = sorted((module / 'src').rglob('*.swg'))
-    sources += [module / 'tests/helpers/recordingdevice.swg', HERE / f'{scenario}.swg']
+    if scenario != 'handoff':
+        sources.append(module / 'tests/helpers/recordingdevice.swg')
+    sources.append(HERE / f'{scenario}.swg')
     for path in sources:
         command.extend(('--file', str(path)))
     with (output / 'build.log').open('w', encoding='utf-8') as log:
@@ -67,17 +72,37 @@ def samples(log):
             # The tuner may split command lists differently. The work within them must agree.
             if work[:1] + work[2:] != reference[tick][:1] + reference[tick][2:]:
                 raise ValueError(f'{log}: {MODES[mode]} changed replay work at tick {tick}')
-    return frequency, by_mode, worker_counts[0]
+    timings = {mode: {tick: data[0] for tick, data in ticks.items()} for mode, ticks in by_mode.items()}
+    return (frequency, timings), worker_counts[0]
 
 
-def report(replays):
-    print('| Mode | ' + ' | '.join(TIMINGS) + ' |')
-    print('| ' + ' | '.join(['---'] + ['---:'] * len(TIMINGS)) + ' |')
-    for mode, label in enumerate(MODES):
+def handoff_samples(log):
+    by_mode = {mode: {} for mode in range(len(HANDOFF_MODES))}
+    frequency = 0
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if line.startswith('host clock '):
+            frequency = int(line.split()[2])
+        if line.startswith('handoff sample '):
+            mode, tick, *values = map(int, line.split()[2:])
+            mode_samples = by_mode[mode]
+            if tick in mode_samples or len(values) != len(HANDOFF_TIMINGS) or min(values) < 0:
+                raise ValueError(f'{log}: invalid handoff sample for mode {mode}, tick {tick}')
+            mode_samples[tick] = tuple(values)
+
+    expected = set(range(100))
+    if frequency <= 0 or any(ticks.keys() != expected for ticks in by_mode.values()):
+        raise ValueError(f'{log}: missing clock frequency or handoff samples')
+    return frequency, by_mode
+
+
+def report(replays, modes=MODES, metrics=TIMINGS):
+    print('| Mode | ' + ' | '.join(metrics) + ' |')
+    print('| ' + ' | '.join(['---'] + ['---:'] * len(metrics)) + ' |')
+    for mode, label in enumerate(modes):
         columns = []
-        for metric in range(len(TIMINGS)):
-            timings = [sorted(row[0][metric] * 1_000_000 / frequency for row in replay[mode].values())
-                       for frequency, replay, _ in replays]
+        for metric in range(len(metrics)):
+            timings = [sorted(row[metric] * 1_000_000 / frequency for row in replay[mode].values())
+                       for frequency, replay in replays]
             p50 = median([median(values) for values in timings])
             p99 = median([values[math.ceil(0.99 * len(values)) - 1] for values in timings])
             columns.append(f'{p50:.1f} / {p99:.1f}')
@@ -88,7 +113,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--scenario', choices=('scheduling', 'cadence'), default='scheduling')
+    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
     parser.add_argument('--trace-views', action='store_true', help='record view stages in scheduling replay logs')
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')
@@ -110,12 +135,22 @@ def main():
         return
 
     replays = []
+    counts = set()
     for round_index in range(args.rounds):
         log = output / f'replay-{round_index + 1:02}.log'
         run_replay(artifact, log, args.workers, reverse=round_index % 2, trace_views=args.trace_views)
-        replays.append(samples(log))
+        if args.scenario == 'handoff':
+            replays.append(handoff_samples(log))
+        else:
+            replay, workers = samples(log)
+            replays.append(replay)
+            counts.add(workers)
 
-    counts = {workers for _, _, workers in replays}
+    if args.scenario == 'handoff':
+        print(f'{len(replays)} rounds. Median of run p50 / p99 in microseconds.')
+        report(replays, HANDOFF_MODES, HANDOFF_TIMINGS)
+        return
+
     if len(counts) != 1:
         raise ValueError('worker count changed across replay rounds')
     print(f'{counts.pop()} runtime workers, {len(replays)} rounds. Median of run p50 / p99 in microseconds.')

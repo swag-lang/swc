@@ -72,6 +72,45 @@ cuts its camera to another location and waits for the first new output before sa
 The host passes the elapsed time since the last draw to each scheduled view. The replay
 measures cadence and output age on a recording device with a fixed completion delay.
 
+## Final minimap frame after simulation stops
+
+The native Vulkan replay fills both available world packets before the final producer call.
+A minimap reader resumes, drains the two old ticks and either keeps its mirror or replaces
+it after the final delta is queued. A replacement discards that delta and receives a full
+snapshot of the same tick. The two paths verify the final camera, origin revision and the
+world's 1,024 placements, including 64 changed transforms. No later simulation update or
+render request arrives before the presenter takes the final image.
+
+```sh
+taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-host-handoff \
+  --scenario handoff --workers 3 --rounds 8
+```
+
+The 48 × 48 headless view uses Vulkan's selected adapter. Set `SWAG_PRISM_VALIDATION=1`
+for a separate run with the Khronos validation layer. Each round discards eight warm-up
+samples per mode and times 100 paired samples, alternating which mirror mode runs first.
+Each table cell gives the median of the runs' p50 and p99 in microseconds.
+
+- Receipt begins when the reader resumes and ends when the final snapshot is applied. The
+  waiting reader yields while polling for published packets, with no scheduled polling delay.
+- Render submission covers the CPU call that submits the minimap and returns its report.
+- Presentation begins at render return and includes the target transition, the final graphics
+  wait and taking the completed image from the same-device exchange. This measures a headless
+  presenter's access to the borrowed image. It excludes window composition and scanout.
+
+Eight Release rounds on Mesa Lavapipe used an AMD EPYC 7763 cloud worker pinned to four
+logical CPUs and three runtime pool workers. The modes completed all 1,600 timed samples.
+A separate 200-sample run passed with Vulkan validation enabled.
+
+| Mode | Receipt | Render submission | Presentation |
+| --- | ---: | ---: | ---: |
+| Keep mirror | 82.6 / 647.9 | 557.5 / 3,182.3 | 2,293.4 / 7,929.9 |
+| Replace mirror | 101.4 / 1,488.8 | 550.0 / 4,235.9 | 2,238.8 / 11,672.1 |
+
+The full resend raised median receipt by 18.8 µs. Render submission medians differed
+by 7.5 µs and presentation medians by 54.6 µs on this software Vulkan device.
+
 ## Release replay on Linux
 
 The eight-round run used an AMD EPYC 7763 cloud worker pinned to four logical CPUs. The

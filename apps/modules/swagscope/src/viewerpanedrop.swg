@@ -365,7 +365,7 @@ impl Explorer
             }
         }
 
-        if not .paneForm.isLocallyVisible()
+        if not .paneForm.button.isLocallyVisible()
         {
             menu.addSeparator()
             for form, index in PaneSelector.Forms where form != .window.paneForm()

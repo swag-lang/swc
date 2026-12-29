@@ -16,6 +16,7 @@ private struct PendingReference
 {
     path:  string = ""
     space: string = ""
+    node:  string = ""     // Its reference node.
 }
 
 // What reading the local scene files of a document needs, and what their edits leave behind.
@@ -38,6 +39,7 @@ struct References
         prefixes:     HashSet!{String}
         unread:       Array!{String}               // Prefixes whose file was not read.
         nodes:        HashSet!{string}             // Reference node names.
+        deferred:     HashSet!{string}             // Reference nodes whose file is unloaded.
         placeholders: HashTable!{String, Plug}     // Referenced plug by `node#index`.
         buffers:      Array!{Array!{u8}}           // Text that the document borrows.
         count:        u64
@@ -125,6 +127,11 @@ impl References
         return false
     }
 
+    mtd deferNode(name: string)
+    {
+        discard .deferred.add(name)
+    }
+
     mtd addNode(name: string)
     {
         discard .nodes.add(name)
@@ -182,11 +189,12 @@ private func placeholderKey(plug: string)->String
 impl Document
 {
     // Records one `file` command. Only `-r` loads a reference: `-rdi` lines declare the nested
-    // ones, which their own parent file loads.
+    // ones, which their own parent file loads. `-dr` defers the loading of a reference, on either
+    // line, and a parent file can so unload a nested one.
     mtd readFileCommand() fail
     {
-        var isReference = false
-        var path, space: string = ""
+        var isReference, isDeferred = false
+        var path, space, node: string = ""
         while .reader.token.isArgument()
         {
             let flag  = .reader.token.isFlag()
@@ -205,7 +213,13 @@ impl Document
             case "-ns", "-namespace":
                 space = try .reader.take()
 
-            case "-rfn", "-referenceNode", "-typ", "-type", "-op", "-options", "-dr", "-deferReference",
+            case "-rfn", "-referenceNode":
+                node = .references.qualify(try .reader.take())
+
+            case "-dr", "-deferReference":
+                isDeferred = try .reader.boolean() or isDeferred
+
+            case "-typ", "-type", "-op", "-options",
                  "-rdi", "-referenceDepthInfo", "-shd", "-sharedNodes", "-rpr", "-renamingPrefix":
                 discard try .reader.take()
 
@@ -214,9 +228,21 @@ impl Document
             }
         }
 
+        if isDeferred and node.count != 0
+        {
+            .references.deferNode(node)
+        }
+
         if isReference
         {
-            .references.pending.add({path, space})
+            // A `-r` line without a node name still defers itself.
+            if isDeferred and node.count == 0
+            {
+                node = path
+                .references.deferNode(node)
+            }
+
+            .references.pending.add({path, space, node})
         }
     }
 
@@ -278,6 +304,12 @@ impl Document
         }
 
         discard refs.prefixes.add(prefix)
+        if refs.deferred.contains(item.node)
+        {
+            .skipReference(prefix, Format.toString("Maya unloaded reference %", path))
+            return
+        }
+
         var found: String
         var files: Obj.FileLocator
         if refs.local

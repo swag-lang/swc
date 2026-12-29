@@ -7,7 +7,7 @@ const Shot = #raw """
     //Maya ASCII 2024 scene
     file -rdi 1 -ns "rig" -rfn "rigRN" -typ "mayaAscii" "C:/show/assets/rig.ma";
     file -rdi 2 -ns "prop" -rfn "rig:propRN" -typ "mayaAscii" "parts/prop.ma";
-    file -r -ns "rig" -dr 1 -rfn "rigRN" -typ "mayaAscii" "C:/show/assets/rig.ma";
+    file -r -ns "rig" -dr 0 -rfn "rigRN" -typ "mayaAscii" "C:/show/assets/rig.ma";
     currentUnit -l m -t film;
     createNode transform -n "set";
         setAttr ".tz" 4;
@@ -36,6 +36,10 @@ const Rig = #raw """
     file -r -ns "prop" -rfn "propRN" -typ "mayaAscii" "parts/prop.ma";
     currentUnit -l m -t film;
     createNode transform -n "root";
+    createNode mesh -n "plate" -p "root";
+        setAttr ".vt[0:2]" 0 0 0 1 0 0 0 1 0;
+        setAttr ".ed[0:2]" 0 1 0 1 2 0 2 0 0;
+        setAttr ".fc[0]" -type "polyFaces" f 3 0 1 2;
     createNode reference -n "propRN";
         setAttr ".ed" -type "dataReferenceEdits"
             "propRN"
@@ -112,6 +116,31 @@ func noted(scene: *const Scene, note: string)->bool
     let alone = expect Scene.decode(Shot, "shot.ma")
     Swag.require(alone.meshes.count == 1)
     Swag.require(noted(ref alone, "Maya reference C:/show/assets/rig.ma missing or unreadable"))
+}
+
+// `-dr 1` unloads a reference: with its nested ones when it is the rig, alone when the shot
+// declares the prop of the rig so.
+#test
+{
+    let folder = makeTestPath("maya-unloaded-references")
+    expect Directory.create(folder)
+    expect Directory.create(Path.combine(folder.toString(), "parts"))
+    defer discard catch Directory.delete(folder, recurse: true)
+    writeScene(folder, "rig.ma", Rig)
+    writeScene(folder, "parts/prop.ma", Prop)
+
+    var unloaded = String.from(Shot)
+    unloaded.replace("-dr 0 -rfn \"rigRN\"", "-dr 1 -rfn \"rigRN\"")
+    let without = expect Scene.decode(unloaded.toString(), "shot.ma", folder)
+    Swag.require(without.meshes.count == 1)
+    Swag.require(noted(ref without, "Maya unloaded reference C:/show/assets/rig.ma"))
+
+    var nested = String.from(Shot)
+    nested.replace("-rfn \"rig:propRN\"", "-rfn \"rig:propRN\" -dr 1")
+    let partial = expect Scene.decode(nested.toString(), "shot.ma", folder)
+    Swag.require(partial.meshes.count == 2)
+    discard findNode(ref partial, "rig:plate")
+    Swag.require(noted(ref partial, "Maya unloaded reference parts/prop.ma"))
 }
 
 const Broken = #raw """

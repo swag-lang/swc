@@ -318,7 +318,7 @@ impl TraceScene
             return 0
         }
 
-        return cast(u32, bufferAt!{MaterialConstants}(frame.materialTable)[index].emissive.w)
+        return cast #bit (u32, bufferAt!{MaterialConstants}(frame.materialTable)[index].emissive.w)
     }
 
     // A view attachment is display-encoded. Read it with the current view's raster mapping

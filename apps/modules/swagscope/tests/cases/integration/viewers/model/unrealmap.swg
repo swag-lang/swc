@@ -211,7 +211,13 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
         for index in 120
         {
             let height = cast(u32, cast(f32, width) / aspect)
-            let frame = expect view.render(camera, width, height, {0, 0, 0, 1})
+            let frame = catch view.render(camera, width, height, {0, 0, 0, 1}) as error
+            {
+                let message = Core.Errors.message(error)
+                Console.println(message)
+                Swag.require(false, message)
+                return
+            }
             Swag.require(frame.width == cast(s32, width) and frame.height == cast(s32, height))
             let failure = view.frameFailure()
             Swag.require(failure.isEmpty(), failure)

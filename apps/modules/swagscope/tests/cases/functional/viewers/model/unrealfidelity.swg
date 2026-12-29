@@ -511,23 +511,24 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     Swag.require(not direct.values[emissive].present)
 }
 
-// A linked Unreal graph becomes a Swag shader asset. Vertex colors drive the blend after import.
+// A linked Unreal graph becomes a Swag shader asset. Vertex colors and UVs drive the blend.
 #test
 {
     var package = Package{version: 1012}
     for name in ["None", "Material", "MaterialExpressionLinearInterpolate", "MaterialExpressionVertexColor",
                  "MaterialExpressionConstant3Vector", "BaseColor", "A", "B", "Alpha",
-                 "R", "StructProperty", "FloatProperty"]
+                 "R", "StructProperty", "FloatProperty", "MaterialExpressionDotProduct",
+                 "MaterialExpressionTextureCoordinate"]
     {
         package.names.add(String.from(name))
     }
 
-    for nameIndex in [1_u32, 2, 3, 4]
+    for nameIndex in [1_u32, 2, 3, 4, 12, 13]
     {
         package.imports.add(ObjectImport{nameIndex: nameIndex})
     }
 
-    for index in 5_u32
+    for index in 7_u32
     {
         let start = package.data.count
         package.data.add(0)
@@ -538,14 +539,18 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
         case 1:
             graphProperty(ref package.data, 6, 10, [4_u8, 0, 0, 0, 0, 0, 0, 0])
             graphProperty(ref package.data, 7, 10, [5_u8, 0, 0, 0, 0, 0, 0, 0])
-            graphProperty(ref package.data, 8, 10, [3_u8, 0, 0, 0, 1, 0, 0, 0])
+            graphProperty(ref package.data, 8, 10, [6_u8, 0, 0, 0, 0, 0, 0, 0])
         case 3, 4:
             graphProperty(ref package.data, index == 3 ? 9 : 7, 11, [0_u8, 0, 128, 63])
+        case 5:
+            graphProperty(ref package.data, 6, 10, [3_u8, 0, 0, 0, 1, 0, 0, 0])
+            graphProperty(ref package.data, 7, 10, [7_u8, 0, 0, 0, 0, 0, 0, 0])
         default: break
         }
 
         package.data.addLittleEndian(0_u64)
-        let classIndex = -cast(s32, Math.min(index + 1, 4))
+        let classes = [-1_s32, -2, -3, -4, -4, -5, -6]
+        let classIndex = classes[index]
         package.exports.add({classIndex: classIndex, nameIndex: 1, offset: start, size: package.data.count - start})
     }
 
@@ -565,6 +570,8 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     part.positions.add([Vector3{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}])
     part.normals.add([Vector3.UnitZ, Vector3.UnitZ, Vector3.UnitZ, Vector3.UnitZ])
     part.colors.add([Vector4{0, 1, 1, 1}, {1, 1, 1, 1}, {1, 1, 1, 1}, {0, 1, 1, 1}])
+    part.texCoordSets.resize(1)
+    part.texCoordSets[0].add([Vector2{0.5, 0}, {1.5, 0}, {1.5, 0}, {0.5, 0}])
     part.indices.add([0_u32, 1, 2, 0, 2, 3])
     mesh.primitives.add(#move part)
     scene.meshes.add(#move mesh)

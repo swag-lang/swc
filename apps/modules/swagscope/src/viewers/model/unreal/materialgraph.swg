@@ -66,7 +66,9 @@ impl MaterialColorGraph
     mtd emitProjected(center, x, y: string, components: u32)->MaterialGraphValue
     {
         let value = .emit(center, .Projected, components)
-        .code += Format.toString("    let x%: F32x4 = %\n    let y%: F32x4 = %\n", value.id, x, value.id, y)
+        // These taps are only used when the graph eventually samples a texture at this coordinate.
+        .code += Format.toString("    let x%: F32x4 = %\n    let y%: F32x4 = %\n    discard x%\n    discard y%\n",
+                                 value.id, x, value.id, y, value.id, value.id)
         return value
     }
 
@@ -252,6 +254,10 @@ impl MaterialColorGraph
                                   "withAlpha((input.worldPosition + input.worldPositionDx).xzy * 100, 0)",
                                   "withAlpha((input.worldPosition + input.worldPositionDy).xzy * 100, 0)", 3)
 
+        case "MaterialExpressionCameraPositionWS":
+            .specialized = true
+            return .emit("withAlpha(input.cameraPosition.xzy * 100, 0)", .Object, 3)
+
         case "MaterialExpressionActorPositionWS":
             .specialized = true
             return .emit("withAlpha(input.objectOrigin.xzy * 100, 0)", .Object, 3)
@@ -338,6 +344,44 @@ impl MaterialColorGraph
             let operand = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
             let pattern = kind == "MaterialExpressionSaturate" ? "clamp(@0, splat4(0), splat4(1))" : "Swag.abs(@0)"
             return .apply(pattern, [operand])
+
+        case "MaterialExpressionPower":
+            let base = try .lower(frame, try landscapeExpressionProperty(package, object, "Base"), depth + 1)
+            let exponent = try .operand(frame, object, "Exponent", "ConstExponent", 2, depth)
+            return .apply("Swag.pow(Swag.max(Swag.abs(@0), splat4(1e-6)), @1)", [base, exponent])
+
+        case "MaterialExpressionClamp":
+            let mode = try materialGraphName(package, object, "ClampMode")
+            let value = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
+            if mode == "CMODE_ClampMin"
+            {
+                let minimum = try .operand(frame, object, "Min", "MinDefault", 0, depth)
+                return .apply("Swag.max(@0, @1)", [value, minimum])
+            }
+            if mode == "CMODE_ClampMax"
+            {
+                let maximum = try .operand(frame, object, "Max", "MaxDefault", 1, depth)
+                return .apply("Swag.min(@0, @1)", [value, maximum])
+            }
+            if mode.isEmpty() or mode == "CMODE_Clamp"
+            {
+                let minimum = try .operand(frame, object, "Min", "MinDefault", 0, depth)
+                let maximum = try .operand(frame, object, "Max", "MaxDefault", 1, depth)
+                return .apply("clamp(@0, @1, @2)", [value, minimum, maximum])
+            }
+
+        case "MaterialExpressionDesaturation":
+            let value = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
+            let fraction = try .operand(frame, object, "Fraction", "", 1, depth)
+            var reader = Archive{bytes: try landscapeExpressionProperty(package, object, "LuminanceFactors")}
+            var factors = Vector4{0.3, 0.59, 0.11, 0}
+            if reader.bytes.count == 16
+            {
+                factors = {try finiteFloat(ref reader), try finiteFloat(ref reader), try finiteFloat(ref reader), 0}
+            }
+
+            return .apply("withAlpha(@0.xyz + (splat3(Swag.vecDot(@0.xyz, @2.xyz)) - @0.xyz) * @1.x, @0.w)",
+                          [value, fraction, .constant(factors, 3)], 3)
 
         case "MaterialExpressionIf":
             let left = try .operand(frame, object, "A", "ConstA", 0, depth)
@@ -477,13 +521,13 @@ impl MaterialColorGraph
 
     mtd texCoord(index: u32, scaleU = 1_f32, scaleV = 1_f32)->MaterialGraphValue
     {
-        let scale = Format.toString("[cast #bit(f32, %_u32), cast #bit(f32, %_u32)]",
-                                    cast #bit (u32, scaleU), cast #bit (u32, scaleV))
-        let center = Format.toString("[input.texCoords[%].x * %.x, input.texCoords[%].y * %.y, 0, 0]", index, scale, index, scale)
-        let x = Format.toString("v% + [input.texCoordDx[%].x * %.x, input.texCoordDx[%].y * %.y, 0, 0]",
-                                .count + 1, index, scale, index, scale)
-        let y = Format.toString("v% + [input.texCoordDy[%].x * %.x, input.texCoordDy[%].y * %.y, 0, 0]",
-                                .count + 1, index, scale, index, scale)
+        let uScale = Format.toString("cast #bit(f32, %_u32)", cast #bit (u32, scaleU))
+        let vScale = Format.toString("cast #bit(f32, %_u32)", cast #bit (u32, scaleV))
+        let center = Format.toString("[input.texCoords[%].x * %, input.texCoords[%].y * %, 0, 0]", index, uScale, index, vScale)
+        let x = Format.toString("v% + [input.texCoordDx[%].x * %, input.texCoordDx[%].y * %, 0, 0]",
+                                .count + 1, index, uScale, index, vScale)
+        let y = Format.toString("v% + [input.texCoordDy[%].x * %, input.texCoordDy[%].y * %, 0, 0]",
+                                .count + 1, index, uScale, index, vScale)
         return .emitProjected(center, x, y, 2)
     }
 
@@ -553,14 +597,14 @@ impl MaterialColorGraph
         {
             let slot = cast(u32, binding.slot)
             used |= 1_u32 << slot
-            if binding.value.texture == path and (binding.slot != .ShaderData0) == color
+            if binding.value.texture == path and (binding.slot < .ShaderData0) == color
             {
                 return materialGraphMapName(binding.slot)
             }
         }
 
-        for slot in [Prism.TextureSlot.ShaderColor0, .ShaderColor1, .ShaderData0]
-            where (slot != .ShaderData0) == color and not (used & (1_u32 << cast(u32, slot)))
+        for slot in [Prism.TextureSlot.ShaderColor0, .ShaderColor1, .ShaderData0, .ShaderData1]
+            where (slot < .ShaderData0) == color and not (used & (1_u32 << cast(u32, slot)))
         {
             .textures.add({value: {texture: String.from(path), present: true}, slot: slot})
             return materialGraphMapName(slot)
@@ -577,6 +621,7 @@ private func materialGraphMapName(slot: Prism.TextureSlot)->string
     case .ShaderColor0: return "ShaderColor0"
     case .ShaderColor1: return "ShaderColor1"
     case .ShaderData0:  return "ShaderData0"
+    case .ShaderData1:  return "ShaderData1"
     default: return ""
     }
 }

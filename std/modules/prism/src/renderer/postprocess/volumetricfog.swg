@@ -562,16 +562,27 @@ impl ScreenSpaceLighting
                       .fogBounds.x > 0 and
                       .fogBounds.y > .fogBounds.x and
                       graph.isHistoryValid(history.previous)
-        // A beam can still be fading from the old position for a short time after it stops.
         let lightElapsed = elapsed > 0 ? elapsed : 1.0_f32 / 60
+        let localShadows = Shading.FogLightShadows | Shading.FogLocalShadows
+        let shadowed     = (flags & localShadows) == localShadows
+        let shadowDepth  = shadowed ? world.depthRevision : 0
         .fogLightResponse = valid ? Math.max(0, .fogLightResponse - lightElapsed) : 0
         if valid and world.lightingRevision != .fogLightRevision
         {
             .fogLightResponse = 0.15
         }
 
-        .fogLightRevision = world.lightingRevision
-        let lightRejection = .fogLightResponse > 0 ? cast(u32, Math.round(255 * (1 - Math.pow(0.55_f32, 60 * lightElapsed)))) : 0_u32
+        // A geometry edit can affect any shadow map. Require local shadow evidence in the shader.
+        .fogShadowResponse = valid and shadowed ? Math.max(0, .fogShadowResponse - lightElapsed) : 0
+        if valid and shadowed and shadowDepth != .fogShadowDepth
+        {
+            .fogShadowResponse = 0.15
+        }
+
+        .fogLightRevision  = world.lightingRevision
+        .fogShadowDepth    = shadowDepth
+        let shadowRejection = .fogLightResponse <= 0 and .fogShadowResponse > 0
+        let lightRejection = .fogLightResponse > 0 or shadowRejection ? cast(u32, Math.round(255 * (1 - Math.pow(0.55_f32, 60 * lightElapsed)))) : 0_u32
         let medium = Vector4{Math.max(settings.density, 0), settings.baseHeight,
                              Math.max(settings.heightFalloff, 0), Math.clamp(settings.anisotropy, -0.95, 0.95)}
         let inject = Shading.FogLightPush{view: .viewDescriptor.index,
@@ -592,6 +603,7 @@ impl ScreenSpaceLighting
                                           atlas: lighting.atlasEntry,
                                           flags: flags |
                                           (valid ? Shading.FogHistory : 0) |
+                                          (shadowRejection ? Shading.FogShadowRejection : 0) |
                                           (lightRejection << Shading.FogLightRejectionShift) |
                                           (volumes.bins ? Shading.FogMediumBins : 0) |
                                           (volumes.sceneBins ? Shading.FogSceneBins : 0) |

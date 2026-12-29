@@ -782,6 +782,7 @@ internal impl Renderer
     {
         return not .rayScene.materialsDirty.isClean() or
                .rayScene.pendingUpload or
+               .rayScene.hasProxyGrowth() or
                not .rayScene.staged.isEmpty() or
                not .rayScene.leaving.isEmpty() or
                not .rayScene.retired.isEmpty() or

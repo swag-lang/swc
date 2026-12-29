@@ -109,6 +109,78 @@ using Core, Core.Math
     }
 }
 
+// Large storage growth must leave the published geometry available. It can retire a
+// cancelled entrant and can admit another one once the worker's replacement is ready.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    var rays: RayScene
+    defer rays.release(device)
+    rays.emits.resize(1)
+    rays.primitives.resize(2)
+    rays.spans.resize(2)
+    rays.emission.resize(2)
+    rays.errors.resize(2)
+
+    var wide: GeometryStreams
+    wide.vertices.resize(65_536)
+    wide.vertices[0].position = {0, 0, -2}
+    wide.vertices[1].position = {1, 0, -2}
+    wide.vertices[2].position = {0, 1, -2}
+    let indices: [3] u32 = [0, 1, 2]
+    rays.stage(0, wide.view(indices), 0)
+    rays.awaitStaged()
+    Swag.require(expect rays.update(device))
+    Swag.require(rays.vertices.capacity == wide.vertices.count)
+
+    var small: GeometryStreams
+    small.vertices.add(wide.vertices.toSlice()[until 3])
+    let previous = rays.revision
+    let published = rays.primitiveArray.buffer
+    let first = rays.vertices[0].position
+    let capacity = rays.vertices.capacity
+    rays.stage(1, small.view(indices), 0)
+    rays.awaitStaged()
+    let budget = StreamingFrameBudget{startNs: 10_000_000, frameNs: 16_000_000}
+    let started = Time.monotonicTicks()
+    Swag.require(not expect rays.update(device, asyncTransfer: true, budget: budget))
+    let scheduleMicros = cast(f64, Time.monotonicTicks() - started) * 1_000_000 / cast(f64, Time.monotonicFrequency())
+    Console.printf("Scheduled a % byte traced vertex growth in % us\n", capacity * #sizeof(TracedVertex), scheduleMicros)
+    Swag.require(rays.hasProxyGrowth() and not rays.pendingUpload and not rays.proxyTransfer)
+    Swag.require(rays.revision == previous and rays.primitiveArray.buffer == published and rays.vertices[0].position == first)
+
+    rays.withdraw(1)
+    Threading.waitUntil("retire an unused traced storage growth", func|ref rays, device|()->bool
+    {
+        Swag.require(not expect rays.update(device, asyncTransfer: true))
+        return not rays.hasProxyGrowth()
+    })
+    Swag.require(rays.vertices.capacity == capacity and rays.revision == previous and rays.primitiveArray.buffer == published)
+
+    rays.stage(1, small.view(indices), 0)
+    rays.awaitStaged()
+    Swag.require(not expect rays.update(device, asyncTransfer: true))
+    Swag.require(rays.hasProxyGrowth() and rays.primitiveArray.buffer == published)
+    Threading.waitUntil("publish traced proxy after growth", func|ref rays, device|()->bool
+    {
+        device.drainStreamTransfers()
+        return expect rays.update(device, asyncTransfer: true)
+    })
+    Swag.require(not rays.hasProxyGrowth() and rays.revision == previous + 1 and rays.vertices[0].position == first)
+    Swag.require(rays.vertices.count == capacity + 3 and rays.vertices.capacity >= capacity * 2)
+    Swag.require(rays.entered.count == 1 and rays.entered[0] == 1 and rays.primitives[0].triangleCount == 1)
+
+    rays.stage(0, wide.view(indices), 0)
+    rays.awaitStaged()
+    Swag.require(not expect rays.update(device, asyncTransfer: true))
+    Swag.require(rays.hasProxyGrowth())
+    rays.release(device)
+    Swag.require(not rays.hasProxyGrowth())
+    Swag.require(not device.stats().validationMessages and not device.stats().stateMismatches)
+}
+
 private impl RayScene
 {
     mtd prepareFocusTestPlacements(device: IDevice, world: *const RenderWorld) fail

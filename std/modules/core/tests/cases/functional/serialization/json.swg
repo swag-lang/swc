@@ -1500,3 +1500,32 @@ func stripJsonFixtureBlanks(input: string)->String
         }
     }
 }
+
+// A number that no member is worth does not stay in the value of the caller, and type information gives an enum without zero its
+// first member.
+#test
+{
+    enum Color: u8 { Red = 5, Green }
+
+    struct Record
+    {
+        state: Color = .Green
+        many:  [2] Color = [.Green, .Green]
+    }
+
+    var texts: [2] string = ["{\"state\":9}", "{\"many\":[9,9]}"]
+    for text in texts
+    {
+        var payload: Record
+        var decoder: Serialization.Decoder!{Serialization.Read.Json}
+        expect decoder.start(cast([..] const u8, text))
+        requireError(try decoder.readTypedContent(ref payload, Record))
+        Swag.require(payload.state == .Red or payload.state == .Green)
+        Swag.require(payload.many[0] == .Red or payload.many[0] == .Green)
+    }
+
+    var color: Color
+    color = .Green
+    Reflection.reset(ref color, Color)
+    Swag.require(color == .Red)
+}

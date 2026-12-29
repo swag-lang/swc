@@ -220,6 +220,24 @@ internal func defaultInit(dst: maybe *void, type: typeinfo)
     {
         clear(data, cast(u64, concreteType.sizeof))
     }
+
+    // A closed enum holds only the values of its members: without one worth zero, its default value is the first one.
+    if concreteType.kind == TypeInfoKind.Enum and
+       not Reflection.hasAttribute(concreteType, EnumFlags) and
+       not Reflection.hasAttribute(concreteType, Incomplete)
+    {
+        let values = (assume cast(*const TypeInfoEnum, concreteType)).values
+        if values and values.count and values[0].value
+        {
+            #[Trusted("The caller gives the storage of a value of this type, and the value of a member has its size")]
+            {
+                if not Reflection.hasDeclaredValue(concreteType, data)
+                {
+                    copy(data, unwrap values[0].value, cast(u64, concreteType.sizeof))
+                }
+            }
+        }
+    }
 }
 
 // The step of a value's lifecycle a type can take part in.

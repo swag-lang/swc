@@ -397,6 +397,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   result, as does a pick completed after its scene was replaced.
   A retained pick restores the renderer settings after recording, even when it submits
   no work or when the submission fails. The readback remains asynchronous.
+- Progress: The owned worker stages at most eight picks at a time and drains unavailable
+  requests within the original request limit before continuing. Publishing a result looks
+  up its serial in the ordered queue. With 8,192 pending picks, five CPU replay rounds
+  reduced initial staging p95 from 44.93 to 0.06 microseconds and scratch space from
+  256 KiB to 256 bytes. A native replay completes a retained pick after twelve unavailable
+  requests without a new frame request.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

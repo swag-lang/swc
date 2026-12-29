@@ -45,7 +45,8 @@ impl WorldPack
     // The cell coordinates must be distinct and the placements must name meshes in the catalog.
     // The transforms are finite affine matrices relative to the cell origin. Empty cells use no
     // storage. Mesh buffers and images remain in the GLB and are shared across cells.
-    // External buffer and image URIs cause the write to fail before publication.
+    // External buffer and image URIs and inline data that requires eager meshes or images
+    // cause the write to fail before publication.
     func write(path: string, glb: [..] const u8, cells: [..] const Cell) fail
     {
         if not Gltf.isGlb(glb)
@@ -98,7 +99,7 @@ impl WorldPack
     // a source directory before either writer creates or replaces the output.
     internal func validateCatalog(glb: [..] const u8, readMeshes: bool)->u64 fail
     {
-        let layout = try Gltf.readGlbLayout(glb.count, func|glb|(offset, destination)->bool fail
+        let read = func|glb|(offset: u64, destination: [..] u8)->bool fail
         {
             if offset > glb.count or destination.count > glb.count - offset
             {
@@ -107,7 +108,8 @@ impl WorldPack
 
             Slice.copy(destination, glb[offset until offset + destination.count])
             return true
-        })
+        }
+        let layout = try Gltf.readGlbLayout(glb.count, read)
 
         struct ResourceTable
         {
@@ -129,29 +131,52 @@ impl WorldPack
         {
             let catalog = try decoder.readAll!{PlacementCatalog}(json)
             defer Memory.delete(catalog)
-            try validateCatalogUris(catalog.buffers.toSlice(), "buffer")
-            try validateCatalogUris(catalog.images.toSlice(), "image")
+            try validateCatalogResources(glb.count, read, catalog.buffers.toSlice(), catalog.images.toSlice())
             return catalog.meshes.count
         }
 
         let catalog = try decoder.readAll!{ResourceTable}(json)
         defer Memory.delete(catalog)
-        try validateCatalogUris(catalog.buffers.toSlice(), "buffer")
-        try validateCatalogUris(catalog.images.toSlice(), "image")
+        try validateCatalogResources(glb.count, read, catalog.buffers.toSlice(), catalog.images.toSlice())
         return 0
     }
 
-    private func validateCatalogUris(entries: [..] const CatalogUri, kind: string) fail
+    private func validateCatalogResources(size: u64, read: func||(u64, [..] u8)->bool fail,
+                                          buffers, images: [..] const CatalogUri) fail
     {
+        let inlineBuffers = try validateCatalogUris(buffers, "buffer")
+        let inlineImages  = try validateCatalogUris(images, "image")
+        if inlineBuffers or inlineImages
+        {
+            // Inline bytes can be harmless, for example on an unused image. Apply the same
+            // streamability check as the installed pack, without a file stamp during preflight.
+            let options = ImportOptions{documentPath: Resource, deferMeshBuffers: true, deferImageFiles: true}
+            let scene = try Gltf.loadGlbRanges(size, null, options, read, stampImages: false)
+            try validateStreamable(ref scene)
+        }
+    }
+
+    private func validateCatalogUris(entries: [..] const CatalogUri, kind: string)->bool fail
+    {
+        var inlineData = false
         for entry, index in entries
         {
             let uri = entry.uri.toString()
-            if uri.count and not Utf8.startsWith(uri, "data:")
+            if not uri.count
+            {
+                continue
+            }
+
+            if not Utf8.startsWith(uri, "data:")
             {
                 let message = Format.toString("world pack catalog % % refers to the external file \"%\"", kind, index, uri)
                 fail Errors.UnsupportedFormatError{Errors.mkString(message)}
             }
+
+            inlineData = true
         }
+
+        return inlineData
     }
 
     // Loads the placements of one grid cell from the pack without reading the others.
@@ -305,12 +330,18 @@ impl WorldPack
 
         var files: Streaming.FileSource = Streaming.FileSource.create()
         var scene = try readCatalog(ref index, resource, location, ref files, options)
+        try validateStreamable(ref scene)
+        return {#move location, #move index, #move scene}
+    }
 
-        for mesh in scene.meshes
+    private func validateStreamable(scene: *const Scene) fail
+    {
+        for mesh, meshIndex in scene.meshes
         {
-            for primitive in mesh.primitives where primitive.deferred.isEmpty()
+            for primitive, primitiveIndex in mesh.primitives where primitive.deferred.isEmpty()
             {
-                fail Errors.UnsupportedFormatError{"a Prism world pack contains geometry that cannot be streamed by range"}
+                let message = Format.toString("world pack catalog mesh % primitive % cannot be streamed by range", meshIndex, primitiveIndex)
+                fail Errors.UnsupportedFormatError{Errors.mkString(message)}
             }
         }
 
@@ -321,12 +352,11 @@ impl WorldPack
                 let image = scene.imageOf(reference)
                 if image < scene.images.count and (image >= scene.imageFiles.count or scene.imageFiles[image].path.isEmpty())
                 {
-                    fail Errors.UnsupportedFormatError{"a Prism world pack contains an image that cannot be streamed by range"}
+                    let message = Format.toString("world pack catalog image % cannot be streamed by range", image)
+                    fail Errors.UnsupportedFormatError{Errors.mkString(message)}
                 }
             }
         }
-
-        return {#move location, #move index, #move scene}
     }
 
     internal func readCatalog(index: *const Streaming.Pack.Index, resource: u32, path: string, files: Streaming.ISource, options: ImportOptions)->Scene fail

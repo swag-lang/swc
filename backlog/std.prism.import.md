@@ -478,14 +478,12 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.041 — Install and play a zone without authoring inputs
 
 - Tags: #feature #test #build #3d #streaming
-- Progress: Both world pack writers reject GLB catalogs that reference external buffer or image
-  files before publication. The regression checks that the installed pack stays byte-identical
-  and that its placements, geometry and texture ranges open after removing the authoring files.
 - Next: Build a per-target zone manifest of mandatory assets, approved fallbacks, ranges and
   versions. Install only that output, disconnect the share, remove access to sources and
   writable caches and disable on-demand cooking.
-- Evidence: Standalone HLOD exports exist. The deferred catalog workflow also allows reads from
-  the original files.
+- Evidence: Both world pack writers reject external buffer and image references, and check
+  inline data against the runtime's streamable mesh and image requirements. Standalone HLOD
+  exports exist. The deferred catalog workflow also allows reads from the original files.
 - Done when: Traverse, teleport, animate and switch material variants without missing
   dependencies, source reads or unexpected cooks. Verify textures, meshes, proxies and shaders
   after eviction, interrupted patch and rollback. Diagnose one intentionally missing required

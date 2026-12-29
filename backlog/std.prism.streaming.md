@@ -1446,6 +1446,10 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   failed both routes with one timeout, no local entry and no remaining memory reservation.
   A Linux FIFO control serves an unrelated local hit during the stall and installs the
   recovered pack after retry. The cache suite covers truncated packs and disk limits.
+- Progress: Releasing the last loader request cancels its pending cache lookup and releases
+  the decode slot. FIFO replays released the slot and blocked read worker in 36 to 41 ms
+  against a 1,200 ms inactivity timeout, preserved an unrelated local hit, and retried the
+  same shared entry without an offline interval or a leftover reservation.
 - Next: Attribute bytes and time to verification, recooking and publication on a physical
   share. Replace the authoring source during verification and repeat with adaptiveLocal,
   an explicit disk limit and a free-space reserve varied independently.

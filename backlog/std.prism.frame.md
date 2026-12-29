@@ -493,6 +493,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   finished culling before the first submitted on 23 or 24 of 24 two-view ticks in each mode.
   Median cull-to-entry time for the second view ranged from 0.58 to 0.80 ms. The interval
   includes the serialized handoff to the second view's shared renderer work.
+- Evidence: The same stage trace on headless Vulkan captured 240 two-view ticks. The map finished
+  culling by main submission in every tick. With the automatic host allowance, map cull-to-entry
+  took 2.26 ms at p50 and 6.65 ms at p99. Main submission to map entry took 20.6 µs at p50 and
+  25.7 µs at p99. The figures are medians of two Lavapipe rounds and measure CPU stages.
 - Evidence: The [view-family replay](../bench/render-benchmark/host/README.md#view-families)
   covers one, two, four and eight views at fixed total and fixed per-view pixel counts.
   Four Release rounds with three workers kept identical indexed work across independent
@@ -645,6 +649,18 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   presenter wakes deliver an image. The maximum simulated request delay grows from one to
   three half-ticks. At 60 and 120 Hz the burst runs present 550 distinct images, with no
   unread image replacements. The recording device drives the copy timeline without waits.
+- Evidence: The stalled view replay checks another 1,950 requests at 30, 60 and 120 Hz.
+  It matches 600 captured replacement events to the originating requests, including two
+  replacements in one status interval. All 150 chains end in a matching presentation
+  notification. The newest request takes one simulated half-tick to present and the first
+  request in its chain takes seven. At 30 Hz, 50 wakes keep the previous image.
+- Progress: Each captured replacement carries the time of the replaced request when the
+  request began within the capture. The presentation summary follows the chain to the final
+  notification and reports the interval from the first request. A start outside the capture
+  remains unavailable in the report.
+  A native borrowed-view capture checks five replacement events. The complete presented
+  chain measured 26.56 ms from its first request, one presented chain started before capture,
+  and one rendered chain had no presentation. The report agrees for JSON and gzip.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from

@@ -255,8 +255,8 @@ impl MaterialLibrary
         let mask        = ref input.values[cast(u32, SurfaceInput.OpacityMask)]
         let coverage    = material.alphaMode == .Mask and mask.present ? mask : opacity
         let ao          = ref input.values[cast(u32, SurfaceInput.Occlusion)]
-        let shader = ref input.baseColorShader
-        if not shader.source.isEmpty() and not material.unlit
+        let shader = ref input.shader
+        if not shader.source.isEmpty()
         {
             var bound = true
             for ref binding in shader.textures
@@ -275,6 +275,8 @@ impl MaterialLibrary
             if bound
             {
                 material.materialShader = scene.addMaterialShader(material.name.toString(), shader.source.toString())
+                material.materialShaderParameters = shader.parameters
+                approximate = approximate or shader.collectionDefaults
             }
             else
             {
@@ -382,7 +384,11 @@ impl MaterialLibrary
                          Format.toString("Material parent '%' could not be opened. Previewed the saved instance parameters.", input.unavailableParent)
             if not shader.blockedNode.isEmpty()
             {
-                detail += Format.toString(" Base color shader translation stopped at '%'.", shader.blockedNode)
+                detail += Format.toString(" % shader translation stopped at '%'.", shader.blockedInput, shader.blockedNode)
+            }
+            if shader.collectionDefaults
+            {
+                detail += " The shader uses the saved defaults of its material parameter collection."
             }
 
             .report.add(path, .Material, .Approximate, detail)

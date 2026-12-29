@@ -982,9 +982,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   place of the slice. The sorts say `where values keeps values`, so that a strict instance on such elements (`TagBinPlanField`, whose `Swag.TypeValue` has a
   slice) is refused in every module that imports `core`. The checker accepts it since `tests/strict/memory/memory.self_keeps.swg`. Next: apply the recipe to `sort.swg`: `where values keeps values`, `drops T` and
   `never locks` on every function (`precedes` and `isSorted` only `never locks`), and `insertionSort` lifts a value out only under
-  `#static if isRecordValue(#typeof(T))`, and exchanges with `swap` otherwise. Two more things to do then: `CaptionService` of `video` is larger than the
-  512 bytes that `exchange.swg` follows, so that its `swap` is not seen as an exchange (`MaxExchanged`), and `sema` of `std` and `apps` must be run, since
-  only the importers of `core` show these refusals. A script shows them only when it starts with `#global #[Swag.StrictSafety]`. `slice/treat.swg` has views
+  `#static if isRecordValue(#typeof(T))`, and exchanges with `swap` otherwise. `sema` of `std` and `apps` must then be run, since only the importers of
+  `core` show these refusals, and the tests of `core`. A script shows them only when it starts with `#global #[Swag.StrictSafety]`. `exchange.swg` now
+  follows objects of 4096 bytes and hooks 16 deep, for the `CaptionService` of `video`.
+- Tried on 2026-12-29 after `memory.self_keeps.swg`: the recipe still cannot be applied. That rule leaves out the object itself only when it owns no
+  block. With `struct Thing { text: String, view: maybe string }`, which `tests/cases/functional/clauses.swg` of `core` sorts,
+  `func inner(values: [..] Thing) where values keeps values {}` called by `func rec(values: [..] Thing) { inner(values) }` is still refused, and so are
+  `heapSort`, `quickSort`, `sortIn` and `sort` marked strict. `priorityqueue.swg` marked alone gives three `strict_err_ended_view` on the same element
+  (`add`, `swap`). A tried rule, which left the object out when `factOf` says `Elsewhere` for the field, accepted the sorts but made `clauses` report
+  `me keeps .buffer` on `StaticArray.insertAt` and `insertBorrowedAt`. `slice/treat.swg` has views
   of its closures said to escape in `transform`, `reduce` and `fold`.
 - Decided: a source of `core` that the compiler imports can only use a new rule of the checker after a step or a release has it, since the compiler of the
   last step judges it too.
@@ -1067,6 +1073,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   storage of its own object, for the owner to choose. The trusted blocks of `rendergpu` stay. (2) `owned[i] = fill()` and `views[i] = owned[i].toSlice()`
   in one loop are refused because nothing says that a turn assigns an element that no earlier view shows. Two loops say it, as `jp2/sampled.swg` does
   now (`memory.owned_then_views.swg`). (3) Two `Swag.Rects` of one value, in fields or in an array, are the question C50 of design.safety.005.
+- Measured on 2026-12-29, each file marked alone: most of the files that wait have at most 40 errors. The `help` lines that add a clause, applied until nothing changes,
+  finish nothing alone (`swagvault/src/driverinstall.swg` passes on Linux only): the clauses reach an interface or a function type that cannot say them, or end on an
+  `unmarked_pointer`, an `ended_view` or a foreign call. `swagvault`: several windows wait for `.mcpOperation.status`, said to still show what `opSet` ended,
+  in one shared function, which is the first one to read.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 - `gpu` (2026-12-29) waits on: provider registration of a function that says `waits` (`parallel{fill,extreme}`), a waiting `requireFreeDescriptors` interface (`vulkan/descriptortables`), a view field beside an owner (`cpu/textures`, `pipelinestore`, `ShaderSources` from a linked pair), raw texel and interpreter memory (`texel`, `cpu/softgpu`), and Vulkan structure fills.

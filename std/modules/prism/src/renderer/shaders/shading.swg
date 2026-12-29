@@ -147,7 +147,14 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
         }
     }
 
-    if key.has(SurfaceKey.Unlit) or (key.alphaMode() == .Blend and baseColor.w <= 0)
+    #static if not HasMaterialShader
+    {
+        if key.has(SurfaceKey.Unlit)
+        {
+            return baseColor
+        }
+    }
+    if key.alphaMode() == .Blend and baseColor.w <= 0
     {
         return baseColor
     }
@@ -156,6 +163,10 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     let core  = reader.core(ref shape, baseColor.xyz, input.place, frame, push.drawTable, input.instance)
     #static if HasMaterialShader
     {
+        if key.has(SurfaceKey.Unlit)
+        {
+            return withAlpha(core.baseColor, baseColor.w)
+        }
         if frame.exposure.y > 0
         {
             return neutralMaterialColor(withAlpha(core.baseColor, baseColor.w), normal, toCamera)
@@ -264,6 +275,6 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
         }
     }
 
-    let emission = reader.emission()
+    let emission = reader.emission(ref core)
     return withAlpha(color + (key.has(SurfaceKey.Clearcoat) ? emission * (1 - surface.layers.coat) : emission), baseColor.w)
 }

@@ -22,11 +22,12 @@ struct ViewDeviceProfile
 {
     public readonly
     {
-        opened:            bool                 // Whether the view completed startup and captured its device profile.
-        adapterId:         Guid128              // UUID of the selected physical adapter.
-        features:          Gpu.DeviceFeatures   // Capabilities enabled on the logical device.
-        queueFamilies:     [3] u32              // Family indices in [[Gpu.QueueKind]] order. Equal indices share a native queue.
-        enabledExtensions: Array!{String}       // Owned names of the extensions enabled at logical device creation.
+        opened:            bool                   // Whether the view completed startup and captured its device profile.
+        adapterId:         Guid128                // UUID of the selected physical adapter.
+        features:          Gpu.DeviceFeatures     // Capabilities enabled on the logical device.
+        queueFamilies:     [3] u32                // Family indices in [[Gpu.QueueKind]] order. Equal indices share a native queue.
+        enabledExtensions: Array!{String}         // Owned names of the extensions enabled at logical device creation.
+        extensionFeatures: Gpu.VulkanExtensionFeatures     // Extension feature bits enabled on this device.
     }
 }
 
@@ -36,13 +37,40 @@ internal impl ViewDeviceProfile
     {
         var result = ViewDeviceProfile{opened: true, adapterId: device.adapterId(), features: device.features(),
                                        queueFamilies: [device.queueFamily(.Graphics), device.queueFamily(.Compute),
-                                                       device.queueFamily(.Transfer)]}
+                                                       device.queueFamily(.Transfer)],
+                                       extensionFeatures: device.enabledExtensionFeatures()}
         for name in device.enabledDeviceExtensions()
         {
             result.enabledExtensions.add(String.from(name))
         }
 
         return result
+    }
+}
+
+// Preserves the details of a [[Gpu.VulkanStartupError]] reported by the view worker.
+struct ViewStartupFailure
+{
+    public readonly
+    {
+        known:            bool       // Whether Vulkan reported a structured startup failure.
+        reason:           Gpu.VulkanStartupFailure     // Vulkan's diagnosis when `known` is true.
+        availableVersion: u32        // Packed version from a loader or adapter version failure, or zero.
+        requirement:      String     // Owned name of the missing capability when supplied.
+    }
+}
+
+internal impl ViewStartupFailure
+{
+    func capture(error: any)->ViewStartupFailure
+    {
+        if error is Gpu.VulkanStartupError as startup
+        {
+            return {known: true, reason: startup.reason, availableVersion: startup.availableVersion,
+                    requirement: String.from(startup.requirement)}
+        }
+
+        return {}
     }
 }
 
@@ -61,6 +89,7 @@ struct ViewStatus
         pendingFrame:     u64                // Request serial waiting to enter the renderer, or zero when none is queued.
         completedFrame:   u64                // Last request the worker finished, including failed requests.
         startupFailed:    bool               // Whether the renderer failed to open.
+        startupFailure:   ViewStartupFailure // Vulkan startup details when the backend supplied them.
         failure:          String             // Startup, frame or device failure, or an empty string.
         drawnMeshRegions: u32                // Cluster draws of dense primitives in the completed frame, zero before a frame or on failure.
         worldHandoffs:    u64                // Hand-offs from attached [[Prism.WorldHandoff]] values applied up to the completed frame.

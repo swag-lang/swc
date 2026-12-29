@@ -12,6 +12,7 @@ struct MaterialShaderInput
     vertexColor: F32x4
     parameters: F32x4
     worldPositionDx, worldPositionDy: F32x3
+    shadingNormal, shadingNormalDx, shadingNormalDy: F32x3
     objectOrigin, objectAxisX, objectAxisY, objectAxisZ, objectNormal: F32x3
     texCoordDx, texCoordDy: [4] F32x2
     textures: [ShaderTextureCount] U32x2
@@ -47,6 +48,8 @@ struct MaterialShaderSurface
 {
     baseColor: F32x3
     metallic, roughness, occlusion: f32
+    emission: F32x3
+    normal, tangentNormal: F32x3
 }
 
 // What the resolve of the visibility buffer knows of the triangle of a pixel, in place of the derivatives of the device: the other pixels
@@ -658,6 +661,7 @@ struct SurfaceCore
     f0:        F32x3     // Of the dielectric layer.
     specular:  f32       // Weight of the dielectric reflection.
     occlusion: f32       // In the material.
+    shaderEmission: F32x3
 }
 
 // Reads the retained film and the water that still covers it through one field sample.
@@ -923,6 +927,14 @@ impl MaterialReader
                                             vertexColor: .color, parameters: .material.shaderParameters,
                                             worldPositionDx: dx, worldPositionDy: dy, textureBias: .bias,
                                             viewTextures: cast #bit (u32, .material.emissive.w)}
+            // Read the same texture normal for forward and resolved material expressions.
+            if isRecorded
+            {
+                mapped = .mappedNormal(.Normal, frame, values.z)
+            }
+            input.shadingNormal = mapped.normal
+            input.shadingNormalDx = .isResolved() ? mapped.dx : Swag.Shader.dFdx(mapped.normal)
+            input.shadingNormalDy = .isResolved() ? mapped.dy : Swag.Shader.dFdy(mapped.normal)
             let draw = drawRecordAt(drawTable, instance)
             input.objectOrigin = draw.model[3].xyz
             input.objectAxisX  = draw.model[0].xyz
@@ -945,12 +957,29 @@ impl MaterialReader
                 input.textures[index] = .material.maps[FirstShaderTexture + index]
             }
 
-            var surface = MaterialShaderSurface{result.baseColor, result.metallic, result.roughness, result.occlusion}
+            var surface = MaterialShaderSurface{baseColor: result.baseColor, metallic: result.metallic,
+                                                roughness: result.roughness, occlusion: result.occlusion,
+                                                emission: .emission(), normal: result.normal}
             shadeMaterial(ref input, ref surface)
             result.baseColor = surface.baseColor
             result.metallic  = surface.metallic
             result.roughness = surface.roughness
             result.occlusion = clamp(surface.occlusion, 0.0_f32, 1.0_f32)
+            result.shaderEmission = Swag.max(surface.emission, splat3(0))
+            if not isRecorded
+            {
+                var normal = surface.normal
+                let tangent = surface.tangentNormal
+                if frame.isOriented and Swag.vecDot(tangent, tangent) > 1e-12
+                {
+                    normal = frame.tangent * tangent.x + frame.bitangent * tangent.y + frame.normal * tangent.z
+                }
+                let square = Swag.vecDot(normal, normal)
+                if square > 1e-12 and Swag.vecAny(normal != result.normal)
+                {
+                    result.normal = normal / Swag.sqrt(square)
+                }
+            }
         }
 
         result.metallic  = clamp(result.metallic, 0.0_f32, 1.0_f32)
@@ -1002,6 +1031,19 @@ impl MaterialReader
         }
 
         return result
+    }
+
+    mtd const emission(core: *const SurfaceCore)->F32x3
+    {
+        #static if HasMaterialShader
+        {
+            return core.shaderEmission
+        }
+        else
+        {
+            discard core
+            return .emission()
+        }
     }
 
     mtd const emission()->F32x3

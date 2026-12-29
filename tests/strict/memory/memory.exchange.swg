@@ -103,6 +103,24 @@ internal func countedSlice(values: [..] Counted, i, j: u64)
     exchange(ref values[i], ref values[j])
 }
 
+// Right: nor does a large object whose hook sits under several levels of its parts.
+struct Level6 { inner: Counted }
+struct Level5 { inner: Level6 }
+struct Level4 { inner: Level5 }
+struct Level3 { inner: Level4 }
+struct Level2 { inner: Level3 }
+
+struct Large
+{
+    pad:   [2000] u8
+    inner: Level2
+}
+
+internal func largeSlice(values: [..] Large, i, j: u64)
+{
+    exchange(ref values[i], ref values[j])
+}
+
 // Wrong: one that does something else is not followed, and the call is read as any other one.
 struct Growing
 {

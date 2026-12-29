@@ -80,6 +80,7 @@ private struct SnapshotReplacement
     request:     u64
     replacement: u64
     time:        u64
+    requested:   u64     // Time of the replaced request within the capture, or zero.
 }
 
 enum ProfileAssetType: string
@@ -489,7 +490,7 @@ impl ProfileSnapshot
     }
 
     // Records when a new host request replaces one that has not started rendering.
-    mtd recordReplacement(request, replacement, ticks: u64)
+    mtd recordReplacement(request, replacement, ticks, requestedAt: u64)
     {
         let session = .collecting.load()
         if not session
@@ -508,7 +509,9 @@ impl ProfileSnapshot
 
         if .replacements.count < MaxReplacements
         {
-            .replacements.add({request, replacement, time})
+            let original = Gpu.monotonicTicksToNanoseconds(requestedAt)
+            let requested = original >= session and original <= time ? original : 0
+            .replacements.add({request, replacement, time, requested})
         }
         else
         {
@@ -848,7 +851,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
 
     for replacement in replacements
     {
-        trace.addReplacement(replacement.request, replacement.replacement, replacement.time)
+        trace.addReplacement(replacement.request, replacement.replacement, replacement.time, replacement.requested)
     }
 
     for ref span in streaming

@@ -891,6 +891,16 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   same panel, the three-pass median on lavapipe changes from 82.8 to 85.3 ms at 720p with focus
   at 1.8 meters and from 60.6 to 61.1 ms with focus at 2.0 meters. At 1080p and 2.0 meters it
   changes from 140.0 to 128.8 ms. Each comparison uses 14 timed frames per version.
+- Evidence: The narrow far gather now blends its sparse tap sets around the 3- and 6-pixel
+  half-resolution thresholds, reusing shared taps. In a matched 832 by 468 Prism focus pull across
+  small HDR lamps, normalized linear RGB variation between adjacent frames falls from 0.83 to 0.39
+  and from 0.94 to 0.36 at those crossings. A Vulkan regression exercises both thresholds with a
+  0.05-pixel radius change and verifies that the highlight still contributes to both frames.
+- Cost: The blend fetches the union only in the two transition bands and uses at most 24 taps.
+  Across six paired lavapipe runs (198 sweep frames per version), the median for the three
+  depth-of-field passes is 85.8 to 89.2 ms and the full-frame median is 142.2 to 149.2 ms. With
+  focus held in the second band, the three-pass median is 84.1 to 85.2 ms across 102 frames per
+  version. The blend adds no pass or texture.
 - Done when: Bound energy loss, silhouette bleed, temporal popping and foreground coverage error
   across the entire frame against an aperture integral. Record errors on newly revealed background
   separately from the in-focus plane.

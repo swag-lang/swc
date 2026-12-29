@@ -1,10 +1,12 @@
+#global #[Swag.StrictSafety]
+
 //! Format: VP9 entropy probabilities and the compressed frame header.
 //! Role: Holds the adaptive probabilities of a frame and applies the changes its compressed header codes.
 //
 #global namespace Vp9
 #global internal
 
-using Core.Math
+using Core, Core.Math
 
 struct MotionComponentProbabilities
 {
@@ -158,10 +160,15 @@ private func replaceMotionProbabilities(reader: *RangeReader, probabilities: [..
 {
     for ref probability in probabilities
     {
-        if try reader.read(252)
-        {
-            deref probability = cast(u8, ((try reader.literal(7)) << 1) | 1)
-        }
+        try replaceMotionProbability(reader, probability)
+    }
+}
+
+private func replaceMotionProbability(reader: *RangeReader, probability: *u8) fail
+{
+    if try reader.read(252)
+    {
+        deref probability = cast(u8, ((try reader.literal(7)) << 1) | 1)
     }
 }
 
@@ -198,27 +205,27 @@ private func updateCoefficients(reader: *RangeReader, probabilities: *Coefficien
 
 private func updateMotionProbabilities(reader: *RangeReader, context: *ProbabilityContext, highPrecision: bool) fail
 {
-    try replaceMotionProbabilities(reader, Swag.makeSlice(ref context.motionJoint[0], context.motionJoint.count))
+    try replaceMotionProbabilities(reader, context.motionJoint)
     for ref component in context.motionComponents
     {
-        try replaceMotionProbabilities(reader, Swag.makeSlice(ref component.sign, 1))
-        try replaceMotionProbabilities(reader, Swag.makeSlice(ref component.classes[0], component.classes.count))
-        try replaceMotionProbabilities(reader, Swag.makeSlice(ref component.class0, 1))
-        try replaceMotionProbabilities(reader, Swag.makeSlice(ref component.bits[0], component.bits.count))
+        try replaceMotionProbability(reader, ref component.sign)
+        try replaceMotionProbabilities(reader, component.classes)
+        try replaceMotionProbability(reader, ref component.class0)
+        try replaceMotionProbabilities(reader, component.bits)
     }
 
     for ref component in context.motionComponents
     {
-        try replaceMotionProbabilities(reader, Swag.makeSlice(ref component.class0Fraction[0, 0], 6))
-        try replaceMotionProbabilities(reader, Swag.makeSlice(ref component.fraction[0], component.fraction.count))
+        try replaceMotionProbabilities(reader, Slice.asMutableBytes(component.class0Fraction))
+        try replaceMotionProbabilities(reader, component.fraction)
     }
 
     if highPrecision
     {
         for ref component in context.motionComponents
         {
-            try replaceMotionProbabilities(reader, Swag.makeSlice(ref component.class0High, 1))
-            try replaceMotionProbabilities(reader, Swag.makeSlice(ref component.high, 1))
+            try replaceMotionProbability(reader, ref component.class0High)
+            try replaceMotionProbability(reader, ref component.high)
         }
     }
 }
@@ -243,26 +250,26 @@ func readCompressedHeader(bytes: [..] const u8, layout: *const FrameLayout, cont
         {
             for transformContext in 2_u32
             {
-                try updateProbabilities(ref reader, Swag.makeSlice(ref context.transform[size, transformContext, 0], size + 1))
+                try updateProbabilities(ref reader, context.transform[size, transformContext][0 until size + 1])
             }
         }
     }
 
     try updateCoefficients(ref reader, ref context.coefficients, result.transformMode)
-    try updateProbabilities(ref reader, Swag.makeSlice(ref context.skip[0], context.skip.count))
+    try updateProbabilities(ref reader, context.skip)
     let header = ref layout.header
     if header.kind != .Inter
     {
         return result
     }
 
-    try updateProbabilities(ref reader, Swag.makeSlice(ref context.interMode[0, 0], #sizeof(context.interMode)))
+    try updateProbabilities(ref reader, Slice.asMutableBytes(context.interMode))
     if layout.interpolation == .Switchable
     {
-        try updateProbabilities(ref reader, Swag.makeSlice(ref context.interpolation[0, 0], #sizeof(context.interpolation)))
+        try updateProbabilities(ref reader, Slice.asMutableBytes(context.interpolation))
     }
 
-    try updateProbabilities(ref reader, Swag.makeSlice(ref context.intraInter[0], context.intraInter.count))
+    try updateProbabilities(ref reader, context.intraInter)
 
     // Compound prediction averages references from both temporal directions.
     if (header.goldenSignBias != header.lastSignBias or header.altSignBias != header.lastSignBias) and
@@ -273,21 +280,21 @@ func readCompressedHeader(bytes: [..] const u8, layout: *const FrameLayout, cont
 
     if result.referenceMode == .Select
     {
-        try updateProbabilities(ref reader, Swag.makeSlice(ref context.compound[0], context.compound.count))
+        try updateProbabilities(ref reader, context.compound)
     }
 
     if result.referenceMode != .Compound
     {
-        try updateProbabilities(ref reader, Swag.makeSlice(ref context.singleReference[0, 0], #sizeof(context.singleReference)))
+        try updateProbabilities(ref reader, Slice.asMutableBytes(context.singleReference))
     }
 
     if result.referenceMode != .Single
     {
-        try updateProbabilities(ref reader, Swag.makeSlice(ref context.compoundReference[0], context.compoundReference.count))
+        try updateProbabilities(ref reader, context.compoundReference)
     }
 
-    try updateProbabilities(ref reader, Swag.makeSlice(ref context.lumaMode[0, 0], #sizeof(context.lumaMode)))
-    try updateProbabilities(ref reader, Swag.makeSlice(ref context.partition[0, 0], #sizeof(context.partition)))
+    try updateProbabilities(ref reader, Slice.asMutableBytes(context.lumaMode))
+    try updateProbabilities(ref reader, Slice.asMutableBytes(context.partition))
     try updateMotionProbabilities(ref reader, context, layout.highPrecisionMotion)
     return result
 }

@@ -3157,6 +3157,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   coverage recovers an indirect ratio of 0.998 at 64 frames and reduces FLIP from 0.109 to
   0.050. A darker interior corner lowers SSIM from 0.945 to 0.932 and PSNR from 25.85 to
   22.94 dB. Inspect the corner before adopting this placement change.
+- Evidence: on a reduced `salon-cove` Turn (256 × 144, one cascade, 16,384 rays per frame),
+  the initial pair had different load counts (12 and 9 frames) and measured moving-to-settled
+  luminance errors of 3.02 and 3.22 levels. The warm repeat loaded in 9 frames on each build
+  and produced identical captures throughout the path.
 - Next: measure the white box with a longer path depth and a finer surface cache separately, to
   tell a lost bounce from coarse cached light.
 - Next: Sweep proxy error and probe spacing separately at fixed exposure. Record irradiance

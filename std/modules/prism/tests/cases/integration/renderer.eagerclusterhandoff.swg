@@ -64,7 +64,8 @@ using Core, Core.Math
 }
 
 // Compare the cutout the importer decodes up front with the same mesh cooked
-// from file ranges. Exercise the visible cut, its shadow casters and picking.
+// from file ranges. Exercise its visible cut, shadows and picking around a
+// switch to a solid material and back to the cutout.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -78,8 +79,17 @@ using Core, Core.Math
     defer catch Directory.delete(directory, true)
     var files = documentFiles()
     let path   = writeMaskedWavesDocument(ref files, 144, 0.02, filtered: false)
-    let eager  = expect Scene.load(path)
-    let ranges = expect Scene.load(path, {deferMeshBuffers: true})
+    var eager  = expect Scene.load(path)
+    var ranges = expect Scene.load(path, {deferMeshBuffers: true})
+    for scene in [ref eager, ref ranges]
+    {
+        var solid = scene.materials[0]
+        solid.alphaMode = .Opaque
+        scene.materials.add(#move solid)
+        scene.variants.add("Solid")
+        scene.meshes[0].primitives[0].variants.add({variant: 0, material: 1})
+    }
+
     var world: RenderWorld
     world.extract(ref eager)
     discard world.addLight({kind: .Directional, intensity: 2},
@@ -152,6 +162,19 @@ using Core, Core.Math
         }
 
         Swag.require(hits > 0 and hits < expected.count, "picking samples must include both the cutout and its holes")
+
+        expect renderer.setVariant(scene, 0)
+        drawClustersUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+        for x in [32_u32, 40, 48, 56, 64]
+        {
+            let hit = expect renderer.pickPixel(ref world, camera, Size, Size, x, Size / 2)
+            Swag.require(hit.isValid() and hit.instance == world.instanceOf(0))
+        }
+
+        expect renderer.setVariant(scene, NoVariant)
+        drawClustersUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+        let restored = expect Prism.readTarget(gpu, target)
+        Swag.require(countDifferent(image, restored, 1) <= Size * Size / 100, "restoring the cutout must restore its shading and coverage")
     }
 
     Swag.require(device.stats().validationMessages == 0)

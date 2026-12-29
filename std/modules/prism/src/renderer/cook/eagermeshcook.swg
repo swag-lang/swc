@@ -51,12 +51,30 @@ impl EagerMeshCook
     }
 }
 
+// Camera and shadow cuts can draw opaque and masked materials. If a
+// selectable variant needs transparency, keep classic geometry for the
+// entire material family so a switch does not depend on cluster residency.
+func canPageMaterials(primitive: *const Primitive, materials: [..] const GpuMaterial, material, variantMaterialCount: u32)->bool
+{
+    if materials[material].transparent
+    {
+        return false
+    }
+
+    for variant in primitive.variants where variant.material < variantMaterialCount and materials[variant.material].transparent
+    {
+        return false
+    }
+
+    return true
+}
+
 impl Renderer
 {
-    // An imported mesh is already drawable. A lookup needs only the key. On
-    // a miss, the renderer can cook only when it admitted the owned snapshot
-    // and its workspace together; it never keeps an unbudgeted clone queued.
-    mtd queueEagerMesh(sceneMesh: *const Mesh, primitive: *const Primitive, index: u32, streams: *GeometryStreams)
+    // Keeps a lookup key for drawable imported geometry. A cold cook keeps its
+    // owned snapshot only after admitting the source and workspace together.
+    mtd prepareEagerMesh(sceneMesh: *const Mesh, primitive: *const Primitive, gpu: *const GpuPrimitive, index: u32,
+                         materials: [..] const GpuMaterial, streams: *GeometryStreams, texelScales: maybe *const ([4] f32))->StreamedMesh
         where ends streams
     {
         let cache = .cookCache
@@ -64,25 +82,23 @@ impl Renderer
            primitive.indices.count < MeshPageCook.MinTriangles * 3 or
            primitive.indices.count > Swag.U32.Max or primitive.indices.count % 3 or
            primitive.positions.count > Swag.U32.Max or primitive.positions.isEmpty() or
-           sceneMesh.isSkinned() or sceneMesh.targetCount() or primitive.variants.count
+           sceneMesh.isSkinned() or sceneMesh.targetCount()
         {
-            return
+            return {}
         }
 
-        let gpu = ref .primitives[index]
-        if .materials[gpu.material].transparent
+        if not canPageMaterials(primitive, materials, gpu.material, cast(u32, materials.count - 1))
         {
-            return
+            return {}
         }
 
         for vertex in primitive.indices where vertex >= primitive.positions.count
         {
-            return
+            return {}
         }
 
         let view = streams.view(primitive.indices.toSlice())
-        let images = .imageStreaming
-        let scales = images and index < images.texelScales.count ? images.texelScales[index] : coordinateScales(primitive)
+        let scales = texelScales ? deref texelScales : coordinateScales(primitive)
         let head = geometryHead(view, gpu.center, scales)
         let eagerBytes = view.byteCount()
         let key = EagerMeshCook.key(view, head)
@@ -107,11 +123,10 @@ impl Renderer
             }
         }
 
-        let streaming = .ensureMeshStreaming()
         let name = sceneMesh.name.isEmpty() ? Format.toString("Primitive %", index) : sceneMesh.name
-        streaming.meshes.add({profileName: name, primitive: index, eager: input,
-                             eagerIndices: cast(u32, primitive.indices.count), eagerBytes, eagerBudgetLimited: limited,
-                             cook: {key: key, paged: true}, whole: true})
+        return {profileName: name, primitive: index, eager: input,
+                eagerIndices: cast(u32, primitive.indices.count), eagerBytes, eagerBudgetLimited: limited,
+                cook: {key: key, paged: true}, whole: true}
     }
 }
 

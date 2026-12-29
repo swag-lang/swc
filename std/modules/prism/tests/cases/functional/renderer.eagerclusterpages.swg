@@ -132,3 +132,33 @@ using Core, Core.Math
         }
     }
 }
+
+// A replacement can reserve a cold eager cook before a later allocation fails.
+// The aborted snapshot returns that workspace without starting a cache write.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference,
+                                               cook: {directory: directory, textures: false, environments: false}})
+    let original = texturedSquare({})
+    expect renderer.upload(ref original)
+    let vertices = renderer.primitives[0].vertices
+    let live     = device.liveCount()
+
+    var replacement = texturedSquares(2, {})
+    replacement.images.add(Pixel.Image.create(4, 4, .RGBA8))
+    replacement.images.add(Pixel.Image.create(4, 4, .RGBA8))
+    let material = replacement.meshes[0].primitives[0].material
+    replacement.meshes[0].primitives[0] = clusterPageShape(16)
+    replacement.meshes[0].primitives[0].material = material
+    Swag.require(replacement.meshes[0].primitives[0].triangleCount() >= MeshPageCook.MinTriangles)
+
+    device.textureQuota = 0
+    requireError(try renderer.upload(ref replacement), message: "the recording device is out of texture memory")
+    let stats = renderer.cookStats()
+    Swag.require(stats.cookMemoryPeak > 0 and stats.cookMemoryReserved == 0 and stats.published == 0)
+    Swag.require(device.liveCount() == live and renderer.primitives[0].vertices == vertices)
+}

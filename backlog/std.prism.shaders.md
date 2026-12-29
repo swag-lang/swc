@@ -420,6 +420,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   creation call fell from 2,011 ms to under 1 ms. The native fixture then loads the exact
   pack from the share. A separate device with an empty local tier still draws the exact
   shared pair on its first draw.
+- Progress: A caller can request a background retry of a failed preparation after new packs
+  arrive. A compilerless Vulkan device recovers both compute and graphics pipelines after
+  three packs are delivered to its share, and the recovered graphics pipeline draws the
+  reference pixel. The paused caller takes no shared hits. Duplicate requests reuse the
+  pending or ready job, and the replay sees zero compiles, waits or validation messages.
 - Next: Count normalization, key construction, pack reads, bytes and compiler invocations per
   distinct stage. Compare a bounded memory cache with direct pack reads and exercise cancellation
   while waiting for an active cook.

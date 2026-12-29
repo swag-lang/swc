@@ -54,13 +54,15 @@ impl LevelMap
 // One plane of a picture as prediction reads it. Lines are those of the frame.
 struct Reference
 {
-    samples:      maybe [*] const u8
+    #[Swag.View]
+    samples:      maybe [..] const u8
     stride:       u64
     width:        s32
     height:       s32
     isInterlaced: bool     // The lines past an edge repeat the closest one of the same field.
     isMapped:     bool
-    maps:         [2] maybe [*] const u8     // For the even and the odd lines.
+    #[Swag.View]
+    maps:         [2] maybe *const ([256] u8)     // For the even and the odd lines.
 }
 
 // Samples that one prediction reads: a block of 16 by 16 and the three more of its filter.
@@ -72,23 +74,25 @@ impl Reference
     // Returns the block whose first sample is at `x`, `y`, and where its lines are `stride` apart.
     // `step` is the distance between two lines in lines of the frame. A block that leaves the
     // picture, or whose samples change, is built in `scratch`.
-    mtd const locate(x, y, width, height, step: s32, scratch: [*] u8, stride: *u64)->[*] const u8
+    mtd const locate(x, y, width, height, step: s32, scratch: [..] u8, stride: *u64)->[..] const u8
         where result from me or scratch
     {
         let isInside = x >= 0 and y >= 0 and x + width <= .width and y + (height - 1) * step < .height
         if isInside and not .isMapped
         {
             deref stride = .stride * cast(u64, step)
-            return unwrap .samples + cast(u64, y) * .stride + cast(u64, x)
+            let samples = unwrap .samples
+            return samples[cast(u64, y) * .stride + cast(u64, x) to]
         }
 
         for row in height
         {
-            let line   = unwrap .samples + cast(u64, .rowAt(y + row * step)) * .stride
-            let target = scratch + cast(u64, row) * ScratchStride
+            let samples = unwrap .samples
+            let line    = samples[cast(u64, .rowAt(y + row * step)) * .stride to]
+            let target = scratch[cast(u64, row) * ScratchStride to]
             if x >= 0 and x + width <= .width
             {
-                Memory.copy(target, line + cast(u64, x), cast(u64, width))
+                Slice.copy(target[until cast(u64, width)], line[cast(u64, x) until cast(u64, x + width)])
             }
             else
             {
@@ -103,7 +107,7 @@ impl Reference
                 let map = unwrap .maps[(y + row * step) & 1]
                 for column in width
                 {
-                    target[column] = map[target[column]]
+                    target[column] = (deref map)[target[column]]
                 }
             }
         }
@@ -166,19 +170,19 @@ impl Frame
 
     // Sizes the picture for a sequence and forgets what it held.
     mtd prepare(sequence: *const Sequence, resolution: u32)
-        where ends .vectors
+        where ends me
     {
         .resolution = resolution
         .columns    = halvedCount(sequence.macroblockColumns(), resolution & 1)
         .rows       = halvedCount(sequence.macroblockRows(), resolution >> 1)
         let rows = .fieldRows() * 2
-        for ref plane, index in .planes
+        for index in 3_u64
         {
-            plane.resize(.stride(index) * rows * (index ? 8_u64 : 16_u64) + PlanePadding)
+            .planes[index].resize(.stride(index) * rows * (index ? 8_u64 : 16_u64) + PlanePadding)
         }
 
         .vectors.resize(rows * .columns * 4)
-        Memory.clear(.vectors.storage(), .vectors.count * #sizeof(Vector))
+        Slice.clear(.vectors.toSlice())
         .levels[0].clear()
         .levels[1].clear()
         let isAdvanced = sequence.profile == .Advanced
@@ -203,17 +207,18 @@ impl Frame
     {
         for ref plane in .planes
         {
-            Memory.set(plane.storage(), 128, plane.count)
+            Slice.fill(plane.toSlice(), 128)
         }
     }
 
     // Copies what a picture shows. The vectors stay clear, section 10.8.1.
     mtd copyFrom(other: *const Frame)
+        where ends me
     {
-        for ref plane, index in .planes
+        for index in 3_u64
         {
-            plane.clear()
-            plane.add(other.planes[index].toSlice())
+            .planes[index].clear()
+            .planes[index].add(other.planes[index].toSlice())
         }
 
         .levels      = other.levels
@@ -229,8 +234,9 @@ impl Frame
     mtd const reference(plane: u64)->Reference
     {
         let shift = plane ? 1_u32 : 0_u32
+        let samples = .planes[plane].toSlice()
         return Reference{
-            samples: .planes[plane].storage(),
+            samples: samples,
             stride: .stride(plane),
             width: (.edgeWidth + cast(s32, shift)) >> shift,
             height: (.edgeHeight + cast(s32, shift)) >> shift,
@@ -239,10 +245,10 @@ impl Frame
             maps: [.map(0, plane), .map(1, plane)]}
     }
 
-    private mtd const map(field, plane: u64)->[*] const u8
+    private mtd const map(field, plane: u64)->*const ([256] u8)
     {
         let levels = ref .levels[field]
-        return plane ? levels.chroma.buffer : levels.luma.buffer
+        return plane ? ref levels.chroma : ref levels.luma
     }
 
     // Applies a change of levels to one field, or to the whole frame, section 8.3.8.
@@ -296,6 +302,7 @@ impl Frame
 
     // Hands the visible picture over as three tightly packed planes.
     mtd const writePlanar(target: *PlanarFrame)
+        where ends target
     {
         target.resize(.width, .height)
         target.studioRange = true
@@ -304,12 +311,12 @@ impl Frame
         target.fieldOrder  = .order
         let chromaWidth  = cast(u64, (.width + 1) / 2)
         let chromaHeight = cast(u64, (.height + 1) / 2)
-        .writePlane(0, target.luma.storage(), cast(u64, .width), cast(u64, .height), .lumaRange)
-        .writePlane(1, target.chromaB.storage(), chromaWidth, chromaHeight, .chromaRange)
-        .writePlane(2, target.chromaR.storage(), chromaWidth, chromaHeight, .chromaRange)
+        .writePlane(0, target.luma.toSlice(), cast(u64, .width), cast(u64, .height), .lumaRange)
+        .writePlane(1, target.chromaB.toSlice(), chromaWidth, chromaHeight, .chromaRange)
+        .writePlane(2, target.chromaR.toSlice(), chromaWidth, chromaHeight, .chromaRange)
     }
 
-    private mtd const writePlane(plane: u64, target: [*] u8, width, height: u64, range: u32)
+    private mtd const writePlane(plane: u64, target: [..] u8, width, height: u64, range: u32)
     {
         if not .resolution
         {
@@ -323,16 +330,16 @@ impl Frame
         let codedHeight = isShort ? (height + 1) / 2 : height
         var coded: Array!{u8}
         coded.resize(codedWidth * codedHeight)
-        .copyPlane(plane, coded.storage(), codedWidth, codedHeight, range)
+        .copyPlane(plane, coded.toSlice(), codedWidth, codedHeight, range)
 
         // The samples stand over the even columns, and between two rows, figure 160.
         for y in height
         {
             let row   = isShort ? y / 2 : y
             let other = isShort ? (y & 1 ? Math.min(row + 1, codedHeight - 1) : row - Math.min(row, 1)) : row
-            let near  = coded.storage() + row * codedWidth
-            let far   = coded.storage() + other * codedWidth
-            let line  = target + y * width
+            let near  = coded[row * codedWidth until (row + 1) * codedWidth]
+            let far   = coded[other * codedWidth until (other + 1) * codedWidth]
+            let line  = target[y * width until (y + 1) * width]
             for x in width
             {
                 let left  = isNarrow ? x / 2 : x
@@ -345,11 +352,12 @@ impl Frame
     }
 
     // Copies the coded part of a plane that covers `width` and `height`, in its full range.
-    private mtd const copyPlane(plane: u64, target: [*] u8, width, height: u64, range: u32)
+    private mtd const copyPlane(plane: u64, target: [..] u8, width, height: u64, range: u32)
     {
         for row in height
         {
-            Memory.copy(target + row * width, .planes[plane].storage() + row * .stride(plane), width)
+            let from = row * .stride(plane)
+            Slice.copy(target[row * width until (row + 1) * width], .planes[plane][from until from + width])
         }
 
         if not range and not .isReduced

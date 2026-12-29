@@ -159,6 +159,10 @@ impl PrimitiveFile
 
 internal impl PrimitiveFile
 {
+    // Reports whether decode can split vertices while making tangents.
+    mtd const generatesTangents()->bool
+        => .recipe.tangentSet != Gltf.Missing and (not .hlod or (.hlodFlags & 2) == 0)
+
     // The vertex layout is known before any range or cooked page arrives. Coordinate sets
     // after the first form a contiguous stream, as the decoded primitive packs them.
     mtd const streamLayout()->struct {extraSets: u32, hasColors: bool, flatNormals: bool}
@@ -191,7 +195,7 @@ internal impl PrimitiveFile
         {
             let layout: [4] u64 = [0x31444F4C484D5350, .hlodFlags, .hlodSets, .hlodDigest]
             let key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, layout.buffer), #sizeof(layout)), seed)
-            if .recipe.tangentSet != Gltf.Missing and (.hlodFlags & 2) == 0
+            if .generatesTangents()
             {
                 let set: [1] u64 = [.recipe.tangentSet]
                 return Hash.xxHash64(Swag.makeSlice(cast([*] const u8, set.buffer), #sizeof(set)), key)

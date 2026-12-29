@@ -23,6 +23,7 @@ struct MeshStreamingStats
         releasedRegions:  u32     // Clusters dropped since the upload, because no view needed them or the memory budget gave their bytes to others.
         drawnRegions:     u32     // Cluster draws of the last camera, including instances.
         bytes:            u64     // Bytes of vertex streams and indices written for them since the upload.
+        mappedPageUploadBytes: u64 // Bytes queued for GPU copies from raw reads into mapped upload buffers.
         residentBytes:    u64     // Bytes of resident vertex streams and indices, including geometry uploaded with the scene.
         drawnTriangles:   u64     // Triangles the camera's draws of the last frame held, every primitive included, both levels of a crossfade.
         shadowTriangles:  u64     // Triangles the casters of every shadow view of the last frame held.
@@ -448,6 +449,8 @@ internal struct MeshStreaming
     retryUploads:    Array!{MeshUploadRetry}
     nextUploadRetry: u64
     transferDevice:  maybe IDevice
+    pageUploads:     MappedUploadPool
+    mappedPageUploadBytes: u64
     transfer:        MeshTransfer     // A large delivery reserves its buffers across frames.
     baseTransfer:    MeshTransfer     // A visible base can continue while another delivery holds the first slot.
     reservedBytes:   u64              // Submitted or retiring geometry that is not counted as resident.
@@ -645,6 +648,7 @@ internal impl MeshStreaming
         // Signal abandonment before joining the decodes and releasing their files and packs.
         .loader.abandon()
         .loader.stop()
+        .pageUploads.reclaimCharges()
         let capture = .loader.profileCapture
         .loader = loaderOf(.planner != null)
         .loader.profileCapture = capture
@@ -693,6 +697,7 @@ internal impl MeshStreaming
         .retirementPending = false
         .shadowClusters.clear()
         .bytes           = 0
+        .mappedPageUploadBytes = 0
         .wholeBytes      = 0
         .reservedBytes   = 0
         .reservedWholeBytes   = 0
@@ -2338,6 +2343,7 @@ internal impl MeshStreaming
         result.loadedRegions   = .loadedRegions
         result.releasedRegions = .releasedRegions
         result.bytes           = .bytes
+        result.mappedPageUploadBytes = .mappedPageUploadBytes
         result.evicted         = .evicted
         result.released        = .released
         result.loader          = .loader.stats()
@@ -2838,6 +2844,16 @@ internal impl Renderer
                                                   .streamingScheduler(),
                                                   .assetDecodeBudget,
                                                   prepareBounds: .device is VulkanDevice)
+            if .device is VulkanDevice as device
+            {
+                .meshStreaming.pageUploads.device = device
+                .meshStreaming.pageUploads.budget = 4 * 1024 * 1024
+                if let scheduler = .streamScheduler
+                {
+                    .meshStreaming.pageUploads.shared = ref scheduler.stagingBudget
+                }
+            }
+
             .meshStreaming.untimed  = .fixedFrameSeconds > 0
             .meshStreaming.activity = .activity
             .meshStreaming.cookGeneration = .cookGeneration

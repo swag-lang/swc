@@ -132,6 +132,12 @@ internal impl ViewPublisher
     // Copies the captured frame into a reserved buffer. A failed copy publishes the failure.
     mtd startReadback(view: *View, device: IDevice, target: TargetHandle)
     {
+        if view.deviceFailed.isRaised()
+        {
+            .releaseReadbacks(view, 1)
+            return
+        }
+
         catch
         {
             try .notifier.check("wait for frame copy")
@@ -140,9 +146,7 @@ internal impl ViewPublisher
             .notifier.watch(slot, .readback.slots[slot].ticket)
         } as error
         {
-            .current.failure = Format.toString("cannot render the scene: %", Errors.message(error))
-            .current.drawnMeshRegions = 0
-            .publish(view, ref .current)
+            .publishReadbackFailure(view, ref .current, error)
             .releaseReadbacks(view, 1)
         }
     }
@@ -169,7 +173,7 @@ internal impl ViewPublisher
                 }
             } as error
             {
-                .failReadbacks(view, device, Errors.message(error))
+                .failReadbacks(view, device, error)
                 return
             }
 
@@ -199,20 +203,19 @@ internal impl ViewPublisher
             let reading = profiler.beginJob("copy readback pixels")
             catch
             {
+                defer profiler.endJob(reading)
                 latest.frame = try .readback.read(device, last)
             } as error
             {
-                latest.failure = Format.toString("cannot render the scene: %", Errors.message(error))
-                latest.drawnMeshRegions = 0
+                .publishReadbackFailure(view, latest, error)
+                return
             }
-
-            profiler.endJob(reading)
         }
 
         .publish(view, latest)
     }
 
-    private mtd failReadbacks(view: *View, device: IDevice, error: string)
+    private mtd failReadbacks(view: *View, device: IDevice, error: any)
     {
         var failed: s32
         for slot in TargetReadback.Slots where .readback.isPending(cast(u32, slot))
@@ -222,12 +225,22 @@ internal impl ViewPublisher
 
         let last   = (.readback.next + TargetReadback.Slots - 1) % TargetReadback.Slots
         let record = ref .frames[last]
-        record.failure = Format.toString("cannot render the scene: %", error)
-        record.drawnMeshRegions = 0
         .readback.release(device)
         .first = 0
-        .publish(view, record)
+        .publishReadbackFailure(view, record, error)
         .releaseReadbacks(view, failed)
+    }
+
+    private mtd publishReadbackFailure(view: *View, record: *ViewFrameRecord, error: any)
+    {
+        var message = Format.toString("cannot render the scene: %", Errors.message(error))
+        record.failure = message
+        record.drawnMeshRegions = 0
+        .publish(view, record)
+        if Gpu.isDeviceLoss(error)
+        {
+            view.failDevice(#move message, record.request.serial)
+        }
     }
 
     // Finds the retained frame of a pick in the scene revision the caller requested.

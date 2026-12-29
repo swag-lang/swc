@@ -1814,34 +1814,59 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
                  afterDiscard.completedTiming.publishedAt == newestTiming.publishedAt)
 }
 
-// A failed wait of the notifier fails the pending copies with its error and frees their slots.
+// A lost device retires the newest owned view request and stops accepting work for that device.
 #test
 {
-    var device: RecordingDevice
-    device.holdQueues = true
-    let gpu: IDevice = ref device
-    let target       = expect gpu.createTarget({width: 32, height: 24})
-    defer gpu.destroyTarget(target)
-    var output: ViewOutput
-    let published = ref output.published
-    defer published.readback.release(gpu)
-    var view:     View
-    var profiler: FrameProfiler
-    view.ready.init()
-    view.wake.init()
+    for queued in [false, true]
+    {
+        var device: RecordingDevice
+        device.holdQueues = true
+        let gpu: IDevice = ref device
+        let target       = expect gpu.createTarget({width: 32, height: 24})
+        defer gpu.destroyTarget(target)
+        var output: ViewOutput
+        let published = ref output.published
+        defer published.readback.release(gpu)
+        var view:     View
+        var profiler: FrameProfiler
+        view.ready.init()
+        view.wake.init()
 
-    expect published.notifier.check("wait for frame copy")
-    published.reserveReadback()
-    published.current.request.serial = 1
-    published.startReadback(ref view, gpu, target)
-    published.notifier.indicateFailure(.VK_ERROR_DEVICE_LOST)
-    published.publishReady(ref view, gpu, ref profiler)
-    let status = view.status()
-    Swag.require(status.completedFrame == 1)
-    Swag.require(status.failure == "cannot render the scene: wait for frame copy returned VkResult.VK_ERROR_DEVICE_LOST", status.failure)
-    var serial = Swag.U64.Max
-    Swag.require(view.takeFrame(ref serial).pixels.isEmpty() and serial == 0)
-    Swag.require(published.reserved == 0 and published.hasReadbackRoom() and device.waited == 0)
+        expect published.notifier.check("wait for frame copy")
+        let copying = view.request({}, 32, 24, {})
+        published.current.request = view.wanted
+        view.requested = false
+        published.reserveReadback()
+        published.startReadback(ref view, gpu, target)
+        let requested = queued ? view.request({}, 48, 36, {}) : copying
+
+        published.notifier.indicateFailure(.VK_ERROR_DEVICE_LOST)
+        published.publishReady(ref view, gpu, ref profiler)
+        let status = view.status()
+        Swag.require(status.requestedFrame == requested and status.completedFrame == requested and not view.hasRequest())
+        Swag.require(status.failure == "cannot render the scene: wait for frame copy returned VkResult.VK_ERROR_DEVICE_LOST", status.failure)
+        if queued
+        {
+            Swag.require(not status.completedTiming.requestedAt and not status.completedTiming.publishedAt)
+        }
+        else
+        {
+            Swag.require(status.completedTiming.requestedAt and status.completedTiming.publishedAt >= status.completedTiming.requestedAt)
+        }
+
+        let later = view.request({}, 64, 48, {})
+        let retired = view.status()
+        Swag.require(retired.requestedFrame == later and retired.completedFrame == later and not view.hasRequest())
+        Swag.require(retired.failure == status.failure and not retired.completedTiming.publishedAt)
+
+        // The device executor may already own a second reservation when it observes the loss.
+        published.reserveReadback()
+        published.startReadback(ref view, gpu, target)
+        var serial = Swag.U64.Max
+        Swag.require(view.takeFrame(ref serial).pixels.isEmpty() and serial == 0)
+        Swag.require(published.reserved == 0 and published.hasReadbackRoom() and device.waited == 0)
+        Swag.require(device.targetCopies.count == 1)
+    }
 }
 
 // A renderer given a device thread records the passes of a view as jobs of the frame's graph,

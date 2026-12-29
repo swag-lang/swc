@@ -146,7 +146,7 @@ struct View
     frameSerial:      u64
     completedTiming:  ViewCompletionTiming
     framePending:     bool
-    deviceFailed:     bool
+    deviceFailed:     Swag.AtomicFlag       // Terminal loss observed by the view or its device executor.
     drawnMeshRegions: u32
     resolution:       ViewResolution          // Sizes of the completed frame.
     worldHandoffs:    u64                     // Hand-offs applied up to the completed frame.
@@ -322,7 +322,8 @@ impl View
     //
     // Returns the request serial at once. A later request replaces a pending request before it
     // starts rendering. A completed frame carries the serial of its request. `background` is a
-    // display color.
+    // display color. After device loss, a new request immediately completes with the device
+    // failure and zero completion timestamps.
     #[Swag.Discardable]
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4)->u64
         => .request(camera, width, height, background, false)
@@ -336,7 +337,7 @@ impl View
     {
         Sync.scopedLock(ref .mutex)
         .serial += 1
-        if .deviceFailed
+        if .deviceFailed.isRaised()
         {
             .frameSerial     = .serial
             .completedTiming = {}
@@ -603,7 +604,7 @@ impl View
         let frame   = expectedFrame ? expectedFrame : .frameSerial
         let request = PickRequest{.pickSerial, frame, x, y, .sceneRevision}
         var pick    = PendingViewPick{request: request, completion: completion}
-        if not .frameSerial or .scene or .startupFailed or .deviceFailed
+        if not .frameSerial or .scene or .startupFailed or .deviceFailed.isRaised()
         {
             pick.result = {frameRequest: .frameSerial}
             pick.ready  = true
@@ -981,11 +982,11 @@ impl View
 
 internal impl View
 {
-    // Retires queued requests when the owner observes that the borrowed device is lost.
-    mtd failBorrowedDevice(message: #move String, failedRequest = 0_u64)
+    // Retires queued requests when the device is lost.
+    mtd failDevice(message: #move String, failedRequest = 0_u64)
     {
         Sync.scopedLock(ref .mutex)
-        if .deviceFailed
+        if .deviceFailed.isRaised()
         {
             return
         }
@@ -999,7 +1000,7 @@ internal impl View
             .completedTiming = {}
         }
 
-        .deviceFailed     = true
+        discard .deviceFailed.raise()
         .requested        = false
         .framePending     = false
         .drawnMeshRegions = 0
@@ -1026,6 +1027,7 @@ internal impl View
         }
 
         .ready.signal()
+        .wake.signal()
     }
 
     // Reports whether the owner asked for a frame that the view's thread has not taken yet.
@@ -1191,6 +1193,18 @@ internal impl View
         var observed  = 0_u64
         for
         {
+            if view.deviceFailed.isRaised()
+            {
+                // Leave the view and its profiling state available until its owner closes it.
+                view.wake.wait()
+                if thread.requestEnd.isRaised()
+                {
+                    return
+                }
+
+                continue
+            }
+
             // Finish submitting a frame when no request can overlap it. Its copy must reach
             // the queue before it can return a readback slot.
             if renderer.hasFrameInFlight() and (not view.hasRequest() or not output.published.hasReadbackRoom())
@@ -1261,6 +1275,11 @@ internal impl View
                 observed = signaled
             }
 
+            if view.deviceFailed.isRaised()
+            {
+                continue
+            }
+
             if not woke
             {
                 catch
@@ -1301,6 +1320,11 @@ internal impl View
             scope
             {
                 Sync.scopedLock(ref view.mutex)
+                if view.deviceFailed.isRaised()
+                {
+                    continue
+                }
+
                 newScene              = view.scene
                 view.scene            = null
                 variant               = view.variant

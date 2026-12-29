@@ -897,6 +897,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   The failed request keeps its render completion timestamps. A queued or later request is retired
   without them. The native fixture accepts the first Vulkan submission, fails the second and
   checks that the held earlier frame can still be released and no new frame is handed to the host.
+- Progress: An owned view also retires its newest request when its readback detects device loss.
+  The failing copy retains its timestamps. A newer queued request and later requests complete
+  with the same error and zero timestamps, and the worker stops admitting frames.
 - Next: retest the Sponza camera now that rejected visibility fragments exit before shading.
   Use `VK_AMD_buffer_marker` or `VK_NV_device_diagnostic_checkpoints` where available to report
   the last completed pass on `VK_ERROR_DEVICE_LOST`. Recreate the device and re-upload the scene

@@ -27,6 +27,7 @@ struct SurfaceValue
     coordinate:    u32
     channel:       u32
     singleChannel: bool
+    heightNormal:  bool
     present:       bool
     approximate:   bool
     vertexColor:   bool
@@ -558,27 +559,7 @@ private func readLandscapeSignal(mounts: *ProjectMounts, package: *const Package
         }
 
     case "MaterialExpressionTextureObject", "MaterialExpressionTextureObjectParameter":
-        var reader = try package.objectData(object)
-        try package.beginObjectProperties(ref reader)
-        var property: Property
-        var name, texture: String
-        while try package.readProperty(ref reader, ref property)
-        {
-            var value = Archive{bytes: property.data}
-            switch package.name(property.nameIndex)
-            {
-            case "Texture": texture = package.importPath(try value.number!{s32}())
-            case "ParameterName": name = String.toLower(try package.readNumberedName(ref value), .Unicode)
-            default: break
-            }
-        }
-
-        if let override = findParameter(parameters.samples.toSlice(), name)
-        {
-            return override.value
-        }
-
-        return {texture: texture, present: isContentReference(texture)}
+        return try readTextureObject(package, object, parameters)
 
     case "MaterialExpressionMaterialFunctionCall":
         let path = package.importPath(try package.objectReference(object, "MaterialFunction"))
@@ -1825,6 +1806,70 @@ private func readOperand(package: *const Package, bytes: [..] const u8, defaultV
     return try readSignal(package, bytes, parameters, depth, steps)
 }
 
+private func readTextureObject(package: *const Package, object: ObjectExport, parameters: *const MaterialParameters)->SurfaceValue fail
+{
+    var reader = try package.objectData(object)
+    try package.beginObjectProperties(ref reader)
+    var property: Property
+    var name, texture: String
+    while try package.readProperty(ref reader, ref property)
+    {
+        var value = Archive{bytes: property.data}
+        switch package.name(property.nameIndex)
+        {
+        case "Texture": texture = package.importPath(try value.number!{s32}())
+        case "ParameterName": name = String.toLower(try package.readNumberedName(ref value), .Unicode)
+        default: break
+        }
+    }
+
+    if let override = findParameter(parameters.samples.toSlice(), name)
+    {
+        return override.value
+    }
+
+    return {texture: texture, present: isContentReference(texture)}
+}
+
+// Recover the default UV0, red-channel height function as a derived normal map. Custom UV,
+// sample offsets or channel selection require evaluating the original graph instead.
+private func readHeightMapNormal(package: *const Package, bytes: [..] const u8, parameters: *MaterialParameters,
+                                 depth: u32, steps: *u32)->SurfaceValue fail
+{
+    var inputs: [5] [..] const u8 = [[], [], [], [], []]
+    try readFunctionInputs(package, bytes, inputs, ["Height Map", "Normal Map Intensity",
+                                                  "Height Map UV Offset", "Coordinates", "Height Map Channel Selector"])
+    for input in inputs[2 to] where input.count >= 4 and Math.readLittleEndian!{s32}(input, 0) != 0
+    {
+        return {}
+    }
+
+    let texture = landscapeExpression(package, inputs[0])
+    if not texture
+    {
+        return {}
+    }
+
+    let object = package.exports[texture - 1]
+    let kind = package.className(object)
+    if kind != "MaterialExpressionTextureObject" and kind != "MaterialExpressionTextureObjectParameter"
+    {
+        return {}
+    }
+
+    var result = try readTextureObject(package, object, parameters)
+    let strength = try readOperand(package, inputs[1], 1, parameters, depth, steps)
+    if not result.present or not strength.present or not strength.texture.isEmpty() or strength.vertexColor or strength.approximate
+    {
+        return {}
+    }
+
+    result.factor.x = Math.max(0, strength.factor.x)
+    result.heightNormal = true
+    result.approximate  = true
+    return #move result
+}
+
 private func readFunctionSignal(package: *const Package, functionRef: s32, bytes: [..] const u8, output: u32, parameters: *MaterialParameters, depth: u32, steps: *u32)->SurfaceValue fail
 {
     let path = package.importPath(functionRef)
@@ -1845,6 +1890,11 @@ private func readFunctionSignal(package: *const Package, functionRef: s32, bytes
     }
 
     let name = Path.fileName(path) orelse ""
+    if name == "NormalFromHeightmap" and output == 0
+    {
+        return try readHeightMapNormal(package, bytes, parameters, depth, steps)
+    }
+
     switch name
     {
     case "FlattenNormal", "CheapContrast_RGB", "CheapContrast", "BreakOutFloat3Components",

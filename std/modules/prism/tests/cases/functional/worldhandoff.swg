@@ -87,6 +87,18 @@ func requireMirror(mirror, source: *const RenderWorld)
     requireVector(mirror.lightPosition(light), {1, 0, 0})
     Swag.require(mirror.contains(added) and mirror.contains(moved))
 
+    // One delta grows the mirror and leaves a hole before the last appended slot.
+    let growthCursor = mirror.changeCursor()
+    let retired      = source.add(0, Matrix4x4.createTranslation({0, 0, 3}))
+    let far          = source.add(0, Matrix4x4.createTranslation({0, 0, 4}))
+    source.remove(retired)
+    source.setTransform(far, Matrix4x4.createTranslation({0, 0, 5}))
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(not mirror.contains(retired) and mirror.contains(far))
+    slots.clear()
+    Swag.require(mirror.changedSlots(growthCursor, ref slots) and slots.toSlice() == [retired.slot, far.slot, retired.slot, far.slot])
+    requireMirror(ref mirror, ref source)
+
     // A cleared and extracted source goes whole again.
     source.extract(ref scene)
     Swag.require(handoff.publish(ref source))

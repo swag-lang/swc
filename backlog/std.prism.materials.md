@@ -611,11 +611,9 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   is a visibility buffer, as Nanite and the meshlet renderers use. Geometry rasterizes instance
   and triangle identifiers, then a compute resolve shades each pixel once per material. Shading
   cost then no longer depends on triangle count or overdraw, which is the step toward meshlets
-  and virtualized geometry. Until compute exists (OpenGL 3.3 today), the opaque path is
-  clustered forward behind a depth prepass. Both share the same pass-independent material
-  functions and the same cluster light lists (std.prism.shadows.001), so moving to the visibility buffer
-  changes the pass, not the shading. Alpha mask stays in this path, with alpha-to-coverage under
-  MSAA.
+  and virtualized geometry. The clustered forward path uses a depth prepass and shares the
+  same material functions and cluster light lists (std.prism.shadows.001). Alpha masking
+  uses alpha-to-coverage with MSAA.
 - Decision for transparent surfaces: a separate forward pass after the opaque passes, shaded
   with the same material functions and cluster lights. Draws are sorted back to front, which is
   what the glTF reference does. Sorting and compositing are separate steps, so order-independent

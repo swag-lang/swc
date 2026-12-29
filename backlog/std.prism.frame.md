@@ -71,8 +71,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   a Prism acceleration build, a compute reader and a host overwrite on the next frame.
   Repeat with depth and color on different schedules and independent mips.
 - Evidence: The graph takes the first consuming queue as the initial queue for resources
-  that have no declared producer. The overlay handoff covers whole allocations. Independent
-  image subresources need their own import and release contract.
+  that have no declared producer. Internal copy passes can import and return separate texture
+  mips with independent tickets. Overlay sampling still imports the whole texture, and an
+  import cannot overlap a whole texture and one of its mips in the same graph.
 - Progress: Within one execution, repeated imports of a physical handle share the same state and
   queue dependencies. Conflicting state or lifetime declarations fail before submission. A
   recording-device regression checks that a compute write reaches the graphics reader through

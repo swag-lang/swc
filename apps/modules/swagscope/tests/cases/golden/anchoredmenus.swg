@@ -197,7 +197,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
     })
 }
 
-// The title-bar sheet shows the active document theme above a light HTML page.
+// The window menu shows recent files and the active document theme beside each other.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -217,21 +217,27 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
     var captured: bool
     host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        let sheet = host.capturedOptionSheet()
-        if deref captured or not sheet
+        let menu = host.capturedPopupMenu()
+        if deref captured or not menu
         {
             return
         }
 
-        Swag.require(sheet.activateRow(Gui.strings().appearance_Theme))
+        var documentTheme: bool
+        for item in menu.items where item and item.id == "gui.appearance.theme.document"
+        {
+            documentTheme = item.checked and not item.disabled
+        }
+
+        Swag.require(documentTheme)
         host.finishAnimations()
         var image = host.render(ref host.surfaceWnd)
         assertScopeImageGolden(ref image, "appearance.document.papier")
         deref captured = true
-        sheet.close()
+        Swag.require(host.dismissPopupMenu())
     }
 
-    window.appearanceButton.showOptions(window.windowMenuCaptionButton.button)
+    host.clickWnd(window.windowMenuCaptionButton)
     host.app.sigFrame.clear()
     Swag.require(captured)
 }

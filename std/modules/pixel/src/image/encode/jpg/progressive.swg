@@ -196,7 +196,7 @@ impl Writer
     }
 
     #[Swag.Inline]
-    private mtd flatProgressiveMcuSamples(at: u64)->{y, cb, cr: s32}
+    private mtd flatProgressiveMcuSamples(at: u64)->struct {y, cb, cr: s32}
     {
         let red   = cast(s32, .pixels[at + .redOffset])
         let green = cast(s32, .pixels[at + 1])

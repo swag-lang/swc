@@ -703,7 +703,7 @@ private impl MathParser
     mtd parseRow(stop = MathParseStop.None)->MathNode fail
     {
         var row = .newRow()
-        while true
+        for
         {
             .skipMathSpaces()
             if .eof() or .shouldStop(stop)

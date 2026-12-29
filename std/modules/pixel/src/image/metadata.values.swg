@@ -171,7 +171,8 @@ func thumbnailOf(metadata: [..] const ImageMetadata)->[..] const u8
         let tag = layout.readTag(table, i)
         if tag == Exif.TagThumbnail or tag == Exif.TagThumbnailBytes
         {
-            let values = catch layout.readValues(table.first + i * layout.entrySize()) { return []; }
+            let values = catch layout.readValues(table.first + i * layout.entrySize()) { return []
+            }
             if values.count and tag == Exif.TagThumbnail
             {
                 offset = values.read(0)
@@ -320,8 +321,10 @@ private
     {
         let block  = Exif.blockOf(record)
         let start  = record.value.count - block.count
-        let layout = catch Tiff.FileLayout.parse(block) { return; }
-        let table  = catch layout.entries(layout.firstDirectory) { return; }
+        let layout = catch Tiff.FileLayout.parse(block) { return
+        }
+        let table  = catch layout.entries(layout.firstDirectory) { return
+        }
         for i in table.count
         {
             let tag   = layout.readTag(table, i)
@@ -344,8 +347,10 @@ private
 
             let first  = entry.first()
             let length = size == 2 ? 2_u32 : 8_u32
-            let place  = catch layout.fieldPlace(first, length) { continue; }
-            discard catch layout.view(place, length) { continue; }
+            let place  = catch layout.fieldPlace(first, length) { continue
+            }
+            discard catch layout.view(place, length) { continue
+            }
             let target = record.value.toSlice()[start + place to]
             for byte in length
             {

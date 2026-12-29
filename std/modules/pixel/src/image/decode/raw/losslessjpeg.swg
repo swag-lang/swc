@@ -1027,7 +1027,7 @@ private func openCanonLossless(bytes: [..] const u8, layout: *const CanonSliceLa
 private impl LosslessFrame
 {
     #[Swag.NoInline]
-    mtd readCanonBayerRowStart!{Components: u32}(target: [..] u16, table0, table1, table2, table3: *const LosslessHuffman, first0, first1, first2, first3: s32, limit: u32)->{lane0, lane1, lane2, lane3: s32} fail
+    mtd readCanonBayerRowStart!{Components: u32}(target: [..] u16, table0, table1, table2, table3: *const LosslessHuffman, first0, first1, first2, first3: s32, limit: u32)->struct {lane0, lane1, lane2, lane3: s32} fail
     {
         let lane0 = try .entropy.reconstructSample(table0, first0, limit)
         let lane1 = try .entropy.reconstructSample(table1, first1, limit)

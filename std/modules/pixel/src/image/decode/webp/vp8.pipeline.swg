@@ -243,7 +243,8 @@ func vp8DecodeRows(decoder: *Vp8Decoder, alpha: [..] const u8, result: *Image, f
         if first < decoder.mbHeight
         {
             let next = ref nextRows
-            group.spawn(func|decoder, next, first|() { next.parse(decoder, first); })
+            group.spawn(func|decoder, next, first|() { next.parse(decoder, first)
+            })
         }
 
         rows.render(ref writer)

@@ -119,7 +119,7 @@ private impl ScanQueue
     // worker, because the previous scan already runs.
     mtd const runLane(source: *const Decoder, next: *AtomicValue!{u64})
     {
-        while true
+        for
         {
             let index = next.add(1)
             if index >= .scans.count

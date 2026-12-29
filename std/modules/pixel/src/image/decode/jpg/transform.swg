@@ -637,7 +637,7 @@ impl Decoder
     // For each group of eight output pixels, load the component block that covers it and
     // repeat its samples according to the horizontal ratio. The frame validated that every
     // ratio divides the MCU sampling grid, so a group never spans two component blocks.
-    mtd genericRowLayout()->{offsets: [4][4] u32, indices: [4][4] Math.Simd.U8x16, mcuBytes: u64}
+    mtd genericRowLayout()->struct {offsets: [4][4] u32, indices: [4][4] Math.Simd.U8x16, mcuBytes: u64}
     {
         using Math.Simd
         var result: #returntype

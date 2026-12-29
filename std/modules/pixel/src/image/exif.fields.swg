@@ -119,13 +119,15 @@ impl Fields
         var result = Fields{littleEndian: layout.littleEndian}
         var budget = MaxFieldBytes
         catch collectDirectory(layout, offset, ref result.image, true, ref budget)
-        let table = catch layout.entries(offset) { return result; }
+        let table = catch layout.entries(offset) { return result
+        }
         for index in table.count
         {
             let tag = layout.readTag(table, index)
             if tag == TagPhoto or tag == TagGps
             {
-                let values = catch layout.readValues(table.first + index * layout.entrySize()) { return result; }
+                let values = catch layout.readValues(table.first + index * layout.entrySize()) { return result
+                }
                 let place  = values.count ? values.read(0) : 0_u64
                 if place
                 {

@@ -131,28 +131,6 @@ impl TraceScene
 
         return result
     }
-
-    // Returns the light that goes through a diffuse sheet.
-    private mtd const sheetShare(sheet: *const TraceHit)->F32x3
-    {
-        let record    = .instance(sheet.instance)
-        let primitive = .primitive(record.info.x)
-        let vertices  = .triangle(sheet.triangle).xyz
-        let w: F32x3  = [1 - sheet.weights.x - sheet.weights.y, sheet.weights.x, sheet.weights.y]
-        let uv        = .firstUv(vertices.x) * w.x + .firstUv(vertices.y) * w.y + .firstUv(vertices.z) * w.z
-        let at        = TraceCoordinates{vertices: vertices, extra: primitive.w, weights: w, uv: uv}
-        let flags     = .materialFlags(primitive.z)
-        let through   = .diffuseTransmission(primitive.z, flags, ref at)
-        let material  = .material(primitive.z)
-        var metallic  = material.surface.x
-        let map       = material.textures.y
-        if map != 0
-        {
-            metallic *= .sampleMap(map, material.samplers.y, ref at, primitive.z, flags, MapMetallicRoughness).z
-        }
-
-        return through.xyz * (through.w * (1 - clamp(metallic, 0.0_f32, 1.0_f32)))
-    }
 }
 
 private struct ProbeTracer!{Mode: TraceMode}
@@ -171,8 +149,8 @@ impl ProbeTracer
 
     // Returns the share of the light that crosses a segment.
     //
-    // An opaque surface blocks it. Up to two clear panes filter it, and so does the nearest diffuse sheet other than `sheet`. That
-    // one blocks it too when the segment ends on an emitter: the leg behind a sheet already brings that light.
+    // Clear panes and the diffuse sheets other than `sheet` filter the segment.
+    // Any sheet blocks a segment to an emitter: the leg behind a sheet brings that light.
     private mtd shareTo(origin, direction: F32x3, reach: f32, sheet: U32x2, isEmitter: bool)->F32x3
     {
         if (Mode & (.Panes | .Sheets)) == .None
@@ -180,18 +158,14 @@ impl ProbeTracer
             return .tracer.isBlocked(origin, direction, reach) ? splat3(0) : splat3(1)
         }
 
-        .tracer.leftSheet = sheet
-        .tracer.sheet     = TraceHit.none(reach)
+        .tracer.leftSheet       = sheet
+        .tracer.sheetTint       = splat3(1)
+        .tracer.sheetStopsLight = isEmitter
+        .tracer.sheetEdgeCount  = 0
         .tracer.beginPanes(reach)
         let isBlocked = .tracer.isBlocked(origin, direction, reach)
         .tracer.isThroughPanes = false
-        if isBlocked or isEmitter and .tracer.sheet.isFound()
-        {
-            return splat3(0)
-        }
-
-        let through = .tracer.panesTransmission(reach, direction)
-        return .tracer.sheet.isFound() ? through * .tracer.scene.sheetShare(ref .tracer.sheet) : through
+        return isBlocked ? splat3(0) : .tracer.panesTransmission(reach, direction) * .tracer.sheetTint
     }
 
     // Returns the light that a surface receives through its lobes.

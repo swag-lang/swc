@@ -2892,13 +2892,16 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.137 — Accumulate transmission from multiple diffuse sheets in probe lighting
 
 - Tags: #bug #rendering #3d
-- Evidence: software and hardware shadow traversals let diffuse
-  sheets pass and record only the nearest sheet. Probe visibility
-  multiplies clear-pane tint by that one transmission value, so other
-  sheets cannot attenuate the light reaching the receiver.
-- Next: trace a white light through a red and a blue transmissive
-  sheet with disjoint channel transmission. Swap their order and
-  compare hardware and software visibility before probe bounces.
+- Progress: both shadow traversals multiply diffuse sheet transmission
+  along the ray. A recent-crossing table prevents triangles that share
+  an edge from filtering the same crossing twice. An opaque blocker,
+  or a sheet on a segment to an emitter, still stops the ray.
+- Evidence: the Vulkan software and ray-query paths agree on individual
+  sheets, both orders of two sheets, and two shared edges in one mesh.
+  The combined tint is (0.16, 0.30, 0.09) in both orders, and the next
+  unoccluded segment returns (1, 1, 1).
+- Next: profile dense layers of filtered casters and exercise meshes
+  with more than four interleaved shared-edge crossings.
 - Done when: stacked sheets apply their combined transmission in
   either order, a single sheet keeps its current tint and an opaque
   blocker still stops all channels.

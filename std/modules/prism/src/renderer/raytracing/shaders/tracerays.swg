@@ -13,7 +13,7 @@ enum TraceMode: u32
     Films   = 0x10      // With panes, two of them, and the blended layers in front of what a glass reflects: see [[TraceFilm]].
     Solid   = 0x20      // A blended surface stops the rays, whatever its coverage.
     Rigid   = 0x40      // Rays ignore the placements that a pose moves: a light that several frames keep would leave their ghosts.
-    Sheets  = 0x80      // Rays to a light go through the diffuse sheets, and remember the nearest.
+    Sheets  = 0x80      // Rays to a light accumulate the transmission of diffuse sheets.
     Plain   = 0x100     // No material changes how the rays go.
     Behind  = 0x200     // The nearest surface of a ray is behind the blended ones. They still stop the light.
     CoverageFactors = 0x400     // Coverage uses material and vertex alpha without texture maps.
@@ -90,8 +90,36 @@ struct Tracer!{Mode: TraceMode}
     pane:           TraceHit     // The nearest clear pane, beside the opaque hit,
     secondPane:     TraceHit     // and the next one, with shells or films.
     films:          TraceFilms
-    sheet:          TraceHit     // The nearest diffuse sheet, with `Sheets`,
-    leftSheet:      U32x2        // other than the one that the ray leaves: its instance and its triangle.
+    sheetTint:      F32x3        // Combined diffuse transmission of the segment, with `Sheets`.
+    sheetStopsLight: bool        // An emitter's light is handled by the transmission leg.
+    leftSheet:      U32x2        // The instance and triangle of the sheet the ray leaves.
+    sheetEdges:     [4] U32x2    // Recent crossings, by instance and distance, on shared triangle edges.
+    sheetEdgeCount: u32
+}
+
+impl TraceScene
+{
+    // Returns the light that goes through a diffuse sheet.
+    private mtd const sheetShare(sheet: *const TraceHit)->F32x3
+    {
+        let record    = .instance(sheet.instance)
+        let primitive = .primitive(record.info.x)
+        let vertices  = .triangle(sheet.triangle).xyz
+        let w: F32x3  = [1 - sheet.weights.x - sheet.weights.y, sheet.weights.x, sheet.weights.y]
+        let uv        = .firstUv(vertices.x) * w.x + .firstUv(vertices.y) * w.y + .firstUv(vertices.z) * w.z
+        let at        = TraceCoordinates{vertices: vertices, extra: primitive.w, weights: w, uv: uv}
+        let flags     = .materialFlags(primitive.z)
+        let through   = .diffuseTransmission(primitive.z, flags, ref at)
+        let material  = .material(primitive.z)
+        var metallic  = material.surface.x
+        let map       = material.textures.y
+        if map != 0
+        {
+            metallic *= .sampleMap(map, material.samplers.y, ref at, primitive.z, flags, MapMetallicRoughness).z
+        }
+
+        return through.xyz * (through.w * (1 - clamp(metallic, 0.0_f32, 1.0_f32)))
+    }
 }
 
 // Puts the nearer of two hits first.
@@ -157,17 +185,47 @@ impl Tracer
         return true
     }
 
-    private mtd rememberSheet(hit: TraceHit)
+    // Returns whether this sheet stops the segment. Only rays collecting tint
+    // need the sheet's textures.
+    private mtd crossSheet(hit: TraceHit)->bool
     {
-        if hit.instance == .leftSheet.x and hit.triangle == .leftSheet.y
+        if not .isThroughPanes or (hit.instance == .leftSheet.x and hit.triangle == .leftSheet.y)
         {
-            return
+            return false
         }
 
-        if hit.distance < .sheet.distance or hit.distance == .sheet.distance and .sheet.isAfter(hit.instance, hit.triangle)
+        if .sheetStopsLight
         {
-            .sheet = hit
+            return true
         }
+
+        let weights = hit.weights
+        if Swag.min(weights.x, Swag.min(weights.y, 1 - weights.x - weights.y)) <= 2e-6 and .isRepeatedSheetEdge(ref hit)
+        {
+            return false
+        }
+
+        .sheetTint *= .scene.sheetShare(ref hit)
+        return Swag.vecAll(.sheetTint <= 0)
+    }
+
+    // A ray query can report both faces of a shared edge. Treat crossings at
+    // the same depth in the same instance as one, even across a rounding bit.
+    private mtd isRepeatedSheetEdge(hit: *const TraceHit)->bool
+    {
+        let distance = cast #bit (u32, hit.distance)
+        for index in Swag.min(.sheetEdgeCount, 4)
+        {
+            let edge = .sheetEdges[index]
+            if edge.x == hit.instance and Swag.max(edge.y, distance) - Swag.min(edge.y, distance) <= 2
+            {
+                return true
+            }
+        }
+
+        .sheetEdges[.sheetEdgeCount & 3] = [hit.instance, distance]
+        .sheetEdgeCount += 1
+        return false
     }
 
     // The coverage of these materials is tested.
@@ -357,20 +415,15 @@ impl Tracer
                     continue
                 }
 
-                if (Mode & .Films) != .None
+                let isShadowFilm = (Mode & .Films) != .None and IsAny and (flags & MaterialBlended) != 0
+                if .isThroughPanes and isShadowFilm and isEdgeOfOther(ray.direction, e1, e2, u, v, det)
                 {
-                    if IsAny and
-                       .isThroughPanes and
-                       (flags & MaterialBlended) != 0 and
-                       isEdgeOfOther(ray.direction, e1, e2, u, v, det)
-                    {
-                        continue
-                    }
+                    continue
+                }
 
-                    if isFilm and .rememberFilm(world, {t, instance, i, [u, v]}, primitive, flags)
-                    {
-                        continue
-                    }
+                if (Mode & .Films) != .None and isFilm and .rememberFilm(world, {t, instance, i, [u, v]}, primitive, flags)
+                {
+                    continue
                 }
 
                 if hasAlpha and .isUncovered!{IsAny}(world, info, primitive, flags, triangle, [u, v])
@@ -387,9 +440,8 @@ impl Tracer
                     }
                 }
 
-                if isSheet
+                if isSheet and not .crossSheet({t, instance, i, [u, v]})
                 {
-                    .rememberSheet({t, instance, i, [u, v]})
                     continue
                 }
 
@@ -557,12 +609,7 @@ impl Tracer
             return not IsAny or not isFull
         }
 
-        if isSheet
-        {
-            .rememberSheet({Swag.Shader.hitDistance(query, .Candidate), instance, index, weights})
-        }
-
-        return isSheet
+        return isSheet and not .crossSheet({Swag.Shader.hitDistance(query, .Candidate), instance, index, weights})
     }
 
     // The placements that a pose moves are those of the second bit.

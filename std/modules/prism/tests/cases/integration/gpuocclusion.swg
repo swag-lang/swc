@@ -11,10 +11,10 @@ struct OcclusionReadback
     second: u32
 }
 
-func readCulled(gpu: Prism.IDevice, renderer: *Prism.Renderer)->OcclusionReadback
+func readCulled(gpu: Prism.IDevice, culling: *const GpuCulling)->OcclusionReadback
 {
-    let culled   = renderer.gpuCulling.captured()
-    let size     = renderer.gpuCulling.buffers[renderer.gpuCulling.current].outputCapacity * 4
+    let culled   = culling.captured()
+    let size     = culling.buffers[culling.current].outputCapacity * 4
     let readback = expect gpu.createBuffer(Prism.BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
     defer gpu.destroyBuffer(readback)
 
@@ -37,7 +37,7 @@ func readCulled(gpu: Prism.IDevice, renderer: *Prism.Renderer)->OcclusionReadbac
             result.drawn.add(Prism.DrawItem{instance: words[bucket.position + index], primitive: bucket.primitive}.id())
         }
 
-        if renderer.gpuCulling.occludes
+        if culling.occludes
         {
             result.second += words[bucket.secondArguments + 1]
         }
@@ -166,8 +166,8 @@ func compareOcclusion(gpu: Prism.IDevice, screenSpace: bool, samples: u32, width
         }
 
         Swag.require(occluding.gpuCulling.occludes, label)
-        let all   = readCulled(gpu, ref frustum)
-        let drawn = readCulled(gpu, ref occluding)
+        let all   = readCulled(gpu, ref frustum.gpuCulling)
+        let drawn = readCulled(gpu, ref occluding.gpuCulling)
         for item in drawn.drawn
         {
             Swag.require(all.drawn.contains(item), Format.toString("%: instance % is drawn outside the frustum", label, item >> 32))
@@ -316,8 +316,8 @@ func compareVisibilityOcclusion(gpu: Prism.IDevice, screenSpace, software: bool)
         Swag.require(livePasses(ref occluding, "visibility raster, second phase") == (software and not screenSpace ? 1 : 0), label)
         Swag.require(livePasses(ref frustum, "instance culling") == 1, label)
 
-        let all   = readCulled(gpu, ref frustum)
-        let drawn = readCulled(gpu, ref occluding)
+        let all   = readCulled(gpu, ref frustum.gpuCulling)
+        let drawn = readCulled(gpu, ref occluding.gpuCulling)
         for item in drawn.drawn
         {
             Swag.require(all.drawn.contains(item), Format.toString("%: instance % is drawn outside the frustum", label, item >> 32))
@@ -507,7 +507,7 @@ func compareTreeCulling(gpu: Prism.IDevice, occlusion: bool)
                 let scratch = renderers[index].gpuCulling.pass.constants.scratch
                 slots[index] = culledWord(gpu, renderers[index], scratch)
                 nodes[index] = culledWord(gpu, renderers[index], scratch + 1)
-                draws[index] = readCulled(gpu, renderers[index]).drawn
+                draws[index] = readCulled(gpu, ref renderers[index].gpuCulling).drawn
             }
 
             Swag.require(draws[0].count == draws[1].count, Format.toString("%: % draws without the tree, % with", label, draws[0].count, draws[1].count))
@@ -617,10 +617,107 @@ func compareTreeCulling(gpu: Prism.IDevice, occlusion: bool)
     left.target.x = -496
     expect renderer.render(ref world, left, target, clear)
     let clustered = expect Prism.readTarget(gpu, target)
-    let drawn     = readCulled(gpu, ref renderer).drawn
+    let drawn     = readCulled(gpu, ref renderer.gpuCulling).drawn
     renderer.viewState.gpuCulling.treeCulling = false
     expect renderer.render(ref world, left, target, clear)
     let flat = expect Prism.readTarget(gpu, target)
-    Swag.require(drawn.count > 0 and drawn.toSlice() == readCulled(gpu, ref renderer).drawn.toSlice())
+    Swag.require(drawn.count > 0 and drawn.toSlice() == readCulled(gpu, ref renderer.gpuCulling).drawn.toSlice())
     Swag.require(clustered.pixels.toSlice() == flat.pixels.toSlice())
+}
+
+// A thin triangle at a large offset straddles the rounded world-space bounds edge.
+#[Swag.TestTag("integration.renderer.vulkan.classicprecision")]
+#test
+{
+    const Far = 1048576_f32
+    let vertices: [3] Vector3 = [{3.0 / 64, -1.0 / 64, -1}, {5.0 / 64, 0, -1}, {3.0 / 64, 1.0 / 64, -1}]
+    var scene = screenCube()
+    scene.materials[0] = {baseColor: {1, 0, 0, 1}, unlit: true, doubleSided: true}
+    scene.materials.add(Material{baseColor: {0, 0, 1, 1}, unlit: true, doubleSided: true})
+    let triangle = ref scene.meshes[0].primitives[0]
+    triangle.material = 0
+    triangle.positions.clear()
+    triangle.positions.add(vertices)
+    triangle.indices.clear()
+    triangle.indices.add([0_u32, 1, 2])
+    var wall: Primitive
+    wall.positions.add([{ -1, -0.5, -0.75}, {0, -0.5, -0.75}, {-1, 0.5, -0.75}, {0, 0.5, -0.75}])
+    wall.indices.add([0_u32, 1, 2, 2, 1, 3])
+    wall.material = 1
+    var mesh: Mesh
+    mesh.primitives.add(#move wall)
+    scene.meshes.add(#move mesh)
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let desc = TargetDesc{width: 128, height: 128}
+    let target = expect gpu.createTarget(desc)
+    defer gpu.destroyTarget(target)
+    var frustum = occlusionRenderer(gpu, ref scene, true, false, false, 1)
+    var occluding = occlusionRenderer(gpu, ref scene, true, true, false, 1)
+    frustum.settings.solarSky.enabled = false
+    occluding.settings.solarSky.enabled = false
+    frustum.settings.toneMapper = .Clamp
+    occluding.settings.toneMapper = .Clamp
+    let frustumView = frustum.createView()
+    let occlusionView = occluding.createView()
+    defer frustum.destroyView(frustumView)
+    defer occluding.destroyView(occlusionView)
+    let culling = ref (unwrap occluding.stateOf(occlusionView)).gpuCulling
+    var world: RenderWorld
+    world.extract(ref scene)
+    let probe = world.instancesOf(0)[0]
+    let blocker = world.add(1, Matrix4x4.createIdentity())
+    var projection = Matrix4x4.createPerspective(0.9, 1, 0.125, 3)
+    projection.m[0, 0] = 2
+    projection.m[1, 1] = 2
+    let clear = Vector4{0, 0, 0, 1}
+
+    for shift in [0.0_f32, Far, -Far]
+    {
+        let side = shift < 0 ? -1.0_f32 : 1.0_f32
+        let eye = shift - side * 0.125
+        let camera = RenderCamera{view: Matrix4x4.createTranslation({-eye, 0, 0}), projection: projection}
+        var placement = Matrix4x4.createTranslation({shift, 0, 0})
+        placement.m[0, 0] = side
+        placement.m[1, 0] = shift > 0 ? 0.25 : 0
+        world.setTransform(probe, placement)
+        var cover = Matrix4x4.createTranslation({shift + side * 0.5, 0, 0})
+        cover.m[0, 0] = side
+        world.setTransform(blocker, cover)
+        expect occluding.resetView(occlusionView)
+        let request = RenderView{view: occlusionView, explicitCamera: ref camera, target: target, settings: occluding.settings, background: clear}
+        let id = DrawItem{instance: probe.slot, primitive: 0}.id()
+        for _ in 4
+        {
+            expect occluding.renderViews(ref world, [request])
+        }
+        Swag.require(culling.instanceSecond)
+        let hidden = readCulled(gpu, culling)
+        Swag.require(not hidden.drawn.contains(id))
+
+        cover.m[3, 0] = shift
+        world.setTransform(blocker, cover)
+        expect frustum.renderViews(ref world, [RenderView{view: frustumView, explicitCamera: ref camera, target: target, settings: frustum.settings, background: clear}])
+        let reference = expect Prism.readTarget(gpu, target)
+        var probePixels = 0_u32
+        for y in reference.height
+        {
+            for x in reference.width
+            {
+                let texel = reference.pixelColor(x, y)
+                probePixels += texel.r > texel.b ? 1 : 0
+            }
+        }
+        Swag.require(probePixels > 0)
+        expect occluding.renderViews(ref world, [request])
+        let recovered = readCulled(gpu, culling)
+        let actual = expect Prism.readTarget(gpu, target)
+        let differences = differentPixels(reference, actual)
+        Console.printf("classic precision: offset %, second-phase draws %, probe pixels %, pixels different %\n", shift, recovered.second, probePixels, differences)
+        Swag.require(recovered.drawn.contains(id) and recovered.second and not differences)
+    }
+
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }

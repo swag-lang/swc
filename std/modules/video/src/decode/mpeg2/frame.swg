@@ -3,6 +3,7 @@
 //! Not supported: Samples outside the coded picture, which no valid vector reads.
 //! Role: This file owns picture storage and planar export.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mpeg2
 #global internal
 
@@ -24,6 +25,7 @@ impl Frame
 {
     // Sizes the planes for one sequence, keeping what is already the right size.
     mtd prepare(sequence: *const Sequence)
+        where ends me
     {
         let width  = cast(u64, sequence.mbWidth) * 16
         let height = cast(u64, sequence.mbHeight) * 16
@@ -45,6 +47,7 @@ impl Frame
     // Hands the part `stated` of the picture over as three tightly packed planes, or all of it when the part is
     // empty or belongs to a picture of another size.
     mtd const writePlanar(stated: PictureArea, target: *PlanarFrame)
+        where ends target
     {
         let sequence = ref .sequence
         let shown    = stated.fitsIn(sequence.width, sequence.height) ? stated : PictureArea{0, 0, sequence.width, sequence.height}
@@ -60,17 +63,18 @@ impl Frame
 
         let chromaRows = cast(u64, target.chromaHeight())
         let chromaTop  = is422 ? shown.y : shown.y / 2
-        .writePlane(0, shown.x, shown.y, target.luma.storage(), target.strideLuma, shown.height)
-        .writePlane(1, shown.x / 2, chromaTop, target.chromaB.storage(), target.strideChroma, chromaRows)
-        .writePlane(2, shown.x / 2, chromaTop, target.chromaR.storage(), target.strideChroma, chromaRows)
+        .writePlane(0, shown.x, shown.y, target.luma.toSlice(), target.strideLuma, shown.height)
+        .writePlane(1, shown.x / 2, chromaTop, target.chromaB.toSlice(), target.strideChroma, chromaRows)
+        .writePlane(2, shown.x / 2, chromaTop, target.chromaR.toSlice(), target.strideChroma, chromaRows)
     }
 
-    private mtd const writePlane(index, left, top: u64, target: [*] u8, width, rows: u64)
+    private mtd const writePlane(index, left, top: u64, target: [..] u8, width, rows: u64)
     {
-        let source = .planes[index].storage()
+        let source = .planes[index].toSlice()
         for row in rows
         {
-            Memory.copy(target + row * width, source + (top + row) * .strides[index] + left, width)
+            let from = (top + row) * .strides[index] + left
+            Slice.copy(target[row * width until (row + 1) * width], source[from until from + width])
         }
     }
 }

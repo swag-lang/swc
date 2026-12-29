@@ -151,7 +151,7 @@ impl SliceDecoder
         for
         {
             var value: s32
-            if not .reader.code(AddressIncrements.buffer, AddressIncrementBits, ref value) or
+            if not .reader.code(AddressIncrements, AddressIncrementBits, ref value) or
                (value == AddressIncrementStuffing and not .isMpeg1) or
                .reader.overran()
             {
@@ -330,7 +330,7 @@ impl SliceDecoder
     private mtd readPattern()->u32 fail
     {
         var coded: s32
-        if not .reader.code(BlockPatterns.buffer, BlockPatternBits, ref coded)
+        if not .reader.code(BlockPatterns, BlockPatternBits, ref coded)
         {
             fail InvalidFormatError{"MPEG-2 macroblock states an unknown block pattern"}
         }

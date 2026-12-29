@@ -505,6 +505,10 @@ window samples the scene texture directly. Headless callers can request CPU read
   separates animation and physics dispatch delay from worker time with opt-in `TaskGraph`
   readiness timestamps. The default scheduler leaves the readiness clock disabled, and the
   node footprint is unchanged on Linux x64.
+- Progress: The [offline CPU report](../tools/std/prism/profile/README.md#summarize-cpu-jobs)
+  reports median, p95 and p99 job durations and runnable-to-start intervals separately.
+  It keeps the original job names, identifies wait jobs and leaves dispatch distributions
+  empty when no readiness times were recorded.
 - Progress: `FrameStats.timedPassMs` returns no sample for a pass without a GPU measurement,
   including untimed transfer passes. A measured zero has its own value. Frame traces flag
   whether GPU timing is present separately from whether the clocks were calibrated.
@@ -529,6 +533,11 @@ window samples the scene texture directly. Headless callers can request CPU read
   A Vulkan capture on llvmpipe kept all four requests in both view modes; the owned capture
   previously kept the first three. The recording device distinguishes the render ticket from
   the copy ticket and verifies that profiling adds no queue wait.
+- Progress: An owned view continues polling when an independent GPU queue outlives the readback.
+  The recording device releases the graphics readback first and the compute ticket later. The
+  completed image is available while the timing still describes the preceding request. The final poll
+  publishes the original request and compute ticket, with no new submission or wait. The checked
+  poll also preserves a typed device loss.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.

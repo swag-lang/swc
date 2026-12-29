@@ -253,6 +253,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   237.2 to 227.5 ns. Controls with 64 live passes went from 3.28 to 3.42 µs, and 128 split
   passes went from 19.03 to 18.84 µs. Deferring the first entry until a second pass needed it
   raised p95 in the 128-pass control from 19.23 to 24.80 µs.
+- Progress: Graph submission allocates and writes per-pass tickets only when the graph has
+  queue waits. Wait reduction runs at the passes that have wait entries. Consecutive lists
+  still form the same batches. A fixture alternates graphics-only and cross-queue execution
+  on one graph and checks the corresponding tickets and barriers.
+- Evidence: Eight paired Release rounds on one pinned CPU matched batch boundaries, list ranges
+  and waits across 614,400 runs of the submission planner per version, timed in blocks of 32. Without
+  waits, the graphics-only p95 fell from 421 to 192 ns at 64 passes and from 2.41 to 0.80 µs
+  at 256. At 64 passes on independent queues it fell from 510 to 331 ns. At 256 passes mixing
+  internal and external waits, the p50 fell from 4.25 to 4.18 µs and the median paired p95
+  rose 5.6%.
 - Done when: Publish hit rates, invalidation causes, bytes retained and p95 CPU cost for a
   stable camera, dynamic scale, camera cut, shader reload, reordered views and changed graph
   outputs. Compare against fresh compilation for hazards, live producers and pixels. Bound
@@ -488,6 +498,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   overlays. Indexed work, submission counts and peak heap bytes matched. With one worker
   and one view, fixed-total-pixel p95 fell from 374 to 308 µs. With eight views holding a
   shared overlay and fixed per-view pixels, it rose from 1.94 to 3.60 ms. Keep separate jobs.
+- Evidence: Four paired Release rounds at each of one and three workers compared forward
+  and reversed independent camera order. The 20,800 batches kept request and submission IDs
+  associated with the same cameras, and matched 224 pairs of projections and ordered draw lists.
+  At eight views with fixed total pixels, forward and reverse batch p95 were 7.81 and 5.27 ms
+  with one worker and 4.90 and 5.19 ms with three. Both orders kept 24 lists and a 1 MiB heap.
+- Evidence: The host cancellation fixture starts with two submitted camera histories. After
+  cancelling at the first new submission, it retries in reverse order. The earlier view uses
+  the projection accepted during cancellation. The skipped view uses its last submitted
+  projection, and both views advance exactly one frame on retry.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe
@@ -964,6 +983,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   preserve the one-tick main age, or five ticks with gaps. Three synchronization-validated
   llvmpipe runs reduce the map's oldest sample from 152 to 14 ticks. A fourth with host gaps
   reduces it to 16 ticks, with five ticks on the main view under both policies.
+- Evidence: A 24-tick pause in secondary admissions keeps all 24 main draws on the
+  recording device and 23 or 24 in two Vulkan software runs. When one slot returns,
+  earliest expiry produces a fresh map sample in five ticks on the recording device
+  and in five or six on Vulkan. Declaration order has no fresh map sample in the
+  96 remaining ticks in those runs. All four preceding recording-device replay tables
+  match with the pause option off.
 - Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.

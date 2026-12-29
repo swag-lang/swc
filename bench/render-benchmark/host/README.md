@@ -199,9 +199,11 @@ The one-edit frames carried 244 bytes per mirror. At 131,072 slots, a mirror hel
 The recording-device replay submits one, two, four or eight views of the same 8,192
 placements. The fixed-total layout divides a 128 × 128 pixel budget among the views. The
 fixed-per-view layout uses 128 × 128 pixels for each. View modes compare independent cameras,
-a chain where each view samples the previous target, and independent cameras with the same
-overlay object. All three modes submit the same indexed instances and finish with increasing
-view serials. The view chain and shared overlay add their own recording work.
+the same cameras submitted in reverse, a chain where each view samples the previous target,
+and independent cameras with the same overlay object. All modes submit the same indexed work
+and finish with increasing serials. The view chain and shared overlay add their own recording
+work. The two independent orders match each camera's projection and ordered draw identities
+after the measured batches. Every submission report is also checked against its logical camera.
 
 ```sh
 taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
@@ -241,6 +243,13 @@ At fixed size per view, the eight-camera batch medians were 4.67, 4.87 and 4.54 
 same mode order. Every case used a peak transient heap of 1 MiB. The shared overlay added
 one recorded list per view. The replay measures the CPU handoff and submission reports
 with a recording device.
+
+A later comparison ran four Release rounds each with one and three workers for 20,800
+measured batches. The forward and reverse runs matched 224 pairs of per-camera projections
+and ordered draw lists. For eight cameras at fixed total pixels, batch p95 was 7.81 ms forward
+and 5.27 ms reversed with one worker, and 4.90 ms forward and 5.19 ms reversed with three.
+At fixed per-view size, p95 was 5.27 and 5.30 ms with one worker and 5.06 and 5.39 ms with
+three. Both orders held the eight-camera peak heap at 1 MiB and submitted 24 lists per batch.
 
 ## Secondary view cadence
 
@@ -293,6 +302,12 @@ With the recording device and no gaps, expiry order reduces the map's oldest sam
 have 85 stale ticks, up from 12, and the map falls from 140 to 18. The main view presents
 with the same one-tick maximum age. With skipped host wakes the map's oldest sample falls
 from 152 to 16 ticks, and the main view reaches five ticks under both policies.
+
+Add `--cadence-budget-pause` to suspend paced secondary submissions for ticks 240 through
+263. The main view continues to receive every host wake. The second table counts draws in
+that window and measures ticks from budget restoration to the first observed sample from a
+new draw. A dash means no fresh sample was observed before the replay ended. The full-rate
+control continues issuing secondary draws during the same window.
 
 ## Reconciling view requests at presentation
 

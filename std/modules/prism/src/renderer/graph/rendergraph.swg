@@ -2086,8 +2086,12 @@ private impl RenderGraph
     mtd submit(device: IDevice, trace: Gpu.SubmitTraceContext) fail
     {
         .passTickets.clear()
-        .passTickets.resize(.passes.count)
-        .planSignals()
+        let hasWaits = not .waits.isEmpty()
+        if hasWaits
+        {
+            .passTickets.resize(.passes.count)
+            .planSignals()
+        }
         var ordered: [3, 3] u64     // Producer timeline values each consuming queue already waits on.
         var nextWait = 0_u64
         var index    = 0_u64
@@ -2111,33 +2115,36 @@ private impl RenderGraph
                 {
                     // The compiler emits waits in consumer pass order. Keep the independent prefix
                     // runnable and put a new timeline wait on the first pass that actually needs it.
-                    var latest: [3] SubmitTicket
-                    var endWait   = nextWait
-                    var needsWait = false
-                    while endWait < .waits.count and .waits[endWait].pass == scan
+                    if nextWait < .waits.count and .waits[nextWait].pass == scan
                     {
-                        let wait     = .waits[endWait]
-                        let ticket   = wait.external.isValid() ? wait.external : .passTickets[wait.producer]
-                        let producer = cast(u32, ticket.queue)
-                        if ticket.value > ordered[consumer, producer] and ticket.value > latest[producer].value
+                        var latest: [3] SubmitTicket
+                        var endWait   = nextWait
+                        var needsWait = false
+                        while endWait < .waits.count and .waits[endWait].pass == scan
                         {
-                            latest[producer] = ticket
-                            needsWait        = true
+                            let wait     = .waits[endWait]
+                            let ticket   = wait.external.isValid() ? wait.external : .passTickets[wait.producer]
+                            let producer = cast(u32, ticket.queue)
+                            if ticket.value > ordered[consumer, producer] and ticket.value > latest[producer].value
+                            {
+                                latest[producer] = ticket
+                                needsWait        = true
+                            }
+
+                            endWait += 1
                         }
 
-                        endWait += 1
-                    }
+                        if needsWait and scan != index
+                        {
+                            break
+                        }
 
-                    if needsWait and scan != index
-                    {
-                        break
-                    }
-
-                    nextWait = endWait
-                    for ticket in latest where ticket.isValid()
-                    {
-                        .waitTickets.add(ticket)
-                        ordered[consumer, cast(u32, ticket.queue)] = ticket.value
+                        nextWait = endWait
+                        for ticket in latest where ticket.isValid()
+                        {
+                            .waitTickets.add(ticket)
+                            ordered[consumer, cast(u32, ticket.queue)] = ticket.value
+                        }
                     }
 
                     let passEntry = .passes[scan]
@@ -2163,9 +2170,12 @@ private impl RenderGraph
             .tickets.add(ticket)
             // Keep the accepted work even if a later submission fails.
             .history.uses[cast(u32, ticket.queue)] = ticket
-            for pass in index until last + 1
+            if hasWaits
             {
-                .passTickets[pass] = ticket
+                for pass in index until last + 1
+                {
+                    .passTickets[pass] = ticket
+                }
             }
 
             index = last + 1

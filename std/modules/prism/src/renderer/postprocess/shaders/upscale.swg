@@ -549,12 +549,12 @@ func upscaleTemporal(push: UpscalePush)
             held = isHeld ? smoothstep(0.12, 0.55, lifetime) : m.isRotating ? smoothstep(0.65, 0.92, lifetime) : 0.0_f32
         }
 
-        // A steeper cubic keeps fine lines that reproject along the same ray. Limit the overshoot in a fast turn,
-        // especially where the history has no thin feature. At rest the texel itself is exact.
+        // A turn reprojects the same history over many frames. Limit cubic overshoot as the turn gets faster.
+        // Detail locks control which history survives the blend.
         let pace      = Swag.vecLength(m.motion * output)
         let fast      = smoothstep(4.0, 16.0, pace)
         let contrast  = (lumas.high - lumas.low) / Swag.max(lumas.high, 1e-4)
-        let sharpness = (m.isRotating ? mix(0.61_f32, 0.90_f32, held) - 0.045 * fast : 0.61_f32) + 0.09 * m.stationary * keep * smoothstep(0.5, 0.9, contrast)
+        let sharpness = (m.isRotating ? 0.61_f32 - 0.045 * fast : 0.61_f32) + 0.09 * m.stationary * keep * smoothstep(0.5, 0.9, contrast)
         history = Swag.vecAll(m.motion == 0) ? push.history.fetch(p) : sampleCubicHistory(push.history, view.linear(), m.previous, output, sharpness)
         history = Swag.max(history, 0)
         let exposed = history.xyz * view.exposure.z

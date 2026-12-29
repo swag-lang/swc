@@ -66,8 +66,12 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   the advertised facts with the physical query and checks that every enabled name is available.
   An owned or borrowed view returns a snapshot of its selected adapter, queue families,
   enabled extensions and device capabilities after startup. A failed startup leaves it empty.
-- Next: Compare available and enabled extension feature bits, and let the host supply optional
-  feature preferences.
+- Progress: An automatic selection ranks compatible adapters by the number of requested
+  optional core capabilities they support. Discrete adapters win ties, with driver order
+  resolving equal ranks. An exact UUID selection still applies only the admission requirements.
+  The ranking test checks that incomplete atomic or indirect features earn no preference.
+  The generic Prism device opener and both owned view startup paths forward the same preferences.
+- Next: Compare available and enabled extension feature bits.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
   rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip
   control constrain admission.

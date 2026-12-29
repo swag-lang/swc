@@ -96,6 +96,7 @@ internal func reserveDynamicArray(arrayPointer: maybe *void, elementType: maybe 
 // Drops every element of the [[Core.Array]] at `arrayPointer`, whose element type is `elementType`.
 //
 // The array keeps its capacity. Nothing happens when a pointer or `elementType` is null.
+#[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
 func clearDynamicArray(arrayPointer: maybe *void, elementType: maybe typeinfo)
 {
     if not arrayPointer or not elementType
@@ -121,6 +122,7 @@ func clearDynamicArray(arrayPointer: maybe *void, elementType: maybe typeinfo)
 //
 // The removed element is dropped, and the following elements move down one slot, running their
 // post-move hook, so the order is preserved. `index` must be in range.
+#[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
 func removeDynamicArrayElement(arrayPointer: maybe *void, elementType: maybe typeinfo, index: u64)
 {
     if not arrayPointer or not elementType
@@ -167,6 +169,7 @@ func removeDynamicArrayElement(arrayPointer: maybe *void, elementType: maybe typ
 //
 // `basePointer` can address a static array or the `buffer` of a [[Core.Array]]. Values whose type
 // has a post-move hook are fixed up after their bytes are relocated.
+#[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
 func swapRuntimeValues(basePointer: maybe *void, valueType: maybe typeinfo, indexA, indexB: u64)
 {
     if not basePointer or not valueType or valueType.sizeof == 0 or indexA == indexB
@@ -202,6 +205,7 @@ func swapRuntimeValues(basePointer: maybe *void, valueType: maybe typeinfo, inde
 // deserialization does; this supports element types without an implicit default, such as
 // non-null interfaces. Panics when a pointer is null or when a default value is requested
 // for a type that has none.
+#[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
 func appendDynamicArrayElement(arrayPointer: maybe *void, elementType: maybe typeinfo, initialize: bool = true)->*void
     where result from nothing
     where result from arrayPointer

@@ -27,6 +27,15 @@ internal const ParallelEncodeCommands = 1024_u64
 // Name of the Khronos validation layer.
 private const ValidationLayerName = "VK_LAYER_KHRONOS_validation"
 
+// Separate queue families that a Vulkan host requires when selecting an adapter.
+#[Swag.EnumFlags]
+enum VulkanQueueRequirements
+{
+    None = 0              // Allow submission kinds to share the graphics queue.
+    DedicatedCompute      // Require a compute-capable family without graphics.
+    DedicatedTransfer     // Require a transfer-capable family without graphics or compute.
+}
+
 // Options of [[Gpu.VulkanDevice.open]].
 struct VulkanDeviceOptions
 {
@@ -60,7 +69,49 @@ struct VulkanDeviceOptions
         //
         // A zero identity uses the default selection, including `SWAG_VULKAN_ADAPTER` when set.
         adapterId: Guid128
+
+        // Limits adapter selection to devices with the requested independent queue families.
+        requiredQueues: VulkanQueueRequirements
     }
+}
+
+internal struct VulkanQueueFamilies
+{
+    graphics: u32 = Swag.U32.Max
+    compute:  u32 = Swag.U32.Max
+    transfer: u32 = Swag.U32.Max
+}
+
+internal func selectVulkanQueueFamilies(families: [..] const VkQueueFamilyProperties,
+                                        graphicsAllowed: func||(u32)->bool)->VulkanQueueFamilies
+{
+    let graphicsBits = VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT
+    var result: #returntype
+    for family, index in families where family.queueCount
+    {
+        let flags = family.queueFlags
+        let queue = cast(u32, index)
+        if result.graphics == Swag.U32.Max and
+           (flags & graphicsBits) == graphicsBits and
+           graphicsAllowed(queue)
+        {
+            result.graphics = queue
+        }
+        else if result.compute == Swag.U32.Max and
+                (flags & .VK_QUEUE_COMPUTE_BIT) and
+                not (flags & .VK_QUEUE_GRAPHICS_BIT)
+        {
+            result.compute = queue
+        }
+        else if result.transfer == Swag.U32.Max and
+                (flags & .VK_QUEUE_TRANSFER_BIT) and
+                not (flags & graphicsBits)
+        {
+            result.transfer = queue
+        }
+    }
+
+    return result
 }
 
 // A physical adapter reported by [[Gpu.VulkanDevice.adapters]].
@@ -1035,6 +1086,13 @@ internal impl VulkanDevice
         return result
     }
 
+    private mtd queueFamiliesFor(physical: VkPhysicalDevice, families: [..] const VkQueueFamilyProperties, presentation: maybe *const void)->VulkanQueueFamilies
+    {
+        let device = me
+        return selectVulkanQueueFamilies(families, func|device, physical, presentation|(family)
+                                         => device.supportsWindowQueue(physical, family, presentation))
+    }
+
     // Returns the first unavailable prerequisite of a Vulkan 1.3 device.
     mtd missingDeviceRequirement(physical: VkPhysicalDevice, families: [..] const VkQueueFamilyProperties, presentation: maybe *const void)->string fail
     {
@@ -1067,18 +1125,8 @@ internal impl VulkanDevice
             return VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME
         }
 
-        let wanted   = VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT
-        var graphics = false
-        for family, index in families where family.queueCount and (family.queueFlags & wanted) == wanted
-        {
-            if .supportsWindowQueue(physical, cast(u32, index), presentation)
-            {
-                graphics = true
-                break
-            }
-        }
-
-        if not graphics
+        let chosen = .queueFamiliesFor(physical, families, presentation)
+        if chosen.graphics == Swag.U32.Max
         {
             #static if #os == Swag.TargetOs.Linux
             {
@@ -1089,6 +1137,16 @@ internal impl VulkanDevice
             }
 
             return "a graphics and compute queue"
+        }
+
+        if (.options.requiredQueues & .DedicatedCompute) and chosen.compute == Swag.U32.Max
+        {
+            return "a dedicated compute queue family"
+        }
+
+        if (.options.requiredQueues & .DedicatedTransfer) and chosen.transfer == Swag.U32.Max
+        {
+            return "a dedicated transfer queue family"
         }
 
         if presentation
@@ -1145,37 +1203,13 @@ internal impl VulkanDevice
 
         let families = .physicalQueueFamilies(.physical)
 
-        // A graphics family, then a compute family without graphics and a transfer-only family.
-        let graphicsBits = VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT
-        var graphics, compute, transfer = Swag.U32.Max
-        for family, index in families
-        {
-            let flags = family.queueFlags
-            if graphics == Swag.U32.Max and
-               (flags & graphicsBits) == graphicsBits and
-               .supportsWindowQueue(.physical, cast(u32, index), presentation)
-            {
-                graphics = cast(u32, index)
-            }
-            else if compute == Swag.U32.Max and
-                    (flags & .VK_QUEUE_COMPUTE_BIT) and
-                    not (flags & .VK_QUEUE_GRAPHICS_BIT)
-            {
-                compute = cast(u32, index)
-            }
-            else if transfer == Swag.U32.Max and
-                    (flags & .VK_QUEUE_TRANSFER_BIT) and
-                    not (flags & (.VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT))
-            {
-                transfer = cast(u32, index)
-            }
-        }
+        let chosen = .queueFamiliesFor(.physical, families.toSlice(), presentation)
 
         .windowPresentation = presentation != null
         var priority   = 1.0_f32
         var queueInfos: [3] VkDeviceQueueCreateInfo
         var queueCount = 0_u32
-        for family in [graphics, compute, transfer] where family != Swag.U32.Max
+        for family in [chosen.graphics, chosen.compute, chosen.transfer] where family != Swag.U32.Max
         {
             queueInfos[queueCount] = {queueFamilyIndex: family, queueCount: 1, pQueuePriorities: ref priority}
             queueCount += 1
@@ -1461,8 +1495,8 @@ internal impl VulkanDevice
         try check(.vkd.vkCreateSemaphore(.device, ref streamInfo, null, ref .streamTimeline), "vkCreateSemaphore")
 
         .kindQueue[0] = 0
-        .kindQueue[1] = compute != Swag.U32.Max ? 1 : 0
-        .kindQueue[2] = transfer != Swag.U32.Max ? (compute != Swag.U32.Max ? 2 : 1) : 0
+        .kindQueue[1] = chosen.compute != Swag.U32.Max ? 1 : 0
+        .kindQueue[2] = chosen.transfer != Swag.U32.Max ? (chosen.compute != Swag.U32.Max ? 2 : 1) : 0
 
         // Counts need not be contiguous: lavapipe offers 1 and 4, not 2.
         .sampleCounts = cast(u32, properties.limits.framebufferColorSampleCounts & properties.limits.framebufferDepthSampleCounts) | 1
@@ -1708,11 +1742,13 @@ impl VulkanDevice
     // physical limits without opening a logical device.
     //
     // The list includes unsuitable adapters. Use the `id` of a compatible adapter in
-    // [[Gpu.VulkanDeviceOptions.adapterId]] to select it in [[Gpu.VulkanDevice.open]].
-    func adapters()->Array!{VulkanAdapter} fail
+    // [[Gpu.VulkanDeviceOptions.adapterId]] to select it in [[Gpu.VulkanDevice.open]]. The
+    // `headlessRequirement` includes the queue families requested in `requiredQueues`.
+    func adapters(requiredQueues: VulkanQueueRequirements = .None)->Array!{VulkanAdapter} fail
     {
         let probe = allocate()
         defer VulkanDevice.close(probe)
+        probe.options.requiredQueues = requiredQueues
         discard try probe.createInstance(null, null, presentation: false)
         let devices = try probe.physicalDevices()
         var result: #returntype

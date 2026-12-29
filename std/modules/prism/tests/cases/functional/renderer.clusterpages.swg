@@ -34,6 +34,49 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
     return result
 }
 
+// Reserving a run charges the pool before a writer fills it, and cancelling it leaves its sibling intact.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let shape = clusterPageShape(16)
+    let streams = GeometryStreams.build(ref shape)
+    let dag = MeshPageCook.build(ref shape, geometryHead(ref shape, streams), streams.view(shape.indices.toSlice()), uploadReady: true)
+    let page = dag.parts[0].toSlice()
+    let room = page.count * 2 + cast(u64, ClusterPagePool.SpareWords) * 4
+    var pool: ClusterPagePool
+    defer pool.releaseAll(gpu)
+
+    let first  = expect pool.reserve(gpu, page.count, room)
+    let second = expect pool.reserve(gpu, page.count, 0)
+    Swag.require(first.chunk != ClusterPagePool.NoChunk and first.chunk == second.chunk)
+    Swag.require(first.byteOffset() == 0 and second.byteOffset() == page.count)
+    Swag.require(pool.payloadBytes == page.count * 2 and pool.committedBytes == room)
+    Swag.require(device.bufferWrites.isEmpty())
+
+    let denied = expect pool.reserve(gpu, page.count, 0)
+    Swag.require(denied.chunk == ClusterPagePool.NoChunk and pool.payloadBytes == page.count * 2)
+    requireError(try pool.reserve(gpu, 3, room), Errors.BadParameterError)
+    requireError(try pool.writeReserved(gpu, first, page[until page.count - 4]), Errors.BadParameterError)
+    Swag.require(pool.payloadBytes == page.count * 2 and device.bufferWrites.isEmpty())
+
+    expect pool.writeReserved(gpu, second, page)
+    let buffer = pool.chunks[second.chunk].words
+    let copied = device.contents[buffer.id - 1].toSlice()
+    Swag.require(device.bufferWrites.count == 1 and device.bufferWrites[0].offset == second.byteOffset())
+    Swag.require(copied[second.byteOffset() until second.byteOffset() + page.count] == page)
+
+    pool.release(gpu, first)
+    let reused = expect pool.reserve(gpu, page.count, 0)
+    Swag.require(reused.chunk == first.chunk and reused.byteOffset() == first.byteOffset())
+    Swag.require(pool.payloadBytes == page.count * 2 and pool.committedBytes == room)
+    Swag.require(device.bufferWrites.count == 1)
+    Swag.require(copied[second.byteOffset() until second.byteOffset() + page.count] == page)
+    pool.release(gpu, reused)
+    pool.release(gpu, second)
+    Swag.require(not pool.payloadBytes and not pool.totalCommittedBytes())
+}
+
 // A page decodes to its source within the grid: each position within half a step of the grid on
 // each axis, each texture coordinate of either set within half a step of its own grid, each
 // channel of the color within half a step of its own, each normal and tangent within the

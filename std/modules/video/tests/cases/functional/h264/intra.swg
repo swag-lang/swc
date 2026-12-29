@@ -703,7 +703,7 @@ func initializeIntraBuffers(expected, actual: [*] u8)
                     {
                         initializeIntraBuffers(expected.buffer, actual.buffer)
                         referenceIntra4x4(mode, expected.buffer + 33, hasLeft, hasTop, hasCorner, hasTopRight)
-                        H264.intraPredict4x4(mode, actual.buffer + 33, IntraTestStride, hasLeft, hasTop, hasCorner, hasTopRight)
+                        H264.intraPredict4x4(mode, actual[0 until actual.count], IntraTestStride, hasLeft, hasTop, hasCorner, hasTopRight)
                         Swag.require(Slice.equals(expected, actual))
                     }
                 }
@@ -719,7 +719,7 @@ func initializeIntraBuffers(expected, actual: [*] u8)
             {
                 initializeIntraBuffers(expected.buffer, actual.buffer)
                 referenceIntra16x16(mode, expected.buffer + 33, hasLeft, hasTop)
-                H264.intraPredict16x16(mode, actual.buffer + 33, IntraTestStride, hasLeft, hasTop)
+                H264.intraPredict16x16(mode, actual[0 until actual.count], IntraTestStride, hasLeft, hasTop)
                 Swag.require(Slice.equals(expected, actual))
             }
         }
@@ -734,7 +734,7 @@ func initializeIntraBuffers(expected, actual: [*] u8)
             {
                 initializeIntraBuffers(expected.buffer, actual.buffer)
                 referenceIntraChroma(mode, expected.buffer + 33, hasLeft, hasTop)
-                H264.intraPredictChroma(mode, actual.buffer + 33, IntraTestStride, hasLeft, hasTop)
+                H264.intraPredictChroma(mode, actual[0 until actual.count], IntraTestStride, hasLeft, hasTop)
                 Swag.require(Slice.equals(expected, actual))
             }
         }
@@ -752,7 +752,7 @@ func initializeIntraBuffers(expected, actual: [*] u8)
                     {
                         initializeIntraBuffers(expected.buffer, actual.buffer)
                         referenceIntra8x8(mode, expected.buffer + 33, hasLeft, hasTop, hasTopLeft, hasTopRight)
-                        H264.intraPredict8x8(mode, actual.buffer + 33, IntraTestStride, hasLeft, hasTop, hasTopLeft, hasTopRight)
+                        H264.intraPredict8x8(mode, actual[0 until actual.count], IntraTestStride, hasLeft, hasTop, hasTopLeft, hasTopRight)
                         Swag.require(Slice.equals(expected, actual))
                     }
                 }
@@ -818,11 +818,11 @@ func initializeIntraBuffers(expected, actual: [*] u8)
 
             if height == 8
             {
-                H264.intraPredictChroma(H264.IntraChromaPlane, dst, IntraTestStride, true, true)
+                H264.intraPredictChroma(H264.IntraChromaPlane, actual[0 until actual.count], IntraTestStride, true, true)
             }
             else
             {
-                H264.intraPredictChroma422(H264.IntraChromaPlane, dst, IntraTestStride, true, true)
+                H264.intraPredictChroma422(H264.IntraChromaPlane, actual[0 until actual.count], IntraTestStride, true, true)
             }
 
             Swag.require(Slice.equals(expected, actual))
@@ -869,7 +869,7 @@ func initializeIntraBuffers(expected, actual: [*] u8)
                 initializeIntraBuffers(expected.buffer, actual.buffer)
                 referenceIntra8x8(mode, expected.buffer + 33, hasLeft, hasTop, hasCorner, hasTopRight)
                 H264.addIdct8x8(expected[33 until expected.count], IntraTestStride, coeffs)
-                H264.reconstructIntra8Cabac(mode, actual.buffer + 33, IntraTestStride, hasLeft, hasTop, hasCorner, hasTopRight, count, coeffs.buffer)
+                H264.reconstructIntra8Cabac(mode, actual[0 until actual.count], IntraTestStride, hasLeft, hasTop, hasCorner, hasTopRight, count, coeffs)
                 Swag.require(Slice.equals(expected, actual))
             }
         }

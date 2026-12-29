@@ -103,11 +103,37 @@ using Core, Core.Math
     requireError(try RenderViewClockSample{1e100, 0}.elapsedSince(zero), Errors.BadParameterError)
     requireError(try RenderViewClockSample{0, Swag.F64.NaN}.elapsedSince(zero), Errors.BadParameterError)
 
-    let submitted = device.batches.count
-    for invalid in [RenderViewTiming{-1, 0}, RenderViewTiming{0, -1}, RenderViewTiming{Swag.F32.NaN, 0}, RenderViewTiming{0, Swag.F32.Inf}]
+    let submitted     = device.batches.count
+    var reports: [3] ViewSubmission
+    let invalidClocks = [RenderViewTiming{-1, 0}, RenderViewTiming{0, -1},
+                         RenderViewTiming{Swag.F32.NaN, 0}, RenderViewTiming{0, Swag.F32.Inf}]
+    for invalid, index in invalidClocks
     {
         timing[1] = invalid
-        requireError(try renderer.renderViews(ref world, views))
-        Swag.require(device.batches.count == submitted)
+        let expected = index % 2 == 0 ? "view 2 needs a finite nonnegative display duration" :
+                       "view 2 needs a finite nonnegative simulation duration"
+        var rejected = false
+        catch
+        {
+            try renderer.renderViews(ref world, views, reports)
+        } as error
+        {
+            Swag.require(error is Errors.BadParameterError)
+            Swag.require(Utf8.contains(Errors.message(error), expected))
+            rejected = true
+        }
+
+        Swag.require(rejected and device.batches.count == submitted)
+        for report in reports
+        {
+            Swag.require(report.status == .Skipped and report.serial == 0)
+        }
+    }
+
+    timing[1] = {}
+    expect renderer.renderViews(ref world, views, reports)
+    for report in reports
+    {
+        Swag.require(report.status == .Submitted and report.serial != 0)
     }
 }

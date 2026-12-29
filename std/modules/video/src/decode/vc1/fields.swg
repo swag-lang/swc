@@ -247,7 +247,7 @@ impl SliceDecoder
         let how    = Interpolation{.header.rounding, .header.mode != .Bilinear}
         let parity = .header.isBottom != vector.isOpposite ? 1_u64 : 0_u64
         let source = ref .references[direction, parity, 0]
-        let target = .targets[0] + cast(u64, y) * .strides[0] + cast(u64, x)
+        let target = .targets[0][cast(u64, y) * .strides[0] + cast(u64, x) to]
         let fromX  = x + (vector.x >> 2)
         let partX  = cast(s32, vector.x & 3)
         let from   = .fieldLine(y, vector)
@@ -278,7 +278,7 @@ impl SliceDecoder
         for plane in 1_u64 to 2
         {
             let source = ref .references[direction, parity, plane]
-            let target = .targets[plane] + cast(u64, y) * .strides[plane] + cast(u64, x)
+            let target = .targets[plane][cast(u64, y) * .strides[plane] + cast(u64, x) to]
             if blends
             {
                 predict!{8, true}(target, .strides[plane], source, fromX, from.line, partX, from.fraction, 8, 2, how)

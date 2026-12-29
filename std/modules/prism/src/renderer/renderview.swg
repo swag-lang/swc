@@ -19,7 +19,8 @@ impl RenderViewHandle
 // Host clocks for a logical [[Prism.RenderView]].
 //
 // Supply the time since this view last drew, including time elapsed while it was skipped.
-// Both durations must be finite and at least zero. Each effect initializes on its first draw.
+// Both durations must be finite and at least zero. A batch error identifies the clock and the
+// one-based view position. Each effect initializes on its first draw.
 // The clocks leave dynamic resolution and streaming under [[Prism.FramePacing]].
 struct RenderViewTiming
 {
@@ -32,13 +33,20 @@ struct RenderViewTiming
 
 internal impl RenderViewTiming
 {
-    func validate(display, simulation: f64) fail
+    func validate(display, simulation: f64, viewNumber = 0_u64) fail
     {
-        let maximum = cast(f64, Swag.F32.Max)
-        if not (display >= 0 and display <= maximum and simulation >= 0 and simulation <= maximum)
+        let maximum      = cast(f64, Swag.F32.Max)
+        let validDisplay = display >= 0 and display <= maximum
+        if validDisplay and simulation >= 0 and simulation <= maximum
         {
-            fail Errors.BadParameterError{"a view needs finite nonnegative display and simulation durations"}
+            return
         }
+
+        let clock   = validDisplay ? "simulation" : "display"
+        let message = viewNumber ?
+                      Format.toString("view % needs a finite nonnegative % duration that fits in f32", viewNumber, clock) :
+                      Format.toString("the % duration must be finite, nonnegative and fit in f32", clock)
+        fail Errors.BadParameterError{Errors.mkString(message)}
     }
 }
 

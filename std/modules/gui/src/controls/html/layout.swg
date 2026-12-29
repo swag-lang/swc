@@ -15,6 +15,7 @@ struct HtmlLayout
         document: *HtmlDocument
         #[Swag.View]
         pool:     *HtmlValuePool
+        #[Swag.View]
         theme:    *Theme
     }
 

@@ -343,6 +343,7 @@ impl PasswordEdit
     // [[Gui.PasswordEditFlags.None]] omits the button and leaves the field permanently masked.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null, flags: PasswordEditFlags = .RevealButton)->*PasswordEdit
+        where result from parent
     {
         Swag.assert(parent != null)
         var pos = position

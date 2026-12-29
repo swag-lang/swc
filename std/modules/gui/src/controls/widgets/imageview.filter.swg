@@ -43,7 +43,9 @@ impl ImageView
 
         if filter.texture.isValid()
         {
-            .app().renderer.removeTexture(ref filter.texture)
+            var texture = filter.texture
+            filter.texture = {}
+            .app().renderer.removeTexture(ref texture)
         }
 
         filter.prepared = false

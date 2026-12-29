@@ -1170,29 +1170,31 @@ internal impl PdfView
             let renderer      = painter.renderer()
             let textures      = func|entry, renderer|(item: *const Pdf.Item, slot: u64, size: Pdf.PageImageSize)->Texture => entry!.textureFor(renderer, item, slot, size)
 
-            .pageLock.lock()
             var pageErrorOutcome: Swag.Error
-            catch
+            scope
             {
-                if tiled
+                Sync.scopedLock(ref .pageLock)
+                catch
                 {
-                    try entry.paintTiles(painter, box, visibleBox, scale, flatten, textures)
-                }
-                else
-                {
-                    try entry.paintFitted(painter,
-                                          captureSurface,
-                                          box,
-                                          pageToSurface,
-                                          devicePerPoint,
-                                          flatten,
-                                          colors.line,
-                                          background,
-                                          textures)
-                }
-            } into pageErrorOutcome
+                    if tiled
+                    {
+                        try entry.paintTiles(painter, box, visibleBox, scale, flatten, textures)
+                    }
+                    else
+                    {
+                        try entry.paintFitted(painter,
+                                              captureSurface,
+                                              box,
+                                              pageToSurface,
+                                              devicePerPoint,
+                                              flatten,
+                                              colors.line,
+                                              background,
+                                              textures)
+                    }
+                } into pageErrorOutcome
+            }
             let pageError = pageErrorOutcome.value()
-            .pageLock.unlock()
             painter.setTransform(base)
             if pageError != null and not .reportedPaintError
             {

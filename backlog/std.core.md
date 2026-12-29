@@ -685,3 +685,14 @@ acting on an entry that proposes a boundary change.
 - Next: apply in `thread/thread.linux.swg` the 8 MB minimum of `runtime/os.linux.process.swg`.
 - Done when: both creation paths reserve the same minimum.
 - Evidence: Core calls `pthread_create` with default attributes.
+
+### std.core.096 — Cover remaining Oodle streams used by Unreal editor assets
+
+- Tags: #feature #test #conformance #robustness #archive
+- Next: Classify unsupported blocks from locally available editor projects by codec, header,
+  restart distance and entropy mode. Start with nested entropy, tANS and dependent Kraken blocks.
+  Record separate fixtures for Mermaid, Selkie or Leviathan when observed.
+- Done when: Each supported variant has byte-exact independent vectors, bounded scratch and
+  truncation tests on Linux and Windows without a native library. Other codecs report a distinct
+  unsupported mode. Corrupt input cannot silently switch decoders.
+- Related: app.scope.model.038, std.prism.import.044.

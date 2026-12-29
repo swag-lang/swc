@@ -3,6 +3,7 @@
 //! Not supported: Beta versions of the format.
 //! Role: This file owns decoder state, the units of a coded picture, and the pictures that others refer to.
 //
+#global #[Swag.StrictSafety]
 #global namespace Vc1
 #global internal
 
@@ -20,6 +21,7 @@ private struct Unit
 
 // Appends the bytes of a unit to `target` without the ones that keep codes from appearing in it.
 func removeEscapes(bytes: [..] const u8, target: *Array!{u8})
+    where ends target.buffer
 {
     var from = 0_u64
     var at   = 2_u64
@@ -71,12 +73,52 @@ struct PictureDecoder
     differences:     [3] Array!{s16}        // Intra blocks before smoothing.
 }
 
+// Sizes the motion vectors of a picture.
+private func sizeGrids(grids: *[2] Array!{Vector}, count: u64)
+    where ends grids
+{
+    for index in 2_u64
+    {
+        (deref grids)[index].resize(count)
+    }
+}
+
+// Sizes the planes of the intra blocks, which only a smoothed picture keeps.
+private func sizeDifferences(differences: *[3] Array!{s16}, counts: [3] u64)
+    where ends differences
+{
+    for index in 3_u64
+    {
+        (deref differences)[index].resize(counts[index])
+    }
+}
+
 impl PictureDecoder
 {
     // Reads what a container states about the stream: the headers of the advanced profile, or the
     // structure without a start code of the other ones.
     mtd configure(config: [..] const u8) fail
         where ends .units
+        where ends .payload
+        where ends .tables.blockTransform
+        where ends .tables.chromaDc
+        where ends .tables.coefficients
+        where ends .tables.fourBlocks
+        where ends .tables.fourVectorMode
+        where ends .tables.frameMode
+        where ends .tables.interPattern
+        where ends .tables.interlacedPattern
+        where ends .tables.intraPattern.nodes
+        where ends .tables.lumaDc
+        where ends .tables.macroblockTransform
+        where ends .tables.mixedMode
+        where ends .tables.motion
+        where ends .tables.oneFieldMotion
+        where ends .tables.singleMode
+        where ends .tables.subblocks
+        where ends .tables.tile.nodes
+        where ends .tables.twoBlocks
+        where ends .tables.twoFieldMotion
     {
         if not .tables.tile.nodes.count
         {
@@ -162,9 +204,8 @@ impl PictureDecoder
             at = end
         }
 
-        let length = .payload.count
-        .payload.resize(length + PayloadPadding)
-        Memory.clear(.payload.storage() + length, PayloadPadding)
+        // The new bytes are zeros.
+        .payload.resize(.payload.count + PayloadPadding)
     }
 
     private mtd addUnit(bytes: [..] const u8, code: u8)
@@ -184,6 +225,20 @@ impl PictureDecoder
     // Decodes the picture of an access unit and says whether it holds one that can be shown.
     mtd nextPicture(bytes: [..] const u8)->bool fail
         where ends .units
+        where ends .anchorNew
+        where ends .payload
+        where ends .anchorOld
+        where ends .current
+        where ends .header.directPlane.flags
+        where ends .header.fieldPlane.flags
+        where ends .header.forwardPlane.flags
+        where ends .header.fourPlane.flags
+        where ends .header.overlapPlane.flags
+        where ends .header.predictionPlane.flags
+        where ends .header.skipPlane.flags
+        where ends .macroblocks
+        where ends .states
+        where ends me
     {
         if not .isPending
         {
@@ -231,8 +286,8 @@ impl PictureDecoder
 
         .payload.clear()
         .payload.add(bytes)
+        // The new bytes are zeros.
         .payload.resize(bytes.count + PayloadPadding)
-        Memory.clear(.payload.storage() + bytes.count, PayloadPadding)
         var bits     = Mpeg2.BitReader.create(.payload.toSlice(), 0, bytes.count)
         let rounding = .header.rounding
         .readsAnchor = (try summarize(ref .sequence, bytes)).isReference
@@ -387,10 +442,16 @@ impl PictureDecoder
 
         // A sequence that changes its size, or that of its samples, starts with a picture that refers to no other one.
         .current.prepare(ref .sequence, .header.resolution)
-        for anchor in [ref .anchorOld, ref .anchorNew] where not anchor.hasSizeOf(ref .current)
+        if not .anchorOld.hasSizeOf(ref .current)
         {
-            anchor.prepare(ref .sequence, .header.resolution)
-            anchor.fill()
+            .anchorOld.prepare(ref .sequence, .header.resolution)
+            .anchorOld.fill()
+        }
+
+        if not .anchorNew.hasSizeOf(ref .current)
+        {
+            .anchorNew.prepare(ref .sequence, .header.resolution)
+            .anchorNew.fill()
         }
 
         .current.coding      = .header.coding
@@ -440,21 +501,27 @@ impl PictureDecoder
 
     // Prepares the picture or the field that the header describes.
     private mtd beginPicture()
+        where ends .macroblocks
+        where ends .grids
+        where ends .differences
+        where ends .states
     {
         let isField = .header.coding == .Field
         let count   = .current.columns * (isField ? .current.fieldRows() : .current.rows)
         .macroblocks.resize(count)
         .states.resize(.current.columns * 12)
         .current.isHalf[isField and .header.isBottom ? 1 : 0] = isField and .header.isHalf()
-        for ref grid in .grids
+        sizeGrids(ref .grids, count * 4)
+        var smoothed: [3] u64
+        if .header.isSmoothed()
         {
-            grid.resize(count * 4)
+            for index in 3_u64
+            {
+                smoothed[index] = .current.planes[index].count
+            }
         }
 
-        for ref plane, index in .differences
-        {
-            plane.resize(.header.isSmoothed() ? .current.planes[index].count : 0)
-        }
+        sizeDifferences(ref .differences, smoothed)
 
         for parity in 2_u64 where .header.changes[parity].isUsed
         {

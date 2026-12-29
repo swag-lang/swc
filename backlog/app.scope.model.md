@@ -419,6 +419,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Tags: #feature #conformance #rendering #3d
 - Evidence: PBR inputs, inherited parameters, static switches and some functions translate.
   Unsupported signals can leave a representative input, with a generic approximation message.
+  When `bUseMaterialAttributes` is active, regular materials trace connected bundle outputs
+  through their attribute nodes, static switches and project material functions. Tormented Shrine
+  loads 37 images after this change, up from 19. The legacy individual pins still apply when the
+  bundle is disabled. Attribute projection still reports approximation.
   Constant texture blends cover a subset of shared UV mappings. Independent roughness and metallic
   transforms cannot both survive the packing path. Vertex-painted layers, material-layer stacks,
   world-aligned or animated sampling, World Position Offset and custom shading need broader

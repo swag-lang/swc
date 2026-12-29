@@ -573,15 +573,7 @@ impl MemoryChecker
 
             let endsContent = .endsContent(event)
             let endsObjects = event.kind == .Class and not endsContent
-            if endsObjects
-            {
-                .readWordOwners()
-                .flow.gone.start(.graph.regions.count)
-                for region in .endedBy(event)
-                {
-                    discard .flow.gone.add(region)
-                }
-            }
+            var isGoneRead  = false     // `flow.gone` has the regions of this event
 
             for r in event.firstRegion until event.firstRegion + event.regionCount
             {
@@ -593,8 +585,8 @@ impl MemoryChecker
                        not .isOlder(event, holder) and
                        not .flow.fresh.isFresh(holder) and
                        not (endsContent and .flow.fresh.isPlaced(holder)) and
-                       not (endsObjects and holder >= .flow.firstWord and .isGoneWithOwner(cast(u32, holder - .flow.firstWord))) and
-                       not .isRenewed(event, holder)
+                       not .isRenewed(event, holder) and
+                       not (endsObjects and holder >= .flow.firstWord and .isGoneWithOwner(event, cast(u32, holder - .flow.firstWord), ref isGoneRead))
                     {
                         .flow.set(holder)
                     }
@@ -610,11 +602,11 @@ impl MemoryChecker
 
     // Returns whether a word is in an object that the event at hand ends, and that only views show. Each way to the word goes through one of them,
     // which the event marks, so that the word needs no mark: an object that the function has afterwards is another one.
-    private mtd isGoneWithOwner(word: u32)->bool
+    private mtd isGoneWithOwner(event: *const MemoryEvent, word: u32, isGoneRead: *bool)->bool
     {
+        .readWordOwners()
         let owner = .flow.wordOwner[word]
         if owner == NoValue or
-           not .flow.gone.contains(owner) or
            .graph.regions[owner].flags != .Zero or
            .flow.owned.contains(owner)
         {
@@ -633,7 +625,18 @@ impl MemoryChecker
             at = link.next
         }
 
-        return true
+        // Most events have no such word: the set of their regions is made for the first one.
+        if not deref isGoneRead
+        {
+            deref isGoneRead = true
+            .flow.gone.start(.graph.regions.count)
+            for region in .endedBy(event)
+            {
+                discard .flow.gone.add(region)
+            }
+        }
+
+        return .flow.gone.contains(owner)
     }
 
     // Keeps the calls that run once, and whose new objects have a region of their own.

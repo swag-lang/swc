@@ -142,6 +142,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   functions that give a painter an object that shows its list, and then a function that ends the list and calls through the interface
   (`tests/strict/memory/memory.interface_after_end.swg`). With every source strict it removes 51 of 10,908 errors of `gui`. Not done. Next: what a
   store into an interface has to prove, which no clause says today.
+- Open: writing the missing clauses of `gui` does not lower its count of errors. With every source strict it has 10,910 errors, 3,349 of them
+  missing clauses. Inserting the clauses that the compiler proposes, in rounds until no new place is found, gives 15,499 errors after twelve
+  rounds and 7,914 clauses: `drops` and `ends` clauses reach the lists of the whole application (`Application.timersToDelete`,
+  `Application.hookOnEvent`, the font caches), and each caller that holds a view is then refused. The `waits` clauses alone give 11,090 errors, of
+  which 509 still say that something waits, mostly closures stored as callbacks in a type that says no clause. None of these clauses is committed.
+  Next: the refusals of a view held across a call that ends a list of the application, and what a callback type of `gui` says.
 - Decided: a part of a larger object is not released, nor given to an owner, also through an interface (`memory.released_part.swg`). An object that a
   `maybe IText` marked `Swag.Owns` receives new from `Memory.new` is still refused, as before: this right program needs a trusted block.
 - Evidence: a typed object made from the bytes of an owner ends with these bytes (`memory.made_of_bytes.swg`). No right place of `std` and `apps` is

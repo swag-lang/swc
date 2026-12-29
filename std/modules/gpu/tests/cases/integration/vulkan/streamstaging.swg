@@ -122,3 +122,94 @@ func streamStagingSize(device: *const VulkanDevice)->u64
         Swag.require(not device.stats().validationMessages)
     }
 }
+
+
+// Implicit uploads use their staging only on graphics. An unrelated queue that
+// has not completed must not keep this chunk from serving the following upload.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Bytes = 2 * VulkanChunkSize
+    let device = expect VulkanDevice.open({validation: true, shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    let destination = expect gpu.createBuffer({size: Bytes, usage: .CopySource}, [])
+    defer gpu.destroyBuffer(destination)
+    var payload: Array!{u8}
+    payload.resize(Bytes)
+    expect device.finishUploads()
+
+    let timeline = VkSemaphoreTypeCreateInfo{semaphoreType: .VK_SEMAPHORE_TYPE_TIMELINE}
+    let create = VkSemaphoreCreateInfo{pNext: ref timeline}
+    var graphicsGate: VkSemaphore
+    expect check(device.vkd.vkCreateSemaphore(device.device, ref create, null, ref graphicsGate))
+    defer device.vkd.vkDestroySemaphore(device.device, graphicsGate, null)
+
+    var extraTimeline: VkSemaphore
+    let singleQueue = device.queues.count == 1
+    if singleQueue
+    {
+        // Model the unrelated queue's completion on drivers that expose only one queue.
+        expect check(device.vkd.vkCreateSemaphore(device.device, ref create, null, ref extraTimeline))
+        device.queues.add({timeline: extraTimeline})
+    }
+    defer
+    {
+        if singleQueue
+        {
+            device.queues.resize(1)
+            device.vkd.vkDestroySemaphore(device.device, extraTimeline, null)
+        }
+    }
+
+    var first, second, pendingBytes: u64
+    scope
+    {
+        let submitted = device.queues[1].submitted
+        device.queues[1].submitted = submitted + 1
+        defer device.queues[1].submitted = submitted
+
+        payload[0] = 17
+        expect gpu.writeBuffer(destination, 0, payload.toSlice())
+        let wait = VkSemaphoreSubmitInfo{semaphore: graphicsGate, value: 1, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}
+        let gate = VkSubmitInfo2{waitSemaphoreInfoCount: 1, pWaitSemaphoreInfos: ref wait}
+        let queue = device.queues[0].queue
+        let signal = VkSemaphoreSignalInfo{semaphore: graphicsGate, value: 1}
+        expect check(device.vkd.vkQueueSubmit2(queue, 1, ref gate, cast(VkFence, 0)))
+        var opened = false
+        defer
+        {
+            if not opened
+            {
+                discard device.vkd.vkSignalSemaphore(device.device, ref signal)
+                discard device.vkd.vkQueueWaitIdle(queue)
+            }
+        }
+
+        expect device.flushUploads()
+        device.collect(false)
+        pendingBytes = device.chunks.back().used
+        expect check(device.vkd.vkSignalSemaphore(device.device, ref signal))
+        opened = true
+        expect device.finishUploads()
+        first = device.chunks.count
+
+        payload[0] = 31
+        expect gpu.writeBuffer(destination, 0, payload.toSlice())
+        expect device.finishUploads()
+        second = device.chunks.count
+        Swag.require(device.queues[1].completed < device.queues[1].submitted)
+    }
+
+    Swag.require(pendingBytes == Bytes, "an incomplete graphics upload lost its staging")
+    Swag.require(second == first, "the second upload needed another chunk after graphics completed")
+    let readback = expect gpu.createBuffer({size: 4, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(destination, .AnyRead, .CopySource))
+    commands.copyBuffer(destination, 0, readback, 0, 4)
+    expect gpu.wait(expect gpu.submit({lists: [ref commands]}))
+    expect gpu.invalidateBuffer(readback, 0, 4)
+    Swag.require((expect gpu.mapBuffer(readback))[0] == 31)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}

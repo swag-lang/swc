@@ -160,6 +160,12 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 ### std.prism.gpu.016 — Retire resources after their actual final queue uses
 
 - Tags: #optim #test #memory #concurrency #gpu
+- Progress: An implicit upload's staging retires at the graphics submission that copies it.
+  The chunk stays occupied through a refused or incomplete graphics submission. A Vulkan
+  test holds graphics behind a semaphore and keeps an unrelated queue timeline incomplete.
+  The staging is held while graphics waits, and the next 8 MiB upload reuses the same chunk
+  once graphics completes. Previously the incomplete unrelated queue pinned the first chunk
+  and forced a second 8 MiB chunk. The copied bytes match after reuse.
 - Next: Delay an unrelated queue and compare current retirement against per-resource last-use
   values. Include indirect references through bindless tables, shared allocations, staging,
   views and commands recorded but not submitted.

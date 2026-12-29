@@ -246,6 +246,100 @@ func buildBounds(b: *IrBuilder, seed: u64)
     }
 }
 
+// A cleared array of words contains zero or a value from the loop
+// that fills it. Both ends of the interval must include the initial zero.
+#test
+{
+    enum Fill
+    {
+        Fits
+        Separate
+        TooLarge
+        Short
+        Bypass
+        Partial
+        Unaligned
+        Misread
+        Overwrite
+        Indirect
+        Synchronized
+        Outside
+        Unknown
+        Zero
+    }
+
+    var prover: GuardProver
+    for kind in Fill
+    {
+        for lower in [false, true]
+        {
+            var module: IrModule
+            var b       = IrWriter.start(ref module, "fill", .I32, [.I64, .I64])
+            let init    = b.addBlock()
+            let next    = b.addBlock()
+            let pass    = b.addBlock()
+            let stop    = b.addBlock()
+            let slot    = b.op(.SlotAddress, .I64, b.slot(32))
+            let other   = b.op(.SlotAddress, .I64, b.slot(16))
+            let index   = b.op(.And, .I64, 0, b.integer(.I64, 7))
+            let address = b.op(.Add, .I64, slot, b.op(.Shl, .I64, index, b.integer(.I64, 2)))
+            if kind == .Bypass
+            {
+                b.branch(b.op(.Eq, .I64, 0, 1), init, next)
+            }
+            else
+            {
+                b.jump(init)
+            }
+
+            b.begin(init)
+            b.emit({op: .MemZero, dst: NoValue, a: slot, imm: kind == .Short ? 28_u64 : 32})
+            let sign = lower == (kind == .Zero) ? 1_s64 : -1
+            let word = b.integer(.I32, sign * (kind == .TooLarge ? 4 : 3))
+            if kind == .Partial
+            {
+                b.store(.I8, slot, b.integer(.I8, -1), 3)
+            }
+            else
+            {
+                let value = kind == .Unknown ? b.op(.Truncate, .I32, 0) : word
+                b.store(.I32, kind == .Unaligned ? slot : address, value, kind == .Unaligned ? 1_u64 : 0)
+            }
+
+            b.jump(next)
+            b.begin(next)
+            switch kind
+            {
+            case .Separate:     b.store(.I32, other, b.integer(.I32, 8))
+            case .Overwrite:    b.store(.I32, slot, b.integer(.I32, 8))
+            case .Indirect:     b.store(.I32, 1, b.integer(.I32, 8))
+            case .Synchronized: discard b.op(.AtomicLoad, .I64, other)
+            default:            break
+            }
+
+            let offset = kind == .Outside ? 4_u64 : kind == .Misread ? 1 : 0
+            let entry  = b.op(.Load, .I32, address, imm: offset)
+            let limit  = b.integer(.I32, kind == .Zero ? 0 : lower ? -4 : 4)
+            let fits   = lower ? b.op(.LtS, .I32, limit, entry) : b.op(.LtS, .I32, entry, limit)
+            b.branch(fits, pass, stop)
+            b.begin(pass)
+            b.ret(entry)
+            b.begin(stop)
+            b.trap(.Bounds)
+            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            var graph: FlowGraph
+            var cfg:   CfgSimplifier
+            let code = ref module.functions[0]
+            graph.build(code)
+            discard prover.run(code, ref graph)
+            discard cfg.run(code)
+            Swag.require(verifyModule(ref module).isValid())
+            let proven = kind == .Fits or kind == .Separate
+            Swag.require(countOf(ref module, 0, .Trap) == (proven ? 0 : 1), Format.toString("% %", cast(u8, kind), lower).toString())
+        }
+    }
+}
+
 // Negating a value clamped to [-15, 0] gives an index below sixteen. Extending either end
 // can fail, and the smallest signed input stays negative when negated.
 #test

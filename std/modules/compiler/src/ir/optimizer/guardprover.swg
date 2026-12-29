@@ -93,6 +93,7 @@ private enum Relation: u8
     AtLeastU
     ExactS     // `x` is a sum, a difference or a truncation that loses nothing, read as signed
     ExactU
+    FitsDivision     // The pair is not the signed minimum and minus one
 }
 
 private struct Fact
@@ -1015,6 +1016,10 @@ private impl GuardProver
                 .addCondition(def.a, holds, block, from, depth - 1)
                 .addCondition(def.b, holds, block, from, depth - 1)
             }
+            else if def.op == .And
+            {
+                .checkDivision(def, block, from)
+            }
 
         case .Select where def.type == .I8:
 
@@ -1065,6 +1070,35 @@ private impl GuardProver
 
         default:
             break
+        }
+    }
+
+    // The usual signed division guard excludes one pair of operands.
+    mtd checkDivision(test: *const IrInst, block, from: u32)
+    {
+        let left  = .definitionOf(test.a)
+        let right = .definitionOf(test.b)
+        if not left or not right or left.op != .Eq or right.op != .Eq or left.type != right.type
+        {
+            return
+        }
+
+        let first = .constantOf(left.b)
+        let last  = .constantOf(right.b)
+        if left.a == NoValue or right.a == NoValue or not first.isKnown or not last.isKnown
+        {
+            return
+        }
+
+        let mask    = maskOf(left.type)
+        let minimum = (mask >> 1) + 1
+        if first.bits == minimum and last.bits == mask
+        {
+            .addFact(left.a, .FitsDivision, right.a, 0, block, from)
+        }
+        else if last.bits == minimum and first.bits == mask
+        {
+            .addFact(right.a, .FitsDivision, left.a, 0, block, from)
         }
     }
 
@@ -1424,13 +1458,13 @@ private impl GuardProver
     }
 
     // Returns whether a fact of this kind is known about a name.
-    mtd hasFact(name: u32, relation: Relation, moment: Moment)->bool
+    mtd hasFact(name: u32, relation: Relation, moment: Moment, other: u32 = NoValue)->bool
     {
         var at = .names[name].facts
         while at != NoValue
         {
             let fact = ref .facts[at]
-            if fact.relation == relation and .holdsAt(fact, moment)
+            if fact.relation == relation and fact.other == other and .holdsAt(fact, moment)
             {
                 return true
             }
@@ -2689,6 +2723,56 @@ private impl GuardProver
         return true
     }
 
+    // Multiplying a quotient by its divisor rounds the dividend towards zero.
+    // A wrapped signed division of the minimum by -1 is the only exception.
+    mtd roundedDividend(def: *const IrInst, isSigned: bool, moment: Moment)->bool
+    {
+        let narrow = def.op == .Truncate
+        var product: maybe *const IrInst = def
+        if narrow
+        {
+            product = .definitionOf(def.a)
+        }
+
+        if not product or product.op != .Mul
+        {
+            return false
+        }
+
+        var first = product.a
+        var last  = product.b
+        if narrow
+        {
+            let left   = .definitionOf(first)
+            let right  = .definitionOf(last)
+            let extend = isSigned ? IrOp.ExtendS : IrOp.ExtendU
+            if not left or not right or left.op != extend or right.op != extend
+            {
+                return false
+            }
+
+            first = left.a
+            last  = right.a
+        }
+
+        for side in 2
+        {
+            let quotient = .definitionOf(side == 0 ? first : last)
+            if quotient and
+               quotient.op == (isSigned ? IrOp.DivS : IrOp.DivU) and
+               quotient.type == def.type and
+               quotient.b == (side == 0 ? last : first) and
+               quotient.b != NoValue and
+               quotient.a != NoValue and
+               (not isSigned or .hasFact(quotient.a, .FitsDivision, moment, quotient.b))
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     // Returns whether a sum, a difference, a product or a truncation is the number that it would be with more bits.
     mtd isExact(value: u32, isSigned: bool, moment: Moment, depth: u32)->bool
     {
@@ -2698,7 +2782,9 @@ private impl GuardProver
             return false
         }
 
-        if .hasFact(value, isSigned ? .ExactS : .ExactU, moment)
+        if .hasFact(value, isSigned ? .ExactS : .ExactU, moment) or
+           (def.op == .Mul or def.op == .Truncate) and
+           .roundedDividend(def, isSigned, moment)
         {
             return true
         }

@@ -75,10 +75,9 @@ using Core, Core.Math
                     let lit = 1 - Math.exp(-Density * Math.max(end - DirectionalStart, 0))
                     let radiance: Shading.F32x3 = [0.5 * lit / Math.pow(stretch, 4), 0.5 * alpha, 0]
 
-                    // The sky is composited over black after encoding its straight color.
-                    let skyColor = Pixel.linearToSrgb(radiance / alpha) * alpha
-                    Swag.check(closeColor(sky.pixelColor(x, 16), skyColor), "the sky fog did not end at the expected distance")
+                    // The opaque clear color is composited in linear light before the display transfer.
                     expected[index] = Pixel.linearToSrgb(radiance)
+                    Swag.check(closeColor(sky.pixelColor(x, 16), expected[index]), "the sky fog did not end at the expected distance")
                 }
 
                 for depth in [10.0_f32, 40]

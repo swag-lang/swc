@@ -385,7 +385,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     var catalog: Commands.Catalog
     expect provider.register(ref catalog, "main", "View")
 
-    let name = Prism.ViewCommands.DeviceProfile.name
+    let name   = Prism.ViewCommands.DeviceProfile.name
     var listed = false
     for entry in catalog.entries("main") where entry.spec.name == name
     {
@@ -398,15 +398,22 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     {
         if value is Prism.ViewDeviceProfile as profile
         {
-            read = not profile.opened and profile.adapterId.isNull() and profile.enabledExtensions.isEmpty()
+            read = not profile.opened and
+                   profile.adapterId.isNull() and
+                   profile.enabledExtensions.isEmpty() and
+                   not profile.extensionFeatures.depthClipControl
         }
     })
     Swag.require(read)
     requireError(try catalog.run("main", name, ["unused"]), Errors.BadParameterError)
 
     let encoded = expect Mcp.runTargetCommand(ref catalog, "{\"target\":\"main\",\"name\":\"prism.view.deviceProfile\"}")
-    Swag.require(Utf8.contains(encoded, "\"opened\"") and Utf8.contains(encoded, "\"queueFamilies\"") and
-                 Utf8.contains(encoded, "\"enabledExtensions\""), encoded)
+    Swag.require(Utf8.contains(encoded, "\"opened\"") and
+                 Utf8.contains(encoded, "\"queueFamilies\"") and
+                 Utf8.contains(encoded, "\"enabledExtensions\"") and
+                 Utf8.contains(encoded, "\"extensionFeatures\"") and
+                 Utf8.contains(encoded, "\"swapchainMaintenance1\""),
+                 encoded)
 }
 
 // Profile status and invalid combinations are handled by the view command without opening a device.

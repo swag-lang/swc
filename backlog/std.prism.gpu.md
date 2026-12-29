@@ -75,7 +75,9 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   for depth clip control, mesh and task shaders, acceleration structures, ray queries and
   swapchain maintenance. The native fixture compares discovery with direct physical queries
   and checks that opening with ray queries disabled keeps those logical-device bits clear.
-- Next: Carry the enabled extension feature bits into the host view profile.
+  `View.deviceProfile()` and the `prism.view.deviceProfile` command also return the enabled
+  extension bits. The startup fixture compares owned and borrowed views with the selected
+  Vulkan device. A view whose device failed to open keeps every extension bit clear.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
   rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip
   control constrain admission.

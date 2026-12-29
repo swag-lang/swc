@@ -31,8 +31,10 @@ tab for capture counts and paths.
 - **Host presentation** records when the presenter first reports each newly displayed request
   through `View.setPresentedFrame`. Match `frame_request` to the corresponding event on the
   **Frames** track, which carries queue tickets and any hosted submission serial. The timestamp
-  measures the host notification and can precede display scanout. `capture.json` counts events and
-  events omitted after reaching the presentation capture limit.
+  measures the host notification and can precede display scanout. `capture.json` counts recorded
+  notifications and notifications omitted after reaching the capture limit.
+- **Host requests** marks the original request time of each draw completed while the capture was
+  recording. The request timestamp must also fall within the recording window.
 - **Prism CPU** has one track per thread with recorded jobs. Perfetto sorts the tracks by their
   operating system names, such as **Prism Device** or **Swag Job**. Threads with the same name
   sort by ID. Threads with no name appear last and display their ID. Parallel jobs appear on
@@ -161,17 +163,17 @@ report includes the same data in the `gpu` object of `summary.json`.
 
 ## Summarize host presentation latency
 
-Use a per-view capture to report the median, p95 and p99 in microseconds between CPU submission
-and the host's call to `View.setPresentedFrame`.
+Use a per-view capture to report median, p95 and p99 in microseconds from the host's request
+and from CPU submission to the call to `View.setPresentedFrame`.
 
 ```sh
 python3 tools/std/prism/profile/profile.py presentation-summary <timeline-path>
 ```
 
-The report matches notifications to timed requests by `frame_request`. It counts notifications
-whose frame timing is unavailable and timed requests with no recorded notification. Negative
-intervals outside trace rounding are counted separately. The presenter can notify Prism before
-scanout. Older captures without notification events return no latency distribution.
+The report matches each starting timestamp to a notification by `frame_request`. The two latency
+distributions each use their own matching pairs. Counts describe missing events at either end
+and negative intervals outside trace rounding. Notifications can precede scanout. Captures without
+a starting or ending event for an interval return a null distribution for that interval.
 
 ## Replay a delayed screen pass
 

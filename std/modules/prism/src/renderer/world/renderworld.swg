@@ -660,9 +660,8 @@ impl RenderWorld
 
         // Inspect large batches before dispatching jobs. A mostly unchanged column should
         // not wait on unrelated workers just to discover that most edits do nothing.
-        const SelectionThreshold = 32768_u64
-        const ParallelThreshold  = 4096_u64
-        let canSplit = edits.count >= SelectionThreshold and Swag.workerCount() != 0
+        const ParallelThreshold = 4096_u64
+        let canSplit = edits.count >= ParallelThreshold and Swag.workerCount() != 0
         var winners: Array!{u64}
         if not ordered or canSplit
         {

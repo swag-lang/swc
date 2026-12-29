@@ -78,6 +78,11 @@ func resolveQueueCommand(device: VkDevice, name: [*] const u8)->maybe *const voi
         return cast(*const void, ref pendingTimeline)
     }
 
+    if command == "vkQueueSubmit2"
+    {
+        return cast(*const void, ref captureStreamSubmit)
+    }
+
     if command == "vkCmdInsertDebugUtilsLabelEXT"
     {
         return null
@@ -330,4 +335,62 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
     let report = expect File.readAllText(Path.combine(directory, "vulkan-device-lost.txt"))
     Swag.require(Utf8.contains(report, "vkGetSemaphoreCounterValue (stream) returned VK_ERROR_DEVICE_LOST"))
     Swag.require(Utf8.contains(report, "stream submitted 6 last known complete 5"))
+}
+
+struct StreamSubmitCapture
+{
+    calls: u32
+    waits: u32
+    counters: [2] u64
+    sequence: u64
+}
+
+#[Swag.CallingConvention(.C)]
+func captureStreamSubmit(queue: VkQueue, count: u32, submits: maybe *const VkSubmitInfo2, _: VkFence)->VkResult
+{
+    let captured = cast(*StreamSubmitCapture, queue)
+    let info = unwrap submits
+    Swag.require(count == 1 and info.signalSemaphoreInfoCount == 1 and info.waitSemaphoreInfoCount <= 2)
+    captured.calls += 1
+    captured.waits = info.waitSemaphoreInfoCount
+    captured.counters = [0, 0]
+    if captured.waits != 0
+    {
+        let waits = unwrap info.pWaitSemaphoreInfos
+        for i in captured.waits
+        {
+            captured.counters[i] = waits[i].value
+            Swag.require(waits[i].stageMask == .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT)
+        }
+    }
+
+    captured.sequence = (unwrap info.pSignalSemaphoreInfos)[0].value
+    return .VK_SUCCESS
+}
+
+// A fresh batch enters the graphics queue without waiting for unrelated queue work. A mixed
+// batch still orders both of the queues that may be using the published range.
+#test
+{
+    let device = cast(*VulkanDevice, Memory.alloc(#sizeof(VulkanDevice), alignment: #alignof(VulkanDevice)))
+    Memory.clear(device, #sizeof(VulkanDevice))
+    defer VulkanDevice.close(device)
+    device.vkd = expect DeviceTable.load(ref resolveQueueCommand, device.device)
+    var captured: StreamSubmitCapture
+    device.queues.add({queue: cast(VkQueue, ref captured), family: 2, graphics: true})
+    device.queues.add({timeline: cast(VkSemaphore, 5), family: 5, submitted: 17})
+    device.queues.add({timeline: cast(VkSemaphore, 8), family: 8, submitted: 23})
+
+    var batch: VulkanStreamBatch
+    batch.copies.add({kind: .Image, independent: true})
+    batch.copies.add({kind: .Buffer, independent: true})
+    batch.sequence = 4
+    expect device.submitStream(ref batch)
+    Swag.require(batch.submitted and captured.calls == 1 and captured.waits == 0 and captured.sequence == 4)
+
+    batch.copies.add({kind: .Preserve})
+    batch.sequence = 5
+    expect device.submitStream(ref batch)
+    Swag.require(captured.calls == 2 and captured.waits == 2 and captured.counters == [17_u64, 23] and captured.sequence == 5)
+    Swag.require(Swag.atomicLoad(ref device.streamSubmitted) == 5)
 }

@@ -1892,10 +1892,10 @@ internal impl Renderer
                                 upload.submitted = device.graphicsSubmitted() + 1
                             }
 
-                            try device.writeTextureFromBuffer({replacement.texture, level, 0, 0}, upload.buffer, offset)
+                            try device.writeTextureFromBuffer({replacement.texture, level, 0, 0}, upload.buffer, offset, hostWrittenSource: true)
                             if blue
                             {
-                                try device.writeTextureFromBuffer({replacement.normalZ.texture, level, 0, 0}, upload.buffer, end + size)
+                                try device.writeTextureFromBuffer({replacement.normalZ.texture, level, 0, 0}, upload.buffer, end + size, hostWrittenSource: true)
                             }
 
                             level += 1

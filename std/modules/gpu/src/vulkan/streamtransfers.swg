@@ -30,6 +30,7 @@ struct VulkanStreamCopy
     offset:        u64
     size:          u64
     ordered:       bool
+    independent:   bool     // No earlier submission to another queue can access the copied data.
     image:         VkImage
     source:        VkImage
     sourceBuffer:  VkBuffer
@@ -201,6 +202,16 @@ impl VulkanStreamBatch
         .transition(copy.image, level, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy.sampledLayout)
     }
 
+    mtd const usesLiveResources()->bool
+    {
+        for ref copy in .copies where not copy.independent
+        {
+            return true
+        }
+
+        return false
+    }
+
     mtd release()
     {
         for release in .releases
@@ -328,6 +339,7 @@ impl VulkanDevice
     // Submits the recorded batch as soon as the worker finishes it.
     mtd submitStream(batch: *VulkanStreamBatch) fail
     {
+        let needsWaits = batch.usesLiveResources()
         Sync.scopedLock(ref .submitLock)
         try .checkStreamDevice()
         if not .streamFailure.isEmpty()
@@ -335,12 +347,16 @@ impl VulkanDevice
             return
         }
 
-        // A copy may preserve ranges still sampled by previously submitted compute work.
+        // A live allocation may still be in use on another queue. Initial copies into
+        // private allocations can run beside already submitted work on those queues.
         var waits: Array!{VkSemaphoreSubmitInfo}
-        for queue, index in .queues where index != 0 and queue.submitted
+        if needsWaits
         {
-            waits.add(VkSemaphoreSubmitInfo{semaphore: queue.timeline, value: queue.submitted,
-                                            stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
+            for queue, index in .queues where index != 0 and queue.submitted
+            {
+                waits.add(VkSemaphoreSubmitInfo{semaphore: queue.timeline, value: queue.submitted,
+                                                stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
+            }
         }
 
         let command = VkCommandBufferSubmitInfo{commandBuffer: batch.commands}
@@ -478,20 +494,20 @@ impl VulkanDevice
         }
     }
 
-    mtd captureStreamBuffer(buffer: *VulkanBuffer, offset: u64, data: [..] const u8) fail
+    mtd captureStreamBuffer(buffer: *VulkanBuffer, offset: u64, data: [..] const u8, initializing = false) fail
     {
         let batch   = try .streamBatch()
         let staging = try .reserveStreamTransfer(data.count, BufferUploadAlignment, batch.sequence)
         batch.copies.add(VulkanStreamCopy{kind: .Buffer, buffer: buffer.buffer, offset: offset, size: data.count,
-                                          ordered: buffer.streamAccess(batch.sequence, offset, data.count),
+                                          ordered: buffer.streamAccess(batch.sequence, offset, data.count), independent: initializing,
                                           bytes: data, staging: staging.stage, flush: .memory.streamFlushRange(staging.allocation, staging.stage.offset, data.count)})
     }
 
-    mtd captureStreamBufferClear(buffer: *VulkanBuffer, offset, size: u64) fail
+    mtd captureInitialBufferClear(buffer: *VulkanBuffer, offset, size: u64) fail
     {
         let batch = try .streamBatch()
         batch.copies.add(VulkanStreamCopy{kind: .ClearBuffer, buffer: buffer.buffer, offset: offset, size: size,
-                                          ordered: buffer.streamAccess(batch.sequence, offset, size)})
+                                          ordered: buffer.streamAccess(batch.sequence, offset, size), independent: true})
     }
 
     mtd captureStreamBufferPrefix(source, target: *VulkanBuffer, size: u64) fail
@@ -504,12 +520,14 @@ impl VulkanDevice
                                           size: size, ordered: sourceHazard or targetHazard})
     }
 
-    mtd captureStreamImage(texture: *VulkanTexture, level, face, width, height: u32, bytes: [..] const u8, buffer: maybe *VulkanBuffer = null, offset: u64 = 0, size: u64 = 0, alignment: u64 = 1) fail
+    mtd captureStreamImage(texture: *VulkanTexture, level, face, width, height: u32, bytes: [..] const u8, buffer: maybe *VulkanBuffer = null, offset: u64 = 0, size: u64 = 0, alignment: u64 = 1, hostWrittenSource = false) fail
     {
         let batch = try .streamBatch()
         let image = ref texture.image
         let state = image.states[level * image.faces + face]
-        var copy  = VulkanStreamCopy{kind: .Image, image: image.image, bytes: bytes, size: bytes.count,
+        // An undefined subresource of a non-aliased image has no valid earlier readers or writers.
+        let independent = state == .Undefined and not image.allocation.placed and (not buffer or hostWrittenSource)
+        var copy  = VulkanStreamCopy{kind: .Image, image: image.image, bytes: bytes, size: bytes.count, independent: independent,
                                      layout: imageLayout(image, state, stateInfo(state, .All, .meshShaders)),
                                      sampledLayout: imageLayout(image, .ShaderRead, stateInfo(.ShaderRead, .All, .meshShaders)),
                                      imageRegion: {imageSubresource: {aspectMask: image.aspect, mipLevel: level,

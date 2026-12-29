@@ -703,7 +703,7 @@ impl MemoryChecker
                 }
 
                 if region != start and
-                   not .isHolderOf(start, region, 0) and
+                   not .isHolderOf(start, region) and
                    not .areTwo(region, goal) and
                    not .isOtherPart(region, event) and
                    (.types.isOpaque(known) or .types.ownsInside(held, known))

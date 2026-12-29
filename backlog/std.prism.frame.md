@@ -416,21 +416,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Measure sparse versus per-record transfer overhead.
 - Related: std.prism.frame.002
 
-### std.prism.frame.023 — Limit deformation discovery to affected rigs
-
-- Tags: #optim #memory #3d
-- Progress: A reverse joint index selects affected rigs. Dense edits retain the scan that
-  stops at the first changed joint. A 10,000-rig fixture with one million joint dependencies
-  leaves every rig untouched on an unrelated refresh and matches the expected shared pose
-  after sparse and dense joint edits. Hidden rigs and independent morph edits remain covered.
-- Progress: The reverse index stores a shared skin once per joint and expands its placed nodes
-  at most once per refresh. With 10,000 rigs sharing 100 joints, the index shrank from
-  4,040,408 to 80,824 bytes. Single-use skins keep direct node entries. The fixed-step replay
-  checks sparse and dense poses, bounds and journal counts against the previous layout.
-- Next: Force each discovery strategy across the measured joint densities to check the crossover.
-  Compare explicit morph dirtiness on scenes with many animated weights.
-- Related: std.prism.frame.027
-
 ### std.prism.frame.026 — Retain valid shadow maps across unrelated world changes
 
 - Tags: #optim #test #gpu #rendering #3d

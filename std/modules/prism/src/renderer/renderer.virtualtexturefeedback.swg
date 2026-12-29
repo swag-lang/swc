@@ -30,6 +30,9 @@ internal struct VirtualTexturePageRange
     first, count, material: u32
 }
 
+internal func virtualTextureDemandView(view: *const RenderView, frame: *const CameraFrame)->StreamingDemandView
+    => {view.camera, frame.outputProjection, frame.width, frame.height, frame.explicitCamera, view.view.generation}
+
 impl Renderer
 {
     // Takes completed feedback for a view without waiting for the GPU.

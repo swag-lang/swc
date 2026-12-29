@@ -116,9 +116,7 @@ internal impl Renderer
         d.frame                = prepared.frame
         if not .virtualTextureMounts.isEmpty() and .device.features().fragmentStores
         {
-            let frame = d.cameraFrame
-            .viewState.virtualTextureFeedback.observe({d.request.camera, frame.outputProjection, frame.width,
-                                                       frame.height, frame.explicitCamera, d.request.view.generation})
+            .viewState.virtualTextureFeedback.observe(virtualTextureDemandView(d.request, d.cameraFrame))
             d.virtualTextureSlot = try .viewState.virtualTextureFeedback.capture(.device, .virtualTextureEpoch)
             if let capture = d.virtualTextureSlot
             {

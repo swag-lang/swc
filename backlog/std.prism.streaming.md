@@ -1236,19 +1236,22 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   pages through a per-view, three-slot GPU feedback ring. Masked casters in cascades and
   virtual shadow maps use the offscreen partition. The two partitions each hold at most 1,024
   IDs. CPU readback coalesces repeats and discards captures from previous camera or pack
-  generations. An explicit service call issues worker reads in camera
-  priority order, with up to 32 live requests (two offscreen) and four GPU publications per call.
-  A changed view or pack invalidates its reads. The atlas retains its coarse fallback while a
-  fine page is being read, if the GPU is still using the atlas, or if the page is damaged.
+  generations. Opt-in draws and explicit service calls issue worker reads in camera priority
+  order, with up to 32 live requests (two offscreen) and four GPU publications per admission.
+  Views in a batch share the budget. A changed view or pack invalidates its reads. The atlas
+  retains its coarse fallback while the fine page is being read, the GPU is using the atlas,
+  or the page is damaged.
 - Evidence: The GPU stress fixture submits 2,048 offscreen writes and preserves all 64
   main-camera writes independently. A real two-view draw delivers only each view's
   material pages and discards the readback after a camera reset or pack replacement. The
   Vulkan fixture captures camera and masked-shadow requests in both cascade and virtual modes.
   The delivery test fills the read limit, cuts one view and publishes only the four most sampled
-  ready pages from the surviving view.
-- Next: Service the requests at admission in opt-in draws. Add mirrors and indirect hits to the
-  offscreen partition, prefetch adjacent pages under the same budget and track residency costs
-  across the frames that share the atlas.
+  ready pages from the surviving view. An automatic draw refines its material without calls
+  from the host, and a two-view batch ignores the first view's pre-cut feedback while leaving
+  the second view's manual feedback available.
+- Next: Keep publication advancing with GPU frames in flight. Add mirrors and indirect hits
+  to the offscreen partition, prefetch adjacent pages under the same budget and track
+  residency costs across the frames that share the atlas.
   Partition requests by producing view and generation before merging. Saturate
   feedback with one mirror and measure the main camera's coarsest visible misses.
   Test late feedback after atlas slot reuse and page eviction during a trilinear

@@ -439,9 +439,9 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
 
     var packed: [96] u8
     let edges = bytes.toSlice()[until 0]
-    Vp9.predictIntraDc!{u8}(packed.buffer, 8, 8, 8, edges, edges, 8)
-    Vp9.predictIntraDc!{u8}(packed.buffer + 64, 4, 4, 4, edges, edges, 8)
-    Vp9.predictIntraDc!{u8}(packed.buffer + 80, 4, 4, 4, edges, edges, 8)
+    Vp9.predictIntraDc!{u8}(packed[0 until packed.count], 8, 8, 8, edges, edges, 8)
+    Vp9.predictIntraDc!{u8}(packed[64 until packed.count], 4, 4, 4, edges, edges, 8)
+    Vp9.predictIntraDc!{u8}(packed[80 until packed.count], 4, 4, 4, edges, edges, 8)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed)) == "817DBF600CACED6F1556C6690595F08F")
 }
 
@@ -465,7 +465,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     var pixels: [24] u8
     const Above = [31_u8, 34, 35, 36]
     const Left  = [18_u8, 20, 19, 21]
-    Vp9.predictIntraDc!{u8}(pixels.buffer, 6, 4, 4, Above, Left, 8)
+    Vp9.predictIntraDc!{u8}(pixels[0 until pixels.count], 6, 4, 4, Above, Left, 8)
     for row in 4_u64
     {
         Swag.require(pixels[row * 6 until row * 6 + 4] == [27_u8, 27, 27, 27])

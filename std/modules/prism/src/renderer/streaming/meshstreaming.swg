@@ -820,9 +820,7 @@ internal impl MeshStreaming
         }
 
         let range = ref file.ranges[0]
-        let local = .loader.options.stagingBudget
-        let limit = Math.min(local, .loader.sharedStaging?.limit orelse local) / 8
-        let room  = limit - Math.min(limit, .lookupBytes)
+        let room  = .loader.lookupStagingRoom(.lookupBytes)
         if not range.size or range.size > room or range.isEncoded()
         {
             return false

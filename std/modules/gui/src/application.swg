@@ -43,6 +43,16 @@ enum AppearanceTheme
 const AppearanceThemeValues: [3] AppearanceTheme = [.Dark, .Light, .System]
 
 // Names a window that waits for the end of a task. The task knows the number and not the window, which can be gone first.
+// One press or release of a mouse button, as the native queue gave it.
+internal struct PendingMouseButton
+{
+    button:    Input.MouseButton
+    pressed:   bool
+    position:  Math.Point             // Where the pointer was, in physical screen pixels.
+    modifiers: Input.KeyModifiers
+    timeMs:    u32                    // Native message time, which wraps.
+}
+
 internal struct TaskTarget
 {
     id:       u64
@@ -131,6 +141,11 @@ struct Application
     mouseTargetWnd:       maybe *Wnd         // Window that receives the motion being dispatched.
     nativeMouseButtons:   bool               // The native adapter dispatches queued mouse-button transitions.
     nativeKeyboardEvents: bool               // The native adapter dispatches queued keyboard transitions.
+
+    pendingMouseButtons: Array!{PendingMouseButton}      // Queued transitions not yet delivered.
+    heldMouseButtons:    [Input.MouseButton]bool         // Buttons whose press was delivered, without the release.
+    pressTimes:          [Input.MouseButton]u32          // Time of the last single press, for double clicks.
+    pressPositions:      [Input.MouseButton]Math.Point   // Position of the last single press.
     nativeFocusSurface:   maybe *Surface     // Surface confirmed by the native keyboard-focus backend.
 
     #static if #os == Swag.TargetOs.Windows
@@ -528,6 +543,100 @@ private impl Application
                 evt.button = button
                 targetWnd.sendEvent(ref evt)
             }
+        }
+    }
+
+    // Delivers the button transitions the native adapter queued, in their order. Reading the
+    // button states once per cycle instead loses a click that starts and ends within one slow frame.
+    //
+    // They are taken one at a time: a handler can open a modal loop, whose cycles deliver the rest.
+    internal mtd deliverMouseButtons()
+    {
+        if .dragEnterWnd
+        {
+            // The drag owns the pointer and its gesture.
+            .pendingMouseButtons.clear()
+            return
+        }
+
+        while not .pendingMouseButtons.isEmpty()
+        {
+            let pending = .pendingMouseButtons[0]
+            .pendingMouseButtons.removeAt(0)
+            .deliverMouseButton(pending)
+        }
+    }
+
+    mtd deliverMouseButton(pending: PendingMouseButton)
+    {
+        let button = pending.button
+
+        // A release whose press the system kept, for a border or a title bar, is nobody's.
+        if not pending.pressed and not .heldMouseButtons[button]
+        {
+            return
+        }
+
+        .heldMouseButtons[button] = pending.pressed
+        .mouse.setCurrentButtonState(button, pending.pressed)
+        .mouse.setPositions(.mouse.position(), pending.position)
+
+        var target = .mouseCaptureWnd
+        if not target
+        {
+            target = .windowAt(pending.position)
+        }
+
+        if not target
+        {
+            if let surface = .surfaceAt(pending.position.x, pending.position.y)
+            {
+                target = surface.wnd
+            }
+        }
+
+        target = skipDisabled(target)
+        if not target
+        {
+            return
+        }
+
+        var evt = MouseEvent{kind: .Accept, surfacePos: target.screenToSurface(pending.position)}
+        evt.target = target
+        .sendEventPrivate(ref evt, .mouseEnterWnd)
+        target = evt.target
+        if not target
+        {
+            return
+        }
+
+        evt.button    = button
+        evt.modifiers = pending.modifiers
+        evt.kind      = pending.pressed ? .Pressed : .Released
+        if pending.pressed
+        {
+            // Unsigned subtraction keeps a short interval right when the clock wraps.
+            let delta = cast(u32, (cast(u64, pending.timeMs) + 0x100000000 - .pressTimes[button]) & 0xFFFFFFFF)
+            if .pressTimes[button] != 0 and
+               delta < .mouse.doubleClickTimeMs and
+               .pressPositions[button] == pending.position
+            {
+                evt.kind            = .DoubleClick
+                .pressTimes[button] = 0
+            }
+            else
+            {
+                .pressTimes[button]     = pending.timeMs
+                .pressPositions[button] = pending.position
+                target.surface?.setAccessKeysVisible(false)
+                .focusPointerTarget(target)
+            }
+        }
+
+        target.sendEvent(ref evt)
+        if pending.pressed
+        {
+            .toolTip.hide()
         }
     }
 
@@ -1147,6 +1256,7 @@ private impl Application
         .sendSystemEvents()
         .sendKeyboardEvents()
         .sendMouseEvents()
+        .deliverMouseButtons()
         .sendPostedEvents()
     }
 

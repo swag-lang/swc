@@ -71,6 +71,12 @@ impl TracedTrial
         settings.shadows.traced.enabled          = true
         settings.emissiveLights                  = true
 
+        // A renderer without an environment bakes its studio at its first frame, which the CPU device interprets for most
+        // of a trial's setup. The trials compare shaders with one another and need no particular sky.
+        expect result.renderer.useEnvironment(constantImage({0.25, 0.5, 0.75}), {cubeSize: 8, specularSize: 8, specularLowestSize: 8,
+                                                                                specularSamples: 16, irradianceSize: 4, sheenSize: 8, sheenSamples: 16},
+                                              panorama: false)
+
         var scene = tracedScene(layers)
         expect result.renderer.upload(ref scene)
         result.world.extract(ref scene)

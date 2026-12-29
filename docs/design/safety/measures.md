@@ -612,3 +612,7 @@ the compiler 12,240.1 / 12,240.5, `gui` 18,492.9 / 18,492.8, `swagvault` 10,539.
 
 **The container rule.** Same command and unit, before / after: `core` 3,955.6 / 3,958.7, the compiler 12,248.9 / 12,249.7, `gui` 18,494.4 /
 18,504.6, `swagvault` 10,540.7 / 10,545.3.
+
+**The search of what an object owns sees each region once.** With every source strict, `sema` of `gui` did not end after 10 min, in `isHolderOf`; it
+takes 7 s, with 12,359 errors. Same command and unit as above on the sources as they are, before / after: `core` 3,958.7 / 3,959.8, the compiler 12,251.0 /
+12,251.4, `gui` 18,520 / 18,522, `swagvault` 10,536 / 10,537.

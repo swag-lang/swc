@@ -193,6 +193,8 @@ internal struct StreamedImage
     dataUse:      bool
     greenUse:     bool
     placeholders: [2] TexturePlaceholder           // Neutral color and data textures shared by the renderer.
+    lookupRead:   Streaming.Request                // Digest request that may hold verified source bytes.
+    lookupBytes:  u64
     head:         Streaming.Request                // Header, level index and metadata, held while levels load.
     headSize:     u64                              // Bytes of the file the level decodes read, to read them again.
     whole:        Streaming.Request                // The whole file, for images that do not stream by level.
@@ -259,6 +261,7 @@ internal struct ImageStreaming
     localFiles:   Streaming.FileSource
     late source:  *Streaming.FileSource
     retiredPacks: Array!{*Streaming.Pack.Source}     // Kept through reads awaiting source submission.
+    lookupBytes:  u64                              // Upper bound on file bytes held by pending lookups.
     images:       Array!{StreamedImage}     // Indexed like the scene images; `Idle` for the others.
     active:       StreamingIndices
     imageCount:   u32
@@ -500,6 +503,13 @@ internal impl ImageStreaming
         where ends any ImagePlanner.cancelled
     {
         .cancelPreparation(image)
+        if image.lookupRead.isValid() and image.looking
+        {
+            .loader.release(image.head)
+            image.head = {}
+        }
+
+        .releaseLookupRead(image)
         for request in image.requests
         {
             .loader.release(request)
@@ -622,7 +632,7 @@ internal impl ImageStreaming
         return {source: image.backing orelse files, resource: image.backing ? WorldPack.Resource : image.path.toString(), offset: image.offset, size: image.size, profileAsset: image.profileName, profileType: .Texture}
     }
 
-    mtd requestWhole(image: *StreamedImage, retry = false)
+    mtd requestWhole(image: *StreamedImage, retry = false, retained: Streaming.Request = {})
     {
         image.stage       = .Whole
         image.retriedRead = retry
@@ -631,6 +641,7 @@ internal impl ImageStreaming
             .source.reopen(image.path.toString())
         }
 
+        var dependency: [1] Streaming.Request
         var desc = .fileRead(image)
         desc.priority = .headPriority(image)
         desc.parameters = image.cook.decodeParameters()
@@ -648,14 +659,28 @@ internal impl ImageStreaming
             let generation = .cookGeneration
             trackViewCook(ref desc, activity, .Textures, retry, generation)
             desc.serialRead = not image.cook.cpuKey.isEmpty() and .vulkanBc7 != null
-            desc.decode = func|streaming, activity, generation|(context: *Streaming.DecodeContext) fail
+            let reuse = retained.isValid() and .loader.data(retained).count > #sizeof(Cook.VerifiedFileRead)
+            if reuse
+            {
+                dependency[0] = retained
+                desc.size     = 0
+                desc.after    = dependency
+            }
+
+            desc.decode = func|streaming, activity, generation, reuse|(context: *Streaming.DecodeContext) fail
             {
                 let cook     = TextureCook.fromDecode(context)
                 let encoder  = cook.cpuKey.isEmpty() ? null : streaming.vulkanBc7
                 reportViewActivity(activity, .Textures, generation: generation)
                 reportViewCook(activity, .Textures, .Started, generation: generation)
                 defer #fail reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Failed, generation: generation)
-                let cooked = try decodeCooked(context, cook, unwrap streaming.cache, encoder)
+                var digest: Hash.Md5.Digest
+                if reuse
+                {
+                    digest = try Cook.VerifiedFileRead.setInput(context)
+                }
+
+                let cooked = try decodeCooked(context, cook, unwrap streaming.cache, encoder, reuse ? ref digest : null)
                 reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : cooked.partial ? .Failed : .Finished, cooked.format, generation: generation)
                 if cooked.partial and not context.isCancelled()
                 {

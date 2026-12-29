@@ -489,8 +489,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   column changed p50 from 3.93 to 2.06 ms and p99 from 8.99 to 5.32 ms. With only 1% of a
   full column changing, p50 was 0.23 to 0.31 ms and p99 was 0.59 to 0.91 ms. The replay
   included 1%, 10% and 100% changes with and without duplicates, 384 timed frames per case.
-- Next: Compare dirty-only entity columns and full columns in a host replay. Measure the
-  density crossover and tail under live simulation scheduling.
+- Evidence: Eight paired Release runs compared full and dirty-only columns on four logical
+  CPUs. Requiring 4,096 edits before checking for parallel work, down from 32,768, moved
+  the 4,260-edit dirty column's p50 from 0.84 to 0.52 ms and p99 from 1.50 to 0.81 ms
+  with two competing jobs. An 8,192-edit dirty column moved from 1.18 to 0.75 ms p50
+  and 1.76 to 1.16 ms p99. An 8,192-row full column with 82 changes still runs serially
+  after selection, with p50 moving from 79 to 85 microseconds. The two column forms
+  preserve the same placements and publish one journal entry per effective change.
+- Next: Measure the cost of producing the dirty column inside a live game simulation,
+  including its frame-to-frame change density and worker contention.
 - Done when: No-op batches leave bounds, revisions, motion classification and shadow work
   unchanged. Check mirrored and singular transforms, removal races and teleport semantics.
   Report journal writes, atomics, throughput and p99 with simulation active.
@@ -593,6 +600,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   both signed edges, an unaligned follower and a duplicate streamer. A rejected request preserves
   the placements, wind origin and view histories. Vulkan restores identical terrain and scatter
   pixels after shifting the shared origin while a frame is in flight.
+- Progress: `WorldHandoff.publishFrame` and `deliverFrame` carry the host's origin revision with
+  the same packet as its world, views and simulation tick. The snapshot keeps its last applied
+  revision when a full queue rejects a publication or a replacement mirror discards a delta.
+  The retry and full resend apply the newer revision with their paired inputs.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

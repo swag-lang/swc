@@ -134,22 +134,68 @@ private func loadMap(loader: *Ply.TextureLoader, scene: *Scene, directory: maybe
         return NoTexture
     }
 
-    // An absolute path names a co-located image. The loader checks containment for relative paths.
-    var path = name
-    if path[0] == '/' or path[0] == '\\' or (path.count >= 2 and path[1] == ':')
+    if loader.files.baseDirectory.toString() != directory
     {
-        for index in reversed(path.count) where path[index] == '/' or path[index] == '\\' or path[index] == ':'
-        {
-            path = path[index + 1 until]
-            break
-        }
+        loader.files = {baseDirectory: String.from(directory)}
     }
 
-    let texture = loader.load(scene, directory, path)
+    loader.files.sawAmbiguity = false
+    let found   = findReference(ref loader.files, name)
+    let texture = found.isEmpty() ? NoTexture : loader.load(scene, directory, found.toString())
     if texture == NoTexture
     {
-        noteMap(scene, slot, name, "could not be loaded")
+        noteMap(scene, slot, name, loader.files.sawAmbiguity ? "matches several files that differ in case only" : "could not be loaded")
     }
 
     return texture
 }
+
+// Folders of an absolute exporter path that can be found again below the model directory.
+private const MaxReferenceFolders = 8_u64
+
+// Returns the file of the model directory that `name`, taken from the file, stands for, or an empty
+// string. A relative name must stay in the directory. An absolute one is the path of the exporting
+// machine: the longest tail of it that the directory holds wins. A name that differs from its file
+// in case only finds it, unless several files do.
+func findReference(files: *Obj.FileLocator, name: string)->String
+{
+    var relative: String
+    if not isAbsolute(name)
+    {
+        return Path.resolveContained(ref relative, name) and not relative.isEmpty() ? files.existingPath(relative.toString()) : String{}
+    }
+
+    // Starts of the last components, the file name first.
+    var starts: [MaxReferenceFolders + 1] u64
+    var count = 0_u64
+    for index in reversed(name.count) where name[index] == '/' or name[index] == '\\' or name[index] == ':'
+    {
+        if index + 1 < name.count
+        {
+            starts[count] = index + 1
+            count         += 1
+            if count > MaxReferenceFolders
+            {
+                break
+            }
+        }
+    }
+
+    for index in reversed(count)
+    {
+        let tail = name[starts[index] until]
+        if Path.resolveContained(ref relative, tail) and not relative.isEmpty()
+        {
+            let found = files.existingPath(relative.toString())
+            if not found.isEmpty() or files.sawAmbiguity
+            {
+                return found
+            }
+        }
+    }
+
+    return {}
+}
+
+private func isAbsolute(name: string)->bool
+    => name[0] == '/' or name[0] == '\\' or (name.count >= 2 and name[1] == ':')

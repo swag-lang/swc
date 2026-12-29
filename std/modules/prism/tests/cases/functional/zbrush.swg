@@ -478,3 +478,44 @@ func requireInvalid(bytes: [..] const u8, location = #callerlocation)
     groups.end()
     requireInvalid(groups.bytes.toSlice())
 }
+
+// An absolute exporter path finds the longest tail that the model directory holds, whatever the case
+// of its folders, so two images of the same name stay apart.
+#test
+{
+    let folder = CookDirectory.create("prism-goz-map-recovery")
+    expect Directory.create(folder.file("maps"))
+    let red      = Pixel.Image.create(1, 1, .RGB8, [255_u8, 0, 0])
+    let green    = Pixel.Image.create(1, 1, .RGB8, [0_u8, 255, 0])
+    let redPng   = expect red.encodeToBytes(".png")
+    let greenPng = expect green.encodeToBytes(".png")
+    expect File.writeAllBytes(folder.file("maps/paint.png"), redPng.toSlice())
+    expect File.writeAllBytes(folder.file("paint.png"), greenPng.toSlice())
+    expect File.writeAllBytes(folder.file("maps/bumps.png"), redPng.toSlice())
+
+    for authored in ["C:\\GoZProjects\\Default\\Maps\\Paint.png", "/Users/Shared/GoZProjects/Default/maps/paint.png"]
+    {
+        let writer = Writer.mappedSculpt(authored, "D:\\Work\\maps\\bumps.png")
+        let scene  = expect Scene.decode(writer.bytes.toSlice(), "sculpt.goz", folder.path)
+        let color  = scene.materials[0].texture(.BaseColor)
+        Swag.require(color.isPresent() and scene.materials[0].texture(.Normal).isPresent())
+        Swag.require(scene.images[scene.imageOf(color)].pixelColor(0, 0) == Pixel.Color.fromArgb(255, 255, 0, 0))
+    }
+}
+
+// Names that differ in case only are told apart by their exact spelling, and none is chosen otherwise.
+#test
+{
+    #static if #os != Swag.TargetOs.Windows
+    {
+        let folder = CookDirectory.create("prism-goz-map-ambiguity")
+        let image  = Pixel.Image.create(1, 1, .RGB8, [10_u8, 20, 30])
+        let png    = expect image.encodeToBytes(".png")
+        expect File.writeAllBytes(folder.file("paint.png"), png.toSlice())
+        expect File.writeAllBytes(folder.file("PAINT.png"), png.toSlice())
+        let writer = Writer.mappedSculpt("C:\\GoZProjects\\Paint.png", "")
+        let scene  = expect Scene.decode(writer.bytes.toSlice(), "sculpt.goz", folder.path)
+        Swag.require(scene.images.isEmpty())
+        Swag.require(scene.ignoredExtensions.contains(String.from("GoZ diffuse map 'C:\\GoZProjects\\Paint.png' matches several files that differ in case only")))
+    }
+}

@@ -1386,6 +1386,82 @@ func changeWorld(thread: *const Threading.Thread)
     Swag.require(mirror.changedSlots(after, ref slots) and slots.isEmpty())
 }
 
+// Large local draw-table journals can repeat slots while an independent reader still needs
+// the ordered edits. Compare both CPU mirrors against a full refresh through wrap and recovery.
+#test
+{
+    var device, referenceDevice: RecordingDevice
+    let gpu: IDevice = ref device
+    let referenceGpu:            IDevice = ref referenceDevice
+    var table, reference:        DrawTable
+    defer
+    {
+        table.release(gpu)
+        reference.release(referenceGpu)
+    }
+
+    const Slots = 2048_u32
+    const Moved = 1000_u32
+    let scene = rowScene(Slots)
+    var world: RenderWorld
+    world.extract(ref scene)
+    expect table.upload(gpu, ref world, true)
+    expect reference.upload(referenceGpu, ref world, true)
+    var wrapped          = false
+    var journal: Array!{u32}
+    let sweeps:  [5] u32 = [5000, 5000, 5000, 18000, 1]
+    let unique:  [5] u64 = [Moved, Moved, Moved, 0, 1]
+    for visits, step in sweeps
+    {
+        let cursor = world.changeCursor()
+        if step == 2
+        {
+            let added = world.add(0, Matrix4x4.createTranslation({3000, 0, 0}))
+            Swag.require(added.slot == Slots)
+        }
+
+        for change in visits
+        {
+            let slot     = (change % Moved * 257) % Slots
+            let position = Vector3{cast(f32, slot), cast(f32, step * 20000 + change + 1), 0}
+            world.setTransform(world.instanceOf(slot), Matrix4x4.createTranslation(position))
+        }
+
+        expect table.upload(gpu, ref world, true)
+        reference.cursor = {}
+        expect reference.upload(referenceGpu, ref world, true)
+        let end = world.changeCursor()
+        Swag.require(table.cursor == end and table.changes.count == unique[step])
+        Swag.require(table.records.count == reference.records.count and table.cullRecords.count == reference.cullRecords.count)
+        Swag.require(table.meshCounts.toSlice() == reference.meshCounts.toSlice())
+        for slot in world.slotCount()
+        {
+            Swag.require(Memory.bytesEqual(ref table.records[slot], ref reference.records[slot]))
+            Swag.require(Memory.bytesEqual(ref table.cullRecords[slot], ref reference.cullRecords[slot]))
+        }
+
+        let capacity = world.changeRing.count
+        journal.clear()
+        if world.changedSlots(cursor, ref journal)
+        {
+            Swag.require(visits < capacity and journal.count == visits + (step == 2 ? 1 : 0))
+            let first = step == 2 ? 1 : 0
+            for slot, index in journal.toSlice()[first to]
+            {
+                Swag.require(slot == (index % Moved * 257) % Slots)
+            }
+
+            wrapped = wrapped or cursor.serial / capacity != end.serial / capacity
+        }
+        else
+        {
+            Swag.require(visits > capacity and journal.isEmpty())
+        }
+    }
+
+    Swag.require(wrapped)
+}
+
 // A busy producer keeps only the two queued frames. The camera, nested
 // trail points and other view data still belong to the received world.
 #test

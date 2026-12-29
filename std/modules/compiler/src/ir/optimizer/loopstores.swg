@@ -10,8 +10,8 @@ using Core
 //     room -= 1
 // ```
 //
-// Each store must be in a known variable, and the load in another one. A loop that calls a function, or that writes
-// memory in another way, can change everything.
+// A store can change a load in the same variable unless their bytes are disjoint even modulo 64.
+// A loop that calls a function, or that writes memory in another way, can change everything.
 struct LoopStores
 {
     private
@@ -29,6 +29,7 @@ private struct LoopStore
 {
     object: PlaceObject
     number: u32
+    mask:   u64     // Bytes touched, modulo 64
     next:   u32     // Another store of the loop, or `NoValue`
 }
 
@@ -84,7 +85,9 @@ impl LoopStores
         while next != NoValue
         {
             let store = ref .stores[next]
-            if load.object == store.object and load.number == store.number
+            if load.object == store.object and
+               load.number == store.number and
+               load.mask & store.mask != 0
             {
                 return true
             }
@@ -98,6 +101,64 @@ impl LoopStores
 
 private impl LoopStores
 {
+    // A stride divisible by 16, for example, leaves the four low bits of the address unchanged.
+    // Repeat the mask every 16 bits to cover every possible index, even when the address wraps.
+    mtd byteMask(function: *IrFunction, inst: *const IrInst, place: MemoryPlace)->u64
+    {
+        let size = sizeOf(inst.type)
+        if place.object == .Unknown or size == 0 or size >= 64
+        {
+            return Swag.U64.Max
+        }
+
+        var stride = 64_u64
+        if not place.isFixed
+        {
+            let at  = .finder.homes[inst.a]
+            let add = ref function.code[at]
+            if add.op != .Add or add.a != place.base and add.b != place.base
+            {
+                return Swag.U64.Max
+            }
+
+            let scaled = .finder.homes[add.a == place.base ? add.b : add.a]
+            if scaled == NoValue
+            {
+                return Swag.U64.Max
+            }
+
+            let product = ref function.code[scaled]
+            if product.type != .I64 or product.op != .Shl and product.op != .Mul
+            {
+                return Swag.U64.Max
+            }
+
+            let by = .finder.homes[product.b]
+            if by == NoValue or function.code[by].op != .Const
+            {
+                return Swag.U64.Max
+            }
+
+            let bits  = function.code[by].imm
+            let zeros = product.op == .Shl ? bits & 63 : bits == 0 ? 0_u64 : cast(u64, Swag.trailingZeros(bits))
+            stride = 1_u64 << cast(u32, Math.min(zeros, 6_u64))
+        }
+
+        if stride <= size
+        {
+            return Swag.U64.Max
+        }
+
+        var mask = (1_u64 << cast(u32, size)) - 1
+        while stride < 64
+        {
+            mask   |= mask << cast(u32, stride)
+            stride *= 2
+        }
+
+        return Swag.rol(mask, cast(u32, place.offset & 63))
+    }
+
     mtd findStores(function: *IrFunction, places: [..] const KeptPlace, graph: *const FlowGraph)
     {
         var isPrepared: bool
@@ -117,7 +178,7 @@ private impl LoopStores
                     }
 
                     let place = .finder.placeOf(function, places, inst)
-                    .add(loop, place.object, place.number)
+                    .add(loop, place.object, place.number, .byteMask(function, inst, place))
                 }
                 else if traits & .Effect and
                         not (traits & .Ends) and
@@ -141,7 +202,7 @@ private impl LoopStores
                 if place.object != .Unknown
                 {
                     .loadOf[at] = cast(u32, .loads.count)
-                    .loads.add(LoopStore{place.object, place.number, NoValue})
+                    .loads.add(LoopStore{place.object, place.number, .byteMask(function, ref function.code[at], place), NoValue})
                 }
             }
         }
@@ -155,12 +216,12 @@ private impl LoopStores
         while at != NoValue and not .isOpen[outer]
         {
             let store = .stores[at]
-            .add(outer, store.object, store.number)
+            .add(outer, store.object, store.number, store.mask)
             at = store.next
         }
     }
 
-    mtd add(loop: u32, object: PlaceObject, number: u32)
+    mtd add(loop: u32, object: PlaceObject, number: u32, mask: u64)
     {
         const MaxObjects = 8
 
@@ -171,6 +232,7 @@ private impl LoopStores
             let store = ref .stores[at]
             if store.object == object and store.number == number
             {
+                store.mask |= mask
                 return
             }
 
@@ -184,7 +246,7 @@ private impl LoopStores
             return
         }
 
-        .stores.add(LoopStore{object, number, .first[loop]})
+        .stores.add(LoopStore{object, number, mask, .first[loop]})
         .first[loop] = cast(u32, .stores.count - 1)
     }
 }

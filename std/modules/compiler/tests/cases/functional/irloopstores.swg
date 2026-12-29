@@ -10,6 +10,9 @@ private enum Written
     Nothing
     Other       // Another variable
     Same        // The variable that the load reads, at another place
+    Field       // The next eight bytes of each sixteen-byte record
+    Overlap     // One byte in common with the field that the loop reads
+    Both        // Two stores to the same table, one of them to the field that is read
     Unknown     // An address that comes from a parameter
     Called      // A function that has the address
 }
@@ -41,9 +44,12 @@ private func buildLoads(module: *IrModule, written: Written, isNested: bool)
     b.copy(place, other)
     b.jump(ready)
     b.begin(ready)
-    let at    = b.op(.Mul, .I64, b.op(.And, .I64, 3, b.integer(.I64, 7)), b.integer(.I64, 8))
-    let index = b.value(.I64)
-    let sum   = b.value(.I64)
+    let records = written == .Field or written == .Overlap or written == .Both
+    let mask    = b.integer(.I64, records ? 3 : 7)
+    let stride  = b.integer(.I64, records ? 16 : 8)
+    let at      = b.op(.Mul, .I64, b.op(.And, .I64, 3, mask), stride)
+    let index   = b.value(.I64)
+    let sum     = b.value(.I64)
     b.copy(index, b.integer(.I64, 0))
     b.copy(sum, b.integer(.I64, 5))
     let outer = b.addBlock()
@@ -59,7 +65,7 @@ private func buildLoads(module: *IrModule, written: Written, isNested: bool)
     b.begin(loop)
     let item = b.op(.Load, .I64, b.op(.Add, .I64, table, at))
     b.copy(sum, b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 31)), b.op(.Xor, .I64, item, index)))
-    let moved = b.op(.Mul, .I64, b.op(.And, .I64, index, b.integer(.I64, 7)), b.integer(.I64, 8))
+    let moved = b.op(.Mul, .I64, b.op(.And, .I64, index, mask), stride)
     if not isNested
     {
         addWrite(ref b, written, table, other, place, moved, sum)
@@ -89,11 +95,28 @@ private func addWrite(b: *IrWriter, written: Written, table, other, place, moved
 {
     switch written
     {
-    case .Nothing: break
-    case .Other:   b.store(.I64, b.op(.Add, .I64, other, moved), sum)
-    case .Same:    b.store(.I64, b.op(.Add, .I64, table, moved), sum)
-    case .Unknown: b.store(.I64, b.op(.Add, .I64, place, moved), sum)
-    case .Called:  discard b.call(.Call, .Void, 0, [table])
+    case .Nothing:
+        break
+
+    case .Other:
+        b.store(.I64, b.op(.Add, .I64, other, moved), sum)
+
+    case .Same:
+        b.store(.I64, b.op(.Add, .I64, table, moved), sum)
+
+    case .Field, .Overlap, .Both:
+        let address = b.op(.Add, .I64, table, moved)
+        b.store(.I64, address, sum, written == .Overlap ? 7 : 8)
+        if written == .Both
+        {
+            b.store(.I64, address, sum)
+        }
+
+    case .Unknown:
+        b.store(.I64, b.op(.Add, .I64, place, moved), sum)
+
+    case .Called:
+        discard b.call(.Call, .Void, 0, [table])
     }
 }
 
@@ -136,7 +159,11 @@ private func loadsInInner(function: *IrFunction)->u32
             Swag.require(verifyModule(ref module).isValid(), place.toString())
 
             // The load leaves the inner loop unless this one can change what it reads.
-            let canChange = written == .Same or written == .Unknown or written == .Called
+            let canChange = written == .Same or
+                            written == .Overlap or
+                            written == .Both or
+                            written == .Unknown or
+                            written == .Called
             Swag.require(loadsInInner(function) == (canChange and not isNested ? 1_u32 : 0), place.toString())
             Swag.require(checkModule(ref module, ref source), place.toString())
             optimizeModule(ref module, .Full)

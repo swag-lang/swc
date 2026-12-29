@@ -146,6 +146,8 @@ struct Renderer
     virtualTextureMounts:                HashTable!{u32, *VirtualTextureMount} // Virtual base-color overrides by material index.
     virtualTextureUsers:                 [3] SubmitTicket                    // Most recent atlas users, ordered on each queue.
     virtualTextureRanges:                Array!{VirtualTexturePageRange}     // Active shader page ID ranges, sorted by first page ID.
+    virtualTextureLoader:                maybe *Streaming.Loader              // Reads fine virtual pages on a worker.
+    virtualTextureLoads:                 Array!{VirtualTexturePageLoad}      // Bounded claims from live views.
     virtualTextureEpoch:                 u64                                 // Discards feedback from earlier sets of mounts.
     nextVirtualTexturePage:              u32 = 1                             // Page ID zero always means no request.
     packFiles:                           maybe *Streaming.FileSource

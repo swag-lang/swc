@@ -1780,7 +1780,9 @@ private impl Body
                 return true
             }
 
-            if address.index != NoValue or uses > (isMemory ? 2 : 1) or not .isStable(def.b, since)
+            // The reads and writes of two neighboring fields can become one packed load and store.
+            let maxUses = not isMemory ? 1_u32 : .depth ? 4 : 2
+            if address.index != NoValue or uses > maxUses or not .isStable(def.b, since)
             {
                 return false
             }

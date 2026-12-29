@@ -390,3 +390,53 @@ private func buildTransfer(module: *IrModule, type: IrType, size: u32, kind: Tra
         }
     }
 }
+
+// Read either quadword of a pair, in order, even when the output overlaps the pairs.
+#test
+{
+    for type in [IrType.I64, .F64]
+    {
+        for field in [0_u64, 1]
+        {
+            var module: IrModule
+            var b     = IrWriter.start(ref module, "take", .Void, [.I64, .I64, .I64, .I64])
+            let index = b.value(.I64)
+            b.copy(index, b.integer(.I64, 0))
+            let loop = b.addBlock()
+            let done = b.addBlock()
+            b.jump(loop)
+            b.begin(loop)
+            let from  = b.op(.Add, .I64, 0, b.op(.Mul, .I64, index, b.integer(.I64, 16)))
+            let into  = b.op(.Add, .I64, 1, b.op(.Mul, .I64, index, b.integer(.I64, 8)))
+            let place = b.op(.Add, .I64, from, b.integer(.I64, field * 8))
+            b.store(type, into, b.op(.Load, type, place))
+            b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+            b.branch(b.op(.LtU, .I64, index, 3), loop, done)
+            b.begin(done)
+            b.ret(NoValue)
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(countLoops(ref module) == 1)
+            let program = expect JitProgram.compile(ref module)
+            for count in 1_u64 to 61
+            {
+                for distance in [0_u64, 1, 2, 3, 5, 13, 128]
+                {
+                    var values, wanted: [192] u64
+                    for i in values.count
+                    {
+                        values[i] = cast(u64, i) * #wrap 0x9E37_79B9_7F4A_7C15
+                    }
+
+                    wanted = values
+                    for i in count
+                    {
+                        wanted[distance + i] = wanted[i * 2 + field]
+                    }
+
+                    discard cast(Loop, program.address(0))(ref values[0], ref values[distance], 0, count)
+                    Swag.require(values == wanted)
+                }
+            }
+        }
+    }
+}

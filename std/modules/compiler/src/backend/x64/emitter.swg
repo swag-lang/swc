@@ -33,9 +33,10 @@ const NegateF64 = 16_s32
 
 private struct BlockJump
 {
-    end:     u32     // Offset just past the displacement
-    block:   u32
-    isShort: bool
+    end:        u32     // Offset just past the displacement
+    block:      u32     // NoValue for a jump already bound to another one
+    isShort:    bool
+    isOverflow: bool
 }
 
 // Holds a constant that a part of the code needs. A displacement to the pool counts in requests then,
@@ -1218,7 +1219,7 @@ private impl Emitter
 
     mtd bindJumps()
     {
-        for jump, i in .jumps
+        for jump, i in .jumps where jump.block != NoValue
         {
             let target = .labels[jump.block]
             Swag.assert(target != NoLabel)
@@ -3134,6 +3135,11 @@ private impl Emitter
         }
 
         let isShort = .isNear(block, at)
+        if cond == .Overflow and not isShort and .reuseOverflowJump(block)
+        {
+            return
+        }
+
         if isShort
         {
             .asm.byte(0x70 | code)
@@ -3144,10 +3150,45 @@ private impl Emitter
             .asm.byte(0x80 | code)
         }
 
-        .addJump(block, isShort)
+        .addJump(block, isShort, cond == .Overflow)
     }
 
-    mtd addJump(block: u32, isShort: bool)
+    // A conditional jump leaves the flags unchanged. A short jump can
+    // therefore reach the same trap through a nearby long one that tests
+    // the same flags. Only the failing path takes the second jump.
+    mtd reuseOverflowJump(block: u32)->bool
+    {
+        let target = .body.blocks[block]
+        if target.end == target.first or .body.insts[target.end - 1].op != .Trap
+        {
+            return false
+        }
+
+        let end = .asm.size() + 2
+        for i in reversed(.jumps.count)
+        {
+            let other    = .jumps[i]
+            let distance = end - other.end + 6
+            if distance > 128
+            {
+                break
+            }
+
+            if not other.isShort and other.block == block and other.isOverflow
+            {
+                .asm.byte(0x70 | cast(u8, Cond.Overflow))
+                .asm.byte(cast(u8, 256 - distance))
+
+                // Preserve the numbering used by farJumps on another pass.
+                .jumps.add(BlockJump{end, NoValue, true})
+                return true
+            }
+        }
+
+        return false
+    }
+
+    mtd addJump(block: u32, isShort: bool, isOverflow = false)
     {
         if isShort
         {
@@ -3158,7 +3199,7 @@ private impl Emitter
             .asm.dword(0)
         }
 
-        .jumps.add(BlockJump{.asm.size(), block, isShort})
+        .jumps.add(BlockJump{.asm.size(), block, isShort, isOverflow})
     }
 
     // Guesses whether `block`, not written yet, is close enough for a short jump.

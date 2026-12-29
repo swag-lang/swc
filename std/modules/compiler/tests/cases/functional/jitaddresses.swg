@@ -175,3 +175,49 @@ impl UpdateWriter
         }
     }
 }
+
+// Four stores can use the same base and index directly while both still hold their old values.
+#test
+{
+    for isEarly in [false, true]
+    {
+        var module: IrModule
+        var b      = IrWriter.start(ref module, "fields", .I64, [.I64, .I64, .I64, .I64])
+        let offset = b.value(.I64)
+        b.copy(offset, b.integer(.I64, 0))
+        let loop = b.addBlock()
+        let done = b.addBlock()
+        b.jump(loop)
+        b.begin(loop)
+        let at = b.op(.Add, .I64, 0, offset)
+        for k in 4_u64
+        {
+            if k == 2 and isEarly
+            {
+                b.copy(offset, b.op(.Add, .I64, offset, 1))
+            }
+
+            b.store(.I64, at, b.integer(.I64, k + 1), k * 8)
+        }
+
+        if not isEarly
+        {
+            b.copy(offset, b.op(.Add, .I64, offset, 1))
+        }
+
+        b.branch(b.op(.LtU, .I64, offset, 2), loop, done)
+        b.begin(done)
+        b.ret(offset)
+        Swag.require(verifyModule(ref module).isValid())
+        var body: X64.Body
+        body.build(ref module, 0)
+        Swag.require((body.values[at].uses != 0) == isEarly)
+        let program = compileVariant(ref module, 0)
+        var words: [80] u64
+        Swag.require(program.call(0, cast(u64, ref words[0]), 40, 640, 0) == 640)
+        for word, i in words
+        {
+            Swag.require(word == (i % 5 == 4 ? 0_u64 : i % 5 + 1))
+        }
+    }
+}

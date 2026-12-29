@@ -345,7 +345,10 @@ private impl Emitter
                     .emitFetch(op, c, op.registers(copies), mem)
                 }
 
-                .emitPick(op, c, op.registers(copies), op.a == NoValue ? dst : a)
+                if sizeLog2(op.from) < 3
+                {
+                    .emitPick(op, c, op.registers(copies), op.a == NoValue ? dst : a)
+                }
 
             case .Fetch:
                 .emitFetch(op, c, op.registers(copies), mem)
@@ -550,6 +553,20 @@ private impl Emitter
         var low, high = mem
         low.disp  += cast(s32, first * count * stride)
         high.disp += cast(s32, (first + group) * count * stride)
+        if sizeLog2(op.from) == 3
+        {
+            // Read two pairs from each vector, ending the second read at the last requested quadword.
+            // VSHUFPD selects the even lanes of the first and odd lanes of the second, then VPERMQ
+            // puts the middle two quadwords in order.
+            high.disp -= 8
+            asm.vex(true, .None, .Op0F, 0x10, dst, NoReg, memOperand(low))
+            asm.vex(true, .P66, .Op0F, 0xC6, dst, dst, memOperand(high))
+            asm.byte(0x0A)
+            asm.vex(true, .P66, .Op0F3A, 0x00, dst, NoReg, regOperand(dst), w: true)
+            asm.byte(0xD8)
+            return
+        }
+
         if first + group == registers * 2 - 1
         {
             high.disp -= cast(s32, spareBytes(op, op.shape == .Fetch ? op.offset : 0))

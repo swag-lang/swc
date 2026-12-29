@@ -245,3 +245,44 @@ alias SampleProduct = func(s64, s64)->s64
         }
     }
 }
+
+// A result shared by two paths has a local definition before both signs are read.
+// Writing it between the reads invalidates that proof.
+#test
+{
+    for op in [IrOp.Add, .Sub]
+    {
+        for changed in [false, true]
+        {
+            var b: IrBuilder
+            discard b.begin("signs", .I64, [.I64, .I64, .I64, .I64])
+            let result = b.value(.I64)
+            let other  = b.newBlock()
+            let sum    = b.newBlock()
+            let lost   = b.newBlock()
+            let done   = b.newBlock()
+            b.branch(b.compare(.Eq, .I64, 2, 3), other, sum)
+            b.enter(other)
+            b.copy(result, 2)
+            b.jump(done)
+            b.enter(sum)
+            b.raw(op, .I64, result, 0, 1, 0)
+            let left = b.binary(.Xor, .I64, 0, result)
+            if changed
+            {
+                b.copy(result, 3)
+            }
+
+            let right = b.binary(.Xor, .I64, op == .Add ? 1 : 0, op == .Add ? result : 1)
+            let signs = b.binary(.And, .I64, left, right)
+            b.branch(b.compare(.LtS, .I64, signs, b.constant(.I64, 0)), lost, done)
+            b.enter(lost)
+            b.ret(.I64, 3)
+            b.enter(done)
+            b.ret(.I64, result)
+            Swag.require(verifyModule(ref b.module).isValid())
+            Swag.require(countChecked(ref b.module) == (changed ? 0 : 1))
+            Swag.require(checkModule(ref b.module))
+        }
+    }
+}

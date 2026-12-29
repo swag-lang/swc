@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Windows
 #global private
+#global #[Swag.StrictSafety]
 
 using Swag
 

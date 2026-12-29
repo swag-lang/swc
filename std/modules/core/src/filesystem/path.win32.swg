@@ -28,7 +28,11 @@ func absolute(path: string)->String fail
     var length: u64
     for
     {
-        length = cast(u64, try GetFullPathNameW(winPath.buffer, cast(DWORD, buffer.count), buffer.buffer, null))
+        #[Swag.Trusted("'Path.nativePath' ended the path with a zero, and the array has this count of units")]
+        {
+            length = cast(u64, try GetFullPathNameW(winPath.buffer, cast(DWORD, buffer.count), buffer.buffer, null))
+        }
+
         if length < buffer.count
         {
             break

@@ -2283,6 +2283,17 @@ private impl Emitter
             return
         }
 
+        // A difference cannot reverse its operands. When the result would overwrite
+        // the right operand, subtract in the dying left register and copy only once.
+        if what == .Sub and dst != NoReg and right.reg == dst and left != NoReg and
+           not same and not .body.values[inst.a].remat and not .isCopying and .allocator.endsAtRead(inst.a, .current)
+        {
+            .asm.alu(.Sub, wide, left, right)
+            .asm.mov(wide, dst, left)
+            .noteZeroFlag(dst, wide)
+            return
+        }
+
         let target = dst != NoReg and (same or not reads(right, dst)) ? dst : R10
         let held   = inst.flags & .MemB ? right : .kept(right, inst.b)
         let isHeld = held.reg == R10 and right.reg == NoReg and (same or left != NoReg)

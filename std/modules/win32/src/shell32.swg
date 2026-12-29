@@ -1,4 +1,5 @@
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 #foreignlib("shell32")
 using Swag
@@ -555,9 +556,11 @@ const SHCNE_ASSOCCHANGED = 0x08000000_s32
 const SHCNF_IDLIST       = 0x0000_u32
 
 // Who calls these functions answers for what the arguments show and for how much of it there is, as with the
-// functions of the system that receive them: this source stays out of the strict ones, so that a strict caller says it.
+// functions of the system that receive them: 'Swag.NeedsTrust' tells which ones ask this of a strict caller.
 #[Inline]
 {
+    #[Swag.NeedsTrust("pszPath holds MAX_PATH characters"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func SHGetSpecialFolderPathA(hwnd: HWND, pszPath: LPSTR, csidl: s32, fCreate: BOOL) fail
     {
         if not Shell32Priv.SHGetSpecialFolderPathA(hwnd, pszPath, csidl, fCreate)
@@ -566,6 +569,8 @@ const SHCNF_IDLIST       = 0x0000_u32
         }
     }
 
+    #[Swag.NeedsTrust("pszPath holds MAX_PATH characters"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func SHGetSpecialFolderPathW(hwnd: HWND, pszPath: LPWSTR, csidl: s32, fCreate: BOOL) fail
     {
         if not Shell32Priv.SHGetSpecialFolderPathW(hwnd, pszPath, csidl, fCreate)
@@ -574,7 +579,9 @@ const SHCNF_IDLIST       = 0x0000_u32
         }
     }
 
-    #[Swag.Discardable]
+    #[Swag.Discardable,
+      Swag.NeedsTrust("the name ends with a zero, and each array holds nIcons handles"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func ExtractIconExA(lpszFile: LPCSTR, nIconIndex: s32, phiconLarge: maybe *HICON, phiconSmall: maybe *HICON, nIcons: UINT)->UINT fail
     {
         let res = Shell32Priv.ExtractIconExA(lpszFile, nIconIndex, phiconLarge, phiconSmall, nIcons)
@@ -586,7 +593,9 @@ const SHCNF_IDLIST       = 0x0000_u32
         return res
     }
 
-    #[Swag.Discardable]
+    #[Swag.Discardable,
+      Swag.NeedsTrust("the name ends with a zero, and each array holds nIcons handles"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func ExtractIconExW(lpszFile: LPCWSTR, nIconIndex: s32, phiconLarge: maybe *HICON, phiconSmall: maybe *HICON, nIcons: UINT)->UINT fail
     {
         let res = Shell32Priv.ExtractIconExW(lpszFile, nIconIndex, phiconLarge, phiconSmall, nIcons)
@@ -598,6 +607,7 @@ const SHCNF_IDLIST       = 0x0000_u32
         return res
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func SHGetStockIconInfo(siid: SHSTOCKICONID, uFlags: UINT, psii: *SHSTOCKICONINFO) fail
     {
         let result = Shell32Priv.SHGetStockIconInfo(siid, uFlags, psii)
@@ -607,6 +617,8 @@ const SHCNF_IDLIST       = 0x0000_u32
         }
     }
 
+    #[Swag.NeedsTrust("lpData.cbSize is not larger than the structure, and its handles are right"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func Shell_NotifyIconA(dwMessage: DWORD, lpData: *NOTIFYICONDATAA) fail
     {
         if not Shell32Priv.Shell_NotifyIconA(dwMessage, lpData)
@@ -615,6 +627,8 @@ const SHCNF_IDLIST       = 0x0000_u32
         }
     }
 
+    #[Swag.NeedsTrust("lpData.cbSize is not larger than the structure, and its handles are right"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func Shell_NotifyIconW(dwMessage: DWORD, lpData: *NOTIFYICONDATAW) fail
     {
         if not Shell32Priv.Shell_NotifyIconW(dwMessage, lpData)
@@ -623,9 +637,13 @@ const SHCNF_IDLIST       = 0x0000_u32
         }
     }
 
+    #[Swag.NeedsTrust("identifier.cbSize is not larger than the structure"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func Shell_NotifyIconGetRect(identifier: *const NOTIFYICONIDENTIFIER, iconLocation: *RECT)->SHSTDAPI =>
         Shell32Priv.Shell_NotifyIconGetRect(identifier, iconLocation)
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func ShellExecuteA(hwnd: HWND, lpOperation: LPCSTR, lpFile: LPCSTR, lpParameters: LPCSTR, lpDirectory: LPCSTR, nShowCmd: INT)->HINSTANCE fail
         where result from nothing
     {
@@ -639,6 +657,8 @@ const SHCNF_IDLIST       = 0x0000_u32
     }
 
     // Launches the registered shell verb and reports the native failure code.
+    #[Swag.NeedsTrust("info.cbSize is the size of the structure, its strings end with a zero, and its other pointers are right"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func ShellExecuteExW(info: *SHELLEXECUTEINFOW) fail
     {
         if not Shell32Priv.ShellExecuteExW(info)
@@ -647,6 +667,8 @@ const SHCNF_IDLIST       = 0x0000_u32
         }
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func ShellExecuteW(hwnd: HWND, lpOperation: LPCWSTR, lpFile: LPCWSTR, lpParameters: LPCWSTR, lpDirectory: LPCWSTR, nShowCmd: INT)->HINSTANCE fail
         where result from nothing
     {

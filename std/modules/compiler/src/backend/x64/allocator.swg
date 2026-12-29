@@ -179,6 +179,9 @@ impl Allocator
     // Returns whether the place of `value` on the stack must hold zeros above its 32 bits.
     mtd const isWidened(value: u32)->bool => .intervals[.ownerOf(value)].isWidened
 
+    // The last read of the whole group precedes the write of the result at this instruction.
+    mtd const endsAtRead(value, at: u32)->bool => .intervals[.ownerOf(value)].end == at * 4 + 1
+
     // Returns how often `block` runs for one run of the function, more or less.
     mtd const costOf(block: u32)->f32 => .costs[block]
 

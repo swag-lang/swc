@@ -9,7 +9,10 @@ using Win32
 internal func deleteNative(fullName: string) fail
 {
     let winPath = try Path.nativePath(fullName)
-    catch DeleteFileW(winPath.buffer) as e { try Errors.transformWinErrors(e, fullName) }
+    #[Swag.Trusted("'Path.nativePath' ended the path with a zero")]
+    {
+        catch DeleteFileW(winPath.buffer) as e { try Errors.transformWinErrors(e, fullName) }
+    }
 }
 
 internal func moveNative(newName, oldName: string, replace = true) fail
@@ -18,13 +21,16 @@ internal func moveNative(newName, oldName: string, replace = true) fail
     let winOld = try Path.nativePath(oldName)
     let winNew = try Path.nativePath(newName)
     let flags  = MOVEFILE_COPY_ALLOWED | (replace ? MOVEFILE_REPLACE_EXISTING : 0)
-    catch MoveFileExW(winOld.buffer, winNew.buffer, flags) as e
+    #[Swag.Trusted("'Path.nativePath' ended both paths with a zero")]
     {
-        // The legacy move cannot replace an open destination, even when its readers share deletion.
-        // Try the same-volume rename that leaves those readers attached to the previous file.
-        if not replace or not exists(newName) or not replaceSharedFile(newName, winOld.toSlice())
+        catch MoveFileExW(winOld.buffer, winNew.buffer, flags) as e
         {
-            try Errors.transformWinErrors(e, oldName)
+            // The legacy move cannot replace an open destination, even when its readers share deletion.
+            // Try the same-volume rename that leaves those readers attached to the previous file.
+            if not replace or not exists(newName) or not replaceSharedFile(newName, winOld.toSlice())
+            {
+                try Errors.transformWinErrors(e, oldName)
+            }
         }
     }
 }
@@ -35,13 +41,18 @@ private func replaceSharedFile(destination: string, oldName: [..] const u16)->bo
     {
         let target = Utf16.toZeroTerminated(try Path.absolute(destination))
 
-        let handle = try CreateFileW(oldName.buffer,
+        var handle: HANDLE
+        #[Swag.Trusted("The only caller gives the path of 'Path.nativePath', which ends with a zero")]
+        {
+            handle = try CreateFileW(oldName.buffer,
                                      DELETE,
                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                      null,
                                      OPEN_EXISTING,
                                      FILE_FLAG_BACKUP_SEMANTICS,
                                      null)
+        }
+
         defer WinApi.closeHandle(handle)
         try renameHandle(handle, target.toSlice())
         return true
@@ -74,16 +85,20 @@ internal func touchNative(fullName: string) fail
 {
     let winPath = try Path.nativePath(fullName)
 
-    let handle = catch CreateFileW(winPath.buffer,
+    var handle: HANDLE
+    #[Swag.Trusted("'Path.nativePath' ended the path with a zero")]
+    {
+        handle = catch CreateFileW(winPath.buffer,
                                    FILE_WRITE_ATTRIBUTES,
                                    0,
                                    null,
                                    OPEN_EXISTING,
                                    FILE_ATTRIBUTE_NORMAL,
                                    null) as e
-    {
-        try Errors.transformWinErrors(e, fullName)
-        fail e
+        {
+            try Errors.transformWinErrors(e, fullName)
+            fail e
+        }
     }
 
     defer WinApi.closeHandle(handle)
@@ -115,7 +130,12 @@ func exists(fullName: string)->bool
     }
 
     let winPath    = catch Path.nativePath(fullName) { return false }
-    let attributes = catch GetFileAttributesW(winPath.buffer) { return false }
+    var attributes: DWORD
+    #[Swag.Trusted("'Path.nativePath' ended the path with a zero")]
+    {
+        attributes = catch GetFileAttributesW(winPath.buffer) { return false }
+    }
+
     if attributes == 0xFFFFFFFF
     {
         return false
@@ -180,16 +200,20 @@ internal func openNative(fullName: string, mode: FileMode, access: FileAccess, s
     }
 
     let winPath = try Path.nativePath(fullName)
-    let handle  = catch CreateFileW(winPath.buffer,
-                                    desiredAccess,
-                                    shareMode,
-                                    securityPtr,
-                                    creationMode,
-                                    FILE_ATTRIBUTE_NORMAL,
-                                    null) as e
+    var handle: HANDLE
+    #[Swag.Trusted("'Path.nativePath' ended the path with a zero, and the attributes show no descriptor")]
     {
-        try Errors.transformWinErrors(e, fullName)
-        fail e
+        handle = catch CreateFileW(winPath.buffer,
+                                   desiredAccess,
+                                   shareMode,
+                                   securityPtr,
+                                   creationMode,
+                                   FILE_ATTRIBUTE_NORMAL,
+                                   null) as e
+        {
+            try Errors.transformWinErrors(e, fullName)
+            fail e
+        }
     }
 
     return cast(FileHandle, handle)

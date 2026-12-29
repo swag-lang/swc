@@ -9,10 +9,14 @@ func openMetadataHandleNative(fileName: string)->FileHandle fail
     where result from nothing
 {
     let name   = try Path.nativePath(fileName)
-    let handle = catch CreateFileW(name.buffer, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, null, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, null) as error
+    var handle: HANDLE
+    #[Swag.Trusted("'Path.nativePath' ended the path with a zero")]
     {
-        try Errors.transformWinErrors(error, fileName)
-        fail error
+        handle = catch CreateFileW(name.buffer, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, null, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, null) as error
+        {
+            try Errors.transformWinErrors(error, fileName)
+            fail error
+        }
     }
 
     return handle

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 /*
 Windows SDK bindings used by the standard workspace, including Win32, GDI,
 GDI+, XInput, and related system APIs. The API-specific namespaces

@@ -77,7 +77,11 @@ func volumeLocationNative(path: string)->VolumeLocation
     var preferred = mount
     catch
     {
-        try GetVolumePathNamesForVolumeNameW(name.buffer, mounts.buffer, cast(DWORD, mounts.count), ref required)
+        #[Swag.Trusted("The system ended the name of the volume with a zero, and the array has this count of units")]
+        {
+            try GetVolumePathNamesForVolumeNameW(name.buffer, mounts.buffer, cast(DWORD, mounts.count), ref required)
+        }
+
         let first = readVolumePath(mounts.toSlice())
         if not first.isEmpty()
         {
@@ -106,13 +110,16 @@ private func openVolume(mount: string, access: DWORD = cast(DWORD, GENERIC_READ)
     let name = Utf16.toZeroTerminated(device.toString()[until device.count - 1])
     catch
     {
-        return try CreateFileW(name.buffer,
-                               access,
-                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                               null,
-                               OPEN_EXISTING,
-                               0,
-                               null)
+        #[Swag.Trusted("'Utf16.toZeroTerminated' ended the name with a zero")]
+        {
+            return try CreateFileW(name.buffer,
+                                   access,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                   null,
+                                   OPEN_EXISTING,
+                                   0,
+                                   null)
+        }
     } as err
     {
         if denied
@@ -427,7 +434,11 @@ func journalPathNative(root: string, reference: u64)->String
     }
 
     let nativePath = Utf16.toZeroTerminated(path)
-    discard catch GetFileAttributesW(nativePath.buffer) { return {} }
+    #[Swag.Trusted("'Utf16.toZeroTerminated' ended the name with a zero")]
+    {
+        discard catch GetFileAttributesW(nativePath.buffer) { return {} }
+    }
+
     return path
 }
 
@@ -776,7 +787,12 @@ func volumeLinksNative(path: string, names: *Array!{String})->bool
     var buffer: Array!{u16}
     buffer.resize(32768)
     var length = cast(DWORD, buffer.count)
-    let handle = catch FindFirstFileNameW(name.buffer, 0, ref length, buffer.buffer) { return false }
+    var handle: HANDLE
+    #[Swag.Trusted("'Utf16.toZeroTerminated' ended the name with a zero, and the array has this count of units")]
+    {
+        handle = catch FindFirstFileNameW(name.buffer, 0, ref length, buffer.buffer) { return false }
+    }
+
     defer closeNames(handle)
     names.clear()
     for

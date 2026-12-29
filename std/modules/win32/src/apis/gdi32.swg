@@ -1,4 +1,5 @@
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global if #os == Swag.TargetOs.Windows
 #global namespace Gdi32
 
@@ -454,9 +455,10 @@ internal namespace Gdi32Priv
 }
 
 // Who calls these functions answers for what the arguments show and for how much of it there is, as with the
-// functions of the system that receive them: this source stays out of the strict ones, so that a strict caller says it.
+// functions of the system that receive them: 'Swag.NeedsTrust' tells which ones ask this of a strict caller.
 #[Inline]
 {
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func CreateCompatibleDC(hdc: HDC)->HDC fail
     {
         let res = Gdi32Priv.CreateCompatibleDC(hdc)
@@ -468,6 +470,7 @@ internal namespace Gdi32Priv
         return res
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func CreateCompatibleBitmap(hdc: HDC, cx, cy: s32)->HBITMAP fail
     {
         let res = Gdi32Priv.CreateCompatibleBitmap(hdc, cx, cy)
@@ -479,6 +482,7 @@ internal namespace Gdi32Priv
         return res
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func DeleteDC(hdc: HDC) fail
     {
         let res = Gdi32Priv.DeleteDC(hdc)
@@ -488,6 +492,8 @@ internal namespace Gdi32Priv
         }
     }
 
+    #[Swag.NeedsTrust("a DIB section takes its bits with it, which addresses can still show"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func DeleteObject(ho: HGDIOBJ) fail
     {
         let res = Gdi32Priv.DeleteObject(ho)
@@ -497,6 +503,7 @@ internal namespace Gdi32Priv
         }
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func BitBlt(hdc: HDC, x, y, cx, cy: s32, hdcSrc: HDC, x1, y1: s32, rop: DWORD) fail
     {
         let res = Gdi32Priv.BitBlt(hdc, x, y, cx, cy, hdcSrc, x1, y1, rop)
@@ -506,6 +513,8 @@ internal namespace Gdi32Priv
         }
     }
 
+    #[Swag.NeedsTrust("pv holds c bytes"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetObjectA(h: HANDLE, c: s32, pv: LPVOID) fail
     {
         let res = Gdi32Priv.GetObjectA(h, c, pv)
@@ -515,6 +524,8 @@ internal namespace Gdi32Priv
         }
     }
 
+    #[Swag.NeedsTrust("pv holds c bytes"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetObjectW(h: HANDLE, c: s32, pv: LPVOID) fail
     {
         let res = Gdi32Priv.GetObjectW(h, c, pv)
@@ -524,6 +535,8 @@ internal namespace Gdi32Priv
         }
     }
 
+    #[Swag.NeedsTrust("lpvBits holds cb bytes"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetBitmapBits(hbit: HBITMAP, cb: LONG, lpvBits: LPVOID) fail
     {
         let res = Gdi32Priv.GetBitmapBits(hbit, cb, lpvBits)
@@ -533,6 +546,8 @@ internal namespace Gdi32Priv
         }
     }
 
+    #[Swag.NeedsTrust("lpvBits holds cb bytes"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func SetBitmapBits(hbit: HBITMAP, cb: DWORD, lpvBits: LPVOID) fail
     {
         let res = Gdi32Priv.SetBitmapBits(hbit, cb, lpvBits)
@@ -542,6 +557,8 @@ internal namespace Gdi32Priv
         }
     }
 
+    #[Swag.NeedsTrust("pvBuffer holds cjBuffer bytes"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetFontData(hdc: HDC, dwTable: DWORD, dwOffset: DWORD, pvBuffer: LPVOID, cjBuffer: DWORD)->DWORD fail
     {
         let res = Gdi32Priv.GetFontData(hdc, dwTable, dwOffset, pvBuffer, cjBuffer)
@@ -553,6 +570,7 @@ internal namespace Gdi32Priv
         return res
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func CreateFontIndirectA(lplf: *const LOGFONTA)->HFONT fail
     {
         let res = Gdi32Priv.CreateFontIndirectA(lplf)
@@ -564,6 +582,7 @@ internal namespace Gdi32Priv
         return res
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func CreateFontIndirectW(lplf: *const LOGFONTW)->HFONT fail
     {
         let res = Gdi32Priv.CreateFontIndirectW(lplf)
@@ -575,6 +594,7 @@ internal namespace Gdi32Priv
         return res
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func CreateSolidBrush(color: COLORREF)->HBRUSH fail
     {
         let res = Gdi32Priv.CreateSolidBrush(color)
@@ -586,6 +606,7 @@ internal namespace Gdi32Priv
         return res
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func CreatePen(iStyle: s32, cWidth: s32, color: COLORREF)->HPEN fail
     {
         let res = Gdi32Priv.CreatePen(iStyle, cWidth, color)
@@ -597,7 +618,9 @@ internal namespace Gdi32Priv
         return res
     }
 
-    #[Discardable]
+    #[Discardable,
+      Swag.NeedsTrust("lpvBits holds cLines lines of the format of lpbmi, and lpbmi has room for the colors of this format"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetDIBits(hdc: HDC, hbm: HBITMAP, start: UINT, cLines: UINT, lpvBits: LPVOID, lpbmi: *BITMAPINFO, usage: UINT)->s32 fail
     {
         let res = Gdi32Priv.GetDIBits(hdc, hbm, start, cLines, lpvBits, lpbmi, usage)
@@ -609,6 +632,8 @@ internal namespace Gdi32Priv
         return res
     }
 
+    #[Swag.NeedsTrust("pbmi has the colors that its header says"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateDIBSection(hdc: HDC, pbmi: *const BITMAPINFO, usage: UINT, ppvBits: *maybe *void, hSection: HANDLE, offset: DWORD)->HBITMAP fail
         where result from nothing
     {

@@ -41,6 +41,13 @@ ceiling limits the runtime pool. The report gives the observed worker count. The
 one, two and the default, with a second default run at background priority. This workload
 makes scheduling effects repeatable and has no GPU or presentation timings.
 
+## View preparation trace
+
+Run a scheduling round with `--trace-views` to include phase times for each sampled tick
+containing two views. Each `host stages` line contains the mode index, host tick, view index, submission
+serial, start of camera setup, end of culling, view entry and end of submission. The last
+four values are monotonic milliseconds on a common clock, so they can be compared across views.
+
 ## Secondary view cadence
 
 The cadence replay drives a 60 Hz main view, four 15 Hz monitors with staggered starts and

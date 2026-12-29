@@ -300,6 +300,9 @@ internal impl Renderer
     {
         let body = func|request, state, frame, features, lighting, device, followScene = sceneReady.isValid()|(_: Threading.TaskJob) fail
         {
+            let profiler = ref state.frameProfiler
+            let mark     = profiler.beginJob("camera setup")
+            defer profiler.endJob(mark)
             if followScene
             {
                 // A scene upload may have restarted this view's histories and jitter sequence.

@@ -32,8 +32,9 @@ def build(compiler, output, scenario):
     return output / ('prism-host-replay.test.exe' if os.name == 'nt' else 'prism-host-replay.test')
 
 
-def run_replay(artifact, log, workers, reverse=False):
-    env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)))
+def run_replay(artifact, log, workers, reverse=False, trace_views=False):
+    env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)),
+               PRISM_HOST_TRACE_VIEWS=str(int(trace_views)))
     with log.open('w', encoding='utf-8') as stream:
         subprocess.run([str(artifact), 'swag.test'], cwd=log.parent, env=env, stdout=stream,
                        stderr=subprocess.STDOUT, timeout=120, check=True)
@@ -89,10 +90,13 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--scenario', choices=('scheduling', 'cadence'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
+    parser.add_argument('--trace-views', action='store_true', help='record view stages in scheduling replay logs')
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')
     args = parser.parse_args()
     if args.rounds < 1 or args.workers < 1:
         parser.error('rounds and workers must be positive')
+    if args.trace_views and args.scenario != 'scheduling':
+        parser.error('--trace-views requires the scheduling scenario')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     artifact = build(args.compiler.resolve(), output, args.scenario)
@@ -108,7 +112,7 @@ def main():
     replays = []
     for round_index in range(args.rounds):
         log = output / f'replay-{round_index + 1:02}.log'
-        run_replay(artifact, log, args.workers, reverse=round_index % 2)
+        run_replay(artifact, log, args.workers, reverse=round_index % 2, trace_views=args.trace_views)
         replays.append(samples(log))
 
     counts = {workers for _, _, workers in replays}

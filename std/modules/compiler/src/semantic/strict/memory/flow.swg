@@ -51,6 +51,8 @@ struct MemoryFlow
     next:        Array!{u32}
     inner:       Array!{u32}     // Bits of the addresses of the values of a case that each event ends
     wordOwner:   Array!{u32}     // By word: the region that has it, once something asks
+    owned:       RegionVisits     // The regions that something owns
+    gone:        RegionVisits     // Those of the objects that the event at hand ends
     outlined:    MarkTable       // The same as `told`, for the words that a region has in its outline
 }
 
@@ -436,6 +438,12 @@ impl MemoryChecker
             flow.next[event.at] += 1
         }
 
+        flow.owned.start(.graph.regions.count)
+        for ref word in .graph.words where word.use == .Owned
+        {
+            discard flow.owned.add(.graph.find(word.target))
+        }
+
         flow.indexed.start(.graph.regions.count)
         for value in .indexed
         {
@@ -564,6 +572,17 @@ impl MemoryChecker
             }
 
             let endsContent = .endsContent(event)
+            let endsObjects = event.kind == .Class and not endsContent
+            if endsObjects
+            {
+                .readWordOwners()
+                .flow.gone.start(.graph.regions.count)
+                for region in .endedBy(event)
+                {
+                    discard .flow.gone.add(region)
+                }
+            }
+
             for r in event.firstRegion until event.firstRegion + event.regionCount
             {
                 let region = .ended[r]
@@ -574,6 +593,7 @@ impl MemoryChecker
                        not .isOlder(event, holder) and
                        not .flow.fresh.isFresh(holder) and
                        not (endsContent and .flow.fresh.isPlaced(holder)) and
+                       not (endsObjects and holder >= .flow.firstWord and .isGoneWithOwner(cast(u32, holder - .flow.firstWord))) and
                        not .isRenewed(event, holder)
                     {
                         .flow.set(holder)
@@ -586,6 +606,34 @@ impl MemoryChecker
                 .flow.set(.flow.inner[k])
             }
         }
+    }
+
+    // Returns whether a word is in an object that the event at hand ends, and that only views show. Each way to the word goes through one of them,
+    // which the event marks, so that the word needs no mark: an object that the function has afterwards is another one.
+    private mtd isGoneWithOwner(word: u32)->bool
+    {
+        let owner = .flow.wordOwner[word]
+        if owner == NoValue or
+           not .flow.gone.contains(owner) or
+           .graph.regions[owner].flags != .Zero or
+           .flow.owned.contains(owner)
+        {
+            return false
+        }
+
+        var at = .graph.regions[owner].firstLink
+        while at != NoValue
+        {
+            let link = .graph.links[at]
+            if link.kind == .Inside or link.kind == .Same
+            {
+                return false
+            }
+
+            at = link.next
+        }
+
+        return true
     }
 
     // Keeps the calls that run once, and whose new objects have a region of their own.

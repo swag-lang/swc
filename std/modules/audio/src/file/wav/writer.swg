@@ -123,6 +123,7 @@ impl Writer
     // samples: [[Audio.SoundFileEncoding.Pcm16]] or [[Audio.SoundFileEncoding.Pcm24]]. The header is flushed before
     // returning, so an interrupted recording with no samples remains a valid empty file.
     func create(fileName: string, channels: u16, sampleRate: u32, encoding: SoundFileEncoding = .Pcm16)->Writer fail
+        where result from nothing
     {
         if encoding != .Pcm16 and encoding != .Pcm24
         {
@@ -158,6 +159,7 @@ impl Writer
     // fails without changing the file. The file must remain unchanged during validation; an
     // I/O failure after truncation leaves the already playable prefix in place.
     func resume(fileName: string)->Writer fail
+        where result from nothing
     {
         let originalSize = (try File.info(fileName)).size
         var source       = try ByteSource.openFile(fileName)

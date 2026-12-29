@@ -740,6 +740,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   1,512 to 1,625 at full rate. The budgeted main view submitted 357 to 360 times and was
   at most two ticks old. Secondary feeds exceeded their age limits on 29 to 42 samples.
   The recording-device control kept its exact original counts.
+- Evidence: The same replay skips seven host wakes, including the first three after a feed
+  resumes. The recording device counts seven missed main refreshes and five ticks of maximum
+  main sample age. Cadence admits 358 secondary draws instead of 1,645. Three native runs hold
+  the same cadence draw count and only sample the resumed feed from after its camera cut.
 - Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.

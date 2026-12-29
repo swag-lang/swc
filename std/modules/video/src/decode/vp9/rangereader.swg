@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Vp9
 #global internal
 
@@ -24,11 +25,10 @@ impl RangeReader
 
         if remaining >= 8
         {
-            var word: u64
-            Memory.copy(ref word, .bytes.buffer + .offset, 8)
+            let word = Math.readBigEndian!{u64}(.bytes, .offset)
 
             // Fewer than eight buffered bits can remain at refill. Fit seven whole bytes below them.
-            let next = Math.bigEndianToNative(word) & 0xFFFFFFFFFFFFFF00_u64
+            let next = word & 0xFFFFFFFFFFFFFF00_u64
             .code      |= next >> (8 + .extraBits)
             .offset    += 7
             .extraBits += 56
@@ -37,9 +37,8 @@ impl RangeReader
 
         if remaining >= 4
         {
-            var word: u32
-            Memory.copy(ref word, .bytes.buffer + .offset, 4)
-            .code      |= cast(u64, Math.bigEndianToNative(word)) << (24 - .extraBits)
+            let word = Math.readBigEndian!{u32}(.bytes, .offset)
+            .code      |= cast(u64, word) << (24 - .extraBits)
             .offset    += 4
             .extraBits += 32
             return

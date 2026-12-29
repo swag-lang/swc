@@ -64,6 +64,8 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Progress: Discovery lists each adapter's advertised device extensions and specification
   revisions. An opened device lists the names enabled at creation. The native fixture compares
   the advertised facts with the physical query and checks that every enabled name is available.
+  An owned or borrowed view returns a snapshot of its selected adapter, queue families,
+  enabled extensions and device capabilities after startup. A failed startup leaves it empty.
 - Next: Compare available and enabled extension feature bits, and let the host supply optional
   feature preferences.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic

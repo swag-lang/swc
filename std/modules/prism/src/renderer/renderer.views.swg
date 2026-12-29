@@ -117,6 +117,11 @@ impl Renderer
     // host batch. Device jobs use `executor` when given, the renderer's executor
     // when it has one, or the thread that starts and waits for the graph.
     //
+    // To share a submission owner with the host, pin the host's jobs that submit to the same
+    // device to that executor. Task graph predecessors order CPU work. Pass GPU producer tickets
+    // to the consuming submissions to order work across queues. Use the resulting tickets to
+    // drain the work when the host stops scheduling frames.
+    //
     // A nonzero `workers` sizes culling and recording for the available workers.
     // Pool jobs run at `priority`. Each batch clears its reports after its predecessors
     // complete, including on cancellation. Read the reports after the completion job

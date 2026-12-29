@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: VP9 motion vector prediction.
 //! Role: Searches the neighborhood and the preceding frame for the vectors a block may reuse.
 //
@@ -25,7 +27,9 @@ private const CandidateOffsets: [13, 8, 2] s8 = [
 // The bounds of a tile and the blocks around the one being read.
 struct MotionSearch
 {
-    grid:        *BlockGrid
+    #[Swag.View]
+    grid: *BlockGrid
+    #[Swag.View]
     previous:    maybe *BlockGrid     // The preceding frame, when its motion applies.
     signBias:    [4] bool
     firstColumn: u32

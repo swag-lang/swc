@@ -98,7 +98,9 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Progress: A headless host uses one executor for transfer and compute submissions, two Prism
   views and the host's final graphics submission. Three rounds check monotone tickets and
   wait for completion without another view. Lavapipe exposes one native queue for the
-  three roles, and the replay passes with no validation diagnostics.
+  three roles, and the replay passes with no validation diagnostics. A forwarding device traces
+  each public submission to verify the executor thread and monotone tickets for every queue.
+  A pinned drain waits for the last host ticket without submitting another batch.
 - Done when: Run upload, compute, two views and HUD concurrently on distinct queues and on
   aliased queues. Trace one owner per transition, monotone signals and final states returned to
   the host. Reject incompatible native imports. Stop with work outstanding without destroying

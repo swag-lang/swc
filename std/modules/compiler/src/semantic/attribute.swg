@@ -235,6 +235,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"Owns", .Field, .None},
         {"View", .Field, .None},
         {"Up", .Field, .None},
+        {"SelfContained", .Other, .None},
         {"Level", .Field | .Global | .Local | .Parameter, .Text},
         {"LevelOrder", .File, .None},
         {"GuardedBy", .Field | .Global, .Text},

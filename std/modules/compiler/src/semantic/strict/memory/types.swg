@@ -451,6 +451,25 @@ impl MemoryTypes
     // Returns what the mark of a field, or its type, says.
     mtd const useOf(field: u32)->AddressUse => .facts!.useOf(field)
 
+    // Returns whether a type is an interface whose implementations show nothing that their holder owns.
+    mtd const isSealed(type: TypeId)->bool
+    {
+        if type == Native.Invalid
+        {
+            return false
+        }
+
+        let program = unwrap .program
+        let plain   = program.types.plainOf(type)
+        if program.types.kindOf(plain) != .Interface
+        {
+            return false
+        }
+
+        let layout = program.types.interfaceOf(plain)
+        return hasAttribute(program, ref program.symbols[layout.symbol].attributes, "SelfContained")
+    }
+
     // Returns whether a value of `type` has one of type `item` inside, by itself or through what it owns.
     //
     // A type that is not known has everything inside, and is everywhere.

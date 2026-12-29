@@ -408,7 +408,7 @@ private impl Source
                 {
                     recipient.setFailed(read.error)
                 }
-                else if not (job.inPlace and .localCook and recipient.borrowedDestination)
+                else if recipient.verifyBorrowedChunks or not (job.inPlace and .localCook and recipient.borrowedDestination)
                 {
                     .describeChunks(job, recipient)
                 }

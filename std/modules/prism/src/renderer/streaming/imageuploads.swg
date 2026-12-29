@@ -5,29 +5,33 @@ using Core
 // A mapped upload buffer is lent to one load. The loader releases it on its own thread;
 // only the device thread records copies, tests the GPU timeline and reuses the buffer.
 #[Swag.NoCopy]
-struct ImageUpload
+struct MappedUpload
 {
-    buffer:    BufferHandle
-    bytes:     [..] u8 = []
-    released:  Swag.AtomicFlag
-    submitted: u64
+    buffer:        BufferHandle
+    bytes:         [..] u8 = []
+    released:      Swag.AtomicFlag
+    submitted:     u64
+    stagingCharge: u64
 }
 
 #[Swag.NoCopy]
-struct ImageUploadPool
+struct MappedUploadPool
 {
-    device:  maybe *VulkanDevice
-    buffers: Array!{*ImageUpload}
-    bytes:   u64
-    budget:  u64 = 64 * 1024 * 1024
+    device:       maybe *VulkanDevice
+    buffers:      Array!{*MappedUpload}
+    bytes:        u64
+    budget:       u64 = 64 * 1024 * 1024
+    shared:       maybe *Streaming.StagingBudget
+    chargedBytes: u64
 }
 
-impl ImageUploadPool
+impl MappedUploadPool
 {
     // Called after the loader has returned all its borrows. Device destruction handles any
     // last copies still on the GPU timeline.
     mtd opDrop()
     {
+        .shared?.change(0, .chargedBytes, 0, 0)
         if let device = .device
         {
             let gpu: IDevice = device
@@ -39,15 +43,35 @@ impl ImageUploadPool
         }
     }
 
-    mtd acquire(size: u64)->maybe *ImageUpload fail
+    // A loader callback only marks its lease returned. The owner adjusts shared
+    // admission after that callback, without taking any locks on the callback thread.
+    mtd reclaimCharges()
+    {
+        if let shared = .shared where .chargedBytes
+        {
+            var returned = 0_u64
+            for upload in .buffers where upload.released.isRaised() and upload.stagingCharge
+            {
+                returned += upload.stagingCharge
+                upload.stagingCharge = 0
+            }
+
+            .chargedBytes -= returned
+            shared.change(0, returned, 0, 0)
+        }
+    }
+
+    mtd acquire(size: u64)->maybe *MappedUpload fail
         where ends .buffers
     {
+        .reclaimCharges()
         let device        = unwrap .device
         let gpu:  IDevice = device
         let completed     = device.graphicsCompleted()
         let capacity      = Memory.align(size, 4096)
-        var best: maybe *ImageUpload
-        for upload in .buffers where upload.released.isRaised() and upload.submitted <= completed
+        // A release can arrive after the sweep. Its charge must be returned before reuse.
+        var best: maybe *MappedUpload
+        for upload in .buffers where upload.released.isRaised() and not upload.stagingCharge and upload.submitted <= completed
         {
             if upload.bytes.count >= capacity and (not best or upload.bytes.count < best.bytes.count)
             {
@@ -55,10 +79,27 @@ impl ImageUploadPool
             }
         }
 
+        var charge = .shared ? (best ? best.bytes.count : capacity) : 0
+        if charge and not .shared!.tryReserveSpare(charge)
+        {
+            return null
+        }
+
+        defer
+        {
+            if charge
+            {
+                .shared!.change(0, charge, 0, 0)
+            }
+        }
+
         if best
         {
             best.released.reset()
             best.submitted = 0
+            best.stagingCharge = charge
+            .chargedBytes += charge
+            charge = 0
             return best
         }
 
@@ -67,7 +108,7 @@ impl ImageUploadPool
         while .bytes > budget - capacity and index < .buffers.count
         {
             let upload = .buffers[index]
-            if not upload.released.isRaised() or upload.submitted > completed
+            if not upload.released.isRaised() or upload.stagingCharge or upload.submitted > completed
             {
                 index += 1
                 continue
@@ -87,9 +128,12 @@ impl ImageUploadPool
         let buffer = try gpu.createBuffer({size: capacity, usage: .CopySource, memory: .Upload}, [])
         defer #fail gpu.destroyBuffer(buffer)
         let bytes  = try gpu.mapBuffer(buffer)
-        let upload = Memory.new!{ImageUpload}()
-        upload.buffer = buffer
-        upload.bytes  = bytes
+        let upload = Memory.new!{MappedUpload}()
+        upload.buffer        = buffer
+        upload.bytes         = bytes
+        upload.stagingCharge = charge
+        .chargedBytes += charge
+        charge = 0
         .buffers.add(upload)
         .bytes += bytes.count
         return upload
@@ -101,7 +145,7 @@ impl ImageUploadPool
 struct ImageUploadPart
 {
     bytes:  [..] const u8
-    mapped: maybe *ImageUpload
+    mapped: maybe *MappedUpload
     first:  u32
     levels: u32
 }

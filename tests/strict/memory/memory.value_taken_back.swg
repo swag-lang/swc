@@ -226,3 +226,24 @@ func weighted(values: [..] Weighted)
 {
     insertion!{Weighted}(values, func(x, y: Weighted)->s32 => cast(s32, x.weight) - cast(s32, y.weight))
 }
+
+// Right: an inline function takes an array by value as a copy of its bytes, which it only reads.
+#[Swag.Inline]
+func shorter(x, y: [2] String)->bool => x[0].length < y[0].length
+
+func sortPairs(values: [..] [2] String)
+    where values keeps values
+{
+    for var i = 1_u64; i < values.count; i += 1
+    {
+        var value = #relocate values[i]
+        var j     = i
+        while j > 0 and shorter(value, values[j - 1])
+        {
+            values[j] = #relocate values[j - 1]
+            j         -= 1
+        }
+
+        values[j] = #relocate value
+    }
+}

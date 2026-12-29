@@ -18,6 +18,8 @@ private const PacketReady = 1_u32
 // The packet the writer fills.
 private const PacketWriting = 2_u32
 
+private var g_HandoffOrigin: Swag.AtomicValue!{u64}
+
 // Indicates that a slot record leaves the mirror's deformation data in place.
 private const NoDeformationPayload = Swag.U32.Max
 
@@ -503,8 +505,12 @@ struct WorldHandoff
     packets:          [3] WorldChanges
     states:           [3] u32 = [PacketWriting, PacketFree, PacketFree]     // Read and written atomically.
     writer:           u32               // Packet the writer fills.
+    origin:           u64               // Identity assigned by the writer at its first publication.
     published:        u64               // Next serial the writer publishes.
-    received:         u64               // Next serial the reader applies; published atomically.
+    consumed:         u64               // Next serial the reader takes from the queue.
+    received:         u64               // Atomic counter one past the last applied serial.
+    snapshotRequested: u32              // Atomic flag raised by a reader that needs a whole snapshot.
+    waitingForSnapshot: bool            // The reader has asked for a snapshot it has yet to apply.
     deliveryMutex:    Swag.Mutex
     deliveryWake:     Swag.Condition
     deliveryEpoch:    u64               // Cancellation sequence guarded by deliveryMutex.
@@ -555,7 +561,7 @@ impl WorldHandoff
     private mtd publishPacket(source: *const RenderWorld, views: [..] const RenderView, tick: u64, captureViews: bool)->bool
     {
         let cursor = source.changeCursor()
-        if not captureViews and source.lifetime == .lifetime and
+        if not captureViews and not Swag.atomicLoad(ref .snapshotRequested) and source.lifetime == .lifetime and
            cursor.origin == .cursor.origin and
            cursor.serial == .cursor.serial and
            source.meshBoxes.count == .catalogMeshes and
@@ -576,9 +582,19 @@ impl WorldHandoff
             return false
         }
 
+        let needsSnapshot = not .origin or Swag.atomicLoad(ref .snapshotRequested) != 0
+        if needsSnapshot
+        {
+            Swag.atomicStore(ref .snapshotRequested, 0)
+            if not .origin
+            {
+                .origin = g_HandoffOrigin.add(1) + 1
+            }
+        }
+
         let packet = ref .packets[.writer]
         packet.logOrigin = cursor.origin
-        if source.lifetime == .lifetime and source.changedSlots(.cursor, ref packet.log)
+        if not needsSnapshot and source.lifetime == .lifetime and source.changedSlots(.cursor, ref packet.log)
         {
             packet.logFirst = .cursor.serial
             if source.meshBoxes.count > .catalogMeshes
@@ -682,10 +698,21 @@ impl WorldHandoff
                         return .Cancelled
                     }
 
+                    // This packet could not extend the reader's mirror. Publish a baseline.
+                    if Swag.atomicLoad(ref .snapshotRequested)
+                    {
+                        break
+                    }
+
                     .deliveryWake.wait(ref .deliveryMutex)
                 }
 
-                return .Received
+                if Swag.atomicLoad(ref .received) >= wanted
+                {
+                    return .Received
+                }
+
+                continue
             }
 
             if epoch == .deliveryEpoch and .freePacket() == 3
@@ -718,7 +745,9 @@ impl WorldHandoff
     // Applies up to two published packets to `target` in publication order.
     //
     // Returns the number of packets applied. The target holds the state of the last applied
-    // packet, and its change log names the slots that changed.
+    // packet, and its change log names the slots that changed. A replacement mirror requests
+    // a full snapshot from the producer. Until it arrives, deltas without a usable baseline
+    // are discarded and the target keeps its last state.
     //
     // Call it on the thread that renders `target`, while nothing reads `target`.
     mtd receive(target: *RenderWorld)->u64
@@ -731,7 +760,8 @@ impl WorldHandoff
     // Returns the number of applied packets. The mirror and snapshot stay current
     // when it returns zero. A world-only publication clears the frame inputs.
     // Call this on the render thread between render calls, reusing the snapshot
-    // with its mirror. The mirror and views then describe the same simulation tick.
+    // with its mirror. A replacement mirror requests a full snapshot as in
+    // [[Prism.WorldHandoff.receive]]. The mirror and views describe the same simulation tick.
     mtd receiveFrame(target: *RenderWorld, frame: *WorldFrameSnapshot)->u64
     {
         return .receivePackets(target, frame)
@@ -739,10 +769,18 @@ impl WorldHandoff
 
     private mtd receivePackets(target: *RenderWorld, frame: maybe *WorldFrameSnapshot)->u64
     {
+        let first = .consumed
         var result: u64
         defer
         {
-            if result and Swag.atomicLoad(ref .deliveryWaiting)
+            let request = .consumed != 0 and not .waitingForSnapshot and not .hasBase(target, .consumed)
+            if request
+            {
+                .waitingForSnapshot = true
+                Swag.atomicStore(ref .snapshotRequested, 1)
+            }
+
+            if (request or .consumed != first) and Swag.atomicLoad(ref .deliveryWaiting)
             {
                 Sync.scopedLock(ref .deliveryMutex)
                 .deliveryWake.wake()
@@ -753,7 +791,7 @@ impl WorldHandoff
         // it can have ready at once, with one slot reserved for writing.
         for _ in .states.count - 1
         {
-            let expected = Swag.atomicLoad(ref .received)
+            let expected = .consumed
             var next = 3_u32
             for index in 3_u32 where Swag.atomicLoad(ref .states[index]) == PacketReady
             {
@@ -771,22 +809,37 @@ impl WorldHandoff
             }
 
             let packet = ref .packets[next]
-            packet.apply(target)
-            if frame
+            let applied = packet.full or .hasBase(target, expected)
+            .consumed = expected + 1
+            if applied
             {
-                var previous = #move deref frame
-                deref frame = #move packet.frame
-                packet.frame = #move previous
+                packet.apply(target)
+                target.handoffOrigin = .origin
+                target.handoffNext   = .consumed
+                .waitingForSnapshot  = false
+                if frame
+                {
+                    var previous = #move deref frame
+                    deref frame = #move packet.frame
+                    packet.frame = #move previous
+                }
+
+                result += 1
             }
 
             packet.reset()
             Swag.atomicStore(ref .states[next], PacketFree)
-            Swag.atomicStore(ref .received, expected + 1)
-            result += 1
+            if applied
+            {
+                Swag.atomicStore(ref .received, .consumed)
+            }
         }
 
         return result
     }
+
+    private mtd const hasBase(target: *const RenderWorld, expected: u64)->bool
+        => target.handoffOrigin != 0 and target.handoffOrigin == .origin and target.handoffNext == expected
 
     // Returns the slot the writer can take next, or the end of the array when both slots are occupied.
     private mtd freePacket()->u32

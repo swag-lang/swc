@@ -228,6 +228,72 @@ func waitForWorldPacket(handoff: *WorldHandoff, ready: u32, serial: u64)
     })
 }
 
+// A replacement reader needs a full baseline before it can apply changes from the source.
+#test
+{
+    let scene = rowScene(2)
+    var source, mirror, replacement: RenderWorld
+    var handoff: WorldHandoff
+    var initial: WorldFrameSnapshot
+    Swag.require(handoff.publishFrame(ref source, [], 0))
+    Swag.require(handoff.receiveFrame(ref mirror, ref initial) == 1 and initial.hasFrame())
+
+    source.extract(ref scene)
+    replacement.extract(ref scene)
+    let original = source.referenceOf(source.instanceOf(0))
+    let local = replacement.referenceOf(replacement.instanceOf(0))
+    source.setTransform(source.instanceOf(0), Matrix4x4.createTranslation({4, 0, 0}))
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+
+    source.setTransform(source.instanceOf(1), Matrix4x4.createTranslation({7, 0, 0}))
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref replacement) == 0)
+    Swag.require(replacement.resolveInstance(local).isValid())
+    Swag.require(not replacement.resolveInstance(original).isValid())
+
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref replacement) == 1)
+    requireMirror(ref replacement, ref source)
+    Swag.require(replacement.resolveInstance(original) == source.instanceOf(0))
+    Swag.require(not replacement.resolveInstance(local).isValid())
+
+    // Returning to the earlier mirror also needs a snapshot when no changes are queued.
+    Swag.require(handoff.receive(ref mirror) == 0)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    requireMirror(ref mirror, ref source)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 0)
+}
+
+// A producer delivering its last frame can resend it when the reader changes mirrors.
+#test
+{
+    let scene = rowScene(2)
+    var source, mirror, replacement: RenderWorld
+    source.extract(ref scene)
+    var handoff: WorldHandoff
+    var frame: WorldFrameSnapshot
+    let first = handoff.writer
+    Swag.require(handoff.publishFrame(ref source, [], 0))
+    let ready = Swag.atomicLoad(ref handoff.states[first])
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1)
+
+    source.setTransform(source.instanceOf(1), Matrix4x4.createTranslation({5, 0, 0}))
+    var views: [1] RenderView = [{camera: {distance: 5}}]
+    var run = FinalPublication{deliver: func|ref handoff, ref source, ref views|()->WorldDelivery
+        => handoff.deliverFrame(ref source, views, 5)}
+    var writer: Threading.Thread
+    expect writer.init(ref deliverWorld, ref run)
+    expect writer.start()
+    waitForWorldPacket(ref handoff, ready, 1)
+    Swag.require(handoff.receiveFrame(ref replacement, ref frame) == 0)
+    Swag.require(not replacement.instanceCount() and frame.simulationTick() == 0)
+    waitForWorldPacket(ref handoff, ready, 2)
+    Swag.require(Swag.atomicLoad(ref run.done) == 0)
+    Swag.require(handoff.receiveFrame(ref replacement, ref frame) == 1)
+    Swag.require(expect writer.waitFor(5_s))
+    Swag.require(run.outcome == .Received and frame.simulationTick() == 5 and frame.views()[0].camera.distance == 5)
+    requireMirror(ref replacement, ref source)
+}
+
 // The producer can stop after its final removal while both packets are occupied. The wait
 // returns only after the removal is applied, or when the view detaches.
 #test

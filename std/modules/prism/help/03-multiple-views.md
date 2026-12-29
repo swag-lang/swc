@@ -134,6 +134,11 @@ applied the final state. Keep the reader running on its own thread and continue
 requesting frames as needed. Receiving the state leaves the reader to render and
 present it through its usual frame loop.
 
+When the host publishes paired world and view inputs, use [[Prism.WorldHandoff.deliverFrame]]
+to deliver the final tick, even when both hand-off slots are occupied. Keep the world and view
+inputs stable while the producer waits. The reader receives them together with
+[[Prism.WorldHandoff.receiveFrame]].
+
 Detaching or closing a view cancels the wait. A standalone reader can use
 [[Prism.WorldHandoff.cancelDelivery]] to do the same, then
 [[Prism.WorldHandoff.resumeDelivery]] before accepting another delivery wait.

@@ -397,6 +397,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   packets are occupied. Detaching or closing the view cancels the wait; callers can also
   cancel a standalone reader. Concurrency fixtures check receipt after a final removal and
   cancellation during back pressure.
+  WorldHandoff.deliverFrame uses the same wait for the final paired world and view inputs.
+  A two-thread fixture checks the final tick, camera and placement after draining two older
+  packets. Cancelling the producer's wait leaves an already published final tick readable.
 - Next: Measure receipt, rendering and presentation separately in a slow host minimap while
   the simulation is stopped.
 - Related: std.prism.frame.001, std.prism.frame.002, std.prism.frame.007

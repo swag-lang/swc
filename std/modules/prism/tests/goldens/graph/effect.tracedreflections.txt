@@ -8,8 +8,8 @@ resources
   g-buffer target 64x64 Rgb10A2+Rgba16Float+Rgba8Srgb s1 sampled sampled-depth, transient
   linear depth texture 64x64 R32Float storage, history
   linear depth#2 texture 64x64 R32Float storage, history previous
-  lit scene texture 64x64 Rgba16Float mips renderable, history
-  lit scene#2 texture 64x64 Rgba16Float mips renderable, history previous
+  lit scene texture 64x64 Rgba16Float renderable, history
+  lit scene#2 texture 64x64 Rgba16Float renderable, history previous
   hierarchical depth texture 32x32 Rg32Float levels 6 storage, transient
   camera cut texture 1x1 R32Float storage, transient
   ambient occlusion texture 64x64 Rgba16Float storage, transient
@@ -180,15 +180,13 @@ passes
   pass 16 "lit scene copy" Graphics, queue Graphics
     uses scene color:Sampled, g-buffer:Sampled, lit scene:ColorTarget
     texture pass into lit scene, images 1, level 0, clear 0.0000,0.0000,0.0000,0.0000
-    draws 1 (indexed 0), instances 1, triangles 1; copies 0, mip builds 1, structure builds 0
+    draws 1 (indexed 0), instances 1, triangles 1
     push constants 1, bytes 32, sizes 32
     P17: 1 draws, 1 triangles
-    barriers 5
+    barriers 3
       scene color ColorTarget->ShaderRead stages All->Vertex | Fragment
       g-buffer ShaderRead->ShaderRead stages Compute->Vertex | Fragment
       lit scene ShaderRead->ColorTarget discard
-      lit scene ColorTarget->CopyDest
-      lit scene CopyDest->ColorTarget
   pass 17 "output" Graphics, queue Graphics
     uses scene color:Sampled, display:ColorTarget
     pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000

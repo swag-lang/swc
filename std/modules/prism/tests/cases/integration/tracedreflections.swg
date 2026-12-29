@@ -952,3 +952,82 @@ internal func addReflectionPane(scene: *Scene, height: f32, material: u32)
 
     Console.printf("traced reflection cost at 320x180: frame GPU median % ms without, % ms with\n", gpuMs[0], gpuMs[1])
 }
+
+// Hybrid reflections need only the base radiance. Switching a screen-space resolve on
+// reads a new complete mip chain, including when diffuse tracing shares the hybrid history.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene = glossyFloorScene()
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 8, brdfTableSamples: 4})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.reflections.enabled = true
+    renderer.settings.tracedReflections.enabled = true
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 137, height: 79})
+    defer gpu.destroyTarget(target)
+
+    for mode in 4_u32
+    {
+        let diffuse = mode == 1
+        let hybrid  = mode != 2
+        let mips    = diffuse or not hybrid
+        renderer.settings.screenSpace.diffuse.enabled = diffuse
+        renderer.settings.tracedReflections.enabled   = hybrid
+        for _ in 3
+        {
+            expect renderer.render(ref world, glossyFloorCamera(), target, {0, 0, 0, 1})
+        }
+
+        let graph = ref renderer.graph
+        var banks = 0_u32
+        for resource in graph.resources where resource.name == "lit scene"
+        {
+            Swag.require(resource.texture.isValid() and resource.textureDesc.mipmaps == mips,
+                         Format.toString("mode %, previous %, bound %, mipmaps %, expected %", mode, resource.previous,
+                                         resource.texture.isValid(), resource.textureDesc.mipmaps, mips))
+            banks += 1
+        }
+
+        var copies, builds: u32
+        var screenTrace, screenResolve, diffuseResolve: bool
+        for pass in graph.passes where pass.live
+        {
+            switch pass.name
+            {
+            case "lit scene copy":
+                copies += 1
+                for i in pass.firstList until pass.firstList + pass.listCount
+                {
+                    for command in graph.lists[i].commands where command.kind == .GenerateMipmaps
+                    {
+                        builds += 1
+                    }
+                }
+
+            case "traced reflection screen": screenTrace = true
+            case "reflection resolve": screenResolve = true
+            case "diffuse resolve": diffuseResolve = true
+            }
+        }
+
+        Swag.require(banks == 2 and copies == 1 and builds == (mips ? 1 : 0))
+        Swag.require(screenTrace == hybrid and screenResolve == not hybrid and diffuseResolve == diffuse)
+    }
+
+    discard expect Prism.readTarget(gpu, target)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}

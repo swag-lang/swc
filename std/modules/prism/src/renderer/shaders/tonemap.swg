@@ -10,7 +10,7 @@ struct TonemapPush
     background:                         F32x4     // Display color shown where nothing was drawn.
     toneAndGrain:                       u32       // Tone curve in bits 0–6, grading in bit 7, grain strength in bits 8–15, frame phase above.
     bloomLevels:                        s32       // Total bloom weight, negative when the bloom result is at quarter resolution.
-    localGrid:                          S32x2     // Local exposure map size, or zero when it is off.
+    opticalShift:                       F32x2     // Offset added to display XY in [-1, 1] to measure from the optical axis.
     bloom, bloomTexel, exposure, local: u32       // Bloom chain, first texel of the final bloom level, exposure state and local map; zero for none.
     post:                               F32x4     // Bloom intensity, width and height of the common half-size source, saturation minus one.
     contrast:                           u32       // Two half floats for scene contrast, zero for standard local exposure.
@@ -114,9 +114,8 @@ private func bloomAt(push: *const TonemapPush, fragment, outputSize: F32x2)->F32
     return mix(mix(texels[0], texels[1], part.x), mix(texels[2], texels[3], part.x), part.y)
 }
 
-private func localCell(push: *const TonemapPush, at: S32x2)->F32x4
+private func localCell(push: *const TonemapPush, at, size: S32x2)->F32x4
 {
-    let size = push.localGrid
     let cell = clamp(at, cast(S32x2, [0, 0]), size - 1)
     return bufferAt!{F32x4}(push.local)[cast(u32, cell.y * size.x + cell.x)]
 }
@@ -126,7 +125,8 @@ private func localLuminance(push: *const TonemapPush, fragment, outputSize: F32x
 {
     // A partial last cell samples the last texel instead of its nominal center.
     let metered = push.post.yz
-    let source = fragment * metered / outputSize
+    let grid    = cast(S32x2, Swag.ceil(metered / push.spacing))
+    let source  = fragment * metered / outputSize
     let first  = splat2(Swag.floor(push.spacing * 0.5) + 0.5)
     let base   = cast(S32x2, Swag.floor((source - first) / push.spacing))
     let lower  = first + cast(F32x2, base) * push.spacing
@@ -136,7 +136,7 @@ private func localLuminance(push: *const TonemapPush, fragment, outputSize: F32x
     for i in 4_s32
     {
         let corner: S32x2 = [i & 1, i >> 1]
-        let cell          = localCell(push, base + corner)
+        let cell          = localCell(push, base + corner, grid)
         let spatial       = (corner.x != 0 ? f.x : 1 - f.x) * (corner.y != 0 ? f.y : 1 - f.y)
         let difference    = cell.x - pixelLog
         let weight        = spatial * Swag.exp2(-2 * difference * difference)
@@ -285,7 +285,7 @@ func presentScene(vertex: OutputVertex, given: TonemapPush)->F32x4
     {
         // cos^4 falloff of an ideal lens. Measure radius in sensor pixels for any aspect ratio.
         let vignette      = Swag.Shader.unpackHalf2x16(push.effects).y
-        let p             = place * 2 - outputSize
+        let p             = place * 2 - outputSize + push.opticalShift * outputSize
         let radiusSquared = Swag.vecDot(p, p) / Swag.vecDot(outputSize, outputSize)
         let cosSquared    = 1 / (1 + vignette * radiusSquared)
         transmission = cosSquared * cosSquared
@@ -362,7 +362,7 @@ func presentScene(vertex: OutputVertex, given: TonemapPush)->F32x4
         let texture = textureAt(push.source)
         let sampler = samplerAt(push.sampler)
         // Opposite magnification changes about the optical center give the red and blue positions.
-        let shift = (uv * 2 - 1) * (cast(f32, dispersion) * (1.0 / 256.0) / Swag.sqrt(Swag.vecDot(outputSize, outputSize)))
+        let shift = (uv * 2 - 1 + push.opticalShift) * (cast(f32, dispersion) * (1.0 / 256.0) / Swag.sqrt(Swag.vecDot(outputSize, outputSize)))
         let red   = Swag.Shader.sampleLevel(texture, sampler, uv - shift, 0)
         let blue  = Swag.Shader.sampleLevel(texture, sampler, uv + shift, 0)
         // A shifted sample can see through the scene. Fill its uncovered portion with the native channel.

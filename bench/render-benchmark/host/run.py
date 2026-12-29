@@ -17,6 +17,7 @@ HANDOFF_TIMINGS = ('Receipt', 'Render submission', 'Presentation')
 TRANSFORM_MODES = ('Individual', 'Caller column', 'Worker column')
 TRANSFORM_DENSITIES = (1, 13, 50, 100)
 RIG_LOADS = ('Unrelated', 'Sparse', 'Last joint each', 'Half', 'Dense', 'All')
+MORPH_COUNTS = (0, 1, 16, 128, 4096)
 FAMILY_MODES = ('Independent', 'Producer chain', 'Shared overlay')
 FAMILY_SHAPES = tuple((size, count, mode) for size in range(2) for count in (1, 2, 4, 8)
                       for mode in range(1 if count == 1 else len(FAMILY_MODES)))
@@ -24,14 +25,14 @@ FAMILY_SHAPES = tuple((size, count, mode) for size in range(2) for count in (1, 
 
 def build(compiler, output, scenario):
     module = REPO / 'std/modules/prism'
-    if scenario in ('handoff', 'family', 'transforms', 'deformation'):
+    if scenario in ('handoff', 'family', 'transforms', 'deformation', 'morphs'):
         command = [str(compiler), 'build', '--artifact-kind', 'test']
     else:
         command = [str(compiler), 'test', '--engine', 'native', '--artifact-kind', 'executable']
     command.extend(['--module-file', str(module / 'module.swg'), '-bc', 'release',
                     '-n', 'prism-host-replay', '--out-dir', str(output)])
     sources = sorted((module / 'src').rglob('*.swg'))
-    if scenario not in ('handoff', 'deformation'):
+    if scenario not in ('handoff', 'deformation', 'morphs'):
         sources.append(module / 'tests/helpers/recordingdevice.swg')
     sources.append(HERE / f'{scenario}.swg')
     for path in sources:
@@ -234,6 +235,40 @@ def report_rigs(replays):
             print(f'| {label} | {name} | ' + ' | '.join(columns) + ' |')
 
 
+def morph_samples(log):
+    groups = {mode: {} for mode in range(2)}
+    frequency = 0
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if line.startswith('morph clock '):
+            frequency = int(line.split()[2])
+        elif line.startswith('morph '):
+            mode, tick, count, elapsed, journal, palette, bounds = map(int, line.split()[1:])
+            if (tick in groups[mode] or count != MORPH_COUNTS[tick // 4 % len(MORPH_COUNTS)]
+                    or elapsed <= 0 or (journal == 0) != (count == 0)):
+                raise ValueError(f'{log}: invalid morph sample for mode {mode}, tick {tick}')
+            groups[mode][tick] = (elapsed, (journal, palette, bounds))
+
+    expected = set(range(160))
+    if frequency <= 0 or any(ticks.keys() != expected for ticks in groups.values()):
+        raise ValueError(f'{log}: missing clock frequency or morph samples')
+    if any(groups[0][tick][1] != groups[1][tick][1] for tick in expected):
+        raise ValueError(f'{log}: explicit morph selection published different work')
+    return frequency, groups
+
+
+def report_morphs(replays):
+    print(f'{len(replays)} rounds. Median of run p50 / p99 in microseconds.')
+    print('| Changed nodes | Automatic scan | Explicit list |')
+    print('| ---: | ---: | ---: |')
+    for load, count in enumerate(MORPH_COUNTS):
+        columns = []
+        for mode in range(2):
+            runs = [[elapsed * 1_000_000 / clock for tick, (elapsed, _) in groups[mode].items()
+                     if tick // 4 % len(MORPH_COUNTS) == load] for clock, groups in replays]
+            columns.append(duration_summary(runs, (0.5, 0.99)))
+        print(f'| {count:,} | ' + ' | '.join(columns) + ' |')
+
+
 def duration_summary(runs, percentiles):
     ordered = [sorted(run) for run in runs]
     values = [median([median(run) if percentile == 0.5 else run[math.ceil(percentile * len(run)) - 1]
@@ -283,7 +318,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family', 'transforms', 'deformation'), default='scheduling')
+    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family', 'transforms', 'deformation', 'morphs'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
     parser.add_argument('--trace-views', action='store_true', help='record view stages in scheduling replay logs')
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')
@@ -317,6 +352,8 @@ def main():
             replays.append(transform_samples(log))
         elif args.scenario == 'deformation':
             replays.append(rig_samples(log))
+        elif args.scenario == 'morphs':
+            replays.append(morph_samples(log))
         else:
             replay, workers = samples(log)
             replays.append(replay)
@@ -335,6 +372,9 @@ def main():
         return
     if args.scenario == 'deformation':
         report_rigs(replays)
+        return
+    if args.scenario == 'morphs':
+        report_morphs(replays)
         return
 
     if len(counts) != 1:

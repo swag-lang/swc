@@ -39,6 +39,44 @@ using Core, Core.Math
     }
 }
 
+// A deferred pick uses a retained frame's settings only while preparing its own commands.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.samples      = 4
+    renderer.settings.balanceLists = true
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    var retained = RenderedViewFrame{request: {serial: 1, width: 64, height: 64, camera: camera, settings: renderer.settings}}
+    retained.request.settings.samples      = 1
+    retained.request.settings.balanceLists = false
+    var worlds:   ViewWorlds
+    var readback: PickReadback
+    let request = PickRequest{frame: 1, x: 32, y: 32}
+
+    let empty = pickRenderedFrame(ref renderer, ref worlds, false, ref retained, request, ref readback)
+    Swag.require(empty.available and empty.inBounds and not readback.ticket.isValid())
+    Swag.check(renderer.settings.samples == 4 and renderer.settings.balanceLists, "an empty pick changed the active settings")
+
+    worlds.extracted.extract(ref scene)
+    let queued = pickRenderedFrame(ref renderer, ref worlds, false, ref retained, request, ref readback)
+    Swag.require(queued.available and queued.inBounds and readback.ticket.isValid())
+    Swag.check(renderer.settings.samples == 4 and renderer.settings.balanceLists, "a queued pick changed the active settings")
+    expect gpu.wait(readback.ticket)
+    gpu.destroyBuffer(readback.buffer)
+    readback = {}
+
+    device.submissionQuota = device.batches.count
+    let failed = pickRenderedFrame(ref renderer, ref worlds, false, ref retained, request, ref readback)
+    Swag.require(not failed.available and not failed.inBounds and not readback.ticket.isValid())
+    Swag.check(renderer.settings.samples == 4 and renderer.settings.balanceLists, "a failed pick changed the active settings")
+}
+
 private struct WaitingPick
 {
     view:   *View

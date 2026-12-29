@@ -792,6 +792,38 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     Swag.require(world.placementRevision != placement and world.depthRevision > depth)
     requireExtracted(ref world, ref scene)
 
+    cursor = world.changeCursor()
+    scene.nodes[4].weights[0] = 0.75
+    world.refresh(ref scene, [1_u32], [])
+    Swag.require(changedSince(ref world, cursor).isEmpty())
+    Swag.require(world.deformation[world.deformationOf(morph.slot).weights].x == 0.5)
+
+    // A joint refresh with a dense dependency set must still apply the explicit morph.
+    scene.nodes[3].translation.x = 2
+    world.refresh(ref scene, [3_u32], [4_u32, 4, Swag.U32.Max])
+    Swag.require(changedSince(ref world, cursor).toSlice() == [skinned.slot, morph.slot])
+    requireExtracted(ref world, ref scene)
+
+    cursor = world.changeCursor()
+    world.refresh(ref scene, [], [4_u32, 4])
+    Swag.require(changedSince(ref world, cursor).isEmpty())
+    scene.nodes[4].weights.clear()
+    scene.meshes[1].weights[0] = 0.25
+    world.refresh(ref scene, [], [4_u32])
+    Swag.require(changedSince(ref world, cursor).toSlice() == [morph.slot])
+    requireExtracted(ref world, ref scene)
+
+    // Hidden morphs take their current authored weights when placement creates them again.
+    scene.nodes[4].visible = false
+    world.refresh(ref scene, [4_u32], [])
+    cursor = world.changeCursor()
+    scene.nodes[4].weights.add(0.625)
+    world.refresh(ref scene, [], [4_u32])
+    Swag.require(changedSince(ref world, cursor).isEmpty())
+    scene.nodes[4].visible = true
+    world.refresh(ref scene, [4_u32], [])
+    requireExtracted(ref world, ref scene)
+
     // A skin hidden while its joint moves takes the pose of the joint when shown again.
     scene.nodes[0].visible = false
     world.refresh(ref scene, [0_u32])

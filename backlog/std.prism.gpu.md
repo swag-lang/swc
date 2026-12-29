@@ -42,9 +42,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 ### std.prism.gpu.008 — Let the host choose a compatible adapter and inspect the negotiated profile
 
 - Tags: #feature #design #gpu #api
-- Next: Separate adapter enumeration from openDevice. Return a stable identity where available,
-  presentation compatibility, queue families, features enabled versus available, limits and
-  rejection reasons. Accept a host selection and a required versus optional profile.
+- Progress: `VulkanDevice.adapters` inspects headless adapters before opening a device. Each
+  entry reports its Vulkan UUID, API version, classification and first missing prerequisite.
+  A supplied UUID selects exactly that adapter regardless of the driver enumeration order.
+- Next: Report presentation compatibility, queue families and limits before opening. Compare
+  available and enabled features, and let the host supply required and optional profiles.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
   rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip
   control constrain admission.

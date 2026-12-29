@@ -13,6 +13,7 @@ enum VulkanStartupFailure
     RequiredFeature     // A required Vulkan or presentation capability is absent.
     NoHardwareDevice    // Detected adapters do not include an integrated or discrete GPU.
     NoNamedAdapter      // No detected adapter matches the requested adapter name.
+    NoAdapterId         // No detected adapter has the requested Vulkan UUID.
 }
 
 // Reports a Vulkan startup prerequisite that the system does not meet.

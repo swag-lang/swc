@@ -147,6 +147,15 @@ containing two views. Each `host stages` line contains the mode index, host tick
 serial, start of camera setup, end of culling, view entry and end of submission. The last
 four values are monotonic milliseconds on a common clock, so they can be compared across views.
 
+The two-view table counts how often map culling finishes by the main view's submission. It reports
+map cull-to-entry time and main-submit-to-map-entry time separately on the same ticks. The second
+interval is negative if the map enters before the main submission completes. The runner matches
+both stage rows and their submission serials for every sampled tick containing the map.
+
+The two Lavapipe rounds above captured 240 two-view ticks. In every case, map culling finished by
+the main submission. With the automatic host allowance the map's cull-to-entry p50 and p99 were
+2.26 and 6.65 ms. The interval beginning at main submission was 20.6 µs at p50 and 25.7 µs at p99.
+
 The same option emits a `host partition` row for each measured tick and simulation partition.
 It lists the mode, tick and partition, then the ready, start and end timestamps of animation
 and physics. The timestamps use the frequency in `host clock`. A `host workers` row lists the

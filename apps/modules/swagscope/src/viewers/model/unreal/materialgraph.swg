@@ -13,11 +13,18 @@ enum MaterialGraphVariation
     Fragment
 }
 
+enum MaterialGraphFormat
+{
+    Float
+    Unsigned
+}
+
 struct MaterialGraphValue
 {
     id:        u32
     components: u32 = 4
     variation: MaterialGraphVariation
+    format:    MaterialGraphFormat
 }
 
 struct MaterialGraphScope
@@ -59,24 +66,27 @@ private func materialGraphExpression(pattern: string, inputs: [..] const Materia
 
 impl MaterialColorGraph
 {
-    mtd emit(expression: string, variation = MaterialGraphVariation.Uniform, components = 4_u32)->MaterialGraphValue
+    mtd emit(expression: string, variation = MaterialGraphVariation.Uniform, components = 4_u32,
+             format = MaterialGraphFormat.Float)->MaterialGraphValue
     {
         .count += 1
-        .code += Format.toString("    let v%: F32x4 = %\n", .count, expression)
-        return {id: .count, variation: variation, components: components}
+        let type = format == .Unsigned ? "U32x4" : "F32x4"
+        .code += Format.toString("    let v%: % = %\n", .count, type, expression)
+        return {id: .count, variation: variation, components: components, format: format}
     }
 
-    mtd emitProjected(center, x, y: string, components: u32)->MaterialGraphValue
+    mtd emitProjected(center, x, y: string, components: u32, format = MaterialGraphFormat.Float)->MaterialGraphValue
     {
-        let value = .emit(center, .Projected, components)
+        let type = format == .Unsigned ? "U32x4" : "F32x4"
+        let value = .emit(center, .Projected, components, format)
         // These taps are only used when the graph eventually samples a texture at this coordinate.
-        .code += Format.toString("    let x%: F32x4 = %\n    let y%: F32x4 = %\n    discard x%\n    discard y%\n",
-                                 value.id, x, value.id, y, value.id, value.id)
+        .code += Format.toString("    let x%: % = %\n    let y%: % = %\n    discard x%\n    discard y%\n",
+                                 value.id, type, x, value.id, type, y, value.id, value.id)
         return value
     }
 
     mtd apply(pattern: string, inputs: [..] const MaterialGraphValue, components = 0_u32,
-              level = MaterialGraphVariation.Uniform)->MaterialGraphValue
+              level = MaterialGraphVariation.Uniform, format = MaterialGraphFormat.Float)->MaterialGraphValue
     {
         var variation = level
         var width = components
@@ -103,10 +113,10 @@ impl MaterialColorGraph
         {
             let x = materialGraphExpression(pattern, inputs, "x")
             let y = materialGraphExpression(pattern, inputs, "y")
-            return .emitProjected(center, x, y, width)
+            return .emitProjected(center, x, y, width, format)
         }
 
-        return .emit(center, variation, width)
+        return .emit(center, variation, width, format)
     }
 
     mtd constant(value: Vector4, components = 1_u32)->MaterialGraphValue

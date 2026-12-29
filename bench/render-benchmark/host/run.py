@@ -181,6 +181,40 @@ def partition_samples(log, replay):
     return (frequency, timings), changes
 
 
+def view_submission_serial(tick, view):
+    return tick + (tick + MAP_INTERVAL - 1) // MAP_INTERVAL + view + 1
+
+
+def view_stage_samples(log, replay):
+    _, modes = replay
+    stages = {}
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if not line.startswith('host stages '):
+            continue
+
+        fields = line.split()[2:]
+        mode, tick, view, serial = map(int, fields[:4])
+        key = mode, tick, view
+        marks = tuple(map(float, fields[4:]))
+        if key in stages or serial != view_submission_serial(tick, view):
+            raise ValueError(f'{log}: invalid view stage identity for {key}')
+        if len(marks) != 4 or any(not math.isfinite(mark) or mark <= 0 for mark in marks) or marks != tuple(sorted(marks)):
+            raise ValueError(f'{log}: invalid view stages for {key}')
+        stages[key] = marks
+
+    pairs = [(mode, tick) for mode, ticks in modes.items() for tick in ticks if tick % MAP_INTERVAL == 0]
+    expected = {(mode, tick, view) for mode, tick in pairs for view in range(len(RECORDING_VIEWS))}
+    if stages.keys() != expected:
+        raise ValueError(f'{log}: incomplete two-view stage trace')
+
+    by_mode = {mode: {} for mode in modes}
+    for mode, tick in pairs:
+        _, _, _, main_submit = stages[mode, tick, 0]
+        _, map_cull, map_enter, _ = stages[mode, tick, 1]
+        by_mode[mode][tick] = map_cull <= main_submit, (map_enter - map_cull) * 1000, (map_enter - main_submit) * 1000
+    return by_mode
+
+
 def recording_samples(log, replay):
     _, modes = replay
     recordings = {(mode, view): {} for mode in modes for view in range(len(RECORDING_VIEWS))}
@@ -194,7 +228,7 @@ def recording_samples(log, replay):
         key = mode, view
         if key not in recordings or tick in recordings[key]:
             raise ValueError(f'{log}: invalid command recording view for {(mode, tick, view)}')
-        expected_serial = tick + (tick + MAP_INTERVAL - 1) // MAP_INTERVAL + view + 1
+        expected_serial = view_submission_serial(tick, view)
         if serial != expected_serial or min(pieces, dropped) < 0 or (mode == 0 and pieces):
             raise ValueError(f'{log}: invalid command recording identity for {(mode, tick, view)}')
         if any(not math.isfinite(value) or value < 0 for value in (delay, work)) or (not pieces and (delay or work)):
@@ -679,6 +713,19 @@ def report_partitions(traces, modes):
         print(f'| {label} | {changes:,} | {count:,} | {100 * changes / count:.1f}% |')
 
 
+def report_view_preparation(replays, modes):
+    print('\nTwo-view preparation. Median of run p50 / p95 / p99 in microseconds.')
+    print('| Mode | Map culled by main submit | Map cull to entry | Main submit to map entry |')
+    print('| --- | ---: | ---: | ---: |')
+    for mode, label in enumerate(modes):
+        runs = [replay[mode].values() for replay in replays]
+        total = sum(len(run) for run in runs)
+        early = sum(row[0] for run in runs for row in run)
+        timings = [duration_summary([[row[index] for row in run] for run in runs], (0.5, 0.95, 0.99))
+                   for index in (1, 2)]
+        print(f'| {label} | {early:,} / {total:,} | ' + ' | '.join(timings) + ' |')
+
+
 def report_recording_trace(replays, modes):
     print('\nCommand recording by view. Median of run p50 / p95 / p99 in microseconds.')
     print('| Mode | View | Timed frames | Timed lists | Untimed frames | Incomplete frames | Dispatch | CPU work |')
@@ -760,6 +807,7 @@ def main():
     replays = []
     traces = []
     recordings = []
+    view_stages = []
     native_timings = []
     counts = set()
     trace_views = args.trace_views or args.native_scheduling
@@ -793,6 +841,7 @@ def main():
             if trace_views:
                 traces.append(partition_samples(log, replay))
                 recordings.append(recording_samples(log, replay))
+                view_stages.append(view_stage_samples(log, replay))
             if args.native_scheduling:
                 native_timings.append(native_scheduling_samples(log, replay))
 
@@ -844,6 +893,7 @@ def main():
         report(replays, modes)
     if traces:
         report_partitions(traces, modes)
+        report_view_preparation(view_stages, modes)
         report_recording_trace(recordings, modes)
     if native_timings:
         print('\nNative scheduling, from simulation commit. Median of run p50 / p95 / p99 in microseconds.')

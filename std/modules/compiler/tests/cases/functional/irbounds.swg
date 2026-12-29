@@ -378,6 +378,9 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Unknown
         Capped
         Late
+        Reset
+        ResetLimit
+        ResetUnknown
         Grid
         ExtraRow
         Wider
@@ -399,8 +402,9 @@ func buildBounds(b: *IrBuilder, seed: u64)
             let stop   = b.addBlock()
             let done   = b.addBlock()
             let nested = kind >= .Grid
-            let turns  = nested ? 16_s64 : (isSigned ? 256_s64 : 257) + (kind == .Extra ? 1 : 0)
-            let seed   = kind == .Seed ? (isSigned ? -1_s64 : 1) : 0
+            let resets = kind >= .Reset and kind <= .ResetUnknown
+            let turns  = nested ? 16_s64 : (isSigned or resets ? 256_s64 : 257) + (kind == .Extra ? 1 : 0)
+            let seed   = resets ? 15_s64 : kind == .Seed ? (isSigned ? -1_s64 : 1) : 0
             var first  = 0_s64
             switch kind
             {
@@ -442,6 +446,20 @@ func buildBounds(b: *IrBuilder, seed: u64)
 
             b.begin(next)
             b.copy(sum, total)
+            if resets
+            {
+                // Starting again at 15 can only shorten the sum. A reset
+                // to the limit can overflow on the very next addition.
+                let restart = b.addBlock()
+                let join    = b.addBlock()
+                b.branch(b.op(.Eq, .I8, item, b.integer(.I8, 0)), restart, join)
+                b.begin(restart)
+                let value = kind == .ResetLimit ? (isSigned ? -32768_s64 : 65535) : seed
+                b.copy(sum, kind == .ResetUnknown ? b.op(.Truncate, .I16, 1) : b.integer(.I16, value))
+                b.jump(join)
+                b.begin(join)
+            }
+
             var limit = b.integer(.I64, turns)
             switch kind
             {
@@ -507,7 +525,12 @@ func buildBounds(b: *IrBuilder, seed: u64)
             discard prover.run(code, ref graph)
             discard cfg.run(code)
             Swag.require(verifyModule(ref module).isValid())
-            let fits = kind == .Fits or kind == .Offset or kind == .Narrow or kind == .Capped or kind == .Grid
+            let fits = kind == .Fits or
+                       kind == .Offset or
+                       kind == .Narrow or
+                       kind == .Capped or
+                       kind == .Grid or
+                       kind == .Reset
             Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("% %", kind, isSigned).toString())
         }
     }

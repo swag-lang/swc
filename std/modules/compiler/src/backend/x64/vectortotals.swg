@@ -201,7 +201,7 @@ private impl Vectorizer
         for
         {
             let op = ref .body().vectorOps[at]
-            if op.shape != .Widen or sizeLog2(.body().vectorOps[op.a].type) < least
+            if op.shape != .Widen or op.b != NoValue or sizeLog2(.body().vectorOps[op.a].type) < least
             {
                 return at
             }
@@ -392,8 +392,7 @@ private impl Vectorizer
         return NoValue
     }
 
-    // Two signed words multiply without loss in 32 bits. Their products add to a value
-    // in -2147418112..2147483648, just one above the signed range.
+    // Computes products of words for a total of 64 bits, pairing them when they fit.
     mtd widePairs(op: VectorOp, signedSum: bool)->u32
     {
         var signedA, signedB: bool
@@ -401,11 +400,25 @@ private impl Vectorizer
         let b = .rootOf(op.b, 1, ref signedB)
         let x = .body().vectorOps[a]
         let y = .body().vectorOps[b]
-        if x.type != .I16 or y.type != .I16 or
-           (not signedA and x.max > greatestSigned(.I16)) or
-           (not signedB and y.max > greatestSigned(.I16))
+        if x.type != .I16 or y.type != .I16
         {
             return NoValue
+        }
+
+        if (not signedA and x.max > greatestSigned(.I16)) or (not signedB and y.max > greatestSigned(.I16))
+        {
+            // Unsigned words multiply exactly in 32 bits. Interleave the low and high
+            // halves of each product before extending to the width of the total.
+            if signedA or signedB
+            {
+                return NoValue
+            }
+
+            .isWordDot = true
+            let low     = .binaryOp(.Mul, .I16, a, b)
+            let high    = .addOp(VectorOp{shape: .Binary, type: .I16, code: VectorCode{.P66, .Op0F, 0xE4}, a: a, b: b})
+            let product = .addOp(VectorOp{shape: .Widen, type: .I32, a: low, b: high})
+            return .widen(product, .I64, op.type == .I32 and signedSum)
         }
 
         // Extending a negative product without its sign changes the sum.
@@ -415,7 +428,7 @@ private impl Vectorizer
             return NoValue
         }
 
-        .hasPairs = true
+        .isWordDot = true
         let pair = .pairOp(PairSumWords, .I32, a, b)
 
         // Squares never need a sign, and a byte or a nonnegative operand excludes -32768.
@@ -424,7 +437,7 @@ private impl Vectorizer
             return .widen(pair, .I64, not nonnegative)
         }
 
-        // Only two products of -32768 by itself can reach 2^31. Shift the interval
+        // Two signed products add up to -2147418112..2147483648. Shift the interval
         // down one in 32 bits before extending it and restore the unit in 64 bits.
         let biased = .binaryOp(.Sub, .I32, pair, .constantOp(.I32, 1))
         return .binaryOp(.Add, .I64, .widen(biased, .I64, true), .constantOp(.I64, 1))

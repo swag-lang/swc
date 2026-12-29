@@ -114,7 +114,7 @@ private impl Vectorizer
         return .shiftOp(.ShrS, type, .shiftOp(.Shl, type, wide, unused), unused)
     }
 
-    // Returns an operation of the loop with the same shape, type, operand and sign, or `NoValue`.
+    // Returns an operation of the loop with the same shape, type, operands and sign, or `NoValue`.
     mtd findTwin(op: VectorOp)->u32
     {
         for i in .firstOp until cast(u32, .body().vectorOps.count)
@@ -122,6 +122,7 @@ private impl Vectorizer
             let other = ref .body().vectorOps[i]
             if other.shape == op.shape and
                other.a == op.a and
+               other.b == op.b and
                other.type == op.type and
                other.offset == op.offset and
                other.isSigned == op.isSigned

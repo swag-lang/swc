@@ -205,6 +205,21 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(smaller, .Overflow, 2, 12)
 }
 
+// Scaling a valid index keeps it below the scale, whether each position is
+// computed directly or built by adding one truncated step per turn.
+#test
+{
+    requireStops("func run(i, n: u32)->u8 { if n == 0 or i >= n { return 0 }\n    return cast(u8, i * #wrap 256 / n) }", 0)
+    requireStops("func run(i, n: u32)->u8 { if n == 0 or i >= n { return 0 }\n    return cast(u8, i * #wrap 255 / n) }", 0)
+    requireStops("func run(n: u32)->u8 { if n == 0 { return 0 }\n    let step = 65536 / n\n    var p = 0_u32\n    var t = 0_u8\n    for _ in n { t ^= cast(u8, p >> 8)\n    p += #wrap step }\n    return t }", 0)
+    let equal = "func run(i, n: u32)->u8 { if i > n { return 0 }\n    return cast(u8, i * #wrap 256 / n) }\n#main { Swag.print(run(4, 4)) }"
+    expectTrap(equal, .Overflow, 2, 12)
+    let other = "func run(n, w: u32)->u8 { if w == 0 { return 0 }\n    let step = 65536 / w\n    var p = 0_u32\n    var t = 0_u8\n    for _ in n { t ^= cast(u8, p >> 8)\n    p += #wrap step }\n    return t }\n#main { Swag.print(run(3, 2)) }"
+    expectTrap(other, .Overflow, 5, 23)
+    let changing = "func run(n: u32)->u8 { var w = n\n    var i = 0_u32\n    var p = 0_u32\n    var t = 0_u8\n    while i < w { t ^= cast(u8, p >> 8)\n    if w < 4 { w += 1 }\n    p += #wrap 65536 / w\n    i += 1 }\n    return t }\n#main { Swag.print(run(1)) }"
+    expectTrap(changing, .Overflow, 5, 24)
+}
+
 // Two equal counts share their proof, and one that is at least as large does too.
 #test
 {

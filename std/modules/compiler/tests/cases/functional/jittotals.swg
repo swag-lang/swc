@@ -270,6 +270,9 @@ private enum Dot
     Square        // A nonnegative pair can reach 2^31
     Unsigned      // Zero-extend a possibly negative product
     Mixed         // A word can exceed the signed maximum
+    Full          // Multiply two unsigned words in 64 bits
+    Low           // Zero-extend their 32-bit product
+    LowSigned     // Interpret the same product as signed
 }
 
 // Only the sum of two products of the most negative word by itself reaches 2^31.
@@ -289,12 +292,15 @@ private enum Dot
         let done = b.addBlock()
         b.jump(loop)
         b.begin(loop)
-        let type   = shape == .Wide ? IrType.I64 : .I32
+        let full   = shape >= .Full
+        let type   = shape == .Wide or shape == .Full ? IrType.I64 : .I32
         let offset = b.op(.Mul, .I64, index, b.integer(.I64, 2))
-        let x      = b.op(.ExtendS, type, b.op(.Load, .I16, b.op(.Add, .I64, 0, offset)))
-        let y      = shape == .Square ? x : b.op(shape == .Mixed ? .ExtendU : .ExtendS, type, b.op(.Load, .I16, b.op(.Add, .I64, 1, offset)))
+        let first  = b.op(.Add, .I64, 0, offset)
+        let second = b.op(.Add, .I64, 1, offset)
+        let x      = b.op(full ? .ExtendU : .ExtendS, type, b.op(.Load, .I16, first))
+        let y      = shape == .Square ? x : b.op(full or shape == .Mixed ? .ExtendU : .ExtendS, type, b.op(.Load, .I16, second))
         let prod   = b.op(.Mul, type, x, y)
-        let term   = type == .I64 ? prod : b.op(shape == .Unsigned ? .ExtendU : .ExtendS, .I64, prod)
+        let term   = type == .I64 ? prod : b.op(shape == .Unsigned or shape == .Low ? .ExtendU : .ExtendS, .I64, prod)
         b.copy(total, b.op(.Add, .I64, total, term))
         b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
         b.branch(b.op(.LtU, .I64, index, 2), loop, done)
@@ -304,13 +310,14 @@ private enum Dot
 
         var body: X64.Body
         body.build(ref module, 0)
-        var paired: bool
+        var paired, split: bool
         for ref op in body.vectorOps
         {
             paired = paired or (op.shape == .Binary and op.code.opcode == X64.PairSumWords)
+            split  = split or (op.shape == .Binary and op.code.opcode == 0xE4)
         }
 
-        Swag.require(paired == (shape <= .Square), Format.toString("dot %", shape).toString())
+        Swag.require(paired == (shape <= .Square) and split == full, Format.toString("dot %", shape).toString())
 
         var left, right: [Count] s16
         let program = expect JitProgram.compile(ref module)
@@ -319,10 +326,16 @@ private enum Dot
         {
             left[i]  = i % 8 < 4 ? Swag.S16.Min : cast(s16, i * 713)
             right[i] = i % 8 < 2 ? Swag.S16.Min : i % 8 < 4 ? Swag.S16.Max : cast(s16, i * 351)
-            let a = cast(s64, left[i])
-            let c = shape == .Mixed ? cast(s64, cast #bit(u16, right[i])) : cast(s64, right[i])
+            if i % 8 == 4
+            {
+                left[i]  = -1
+                right[i] = -1
+            }
+
+            let a = full ? cast(s64, cast #bit(u16, left[i])) : cast(s64, left[i])
+            let c = full or shape == .Mixed ? cast(s64, cast #bit(u16, right[i])) : cast(s64, right[i])
             let p = a * (shape == .Square ? a : c)
-            wanted += shape == .Unsigned ? cast(s64, cast(u32, p)) : p
+            wanted += shape == .Unsigned ? cast(s64, cast(u32, p)) : shape == .LowSigned ? cast(s64, cast(s32, p)) : p
             let result = cast(Loop, program.address(0))(ref left, ref right, i + 1)
             Swag.require(result == cast(u64, wanted), Format.toString("dot % index %", shape, i).toString())
         }

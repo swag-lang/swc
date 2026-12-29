@@ -742,9 +742,18 @@ private impl Emitter
         let asm  = ref .asm
         let dst  = op.regs[0]
         let code = op.code
-        for c in 1 until op.registers(copies)
+        // Independent pairs halve the number of partial integer totals at each step.
+        var count = op.registers(copies)
+        while count > 1
         {
-            asm.vex(true, code.prefix, code.map, cast(u8, code.opcode), dst, dst, regOperand(op.regs[c]))
+            let half = (count + 1) / 2
+            for c in count - half
+            {
+                let into = op.regs[c]
+                asm.vex(true, code.prefix, code.map, cast(u8, code.opcode), into, into, regOperand(op.regs[c + half]))
+            }
+
+            count = half
         }
 
         // Fold the vector in two until one lane is left.

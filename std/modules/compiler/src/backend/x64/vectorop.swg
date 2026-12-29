@@ -51,7 +51,7 @@ enum VectorShape: u8
     MulHigh         // High half of the 64-bit products of `a` and `b`, which is the same in every lane
     MulAdd          // `code` on the product of `a` and `b`, and on `c`
     Blend           // The lanes of `a` where mask `c` is set, those of `b` elsewhere
-    Widen           // The lanes of `a`, extended to twice their size
+    Widen           // The lanes of `a`, extended to twice their size, with high halves from `b` when present
     Narrow          // The low half of the lanes of `a`, or the high half of lanes of 64 bits when `offset` is not zero
     Accumulate      // `code` on accumulator `a` and `b`
     Keep            // Accumulator `a` takes the lanes of `b` where mask `c` is set

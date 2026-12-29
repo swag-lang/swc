@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Image
 #global internal
 
@@ -24,14 +25,12 @@ func mix4(a, b: Math.Vector4, t: f32)->Math.Vector4
     }
 
     // Between two components of the same sign, `Math.lerp` has a single formula.
-    let first  = Math.Simd.load(ref a.x)
-    let second = Math.Simd.load(ref b.x)
+    let first  = vectorLanes(a)
+    let second = vectorLanes(b)
     let signs  = cast #bit(Math.Simd.U32x4, first) ^ cast #bit(Math.Simd.U32x4, second)
     if t > 0 and t < 1 and Swag.vecMask(signs) == 0
     {
-        var result: Math.Vector4
-        Math.Simd.store(ref result.x, first + Math.Simd.splat(t) * (second - first))
-        return result
+        return lanesVector(first + Math.Simd.splat(t) * (second - first))
     }
 
     return {Math.lerp(a.x, b.x, t), Math.lerp(a.y, b.y, t), Math.lerp(a.z, b.z, t), Math.lerp(a.w, b.w, t)}
@@ -120,7 +119,9 @@ func cubeAcrossEdge(face: u32, i, j, size: s32)->CubeTexel
 // The fixed parameters of one sampling operation, shared by all of its taps.
 internal struct Probe
 {
+    #[Swag.View]
     texture:   *const Texture
+    #[Swag.View]
     sampler:   *const Sampler
     layer:     u32     // Array layer, or cube face
     first:     u32     // First face of the cube in an array of cubes.

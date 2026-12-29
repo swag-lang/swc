@@ -165,6 +165,8 @@ struct Strings
         fileDlg_TitleSaveFile:     string = "Save File"                                       // File dialog title when saving a file.
         fileDlg_TitleSelectFile:   string = "Select File"                                     // File dialog title when picking one file.
         fileDlg_TitleSelectFiles:  string = "Select Files"                                    // File dialog title when picking several files.
+        breadcrumb_ParentFolders:  string = "Parent Folders…"                                 // Opens the list of hidden parents.
+
         fileDlg_TitleSelectFolder: string = "Select Folder"                                   // File dialog title when picking a folder.
         fileDlg_NewFolderTitle:    string = "New Folder"                                      // Title of the folder-creation dialog.
         fileDlg_NewFolderField:    string = "Name"                                            // Label of the folder-name field.

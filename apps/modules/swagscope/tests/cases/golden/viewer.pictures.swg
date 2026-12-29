@@ -55,15 +55,8 @@ using Core, Pixel, Gui, Viewers
             view.imageView.show(false)
         }
 
-        window.explorer = Explorer.create(window.documentPanel, window)
-        window.explorer.setShown(false)
-        window.explorerActive = true
-        window.refreshExplorerCaption()
-        host.surface.setTitle("Swag Scope")
-        host.surfaceWnd.sendResizeEvent()
+        showPicturedReturn(ref host, window)
 
-        window.refreshPaneBar()
-        window.applyLayout()
         let button = window.paneBar.back
         Swag.require(button.isLocallyVisible())
 
@@ -75,4 +68,40 @@ using Core, Pixel, Gui, Viewers
         golden += light ? ".paper" : ".ink"
         Pixel.Testing.assertImageGolden(ref image, golden.toString())
     }
+}
+
+// The return arrow and the file glyph stay distinct when the path shows only its leaf.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = openFramedViewerWindow(ref host, picturedFixture("txt/comprehensive.txt"), false, 300, 420)
+    showPicturedReturn(ref host, window)
+    let pane = window.paneBar
+    let path = pane.address.breadcrumb
+    path.layout()
+    Swag.require(pane.back.isLocallyVisible() and path.items.back().icon.isValid())
+    for item, index in path.items where index + 1 < path.items.count
+    {
+        Swag.require(item.bodyRect.isEmpty())
+    }
+
+    var image = host.renderSettled(ref host.surfaceWnd)
+    checkPaneBar(pane)
+    let bar = pane.surfaceRect()
+    image.crop({cast(s32, bar.x), cast(s32, bar.y), cast(s32, bar.width), cast(s32, bar.height)})
+    Pixel.Testing.assertImageGolden(ref image, "viewer.return.file-icon.compact.ink")
+}
+
+func showPicturedReturn(host: *Testing.HeadlessHost, window: *ViewerWindow)
+{
+    window.explorer = Explorer.create(window.documentPanel, window)
+    window.explorer.setShown(false)
+    window.explorerActive = true
+    window.refreshExplorerCaption()
+    host.surface.setTitle("Swag Scope")
+    host.surfaceWnd.sendResizeEvent()
+
+    window.refreshPaneBar()
+    window.applyLayout()
 }

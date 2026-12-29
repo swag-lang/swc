@@ -306,6 +306,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with the join. The immediate case added 0.16 ms of CPU submission time in the median
   and changed from one submission to two, with similar GPU start. Use the existing join
   in production while testing when a split pays off.
+- Evidence: The [replay report](../tools/std/prism/profile/README.md#replay-a-delayed-screen-pass)
+  drains pending profiler results before capture stops. A three-worker lavapipe run retained
+  15 calibrated frames per delay. In the delayed group, the first list was ready after a
+  median of 25.6 µs and GPU work started after 21.02 ms, always after the tail completed.
+  The submitting thread recorded the delayed overlay on five of 15 frames.
 - Done when: Quantify idle time removed, extra submissions, CPU overhead and full GPU span.
   Preserve draw order, query pairing and resource lifetimes on one and multiple queues.
   Inject an error after the prefix and retire its resources without publishing incomplete

@@ -498,6 +498,9 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   across the local, baked and shared tiers. A cached fallback is reused when requested under a
   different diagnostic name. The Vulkan fixture holds the compile lanes at zero, draws the
   fallback, then publishes the exact pipeline without a blocking stage compile.
+- Progress: The Vulkan fixture also withholds the resolve once capture is ready. Both
+  standalone and G-buffer capture keep rendering through the forward pass with identical
+  pixels, no blocking shader compile and no pipeline wait, with CPU or GPU culling.
 - Next: Add a host request for a zone or view with explicit ready, safe fallback, pending,
   unsupported and failed outcomes. Allow explicit loading waits. Trace takePrepared, first
   native format creation and lockedVariant during an interactive replay.

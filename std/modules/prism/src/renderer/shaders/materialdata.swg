@@ -51,7 +51,7 @@ struct MaterialConstants
     diffuseTransmission: F32x4          // Color, factor.
     subsurfaceRadius:    F32x4          // World-space RGB lengths, then the share scattered.
     subsurfaceColor:     F32x4          // Scattering albedo, then one when the material gives it.
-    mappings:            [MaterialTextureCount * 2] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W and the texture of the cooked normal Z in the second one, zero for none.
+    mappings:            [FirstShaderTexture * 2] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W and the texture of the cooked normal Z in the second one, zero for none.
     maps:                [MaterialTextureCount] U32x2     // Texture and sampler of each map.
     reflectionStrength:  f32            // Share of the reflected environment that comes from the material, negative for mirror-ball projection.
     vertexColorChannels: u32            // RGB in bit zero, alpha in bit one.

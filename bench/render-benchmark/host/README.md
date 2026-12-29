@@ -118,9 +118,23 @@ four values are monotonic milliseconds on a common clock, so they can be compare
 
 The same option emits a `host partition` row for each measured tick and simulation partition.
 It lists the mode, tick and partition, then the ready, start and end timestamps of animation
-and physics. The timestamps use the frequency in `host clock`. For each partition, start minus
-ready measures dispatch delay. End minus start measures worker time. The ordinary report uses
-the intervals from predecessor work and leaves the readiness clock disabled.
+and physics. The timestamps use the frequency in `host clock`. A `host workers` row lists the
+same mode, tick and partition, followed by the animation and physics thread IDs.
+
+The partition report takes the maximum ready-to-start delay in each tick and sums the
+start-to-end intervals across the eight partitions. It gives the median of run p50, p95 and
+p99 for animation and physics. The worker table counts partitions whose physics job ran on
+a different thread from their animation job. Trace rows cover the fixed modes and the
+optional `--changing-allowance` mode.
+
+Four Release rounds per occupancy on an AMD EPYC 7763 used four logical CPUs and three
+pool workers. The trace covered 230,400 partitions across all modes, with matched simulation
+and indexed instance totals. The changing allowance gave these p95 times in microseconds.
+
+| Held workers | Animation dispatch | Physics dispatch | Animation work | Physics work | Thread changes |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0/3 | 649.6 | 27.0 | 181.4 | 155.1 | 1,502 / 19,200 |
+| 1/3 | 771.9 | 26.3 | 191.3 | 147.8 | 732 / 19,200 |
 
 Each `host recording` row identifies the mode, host tick, view, submission serial, timed
 command-list pieces, dropped profiler jobs, the largest ready-to-record delay, and total

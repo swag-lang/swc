@@ -53,10 +53,10 @@ impl Builder
     }
 
     // Adds stack 100 with its base layer 101.
-    mtd addStack(properties = "")
+    mtd addStack(properties = "", baseProperties = "")
     {
         .objects.append(Format.toString("AnimationStack: 100, \"AnimStack::Take\", \"\" {\nProperties70: {\n%\n}\n}\n", properties))
-        .addLayer(101)
+        .addLayer(101, baseProperties)
     }
 
     mtd addLayer(id: s64, properties = "")
@@ -298,6 +298,18 @@ func requireX(scene: Scene, time, x: f32)
     Swag.require(near(layered("P: \"Weight\", \"Number\", \"\", \"A\",50\nP: \"BlendMode\", \"enum\", \"\", \"\",1"), {10, 0, 0}))
     Swag.require(near(layered("P: \"Weight\", \"Number\", \"\", \"A\",50\nP: \"BlendMode\", \"enum\", \"\", \"\",2"), {6, 0, 0}))
     Swag.require(near(layered("P: \"Mute\", \"bool\", \"\", \"\",1"), {2, 0, 0}))
+
+    // A muted base leaves the value at rest, which the upper layer still offsets.
+    var builder: Builder
+    builder.addModel(20, 0, "Null", "P: \"Lcl Translation\", \"Lcl Translation\", \"\", \"A\",1,0,0")
+    builder.addStack(baseProperties: "P: \"Mute\", \"bool\", \"\", \"\",1")
+    builder.addLayer(102)
+    builder.addNode(110, 101, 20, "Lcl Translation")
+    builder.addNode(111, 102, 20, "Lcl Translation")
+    builder.addCurve(120, 110, "d|X", [0, 4], Linear)
+    builder.addCurve(121, 111, "d|X", [10, 10], Linear)
+    let scene = expect builder.load()
+    Swag.require(near(valueAt(samplerOf(ref scene, .Translation), 0.5), {11, 0, 0}))
 }
 
 #test

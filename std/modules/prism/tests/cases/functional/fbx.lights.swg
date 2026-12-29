@@ -136,6 +136,65 @@ func scaling(x, y, z: f32)->String => Format.toString("P: \"Lcl Scaling\", \"\",
     }
 }
 
+// A light that does not cast light emits nothing, during a clip too.
+#test
+{
+    const Off = "P: \"LightType\", \"enum\", \"\", \"\",0\nP: \"Intensity\", \"Number\", \"\", \"A\",300\nP: \"CastLight\", \"bool\", \"\", \"\",0"
+    Swag.require(lightScene(Off, "", "").lights[0].intensity == 0)
+
+    const Animated = """
+
+        AnimationStack: 100, "AnimStack::Take", "" {
+         Properties70: {
+             P: "LocalStop", "KTime", "Time", "",46186158000
+         }
+        }
+        AnimationLayer: 101, "AnimLayer::Base", "" {
+        }
+        AnimationCurveNode: 200, "AnimCurveNode::CastLight", "" {
+        }
+        AnimationCurve: 300, "AnimCurve::", "" {
+         KeyTime: *2 {
+             a: 0,46186158000
+         }
+         KeyValueFloat: *2 {
+             a: 1,0
+         }
+         KeyAttrFlags: *1 {
+             a: 2
+         }
+         KeyAttrDataFloat: *4 {
+             a: 0,0,0,0
+         }
+         KeyAttrRefCount: *1 {
+             a: 2
+         }
+        }
+
+        """
+    const Links = "C: \"OO\",101,100\nC: \"OO\",200,101\nC: \"OP\",200,31,\"CastLight\"\nC: \"OP\",300,200,\"d|CastLight\""
+    let scene   = lightScene("P: \"Intensity\", \"Number\", \"\", \"A\",300", "", "", Animated, Links)
+    Swag.require(scene.lights[0].intensity == 3 and scene.animations.count == 1)
+    let clip    = ref scene.animations[0]
+    let sampler = ref clip.samplers[clip.channels[0].sampler]
+    Swag.require(clip.channels.count == 1 and clip.channels[0].path == .LightIntensity)
+    Swag.require(sampler.values[0] == 3 and sampler.values.back() == 0)
+}
+
+// The geometric transform of a model places its light, as it places its mesh.
+#test
+{
+    const Offset = "P: \"GeometricTranslation\", \"Vector3D\", \"Vector\", \"\",100,200,300\nP: \"GeometricRotation\", \"Vector3D\", \"Vector\", \"\",90,0,0"
+    let scene  = lightScene("P: \"LightType\", \"enum\", \"\", \"\",2", "", Offset)
+    let worlds = scene.worldTransforms()
+    for node, index in scene.nodes where node.light != NoLight
+    {
+        // Centimeters. A light shines down -Y, which the turn brings to -Z.
+        Swag.require(worlds[index].transformPoint({}).isEqualEpsilon({1, 2, 3}, 1e-4))
+        Swag.require(worlds[index].transformDirection({0, 0, -1}).normalized().isEqualEpsilon({0, 0, -1}, 1e-4))
+    }
+}
+
 // What a scene cannot hold is named.
 #test
 {

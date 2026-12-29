@@ -532,6 +532,7 @@ impl InfoSheet
     // Set `closeButton` to false when a persistent opener toggles the sheet instead.
     #[Swag.Discardable]
     func create(parent: *Wnd, id: maybe WndId = null, closeButton = true)->*InfoSheet
+        where result from parent
     {
         with let result = Wnd.create!{InfoSheet}(parent, null, {}, id)
         {

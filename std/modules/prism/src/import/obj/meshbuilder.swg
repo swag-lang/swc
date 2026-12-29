@@ -215,6 +215,11 @@ impl MeshBuilder
         }
 
         .cutter.cut(.outline.toSlice())
+        if let report = .document.options.onPolygonFallback where .cutter.fallback != .None
+        {
+            try report(faceIndex, .cutter.fallback)
+        }
+
         .cornerVertices.resize(corners.count)
         .cornerVertices.fill(NoIndex)
         for index in .cutter.triangles

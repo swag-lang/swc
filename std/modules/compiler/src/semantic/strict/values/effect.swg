@@ -117,15 +117,16 @@ impl EffectReader
     }
 
     // Prepares the reading of the functions of a program again, with what their signatures say now. `isPlain` tells that only what
-    // they write is asked.
-    mtd restart(program: *const Program, signatures: *const StrictSignatures, isPlain: bool)
+    // they write is asked. Without `effects`, any closure that a call receives can run.
+    mtd restart(program: *const Program, signatures: *const StrictSignatures, isPlain: bool, effects: maybe *const ThreadEffects = null)
         where .program keeps program
         where .signatures keeps signatures
+        where .effects keeps effects
         where ends .found
     {
         .program    = program
         .signatures = signatures
-        .effects    = null
+        .effects    = effects
         .isPlain    = isPlain
         .found.clear()
         .found.resize(program.module.functions.count)

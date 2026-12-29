@@ -270,3 +270,59 @@ const Fold = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n"
         Swag.require(bare.triangleCount() == 1, Format.toString("%", encoding))
     }
 }
+
+// A comb's rectangular notches have an exact area. Filling any notch gives
+// overlapping triangles or triangles with reversed winding.
+#test
+{
+    const Teeth = 1024
+    const Width = Teeth * 2 + 1
+    var source = String.from(Format.toString("v 0 0 0\nv % 0 0\nv % 2 0\n", Width, Width))
+    for tooth in Teeth
+    {
+        let right = Width - 1 - 2 * tooth
+        let left  = right - 1
+        source += Format.toString("v % 2 0\nv % 1 0\nv % 1 0\nv % 2 0\n", right, right, left, left)
+    }
+
+    source += "v 0 2 0\nf 1 2 3\nf"
+    for corner in 4 * Teeth + 4
+    {
+        source += Format.toString(" %", corner + 1)
+    }
+
+    source += "\nf 1 2 3\n"
+    var fallbacks: Array!{u32}
+    let scene = load(source, {onPolygonFallback: func|ref fallbacks|(face: u32, reason: PolygonFallback) fail
+    {
+        Swag.require(reason == .EarTestLimit)
+        fallbacks.add(face)
+    }})
+    Swag.require(fallbacks.toSlice() == [1_u32])
+    let mesh  = ref scene.meshes[0].primitives[0]
+    var reversed = 0_u64
+    var coverage = 0_f32
+    for triangle in mesh.triangleCount()
+    {
+        let a = mesh.positions[mesh.indices[triangle * 3]]
+        let b = mesh.positions[mesh.indices[triangle * 3 + 1]]
+        let c = mesh.positions[mesh.indices[triangle * 3 + 2]]
+        let area = (b - a).cross(c - a).z * 0.5
+        reversed += area < 0 ? 1 : 0
+        coverage += Math.abs(area)
+    }
+
+    Swag.require(reversed > 0 and coverage > Width * 4 - Teeth)
+
+    var files = documentFiles()
+    let path  = files.write("comb.obj", source.toSlice())
+    var rejected: Swag.Error
+    var reported = false
+    discard catch Scene.load(path, {onPolygonFallback: func|ref reported|(face: u32, reason: PolygonFallback) fail
+    {
+        Swag.require(face == 1 and reason == .EarTestLimit)
+        reported = true
+        fail Errors.InvalidFormatError{"the face needs an approximate triangulation"}
+    }}) into rejected
+    Swag.require(reported and rejected.value() is Errors.InvalidFormatError)
+}

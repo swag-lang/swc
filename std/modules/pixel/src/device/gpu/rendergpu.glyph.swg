@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Math, Core.Math.Simd
 
 enum GpuGlyphMode
@@ -36,6 +38,7 @@ private func glyphEffectData(params: FontEffectParams)->DeviceShaders.GlyphEffec
 impl GpuPaintRecording
 {
     mtd drawGlyph(renderer: *RenderGpu, glyph: GpuGlyphState, brush: DeviceShaders.BrushPush, blend: Gpu.BlendMode, colorMask: Gpu.ColorWriteMask) fail
+        where ends .list
     {
         if not glyph.atlas.handle.isValid()
         {
@@ -126,6 +129,11 @@ internal impl RenderGpu
     }
 
     mtd updateFont(record: *GpuPaintRecording, cache: *GlyphCache) fail
+        where ends record.uploadedCaches
+        where ends record.list
+        where ends record.uploadedAtlases
+        where record.uploadedCaches keeps cache
+        where record.uploadedAtlases keeps cache.atlases
     {
         if record.uploadedCaches.contains(cache)
         {
@@ -141,6 +149,9 @@ internal impl RenderGpu
     }
 
     mtd uploadFontAtlas(record: *GpuPaintRecording, atlas: *GlyphAtlas)->GpuTexture fail
+        where ends record.uploadedAtlases
+        where ends record.list
+        where record.uploadedAtlases keeps atlas
     {
         if not .hasFontAtlas(atlas)
         {
@@ -149,12 +160,16 @@ internal impl RenderGpu
             let format = atlas.bytesPerPixel == 1 ? Gpu.TextureFormat.R8 : .Rgba8
             let id     = try .allocateTexture(width, height, atlas.data.toSlice(), false, true, format)
             atlas.texture.attach(cast(TextureHandle, id), atlas.bytesPerPixel == 1 ? .Gray8 : .RGBA8, width, height, .generation)
+            let created = try .resolveTexture(atlas.texture)
             if atlas.dirty
             {
-                record.uploadedAtlases.add(atlas)
+                #[Swag.Trusted("The command list comes from the frame ring of the device, and never lives in the storage of this array")]
+                {
+                    record.uploadedAtlases.add(atlas)
+                }
             }
 
-            return try .resolveTexture(atlas.texture)
+            return created
         }
 
         let image = try .resolveTexture(atlas.texture)
@@ -167,19 +182,23 @@ internal impl RenderGpu
         let height = atlas.dirtyMaxY - atlas.dirtyMinY
         let row    = cast(u64, width) * atlas.bytesPerPixel
         let staged = try .uploads.allocate(row * height)
-        let source = atlas.data.storage()
+        let source = atlas.data.toSlice()
         let xBytes = cast(u64, atlas.dirtyMinX) * atlas.bytesPerPixel
         for y in height
         {
             let at = (cast(u64, atlas.dirtyMinY) + y) * atlas.width + xBytes
-            Memory.copy(staged.bytes.buffer + y * row, source + at, row)
+            Slice.copy(staged.bytes[y * row until y * row + row], source[at until at + row])
         }
 
         record.finishPass()
         record.list.barrier(Gpu.Barrier.ofTexture(image.handle, .ShaderRead, .CopyDest))
         record.list.copyBufferToTextureRegion(staged.buffer, staged.offset, {texture: image.handle}, {atlas.dirtyMinX, atlas.dirtyMinY, width, height})
         record.list.barrier(Gpu.Barrier.ofTexture(image.handle, .CopyDest, .ShaderRead))
-        record.uploadedAtlases.add(atlas)
+        #[Swag.Trusted("The command list comes from the frame ring of the device, and never lives in the storage of this array")]
+        {
+            record.uploadedAtlases.add(atlas)
+        }
+
         return image
     }
 }

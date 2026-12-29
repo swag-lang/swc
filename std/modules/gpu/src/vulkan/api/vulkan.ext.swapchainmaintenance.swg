@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global export
 #global namespace Vulkan
 
@@ -22,6 +23,7 @@ struct VkSwapchainPresentFenceInfoEXT
         sType:          VkStructureType = .VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_EXT
         pNext:          maybe *const void
         swapchainCount: u32
+        #[Swag.View]
         pFences:        maybe [*] const VkFence
     }
 }

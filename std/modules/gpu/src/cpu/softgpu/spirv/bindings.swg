@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace SoftGpu.Spirv
 
@@ -57,6 +58,7 @@ interface IBindings
 
 internal struct StorageImageView
 {
+    #[Swag.View]
     texture:    maybe *Image.Texture
     level:      u32
     firstLayer: u32

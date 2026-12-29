@@ -184,6 +184,15 @@ internal impl BorrowedView
             return false
         }
 
+        let profiler = .renderer.profiler()
+        let measured = profiler.frameStats().frameRequest
+        profiler.collect(gpu)
+        if profiler.frameStats().frameRequest != measured
+        {
+            Sync.scopedLock(ref view.mutex)
+            view.updateFrameStats(profiler.frameStats())
+        }
+
         .startPick(view)
         if not view.hasRequest()
         {
@@ -318,7 +327,6 @@ internal impl BorrowedView
             work.settings    = softwareInteractiveSettings(work.settings)
         }
 
-        let profiler = .renderer.profiler()
         profiler.setEnabled(profiling or statistics or view.snapshot.isRecording())
         profiler.setPipelineStatistics(statistics)
         if work.relight and work.environment.pixels.isEmpty()

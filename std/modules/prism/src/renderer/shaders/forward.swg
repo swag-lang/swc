@@ -165,7 +165,7 @@ func pickSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, g
             let normal = key.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
             reader.isFront = front
             let shape   = surfaceFrame(normal, input.tangent, front)
-            let core    = reader.core(ref shape, base.xyz, input.place, frame.wetnessSources, push.drawTable, input.instance)
+            let core    = reader.core(ref shape, base.xyz, input.place, frame, push.drawTable, input.instance)
             let encoded = encodeOctahedral(core.normal)
 
             // Store the three sRGB bytes exactly in a float. Zero in W marks an empty texel.
@@ -230,7 +230,7 @@ func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options},
     }
 
     let shape = surfaceFrame(normal, input.tangent, isFront)
-    var core  = reader.core(ref shape, baseColor.xyz, input.place, frame.wetnessSources, push.drawTable, input.instance)
+    var core  = reader.core(ref shape, baseColor.xyz, input.place, frame, push.drawTable, input.instance)
     if key.has(SurfaceKey.Unlit)
     {
         core.roughness = 1
@@ -274,7 +274,7 @@ func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options},
     let publication  = material.imagePublication
     let previous     = frame.imagePublications.xy
     let hasImageEdit = publication.y > previous.y or (publication.y == previous.y and publication.x > previous.x)
-    let reactive     = hasImageEdit ? 1.0_f32 : (cast(u32, material.emissive.w) != 0 ? ViewReactive : 0)
+    let reactive     = hasImageEdit ? 1.0_f32 : (cast #bit (u32, material.emissive.w) != 0 ? ViewReactive : 0)
     result.motion = [velocity.x, velocity.y, wasVisible ? Swag.log2(depth) : -65504, reactive]
     return result
 }

@@ -234,7 +234,9 @@ internal impl ViewPublisher
             }
         }
 
-        .publish(view, latest)
+        // A ready readback can also retire the profiler's last frame, even when no new render follows.
+        profiler.collect(device)
+        .publish(view, latest, measured: profiler.hasFrameStats() ? profiler.frameStats() : null)
     }
 
     private mtd failReadbacks(view: *View, device: IDevice, error: any)
@@ -274,7 +276,7 @@ internal impl ViewPublisher
     }
 
     // Hands the frame of `record` to the owner of `view`, and keeps its request and pose for picks.
-    mtd publish(view: *View, record: *ViewFrameRecord, deviceLost = false)
+    mtd publish(view: *View, record: *ViewFrameRecord, deviceLost = false, measured: maybe *const FrameStats = null)
     {
         Sync.scopedLock(ref view.mutex)
         var terminal: String
@@ -336,9 +338,13 @@ internal impl ViewPublisher
         view.drawnMeshRegions = record.drawnMeshRegions
         view.resolution       = record.resolution
         view.worldHandoffs    = record.worldHandoffs
-        if record.hasStats
+        if let stats = measured where stats.frameRequest <= view.frameSerial
         {
-            view.stats.copyFrom(ref record.stats)
+            view.updateFrameStats(stats)
+        }
+        else if record.hasStats
+        {
+            view.updateFrameStats(ref record.stats)
         }
 
         if not deviceLost

@@ -261,7 +261,7 @@ impl MaterialLibrary
             var bound = true
             for ref binding in shader.textures
             {
-                let usage = binding.slot == .ShaderData0 ? ImageUsage.Data : ImageUsage.Color
+                let usage = binding.slot < .ShaderData0 ? ImageUsage.Color : ImageUsage.Data
                 let texture = .texture(scene, mounts, ref binding.value, usage)
                 if not texture.isPresent()
                 {

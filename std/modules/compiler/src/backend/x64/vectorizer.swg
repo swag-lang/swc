@@ -1510,6 +1510,19 @@ private impl Vectorizer
 
     mtd classifyStore(inst: *const Inst, at: u32)->bool
     {
+        if inst.form == .SwapBytes
+        {
+            let value = .operand(inst.b, inst.type, at)
+            if value == NoValue
+            {
+                return false
+            }
+
+            let swapped = .bitsOp(.SwapBytes, inst.type, value)
+            let store   = VectorOp{shape: .Store, type: inst.type, from: inst.type, a: swapped}
+            return .accessOp(store, inst.c, at) != NoValue
+        }
+
         let stride = .strideOf(inst, at)
         if stride
         {
@@ -1831,7 +1844,7 @@ private impl Vectorizer
         const Shuffle = VectorCode{.P66, .Op0F38, 0x00}
         if op == .SwapBytes
         {
-            let order = type == .I32 ? 0x0405_0607_0001_0203_u64 : 0x0001_0203_0405_0607_u64
+            let order = type == .I16 ? 0x0607_0405_0203_0001_u64 : type == .I32 ? 0x0405_0607_0001_0203_u64 : 0x0001_0203_0405_0607_u64
             return .addOp(VectorOp{shape: .Binary, type: type, code: Shuffle, a: a, b: .byteTable(type, order, 8)})
         }
 

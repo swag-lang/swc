@@ -226,3 +226,62 @@ private func runShape(module: *const IrModule, index: u64)->[Count * 2] u64
         }
     }
 }
+
+// A conditional expression computes its destination in each arm. The address itself may have several definitions.
+#test
+{
+    enum Arm { Same, Different, Parameter, LaterWrite, Exposed }
+    for arm in Arm
+    {
+        var plain: IrModule
+        addKeepers(ref plain)
+        var b = IrWriter.start(ref plain, "choose", .Void, [.I64, .I64, .I64])
+        plain.functions[2].hasNewResult = true
+        let first = b.slot(cast(u32, Size))
+        let other = arm == .Different ? b.slot(cast(u32, Size)) : first
+        let value = b.value(.I64)
+        let yes   = b.addBlock()
+        let no    = b.addBlock()
+        let done  = b.addBlock()
+        b.branch(b.op(.Eq, .I64, 2, b.integer(.I64, 0)), yes, no)
+        b.begin(yes)
+        b.emit({op: .SlotAddress, type: .I64, dst: value, a: first})
+        b.emit({op: .MemCopy, dst: NoValue, a: value, b: 1, imm: Size})
+        b.jump(done)
+        b.begin(no)
+        if arm == .Parameter
+        {
+            b.copy(value, 1)
+        }
+        else
+        {
+            b.emit({op: .SlotAddress, type: .I64, dst: value, a: other})
+        }
+
+        b.emit({op: .MemZero, dst: NoValue, a: value, imm: Size})
+        b.jump(done)
+        b.begin(done)
+        if arm == .Exposed
+        {
+            discard b.call(.Call, .Void, 0, [value, b.op(.Add, .I64, 1, b.integer(.I64, cast(s64, Size)))])
+        }
+
+        b.emit({op: .MemCopy, dst: NoValue, a: 0, b: value, imm: Size})
+        if arm == .LaterWrite
+        {
+            b.store(.I64, value, b.integer(.I64, 11))
+            b.store(.I64, 1, b.op(.Load, .I64, value))
+        }
+
+        b.emit({op: .Return, dst: NoValue})
+        Swag.require(verifyModule(ref plain).isValid())
+        var module = plain
+        optimizeModule(ref module)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countOf(ref module, 2, .MemCopy) == (arm == .Same ? 1 : 2), printModule(ref module).toString())
+        for index in [0_u64, 1]
+        {
+            Swag.require(runShape(ref module, index) == runShape(ref plain, index))
+        }
+    }
+}

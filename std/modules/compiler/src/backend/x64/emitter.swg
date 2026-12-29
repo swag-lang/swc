@@ -1854,6 +1854,12 @@ private impl Emitter
             .emitCountBits(inst)
 
         case .SwapBytes:
+            if inst.flags & .MemA
+            {
+                .emitLoad(inst, isSwap: true)
+                return
+            }
+
             let target = .intTarget(inst.dst)
             .load(target, inst.a)
             .asm.swapBytes(sizeLog2(inst.type), target)
@@ -1920,7 +1926,7 @@ private impl Emitter
             .emitBitCast(inst)
 
         case .Load:
-            .emitLoad(inst)
+            .emitLoad(inst, inst.form == .SwapBytes)
 
         case .Store:
             .emitStore(inst)
@@ -3423,7 +3429,7 @@ private impl Emitter
 // Memory.
 private impl Emitter
 {
-    mtd emitLoad(inst: *const Inst)
+    mtd emitLoad(inst: *const Inst, isSwap: bool)
     {
         let mem = .addressOf(inst.c, isLast: true)
         if inst.type >= .V128
@@ -3441,15 +3447,16 @@ private impl Emitter
         else
         {
             let target = .intTarget(inst.dst)
+
             // A word MOVBE leaves the upper bits untouched. Keep the zero-extending load for words.
-            if inst.form == .SwapBytes and inst.type != .I16
+            if isSwap and inst.type != .I16
             {
                 .asm.moveSwapped(sizeLog2(inst.type), target, mem, isStore: false)
             }
             else
             {
                 .asm.loadZero(sizeLog2(inst.type), target, mem)
-                if inst.form == .SwapBytes
+                if isSwap
                 {
                     .asm.swapBytes(sizeLog2(inst.type), target)
                 }

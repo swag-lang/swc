@@ -122,7 +122,8 @@ private impl StoreJoiner
             let inst = ref body.insts[i]
             if isPart(inst) and
                1_u32 << sizeLog2(inst.type) == .size and
-               hasSameBase(ref body.addresses[inst.c], ref home)
+               hasSameBase(ref body.addresses[inst.c], ref home) and
+               (.isLast or body.addresses[inst.c].object == home.object)
             {
                 let step = body.addresses[inst.c].disp - #wrap home.disp
                 let slot = step / cast(s64, .size) + MaxJoined
@@ -213,11 +214,11 @@ private impl StoreJoiner
         return true
     }
 
-    // The vectorizer can shuffle the bytes of a whole lane in one instruction.
+    // The bytes of a whole integer can be copied or shuffled as one lane.
     mtd isLane(node: *const JoinNode)->bool
     {
         let size = .size * .count
-        if node.isSwapped
+        if node.shape == .Value and (node.isSwapped or size != 4)
         {
             return .body().values[node.value].type == .typeOf(size)
         }
@@ -395,7 +396,9 @@ private impl StoreJoiner
                 lowest = deref place
             }
 
-            if not hasSameBase(place, ref lowest) or place.disp != lowest.disp + cast(s64, k * .size)
+            if not hasSameBase(place, ref lowest) or
+               (not .isLast and place.object != lowest.object) or
+               place.disp != lowest.disp + cast(s64, k * .size)
             {
                 return NoValue
             }

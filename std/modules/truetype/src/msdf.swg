@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Multi-channel signed distance field generation.
@@ -72,6 +73,7 @@ struct MsdfElement
 // A control point coincident with its endpoint carries no direction; the next-best tangent is
 // the one the other control or the chord gives.
 func msdfTangent(dx0, dy0, dx1, dy1, chordX, chordY: f64)->struct {x: f64, y: f64}
+    where never locks
 {
     func isShort(dx, dy: f64)->bool => Math.isZeroEpsilon(cast(f32, dx)) and Math.isZeroEpsilon(cast(f32, dy))
 
@@ -89,6 +91,7 @@ func msdfTangent(dx0, dy0, dx1, dy1, chordX, chordY: f64)->struct {x: f64, y: f6
 }
 
 func addEdge(segs: *Array!{MsdfSeg}, x0, y0, x1, y1: f64, color = MSDF_BLACK)
+    where never locks
     where ends segs
 {
     if isDegenerateSegment(x0, y0, x1, y1)
@@ -118,6 +121,7 @@ func addEdge(segs: *Array!{MsdfSeg}, x0, y0, x1, y1: f64, color = MSDF_BLACK)
 
 // msdfgen's "switchColor": deterministically pick the next edge color.
 func msdfSwitchColor(color: *u8, seed: *u64, banned: u8 = MSDF_BLACK)
+    where never locks
 {
     let combined = deref color & banned
     if combined == MSDF_RED or combined == MSDF_GREEN or combined == MSDF_BLUE
@@ -140,6 +144,7 @@ func msdfSwitchColor(color: *u8, seed: *u64, banned: u8 = MSDF_BLACK)
 }
 
 func msdfIsCorner(ax, ay, bx, by, crossThreshold: f64)->bool
+    where never locks
 {
     let dot = ax * bx + ay * by
     let crs = ax * by - ay * bx
@@ -148,6 +153,7 @@ func msdfIsCorner(ax, ay, bx, by, crossThreshold: f64)->bool
 
 // Color all elements of one contour so that incident edges across a corner differ.
 func msdfColorContour(elements: *Array!{MsdfElement}, first, count: u32, seed: *u64)
+    where never locks
 {
     // sin(3 degrees): direction changes beyond this angle are treated as corners.
     let crossThreshold = 0.05233595624294383_f64
@@ -218,6 +224,7 @@ func msdfColorContour(elements: *Array!{MsdfElement}, first, count: u32, seed: *
 // Describes the segments an outline command appended since `firstSeg`, with the directions its
 // curve leaves and arrives in. A line or a quadratic repeats its only control point.
 private func msdfElement(segs: *const Array!{MsdfSeg}, firstSeg: u64, x0, y0, cx0, cy0, cx1, cy1, x1, y1: f64)->MsdfElement
+    where never locks
 {
     let start = msdfTangent(cx0 - x0, cy0 - y0, cx1 - x0, cy1 - y0, x1 - x0, y1 - y0)
     let end   = msdfTangent(x1 - cx1, y1 - cy1, x1 - cx0, y1 - cy0, x1 - x0, y1 - y0)
@@ -235,6 +242,7 @@ private func msdfElement(segs: *const Array!{MsdfSeg}, firstSeg: u64, x0, y0, cx
 // `segs` receives every segment of the outline, whose nonzero winding is the glyph's fill.
 // `edges` receives the boundary of that fill, which is what distances are measured to.
 func buildMsdfSegments(outline: *const Outline, segs, edges: *Array!{MsdfSeg})
+    where never locks
     where ends edges
     where ends segs
 {
@@ -381,6 +389,7 @@ const MsdfSideProbe: f64 = 0.0001
 // Winding number of the outline around a point, counted over a ray cast to the right with the
 // same half-open rule as a sample row.
 func msdfWindingAt(segs: [..] const MsdfSeg, px, py: f64)->s32
+    where never locks
 {
     var winding = 0_s32
     for ref s in segs where py >= s.minY and py < s.maxY
@@ -398,6 +407,7 @@ func msdfWindingAt(segs: [..] const MsdfSeg, px, py: f64)->s32
 // signed distance counts as positive, -1 on its left, and 0 when the fill lies on both sides
 // or on neither, so that the line is no boundary.
 func msdfFillSide(segs: [..] const MsdfSeg, x0, y0, x1, y1: f64)->s32
+    where never locks
 {
     let dx      = x1 - x0
     let dy      = y1 - y0
@@ -418,6 +428,7 @@ func msdfFillSide(segs: [..] const MsdfSeg, x0, y0, x1, y1: f64)->s32
 
 // Cuts `s` at a point already known to lie on its line, when the point falls inside it.
 func msdfCutAt(s: *const MsdfSeg, index: u32, x, y: f64, cuts: *Array!{MsdfCut})
+    where never locks
     where ends cuts
 {
     let t = ((x - s.x0) * s.abx + (y - s.y0) * s.aby) / s.ab2
@@ -429,6 +440,7 @@ func msdfCutAt(s: *const MsdfSeg, index: u32, x, y: f64, cuts: *Array!{MsdfCut})
 
 // Records the cuts two segments make in each other.
 func msdfCutPair(a, b: *const MsdfSeg, ia, ib: u32, cuts: *Array!{MsdfCut})
+    where never locks
     where ends cuts
 {
     let qpx   = b.x0 - a.x0
@@ -497,6 +509,7 @@ func msdfCutPair(a, b: *const MsdfSeg, ia, ib: u32, cuts: *Array!{MsdfCut})
 //
 // A clean outline is its own boundary, and `edges` then receives `segs` unchanged.
 func msdfResolveBoundary(segs: [..] const MsdfSeg, contourStarts: [..] const u32, edges: *Array!{MsdfSeg})
+    where never locks
     where ends edges
 {
     var sweep: Array!{MsdfSweep}
@@ -613,6 +626,7 @@ func msdfResolveBoundary(segs: [..] const MsdfSeg, contourStarts: [..] const u32
 
 // Signed distance from a point to a directed segment (msdfgen LinearEdge::signedDistance).
 func msdfSegSignedDistance(s: *const MsdfSeg, px, py: f64)->struct { sd: f64, dt: f64, param: f64 }
+    where never locks
 {
     let aqx = px - s.x0
     let aqy = py - s.y0
@@ -659,6 +673,7 @@ func msdfSegSignedDistance(s: *const MsdfSeg, px, py: f64)->struct { sd: f64, dt
 // Extend a segment's true distance to a pseudo-distance past its endpoints, so the
 // field stays linear beyond the segment (this is what keeps corners sharp).
 func msdfSegPseudoDistance(s: *const MsdfSeg, px, py, param, curSigned: f64)->f64
+    where never locks
 {
     if s.len <= 0
     {
@@ -747,6 +762,7 @@ impl MsdfSeed
 {
     // Forgets the previous winners, at the start of a row.
     mtd clear()
+        where never locks
     {
         .channel[0], .channel[1], .channel[2], .nearest = -1
     }
@@ -755,6 +771,7 @@ impl MsdfSeed
 impl MsdfBest
 {
     mtd start()
+        where never locks
     {
         .abs[0], .abs[1], .abs[2], .allAbs = Swag.F64.Max
         .signed[0], .signed[1], .signed[2] = -Swag.F64.Max
@@ -787,6 +804,7 @@ impl MsdfBest
 
     // Measures one segment and keeps it wherever it wins.
     mtd fold(s: *const MsdfSeg, index: s32, px, py: f64)
+        where never locks
     {
         let {sd, dt, param} = msdfSegSignedDistance(s, px, py)
         let a = Math.abs(sd)
@@ -835,6 +853,7 @@ impl MsdfBest
 //
 // `seed` carries the previous sample's winners in and this sample's winners out.
 func msdfChannelDistances(segs: [..] const MsdfSeg, px, py: f64, seed: *MsdfSeed)->struct { r, g, b, trueDist: f64 }
+    where never locks
 {
     var best: MsdfBest
     best.start()
@@ -901,7 +920,11 @@ func msdfChannelDistances(segs: [..] const MsdfSeg, px, py: f64, seed: *MsdfSeed
     return {d[0], d[1], d[2], best.allAbs}
 }
 
-func msdfMedian(a, b, c: f64)->f64 => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c))
+func msdfMedian(a, b, c: f64)->f64
+    where never locks
+{
+    return Math.max(Math.min(a, b), Math.min(Math.max(a, b), c))
+}
 
 struct MsdfRowCtx
 {
@@ -920,6 +943,7 @@ struct MsdfRowCtx
 // segment spans nothing and therefore never crosses, which is what keeps the winding well
 // defined on a sample that lands exactly on a vertex.
 func msdfRowCrossings(segs: [..] const MsdfSeg, out: [..] MsdfCrossing, sampleY: f64)->u32
+    where never locks
 {
     var count = 0_u32
     for ref s in segs where sampleY >= s.minY and sampleY < s.maxY
@@ -947,6 +971,7 @@ func msdfRowCrossings(segs: [..] const MsdfSeg, out: [..] MsdfCrossing, sampleY:
 //
 // `crossings` is a scratch with a place for each segment.
 func msdfProcessRow(c: *const MsdfRowCtx, py: u32, channels: [..] f32, crossings: [..] MsdfCrossing)->s64
+    where never locks
 {
     let sampleY = cast(f64, c.top) - (cast(f64, py) + 0.5)
 
@@ -1009,6 +1034,8 @@ const MsdfParallelMinSamples: u64 = 2000
 //
 // The frame is empty when the rendering would leave the bitmap empty.
 func measureCurrentOutlineMsdf(face: *Face, spread: u32)->PixelFrame fail
+    where never locks
+    where ends face.glyph.bitmap.buffer
 {
     let frame = try beginOutlineRender(ref face.glyph, cast(s32, Math.clamp(spread, 1, 64)))
     if frame.isEmpty()
@@ -1025,6 +1052,9 @@ func measureCurrentOutlineMsdf(face: *Face, spread: u32)->PixelFrame fail
 // Render the current glyph outline as a 3-channel (RGB) multi-channel SDF.
 // The output bitmap has 3 bytes per pixel (pitch = width * 3).
 func renderCurrentOutlineMsdf(face: *Face, spread: u32) fail
+    where ends face.glyph.bitmap.buffer
+    where ends face.raster.pixels
+    where ends tls
 {
     let slot       = ref face.glyph
     let safeSpread = Math.clamp(spread, 1, 64)

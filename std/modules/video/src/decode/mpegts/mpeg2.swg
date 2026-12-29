@@ -3,6 +3,7 @@
 //! Not supported: Streams without an intra picture.
 //! Role: This file tells the picture index where MPEG-2 pictures start and how they relate.
 //
+#global #[Swag.StrictSafety]
 #global namespace MpegTs
 #global internal
 
@@ -37,7 +38,7 @@ impl Mpeg2Parser
     private mtd const headerBits(unit: *const CodedUnit, storage: *[HeaderBytes + Mpeg2.PayloadPadding] u8)->Mpeg2.BitReader
     {
         let count = Math.min(unit.head.count, HeaderBytes)
-        Memory.copy(cast([*] u8, storage), unit.head.buffer, count)
+        Slice.copy((deref storage)[until count], unit.head[until count])
         return Mpeg2.BitReader.create(deref storage, 1, HeaderBytes)
     }
 
@@ -112,6 +113,8 @@ impl Mpeg2Parser
 impl IPictureParser for Mpeg2Parser
 {
     mtd impl readUnit(unit: *const CodedUnit, _: u32, current, next: *PictureHeader)->UnitRole fail
+        where ends .setup
+        where .setup apart from unit
     {
         if not unit.head.count
         {
@@ -168,6 +171,8 @@ impl IPictureParser for Mpeg2Parser
     }
 
     mtd impl readCaptions(unit: *const CodedUnit, captions: *Subtitle.CaptionData)
+        where captions.pairs apart from unit
+        where ends captions.pairs
     {
         if unit.head.count > 1 and unit.head[0] == Mpeg2.CodeUserData
         {
@@ -178,6 +183,7 @@ impl IPictureParser for Mpeg2Parser
     mtd impl acceptPicture() { .isAccepted = true }
 
     mtd impl restart()
+        where ends .setup
     {
         .inSequence  = false
         .inPicture   = false

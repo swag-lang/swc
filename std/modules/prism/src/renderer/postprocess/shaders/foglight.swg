@@ -42,6 +42,7 @@ const FogMediumBins         = 64_u32          // The volume buffer includes part
 const FogParticleShadows    = 128_u32         // Puffs attenuate the dominant direct source.
 const FogParticleTwoSamples = 1_u32 << 16     // Sample particle media twice along the cell depth.
 const FogSceneBins          = 1_u32 << 18     // Local scene volumes have a mask per block.
+const FogShadowRejection     = 1_u32 << 19     // Only speed up darkening supported by the local shadow maps.
 const FogLightRejectionShift = 24_u32         // High byte holds the faster history rejection after a light edit.
 
 // Bits above the sixteen particle indices in the medium mask.
@@ -587,7 +588,7 @@ impl FogLightPush
     }
 
     // Returns the light of the light data that a point scatters toward the camera, by unit of extinction.
-    mtd const sceneLight(view: *const ScreenView, point: *const FogPoint, jitter: f32, dominant: *DominantFogLight)->F32x3
+    mtd const sceneLight(view: *const ScreenView, point: *const FogPoint, jitter: f32, dominant: *DominantFogLight, shadowLoss: *f32)->F32x3
     {
         let texels      = .texels()
         let header      = bufferAt!{LightDataHeader}(.lights)
@@ -661,7 +662,13 @@ impl FogLightPush
                 let light = cast(*const LightRecord, ref texels[places.x + sample.light * 6])
                 if light.shadow != NoShadowView
                 {
-                    sample.color *= .localLight(light, sampler, point.place - light.position.xyz)
+                    let visible = .localLight(light, sampler, point.place - light.position.xyz)
+                    if .has(FogShadowRejection)
+                    {
+                        deref shadowLoss += Swag.vecReduceMax(sample.color) * (1 - visible)
+                    }
+
+                    sample.color *= visible
                 }
             }
 
@@ -937,11 +944,12 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
     }
     else
     {
-        var light    = splat3(0)
-        var dominant = DominantFogLight{enabled: particles.w > 1e-5 and push.has(FogParticleShadows)}
+        var light      = splat3(0)
+        var dominant   = DominantFogLight{enabled: particles.w > 1e-5 and push.has(FogParticleShadows)}
+        var shadowLoss = 0.0_f32
         if isVisible and push.has(FogLightData) and push.albedo > 0
         {
-            light = push.sceneLight(ref view, ref point, along, ref dominant) * push.albedo
+            light = push.sceneLight(ref view, ref point, along, ref dominant, ref shadowLoss) * push.albedo
         }
 
         if isVisible and push.illuminance.x + push.illuminance.y + push.illuminance.z > 0
@@ -982,20 +990,29 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
                 }
                 else
                 {
-                    let history = old / weight
+                    let history        = old / weight
                     let lightRejection = push.flags >> FogLightRejectionShift
-                    if lightRejection != 0
+                    let shadowOnly     = push.has(FogShadowRejection)
+                    if lightRejection != 0 and (not shadowOnly or shadowLoss > 0)
                     {
                         // Compare illumination at the same extinction so that a density change alone keeps its history.
-                        let oldLight = history.xyz * result.w
-                        let newLight = result.xyz * history.w
-                        let signal = Swag.vecReduceMax(Swag.max(oldLight, newLight))
-                        let change = Swag.vecReduceMax(Swag.abs(oldLight - newLight))
+                        let oldLight   = history.xyz * result.w
+                        let newLight   = result.xyz * history.w
+                        let signal     = Swag.vecReduceMax(Swag.max(oldLight, newLight))
+                        let change     = Swag.vecReduceMax(Swag.abs(oldLight - newLight))
                         let difference = smoothstep(0.4, 0.9, change / Swag.max(signal, 1e-8))
-                        let distance = (slices.depthOf(slice + 1) - start) / Swag.max(facing, 1e-3)
-                        let radiance = change * (distance * FogScale * view.exposure.x) / Swag.max(Swag.max(result.w, history.w), 1e-6)
-                        let refresh = difference * smoothstep(0.0002, 0.0012, radiance)
-                        let faster = Swag.min(historyShare, weight * (1 - cast(f32, lightRejection) / 255))
+                        let distance   = (slices.depthOf(slice + 1) - start) / Swag.max(facing, 1e-3)
+                        let radiance   = change * (distance * FogScale * view.exposure.x) / Swag.max(Swag.max(result.w, history.w), 1e-6)
+                        var refresh    = difference * smoothstep(0.0002, 0.0012, radiance)
+                        if shadowOnly
+                        {
+                            // Compare the occluded light in the same units as the history difference.
+                            let lost      = shadowLoss * push.albedo * (result.w / FogScale) * history.w
+                            let darkening = Swag.vecReduceMax(oldLight) > Swag.vecReduceMax(newLight)
+                            refresh *= darkening ? smoothstep(0.35, 0.8, lost / Swag.max(change, 1e-8)) : 0
+                        }
+
+                        let faster        = Swag.min(historyShare, weight * (1 - cast(f32, lightRejection) / 255))
                         let radianceShare = mix(historyShare, faster, refresh)
                         result = withAlpha(mix(result.xyz, history.xyz, radianceShare), mix(result.w, history.w, historyShare))
                     }

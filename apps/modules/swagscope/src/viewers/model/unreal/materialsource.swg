@@ -50,10 +50,20 @@ struct SurfaceOperation
     amount: Vector4
 }
 
+struct PhongInputs
+{
+    specular: Vector3
+    shininess: f32
+    present: bool
+}
+
+private const InterchangePhong = "/Interchange/Functions/MF_PhongToMetalRoughness"
+
 struct SurfaceSource
 {
     values:      [SurfaceInputCount] SurfaceValue
     baseColorShader: String
+    phong:       PhongInputs
     alphaMode:   Prism.AlphaMode
     cutoff:      f32 = 0.33333
     doubleSided: bool
@@ -972,6 +982,7 @@ private func readMaterialInputs(package: *const Package, reader: *Archive, param
                 if not settings.unlit and slot == .BaseColor
                 {
                     result.baseColorShader = catch translateBaseColor(package, property.data, parameters) orelse String{}
+                    result.phong = catch readPhongInputs(package, property.data, parameters) orelse PhongInputs{}
                 }
 
                 let parsed = catch readMaterialInput(package, property.data, parameters, slot) { result.approximate = true
@@ -1202,6 +1213,45 @@ private func translateBaseColor(package: *const Package, input: [..] const u8, p
     shader += graph.code
     shader += Format.toString("    surface.baseColor = v%.xyz\n}\n", color)
     return #move shader
+}
+
+// These are the saved inputs to the stock Interchange conversion. Keep them as material data
+// so all instances can share one shader, including those with different parameter overrides.
+private func readPhongInputs(package: *const Package, input: [..] const u8, parameters: *MaterialParameters)->PhongInputs fail
+{
+    let expression = landscapeExpression(package, input)
+    if not expression or input.count < 8 or Math.readLittleEndian!{u32}(input, 4) != 0
+    {
+        return {}
+    }
+
+    let object = package.exports[expression - 1]
+    if package.className(object) != "MaterialExpressionMaterialFunctionCall" or
+       package.importPath(try package.objectReference(object, "MaterialFunction")) != InterchangePhong
+    {
+        return {}
+    }
+
+    let saved = try landscapeExpressionProperty(package, object, "FunctionInputs")
+    if not saved.count
+    {
+        return {}
+    }
+
+    var inputs: [2] [..] const u8 = [[], []]
+    try readFunctionInputs(package, saved, inputs, ["SpecularColor", "Shininess"])
+    var steps: u32
+    let specular = try readSignal(package, inputs[0], parameters, 0, ref steps)
+    let shininess = try readSignal(package, inputs[1], parameters, 0, ref steps)
+    if not specular.present or not shininess.present or
+       specular.approximate or shininess.approximate or specular.vertexColor or shininess.vertexColor or
+       not specular.texture.isEmpty() or not shininess.texture.isEmpty()
+    {
+        return {}
+    }
+
+    return {specular: {specular.factor.x, specular.factor.y, specular.factor.z},
+            shininess: Math.max(shininess.factor.x, 0), present: true}
 }
 
 private func readMaterialInput(package: *const Package, bytes: [..] const u8, parameters: *MaterialParameters, slot: SurfaceInput)->SurfaceValue fail
@@ -1778,6 +1828,17 @@ private func readOperand(package: *const Package, bytes: [..] const u8, defaultV
 private func readFunctionSignal(package: *const Package, functionRef: s32, bytes: [..] const u8, output: u32, parameters: *MaterialParameters, depth: u32, steps: *u32)->SurfaceValue fail
 {
     let path = package.importPath(functionRef)
+    if path == InterchangePhong and output == 0 and bytes.count
+    {
+        // Base color can retain the connected diffuse input when the Interchange function is missing.
+        // The Phong conversion still has to evaluate the other inputs for a faithful result.
+        var inputs: [1] [..] const u8 = [[]]
+        try readFunctionInputs(package, bytes, inputs, ["DiffuseColor"])
+        var diffuse = try readSignal(package, inputs[0], parameters, depth, steps)
+        diffuse.approximate = true
+        return #move diffuse
+    }
+
     if not Utf8.startsWith(path, "/Engine/Functions/") or not bytes.count
     {
         return {}
@@ -1852,18 +1913,38 @@ private func readFunctionSignal(package: *const Package, functionRef: s32, bytes
     return #move base
 }
 
-private func readFunctionInputs(package: *const Package, bytes: [..] const u8, inputs: [..] [..] const u8) fail
+private func readFunctionInputs(package: *const Package, bytes: [..] const u8, inputs: [..] [..] const u8,
+                                names: [..] const string = []) fail
 {
     var reader = Archive{bytes: bytes}
     let count  = try package.beginStructArray(ref reader, 64)
     for i in count
     {
-        var property = Property{}
+        var property: Property
         while try package.readProperty(ref reader, ref property)
         {
-            if i < inputs.count and package.name(property.nameIndex) == "Input"
+            if package.name(property.nameIndex) != "Input"
             {
-                inputs[i] = property.data
+                continue
+            }
+
+            if not names.count
+            {
+                if i < inputs.count
+                {
+                    inputs[i] = property.data
+                }
+            }
+            else if property.data.count >= 16
+            {
+                // A saved FExpressionInput has the expression and output index before the pin name.
+                var pin = Archive{bytes: property.data, offset: 8}
+                let name = try package.readNumberedName(ref pin)
+                for wanted, index in names where name == wanted
+                {
+                    inputs[index] = property.data
+                    break
+                }
             }
         }
     }

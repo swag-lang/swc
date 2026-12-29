@@ -3,6 +3,7 @@
 //! Not supported: Chapters that play another file, which take no time here, and a chapter list stored behind the media without a mention.
 //! Role: This file owns the timeline of an edition and joins the sound of its parts. The decoder reads the media in stored order and converts at its interfaces.
 //
+#global #[Swag.StrictSafety]
 #global namespace Matroska
 #global internal
 
@@ -241,6 +242,7 @@ impl ChapterInfo
 // The packets of one stored sound track, as far as a layout has indexed them.
 struct StoredSound
 {
+    #[Swag.View]
     track:     *const Audio.Matroska.Track
     starts:    Array!{u64}     // First sample frame of each packet, and the end of the last one.
     rate:      f64
@@ -343,6 +345,8 @@ impl JoinedSound
     mtd append(sound: *const StoredSound, part: EditionPart) fail
         where ends .inflated
         where ends .packets
+        where .inflated apart from sound
+        where .packets apart from sound
     {
         let begin = cast(s64, Math.round(part.start * sound.rate))
         var left  = cast(u64, Math.max(cast(s64, Math.round(part.end() * sound.rate)) - begin, 0))
@@ -366,7 +370,23 @@ impl JoinedSound
         {
             var index = sound.packetAt(cast(u64, at))
             var skip  = cast(u64, at) - sound.starts[index]
-            try .addPreroll(sound, index)
+
+            // The packets before this one are decoded and not heard.
+            var first = index
+            while first and
+                  packets[first - 1].byteSize and
+                  cast(f64, sound.starts[index] - sound.starts[first]) < JoinPrerollSeconds * sound.rate
+            {
+                first -= 1
+            }
+
+            for place in first until index
+            {
+                let packet = packets[place]
+                let whole  = cast(u64, packet.omittedBefore) + packet.sampleFrameCount + packet.omittedAfter
+                try .addPacket({packet.sourceOffset, packet.byteSize, 0, cast(u32, whole), 0}, sound.inflatedSize(place))
+            }
+
             while left and index < packets.count
             {
                 var packet  = packets[index]
@@ -393,30 +413,14 @@ impl JoinedSound
         try .addSilence(left)
     }
 
-    // Adds the packets before packet `index`, decoded and not heard.
-    private mtd addPreroll(sound: *const StoredSound, index: u64) fail
-    {
-        let packets = sound.track.audioPackets.toSlice()
-        var first   = index
-        while first and
-              packets[first - 1].byteSize and
-              cast(f64, sound.starts[index] - sound.starts[first]) < JoinPrerollSeconds * sound.rate
-        {
-            first -= 1
-        }
-
-        for place in first until index
-        {
-            let packet = packets[place]
-            let whole  = cast(u64, packet.omittedBefore) + packet.sampleFrameCount + packet.omittedAfter
-            try .addPacket({packet.sourceOffset, packet.byteSize, 0, cast(u32, whole), 0}, sound.inflatedSize(place))
-        }
-    }
-
     // Opens the joined sound. `track` states the codec, and its packets are replaced.
     mtd open(track: *Audio.Matroska.Track, path: string, bytes: [..] const u8)->SoundFile fail
         where track.audioPackets keeps me
         where track.inflatedSizes keeps me
+        where ends .inflated
+        where ends .packets
+        where ends track.audioPackets
+        where ends track.inflatedSizes
     {
         if track.isZlib
         {

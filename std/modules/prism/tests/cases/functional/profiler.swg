@@ -23,7 +23,7 @@ impl IRenderPass for ClearingPass
 // Declares and runs one frame of a draw pass, an orphan pass and a present pass on `graph`,
 // measured by `profiler` in frame slot `slot`.
 func runFrame(gpu: IDevice, graph: *RenderGraph, profiler: *FrameProfiler, display: TargetHandle, slot: u32,
-              submissionSerial = 0_u64, frameRequest = 0_u64)
+              submissionSerial = 0_u64, frameRequest = 0_u64, originRevision = 0_u64)
 {
     profiler.beginFrame(gpu, slot)
     graph.profiler = profiler
@@ -42,7 +42,7 @@ func runFrame(gpu: IDevice, graph: *RenderGraph, profiler: *FrameProfiler, displ
 
     let recorders: [3] IRenderPass = [ref draw, ref orphan, ref present]
     expect graph.execute(gpu, recorders)
-    profiler.endFrame(gpu, graph.submissions(), submissionSerial, frameRequest: frameRequest)
+    profiler.endFrame(gpu, graph.submissions(), submissionSerial, frameRequest: frameRequest, originRevision: originRevision)
 }
 
 // Returns a scene of one triangle facing the camera.
@@ -320,7 +320,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
 // Trace events use the calibrated GPU origin and fall back to submission when no sample exists.
 #test
 {
-    var stats = FrameStats{submissionSerial: 43, frameRequest: 19, startNs: 1_000_000, submitNs: 2_000_000,
+    var stats = FrameStats{submissionSerial: 43, frameRequest: 19, originRevision: 7, startNs: 1_000_000, submitNs: 2_000_000,
                            gpuStart: {monotonicNs: 3_000_000, maxDeviationNs: 50}, simulationTick: {known: true}}
     stats.tickets[cast(u32, QueueKind.Graphics)] = {queue: .Graphics, value: 32}
     stats.tickets[cast(u32, QueueKind.Transfer)] = {queue: .Transfer, value: 51}
@@ -331,6 +331,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     stats.frameIndex       = 1
     stats.submissionSerial = 0
     stats.frameRequest     = 0
+    stats.originRevision   = 0
     stats.simulationTick   = {value: 99}
     Swag.init(ref stats.tickets, 1)
     stats.submitNs         = 4_000_000
@@ -343,8 +344,9 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     Swag.require(Utf8.contains(json, #raw """"name":"estimated","cat":"gpu","ph":"X","pid":2,"tid":1,"ts":3125.000"""))
     Swag.require(Utf8.contains(json, #raw """"submission_serial":43"""))
     Swag.require(not Utf8.contains(json, #raw """"submission_serial":0"""))
-    Swag.require(Utf8.contains(json, #raw """"frame_request":19,"simulation_tick":0,"graphics_ticket":32,"transfer_ticket":51"""))
+    Swag.require(Utf8.contains(json, #raw """"frame_request":19,"simulation_tick":0,"origin_revision":7,"graphics_ticket":32,"transfer_ticket":51"""))
     Swag.require(not Utf8.contains(json, #raw """"frame_request":0"""))
+    Swag.require(not Utf8.contains(json, #raw """"origin_revision":0"""))
     Swag.require(not Utf8.contains(json, #raw """"simulation_tick":99"""))
     Swag.require(not Utf8.contains(json, #raw """"compute_ticket":"""))
     Swag.require(not Utf8.contains(json, #raw """"graphics_ticket":0"""))
@@ -644,31 +646,32 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     let gpu: IDevice = ref device
     let display = expect gpu.createTarget({width: 4, height: 4})
     defer gpu.destroyTarget(display)
-    var observed: Array!{struct {serial: u64, request: u64, timed: bool, graphics: SubmitTicket, tick: SimulationTick}}
+    var observed: Array!{struct {serial: u64, request: u64, origin: u64, timed: bool, graphics: SubmitTicket, tick: SimulationTick}}
     var profiler = FrameProfiler.create()
     defer profiler.release(gpu)
     var graph: RenderGraph
     defer graph.release(gpu)
     profiler.setFrameObserver(func|ref observed|(stats: *const FrameStats)
     {
-        observed.add({stats.submissionSerial, stats.frameRequest, stats.gpuTimed,
+        observed.add({stats.submissionSerial, stats.frameRequest, stats.originRevision, stats.gpuTimed,
                       stats.tickets[cast(u32, QueueKind.Graphics)], stats.simulationTick})
     })
 
     device.holdQueues = true
-    runFrame(gpu, ref graph, ref profiler, display, 0, submissionSerial: 17, frameRequest: 72)
+    runFrame(gpu, ref graph, ref profiler, display, 0, submissionSerial: 17, frameRequest: 72, originRevision: 41)
     Swag.require(not profiler.hasFrameStats() and observed.isEmpty())
     let issued = graph.submissions()[0]
 
     profiler.beginFrame(gpu, 1)
     Swag.require(observed.isEmpty())
     device.completeAll()
-    profiler.endFrame(gpu, [], submissionSerial: 18, simulationTick: {known: true, value: 34}, frameRequest: 73)
+    profiler.endFrame(gpu, [], submissionSerial: 18, simulationTick: {known: true, value: 34}, frameRequest: 73, originRevision: 42)
     Swag.require(observed.count == 2, "the CPU-only sample displaced a completed GPU sample")
     Swag.require(observed[0].serial == 17 and observed[0].request == 72 and observed[0].timed)
-    Swag.require(observed[0].graphics == issued)
+    Swag.require(observed[0].graphics == issued and observed[0].origin == 41)
     Swag.require(observed[1].serial == 18 and observed[1].request == 73 and not observed[1].timed)
-    Swag.require(observed[1].tick.known and observed[1].tick.value == 34)
+    Swag.require(observed[1].tick.known and observed[1].tick.value == 34 and observed[1].origin == 42)
     let stats = profiler.frameStats()
     Swag.require(stats.submissionSerial == 18 and stats.frameRequest == 73 and stats.recentGpu.samples == 1)
+    Swag.require(stats.originRevision == 42)
 }

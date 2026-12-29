@@ -5,6 +5,33 @@ using Core, Core.Math, Core.Errors
 
 private const InlineTextureBytes = 128 * 1024 * 1024_u64
 
+// Approximate the unavailable Interchange function with an energy-conserving metal/roughness
+// conversion. Estimate metalness from the diffuse and specular intensity at normal incidence.
+private const InterchangePhongShader = """
+    func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)
+    {
+        let diffuse   = clamp(surface.baseColor, splat3(0), splat3(1))
+        let specular  = clamp(input.parameters.xyz, splat3(0), splat3(1))
+        let dielectric = 0.04_f32
+        let strength   = Swag.max(specular.x, Swag.max(specular.y, specular.z))
+        let weights: F32x3 = [0.299, 0.587, 0.114]
+        let specularIntensity = Swag.sqrt(Swag.vecDot(specular * specular, weights))
+        let diffuseIntensity  = Swag.sqrt(Swag.vecDot(diffuse * diffuse, weights))
+        let remaining = 1 - strength
+        let b = diffuseIntensity * remaining / (1 - dielectric) + specularIntensity - 2 * dielectric
+        let c = dielectric - specularIntensity
+        let discriminant = Swag.max(b * b - 4 * dielectric * c, 0)
+        let metal = specularIntensity < dielectric ? 0_f32 :
+                    clamp((Swag.sqrt(discriminant) - b) / (2 * dielectric), 0_f32, 1_f32)
+        let diffuseColor = diffuse * remaining / ((1 - dielectric) * Swag.max(1 - metal, 1e-4))
+        let metalColor   = (specular - (1 - metal) * dielectric) / Swag.max(metal, 1e-4)
+        surface.baseColor = clamp(diffuseColor + (metalColor - diffuseColor) * (metal * metal), splat3(0), splat3(1))
+        surface.metallic = metal
+        surface.roughness = Swag.sqrt(2 / (Swag.max(input.parameters.w, 0) + 2))
+    }
+    """
+
+
 struct MaterialLibrary
 {
     materials:    HashTable!{String, u32}
@@ -222,6 +249,14 @@ impl MaterialLibrary
         if not input.baseColorShader.isEmpty() and not material.unlit
         {
             material.materialShader = scene.addMaterialShader(material.name.toString(), input.baseColorShader.toString())
+        }
+
+        if material.materialShader == Prism.NoMaterialShader and input.phong.present and albedo.present and not material.unlit
+        {
+            let phong = input.phong
+            material.materialShader = scene.addMaterialShader("Unreal Interchange Phong", InterchangePhongShader)
+            material.materialShaderParameters = {phong.specular.x, phong.specular.y, phong.specular.z, phong.shininess}
+            material.roughness = Math.sqrt(2 / (phong.shininess + 2))
         }
 
         if material.materialShader == Prism.NoMaterialShader and albedo.vertexColor

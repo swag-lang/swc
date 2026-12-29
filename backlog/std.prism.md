@@ -490,6 +490,10 @@ window samples the scene texture directly. Headless callers can request CPU read
   advances the published statistics. Owned and borrowed view timings identify the request
   that produced them, even when resolved during a later request. The trace includes that serial,
   the simulation tick when known, and the last ticket on each queue that submitted work.
+- Progress: The [host scheduling trace](../bench/render-benchmark/host/README.md#view-preparation-trace)
+  separates animation and physics dispatch delay from worker time with opt-in `TaskGraph`
+  readiness timestamps. The default scheduler leaves the readiness clock disabled, and the
+  node footprint is unchanged on Linux x64.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.
@@ -889,6 +893,10 @@ window samples the scene texture directly. Headless callers can request CPU read
   Standalone asset servicing now returns the terminal Vulkan error when polling first observes
   device loss. Subsequent stream checks return the same error without starting more GPU work.
   The simulated lost stream keeps the last successful completion and the pending recording.
+- Progress: A borrowed view propagates device loss in the owner step whose submission failed.
+  The failed request keeps its render completion timestamps. A queued or later request is retired
+  without them. The native fixture accepts the first Vulkan submission, fails the second and
+  checks that the held earlier frame can still be released and no new frame is handed to the host.
 - Next: retest the Sponza camera now that rejected visibility fragments exit before shading.
   Use `VK_AMD_buffer_marker` or `VK_NV_device_diagnostic_checkpoints` where available to report
   the last completed pass on `VK_ERROR_DEVICE_LOST`. Recreate the device and re-upload the scene

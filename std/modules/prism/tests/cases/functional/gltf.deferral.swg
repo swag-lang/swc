@@ -229,4 +229,15 @@ func writeCube(files: *DocumentFiles, edits: [..] const struct {pattern: string,
     }
 
     Swag.require(encoded > 0)
+
+    // Position and color share an accessor, and a distinct normal accessor shares their view.
+    var shared = expect File.readAllText(path.toString())
+    shared.replace("\"accessors\": [", "\"accessors\": [{\"bufferView\": 0, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"},")
+    shared.replace("\"POSITION\": 0", "\"POSITION\": 1, \"NORMAL\": 0, \"COLOR_0\": 1")
+    shared.replace("\"indices\": 1", "\"indices\": 2")
+    let sharedPath = files.write("shared.gltf", shared.toSlice())
+    Swag.require(requireDeferredLoad(sharedPath) == 1)
+    let loaded = expect Prism.Scene.load(sharedPath, {deferMeshBuffers: true})
+    let file = ref loaded.meshes[0].primitives[0].deferred
+    Swag.require(file.recipe.accessors.count == 3 and file.recipe.views.count == 2 and file.ranges.count == 2)
 }

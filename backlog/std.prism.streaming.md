@@ -1207,15 +1207,20 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.162 — Cook independently readable virtual texture pages
 
 - Tags: #feature #memory #image #3d #streaming
-- Next: Split an 8K atlas into 128 × 128 useful texels per page. Store mip and page coordinates,
-  format, usage, border policy and byte ranges in a versioned pack. Generate gutters from the
-  correct neighbors for repeat, clamp and mirrored repeat. Keep a coarse mip tail readable
-  without fine pages.
-- Evidence: Four texels on each side turn 128 into 136, adding 12.89% texels before alignment.
-  Validate this width against 16× anisotropic sampling and measure alternative gutters.
-- Done when: Random page reads match whole-chain decoding across seams, corners, odd extents and
-  BC block boundaries. Verify color, scalar, alpha and normal planes independently. Recover from
-  one corrupt page via its parent and retain compatibility with existing packs.
+- Done: `Prism.Cook.VirtualTexture` cooks versioned packs of 128 × 128 useful texels per page.
+  Each resource is an independent byte range. The descriptor preserves format, channel usage,
+  wrap policy and gutter size. The reader can fetch the coarse tail directly, and retries an
+  ancestor when a finer page fails. Existing whole-mip packs still use their original reader.
+- Evidence: The 8K fixture cooks 4,096 finest pages and reads 128 dispersed pages and the tail
+  from disk. Other fixtures cover odd extents, the three wrap modes, exact clamped BC blocks,
+  color, scalar, alpha and normal planes, and recovery from a damaged last-column page.
+- Evidence: Four, eight and sixteen gutter texels per side add 12.89%, 26.56% and 56.25% to full
+  page storage before pack compression. On Prism's software sampler with a 16:1 footprint at
+  seams and corners, the largest RGBA vector error against the full image was 0.15428, 0.00000170
+  and 0.00000188 respectively. The default gutter is eight texels.
+- Validation: 71 tests passed in both Release and DevMode, and seven through Vulkan validation.
+  llvmpipe returned the same samples at 1× and 16×, so the gutter decision uses the software
+  sampler measurements. Hardware anisotropy remains to be measured with renderer page demand.
 - Related: std.prism.streaming.002, std.prism.streaming.018, std.prism.streaming.019,
   std.prism.streaming.163
 

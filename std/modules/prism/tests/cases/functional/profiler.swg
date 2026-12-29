@@ -550,6 +550,58 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     Swag.require(not json.contains("\"name\":\"Record GPU commands\""))
 }
 
+// Captures the device queue separately from the caller wait and from the publication itself.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var snapshot: ProfileSnapshot
+    snapshot.durationMs = 60_000
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var executor: Swag.Executor
+    executor.start("Prism Device")
+    defer executor.close()
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.profileCapture = ref snapshot
+    renderer.deviceThread   = ref executor
+
+    discard expect renderer.advanceStreaming(ref renderer.frameProfiler, false)
+    Swag.require(snapshot.streaming.isEmpty())
+
+    snapshot.collecting.store(snapshotNow())
+    discard expect renderer.advanceStreaming(ref renderer.frameProfiler, false)
+    Swag.require(snapshot.streaming.count == 4)
+    let queued  = ref snapshot.streaming[0]
+    let publish = ref snapshot.streaming[1]
+    let step    = ref snapshot.streaming[2]
+    let waiting = ref snapshot.streaming[3]
+    Swag.require(queued.name == "Queue streaming step" and queued.end <= step.start)
+    Swag.require(step.name == "Advance frame streaming" and step.start <= publish.start)
+    Swag.require(publish.name == "Publish streamed assets" and publish.end <= step.end)
+    Swag.require(waiting.name == "Wait for streaming step" and waiting.end >= step.end)
+    let caller = Env.Process.currentThreadId()
+    Swag.require(waiting.thread == caller and step.thread != caller)
+    Swag.require(queued.thread == step.thread and publish.thread == step.thread)
+
+    // A service poll can finish on the device thread without any assets to publish.
+    discard expect renderer.serviceStreaming()
+    Swag.require(snapshot.streaming.count == 7)
+    Swag.require(snapshot.streaming[4].name == "Queue streaming step")
+    Swag.require(snapshot.streaming[5].name == "Service pending streaming")
+    Swag.require(snapshot.streaming[6].name == "Wait for streaming step")
+
+    // A renderer without a device executor publishes on the caller and has no wait to report.
+    renderer.deviceThread = null
+    discard expect renderer.advanceStreaming(ref renderer.frameProfiler, false)
+    Swag.require(snapshot.streaming.count == 9)
+    Swag.require(snapshot.streaming[7].name == "Publish streamed assets" and snapshot.streaming[7].thread == caller)
+    Swag.require(snapshot.streaming[8].name == "Advance frame streaming" and snapshot.streaming[8].thread == caller)
+}
+
 // With overlapping frames, a job belongs to the frame open when it begins: the preparation of the
 // next frame, begun before the frame ends, counts in it whether it has ended or not, and the next
 // frame counts only the jobs begun after. Frames that together begin more jobs than a frame keeps

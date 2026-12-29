@@ -122,6 +122,7 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
 
     let status = view.status()
     Swag.check(status.completedFrame == frame and not status.failure.isEmpty())
+    Swag.check(not status.completedTiming.requestedAt and not status.completedTiming.publishedAt)
     Swag.check(view.takePick(pick, ref result) and not result.available)
     let laterFrame = view.request({}, 4, 4, {})
     let laterPick  = view.requestPick(2, 2, 1)

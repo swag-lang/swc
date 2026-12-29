@@ -949,6 +949,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   acquire, shared timeline waits, presents and displayed
   timestamps. Mark unavailable observations explicitly. Include resize, minimize, occlusion and
   restoration with the host driving the only pacing loop.
+- Progress: ViewStatus reports host request and publication timestamps for its completed
+  serial. A discarded readback keeps the previous timing, and a request retired by device
+  loss has no completion timing. Native borrowed cases cover both published success and failure.
 - Done when: a camera moving at constant speed shows even frame intervals under load, and the
   measured input latency is reported and lower than with the default queue depth. Submission
   can continue while an older image finishes whenever a compatible slot is available.

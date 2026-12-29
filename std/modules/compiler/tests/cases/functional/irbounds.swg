@@ -216,6 +216,8 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Divide
         Shift
         Alpha
+        SignedWeight
+        NegativeWeight
         DifferentWeight
         Underflow
         TooSmall
@@ -224,18 +226,29 @@ func buildBounds(b: *IrBuilder, seed: u64)
 
     for kind in Mix
     {
-        var module: IrModule
-        var b       = IrWriter.start(ref module, "mix", .I64, [.I8, .I8, .I8, .I8])
-        let pass    = b.addBlock()
-        let stop    = b.addBlock()
-        let weight  = b.op(.ExtendU, .I64, 0)
-        let other   = kind == .DifferentWeight ? b.op(.ExtendU, .I64, 3) : weight
-        let total   = b.integer(.I64, kind == .Underflow ? 254 : 255)
-        let rest    = b.op(.Sub, .I64, total, other)
+        var module:       IrModule
+        var b    = IrWriter.start(ref module, "mix", .I64, [.I8, .I8, .I8, .I8, .I32])
+        let pass = b.addBlock()
+        let stop = b.addBlock()
+        var weight, rest: u32
+        if kind == .SignedWeight
+        {
+            let part = b.op(.And, .I32, 4, b.integer(.I32, 255))
+            weight = b.op(.ExtendS, .I64, part)
+            rest   = b.op(.ExtendS, .I64, b.op(.Sub, .I32, b.integer(.I32, 255), part))
+        }
+        else
+        {
+            weight = kind == .NegativeWeight ? b.op(.ExtendS, .I64, 0) : b.op(.ExtendU, .I64, 0)
+            let other = b.op(.ExtendU, .I64, kind == .DifferentWeight ? 3 : 0)
+            let total = b.integer(.I64, kind == .Underflow ? 254 : 255)
+            rest = b.op(.Sub, .I64, total, other)
+        }
+
         let first   = b.op(.Mul, .I64, weight, b.op(.ExtendU, .I64, 1))
         let last    = b.op(.Mul, .I64, b.op(.ExtendU, .I64, 2), rest)
         let divisor = b.integer(.I64, kind == .TooSmall ? 254 : 255)
-        var value:  u32
+        var value: u32
         if kind == .Alpha or kind == .TooSmall
         {
             value = b.op(.Add, .I64, b.op(.DivU, .I64, last, divisor), weight)
@@ -255,7 +268,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Swag.require(verifyModule(ref module).isValid())
         optimizeModule(ref module, .Full)
         Swag.require(verifyModule(ref module).isValid())
-        let fits = kind == .Divide or kind == .Shift or kind == .Alpha
+        let fits = kind == .Divide or kind == .Shift or kind == .Alpha or kind == .SignedWeight
         Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("%", kind).toString())
     }
 }

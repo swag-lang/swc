@@ -2361,10 +2361,16 @@ private impl GuardProver
         return question.isLeast ? question.offset.isAtMost(limit) : limit.isAtMost(question.offset)
     }
 
-    mtd withoutZeroExtension(value: u32)->u32
+    // Strip an extension only if it preserves the unsigned value of its input.
+    mtd unextended(value: u32, moment: Moment, depth: u32)->u32
     {
         let def = .definitionOf(value)
-        return def and def.op == .ExtendU ? def.a : value
+        if def and (def.op == .ExtendU or def.op == .ExtendS and not .rangeOf(def.a, true, true, moment, depth).isNegative())
+        {
+            return def.a
+        }
+
+        return value
     }
 
     mtd productOf(value: u32)->maybe *IrInst
@@ -2377,7 +2383,7 @@ private impl GuardProver
     // x * w + y * (k - w) <= max(x, y) * k for 0 <= w <= k. Dividing by k
     // with x = k gives w + y * (k - w) / k <= max(k, y). An unsigned truncation
     // before the sum or division can only decrease a product.
-    mtd weightsFit(sum: *const IrInst, limit: Wide, moment: Moment)->bool
+    mtd weightedBound(sum: *const IrInst, moment: Moment, depth: u32)->Wide
     {
         for reverse in [false, true]
         {
@@ -2398,14 +2404,14 @@ private impl GuardProver
 
             for other in [right.a, right.b]
             {
-                let difference = .definitionOf(.withoutZeroExtension(other))
+                let difference = .definitionOf(.unextended(other, moment, depth))
                 if not difference or difference.op != .Sub
                 {
                     continue
                 }
 
                 let total  = .constantOf(difference.a)
-                let weight = .withoutZeroExtension(difference.b)
+                let weight = .unextended(difference.b, moment, depth)
                 if not total.isKnown
                 {
                     continue
@@ -2415,7 +2421,7 @@ private impl GuardProver
                 if divides
                 {
                     let divisor = .constantOf(term.b)
-                    if .withoutZeroExtension(first) != weight or
+                    if .unextended(first, moment, depth) != weight or
                        not divisor.isKnown or
                        divisor.bits == 0 or
                        divisor.bits != total.bits
@@ -2426,31 +2432,37 @@ private impl GuardProver
                 else
                 {
                     let left = .productOf(first)
-                    if not left or .withoutZeroExtension(left.a) != weight and .withoutZeroExtension(left.b) != weight
+                    if not left
                     {
                         continue
                     }
 
-                    let x = .withoutZeroExtension(left.a) == weight ? left.b : left.a
-                    upper = .rangeOf(x, false, false, moment, MaxRange)
+                    let onLeft = .unextended(left.a, moment, depth) == weight
+                    if not onLeft and .unextended(left.b, moment, depth) != weight
+                    {
+                        continue
+                    }
+
+                    let x = onLeft ? left.b : left.a
+                    upper = .rangeOf(x, false, false, moment, depth)
                 }
 
-                if (Wide{total.bits, 0}).isBelow(.rangeOf(weight, false, false, moment, MaxRange))
+                if (Wide{total.bits, 0}).isBelow(.rangeOf(weight, false, false, moment, depth))
                 {
                     continue
                 }
 
                 let y = other == right.a ? right.b : right.a
-                upper = nearest(upper, .rangeOf(y, false, false, moment, MaxRange), true)
+                upper = nearest(upper, .rangeOf(y, false, false, moment, depth), true)
                 let product = Math.mulU64(upper.low, divides ? 1 : total.bits)
-                if upper.high == 0 and product.hi == 0 and (Wide{product.lo, 0}).isAtMost(limit)
+                if upper.high == 0 and product.hi == 0
                 {
-                    return true
+                    return {product.lo, 0}
                 }
             }
         }
 
-        return false
+        return {0, 1}
     }
 
     mtd proveSum(question: Question, def: *const IrInst, moment: Moment, depth: u32)->bool
@@ -2487,7 +2499,7 @@ private impl GuardProver
         if not isSigned and
            not isLeast and
            question.base == NoValue and
-           .weightsFit(def, question.offset, moment)
+           .weightedBound(def, moment, MaxRange).isAtMost(question.offset)
         {
             return true
         }
@@ -2829,7 +2841,16 @@ private impl GuardProver
 
         case .Add, .Sub:
             let isDifference = def.op == .Sub
-            let divisor      = .divisorOfRest(def)
+            if not isDifference and not bits.isKnown and .steps != 0
+            {
+                let bound = .weightedBound(def, moment, depth - 1)
+                if bound.isAtMost(limitOf(def.type, isSigned, false))
+                {
+                    return isLeast ? Wide{} : bound
+                }
+            }
+
+            let divisor = .divisorOfRest(def)
             if divisor != 0 and not .rangeOf(def.a, true, true, moment, depth - 1).isNegative()
             {
                 return isLeast ? Wide{} : Wide{divisor - 1, 0}
@@ -2908,6 +2929,17 @@ private impl GuardProver
             return Wide{free == 64 ? 0_u64 : Swag.U64.Max >> free, 0}
 
         case .ShrU, .DivU:
+
+            // A lower bound on the divisor gives an upper bound on the quotient.
+            if def.op == .DivU and not bits.isKnown and not isLeast
+            {
+                let least = .rangeOf(def.b, false, true, moment, depth - 1)
+                if least.high == 0 and least.low > 1
+                {
+                    bits = Folded{true, least.low}
+                }
+            }
+
             let isKnown = bits.isKnown and (def.op == .ShrU or bits.bits != 0)
             let first   = .rangeOf(def.a, false, isLeast, moment, depth - 1).low
             let number  = not isKnown ? (isLeast ? 0_u64 : first) : def.op == .ShrU ? first >> cast(u32, bits.bits) : first / bits.bits

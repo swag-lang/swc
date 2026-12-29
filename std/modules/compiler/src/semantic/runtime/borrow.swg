@@ -965,6 +965,40 @@ private impl BorrowReview
         return true
     }
 
+    // A caller can pass a private slot for the result of a constructor when
+    // the constructor only writes into it and never exports its address.
+    mtd const fillsResult(target: u32, left: *u64)->bool
+    {
+        let code = ref .program.module.functions[target]
+        let from = ref .sources[target]
+        if not .knowsParam(target, 0) or from.paramOf(0) != 0 or code.code.count > deref left
+        {
+            return false
+        }
+
+        deref left -= code.code.count
+        for ref inst in code.code
+        {
+            switch inst.op
+            {
+            case .MemCopy, .MemZero, .Load: continue
+            case .Store where from.paramOf(inst.b) != 0:        continue
+            case .Copy, .Add where from.paramOf(inst.dst) == 0: continue
+            default: break
+            }
+
+            visitReads(code, inst)
+            {
+                if from.paramOf(deref operand) == 0
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
     // Setting up a later argument may start another borrow. The only other calls accepted
     // around the one under review are the ones that give those values back.
     mtd const holdsAcross(code: *const IrFunction, at, next: u64)->bool
@@ -981,6 +1015,39 @@ private impl BorrowReview
         }
 
         let record = code.arguments[code.code[at].b]
+
+        // A failing call tests the error slot before it drops the records on either edge.
+        if next + 4 < code.code.count
+        {
+            let load   = code.code[next + 1]
+            let zero   = code.code[next + 2]
+            let test   = code.code[next + 3]
+            let branch = code.code[next + 4]
+            if load.dst != record and
+               zero.dst != record and
+               test.dst != record and
+               load.op == .Load and
+               zero.op == .Const and
+               zero.imm == 0 and
+               test.op == .Ne and
+               test.a == load.dst and
+               test.b == zero.dst and
+               branch.op == .Branch and
+               branch.dst == test.dst
+            {
+                for block in [branch.a, branch.b]
+                {
+                    let drop = code.code[code.blocks[block].first]
+                    if drop.op != .Call or drop.a != .leave or code.arguments[drop.b] != record
+                    {
+                        return false
+                    }
+                }
+
+                return true
+            }
+        }
+
         for i in next + 1 until code.code.count
         {
             let inst = code.code[i]
@@ -998,7 +1065,7 @@ private impl BorrowReview
         return false
     }
 
-    // With a call under review, only that call may pass the slot on. Once the unnecessary
+    // A verified result writer can initialize the slot before the call. Once the unnecessary
     // borrows are gone, also recognize slots that pass only to readers and never leave the frame.
     mtd const keepsSlot(code: *IrFunction, origins: *const AddressRoots, slot: u32, left: *u64, at: u64 = Swag.U64.Max, next: u64 = Swag.U64.Max)->bool
     {
@@ -1011,6 +1078,21 @@ private impl BorrowReview
                 return false
 
             case .Call where i == next or inst.a == .guard or i >= at and i < next and inst.a == .enter:
+                continue
+
+            case .Call where inst.imm != 0 and
+                             .program.module.functions[inst.a].hasNewResult and
+                             origins.slotOf(code.arguments[inst.b]) == slot:
+                for k in 1 until cast(u32, inst.imm) where origins.slotOf(code.arguments[inst.b + k]) == slot
+                {
+                    return false
+                }
+
+                if not .fillsResult(inst.a, left)
+                {
+                    return false
+                }
+
                 continue
 
             case .Call where next == Swag.U64.Max:

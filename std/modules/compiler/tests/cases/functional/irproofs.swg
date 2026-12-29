@@ -197,6 +197,14 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(wrapped, .Bounds, 2, 15)
 }
 
+// The smallest possible divisor bounds the quotient before conversion to a byte.
+#test
+{
+    requireStops("func run(n: u32)->u8 { if n < 8 { return 0 }\n    return cast(u8, 2047 / n) }", 0)
+    let smaller = "func run(n: u32)->u8 { if n < 7 { return 0 }\n    return cast(u8, 2047 / n) }\n#main { Swag.print(run(7)) }"
+    expectTrap(smaller, .Overflow, 2, 12)
+}
+
 // Two equal counts share their proof, and one that is at least as large does too.
 #test
 {

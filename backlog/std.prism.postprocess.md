@@ -802,12 +802,11 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.044 — Keep lens falloff and dispersion aligned with the optical center
 
 - Tags: #test #validate #image #gpu #rendering #3d
-- Next: Render a flat field, RGB grid and cutouts through a shifted lens and ultrawide output.
-  Measure equal-radius points about the principal point, corner loss in stops and opposing red and
-  blue displacements. Compare bloom on the background and foreground with partial coverage.
-- Evidence: presentScene derives optical radius and displacement from the output rectangle. The
-  vignette follows a cosine-fourth profile and dispersion takes two extra bilinear samples.
-- Done when: Specify the center for shifted, cropped and ordinary projections. Verify zero controls
-  preserve the reference, radial symmetry follows the chosen center and shifted taps introduce no
-  dark fringe. Measure the incremental output cost on integrated and discrete GPUs.
+- Evidence: Vignette and dispersion follow the principal point of the unjittered perspective or
+  orthographic projection. On a wide shifted flat field, opposing patches differ by less than
+  one display code. Centered lenses and disabled optics match their prior output pixel for pixel.
+- Next: Measure corner loss in stops with a cropped lens and compare bloom over partial coverage.
+  Measure the incremental output cost on integrated and discrete GPUs.
+- Done when: Crops retain the lens center and partial coverage shows no dark fringe in the
+  combined bloom and optics path.
 - Related: std.prism.postprocess.003, std.prism.postprocess.042, std.prism.025

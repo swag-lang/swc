@@ -67,7 +67,6 @@ func partitionMaterials(source: *const Primitive, slots: [..] const u32, slotCou
     result.resize(slotCount)
     var remaps: Array!{HashTable!{u32, u32}}
     remaps.resize(slotCount)
-    let uvs      = source.texCoords()
     var vertices = 0_u64
     for slot, triangle in slots
     {
@@ -102,14 +101,14 @@ func partitionMaterials(source: *const Primitive, slots: [..] const u32, slotCou
             target.indices.add(index)
             target.positions.add(source.positions[original])
             target.normals.add(source.normals[original])
-            if uvs.count
+            if target.texCoordSets.isEmpty()
             {
-                if target.texCoordSets.isEmpty()
-                {
-                    target.texCoordSets.add({})
-                }
+                target.texCoordSets.resize(source.texCoordSets.count)
+            }
 
-                target.texCoordSets[0].add(uvs[original])
+            for ref set, index in target.texCoordSets
+            {
+                set.add(source.texCoordSets[index][original])
             }
 
             if source.colors.count

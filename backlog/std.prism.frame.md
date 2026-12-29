@@ -1056,6 +1056,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   and 330 slots, respectively. On Vulkan, the main age reaches five ticks in both cases
   and the map still takes five or six ticks to recover. All eight preceding
   recording-device control tables are identical with the burst option off.
+- Evidence: Putting two slots on the same wake as the synchronized secondary deadlines
+  lowers missed refreshes from 360 to 199 at the same 336 offered slots and 316 draws.
+  One slot per wake misses 281. After the pause the aligned bursts recover the map in
+  five ticks, the same as the regular schedule, while both burst schedules leave the
+  map stale for 50 ticks. The recording device and a synchronization-validated Vulkan
+  run agree on these counts. With skipped host wakes the results are 360 and 203 missed
+  refreshes at 330 and 328 offered slots for the late and aligned bursts. The Vulkan
+  map still recovers one tick sooner and both burst schedules keep main sample age
+  within five ticks. All existing recording-device table rows match, and the new
+  reports match between one and three workers.
 - Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.

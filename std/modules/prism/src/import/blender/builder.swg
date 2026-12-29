@@ -657,7 +657,7 @@ impl Builder
             return binding.value.mesh
         }
 
-        var source = try MeshSource.read(.document, record)
+        var source = try MeshSource.read(.document, record, ref .scene)
         var weights: JointInfluences
         if skin.rig != NoNode
         {
@@ -713,7 +713,7 @@ impl Builder
         {
             if not slots.isEmpty()
             {
-                primitive.material = try .materialStore.material(slots[0], ref .scene)
+                primitive.material = try .materialStore.material(slots[0], source.uvSets.toSlice(), ref .scene)
             }
 
             try .appendPrimitive(ref mesh, #move primitive, maxVertices)
@@ -725,7 +725,7 @@ impl Builder
             for slot in parts.count where not parts[slot].indices.isEmpty()
             {
                 var part = #move parts[slot]
-                part.material     = try .materialStore.material(slots[slot], ref .scene)
+                part.material     = try .materialStore.material(slots[slot], source.uvSets.toSlice(), ref .scene)
                 try .appendPrimitive(ref mesh, #move part, maxVertices)
             }
         }

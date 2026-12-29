@@ -258,15 +258,26 @@ func checkReloadedInterface(next, host: *const Vulkan.Shader.Reflection, hostByt
 
     for input in next.inputs
     {
-        var isGiven = false
+        var isGiven  = false
+        var sameType = false
         for known in host.inputs where known.location == input.location
         {
             isGiven = true
+            if known.typeLayout.toSlice() == input.typeLayout.toSlice()
+            {
+                sameType = true
+                break
+            }
         }
 
         if not isGiven
         {
             fail Errors.BadParameterError{Errors.mkString(Format.toString("the vertex stage reads the attribute %, but the program does not give it: rebuild the program", input.location))}
+        }
+
+        if not sameType
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("the vertex attribute % changed its shader type. Rebuild the program to use it.", input.location))}
         }
     }
 }

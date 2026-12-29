@@ -644,6 +644,7 @@ func appendTile(buffer: *ConcatBuffer, entry: [..] u8, heapStart: u64, packet: [
 
 // Encodes the tiles from `start` on, one for each element of `output`.
 func encodeFitsLane!{Writer, Raster}(output: [..] Array!{u8}, raster: *const Raster, start: u64) fail
+    where drops Writer
     where ends output
     where output apart from raster
 {
@@ -659,6 +660,7 @@ func encodeFitsLane!{Writer, Raster}(output: [..] Array!{u8}, raster: *const Ras
 func encodeFitsBatch!{Writer, Raster}(packets: [..] Array!{u8}, raster: *const Raster, start, workers: u64) fail
     where ends packets
     where packets apart from raster
+    where drops Writer
 {
     var lanes = Swag.lanesOf(packets, 1, workers)
     let mine  = lanes.take()
@@ -667,7 +669,13 @@ func encodeFitsBatch!{Writer, Raster}(packets: [..] Array!{u8}, raster: *const R
     {
         let part  = lanes.take()
         let first = start + lanes.firstRow(lane)
-        tasks.spawn(func|part, raster, first|() fail { try encodeFitsLane!{Writer, Raster}(part, raster, first) })
+        tasks.spawn(func|part, raster, first|() fail
+        {
+            #[Swag.Trusted("'part' is a lane of 'packets', which a clause says is apart from 'raster'")]
+            {
+                try encodeFitsLane!{Writer, Raster}(part, raster, first)
+            }
+        })
     }
 
     try encodeFitsLane!{Writer, Raster}(mine, raster, start)
@@ -676,6 +684,7 @@ func encodeFitsBatch!{Writer, Raster}(packets: [..] Array!{u8}, raster: *const R
 
 func tryWriteParallelFits!{Writer, Raster}(buffer: *ConcatBuffer, entries: [..] u8, heapStart: u64, raster: *const Raster, tiles, descriptorBytes: u64, wide: bool)->bool fail
     where ends buffer.firstBucket
+    where drops Writer
 {
     const MaxWorkers       = 4_u32
     const MaxBatchTiles    = 128_u64

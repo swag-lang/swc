@@ -64,13 +64,13 @@ impl Renderer
            primitive.indices.count < MeshPageCook.MinTriangles * 3 or
            primitive.indices.count > Swag.U32.Max or primitive.indices.count % 3 or
            primitive.positions.count > Swag.U32.Max or primitive.positions.isEmpty() or
-           sceneMesh.isSkinned() or sceneMesh.targetCount() or primitive.variants.count
+           sceneMesh.isSkinned() or sceneMesh.targetCount()
         {
             return
         }
 
         let gpu = ref .primitives[index]
-        if .materials[gpu.material].transparent
+        if not .canPageMaterials(primitive, gpu.material, .defaultMaterial)
         {
             return
         }

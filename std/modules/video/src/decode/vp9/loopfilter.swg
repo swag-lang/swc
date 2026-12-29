@@ -213,6 +213,9 @@ struct PlaneRows!{T}
 impl PlaneRows
 {
     #[Swag.Inline]
+    mtd const count()->u64 => .values.count / .stride
+
+    #[Swag.Inline]
     mtd const opIndex(row: u64)->[..] T
         where result from .values
     {
@@ -223,12 +226,14 @@ impl PlaneRows
 #[Swag.Inline]
 private func loadColumns!{T, R}(plane: R, x, y: u64, lines: *LoopLines, first: u32)
 {
+    // A plane with fewer than eight rows left repeats its last one. Each lane filters its own row.
+    let last = plane.count() - 1
     #static if T == u16
     {
         var words: [8] Simd.U16x8
         for index in 8_u32
         {
-            words[index] = Slice.loadAt!{Simd.U16x8}(plane[y + index], x)
+            words[index] = Slice.loadAt!{Simd.U16x8}(plane[min(y + index, last)], x)
         }
 
         Simd.transpose8x8(ref words)
@@ -243,7 +248,7 @@ private func loadColumns!{T, R}(plane: R, x, y: u64, lines: *LoopLines, first: u
     var rows: [8] Simd.U8x16
     for index in 8_u32
     {
-        rows[index] = cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u64}(plane[y + index], x)))
+        rows[index] = cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u64}(plane[min(y + index, last)], x)))
     }
 
     let columns = transposeBytes(ref rows)
@@ -257,6 +262,7 @@ private func loadColumns!{T, R}(plane: R, x, y: u64, lines: *LoopLines, first: u
 #[Swag.Inline]
 private func storeColumns!{T, R}(plane: R, x, y: u64, lines: *const LoopLines, first: u32)
 {
+    let count = plane.count()
     #static if T == u16
     {
         var words: [8] Simd.U16x8
@@ -266,7 +272,7 @@ private func storeColumns!{T, R}(plane: R, x, y: u64, lines: *const LoopLines, f
         }
 
         Simd.transpose8x8(ref words)
-        for index in 8_u32
+        for index in 8_u32 where y + index < count
         {
             Slice.storeAt(plane[y + index], x, words[index])
         }
@@ -284,8 +290,10 @@ private func storeColumns!{T, R}(plane: R, x, y: u64, lines: *const LoopLines, f
     for index in 4_u32
     {
         let pair = cast #bit(Simd.U64x2, rows[index])
-        Slice.storeAt(plane[y + 2 * index], x, pair[0])
-        Slice.storeAt(plane[y + 2 * index + 1], x, pair[1])
+        for line in 2_u64 where y + 2 * index + line < count
+        {
+            Slice.storeAt(plane[y + 2 * index + line], x, pair[line])
+        }
     }
 }
 

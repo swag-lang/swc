@@ -181,9 +181,10 @@ internal impl Renderer
         // Keep pane depth storage within 8 MiB. Mixed views have two depth images and a
         // geometry budget for both the rear pane and the alpha that needs another capture.
         let mixed      = blends.count != 0 or particles != 0
-        let maxPixels  = (mixed ? 1_u64 : 2_u64) * 1024 * 1024
+        let maxPixels  = mixed ? TransmissionRegion.PaneDepthPixels / 2 : TransmissionRegion.PaneDepthPixels
         let maxIndices = (mixed ? 64_u64 : 32_u64) * 1024 * 3
-        if panes.count < 2 or cast(u64, width) * height > maxPixels
+        let full       = cast(u64, width) * height <= maxPixels
+        if panes.count < 2 or (not full and (mixed or width > 65535 or height > 65535 or panes.count > 64))
         {
             return {}
         }
@@ -218,13 +219,13 @@ internal impl Renderer
             let box   = state.level == NoLevel ? gpu.drawBounds : .meshLevels[state.level].drawBounds
             if box.isEmpty() or .pipelines.key(state.shading).has(ShaderKey.DeformedBit)
             {
-                return TransmissionRegion.full(width, height)
+                return full ? TransmissionRegion.full(width, height) : {}
             }
 
             let bounds = OccludedDrawBounds.of(box, world.transforms[item.instance], viewProjection)
             if bounds.nearest <= 0
             {
-                return TransmissionRegion.full(width, height)
+                return full ? TransmissionRegion.full(width, height) : {}
             }
 
             if compareBounds
@@ -270,7 +271,8 @@ internal impl Renderer
             }
         }
 
-        return overlaps ? TransmissionRegion.projected(regionLow, regionHigh, width, height) : TransmissionRegion{}
+        let overlap = overlaps ? TransmissionRegion.projected(regionLow, regionHigh, width, height) : TransmissionRegion{}
+        return full or overlap.depthCrop(width, height).pixelCount() <= maxPixels ? overlap : {}
     }
 
     // Bounds the full-resolution ray work before dispatch. Large or near-plane-crossing volumes

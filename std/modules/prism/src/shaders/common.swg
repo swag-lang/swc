@@ -395,6 +395,19 @@ impl Sampled
     mtd const extent(level = 0_s32)->S32x2 => Swag.Shader.extent(.texture(), level)
 }
 
+// Reads a depth image in full-view pixels. A crop has a packed origin plus one.
+func fetchPaneDepth(pane: Sampled, at: S32x2, origin: u32)->f32
+{
+    if origin == 0
+    {
+        return pane.fetch(at).x
+    }
+
+    let packed = origin - 1
+    let local  = at - cast(S32x2, [packed & 0xFFFF, packed >> 16])
+    return Swag.vecAny(local < 0) or Swag.vecAny(local >= pane.extent()) ? 1.0_f32 : pane.fetch(local).x
+}
+
 impl SampledCube
 {
     // Returns whether there are images.

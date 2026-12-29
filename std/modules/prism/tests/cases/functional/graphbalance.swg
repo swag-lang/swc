@@ -480,6 +480,80 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
     }
 }
 
+// A planned split does not become the next frame's reference unless the device accepts the graph.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let display = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.balancing            = true
+    graph.itemsPerList         = GraphBalance.MinItems
+    graph.balance.minPartTicks = 1
+    graph.balance.tunerWorkers = 1
+
+    const Name  = "retry split"
+    const Items = 9 * GraphBalance.MinItems
+    let cost = graph.balance.costOf(Hash.xxHash64(cast([..] const u8, Name)))
+    graph.balance.costs[cost].known           = true
+    graph.balance.costs[cost].parts           = 9
+    graph.balance.costs[cost].frames          = 4
+    graph.balance.costs[cost].ticksPerCommand = 8
+    for ref density in graph.balance.costs[cost].density
+    {
+        deref density = 1
+    }
+
+    let expected: [4] u32 = [4, 4, 9, 6]
+    for count, attempt in expected
+    {
+        device.submissions.clear()
+        graph.balance.tuner.level = attempt == 2 ? GraphTuner.Highest : 2
+        graph.begin()
+        let target = graph.importTarget("display", display)
+        let pass   = graph.addPass(Name)
+        graph.write(pass, target)
+        graph.splitPass(pass, Items, maxItems: attempt == 3 ? 48 : 0)
+        var draw = UnevenPass{target, Items / 2}
+        let recorders: [1] IRenderPass = [ref draw]
+        let pieces = expect graph.beginExecution(gpu, recorders, workers: 1)
+        Swag.require(pieces == count)
+
+        if attempt == 0
+        {
+            graph.release(gpu)
+        }
+        else
+        {
+            graph.recordPieces(pieces, recorders)
+            if attempt == 1
+            {
+                device.submissionQuota = device.batches.count
+                requireError(try graph.endExecution(gpu, recorders), Swag.SystemError,
+                             message: "recording device submission quota reached")
+                device.submissionQuota = Swag.U64.Max
+            }
+            else
+            {
+                expect graph.endExecution(gpu, recorders)
+                let result = submittedDraws(ref device)
+                Swag.require(result.perList.count == count and result.draws.count == Items)
+                for value, item in result.draws
+                {
+                    Swag.require(value == item)
+                }
+            }
+        }
+
+        let accepted = attempt > 1 ? attempt - 1 : 0
+        Swag.require(graph.submissions().count == (accepted ? 1 : 0))
+        Swag.require(graph.balance.tuner.frames == accepted and graph.balance.costs[cost].frames == 4 + accepted)
+        Swag.require(graph.balance.costs[cost].parts == (attempt == 3 ? 4 : 9))
+    }
+}
+
 // A graph that balances its split passes cuts a measured pass by its commands: the parts of the
 // heavy half hold fewer items than those of the light half. The parts still run every item once,
 // in order, as one suspended and resumed pass, frame after frame.

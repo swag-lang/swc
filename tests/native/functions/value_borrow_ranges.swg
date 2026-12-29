@@ -98,3 +98,26 @@ func removeInner(value: Small, target: *Small)->u8
         Swag.require(caught.raised and crossing.bytes[0] == 29 and crossing.bytes[95] == 29)
     }
 }
+
+// A short write can reach a borrow from the previous block. A larger one can start two blocks away.
+#test
+{
+    #[Swag.NoInline]
+    func clear(value: Small, target: [*] u8, size: u64)->u8
+    {
+        Swag.memset(target, 7, size)
+        return value.bytes[0]
+    }
+
+    var storage: [320] u8
+    let boundary = (cast(u64, ref storage[0]) + 128) & ~63_u64
+    let held     = cast(*Small, boundary)
+    for distance in [63_u64, 65]
+    {
+        let start  = cast([*] u8, boundary - distance)
+        let result = clear(deref held, start, distance)
+        Swag.require(result == 0 and start[distance - 1] == 7)
+        let caught = Swag.catchPanic(func|held, start, distance|() { discard clear(deref held, start, distance + 1) })
+        Swag.require(caught.raised and held.bytes[0] == 0)
+    }
+}

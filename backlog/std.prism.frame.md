@@ -22,6 +22,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   simulation samples in double precision. The fixed-step replay renders some simulation ticks
   twice at 120 Hz, skips draws in the slower views, and derives each duration from its previous
   submitted sample. Backward, nonfinite and overflowing durations are rejected.
+  Batch rejection identifies the offending display or simulation clock and the view position
+  before accepting a draw. The same views can be submitted after correcting the duration.
 - Done when: At 30, 60 and 120 Hz, matched simulation samples agree within documented
   tolerances. Pause and slow motion preserve the chosen UI and streaming behavior. No effect
   advances twice for a second camera. Previous transforms follow each view's last valid frame.
@@ -39,6 +41,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Scheduling rejects missing, expired or foreign predecessor jobs before adding nodes.
   Reset invalidates old handles even after the host graph reuses their storage. A running or
   completed graph rejects new batches before changing its jobs or the preceding GPU reports.
+  Guarded Core operations check job ownership and build before adding edges, changing
+  job policies or waiting on a job.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
@@ -242,7 +246,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   2.00 ms. Without competing jobs the median stayed near 0.53 ms and p99 rose from 2.80
   to 3.17 ms. These are medians of the eight 200-sample runs per mode.
 - Progress: Frames whose measured passes are too small to vary their recording part count
-  keep learning pass costs without advancing the host allowance's tuning epoch.
+  keep learning pass costs without advancing the host allowance's tuning epoch. A hard
+  item limit that fixes the number of lists has the same behavior. The regression mixes
+  both cases with adjustable passes and checks exact list sizes and draw order.
   The multiview test uses enough distinct draw items to train both tuners and verifies
   that one view can advance without changing the other view or the stand-alone renderer.
 - Evidence: Cost-based cuts under a hard 512-item bound preserved order but raised recording
@@ -545,7 +551,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: `WorldHandoff.publishFrame` and `deliverFrame` carry the host's origin revision with
   the same packet as its world, views and simulation tick. The snapshot keeps its last applied
   revision when a full queue rejects a publication or a replacement mirror discards a delta.
-  The retry and full resend apply the newer revision with their paired inputs.
+  The retry and full resend apply the newer revision with their paired inputs. A relay that
+  publishes or delivers a new frame from an already synchronized world inherits that world's
+  revision when the producer omits it. Explicit zero still leaves the revision unspecified.
 - Progress: The applied origin revision follows a world through its render-slot relay, even
   when only the revision changes. A delayed `ViewPick` and an exported `PickingBuffer` sample
   report the origin of the rendered frame. Vulkan checks a held frame against its earlier
@@ -736,6 +744,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   1,512 to 1,625 at full rate. The budgeted main view submitted 357 to 360 times and was
   at most two ticks old. Secondary feeds exceeded their age limits on 29 to 42 samples.
   The recording-device control kept its exact original counts.
+- Evidence: The same replay skips seven host wakes, including the first three after a feed
+  resumes. The recording device counts seven missed main refreshes and five ticks of maximum
+  main sample age. Cadence admits 358 secondary draws instead of 1,645. Three native runs hold
+  the same cadence draw count and only sample the resumed feed from after its camera cut.
 - Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.

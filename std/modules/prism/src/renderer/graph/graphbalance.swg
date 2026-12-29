@@ -433,12 +433,18 @@ impl GraphBalance
         where result from me
         => .tunedWorkers ? ref .workerTuners[.tunedWorkers - 1] : ref .tuner
 
+    // Lower bound required by a pass's hard item limit.
+    func minimumParts(items, maxItems: u32)->u32 => items and maxItems ? 1 + (items - 1) / maxItems : 1
+
+    // Upper bound considered by the adaptive splitter before applying a hard item limit.
+    func maximumAdaptiveParts(items: u32)->u32 => Math.min(MaxParts, Math.max(items / MinItems, 1))
+
     // Returns how many parts `items` items of a pass whose cost is `cost` are cut into, for parts
     // of about `target` ticks. A count of more than eight changes only when it moves by more than
     // an eighth, so the cuts do not follow the noise of the measures.
     func parts(cost: *GraphPassCost, items: u32, target: f64)->u32
     {
-        let most   = Math.min(MaxParts, Math.max(items / MinItems, 1))
+        let most   = maximumAdaptiveParts(items)
         let wanted = Math.clamp(cast(u32, Math.max(Math.round(cost.predict(items) / target), 1)), 1, most)
         let kept   = Math.min(cost.parts, most)
         if kept and Math.abs(cast(s64, wanted) - kept) * 8 < kept

@@ -667,9 +667,18 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Progress: the Castle terrain palette recovered 15 images for a total of 49 and 1,776,509
   triangles. The High capture at Bookmark 2 shows the terrain textures. Missing castle and tree
   placements, missing Fab parent materials, and the remaining slope and triplanar differences
-  keep this source from qualifying as a complete visual fixture. The Low Sponza run found all
-  25 material references and reported approximations on all 25. Its material graphs connect
-  the Interchange Phong conversion, and several use the engine's normal-from-height function.
+  keep this source from qualifying as a complete visual fixture.
+- Evidence: the [alternate CastleFinal project](https://github.com/Spiffy07/CastleEnvironment/tree/9eae9c425ed527dca0faee6a1119e0c611d03616)
+  places castle walls and towers, which are visible in a Low control. The project still references
+  129 missing meshes, including vegetation. A missing landscape texture now leaves the other
+  layers in use. The 91 whole-component paint omissions in the control are absent when the
+  palette retains the saved color factors. Several surface textures are absent from this project.
+- Evidence: Sponza resolves all 25 material references and 37 images after recovering the authored
+  diffuse bindings and height-derived normals. The 25 reported approximations include the
+  Interchange conversion and the normals derived from the connected height textures.
+  Compare from the same atrium landmarks with the imported directional light and sky. The capture
+  uses those inputs when present. Record the Prism solar rig only when it supplies fallback lighting.
+  Compare the remaining normal, gloss and opacity differences with the saved Unreal reference.
 - Next: use the import report and a 640-pixel Low capture to verify visible placements and
   texture assignments. Once the scene content matches, capture High at the same camera to
   compare light, shadows and material detail. Compare Sponza at fixed exposure. Inspect Castle's

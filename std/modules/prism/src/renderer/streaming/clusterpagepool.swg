@@ -107,6 +107,9 @@ impl ClusterPagePlace
 
     // Returns the first index of the page, among the 16-bit indices of its chunk.
     mtd const firstIndex()->u32 => (.words.first + ClusterPage.HeadWords) * 2
+
+    // Returns the byte offset where a producer writes the page in its chunk buffer.
+    mtd const byteOffset()->u64 => cast(u64, .words.first) * 4
 }
 
 struct RetiredClusterChunk
@@ -156,56 +159,60 @@ impl ClusterPagePool
     // A nonempty pool needs space for at least one set of guard words beside the pages.
     func payloadLimit(bytes: u64)->u64 => bytes - Math.min(bytes, cast(u64, SpareWords) * 4)
 
-    // Writes the page with 16-bit indices. Existing free runs need no new allocation.
+    // Reserves one page's final bytes and accounts for its run before a producer writes it.
     // Returns NoChunk when a new buffer would exceed `room` bytes of additional commitment.
-    mtd place(device: IDevice, source: [..] const u8, room = Swag.U64.Max,
-              loader: maybe *Streaming.Loader = null, request: Streaming.Request = {})->ClusterPagePlace fail
+    mtd reserve(device: IDevice, bytes: u64, room = Swag.U64.Max)->ClusterPagePlace fail
+    {
+        if not bytes or bytes % 4 or bytes > cast(u64, ChunkWords) * 4
+        {
+            fail Errors.BadParameterError{"a cluster reservation needs a word-aligned page that fits one chunk"}
+        }
+
+        let words = cast(u32, bytes / 4)
+        var place: ClusterPagePlace
+        for ref chunk, number in .chunks where chunk.words.isValid()
+        {
+            let first = chunk.runs.allocate(words)
+            if first != RunAllocator.NoRun
+            {
+                place = {cast(u32, number), {first, words}, bytes}
+                break
+            }
+        }
+
+        if place.chunk == NoChunk
+        {
+            let number = try .addChunk(device, words, room)
+            if number == NoChunk
+            {
+                return place
+            }
+
+            let first = .chunks[number].runs.allocate(words)
+            place = {number, {first, words}, bytes}
+        }
+
+        .chunks[place.chunk].pages += 1
+        .payloadBytes += bytes
+        return place
+    }
+
+    // Writes the page into its reservation. The owner releases or publishes the page
+    // after any captured transfer retires. A caller that fails to write releases the reservation.
+    mtd writeReserved(device: IDevice, place: ClusterPagePlace, source: [..] const u8,
+                      loader: maybe *Streaming.Loader = null, request: Streaming.Request = {}, mapped: maybe *MappedUpload = null) fail
         where device keeps loader
         where ends loader
     {
         // A captured transfer reads its bytes after this call: the draft keeps the widened copy.
         var widened = ClusterPage.widened(source)
         let page    = widened.isEmpty() ? source : widened.toSlice()
-
-        let words = cast(u32, page.count / 4)
-        Swag.assert(page.count % 4 == 0 and words <= ChunkWords, "a page exceeds a chunk of the pool")
-
-        var result: #returntype
-        for ref chunk, number in .chunks where chunk.words.isValid()
+        if place.chunk >= .chunks.count or not .chunks[place.chunk].words.isValid() or page.count != place.bytes
         {
-            let first = chunk.runs.allocate(words)
-            if first != RunAllocator.NoRun
-            {
-                result = {cast(u32, number), {first, words}}
-                break
-            }
+            fail Errors.BadParameterError{"a cluster write must fill its reserved range"}
         }
 
-        if result.chunk == NoChunk
-        {
-            let number = try .addChunk(device, words, room)
-            if number == NoChunk
-            {
-                return result
-            }
-
-            result = {number, {0, words}}
-            discard .chunks[number].runs.allocate(words)
-        }
-
-        let chunk = ref .chunks[result.chunk]
-        defer #fail
-        {
-            if chunk.pages
-            {
-                chunk.runs.release(result.words)
-            }
-            else
-            {
-                .releaseChunk(device, chunk)
-            }
-        }
-
+        let buffer = .chunks[place.chunk].words
         var capture: maybe *VulkanDevice
         if device is VulkanDevice as vulkan where vulkan.capturesTransfers()
         {
@@ -216,16 +223,39 @@ impl ClusterPagePool
             }
         }
 
-        try device.writeBuffer(chunk.words, cast(u64, result.words.first) * 4, page)
-        if capture and not widened.isEmpty()
+        let offset = place.byteOffset()
+        if capture and mapped
         {
-            capture.holdTransferBytes(#move widened)
+            Swag.assert(loader and widened.isEmpty() and page.buffer == mapped.bytes.buffer)
+            try capture.writeBufferFromUpload(buffer, mapped.buffer, offset, 0, page.count)
+        }
+        else
+        {
+            try device.writeBuffer(buffer, offset, page)
+            if capture and not widened.isEmpty()
+            {
+                capture.holdTransferBytes(#move widened)
+            }
+        }
+    }
+
+    // Reserves a page and writes it with 16-bit indices. A failed write returns its run.
+    mtd place(device: IDevice, source: [..] const u8, room = Swag.U64.Max,
+              loader: maybe *Streaming.Loader = null, request: Streaming.Request = {}, mapped: maybe *MappedUpload = null)->ClusterPagePlace fail
+        where device keeps loader
+        where ends loader
+    {
+        let head  = ClusterPage.viewOf(source).head()
+        let added = head.layout & ClusterPage.WideIndices ? 0 : ClusterPage.widenedBytes((head.counts >> 16) * 3)
+        let place = try .reserve(device, source.count + added, room)
+        if place.chunk == NoChunk
+        {
+            return place
         }
 
-        chunk.pages   += 1
-        result.bytes   = page.count
-        .payloadBytes += result.bytes
-        return result
+        defer #fail .release(device, place)
+        try .writeReserved(device, place, source, loader, request, mapped)
+        return place
     }
 
     // Frees the run of a page, and its chunk with its last page.

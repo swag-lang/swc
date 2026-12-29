@@ -71,7 +71,8 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
                     " triangles ", scene.triangleCount(), " missing ", opened.missing,
                     " substitutions ", opened.substituteMeshes, " materials ", scene.materials.count,
                     " missing materials ", opened.missingMaterials, " approximated materials ", opened.approximateMaterials,
-                    " images ", scene.images.count, " streamed images ", report.streamedImages, " streamed bytes ", report.streamedImageBytes,
+                    " images ", scene.images.count, " missing textures ", report.missingTextures,
+                    " streamed images ", report.streamedImages, " streamed bytes ", report.streamedImageBytes,
                     " streamed vertices ", report.streamedVertices, " material shaders ", report.materialShaders,
                     " issues ", report.issues.count)
     for issue in report.issues where reportAll or issue.outcome != .Approximate
@@ -103,8 +104,14 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
             let range = ref part.deferred.ranges[0]
             let data = expect File.readAllBytes(range.path)
             let decoded = expect part.deferred.decode([data.toSlice()])
-            Swag.require(decoded.positions.count == part.deferred.vertexCount)
+            // The descriptor counts source vertices. Generated tangents may split UV seams.
+            Swag.require(decoded.positions.count >= part.deferred.vertexCount)
             Swag.require(decoded.indices.count == part.deferred.indexCount)
+            if decoded.positions.count > part.deferred.vertexCount
+            {
+                Swag.require(decoded.tangents.count == decoded.positions.count)
+                Swag.require(decoded.positions.count <= part.deferred.vertexCount + part.deferred.indexCount)
+            }
         }
     }
 
@@ -145,6 +152,8 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
         let quality = not capture.isEmpty() and captureHigh ? Prism.RenderQuality.High : Prism.RenderQuality.Low
         let captureWidth = captureHigh ? 1280_u32 : 640_u32
         settings.setQuality(quality)
+        // Keep the imported light direction and panorama when comparing with Unreal.
+        settings.solarSky.enabled = scene.lights.isEmpty() and not scene.environment.isValid()
         if not capture.isEmpty()
         {
             settings.resolution.dynamic = false

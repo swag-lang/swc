@@ -3,6 +3,7 @@
 //! Not supported: Short video headers (H.263), and planes of several objects.
 //! Role: This file tells the picture index where MPEG-4 Part 2 planes start and how they relate.
 //
+#global #[Swag.StrictSafety]
 #global namespace MpegTs
 #global internal
 
@@ -26,6 +27,7 @@ impl Mpeg4Parser
 {
     // Takes the setup headers that the container keeps beside the stream.
     mtd takeSetup(bytes: [..] const u8) fail
+        where ends .setup
     {
         try .clock.configure(bytes)
         .setup.add(bytes)
@@ -75,6 +77,8 @@ impl Mpeg4Parser
 impl IPictureParser for Mpeg4Parser
 {
     mtd impl readUnit(unit: *const CodedUnit, _: u32, _, next: *PictureHeader)->UnitRole fail
+        where ends .setup
+        where .setup apart from unit
     {
         if not unit.head.count
         {
@@ -124,6 +128,7 @@ impl IPictureParser for Mpeg4Parser
     mtd impl acceptPicture() { .isAccepted = true }
 
     mtd impl restart()
+        where ends .setup
     {
         .isClosed = false
         .isBroken = false
@@ -140,6 +145,7 @@ impl IPictureParser for Mpeg4Parser
     mtd const impl orderStep()->s64 => 1
 
     mtd impl openStream(stream: *PictureStream, frames: #move Array!{SampleEntry}) fail
+        where waits
     {
         try stream.open(PictureKind.Mpeg4, .setup.toSlice(), frames.toSlice(), [])
         stream.mpeg4.decoder.takeResolution(ref .clock.layer)

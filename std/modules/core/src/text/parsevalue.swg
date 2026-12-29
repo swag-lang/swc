@@ -150,6 +150,7 @@ private func parseStruct(addr: *void, structType: *const TypeInfoStruct, text: s
 //
 // When `type` is a static array or a [[Core.Array]] of those types, `buf` holds several values
 // separated with blanks, up to its end or a '#'. Each array element parser must consume input.
+#[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
 public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
     where result from buf
     where ends addr

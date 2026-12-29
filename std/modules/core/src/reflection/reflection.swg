@@ -136,6 +136,7 @@ func canDefaultInit(type: maybe typeinfo)->bool => type and Memory.canDefaultIni
     // The previous destination value is dropped first, and the copy then runs its post-copy
     // hook. Nothing happens when a pointer or `type` is null, or when `destination` and
     // `source` are the same address. Panics when values of `type` cannot be copied.
+    #[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
     func assign(destination: maybe *void, source: maybe *const void, type: maybe typeinfo)
     {
         if not destination or not source or not type or destination == source
@@ -156,6 +157,7 @@ func canDefaultInit(type: maybe typeinfo)->bool => type and Memory.canDefaultIni
     // Resets the value of runtime type `type` at `destination` to its declared default value.
     //
     // Panics when `destination` or `type` is null, or when `type` has no default initialization.
+    #[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
     func reset(destination: maybe *void, type: maybe typeinfo)
     {
         if not destination or not type

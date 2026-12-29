@@ -118,6 +118,7 @@ interface IDecoder
         where ends me
 
     // Reads one value of type `dataType` into `data`.
+    #[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
     mtd read(data: *void, dataType: typeinfo) fail
         where me keeps me
         where ends me
@@ -275,6 +276,7 @@ impl Decoder
     }
 
     // Reads a framed type value into caller-owned storage described by its runtime type.
+    #[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
     mtd readTypeValue(typedVal: TypeValue, data: maybe [*] void) fail
         where ends data
         where data apart from typedVal
@@ -434,6 +436,7 @@ impl Decoder
     }
 
     // Reads one value into caller-owned storage large and aligned enough for `dataType`.
+    #[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
     mtd readTypedContent(data: [*] void, dataType: maybe typeinfo) fail
         where ends data
         where ends me
@@ -507,7 +510,12 @@ impl Decoder
             return
         }
 
-        try validateDecodedScalar(declaredType, data)
+        catch validateDecodedScalar(declaredType, data) as e
+        {
+            // What was read is none of the values of the type, and the caller keeps its storage after a failure.
+            Memory.defaultInit(data, declaredType)
+            fail e
+        }
     }
 
     // Reads a native value. `type` is the underlying type of `declaredType` when that one is an enum.
@@ -931,6 +939,7 @@ impl IDecoder for Decoder
 
     mtd impl isTextual()->bool => .serializer.isTextual()
 
+    #[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
     mtd impl read(data: *void, dataType: typeinfo) fail
         where ends data
         where ends me

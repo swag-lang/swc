@@ -115,6 +115,8 @@ internal func selectVulkanQueueFamilies(families: [..] const VkQueueFamilyProper
 }
 
 // A physical adapter reported by [[Gpu.VulkanDevice.adapters]].
+// The Vulkan 1.2 and 1.3 snapshots have empty feature bits below their respective API versions.
+// Compare the physical feature bits with [[Gpu.VulkanDevice.features]] for an opened device.
 struct VulkanAdapter
 {
     public readonly
@@ -128,6 +130,9 @@ struct VulkanAdapter
         headlessRequirement: String                     // First missing headless prerequisite, or empty when the prerequisites are met.
         queueFamilies:       Array!{VkQueueFamilyProperties}     // Available families in Vulkan index order.
         limits:              VkPhysicalDeviceLimits     // Physical limits reported by the driver.
+        coreFeatures:        VkPhysicalDeviceFeatures         // Vulkan 1.0 features available on the physical adapter.
+        vulkan12Features:    VkPhysicalDeviceVulkan12Features // Available features promoted to Vulkan 1.2. `pNext` is null.
+        vulkan13Features:    VkPhysicalDeviceVulkan13Features // Available features promoted to Vulkan 1.3. `pNext` is null.
     }
 }
 
@@ -797,6 +802,14 @@ impl VulkanDevice
     }
 }
 
+private struct VulkanAdapterFeatureQuery
+{
+    core:             VkPhysicalDeviceFeatures
+    version12:        VkPhysicalDeviceVulkan12Features
+    version13:        VkPhysicalDeviceVulkan13Features
+    depthClipControl: VkBool32
+}
+
 private struct VulkanRequiredFeature
 {
     supported: VkBool32
@@ -1022,8 +1035,13 @@ internal impl VulkanDevice
                 continue
             }
 
-            let requirement = windowRequirement.count ? windowRequirement :
-                              try .missingDeviceRequirement(physical, .physicalQueueFamilies(physical).toSlice(), presentation)
+            var requirement = windowRequirement
+            if not requirement.count
+            {
+                let features = .queryAdapterFeatures(physical, properties.apiVersion)
+                requirement = try .missingDeviceRequirement(physical, .physicalQueueFamilies(physical).toSlice(), presentation, ref features)
+            }
+
             if requirement.count
             {
                 if not missing.count
@@ -1093,19 +1111,43 @@ internal impl VulkanDevice
                                          => device.supportsWindowQueue(physical, family, presentation))
     }
 
-    // Returns the first unavailable prerequisite of a Vulkan 1.3 device.
-    mtd missingDeviceRequirement(physical: VkPhysicalDevice, families: [..] const VkQueueFamilyProperties, presentation: maybe *const void)->string fail
+    // Reads core feature records from versions the physical adapter supports.
+    private mtd queryAdapterFeatures(physical: VkPhysicalDevice, apiVersion: u32)->VulkanAdapterFeatureQuery
     {
+        var result: #returntype
+        if apiVersion < VK_API_VERSION_1_2
+        {
+            .vki.vkGetPhysicalDeviceFeatures(physical, ref result.core)
+            return result
+        }
+
         var clipControl: VkPhysicalDeviceDepthClipControlFeaturesEXT
-        var features13 = VkPhysicalDeviceVulkan13Features{pNext: ref clipControl}
-        var features12 = VkPhysicalDeviceVulkan12Features{pNext: ref features13}
-        var features   = VkPhysicalDeviceFeatures2{pNext: ref features12}
+        if apiVersion >= VK_API_VERSION_1_3
+        {
+            result.version12.pNext = ref result.version13
+            result.version13.pNext = ref clipControl
+        }
+
+        var features = VkPhysicalDeviceFeatures2{pNext: ref result.version12}
         .vki.vkGetPhysicalDeviceFeatures2(physical, ref features)
+        result.core             = features.features
+        result.depthClipControl = clipControl.depthClipControl
+        result.version12.pNext  = null
+        result.version13.pNext  = null
+        return result
+    }
+
+    // Returns the first unavailable prerequisite of a Vulkan 1.3 device.
+    private mtd missingDeviceRequirement(physical: VkPhysicalDevice, families: [..] const VkQueueFamilyProperties,
+                                         presentation: maybe *const void, features: *const VulkanAdapterFeatureQuery)->string fail
+    {
+        let features12 = ref features.version12
+        let features13 = ref features.version13
         let required: [?] VulkanRequiredFeature = [
             {features13.dynamicRendering,                              "dynamicRendering"},
             {features13.synchronization2,                              "synchronization2"},
             {features12.timelineSemaphore,                             "timelineSemaphore"},
-            {clipControl.depthClipControl,                             "depthClipControl"},
+            {features.depthClipControl,                                "depthClipControl"},
             {features12.runtimeDescriptorArray,                        "runtimeDescriptorArray"},
             {features12.descriptorBindingPartiallyBound,               "descriptorBindingPartiallyBound"},
             {features12.descriptorBindingVariableDescriptorCount,      "descriptorBindingVariableDescriptorCount"},
@@ -1757,15 +1799,17 @@ impl VulkanDevice
         {
             var properties: VkPhysicalDeviceProperties
             probe.vki.vkGetPhysicalDeviceProperties(physical, ref properties)
+            let features = probe.queryAdapterFeatures(physical, properties.apiVersion)
             let id          = properties.apiVersion >= VK_API_VERSION_1_1 ? probe.physicalAdapterId(physical) : Guid128{}
             var families    = probe.physicalQueueFamilies(physical)
             let requirement = properties.apiVersion < VK_API_VERSION_1_3 ? "Vulkan 1.3" :
-                              try probe.missingDeviceRequirement(physical, families.toSlice(), null)
+                              try probe.missingDeviceRequirement(physical, families.toSlice(), null, ref features)
             result.add(VulkanAdapter{id: id, name: String.from(toString(properties.deviceName)),
                                      kind: properties.deviceType, apiVersion: properties.apiVersion,
                                      vendorId: properties.vendorID, deviceId: properties.deviceID,
                                      headlessRequirement: String.from(requirement), queueFamilies: #move families,
-                                     limits: properties.limits})
+                                     limits: properties.limits, coreFeatures: features.core,
+                                     vulkan12Features: features.version12, vulkan13Features: features.version13})
         }
 
         return result

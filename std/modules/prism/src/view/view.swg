@@ -369,6 +369,7 @@ impl View
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool, waterTime: f64 = 0)->u64
     {
         var replaced, replacement, replacedRequestedAt, replacementTicks: u64
+        var rejected, rejectedAt: u64
         // Write the trace after releasing the request lock.
         defer
         {
@@ -376,12 +377,23 @@ impl View
             {
                 .snapshot.recordReplacement(replaced, replacement, replacementTicks, replacedRequestedAt)
             }
+
+            if rejected
+            {
+                .snapshot.recordStartupRejection(rejected, rejectedAt)
+            }
         }
 
         Sync.scopedLock(ref .mutex)
         .serial += 1
         if .startupFailed or .deviceFailed.isRaised()
         {
+            if .startupFailed and .snapshot.isRecording()
+            {
+                rejected   = .serial
+                rejectedAt = Time.monotonicTicks()
+            }
+
             .frameSerial             = .serial
             .completedTiming         = {}
             .completedOriginRevision = 0
@@ -1283,8 +1295,22 @@ internal impl View
     mtd failStartup(message: #move String, error: any)
     {
         var details = ViewStartupFailure.capture(error)
+        var rejected, rejectedAt: u64
+        defer
+        {
+            if rejected
+            {
+                .snapshot.recordStartupRejection(rejected, rejectedAt)
+            }
+        }
 
         Sync.scopedLock(ref .mutex)
+        if .requested and .snapshot.isRecording()
+        {
+            rejected   = .wanted.serial
+            rejectedAt = Time.monotonicTicks()
+        }
+
         .failure        = #move message
         .startupFailure = #move details
         .startupFailed  = true

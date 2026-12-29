@@ -40,6 +40,9 @@ tab for capture counts and paths.
   request began within the capture, `requested_us` gives its original timestamp on the trace
   clock. One frame can replace another and then be replaced in turn. `capture.json` reports
   `replaced_request_events` and `skipped_replaced_request_events` for the separate 12,000-event limit.
+  A `request_startup_failed` event records the first observed rejection and identifies the inclusive
+  range of requests retired during capture with `frame_request` and `last_frame_request`.
+  `capture.json` counts these requests as `startup_failed_requests`.
 - **Prism CPU** has one track per thread with recorded jobs. Perfetto sorts the tracks by their
   operating system names, such as **Prism Device** or **Swag Job**. Threads with the same name
   sort by ID. Threads with no name appear last and display their ID. Parallel jobs appear on
@@ -202,6 +205,9 @@ rendering. The two `replacement_chains` counts describe whether the last observe
 in each chain has a recorded draw. A completed draw can still lack a presentation notification.
 These counts reflect the observed trace events. Use `skipped_replaced_request_events` in
 `capture.json` to see whether the replacement event budget was reached.
+`startup_failed_host_requests` counts requests retired after a startup failure within the capture.
+`replacement_chains_with_startup_failure` counts chains without a draw whose last request was
+retired this way.
 
 `replacement_chain_to_host_notification` uses the timestamp of the first observed request in
 each chain whose final replacement was presented. `replacement_chain_presentations_without_start`

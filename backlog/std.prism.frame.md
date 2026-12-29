@@ -703,6 +703,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   A native borrowed-view capture checks five replacement events. The complete presented
   chain measured 26.56 ms from its first request, one presented chain started before capture,
   and one rendered chain had no presentation. The report agrees for JSON and gzip.
+- Progress: A capture records the consecutive requests retired by a terminal startup failure
+  as one range. The presentation summary counts the failed requests and the replacement chains
+  they ended. A CPU fixture replaces a pending request, retires the newest one at startup failure,
+  then posts two more during the capture. A second capture sees only its single later rejection.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from

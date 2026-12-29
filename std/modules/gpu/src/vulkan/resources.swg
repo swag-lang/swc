@@ -1199,7 +1199,7 @@ impl VulkanDevice
             let status = .submitWithValidationContext(queue.queue, ref info, lists)
             if status == .VK_ERROR_DEVICE_LOST
             {
-                .flightLog.record(queueIndex, submitted, lists, operation, trace)
+                .flightLog.record(queueIndex, submitted, lists, operation, trace, result: status)
                 .reportLoss("vkQueueSubmit2 (attempted submission)", queueIndex, submitted)
             }
 

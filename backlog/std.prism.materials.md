@@ -1657,6 +1657,20 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   to cropped depth. Whole-frame medians vary between pairs. Against the previous
   over-budget fallback, a separate pair measures 622.89 to 715.47 ms and recovers the
   rear glass and its color refresh.
+- Progress: Mixed transparency now uses the same bounded pane rectangle for both depth images
+  when the full view exceeds the mixed pixel cap. Pane shading, alpha capture and ribbon tiles
+  read the same crop in full-view coordinates. The between-pane alpha pass restricts its draws,
+  layer clear and resolve to the crop. Both depth images share the existing 8 MiB budget.
+- Evidence: In ten matched 1536 by 768 frames of crossing glass, translucent cards and sprites,
+  the median number of pixels differing from a full-depth control by more than two display
+  codes drops from 118,476 to 0.5. At most two such pixels remain per frame. The 1280 by 640
+  under-budget control matches its baseline pixel for pixel. A Vulkan regression also checks
+  the depth textures and the three alpha intervals with both visible and hidden ribbons.
+- Cost: The native 1440 by 760 mixed scene uses 1.81 MiB for both depth images. Two paired
+  Lavapipe runs per comparison at 1536 by 768 time 56 warmed frames per version. The median
+  GPU frame time changes from 255.58 to 305.66 ms when the previous single-pane fallback
+  recovers its rear layer. With equivalent composition it goes from 316.02 to 298.47 ms
+  between full-depth images and the bounded crop.
 - Done when: Bound depth memory while preserving pane order and rear refraction at the
   threshold. Compare occupied-tile and whole-view paths on Vitrine, record p95, pixels missing a
   layer and differences after reversing submission. Document overflow behavior.

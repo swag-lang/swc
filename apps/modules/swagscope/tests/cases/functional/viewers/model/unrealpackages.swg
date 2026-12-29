@@ -62,6 +62,23 @@ using Core, Core.Math, Gui, Viewers.Model.Unreal
     Swag.require(plane.primitives[0].normals[0] == Vector3{0, 1, 0})
     Swag.require(floor.bounds().min == Vector3{-5, -0.5, -5})
     Swag.require(floor.bounds().max == Vector3{5, 0, 5})
+    for asset, kind in ["/Engine/BasicShapes/Cylinder", "/Engine/BasicShapes/Cone"]
+    {
+        let mesh = stockMesh(asset)
+        let part = ref mesh.primitives[0]
+        Swag.require(mesh.bounds().min == Vector3{-0.5, -0.5, -0.5})
+        Swag.require(mesh.bounds().max == Vector3{0.5, 0.5, 0.5})
+        Swag.require(part.triangleCount() == (kind == 0 ? 128 : 64))
+        Swag.require(part.positions.count == part.normals.count and part.positions.count == part.texCoordSets[0].count)
+        for corner in part.triangleCount()
+        {
+            let a = part.indices[corner * 3]
+            let b = part.indices[corner * 3 + 1]
+            let c = part.indices[corner * 3 + 2]
+            let winding = (part.positions[b] - part.positions[a]).cross(part.positions[c] - part.positions[a])
+            Swag.require(winding.dot(part.normals[a]) > 0)
+        }
+    }
     Swag.require(stockMesh("/Game/Cube").primitives.isEmpty())
     Swag.require(stockMesh("/Engine/EngineSky/SM_SkySphere").primitives.isEmpty())
 }

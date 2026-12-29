@@ -40,6 +40,18 @@ private struct CustomMaterialBody
 private func customDigit(ch: u8)->bool => ch >= '0' and ch <= '9'
 private func customLetter(ch: u8)->bool => (ch >= 'A' and ch <= 'Z') or (ch >= 'a' and ch <= 'z') or ch == '_'
 
+private func customChannel(lane: u8)->u32 fail
+{
+    switch lane
+    {
+    case 'x', 'r': return 0
+    case 'y', 'g': return 1
+    case 'z', 'b': return 2
+    case 'w', 'a': return 3
+    default: fail UnsupportedFormatError{"Invalid Unreal custom material swizzle."}
+    }
+}
+
 private func customWidth(name: string)->u32
 {
     switch name
@@ -288,15 +300,7 @@ private impl CustomMaterialBody
             var count: u32
             for lane in cast([..] const u8, field)
             {
-                var index: u32
-                switch lane
-                {
-                case 'x', 'r': index = 0
-                case 'y', 'g': index = 1
-                case 'z', 'b': index = 2
-                case 'w', 'a': index = 3
-                default: fail UnsupportedFormatError{"Invalid Unreal custom material swizzle."}
-                }
+                let index = try customChannel(lane)
                 if index >= result.components
                 {
                     fail UnsupportedFormatError{"Unreal custom material swizzle exceeds its input width."}
@@ -490,24 +494,96 @@ private impl CustomMaterialBody
         return .graph.sampleTexture(map, uv, 5)
     }
 
+    mtd assign(name: string, value: MaterialGraphValue) fail
+    {
+        var component = Swag.U32.Max
+        if try .take(".")
+        {
+            let field = try .identifier()
+            if field.count != 1
+            {
+                fail UnsupportedFormatError{"Unreal custom material assignment needs a single vector component."}
+            }
+            component = try customChannel(field[0])
+            if component >= value.components
+            {
+                fail UnsupportedFormatError{"Unreal custom material assignment exceeds its input width."}
+            }
+        }
+
+        let op = .token.text
+        if op == "+" or op == "-" or op == "*" or op == "/"
+        {
+            try .advance()
+        }
+        else if op != "="
+        {
+            fail UnsupportedFormatError{"Unsupported Unreal custom material assignment."}
+        }
+        try .require("=")
+        let source = try .expression(0, 0)
+        let width = component == Swag.U32.Max ? value.components : 1_u32
+        var result = try .convert(source, width)
+        if op != "="
+        {
+            let left = component == Swag.U32.Max ? value :
+                       .graph.apply(Format.toString("splat4(@0[%])", component), [value], 1)
+            result = .graph.apply(Format.toString("(@0 % @1)", op), [left, result], width)
+        }
+        if component != Swag.U32.Max
+        {
+            var lanes: [4] String
+            for lane in value.components
+            {
+                lanes[lane] = lane == component ? String.from("@1.x") : Format.toString("@0[%]", lane)
+            }
+            result = .graph.apply(customLanes(lanes, value.components), [value, result], value.components)
+        }
+        .graph.code += Format.toString("    discard v%\n", result.id)
+        .values[String.from(name)] = result
+        try .require(";")
+    }
+
     mtd lower(width: u32)->MaterialGraphValue fail
     {
         try .advance()
-        while customWidth(.token.text)
+        while .token.kind == .Identifier and .token.text != "return"
         {
-            let localWidth = customWidth(.token.text)
-            try .advance()
-            let name = try .identifier()
-            if .values.contains(name) or .input(name).count
+            let name = .token.text
+            let localWidth = customWidth(name)
+            if localWidth
             {
-                fail UnsupportedFormatError{"Duplicate Unreal custom material local."}
+                let type = .token
+                let at = .at
+                try .advance()
+                if .token.kind != .Identifier
+                {
+                    .token = type
+                    .at = at
+                    break
+                }
+                let localName = try .identifier()
+                if .values.contains(localName) or .input(localName).count
+                {
+                    fail UnsupportedFormatError{"Duplicate Unreal custom material local."}
+                }
+                try .require("=")
+                let value = try .expression(0, 0)
+                let local = try .convert(value, localWidth)
+                .graph.code += Format.toString("    discard v%\n", local.id)
+                try .require(";")
+                discard .values.add(String.from(localName), local)
             }
-            try .require("=")
-            let value = try .expression(0, 0)
-            let local = try .convert(value, localWidth)
-            .graph.code += Format.toString("    discard v%\n", local.id)
-            try .require(";")
-            discard .values.add(String.from(name), local)
+            else if let local = .values.tryFind(name)
+            {
+                let value = local.value
+                try .advance()
+                try .assign(name, value)
+            }
+            else
+            {
+                break
+            }
         }
         discard try .take("return")
         let result = try .expression(0, 0)

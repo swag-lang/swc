@@ -76,7 +76,7 @@ def build(compiler, output, scenario):
 
 def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_cadence=False,
                worker_occupancy=None, cadence_gaps=False, cadence_contention=False, changing_allowance=False,
-               cadence_budget_pause=False, native_scheduling=False):
+               cadence_budget_pause=False, native_scheduling=False, retirement_stalls=False):
     env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)),
                PRISM_HOST_TRACE_VIEWS=str(int(trace_views)), PRISM_HOST_NATIVE_CADENCE=str(int(native_cadence)),
                PRISM_HOST_WORKER_OCCUPANCY='' if worker_occupancy is None else str(worker_occupancy),
@@ -84,7 +84,8 @@ def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_
                PRISM_HOST_CADENCE_CONTENTION=str(int(cadence_contention)),
                PRISM_HOST_CADENCE_BUDGET_PAUSE=str(int(cadence_budget_pause)),
                PRISM_HOST_CHANGING_ALLOWANCE=str(int(changing_allowance)),
-               PRISM_HOST_NATIVE_SCHEDULING=str(int(native_scheduling)))
+               PRISM_HOST_NATIVE_SCHEDULING=str(int(native_scheduling)),
+               PRISM_HOST_RETIREMENT_STALLS=str(int(retirement_stalls)))
     with log.open('w', encoding='utf-8') as stream:
         subprocess.run([str(artifact), 'swag.test'], cwd=log.parent, env=env, stdout=stream,
                        stderr=subprocess.STDOUT, timeout=120, check=True)
@@ -714,6 +715,8 @@ def main():
                         help='compare secondary view ordering with aligned refreshes and one available slot')
     parser.add_argument('--cadence-budget-pause', action='store_true',
                         help='suspend secondary admissions for 24 ticks and report recovery')
+    parser.add_argument('--retirement-stalls', action='store_true',
+                        help='pause view admissions and correlate consecutive replaced requests')
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')
     parser.add_argument('--worker-occupancy', type=int, choices=(0, 50, 90),
                         help='hold this percentage of pool workers in the scheduling or native encoding replay')
@@ -738,6 +741,8 @@ def main():
         parser.error('--cadence-contention requires the cadence scenario')
     if args.cadence_budget_pause and args.scenario != 'cadence':
         parser.error('--cadence-budget-pause requires the cadence scenario')
+    if args.retirement_stalls and args.scenario != 'view-retirement':
+        parser.error('--retirement-stalls requires the view-retirement scenario')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     artifact = build(args.compiler.resolve(), output, args.scenario)
@@ -745,7 +750,8 @@ def main():
     if args.scenario in ('cadence', 'view-retirement'):
         log = output / f'{args.scenario}.log'
         run_replay(artifact, log, args.workers, native_cadence=args.native_cadence, cadence_gaps=args.cadence_gaps,
-                   cadence_contention=args.cadence_contention, cadence_budget_pause=args.cadence_budget_pause)
+                   cadence_contention=args.cadence_contention, cadence_budget_pause=args.cadence_budget_pause,
+                   retirement_stalls=args.retirement_stalls)
         rows = [line for line in log.read_text(encoding='utf-8').splitlines() if line.startswith('| ')]
         if rows:
             print('\n'.join(rows).replace('\n| Mode |', '\n\n| Mode |'))

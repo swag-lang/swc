@@ -548,6 +548,7 @@ private func linkedMaterialGraph(custom: bool)->Package
             {
                 const Body = """
                     float2 scaled = UV.xy * float2(1.,.5);
+                    scaled.x += fwidth(UV.x);
                     float edge = smoothstep(.5,1.5,scaled.x);
                     return VC * lerp(.25,1.25,edge);
                     """

@@ -19,16 +19,20 @@ Materials can share the source with different parameters.
 `objectAxisY` and `objectAxisZ` are the model transform's world columns, including scale.
 `objectNormal` is the unit geometric normal expressed in the draw's model space.
 `worldPositionDx`, `worldPositionDy`, `texCoordDx` and `texCoordDy` supply the changes across a
-pixel in screen X and Y. Call `sampleMaterialTexture(input, map, uv, dx, dy)` with a
+pixel in screen X and Y. `shadingNormal` and its `Dx` and `Dy` fields describe the normal after
+the material's texture normal map. Call `sampleMaterialTexture(input, map, uv, dx, dy)` with a
 `SurfaceMap.ShaderColor0`, `ShaderColor1`, `ShaderData0` or `ShaderData1` binding and the UV
 derivatives for that sample. The corresponding [[Prism.TextureSlot]] supplies the image and sampler. The
 shader supplies the coordinates, so the slot's UV set and transform do not affect sampling.
 Color samples decode sRGB into linear RGB. Data samples stay linear. An unbound slot reads white.
 
 The function can read and replace `baseColor` (linear RGB), `metallic`, `roughness` and `occlusion`
-(each in [0, 1]) on the surface. The initial values come from the material and its textures.
+(each in [0, 1]) on the surface, and `emission` (linear RGB radiance). The initial values come
+from the material and its textures. A shader can also write a world-space `normal`, or set
+`tangentNormal` to a nonzero signed normal in the surface tangent frame.
 
-The hook runs on lit raster surfaces. Other passes and the neutral pipeline use the material's
+The hook runs in raster shading. An unlit surface uses the resulting `baseColor` as its display
+input. Other passes can still use the material's
 authored inputs. Source code is supplied by trusted code, such as a codec translating a source
 graph's supported nodes. The shader source follows the Swag GPU subset.
 

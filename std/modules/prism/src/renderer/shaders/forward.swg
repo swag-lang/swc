@@ -251,7 +251,7 @@ func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options},
             // 255 and 254 are for an opaque reflection, 253 and 252 for a diffuse lobe behind.
             let isStandard = core.specular == 1 and Swag.vecAll(Swag.abs(core.f0 - 0.04) <= 1e-6)
             let eligible   = ((isStandard ? 255.0_f32 : 254.0) - (spread > 0 ? 2.0_f32 : 0.0)) / 255
-            result.reflectance = withAlpha(albedo, Swag.vecAny(reader.emission() > 0) ? 0 : eligible)
+            result.reflectance = withAlpha(albedo, Swag.vecAny(reader.emission(ref core) > 0) ? 0 : eligible)
         }
     }
 

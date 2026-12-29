@@ -1176,6 +1176,23 @@ internal impl View
         }
     }
 
+    // Polls on the device owner once submissions stop, even if a different GPU queue is still busy.
+    mtd pollFrameStats(device: IDevice, profiler: *FrameProfiler)->bool fail
+    {
+        let measured = profiler.frameStats().frameRequest
+        defer
+        {
+            let stats = profiler.frameStats()
+            if stats.frameRequest != measured
+            {
+                Sync.scopedLock(ref .mutex)
+                .updateFrameStats(stats)
+            }
+        }
+
+        return try profiler.poll(device)
+    }
+
     // Retires queued requests when the device is lost.
     mtd failDevice(message: #move String)
     {
@@ -1389,8 +1406,8 @@ internal impl View
         }
 
         let softwareInteractive = view.fallbacks and vulkan.usesSoftwareAdapter()
-        var servicing = false
-        var observed  = 0_u64
+        var servicing, pollingProfile = false
+        var observed = 0_u64
         for
         {
             if view.deviceFailed.isRaised()
@@ -1419,11 +1436,16 @@ internal impl View
             let pickReady = pickCopy.pending() and notified >= pickCopy.readback.ticket.value
             if not pickReady and (notified == observed or renderer.hasFrameInFlight())
             {
-                let waiting = view.snapshot.beginWait(servicing ? "Wait for a streaming poll or view request" : "Wait for a view request")
+                let pollProfile = pollingProfile and not renderer.hasFrameInFlight()
+                let reason = servicing ? "Wait for a streaming poll or view request" :
+                             (pollProfile ? "Wait for a profile poll or view request" : "Wait for a view request")
+                let waiting = view.snapshot.beginWait(reason)
                 defer view.snapshot.endWait(waiting)
-                if servicing
+                if servicing or pollProfile
                 {
-                    woke = catch view.wake.waitFor(Time.Duration.fromMilliseconds(cast(s64, StreamingScheduler.PollIntervalMs))) orelse true
+                    const ProfilePollIntervalMs = 8_s64
+                    let milliseconds = servicing ? cast(s64, StreamingScheduler.PollIntervalMs) : ProfilePollIntervalMs
+                    woke = catch view.wake.waitFor(Time.Duration.fromMilliseconds(milliseconds)) orelse true
                 }
                 else
                 {
@@ -1439,11 +1461,27 @@ internal impl View
             let signaled = output.published.notifier.signaledTicket()
             output.publishReadyPick(view, ref renderer, ref pickCopy, signaled)
 
-            if signaled != observed and not renderer.hasFrameInFlight()
+            if (signaled != observed or pollingProfile) and not renderer.hasFrameInFlight()
             {
                 output.presenting.wait()
-                output.published.publishReady(view, device, renderer.profiler())
-                observed = signaled
+                let profiler = renderer.profiler()
+                if signaled != observed
+                {
+                    output.published.publishReady(view, device, profiler)
+                    observed = signaled
+                }
+
+                catch
+                {
+                    pollingProfile = try view.pollFrameStats(device, profiler)
+                } as error
+                {
+                    pollingProfile = false
+                    if Gpu.isDeviceLoss(error)
+                    {
+                        view.failDevice(Errors.message(error))
+                    }
+                }
             }
 
             if view.deviceFailed.isRaised()
@@ -1453,19 +1491,22 @@ internal impl View
 
             if not woke
             {
-                catch
+                if servicing
                 {
-                    servicing = try renderer.serviceStreaming(viewDemandOnly: true)
-                    if not servicing
+                    catch
                     {
-                        view.recordOpening(.StreamingSettled, Time.monotonicTicks())
+                        servicing = try renderer.serviceStreaming(viewDemandOnly: true)
+                        if not servicing
+                        {
+                            view.recordOpening(.StreamingSettled, Time.monotonicTicks())
+                        }
+                    } as error
+                    {
+                        servicing = false
+                        Sync.scopedLock(ref view.mutex)
+                        view.failure = Errors.message(error)
+                        view.ready.signal()
                     }
-                } as error
-                {
-                    servicing = false
-                    Sync.scopedLock(ref view.mutex)
-                    view.failure = Errors.message(error)
-                    view.ready.signal()
                 }
 
                 continue

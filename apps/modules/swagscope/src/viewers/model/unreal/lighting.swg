@@ -34,6 +34,18 @@ struct ColorGrade
 {
     lut:       Prism.ColorLut
     intensity: f32
+    filmCurve: Vector3
+}
+
+private const DefaultFilmCurve = [0.88_f32, 0.55, 0.26]
+
+private struct FilmCurveOverride
+{
+    values:   [3] f32 = DefaultFilmCurve
+    written:  [3] bool
+    weight:   f32
+    priority: f32
+    order:    u64
 }
 
 private struct PostProcessVolume
@@ -43,6 +55,7 @@ private struct PostProcessVolume
     gradeIntensity:    f32
     gradeReference:    s32
     overridesGrade:    bool
+    film:              FilmCurveOverride
 }
 
 struct LightingReader
@@ -56,6 +69,7 @@ struct LightingReader
     gradeIntensity:   f32
     gradePackage:     String
     gradeAsset:       String
+    filmOverrides:   Array!{FilmCurveOverride}
     sky:              SkyGradient
     atmosphereSuns:   [2] u32 = [Prism.NoLight, Prism.NoLight]
     bakedLights:      HashTable!{Guid128, u32}
@@ -169,7 +183,13 @@ impl LightingReader
         }
         else
         {
-            let volume = try readPostProcessVolume(package, ref reader, .extendedExposure)
+            var volume = try readPostProcessVolume(package, ref reader, .extendedExposure)
+            if volume.film.written[0] or volume.film.written[1] or volume.film.written[2]
+            {
+                volume.film.order = .filmOverrides.count
+                .filmOverrides.add(volume.film)
+            }
+
             if volume.meter.enabled and volume.priority >= .exposurePriority
             {
                 .exposurePriority = volume.priority
@@ -188,11 +208,29 @@ impl LightingReader
         }
     }
 
-    mtd const readColorGrade(mounts: *ProjectMounts, report: *ImportReport)->ColorGrade fail
+    mtd readColorGrade(mounts: *ProjectMounts, report: *ImportReport, hasLevel = true)->ColorGrade fail
     {
+        var result: ColorGrade
+        if hasLevel
+        {
+            // Unreal 4.26+ uses these defaults even when the editor omits all film tags.
+            var values = DefaultFilmCurve
+            .filmOverrides.sort(func(a, b) => a.priority != b.priority ? a.priority <=> b.priority : a.order <=> b.order)
+            for ref volume in .filmOverrides
+            {
+                for i in values.count where volume.written[i]
+                {
+                    values[i] += (volume.values[i] - values[i]) * volume.weight
+                }
+            }
+
+            // Prism's film response anchors 18% gray and has fixed black and white clips.
+            result.filmCurve = {Math.max(values[0], 1e-4), Math.clamp(values[1], 0, 0.82), Math.clamp(values[2], 0.18, 1)}
+        }
+
         if not .gradeReference or not .gradeIntensity
         {
-            return {}
+            return #move result
         }
 
         catch
@@ -207,8 +245,9 @@ impl LightingReader
                 }
 
                 let texture = try readTexture(ref source, export, 65 * 65 * 65)
-                var lut = try Prism.ColorLut.fromStrip(ref texture.image)
-                return {#move lut, .gradeIntensity}
+                result.lut       = try Prism.ColorLut.fromStrip(ref texture.image)
+                result.intensity = .gradeIntensity
+                return #move result
             }
 
             fail UnsupportedFormatError{"The color grading asset has no supported Unreal Texture2D."}
@@ -219,7 +258,7 @@ impl LightingReader
                        Format.toString("Unreal color grading LUT unavailable. %", Errors.message(error)))
         }
 
-        return {}
+        return #move result
     }
 
     mtd addLight(scene: *Prism.Scene, component: u32, source: LightSource) fail
@@ -573,6 +612,12 @@ private func readPostProcessVolume(package: *const Package, reader: *Archive, ex
         case "bOverride_ColorGradingLUT":       result.overridesGrade = property.truth
         case "bOverride_ColorGradingIntensity": useGradeIntensity = property.truth
         case "ColorGradingIntensity":          gradeIntensity = Math.saturate(try lightFloat(property.data))
+        case "bOverride_FilmSlope":    result.film.written[0] = property.truth
+        case "bOverride_FilmToe":      result.film.written[1] = property.truth
+        case "bOverride_FilmShoulder": result.film.written[2] = property.truth
+        case "FilmSlope":             result.film.values[0] = Math.saturate(try lightFloat(property.data))
+        case "FilmToe":               result.film.values[1] = Math.saturate(try lightFloat(property.data))
+        case "FilmShoulder":          result.film.values[2] = Math.saturate(try lightFloat(property.data))
         case "ColorGradingLUT":
             var value = Archive{bytes: property.data}
             result.gradeReference = try value.number!{s32}()
@@ -581,6 +626,8 @@ private func readPostProcessVolume(package: *const Package, reader: *Archive, ex
     }
 
     result.gradeIntensity = weight * (useGradeIntensity ? gradeIntensity : 1)
+    result.film.weight    = weight
+    result.film.priority  = result.priority
     let meter = ref result.meter
     if useMethod and manual
     {

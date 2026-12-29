@@ -814,6 +814,7 @@ struct ModelView
     unrealFog:                  bool
     unrealFixedExposure:        Prism.Exposure      = {scale: 0}
     unrealColorGradeIntensity:  f32                 = -1
+    unrealFilmCurve:            Vector3
     sceneRadius:                f32                 = 1
     hasSceneLights:             bool
     sunlight:                   f32
@@ -1092,6 +1093,7 @@ impl ModelView
         }
 
         .unrealColorGradeIntensity = hasGrade ? model.unrealColorGrade.intensity : -1
+        .unrealFilmCurve           = model.unrealColorGrade.filmCurve
 
         .applyOverlays()
         .applyArrangement()
@@ -1137,6 +1139,11 @@ impl ModelView
             if .unrealFog
             {
                 result.volumetricFog.enabled = true
+            }
+
+            if .unrealFilmCurve.x > 0
+            {
+                result.autoExposure.filmCurve = .unrealFilmCurve
             }
 
             if .unrealColorGradeIntensity >= 0

@@ -246,14 +246,15 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
                  "ByteProperty", "EAutoExposureMethod", "AEM_Manual", "bOverride_AutoExposureMethod",
                  "BoolProperty", "bUnbound", "bOverride_AutoExposureBias", "AutoExposureBias", "FloatProperty",
                  "bOverride_ColorGradingLUT", "ColorGradingLUT", "ObjectProperty", "/Engine/MapTemplates/lut/TestLook",
-                 "bOverride_ColorGradingIntensity", "ColorGradingIntensity"]
+                 "bOverride_ColorGradingIntensity", "ColorGradingIntensity", "bOverride_FilmSlope",
+                 "FilmSlope", "FilmToe"]
     {
         package.names.add(String.from(name))
     }
 
     var settings: Array!{u8}
     package.imports.add(ObjectImport{nameIndex: 17})
-    for field in [8_u32, 11, 14, 18]
+    for field in [8_u32, 11, 14, 18, 20]
     {
         for word in [field, 0, 9, 0, 0, 0]
         {
@@ -291,6 +292,17 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
 
     settings.add(0)
     settings.addLittleEndian(cast #bit(u32, 0.5_f32))
+    for value, index in [0.5_f32, 0.65]
+    {
+        for word in [cast(u32, 21 + index), 0, 13, 0, 4, 0]
+        {
+            settings.addLittleEndian(word)
+        }
+
+        settings.add(0)
+        settings.addLittleEndian(cast #bit(u32, value))
+    }
+
     settings.addLittleEndian(0_u64)
 
     for word in [10_u32, 0, 9, 0, 0, 0]
@@ -319,6 +331,7 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
     var report: ImportReport
     let grade = expect lighting.readColorGrade(ref mounts, ref report)
     Swag.require(grade.lut.size == 0 and report.issues.count == 1)
+    Swag.require(grade.filmCurve == Vector3{0.5, 0.55, 0.26})
     Swag.require(report.issues[0].resource == .Lighting and report.issues[0].asset == "/Engine/MapTemplates/lut/TestLook")
 }
 

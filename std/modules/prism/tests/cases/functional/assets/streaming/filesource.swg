@@ -634,9 +634,9 @@ impl Streaming.ISource for DelayedFileSource
         }
 
         Swag.require(matching == 1)
-        for previous in reads[until index]
+        for previous in index
         {
-            Swag.require(previous != read)
+            Swag.require(reads[previous] != read)
         }
     }
 

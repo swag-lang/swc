@@ -45,6 +45,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   completed graph rejects new batches before changing its jobs or the preceding GPU reports.
   A host batch rejected at entry because a standalone frame owns the renderer also keeps the
   previous reports and their tickets intact for the caller to retire.
+  A shared-executor fixture queues two independent host graphs ahead of the renderer's first
+  child job. The second graph's busy rejection preserves its earlier report. The first graph
+  submits on the executor, and the second submits when its caller retries after the first joins.
   Guarded Core operations check job ownership and build before adding edges, changing
   job policies or waiting on a job.
 - Evidence: animation and physics supply real predecessors. A test completes with one
@@ -105,6 +108,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   successful check per queue during compilation when several imports name the same ticket.
   Each resource still receives its acquire, and a different producer or a later compilation
   validates the ticket again.
+- Evidence: Native preflight checks a local transfer ticket and rejects a foreign one with the
+  same queue kind and timeline value. The rejected graph issues zero submissions. The original
+  host upload remains readable when the caller retries with the local ticket. A recording-device
+  case also rejects a first consumer on the compute queue when the host producer released the
+  buffer to graphics.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global

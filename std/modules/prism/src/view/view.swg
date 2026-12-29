@@ -156,6 +156,8 @@ struct View
     lastReplacedUnreadFrame: u64
     framePending:     bool
     deviceFailed:     Swag.AtomicFlag       // Terminal loss observed by the view or its device executor.
+    deviceLossFrame:  u64
+    deviceLossObservedAt: u64
     drawnMeshRegions: u32
     resolution:       ViewResolution          // Sizes of the completed frame.
     worldHandoffs:    u64                     // Hand-offs applied up to the completed frame.
@@ -865,7 +867,8 @@ impl View
         return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
                 resolution: .resolution, completedTiming: .completedTiming, completedOriginRevision: .completedOriginRevision,
-                deviceLost: .deviceFailed.isRaised(),
+                deviceLost: .deviceFailed.isRaised(), deviceLossFrame: .deviceLossFrame,
+                deviceLossObservedAt: .deviceLossObservedAt,
                 replacedRequests: .replacedRequests, lastReplacedFrame: .lastReplacedFrame,
                 skippedReadbacks: .skippedReadbacks, lastSkippedReadbackFrame: .lastSkippedReadbackFrame,
                 replacedUnreadFrames: .replacedUnreadFrames, lastReplacedUnreadFrame: .lastReplacedUnreadFrame,
@@ -1081,6 +1084,8 @@ internal impl View
             }
         }
 
+        .deviceLossFrame      = failedRequest
+        .deviceLossObservedAt = Time.monotonicTicks()
         discard .deviceFailed.raise()
         .requested        = false
         .framePending     = false

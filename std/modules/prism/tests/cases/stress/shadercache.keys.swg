@@ -2,8 +2,8 @@
 
 using Core
 
-// A generated shader can span thousands of lines. Measure the source registration
-// shared by cache hits and misses without compiling or reading the pack.
+// A generated shader can span thousands of lines. Measure how long a missing stage
+// takes to register for cooking.
 #[Swag.TestTag("stress")]
 #test
 {

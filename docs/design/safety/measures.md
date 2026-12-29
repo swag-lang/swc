@@ -662,3 +662,6 @@ above, before / after: `core` 3,973.6 / 3,963.5, `swagvault` 10,567 / 10,528, `g
 
 **The entry of a thread can wait.** A function value that waits is looked for in the calls that start a thread, only in a function that gives such a value. No walk
 is added to the others.
+
+**A closure proves apart what a call ends in a variable that it captured by reference.** One more case of an existing test, no new walk: not
+measured.

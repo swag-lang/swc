@@ -971,7 +971,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   false refusal of the checker of the memory that older builds give too. With `struct F { v: [..] const u32, id: u32 }`, `func inner(value: *F) where value
   keeps value`, then `func rec(value: *F) { inner(value) }` gives `strict_err_escaping_view`. Without `id` it is accepted, as with a `string` or a pointer in
   place of the slice. The sorts say `where values keeps values`, so that a strict instance on such elements (`TagBinPlanField`, whose `Swag.TypeValue` has a
-  slice) is refused in every module that imports `core`. Fix this first. Then apply the recipe to `sort.swg`: `where values keeps values`, `drops T` and
+  slice) is refused in every module that imports `core`. The checker accepts it since `tests/strict/memory/memory.self_keeps.swg`. Next: apply the recipe to `sort.swg`: `where values keeps values`, `drops T` and
   `never locks` on every function (`precedes` and `isSorted` only `never locks`), and `insertionSort` lifts a value out only under
   `#static if isRecordValue(#typeof(T))`, and exchanges with `swap` otherwise. Two more things to do then: `CaptionService` of `video` is larger than the
   512 bytes that `exchange.swg` follows, so that its `swap` is not seen as an exchange (`MaxExchanged`), and `sema` of `std` and `apps` must be run, since

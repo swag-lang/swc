@@ -499,6 +499,23 @@ func assertTableStringValue(table: HashTable!{string, String}, key: string, expe
     Swag.require(table.capacity == oldCapacity and table.count == 16 and table[7] == 108)
 }
 
+// Churn with one retained key reclaims deleted slots without growing the table.
+#test
+{
+    var table: HashTable!{u64, String}
+    const Text = "a borrowed value large enough to have owned storage"
+    discard table.add(0, Text)
+    let capacity = table.capacity
+    for key in 1_u64 to 4096
+    {
+        discard table.addBorrowed(ref key, ref table.find(0).value)
+        Swag.require(table.capacity == capacity and table.count == 2 and table[key] == Text)
+        table.remove(key)
+    }
+
+    Swag.require(table.count == 1 and table[0] == Text)
+}
+
 // A key or a value read from the table itself can be inserted back: growing rehashes the entries
 // they live in, so they are taken out first.
 #test

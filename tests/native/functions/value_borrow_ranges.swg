@@ -176,6 +176,38 @@ func removeInner(value: Small, target: *Small)->u8
     Swag.require(caught.raised and held.bytes[0] == 17)
 }
 
+// A fixed nonzero fill or move can reach the last byte of the next block.
+// An overlapping move may read the held bytes but may not write any of them.
+#test
+{
+    #[Swag.NoInline]
+    func change(value: Small, target: [*] u8, fill: bool)->u8
+    {
+        if fill
+        {
+            Swag.memset(target, 7, 96)
+        }
+        else
+        {
+            Swag.memmove(target, target + 1, 96)
+        }
+
+        return value.bytes[0]
+    }
+
+    var storage: [320] u8
+    let boundary = (cast(u64, ref storage[0]) + 128) & ~63_u64
+    let start    = cast([*] u8, boundary)
+    let held     = cast(*Small, boundary + 96)
+    held.bytes[0] = 17
+    for fill in [true, false]
+    {
+        Swag.require(change(deref held, start, fill) == 17 and start[95] == (fill ? 7 : 17))
+        let caught = Swag.catchPanic(func|held, start, fill|() { discard change(deref held, start + 1, fill) })
+        Swag.require(caught.raised and held.bytes[0] == 17)
+    }
+}
+
 // Fixed byte intrinsics check the entire range, including the first byte after the short-write limit.
 #test
 {

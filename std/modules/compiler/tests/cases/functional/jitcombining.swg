@@ -557,3 +557,32 @@ func isJoined(offsets: [4] u64, isWritten: bool, isSwap: bool)->bool
         }
     }
 }
+
+// Two sums can scale a shared product, unless another use needs the whole product.
+#test
+{
+    for factor in [6_u64, 12, 24, 20, 72]
+    {
+        for isRead in [false, true]
+        {
+            var module: IrModule
+            var b       = IrWriter.start(ref module, "shared", .I64, [.I64, .I64, .I64, .I64])
+            let product = b.op(.Mul, .I64, 2, b.integer(.I64, factor))
+            let left    = b.op(.Add, .I64, 0, product)
+            let right   = b.op(.Add, .I64, product, 1)
+            let both    = b.op(.Xor, .I64, left, right)
+            b.ret(isRead ? b.op(.Xor, .I64, both, product) : both)
+
+            var body: X64.Body
+            body.build(ref module, 0)
+            var scaled: u32
+            for ref inst in body.insts where inst.form == .Scaled
+            {
+                scaled += 1
+            }
+
+            Swag.require(scaled == (isRead ? 0_u32 : 2))
+            Swag.require(checkModule(ref module))
+        }
+    }
+}

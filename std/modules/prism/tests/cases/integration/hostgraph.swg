@@ -74,16 +74,44 @@ using Core, Core.Math, Core.Threading
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 
-// A host and Prism hand their submissions to the same device thread.
+struct QueueTraceDevice
+{
+    using base: DeviceProxy
+    owner:      u64
+    tickets:    Array!{SubmitTicket}
+}
+
+impl IDevice for QueueTraceDevice
+{
+    mtd impl submit(desc: SubmitDesc)->SubmitTicket fail
+    {
+        if .owner
+        {
+            Swag.require(Env.Process.currentThreadId() == .owner, "the host owns submission to this device")
+        }
+
+        let ticket = try .device.submit(desc)
+        if .owner
+        {
+            .tickets.add(ticket)
+        }
+
+        return ticket
+    }
+}
+
+// A host and Prism submit through the same executor and drain the issued work after the batch.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
-    let caps         = gpu.features()
-    var renderer     = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
-    let scene        = screenCube()
+    let native: IDevice = device
+    var traced          = QueueTraceDevice{base: {device: native}}
+    let gpu:    IDevice = ref traced
+    let caps            = gpu.features()
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let scene           = screenCube()
     expect renderer.upload(ref scene)
 
     let primary = expect gpu.createTarget({width: 32, height: 24})
@@ -106,35 +134,38 @@ using Core, Core.Math, Core.Threading
     let caller   = Env.Process.currentThreadId()
     let graphics = cast(u32, QueueKind.Graphics)
     var reports: [2] ViewSubmission
-    var owner:   u64
     var transfer, compute, handoff: SubmitTicket
+    defer traced.owner = 0
     for _ in 3
     {
         graph.reset()
+        traced.tickets.clear()
         let previousTransfer = transfer.value
         let previousCompute  = compute.value
         let previousGraphics = device.graphicsTicket().value
 
         // Empty submissions exercise the real queue timelines without depending on a particular
         // shader or on ownership transfers of a buffer.
-        let uploaded = graph.add(func|gpu, ref owner, ref transfer|(_) fail
+        let uploaded = graph.add(func|gpu, ref traced, ref transfer|(_) fail
         {
-            owner    = Env.Process.currentThreadId()
+            if not traced.owner
+            {
+                traced.owner = Env.Process.currentThreadId()
+            }
+
             transfer = try gpu.submit({queue: .Transfer, lists: []})
         })
         graph.pin(uploaded, ref executor)
-        let computed = graph.add(func|gpu, ref owner, ref transfer, ref compute|(_) fail
+        let computed = graph.add(func|gpu, ref transfer, ref compute|(_) fail
         {
-            Swag.require(Env.Process.currentThreadId() == owner)
             compute = try gpu.submit({queue: .Compute, lists: [], waits: [transfer]})
         })
         graph.pin(computed, ref executor)
         graph.precede(uploaded, computed)
 
         let rendered = expect renderer.scheduleViews(ref graph, ref world, views, reports, [computed], executor: ref executor)
-        let consume  = graph.add(func|gpu, ref owner, ref compute, ref reports, ref handoff, graphics|(_) fail
+        let consume  = graph.add(func|gpu, ref compute, ref reports, ref handoff, graphics|(_) fail
         {
-            Swag.require(Env.Process.currentThreadId() == owner)
             Swag.require(reports[0].status == .Submitted and reports[1].status == .Submitted)
             let first  = reports[0].tickets[graphics]
             let second = reports[1].tickets[graphics]
@@ -145,7 +176,26 @@ using Core, Core.Math, Core.Threading
         graph.precede(rendered, consume)
         expect graph.run()
 
-        Swag.require(owner != caller and transfer.value > previousTransfer and compute.value > previousCompute)
+        Swag.require(traced.owner != caller and
+                     transfer.value > previousTransfer and
+                     compute.value > previousCompute)
+        Swag.require(traced.tickets.count >= 5 and
+                     traced.tickets.front() == transfer and
+                     traced.tickets.back() == handoff)
+        var latest: [3] u64
+        for ticket in traced.tickets
+        {
+            let queue = cast(u32, ticket.queue)
+            Swag.require(ticket.value > latest[queue])
+            latest[queue] = ticket.value
+        }
+
+        for report in reports
+        {
+            let ticket = report.tickets[graphics]
+            Swag.require(Slice.contains(traced.tickets.toSlice(), ticket))
+        }
+
         Swag.require(reports[0].tickets[graphics].value > previousGraphics and handoff.value > reports[1].tickets[graphics].value)
         if not caps.transferQueue
         {
@@ -161,7 +211,16 @@ using Core, Core.Math, Core.Threading
             }
         }
 
-        expect gpu.wait(handoff)
+        let issued = traced.tickets.count
+        graph.reset()
+        let drain = graph.add(func|gpu, ref traced, handoff|(_) fail
+        {
+            Swag.require(Env.Process.currentThreadId() == traced.owner)
+            try gpu.wait(handoff)
+        })
+        graph.pin(drain, ref executor)
+        expect graph.run()
+        Swag.require(traced.tickets.count == issued)
         Swag.require(gpu.isComplete(transfer) and gpu.isComplete(compute))
         for report in reports
         {

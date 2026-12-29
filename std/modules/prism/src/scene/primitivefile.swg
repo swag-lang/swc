@@ -74,7 +74,8 @@ impl PrimitiveFile
 {
     // Writes the static triangle streams of `primitive` to a new file and returns
     // the descriptor for streaming them. The material and its variants stay with
-    // the caller. Generate any required tangents before writing.
+    // the caller. If the geometry has no tangents, use [[Prism.Scene.generateTangents]]
+    // after assigning materials to request them at decode time.
     //
     // The caller keeps `path` available until the last reader closes, then removes
     // it. Fails for incomplete streams, skinning, morphs, invalid indices or an
@@ -142,7 +143,14 @@ impl PrimitiveFile
     {
         if .hlod
         {
-            return try .decodeHlod(ranges)
+            var result = try .decodeHlod(ranges)
+            if .recipe.tangentSet != Gltf.Missing and result.tangents.isEmpty()
+            {
+                // Decode jobs already share the available worker threads.
+                discard result.makeTangents(.recipe.tangentSet, 1)
+            }
+
+            return #move result
         }
 
         return try .recipe.decode(ranges)
@@ -182,7 +190,14 @@ internal impl PrimitiveFile
         if .hlod
         {
             let layout: [4] u64 = [0x31444F4C484D5350, .hlodFlags, .hlodSets, .hlodDigest]
-            return Hash.xxHash64(Swag.makeSlice(cast([*] const u8, layout.buffer), #sizeof(layout)), seed)
+            let key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, layout.buffer), #sizeof(layout)), seed)
+            if .recipe.tangentSet != Gltf.Missing and (.hlodFlags & 2) == 0
+            {
+                let set: [1] u64 = [.recipe.tangentSet]
+                return Hash.xxHash64(Swag.makeSlice(cast([*] const u8, set.buffer), #sizeof(set)), key)
+            }
+
+            return key
         }
 
         return .recipe.identity(seed)

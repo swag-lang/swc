@@ -482,6 +482,10 @@ window samples the scene texture directly. Headless callers can request CPU read
   profiler integration cases passed.
 - Progress: Per-view timings carry the serial of their submission report, including when GPU
   timestamps arrive after a later submission. Frame trace spans include the same serial.
+- Progress: A published world snapshot tags its views with the simulation tick, including tick
+  zero. Each accepted view report and its delayed timing sample carry that tick. The sample retains
+  the accepted ticket on each queue. The minimap hand-off fixture matches the measured submission
+  to the presented serial while checking that its final presentation copy has a separate ticket.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.
@@ -489,7 +493,7 @@ window samples the scene texture directly. Headless callers can request CPU read
   one bar per pass and frame job with its median and p95, frame, CPU, GPU and critical-path
   medians, and a switch over `View.setProfiling`. Run the per-pass benchmark on GPU machines.
   Time copy-queue passes and reset their queries from the host.
-  Correlate simulation tick and displayed serial with the view's submission serial and GPU tickets.
+  Trace the displayed serial and presentation time alongside the submission report.
   Distinguish runnable delay, worker time, device executor waits, slot reuse and actual
   presentation. Preserve missing transfer timestamps as unavailable. Check a trace with
   overlapping queues and a dropped frame against the host in std.prism.frame.018.

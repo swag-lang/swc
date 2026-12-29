@@ -34,6 +34,7 @@ struct Loan
     item:         u32             // Which value of this call it is
     group:        ThreadPlace     // Where the group is, or `Unknown` when nothing ends the loan
     isJoined:     bool            // The task ends before the call
+    isDeep:       bool            // The group is somewhere in the object that was named: no wait ends the loan
     isWrite:      bool
     isPlain:      bool     // The task can write it in another way than its atomics do
     isShared:     bool
@@ -156,7 +157,7 @@ impl TaskChecker
                     let inst  = function.code.code.opIndexPtr(j)
                     let isEnd = function.effects.callOf(function.program.owners[inst.a]) == .Join and
                                 loan.group.isSame(.origins.places.placeOf(receiverOf(function.program, ref .origins.places, inst)))
-                    isLive = loan.at == j or isLive and not isEnd
+                    isLive = loan.at == j or isLive and (not isEnd or loan.isDeep)
                 }
 
                 if isLive
@@ -269,7 +270,13 @@ private impl TaskChecker
                     let closure = .origins.places.argumentOf(inst, argumentOf(program, info, lend.param))
                     let body    = effects.closureAt(program, ref .origins.places, .origins.places.placeOf(closure))
                     let group   = isOne ? .origins.places.placeOf(.origins.places.argumentOf(inst, argumentOf(program, info, lend.group))) : ThreadPlace{}
+                    let first = .loans.count
                     .readClosure(at, closure, body, group, lend.isMany, {isMany: lend.isMany, item: lend.param + 1, name: program.params[info.firstParam + lend.param].name})
+                    if isOne
+                    {
+                        .markDeep(first, info, lend.group)
+                    }
+
                     continue
                 }
 
@@ -287,8 +294,50 @@ private impl TaskChecker
                     isBehind: .behind.writes(function, callee, lend.param),
                     size: .reachOfArgument(inst, info, lend.param),
                     value: .origins.places.argumentOf(inst, argumentOf(program, info, lend.param))}
+                let first = .loans.count
                 .addLoans(at, lend.param, place, lend.group == NoValue, ref sent)
+                if lend.group != NoValue
+                {
+                    .markDeep(first, info, lend.group)
+                }
             }
+        }
+    }
+
+    // A lend names a parameter. When it is not the group itself, the group is anywhere in the object, and a wait on one that is there can
+    // be a wait on another one.
+    mtd markDeep(first: u64, info: *const FunctionInfo, param: u32)
+    {
+        let program = .function!.program
+        let type    = ref program.types.records[program.types.plainOf(program.params[info.firstParam + param].type)]
+        if TypeTable.isAddress(type.kind) and isGroupType(program, type.element)
+        {
+            return
+        }
+
+        for i in first until .loans.count
+        {
+            .loans[i].isDeep = true
+        }
+    }
+
+    // A task group or a task that is moved takes its tasks away from what the loans were judged with.
+    mtd requireStays(at: u32, source: ThreadPlace, size: u64)
+    {
+        let function = unwrap .function
+        if source.root != .Slot
+        {
+            return
+        }
+
+        for ref loan, i in .loans where .live[i] and
+                                       loan.group.root == .Slot and
+                                       loan.group.index == source.index and
+                                       loan.group.offset >= source.offset and
+                                       loan.group.offset < source.offset + size
+        {
+            .report(.StrictErrEscapingView, at, {"loan", String.from(function.program.names.get(loan.name))})
+            break
         }
     }
 
@@ -657,7 +706,8 @@ private impl TaskChecker
         case .Slot where not loan.isJoined:
 
             // The variables have their places in the order of their declarations, and end in the other order.
-            if loan.group.root != .Slot or loan.group.index < loan.index
+            // What is in the variable of the group ends with it, before or after the group waits: fields and elements drop in different orders.
+            if loan.group.root != .Slot or loan.group.index <= loan.index
             {
                 loan.isRefused = true
                 .report(.StrictErrEscapingView, loan.at, {"tok", String.from(name)})
@@ -846,6 +896,7 @@ private impl TaskChecker
             .access(at, inst.a, 0, widthOf(inst.type), true)
 
         case .MemCopy where .isStarted:
+            .requireStays(at, .origins.places.placeOf(inst.b), inst.imm)
             .access(at, inst.a, 0, inst.imm, true)
             .access(at, inst.b, 0, inst.imm, false)
 
@@ -1122,7 +1173,7 @@ private impl TaskChecker
         if call == .Join
         {
             let group = .origins.places.placeOf(receiverOf(program, ref .origins.places, inst))
-            for ref loan, i in .loans where loan.group.isSame(group)
+            for ref loan, i in .loans where loan.group.isSame(group) and not loan.isDeep
             {
                 .live[i] = false
             }
@@ -1133,6 +1184,16 @@ private impl TaskChecker
         if call == .Test
         {
             return
+        }
+
+        if .isStarted
+        {
+            // What a parameter takes with '#move' leaves its variable.
+            for i in info.paramCount where program.params[info.firstParam + i].isMove
+            {
+                let value = .origins.places.argumentOf(inst, argumentOf(program, info, i))
+                .requireStays(at, .origins.places.placeOf(value), program.types.sizeOf(program.params[info.firstParam + i].type))
+            }
         }
 
         if .isStarted and call != .Start
@@ -1269,6 +1330,25 @@ private impl TaskChecker
             }
         }
     }
+}
+
+// Returns whether a type is the one of the runtime whose value waits for the tasks that it started.
+private func isGroupType(program: *const Program, type: TypeId)->bool
+{
+    let plain = program.types.plainOf(type)
+    if program.types.kindOf(plain) != .Struct
+    {
+        return false
+    }
+
+    let layout = program.types.structOf(plain)
+    if layout.symbol == 0 or moduleOf(program, program.symbols[layout.symbol].unit) != RuntimeModule
+    {
+        return false
+    }
+
+    let name = program.names.get(program.symbols[layout.symbol].name)
+    return name == "TaskGroup" or name == "Task" or name == "Work"
 }
 
 // Returns the name of the parameter that receives the body of a task.

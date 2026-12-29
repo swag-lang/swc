@@ -109,10 +109,17 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     let last = profiler.beginJob("last")
     now = 9 * Millisecond
     profiler.endJob(last)
+    let graphics = expect gpu.submit({queue: .Graphics, lists: []})
+    let compute = expect gpu.submit({queue: .Compute, lists: []})
+    let latestGraphics = expect gpu.submit({queue: .Graphics, lists: []})
     profiler.beginFrame(gpu, 0)
-    profiler.endFrame(gpu, [])
+    profiler.endFrame(gpu, [latestGraphics, compute, graphics], submissionSerial: 9, simulationTick: {value: 0, known: true})
 
     let stats = profiler.frameStats()
+    Swag.require(stats.submissionSerial == 9 and stats.simulationTick.known and stats.simulationTick.value == 0)
+    Swag.require(stats.tickets[cast(u32, QueueKind.Graphics)] == latestGraphics)
+    Swag.require(stats.tickets[cast(u32, QueueKind.Compute)] == compute)
+    Swag.require(not stats.tickets[cast(u32, QueueKind.Transfer)].isValid())
     Swag.require(stats.jobsMs == 9 and stats.waitMs == 2 and stats.cpuMs == 9)
     Swag.require(stats.criticalPathMs == 7)
     Swag.require(observed.count == 1 and observed[0] == 0)
@@ -120,6 +127,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     profiler.beginFrame(gpu, 0)
     profiler.endFrame(gpu, [])
     Swag.require(observed.count == 1)
+    Swag.require(not profiler.frameStats().simulationTick.known and not profiler.frameStats().tickets[0].isValid())
 }
 
 // Converting individual nanosecond intervals to milliseconds before summing can

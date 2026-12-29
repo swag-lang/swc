@@ -5,7 +5,14 @@ Swag Scope shows glTF, Wavefront OBJ, FBX, COLLADA, 3D Studio, USD and 3MF scene
 inspection, and presentation. The `std/prism` module owns common scene import, the scene model,
 and rendering. Scope owns the [Unreal editor package reader](#appscopemodel015--resolve-unreal-dependencies-across-installed-content-roots).
 See [Prism's validation backlog](std.prism.validation.md#stdprismvalidation017--add-unreal-editor-maps-to-scene-import-coverage)
-for native map fixtures. The viewer follows the Silence charter and exposes its commands in the Lens.
+for native map fixtures.
+
+For native Unreal showcases, start with [direct loading in Prism](std.prism.import.md#stdprismimport044--open-unreal-editor-scenes-through-prism).
+Resolve package and content dependencies in .015–.022 and .036–.041, then qualify generated
+placements, shading, animation and effects in .023–.034 and .042–.052. Test resource limits
+in .035 and the full result in [the showcase comparison](std.prism.validation.md#stdprismvalidation037--qualify-interior-and-forest-unreal-showcases-in-prism).
+
+The viewer follows the Silence charter and exposes its commands in the Lens.
 
 Reference product: [Khronos glTF Sample Viewer](https://github.com/KhronosGroup/glTF-Sample-Viewer). It is feature evidence for this viewer, not a code or runtime dependency.
 
@@ -226,8 +233,8 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 - Tags: #feature #conformance #robustness #3d
 - Evidence: `/Game` and local project plugin mounts, including `Plugins/GameFeatures`, resolve
-  from the project. `/Engine` needs `SWAGSCOPE_UNREAL_ENGINE_CONTENT`. Plugins installed with the
-  engine or outside the project plugin directory have no resolver. The audited copy of
+  from the project. `/Engine` needs `SWAGSCOPE_UNREAL_ENGINE_CONTENT`. The reader also scans
+  the engine Plugins directory. Additional external plugin roots need a policy. The audited copy of
   `Lvl_ObstacleAssault` lacks the separately acquired Lower Sector Modular pack.
   [Obstacle Assault dependencies](https://github.com/Prasham-Desai/ObstacleAssault/blob/2446f986095ca1e571365ee6d36bceb9d55e6bed/README.md#-required-fab-marketplace-assets)
 - Next: use a map referencing an engine plugin asset and the same project with its optional pack
@@ -278,8 +285,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Evidence: `Package.decode` accepts legacy header markers -9 through -7, UE4 object versions
   516–522 and UE5 object versions 1003–1018. These gates admit several layouts without proving
   every combination of custom versions. Unversioned packages and compressed tables are rejected.
-  The editor bulk reader handles inline and local trailer data and rejects nonlocal trailer
-  references and data stored outside the package.
+  Editor bulk supports inline and local trailer data. Legacy bulk also reads adjacent
+  .ubulk ranges with explicit offsets. Split exports, nonlocal trailers, optional payloads
+  and virtualized sources need independent coverage.
   [Package parser](../apps/modules/swagscope/src/viewers/model/unreal/package.swg)
   · [Bulk payload reader](../apps/modules/swagscope/src/viewers/model/unreal/payload.swg)
 - Next: pin native fixtures at the supported version boundaries and just outside them, with a split
@@ -327,9 +335,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.021 — Preserve authored static mesh LODs and define Nanite fallback
 
 - Tags: #feature #conformance #3d
-- Evidence: UE4 uses the LOD0 editor source and UE5 selects a local non-`HiResMeshDescription`
-  payload. The importer does not preserve the authored LOD chain, screen-size thresholds or
-  Nanite resource pages. A source FBX or saved collision can stand in for absent geometry.
+- Evidence: UE4 uses the LOD0 editor source. UE5 tries `HiResMeshDescription` first and falls
+  back to other available editor payloads. The importer does not preserve the authored LOD chain,
+  screen-size thresholds or Nanite resource pages. A source FBX or saved collision can stand in for absent geometry.
   Action Roguelike UE5.8 `TestLevel` exposes collision substitutes and unavailable meshes.
   [Static mesh reader](../apps/modules/swagscope/src/viewers/model/unreal/mesh.swg)
   · [Action Roguelike TestLevel](https://github.com/TomLooman/ActionRoguelike/blob/42a9f05f678373fddc86346b1470e3147d14ace9/Content/ActionRoguelike/Maps/TestLevel.umap)
@@ -611,7 +619,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Done when: each supported buffer decodes to the expected bytes and the report distinguishes
   missing decoder, load or ABI failure, unsupported compression and invalid compressed data.
   Failure on one resource keeps unrelated meshes, textures and terrain usable.
-- Related: app.scope.model.017, app.scope.model.018, app.scope.model.019, std.prism.validation.017.
+- Related: std.core.096, app.scope.model.017, app.scope.model.018, app.scope.model.019, std.prism.validation.017.
 
 ### app.scope.model.039 — Select maps and previewable assets from an Unreal project
 
@@ -626,3 +634,143 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   the chosen map with the correct project and plugin roots, and identifies the supported `.uasset`
   previews available through the same entry point.
 - Related: app.scope.model.015, app.scope.model.017, app.scope.model.022.
+
+### app.scope.model.040 — Resolve Unreal redirects and object identities across mounts
+
+- Tags: #feature #conformance #3d
+- Next: Follow a moved mesh through an ObjectRedirector, a CoreRedirect and a soft object subpath.
+  Repeat with a plugin of the same short name, a redirect loop and a missing target.
+- Done when: Package, export, outer chain and subobject resolve consistently on Linux and Windows.
+  Cycles, stale asset registry entries and mount escapes give a bounded diagnostic with the
+  requesting object.
+- Related: app.scope.model.015, app.scope.model.018.
+
+### app.scope.model.041 — Preflight a local Fab installation before decoding assets
+
+- Tags: #feature #robustness #ui #3d
+- Next: Inspect project and plugin descriptors and enumerate reachable external actors, source art,
+  sidecars and plugin content before loading a multi-pack map. Include a Git LFS pointer and a
+  truncated payload.
+- Done when: Scope lists required and optional missing content, version mismatches, estimated
+  working space and the affected levels. Selecting a repaired local root retries only affected
+  dependencies without executing project code.
+- Related: app.scope.model.015, app.scope.model.017, app.scope.model.039.
+
+### app.scope.model.042 — Preserve large-world coordinates and nested actor pivots
+
+- Tags: #feature #conformance #3d
+- Next: Place two instances of a rotated level far from the origin. Include negative and nonuniform
+  scales, sockets, absolute transform flags, a pivot offset and a mirrored tangent frame. Compare
+  source doubles before conversion to Prism coordinates.
+- Done when: Camera, geometry, normals, bounds, lights, picking and decals remain aligned across
+  origin changes. Reference landmark deltas and winding stay within documented tolerances.
+- Related: app.scope.model.022, std.prism.geometry.081.
+
+### app.scope.model.043 — Distinguish saved PCG output from generation at load time
+
+- Tags: #feature #conformance #3d
+- Next: Compare a seeded PCG forest with baked instances, a partitioned PCG actor, a procedural
+  foliage volume, Landscape Grass and the same graph with no saved result. Trace generated
+  ownership per cell.
+- Done when: Saved output appears once with correct transforms and per-instance data. Missing
+  evaluation identifies its generator and bounds. A supported baked replacement suppresses
+  duplicates when its source is loaded.
+- Related: app.scope.model.023, app.scope.model.024.
+
+### app.scope.model.044 — Match Megascans material instances and packed channels
+
+- Tags: #feature #conformance #rendering #3d
+- Next: Sample a Fab mossy rock, leaf card and wet surface with different Bridge and Fab parent
+  revisions. Trace parameter overrides, masks, normal orientation, alpha cutoffs, displacement and
+  fuzz through the actual parent graph.
+- Done when: Compare linear base color, AO, roughness, metallic, normals, opacity, two-sided
+  transmission and silhouette to matched Unreal samples. Report any unsupported branch or proxy per
+  input, including a missing master material.
+- Related: app.scope.model.026, app.scope.model.021.
+
+### app.scope.model.045 — Keep texture precision and sampling through the Prism cook
+
+- Tags: #feature #conformance #image #3d
+- Next: Trace G16 height, float HDR, linear masks and sRGB color from TextureSource through
+  prepareTexture, staging and device upload. Include differing wrap modes, mip bias, compression
+  profiles and an image above the current 8K pixel budget.
+- Done when: A numeric ramp, HDR highlights, normal lengths and masked mip coverage survive within
+  declared error bounds. Report intentional conversions and size limits. A supported tiled input
+  can be viewed without a full-resolution staging copy.
+- Related: app.scope.model.020, app.scope.model.035, std.prism.import.002.
+
+### app.scope.model.046 — Recover runtime virtual texture contributions to terrain and assets
+
+- Tags: #feature #conformance #rendering #3d
+- Next: Trace a Runtime Virtual Texture volume with a landscape writer, road spline and rock
+  sampling its height, normal and color. Separate baked streaming tiles from runtime evaluation.
+- Done when: A supported bake or equivalent evaluation preserves projection and blend boundaries
+  across tile and cell seams. Missing producers and unsupported runtime samples identify the
+  affected surfaces and their fallback.
+- Related: app.scope.model.020, app.scope.model.025, app.scope.model.028.
+
+### app.scope.model.047 — Match foliage motion and deformation bounds at distance
+
+- Tags: #feature #conformance #rendering #3d
+- Next: Sample a wind-driven canopy and grass at fixed times with vertex colors, Pivot Painter
+  textures, custom primitive data and distance fades. Check the same placements through mirrored
+  transforms and a shadow pass.
+- Done when: Reference poses, leaf opacity, bending, shadow silhouettes and culling bounds remain
+  coherent across wind phases and LOD transitions. Unsupported motion is identified when the static
+  pose is used.
+- Related: app.scope.model.024, app.scope.model.026.
+
+### app.scope.model.048 — Verify visibility and generated geometry in Door of Heaven
+
+- Tags: #investigate #conformance #rendering #3d
+- Next: Compare the original map around the door with Prism at target (-0.54, 1.53, -1.42),
+  distance 4.65, yaw 180° and pitch 2°. Identify the visible torus and openings above the door by
+  actor GUID, generated mesh, material and visibility flags.
+- Done when: Each discrepancy is attributed to authored content, missing dependencies, a visibility
+  rule, transform, section, culling or shading. A regression fixture preserves the intended result
+  without hiding objects by name.
+- Related: app.scope.model.017, app.scope.model.022, std.prism.validation.017.
+
+### app.scope.model.049 — Start large maps at a useful viewpoint
+
+- Tags: #feature #ui #3d
+- Next: Compare an authored camera, PlayerStart, editor bookmark and a scene with only a small prop
+  cluster inside a kilometre-scale landscape. Exercise an extreme sky sphere and a hidden distant
+  object.
+- Done when: Opening and resetting the map consistently show the intended subject with usable
+  clipping, exposure and navigation speed. The user can still frame the entire map and switch to an
+  authored camera.
+- Related: app.scope.model.031, app.scope.model.039.
+
+### app.scope.model.050 — Preserve authored scene state beyond camera tracks
+
+- Tags: #feature #conformance #3d
+- Next: Sample a Level Sequence with nested time ranges, spawnables, visibility keys, material
+  parameter collections, moving lights and a streamed level. Include an absent object binding and a
+  runtime event.
+- Done when: At fixed times, the same actors, lights, material values and layer selections appear
+  in Scope and native Prism. Unsupported runtime events are reported without running arbitrary
+  scripts.
+- Related: app.scope.model.023, app.scope.model.031, app.scope.model.033.
+
+### app.scope.model.051 — Match Unreal mesh build settings and section attributes
+
+- Tags: #feature #conformance #3d
+- Next: Compare MeshDescription, RawMesh and fallback representations of one asset with hard edges,
+  build scale, negative determinant, UV seams, vertex colors, nondefault lightmap UVs and
+  per-component material overrides. Include a degenerate section and a packed level actor.
+- Done when: Transformed bounds, triangle winding, tangent signs, recomputed normals, UV channels,
+  vertex paint, slot identity, section visibility and shadow flags match reference probes before
+  and after cooking. Substitution does not change another placement of the mesh.
+- Related: app.scope.model.021, app.scope.model.024, app.scope.model.026.
+
+### app.scope.model.052 — Translate dynamic showcase lighting intent into Prism settings
+
+- Tags: #design #conformance #rendering #3d
+- Next: Capture one indirect interior and a backlit forest with direct light, sky, dynamic GI,
+  contact and virtual shadows, reflections, atmosphere, volumetric fog and color grading isolated.
+  Map project defaults, per-actor flags, volume overrides and lighting channels to Prism controls.
+- Done when: A matched camera and exposure comparison attributes each visible difference to missing
+  data, translation or renderer capability. Document Prism equivalents and explicit fallbacks for
+  Lumen, virtual shadows and unsupported volume effects. No baked contribution is counted twice.
+- Related: app.scope.model.029, app.scope.model.030, std.prism.validation.037.

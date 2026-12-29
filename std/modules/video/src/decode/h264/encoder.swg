@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: H.264/AVC decoder component.
 //! Role: This file recognizes the encoder builds the decoder treats apart.
 //
@@ -20,7 +21,7 @@ func x264BuildOf(sample: [..] const u8)->u32
 
     // The message comes before the first slice, after a few parameter sets at most.
     let end = Math.min(sample.count - marker.count, 4096_u64)
-    for start in end where Memory.compare(sample.buffer + start, marker.buffer, marker.count) == 0
+    for start in end where Core.Slice.equals(sample[start until start + marker.count], marker)
     {
         var build = 0_u32
         for value in sample[start + marker.count until sample.count] where build < 10_000

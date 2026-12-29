@@ -466,7 +466,7 @@ private func assertRbspBounds(data: [..] const u8, bounds: [..] const u64)
         var bits:         BitReader
         var coefficients: [16] s16
         bits.init(Blocks[index])
-        let count = expect H264.residualCavlc!{16}(ref bits, 0, coefficients.buffer)
+        let count = expect H264.residualCavlc!{16}(ref bits, 0, coefficients[0 until 16])
         Swag.require(count == 2 and bits.bitPos == 23 + index and not bits.overran)
         Swag.require(coefficients[0] == Expected[index] and coefficients[1] == 2)
         for position in 2_u64 until coefficients.count
@@ -481,6 +481,6 @@ private func assertRbspBounds(data: [..] const u8, bounds: [..] const u64)
     var coefficients: [16] s16
     bits.init(truncated)
     bits.skip(5)
-    requireError(try H264.residualCavlc!{16}(ref bits, 0, coefficients.buffer), Core.Errors.InvalidFormatError)
+    requireError(try H264.residualCavlc!{16}(ref bits, 0, coefficients[0 until 16]), Core.Errors.InvalidFormatError)
     Swag.require(bits.overran and bits.bitPos == 24)
 }

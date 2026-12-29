@@ -957,11 +957,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   to 3.72–3.88 ms. Median publication moves from 32.18–34.61 ms to 38.14–55.68 ms. Native
   validation checks a published focus view, successful replacement and teardown while
   compaction is pending.
+- Large streamed proxies let the worker convert the ready loader delivery directly. The
+  worker releases its handle before simplification and hierarchy construction. Outstanding
+  loans charge the whole delivery and use up to an eighth of the applicable staging budget.
+  Other proxies still take a snapshot. In two pairs of CPU replays with 24.75 MiB of
+  decoded geometry, median staging time falls from 3.14–3.33 ms to 17–20 µs and the
+  median time to a built hierarchy falls from 11.96–13.37 ms to 9.52–9.57 ms. The
+  renderer waits for any remaining loans before resetting its mesh loader.
 - Next: measure between-graph publication on a hardware device, isolate the worst driver calls,
   and move dedicated allocation retirement off that path while keeping it charged through
-  completion. Write mesh deliveries into mapped buffers from the loader and lend the source
-  geometry to proxy workers. Size the traced CPU arrays from the proxy levels of the headers or
-  split them into fixed pages. Cook the proxy hierarchies with the levels.
+  completion. Write classic mesh deliveries into mapped buffers from the loader. Size the traced
+  CPU arrays from the proxy levels of the headers or split them into fixed pages. Cook the proxy
+  hierarchies with the levels.
 - Next: separate device-side visibility readback polling from CPU demand measurement. Batch
   image and mesh measurement from a versioned visibility snapshot on a worker and use the latest
   compatible demand at admission. Measure frame time and time to full detail during camera

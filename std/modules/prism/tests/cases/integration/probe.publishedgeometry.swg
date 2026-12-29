@@ -130,8 +130,22 @@ using Core, Core.Math
     wide.vertices[1].position = {1, 0, -2}
     wide.vertices[2].position = {0, 1, -2}
     let indices: [3] u32 = [0, 1, 2]
-    rays.stage(0, wide.view(indices), 0)
-    rays.awaitStaged()
+    scope
+    {
+        var bytes: Array!{u8}
+        encodeGeometry(ref bytes, {}, wide.view(indices))
+        var source: Streaming.MemorySource
+        source.add("wide proxy", bytes.toSlice())
+        var loader  = Streaming.Loader.create({})
+        let request = loader.request({source: ref source, resource: "wide proxy", size: bytes.count})
+        loader.waitFor(request)
+        let geometry = expect geometryOf(loader.data(request))
+        rays.stage(0, geometry.view, 0, loader: ref loader, request: request)
+        Swag.require(rays.staged[0].sourceClaim.isValid())
+        loader.release(request)
+        rays.awaitStaged()
+        Swag.require(loader.stats().stagingBytes == 0)
+    }
     Swag.require(expect rays.update(device))
     Swag.require(rays.vertices.capacity == wide.vertices.count)
 

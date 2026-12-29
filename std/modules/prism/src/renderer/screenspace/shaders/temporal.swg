@@ -884,7 +884,16 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
     let scale  = push.scale
     let offset = view.signalOffset(scale)
     let first  = cast(S32x2, Swag.Shader.workgroupId().xy) * Group
-    let tile   = SignalTile{nearestCell(cast(F32x2, first - offset) / cast(f32, scale)) - Radius, (scale == 1 ? Group : Group / 2 + 1) + 2 * Radius}
+    var tile   = SignalTile{nearestCell(cast(F32x2, first - offset) / cast(f32, scale)) - Radius, (scale == 1 ? Group : Group / 2 + 1) + 2 * Radius}
+    var position = cast(F32x2, p - offset) / cast(f32, scale)
+    if Signal == .Occlusion and scale == FractionalSignalScale
+    {
+        let grid = view.fractionalSignalGrid(push.signalSize)
+        let low  = nearestCell((cast(F32x2, first) - grid.offset) / grid.step)
+        let high = nearestCell((cast(F32x2, first + Group - 1) - grid.offset) / grid.step)
+        tile     = {low - Radius, high - low + 1 + 2 * Radius}
+        position = (cast(F32x2, p) - grid.offset) / grid.step
+    }
     let local  = Swag.Shader.localInvocationId()
     let lane   = local.y * cast(u32, GroupWidth) + local.x
     if Signal == .Reflections
@@ -935,7 +944,7 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
         clip = Swag.max(1 - lobe.broadness, smoothstep(0.5, 3 + lobe.width, lobe.parallax))
     }
 
-    let around  = measureNeighborhood!{Signal}(push, tile, cast(F32x2, p - offset) / cast(f32, scale), ref surface, depth, phased, lobe.broadness)
+    let around  = measureNeighborhood!{Signal}(push, tile, position, ref surface, depth, phased, lobe.broadness)
     var current = around.mean
     if IsColor
     {

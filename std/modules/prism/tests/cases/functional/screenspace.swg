@@ -659,6 +659,34 @@ func sliceVisibility(angle, low, high: f32)->f32
     Swag.require(large.columns >= 853 and large.rows == 480)
 }
 
+// Occlusion interpolates between the integer grid rates. Crossing the half-rate threshold
+// on either axis does not add work. The other screen-space signals keep their own rates.
+#test
+{
+    let full = occlusionSignalSize(.Full, 1919, 958)
+    Swag.require(full.scale == 1 and full.width == 1919 and full.height == 958)
+    let small = occlusionSignalSize(.Half, 479, 478)
+    Swag.require(small.scale == 1 and small.width == 479 and small.height == 478)
+
+    let below = occlusionSignalSize(.Half, 1919, 958)
+    let above = occlusionSignalSize(.Half, 1919, 959)
+    Swag.require(below.scale == Shading.FractionalSignalScale and above.scale == 2)
+    Swag.require(below.width == 960 and below.height == 480)
+    Swag.require(below.width == above.width and below.height == above.height)
+    let reflection = reflectionSignalSize(.Half, 1919, 958)
+    Swag.require(reflection.width == 960 and reflection.height == 479 and reflection.scale == 2)
+
+    var previous = occlusionSignalSize(.Half, 915, 450)
+    for short in 451 to 1024
+    {
+        let wide = occlusionSignalSize(.Half, 915, short)
+        let tall = occlusionSignalSize(.Half, short, 915)
+        Swag.require(wide.width == previous.width and wide.height >= previous.height)
+        Swag.require(wide.width == tall.height and wide.height == tall.width)
+        previous = wide
+    }
+}
+
 // The first frame with screen-space lighting draws the G-buffer, the linear depth,
 // the shared guide at the frame size, the ambient
 // occlusion and its history, which blurs it, and copies the lit scene; reflections,

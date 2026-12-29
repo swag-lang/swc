@@ -685,6 +685,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   to 15.9 and 12.4 seconds. The deterministic stage fixture checks that the gather atlas and the
   refreshed cells match with both traversals. The reflection trace and forward pass still
   dominate the remaining first-frame work in this replay.
+- Progress: Traced reflections use the factor-only material shader when the probe material checks
+  permit it. An already prepared general shader for the requested traversal can draw while the
+  specialized shader compiles. In the cold Uplink Gold pass reproducer, the specialization took
+  8.6 seconds for the trace dispatch, down from 127.0 seconds. The deterministic stage fixture
+  checks identical reflected ray positions and radiance with both traversals.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

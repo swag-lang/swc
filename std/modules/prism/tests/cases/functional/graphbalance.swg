@@ -194,6 +194,50 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
     Swag.require(tuner.kept >= GraphTuner.Lowest and tuner.kept <= GraphTuner.Highest)
 }
 
+// Learning pauses while the host uses another allowance. Changes in worker
+// availability cannot be accepted as a faster probe.
+#test
+{
+    if not Swag.workerCount()
+    {
+        return
+    }
+
+    var balance: GraphBalance
+    balance.minPartTicks = 1
+    let epoch = GraphTuner.Settle + GraphTuner.Epoch
+    for _ in epoch - 3
+    {
+        discard balance.partTicks(10000, 1)
+        balance.measure(200)
+    }
+
+    for _ in epoch * 2
+    {
+        discard balance.partTicks(10000)
+        balance.measure(50)
+    }
+
+    if Swag.workerCount() > 1
+    {
+        discard balance.partTicks(10000, 2)
+        Swag.require(balance.activeTuner().frames == 0)
+        balance.measure(100)
+    }
+
+    let before = balance.partTicks(10000, 1)
+    Swag.require(balance.activeTuner().frames == epoch - 3 and not balance.activeTuner().probing)
+    for _ in 3
+    {
+        balance.measure(200)
+    }
+
+    Swag.require(balance.activeTuner().probing and balance.activeTuner().reference == 200)
+    Swag.require(balance.partTicks(10000, 1) < before)
+    discard balance.partTicks(10000, Swag.workerCount() + 2)
+    Swag.require(balance.activeTuner() == ref balance.tuner and balance.tuner.reference == 50)
+}
+
 // A graph that balances its split passes cuts a measured pass by its commands: the parts of the
 // heavy half hold fewer items than those of the light half. The parts still run every item once,
 // in order, as one suspended and resumed pass, frame after frame.

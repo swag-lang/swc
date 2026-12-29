@@ -1663,7 +1663,7 @@ private impl RenderGraph
             total += cost.known ? cost.predict(Math.max(passEntry.items, 1)) : 0
         }
 
-        let target = .balance.partTicks(total, workers)
+        let target = .balancing ? .balance.partTicks(total, workers) : 0
         .balanced = false
         var result = 0_u32
         .recordParts.clear()
@@ -1742,7 +1742,7 @@ private impl RenderGraph
     {
         if .balanced
         {
-            .balance.tuner.measure(cast(f64, ticks))
+            .balance.measure(ticks)
         }
 
         for passEntry in .passes where passEntry.cost

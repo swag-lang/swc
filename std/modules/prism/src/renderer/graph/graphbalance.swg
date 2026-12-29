@@ -278,7 +278,9 @@ struct GraphBalance
     nextKeys:     HashTable!{string, u64}  // Next key of a name while assigning a frame's keys.
     keys:         Array!{u64}             // Key of each declared pass of the frame.
     frame:        u64
-    tuner:        GraphTuner     // Parts the frame aims at for each worker.
+    tuner:        GraphTuner     // Parts per worker when the whole pool is available.
+    workerTuners: Array!{GraphTuner}    // Separate cost comparisons for smaller host allowances.
+    tunedWorkers: u32                 // Effective allowance, zero for the whole pool.
     minPartTicks: u64            // Fewest predicted ticks a part takes; zero for 250 microseconds.
 }
 
@@ -357,14 +359,29 @@ impl GraphBalance
     private func followingKey(key: u64)->u64 => key * #wrap 0x9E37_79B9_7F4A_7C15 + #wrap 1
 
     // Returns the ticks a part aims at, for a frame whose live passes are predicted to take
-    // `total` ticks.
-    mtd const partTicks(total: f64, workers = 0_u32)->f64
+    // `total` ticks. A probe and its reference both use the same worker allowance.
+    mtd partTicks(total: f64, workers = 0_u32)->f64
     {
         let available = Swag.workerCount() + 1
-        let runners   = cast(f64, workers ? Math.min(workers, available) : available)
-        let floor   = .minPartTicks ? cast(f64, .minPartTicks) : cast(f64, Time.monotonicFrequency()) / 4000
-        return Math.max(total / (runners * .tuner.oversubscription()), floor)
+        let runners   = workers ? Math.min(workers, available) : available
+        .tunedWorkers = runners == available ? 0 : runners
+        if .tunedWorkers > .workerTuners.count
+        {
+            .workerTuners.resize(.tunedWorkers)
+        }
+
+        let floor = .minPartTicks ? cast(f64, .minPartTicks) : cast(f64, Time.monotonicFrequency()) / 4000
+        return Math.max(total / (runners * .activeTuner().oversubscription()), floor)
     }
+
+    mtd measure(ticks: u64)
+    {
+        .activeTuner().measure(cast(f64, ticks))
+    }
+
+    mtd activeTuner()->*GraphTuner
+        where result from me
+        => .tunedWorkers ? ref .workerTuners[.tunedWorkers - 1] : ref .tuner
 
     // Returns how many parts `items` items of a pass whose cost is `cost` are cut into, for parts
     // of about `target` ticks. A count of more than eight changes only when it moves by more than
